@@ -25,8 +25,8 @@ jest.mock("@/lib/novu/stage-then-attempt", () => ({
 jest.mock("@/lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
-jest.mock("@/lib/stream/collaborator-access", () => ({
-  grantCollaboratorAccess: (...args: unknown[]) => mockGrant(...args),
+jest.mock("@/lib/stream/chat-channel/after-commit", () => ({
+  scheduleChatPass: (...args: unknown[]) => mockGrant(...args),
 }));
 jest.mock("@/lib/stream/access-revocation", () => ({
   persistCollaboratorRevocationInTx: jest.fn(),
@@ -135,6 +135,7 @@ const mockTx = {
     findMany: jest.fn(async () => world.windowsInTx),
     findFirst: jest.fn(async () => world.clash),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   collaborator: {
     updateMany: jest.fn(
       async ({ where, data }: Query & { data: Partial<Invitation> }) => {
@@ -272,11 +273,18 @@ describe("accepting an invitation", () => {
       expect.objectContaining({ id: "c-1" }),
     );
     expect(participantWrites()).toEqual([]);
+    // The accept marks the plan's chats for the new collaborator, then asks for a first pass.
+    expect(mockTx.chatChannelDirtyMark.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          scope: "WEBINAR_PLAN",
+          scopeId: "plan-1",
+          userId: "u-guest",
+        }),
+      ],
+    });
     expect(mockGrant).toHaveBeenCalledTimes(1);
-    expect(mockGrant).toHaveBeenCalledWith(
-      { planType: "webinar", planId: "plan-1" },
-      "u-guest",
-    );
+    expect(mockGrant).toHaveBeenCalledWith("WEBINAR_PLAN", "plan-1");
     expect(mockGrant.mock.invocationCallOrder[0]).toBeGreaterThan(
       Math.max(...statementOrder()),
     );

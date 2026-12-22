@@ -35,6 +35,7 @@ import { maxActivePlanClientsSchema } from "@/schemas/plan-clients";
 import { checkActiveAppointments } from "@/lib/booking/active-appointments";
 import { getSession } from "@/lib/auth-server";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
+import { publicExpertReviewsWhere } from "@/lib/reviews-plan";
 import {
   afterCollaborationEnded,
   endCollaborationsForUser,
@@ -268,7 +269,9 @@ export async function GET(
           ? { where: planVisibilityFilter }
           : true,
         reviews: {
-          where: { deletedAt: null },
+          where: isPrivilegedAccess
+            ? { deletedAt: null }
+            : publicExpertReviewsWhere({ deletedAt: null }),
           select: { id: true, rating: true },
           orderBy: { id: "asc" },
           take: 5,

@@ -1,7 +1,9 @@
 import { z } from "zod";
 
+import { assertGroupVoidConfirmed } from "@/lib/backoffice/group-void";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { confirmSessionOutcome } from "@/lib/backoffice/session-outcomes";
+import { typedConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
 
 /**
@@ -11,7 +13,7 @@ import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
 export const POST = withOpsAction(
   "classSeries.support",
   "session.confirm-outcome",
-  { outcome: z.enum(NEGATIVE_MONEY_OUTCOMES) },
+  { outcome: z.enum(NEGATIVE_MONEY_OUTCOMES), ...typedConfirmShape },
   {
     mode: "tx",
     run: async (tx, { params, body, actor }) => {
@@ -30,5 +32,14 @@ export const POST = withOpsAction(
         afterCommit: result.afterCommit,
       };
     },
+  },
+  {
+    // Voiding a class or webinar session, or confirming its void, can refund every seat.
+    precheck: ({ params, body }) =>
+      assertGroupVoidConfirmed({
+        occurrenceId: params.occurrenceId,
+        outcome: body.outcome,
+        confirm: body.confirm,
+      }),
   },
 );

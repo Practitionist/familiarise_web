@@ -23,8 +23,8 @@
 // Run:
 //   k6 run --env SCENARIO=17 --env BASE_URL=... load-tests/booking/scenarios.js
 //
-// Read docs/enterprise/50-operations/09-load-gate-runbook.md first. The target
-// shares the production database.
+// Read docs/enterprise/50-operations/09-load-gate-runbook.md first. The run
+// writes real rows to the target's database.
 
 import { check, sleep } from "k6";
 import {

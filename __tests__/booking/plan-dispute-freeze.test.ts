@@ -86,6 +86,7 @@ jest.mock("@/lib/novu/humanize", () => ({
 }));
 jest.mock("@/lib/novu/resolve-href", () => ({
   notificationHref: () => "/appointments",
+  appointmentItemHref: (id: string) => `/appointments/${id}`,
 }));
 jest.mock("@/lib/email/senders/booking", () => ({}));
 

@@ -499,6 +499,10 @@ export const COLUMNS: Record<string, Columns> = {
     "title recordingUrl streamRecordingId streamCallId storagePath thumbnailUrl codec resolution lastTransferError",
     "A one-to-one recording is erased file and all; any other is not theirs",
   ),
+  ChatChannel: othersRecord(
+    "streamChannelId lastError",
+    "A vendor channel id and the reconciler's last vendor error; the chat itself is read-only once a side is erased",
+  ),
   BookingStatusHistory: othersRecord(
     "fromStatus toStatus reason",
     "The database refuses any change to a booking's history",

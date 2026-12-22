@@ -223,7 +223,7 @@ live hold's `expiresAt` (`nextHoldExpiry`), so a hold that lapses by the clock
 changes the tag; the lead time and its bucket (`leadMs`, `leadTimeBucket`), so a
 cell that enters the lead time, or a grid drawn for another purpose, changes it;
 and, when the overlay is asked for, the subscription quota fold. The change
-marker (`MARKER_VERSION` `av6`) also reads the newest seat row
+marker (`MARKER_VERSION` `av7`) also reads the newest seat row
 (`AppointmentParticipant.updatedAt`) of the consultant and the consultee on the
 window's appointments, because a free seat given up or taken back writes no
 other row, and the horizon bucket (`horizonBucket`) when the window reaches past
@@ -248,9 +248,13 @@ a request awaiting an answer, an unpaid trial) or any row of an
 confirmed row of a booking being moved are not holds, and a half-hour that the
 learner being booked for or a co-host also occupies stays "Booked": their rows
 are busy time and nothing more, so the route never reads whether they are
-holds. For every other viewer
+holds. The same viewer's `overlappingAppointments` entry carries `draft: true`
+when the booking is a webinar or class still in `DRAFT` whose plan the grid's
+expert owns (`isOwnDraftEvent` in `lib/booking/overlap-meta.ts`); a draft the
+expert only co-hosts is an ordinary entry. For every other viewer
 (the public, a learner, an organisation operator, who gets the busy/free grid
-without detail) the body carries neither key, pinned in
+without detail) the body carries none of these keys, so a draft is busy time
+and nothing more, pinned in
 `__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
 body moves `MARKER_VERSION`, so a cached body of the older shape is never
 revalidated into place. A free cell outside an accepted co-host's published hours is flagged
@@ -297,7 +301,8 @@ not host-cancelled, not `CANCELLED`. `RESCHEDULED` rows still occupy.
 `utils/scheduling-engine/occupancyPolicy.ts` answers "what blocks this slot".
 `OCCUPIED_REQUEST_STATUSES` is `PENDING`, `APPROVED`, `APPROVED_PENDING_PAYMENT`
 and `SCHEDULED`; `OCCUPIED_EVENT_STATUSES` is `SCHEDULED` (a published event stays
-`SCHEDULED` until it completes);
+`SCHEDULED` until it completes), and a `DRAFT` webinar or class occupies through
+its placed sessions (below);
 trials occupy at `SCHEDULED` and `AWAITING_PAYMENT`, because a paid trial holds
 the learner's picked time from the request until it is paid or the
 expire-unpaid-trials sweep releases it (no dead-hold arm frees it earlier, so a
@@ -311,6 +316,32 @@ session, a co-host seat or the expert's own booking as a client
 asks both questions the grid and allocator once asked separately: busy if
 connected to a live slot **or** if the appointment runs under one of their
 plans.
+
+**A draft's placed sessions hold time.** `buildOccupiedAppointmentFilter` has a
+second arm for a webinar and a class: status `DRAFT` with at least one session
+that is confirmed (`isTentative: false`) and passes `OCCUPYING_OCCURRENCE_WHERE`.
+Those are the rows the allocator writes for a draft and the rows
+`occurrence_no_confirmed_overlap` already arbitrates, so every reader of the
+shared definition sees what the database enforces: the grid, the pre-save
+check, the auto search, checkout and capture, the trial and reschedule pickers,
+the co-host checks and the reconcile's double-booking scan. An accepted
+co-host is busy too, through `buildCohostCommitmentFilter`, which rides the same
+status scoping. A draft whose sessions are all tentative (the editor writes them
+so when a draft is saved with a start date, unchecked, and publishing re-checks
+them) holds nothing. The arm qualifies the appointment, not each row: a draft
+holding both confirmed and tentative live sessions would have both counted by
+the readers that then list its sessions with `OCCUPYING_OCCURRENCE_WHERE`; no
+writer produces that mix (the allocator's first save over an editor-saved draft
+is a re-plan that deletes the tentative rows). The draft never blocks itself:
+a re-plan and a publish leave out the event's own appointment
+(`excludeAppointmentIds`), and an add leaves nothing out, so its own saved
+sessions are busy to its next pick, as they must be. The weekly pattern form's
+preview follows the save it leads to: planning a class that already has
+sessions again, it reads the grid with `replan=1`, which leaves the class's own
+appointment out for its owning host without changing the lead time
+(`__tests__/scheduling/class-pattern-scheduler-replan.test.tsx`).
+`__tests__/booking-algorithm/draft-event-occupancy.test.ts` pins the predicate
+and `draft-event-readers.test.ts` each reader on its own query.
 
 A hold that is no longer live must stop blocking, and the rule lives in two
 places asserted to agree by `hold-expiry-predicate.test.ts`:
@@ -348,20 +379,24 @@ of ISO datetimes. `AllocationMode` is the union `"auto" | "manual" |
 As of wave 5 (#1329), `allowPartial` lets the consultant say "place what fits
 now, the rest later". It defaults to false, is honoured only for the event's
 consultant or a privileged caller (`body.allowPartial === true && canOverride`),
-applies on the `auto` path and to a hand-picked batch of a class or a
-mentorship, and only to recurring event types — a
-consultation or webinar is one session, so it either fits or it does not. A
-partial success returns `partial`, `placedSessions`, `requiredSessions` and
-`unplacedSessions`; a refusal returns `SLOT_SHORTAGE` with `placeableSessions`
-so the client can offer the partial option instead of a dead end. The consultee
-learns of it through the Novu workflow `appointment-partially-scheduled`.
-The grid offers the partial save for a mentorship and for a class. A class
-saved in part is added to by its next save while it is unsold (the allocator
-derives the add from the sessions it holds; see the booking skill's class
-rows), so the class dialog offers "Schedule N now" and says the rest can be
-added later from Timings and that the class cannot be sold until every session
-is scheduled (`CLASS_NOT_SCHEDULED` at checkout). The phone button
-(`MobileAutoSchedule`) exists for a consultation and a mentorship only.
+reaches the `auto` and `manual` paths, and applies only to recurring event
+types — a consultation or webinar is one session, so it either fits or it does
+not. A partial success returns `partial`, `placedSessions`, `requiredSessions`
+and `unplacedSessions`; a refusal returns `SLOT_SHORTAGE` with
+`placeableSessions` so the client can offer the partial option instead of a
+dead end. The consultee learns of it through the Novu workflow
+`appointment-partially-scheduled`. By hand (`assertPickedSessionCount` in
+`lib/booking/allocation/counts.ts`) a short pick is accepted on a fresh
+allocation and on a top-up, never while released sessions are being re-placed
+or an in-progress plan is re-planned, which want an exact count.
+The partial-offer dialog offers the partial save for a mentorship and for a
+class. A class saved in part is added to by its next save while it is unsold
+(the allocator derives the add from the sessions it holds; see the booking
+skill's class rows), so the class dialog offers "Schedule N now" and says the
+rest can be added later from Timings and that the class cannot be sold until
+every session is scheduled (`CLASS_NOT_SCHEDULED` at checkout). The tray's
+"Save N now", a short pick by hand, is offered for a mentorship only. The phone
+button (`MobileAutoSchedule`) exists for a consultation and a mentorship only.
 
 The allocator lives in `lib/booking/allocation/`. `allocate` (`allocate.ts`) routes to
 one file per mode: `modes/auto.ts` (`autoAllocate`), `modes/manual.ts`
@@ -379,7 +414,11 @@ request keeps its time for every approver. `manualAllocate` computes
 new times, unless the caller may and does set `override` (the expert or
 staff), which skips that check for new times too. The override covers the
 host's own hours only: an accepted co-host's published hours and busy time are
-checked whether or not it is set. `useRequestedSlots` passes its requested times as `heldSlotStarts`
+checked whether or not it is set. On the grid it is set only by the allocate
+page's "Place outside my hours", which places a 1:1 or a mentorship
+(`TimePickerPolicy.placesOutsideHours`) and sends it only while a pick sits on
+closed time; the grid on Manage timings never offers or sends it, and the
+class weekly-pattern form always sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
 and takes no `override` argument. Do not add a re-check of held times against
 published hours at approval, and do not read an unchecked request door as
 acceptable. A consultation validator has no same-day rule: one consecutive
@@ -554,6 +593,14 @@ precedence order:
 | `outsideCoHostHours` | Outside a co-host's hours    | not available | people glyph; names the co-host |
 | `available`          | Open                         | open          | solid border, no glyph          |
 
+A booked cell over the host's own draft keeps the `fullyBooked` state and
+colours and is named "Draft class" (or "Draft webinar"): `draftEventLabel` in
+`lib/scheduling/week-grid-model.ts` feeds the cell's accessible name
+(`stateLabelOf`) and the block's label (`blockLabel`), and `busyTooltip` leads
+with the two ways to free the time, the draft's Timings page and Delete under
+Group programs. It is a label, not a state, so the legend still counts it as
+"Booked".
+
 "Just taken" outranks "Picked": a pick that the latest poll proves gone paints
 "Just taken" for exactly one committed render, then is deselected and announced
 (`useJustTaken` in `lib/scheduling/use-just-taken.ts`). "Needs attention" and
@@ -583,20 +630,33 @@ state.
 The week grid's layout is structure, not palette; `docs/calendar/allocate-heatmap-ux.md`
 owns it. Rules an agent must keep:
 
-- The grid is a continuous ruled canvas of 24 px half-hour rows (`WeekGrid.tsx`).
+- The grid is a continuous ruled canvas of half-hour rows that share the
+  frame's height, 24 to 40 px (`fittedRowPx` in
+  `lib/scheduling/week-grid-rows.ts`, set as `--grid-row` by `WeekGrid.tsx`).
   Closed time is a hatch on the gridcell (`CLOSED_CANVAS`); the `unavailable`
   token itself stays paint-free. The canvas lines, rules and header use the
   app's semantic colours (`border`, `foreground`, `background`, `muted`), so
   they follow the theme with the palette.
-- Rows are cropped by the "Open hours" window (`openHoursWindow` in
-  `lib/scheduling/week-grid-model.ts`); never fold rows into strips.
+- At most one stretch of rows is hidden: the longest run closed on all seven
+  days, at least four hours after an hour's padding, wherever it falls on the
+  viewer's clock (`hiddenRowStretch`). It is revealed in place from "Earlier",
+  "Later" or one labelled break row. Never hide a second stretch, a lunch gap,
+  or a row that holds a booking, a pick or a session of this booking.
 - Busy and picked runs render as `aria-hidden` blocks from `buildGridBlocks`
   (`lib/scheduling/grid-blocks.ts`) over cells that keep their names, focus and
   `data-slot-*` attributes; cells carry no visible text.
 - The click and the hover ghost share `expandToSession`; a click on a picked
   session removes the whole session (`splitIntoSessions`).
-- Picks, meters, legend and actions live in `SessionTray`; facts about the plan
-  live in `SchedulingContextBar`, never in stacked banners.
+- Picks, meters, the shortage, the ways forward and the actions live in
+  `SessionTray`; the legend opens from the "Key" button (`SlotKeyButton`);
+  facts about the plan live in `SchedulingContextBar`, never in stacked
+  banners, with the booking's dates as the one emphasised chip.
+- The allocate grid keeps its unsaved picks for the tab
+  (`lib/scheduling/pick-draft.ts`). A restored pick inside the loaded weeks is
+  checked with `describeAtom` before it is picked again; one in a week not
+  loaded yet is restored as it was and checked when that week loads. Never
+  skip the check for a loaded pick, and never drop a pick only because its
+  week is not loaded.
 
 ## 8. Per-day rows in the display zone
 
@@ -649,6 +709,37 @@ hours" under the notice (`components/scheduling/MobileAutoSchedule.tsx`): one
 auto-mode allocation of a consultation or subscription, with `topUp` (and
 `allowPartial`) for a plan that already holds confirmed sessions.
 
+## 10. The hours editor
+
+The Availability page and the onboarding wizard mount one editor; the rule set
+and the per-arm zone table are in `docs/onboarding/03-availability-contract.md`
+("The hours editor"). `useAvailabilityEditor`
+(`hooks/scheduling/use-availability-editor.ts`) holds the rows of both arms and
+every edit; `AvailabilityEditor`, `AvailabilityGrid` and `CopyDayHours`
+(`components/schedule/`) draw them; `utils/schedule/editor-slots.ts` turns
+stored rows into editor rows and holds `copyDayWindows`. Each mount keeps only
+its persistence: the page's digest, preview and save in
+`useConsultantSettingsForm`, the wizard's own shape in
+`utils/schedule/onboarding-hours.ts`. Change editing behaviour in the shared
+pieces, never in one mount.
+
+Both arms are shown and typed in one zone, the schedule's: the zone the stored
+weekly rows carry; with none, the account's zone, else the device's (onboarding
+uses the zone the sync will stamp). Custom rows stay instants; the zone only
+decides the day and clock time they are shown and typed at, and the custom
+calendar, its "today" and the Review step follow it. Never read the device's
+local date in the editor: calendar cells are plain dates computed in UTC
+(`plainDate`). The server gives a custom row no home zone. A custom row snaps
+on its own date, in the editor and the save alike, through one conversion
+(`customSlotInstants`), so pass the row's date key to
+`normaliseSlotToSchedulingGrid` whenever the row is a custom one. Weekly hours
+snap on the 1970 save probe date in both places, where Asia/Kathmandu is still
++05:30, so use Australia/Eucla to exercise a :45 lattice on the weekly arm
+(`availability-grid-snap.test.ts`).
+
+A schedule-type switch keeps both types' typed rows in both mounts; a save
+stores the selected type only, and the unselected type's note says so.
+
 ## Deprecated & Superseded Approaches
 
 - **No partial save for a class.** While a class's next save re-planned it, the
@@ -660,6 +751,16 @@ auto-mode allocation of a consultation or subscription, with `topUp` (and
   could place a webinar or class session at a time a co-host had not published.
   It now skips only the host's own check; staff get no way round a co-host's
   hours either.
+- **Custom dates typed in the device's zone, and a type switch that emptied
+  the other type.** The custom arm used the browser's zone and local date, and
+  the Availability page cleared the type being left on toggle. See §10.
+- **The onboarding-only schedule form** (`ConsultantPreferredScheduleForm`). A
+  second editor with unlabelled inputs that re-sorted rows on every keystroke
+  and typed weekly hours in the device's zone whatever zone the rows were
+  stamped with. Replaced by the shared editor in §10.
+- **The Open hours | Full day toggle (`openHoursWindow`), fixed 24 px rows
+  (`GRID_ROW_PX`) and the legend in the tray.** Retired; the current rules are
+  in §7 and the record is in `docs/calendar/allocate-heatmap-ux.md`.
 - **The locked palette with stripe angles.** An earlier grid told "outside
   period" and "past" apart only by a 45° versus 135° stripe and gave
   "rescheduling" the "partly booked" amber with a dashed border. The token table
@@ -670,6 +771,12 @@ auto-mode allocation of a consultation or subscription, with `topUp` (and
   horizontal rules, cross-hatch, wide stripe), past was faded with opacity, and
   the labels read Free, Selected, Partly booked, Outside period and Unavailable.
   Replaced by the family palette in `slot-palette.ts` and the labels in §7.
+- **A draft's placed sessions held time only in the database.** A webinar or
+  class counted as busy only when `SCHEDULED`, while the allocator confirms a
+  draft's sessions, so the grid painted their times Open, the auto search
+  picked them and the save was refused by the overlap constraint as "just
+  booked", on every retry; a co-host of the draft saw nothing at all. A draft
+  now occupies through its confirmed sessions (§5).
 - **Every hold painted "Booked", and one grid for every viewer.** A hold and an
   uncovered session read as an ordinary booking, and a learner saw each
   not-pickable reason as its own state. See the host-only flags (§4) and the

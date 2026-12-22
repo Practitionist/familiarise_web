@@ -23,7 +23,7 @@ import {
 } from "../../lib/novu/service";
 import { attemptTrigger } from "../../lib/novu/outbox";
 import { notificationScope } from "../../lib/novu/workflows";
-import { notificationHref } from "../../lib/novu/resolve-href";
+import { appointmentItemHref } from "../../lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "../../lib/novu/humanize";
 import {
   APPOINTMENT_REMINDER_EMAIL_TYPE,
@@ -665,10 +665,7 @@ async function remindPage(
         item.planTitle,
         item.appointmentType,
       );
-      const dashboardUrl = notificationHref(
-        item.organizationId,
-        "appointments",
-      );
+      const dashboardUrl = appointmentItemHref(item.appointmentId);
       const bellPayload = {
         ...notificationScope(item.organizationId),
         appointmentId: item.appointmentId,

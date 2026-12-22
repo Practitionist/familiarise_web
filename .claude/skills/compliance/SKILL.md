@@ -101,7 +101,7 @@ The intended use of this work is **another company**. So:
 - **Signal retention.** `Referral.ipHash` and `userAgent` are nulled 180 days after the referral is terminal, 180 days after creation if it never settles (`SIGNED_UP`, `QUALIFYING`, `HELD`), and in `scrubUser`; the user-agent is stored as sent, not hashed, and the privacy page says so; `Payment.payerVpaHash` and `payerPhoneHash` are nulled 2 years after capture and stay through erasure until then. The windows and predicates are in `lib/compliance/signal-retention.ts`, run by the daily `prune-audit-logs` job. Do not add a job or a Redis lock for them.
 - **Consent artifacts are kept 7 years** (`auditRetainedUntil`): proof of consent under DPDP s.6(10) plus the limitation periods, with counsel to confirm. No code.
 - **Policy copy names only integrated vendors.** The processor list is privacy section 4.2, the export's `sharedWithDataProcessors` and the table in `docs/compliance/02-dpdp-and-privacy.md`; Stripe, Neon, Google Analytics and Hotjar are not integrated and must not be named. Add a processor to all three together, and bump the matching `POLICY_DATES` entry (`app/(pages)/constants.ts`) on any change to a policy page. `TERMS_VERSION` moves only when a `PURPOSE_CODE_META` text changes.
-- **Grievance numbers.** The promise is 24 hours to acknowledge and 7 days to resolve (`lib/support/sla.ts`); 15 days, 48 hours and one month are statutory ceilings, never our promise.
+- **Grievance numbers.** The promise is 24 hours to acknowledge and 7 days to resolve (`lib/support/sla.ts`); 15 days, 48 hours and one month are statutory ceilings, never our promise. The automatic receipt is the acknowledgement (`receiptAcknowledgement()`), and support case files are deleted 1 year and case text 3 years after closing (`lib/support/evidence-retention.ts`).
 - **Privacy complaints are support cases.** `POST /api/compliance/grievances` opens a `PRIVACY_COMPLAINT` case; nothing writes `DpdpGrievance`. Any row left from the old form is outside the staff queue: the compliance grievance summary shows its count when above 0, and the contract migration that drops the table must raise while a row exists (both projects held 0 rows on 2026-12-18).
 - **Tax positions** that this posture rests on (s.9(5) not applicable, no s.52 TCS under the principal model, s.194R not applied, all pending the accountant) are in `docs/compliance/01-india-first-posture.md` and `docs/decisions/2026-11-09-tax-compliance-and-pricing-levers.md`.
 
@@ -154,7 +154,27 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   revocation row for the person themselves): it writes `streamDeleteIssuedAt`
   over the payload it read before the delete, issues nothing when another
   attempt wrote first, and lets a "not found" settle only a first delete; after
-  an issued, failed or unrecorded one the step stays owed for an operator. An
+  an issued, failed or unrecorded one the step stays owed for an operator. The
+  scrub writes the person's `USER` chat mark on its transaction (also on a
+  repeated scrub), so the chat reconciler re-reads every chat of theirs: a DM
+  with an erased side stays read-only, a group chat drops them and stays open.
+  The scrub's write of the `User` row orders it with any DM reopen, which shares
+  both people's rows first. The first call after the commit revokes their Stream
+  tokens and freezes their one-to-one chats, ahead of every other vendor call,
+  freezing even when the revoke fails; the `STREAM` step repeats both and owns
+  the retry. Each organisation's
+  `USER_ERASURE_PROCESSED` audit row names the membership
+  (`targetOrgMembershipId`) and the status the erasure replaced
+  (`details.previousStatus`), read from the memberships the scrub locks right
+  after the `User` row (lock order: user row, membership rows, expert profile;
+  a door that creates a membership or brings back a `REMOVED` one calls
+  `lockUnerasedUserTx(tx, userId, "key")` as its transaction's first statement
+  and refuses on false, or uses `"write"` when it also updates the user row;
+  a new session is checked after its insert by `refuseErasedSession`, and
+  `claimOnboardingCompletion` matches only `erasedAt: null`, so a new writer of
+  a person's details carries one of the two guards);
+  the chat reconciler reads it, and a row pruned
+  after its two-year `SYSTEM` retention reads as a departure. An
   async vendor delete follows the same shape: a durable intent before the call,
   the accepted task id saved before anything settles. Every external side effect has a step row: Novu,
   Stream, Razorpay, and `STORAGE` for the user's stored files (Supabase Storage,
@@ -215,9 +235,9 @@ an invalid officer configuration that must still allow eligible admins to stage.
 
 Retention and deadline workers preserve the original caller `startedAt` across maintenance checks, lease admission and batch slices. Check the budget after awaited selection/officer/chat work before admitting another write; timeouts leave continuation visible. Keep the existing consent-delete gate and stored retention deadlines. [Worker contracts and verification](../../../docs/jobs/compliance-retention-workers.md) also document the ticker owner and operator recovery.
 
-## Environments share one database
+## Which database each environment uses
 
-Every preview, the branch deploy and local development read and write production's rows, so treat a QA identity as a production identity: real operators keep 2FA on every deployment, only the exempt list in `lib/auth/qa-accounts.ts` skips it off production, and the seeded TOTP operators are repaired only by the owner with `scripts/auth/repair-qa-operator-2fa.ts --apply`. The vendor × environment matrix is [docs/start-here/10-environment-split.md](../../../docs/start-here/10-environment-split.md).
+Production reads `familiarise-prod`. Deploy previews, the `dev` branch deploy, local checkouts and CI share `familiarise-dev`, so another person's rows there are not yours to change, and anything in it that looks like a real person is treated as private. A preview is a public URL: real operators keep 2FA on every deployment, only the exempt list in `lib/auth/qa-accounts.ts` skips it off production, and the seeded TOTP operators are repaired only by the owner with `scripts/auth/repair-qa-operator-2fa.ts --apply`. The vendor × environment matrix is [docs/start-here/10-environment-split.md](../../../docs/start-here/10-environment-split.md).
 
 ## Retention windows
 

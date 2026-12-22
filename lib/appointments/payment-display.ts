@@ -250,6 +250,25 @@ export interface RefundRailAmounts {
   prorated: boolean;
   /** Nothing was paid, in money or in referral credit: a free booking. */
   freeBooking?: boolean;
+  /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
+  outageSessions?: number;
+  outageRefundPaise?: number;
+}
+
+/** The part of a quoted refund that is for sessions a platform problem took; empty when there is none. */
+export function outageRefundLine(
+  quote: Pick<
+    RefundRailAmounts,
+    "outageSessions" | "outageRefundPaise" | "currency"
+  >,
+): string {
+  const sessions = quote.outageSessions ?? 0;
+  if (sessions <= 0) return "";
+  const amount = formatCurrencyAmount(
+    quote.outageRefundPaise ?? 0,
+    quote.currency,
+  );
+  return ` ${amount} of it is for ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
 }
 
 /** The sentence for a booking that cost nothing; shared by the dialog, the toast and the preview. */
@@ -294,8 +313,8 @@ export function refundRailLine(
   const amount = `~${formatCurrencyAmount(amounts.estimatedRefundPaise, amounts.currency)}`;
   const terms = `(${amounts.refundPct}%${amounts.prorated ? ", prorated for sessions already held" : ""})`;
   return fundingRail === "INTERNAL"
-    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.`
-    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.`;
+    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.${outageRefundLine(amounts)}`
+    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${outageRefundLine(amounts)}`;
 }
 
 /**

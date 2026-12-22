@@ -288,6 +288,7 @@ async function dispatchCapturedPayment(params: {
         rail.notes,
         gatewayPaymentId,
         capturedPaise,
+        orderId,
       );
       return "applied";
     case "overage":

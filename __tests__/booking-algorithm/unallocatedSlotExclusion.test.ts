@@ -7,6 +7,7 @@
  *
  * Covers:
  * - buildOccupiedAppointmentFilter: generates OR clause for all 5 event types
+ *   and for a draft webinar's or class's confirmed sessions
  * - Availability-with-allocation grid: excludes slots overlapping occupied
  *   appointments (the legacy /api/scheduling/unallocated routes are deleted)
  * - Range overlap detection: partial, full, and enclosing overlaps
@@ -27,14 +28,35 @@ import { AppointmentStatus, TrialStatus } from "@prisma/client";
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe("buildOccupiedAppointmentFilter", () => {
-  it("should return 5 filter entries (consultation, subscription, webinar, class, trial)", () => {
+  // Consultation, subscription, webinar, class, a draft webinar and a draft class through their confirmed sessions, trial.
+  it("should return 7 filter entries, the trial last", () => {
     const filters = buildOccupiedAppointmentFilter("cp-001");
-    expect(filters).toHaveLength(5);
+    expect(filters).toHaveLength(7);
+    expect(filters.at(-1)).toHaveProperty("trial");
   });
 
-  it("should return 5 filter entries without consultantProfileId", () => {
+  it("should return 7 filter entries without consultantProfileId", () => {
     const filters = buildOccupiedAppointmentFilter();
-    expect(filters).toHaveLength(5);
+    expect(filters).toHaveLength(7);
+  });
+
+  it("should scope the draft webinar and class entries to the expert's plans and their confirmed sessions", () => {
+    const confirmedSession = {
+      some: expect.objectContaining({ isTentative: false, deletedAt: null }),
+    };
+    expect(buildOccupiedAppointmentFilter("cp-001").slice(4, 6)).toEqual([
+      {
+        webinar: {
+          status: "DRAFT",
+          webinarPlan: { expertProfileId: "cp-001" },
+        },
+        occurrences: confirmedSession,
+      },
+      {
+        class: { status: "DRAFT", classPlan: { expertProfileId: "cp-001" } },
+        occurrences: confirmedSession,
+      },
+    ]);
   });
 
   const occupyingTrial = expect.arrayContaining([
@@ -80,7 +102,7 @@ describe("buildOccupiedAppointmentFilter", () => {
 
   it("should include trial session filter for occupying statuses", () => {
     // AWAITING_PAYMENT occupies too: a paid trial holds its slot while the learner pays.
-    expect(buildOccupiedAppointmentFilter("cp-001")[4]).toMatchObject({
+    expect(buildOccupiedAppointmentFilter("cp-001").at(-1)).toMatchObject({
       trial: {
         is: { expertProfileId: "cp-001", status: { in: occupyingTrial } },
       },
@@ -98,7 +120,7 @@ describe("buildOccupiedAppointmentFilter", () => {
   });
 
   it("should include trial filter without consultantProfileId when not provided", () => {
-    const trial = buildOccupiedAppointmentFilter()[4];
+    const trial = buildOccupiedAppointmentFilter().at(-1);
     expect(trial).toMatchObject({
       trial: { is: { status: { in: occupyingTrial } } },
     });

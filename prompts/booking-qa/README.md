@@ -2,13 +2,13 @@
 
 Exhaustive, agent-run QA (822 cases) for everything that books time on Familiarise: consultations, subscriptions, webinars, classes and trials, from availability and the heat map through checkout, allocation, rescheduling, cancelling, refunds, background sweeps and every dashboard that reports them.
 
-Agents drive the product with the **Chrome DevTools MCP** (one browser instance, one tab) and read and seed data with the **Supabase MCP** (writes need owner approval). They report every outcome and every inconsistency, false statement, AI-slop copy, console or network error and missed chance to tell the user something useful. Developers fix from the report.
+Agents drive the product with the **Chrome DevTools MCP** (one browser instance, one tab) and read and seed data with the **Supabase MCP** on `familiarise-dev` (data writes there run without a prompt; DDL needs the owner). They report every outcome and every inconsistency, false statement, AI-slop copy, console or network error and missed chance to tell the user something useful. Developers fix from the report.
 
 This suite replaces `prompts/booking-algorithm-tests/` (agents 001–020), which described flows that no longer exist. Its still-valid hard cases (webhook disorder, abandoned sweep, refund owed, gateway failures, maintenance freeze, org scope and sponsor allocation, DST, duplicate submits, caps, returning a session, expert strikes) live on in the folders below.
 
 ## Read before running anything
 
-1. [`_shared/00-read-first.md`](_shared/00-read-first.md) — safety (shared database), Supabase CRUD with approval, browser lock, tools, run discipline.
+1. [`_shared/00-read-first.md`](_shared/00-read-first.md) — safety (the shared dev database), Supabase CRUD rules, browser lock, tools, run discipline.
 2. [`_shared/personas-and-fixtures.md`](_shared/personas-and-fixtures.md) — personas and their time zones, the dashboards to cross-check, base fixtures, clock control.
 3. [`_shared/reporting.md`](_shared/reporting.md) — verdicts, finding types, severity, evidence, the per-case block and the final report.
 4. [`_shared/sql-recipes.md`](_shared/sql-recipes.md) — ids, booking graph, money, overlap invariant, plan math, idempotency, cleanup.

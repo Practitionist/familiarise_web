@@ -1,14 +1,19 @@
 import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { settleCancelledSessionForOne } from "@/scripts/appointments/settle-cancelled-sessions";
 
-/** #1771 K-6 — run the 14-day make-up sweep for one host-cancelled session. */
+/** Runs the 14-day make-up sweep for one host-cancelled session; it refunds every seat, so REFUND is typed. */
 export const POST = withOpsAction(
   "classSeries.money",
   "sweep.settle-session",
-  { occurrenceId: z.string().min(1) },
+  {
+    occurrenceId: z.string().min(1),
+    ...requiredConfirmShape(TYPED_CONFIRM_WORDS.refund),
+  },
   {
     mode: "gateway",
     target: ({ body }) => ({

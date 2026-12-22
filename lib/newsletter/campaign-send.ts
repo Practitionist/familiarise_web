@@ -338,8 +338,9 @@ export async function runCampaignTick(
     select: { id: true, subject: true, htmlBody: true, textBody: true },
   });
   const failures: string[] = [];
+  // Past the send window a campaign claims nobody, but its outcomes are still copied and it can finish.
   for (const campaign of due) {
-    if (run.outOfTime()) break;
+    if (opts.signal?.aborted) break;
     run.result.campaigns += 1;
     try {
       await sendQueued(campaign, run);

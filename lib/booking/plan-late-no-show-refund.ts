@@ -78,7 +78,7 @@ export function lateNoShowRefundPaise(
 const PARTIAL_CREDIT_PREFIX = "partial-credit:";
 
 /** Queues one session of a credit-paid plan for an operator's credit return, once per session. */
-async function queuePartialCreditReturn(
+export async function queuePartialCreditReturn(
   tx: Tx,
   args: {
     paymentId: string;

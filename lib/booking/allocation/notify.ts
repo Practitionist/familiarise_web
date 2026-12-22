@@ -1,5 +1,5 @@
-// Stages the booked and partially-scheduled notices inside the allocation
-// transaction; the caller attempts them after commit.
+// Stages the booked and partially-scheduled notices, and a plan's started notice on its
+// first approval, inside the allocation transaction; the caller attempts them after commit.
 
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
@@ -15,6 +15,7 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { buyerBookingsHref, notificationHref } from "@/lib/novu/resolve-href";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
+import { stageSubscriptionStartedTx } from "@/lib/booking/subscription-started";
 
 /** The booked notice's recipients: the host and learners, then the plan's team, each once. */
 const withTeam = (userIds: string[], team: string[]): string[] => [
@@ -66,6 +67,8 @@ export async function stageAllocationNotices(
     organizationId: string | null;
     appointmentId?: string;
   } | null = null;
+  // A plan's first approval also tells the learner it has started.
+  let started: StagedNotificationBundle = {};
 
   if (eventType === "consultation") {
     // join-loading: allow read inside the allocation write transaction; joining a write-path read is a separate, named decision
@@ -143,7 +146,17 @@ export async function stageAllocationNotices(
         },
       },
     });
-    if (!row?.appointment) return {};
+    if (!row) return {};
+    started = await stageSubscriptionStartedTx(tx, {
+      mentorshipId: eventId,
+      learnerUserId: row.requestedBy.user.id,
+      learnerName: row.requestedBy.user.name,
+      planTitle: row.mentorshipPlan.title,
+      consultantName:
+        row.mentorshipPlan.expertProfile.user.name || "Consultant",
+      organizationId: row.appointment?.organizationId ?? null,
+    });
+    if (!row.appointment) return started;
     context = {
       userIds: [
         row.mentorshipPlan.expertProfile.user.id,
@@ -285,7 +298,7 @@ export async function stageAllocationNotices(
     };
   }
 
-  if (!context || context.userIds.length === 0) return {};
+  if (!context || context.userIds.length === 0) return started;
 
   const payload = {
     ...notificationScope(context.organizationId),
@@ -328,13 +341,14 @@ export async function stageAllocationNotices(
     );
   }
   return {
-    bells: results.flatMap((r) => (r.staged ? [r.staged] : [])),
-    emails: await firstPlacementConfirmation(
-      tx,
-      eventType,
-      context,
-      placedKeys,
-    ),
+    bells: [
+      ...results.flatMap((r) => (r.staged ? [r.staged] : [])),
+      ...(started.bells ?? []),
+    ],
+    emails: [
+      ...(await firstPlacementConfirmation(tx, eventType, context, placedKeys)),
+      ...(started.emails ?? []),
+    ],
   };
 }
 

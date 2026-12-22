@@ -125,6 +125,7 @@ const TEXT_ID_COLUMNS: Record<string, string> = {
   "NotificationOutbox.transactionId": LABEL,
   "EmailEvent.svixId": VENDOR,
   "StreamRevocationOutbox.planId": LABEL,
+  "ChatChannel.streamChannelId": VENDOR,
   "EmailEvent.resendId": VENDOR,
   "CampaignRecipient.providerMessageId": VENDOR,
   "Passkey.credentialID": VENDOR,

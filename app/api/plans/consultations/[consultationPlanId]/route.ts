@@ -35,6 +35,7 @@ import {
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
 import { freezeConsultationPrice } from "@/lib/booking/sold-terms";
 import { canViewPlanById } from "@/lib/data/plan-viewable";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import {
   SessionLookupFailedError,
@@ -198,6 +199,7 @@ export async function PUT(
       });
     });
 
+    await purgePlanSurfaces(existingPlan);
     return NextResponse.json(
       {
         data: planJson(consultationPlan),
@@ -264,6 +266,7 @@ export async function PATCH(
       },
     });
 
+    await purgePlanSurfaces(existingPlan);
     return NextResponse.json(
       {
         data: {
@@ -321,6 +324,7 @@ export async function DELETE(
       );
     }
 
+    await purgePlanSurfaces(consultationPlan);
     return NextResponse.json(
       { data: planJson(consultationPlan) },
       { status: 200 },
