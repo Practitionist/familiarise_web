@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Library, Plus } from "lucide-react";
 
@@ -128,18 +128,18 @@ export function CatalogClient({
   });
 
   // Stable per-kind callbacks so CatalogPanel's memoized columns are not
-  // invalidated on every parent render — which would undo the point of the
-  // split. `setArchived.mutate` is referentially stable across renders.
-  const archiveWebinar = useCallback(
-    (planId: string, restore: boolean) =>
-      setArchived.mutate({ kind: "WEBINAR", planId, restore }),
-    [setArchived],
-  );
-  const archiveClass = useCallback(
-    (planId: string, restore: boolean) =>
-      setArchived.mutate({ kind: "CLASS", planId, restore }),
-    [setArchived],
-  );
+  // invalidated on every parent render; `mutate` keeps its identity.
+  const { mutate } = setArchived;
+  const toggleArchive = useMemo(() => {
+    const toggle = (kind: Kind) => (planId: string, restore: boolean) =>
+      mutate({ kind, planId, restore });
+    return {
+      CONSULTATION: toggle("CONSULTATION"),
+      MENTORSHIP: toggle("MENTORSHIP"),
+      WEBINAR: toggle("WEBINAR"),
+      CLASS: toggle("CLASS"),
+    };
+  }, [mutate]);
 
   const expertNamesById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -154,12 +154,43 @@ export function CatalogClient({
   // view opens the first kind that has archived rows.
   const searchParams = useSearchParams();
   const showArchived = isArchivedCatalogView(searchParams?.get("status"));
-  const hasArchived = (rows?: CatalogRow[]) =>
-    rows?.some((r) => r.archivedAt !== null) ?? false;
-  const defaultTab =
-    showArchived && !hasArchived(data?.webinars) && hasArchived(data?.classes)
-      ? "classes"
-      : undefined;
+  const lists: {
+    value: string;
+    label: string;
+    kind: Kind;
+    rows: CatalogRow[];
+  }[] = [
+    {
+      value: "webinars",
+      label: "Webinars",
+      kind: "WEBINAR",
+      rows: data?.webinars ?? [],
+    },
+    {
+      value: "classes",
+      label: "Classes",
+      kind: "CLASS",
+      rows: data?.classes ?? [],
+    },
+    // Nothing here creates a 1:1 plan, so its list shows only where the organisation owns one.
+    ...[
+      {
+        value: "consultations",
+        label: "Consultations",
+        kind: "CONSULTATION" as const,
+        rows: data?.consultations ?? [],
+      },
+      {
+        value: "mentorships",
+        label: "Mentorships",
+        kind: "MENTORSHIP" as const,
+        rows: data?.mentorships ?? [],
+      },
+    ].filter((list) => list.rows.length > 0),
+  ];
+  const defaultTab = showArchived
+    ? lists.find((list) => list.rows.some((r) => r.archivedAt !== null))?.value
+    : undefined;
 
   // No experts, nothing new to publish: an org plan needs somebody to deliver
   // it. Existing plans still list; only creation is gated.
@@ -255,38 +286,22 @@ export function CatalogClient({
         <UrlTabs
           defaultValue={defaultTab}
           tabs={[
-            {
-              value: "webinars",
-              label: "Webinars",
+            ...lists.map((list) => ({
+              value: list.value,
+              label: list.label,
               content: (
                 <CatalogPanel
-                  kind="WEBINAR"
-                  rows={data?.webinars ?? []}
+                  kind={list.kind}
+                  rows={list.rows}
                   isLoading={isLoading}
                   error={error}
-                  onToggleArchive={archiveWebinar}
+                  onToggleArchive={toggleArchive[list.kind]}
                   isMutating={setArchived.isPending}
                   expertNamesById={expertNamesById}
                   creationBlocked={blocked ? noExperts : undefined}
                 />
               ),
-            },
-            {
-              value: "classes",
-              label: "Classes",
-              content: (
-                <CatalogPanel
-                  kind="CLASS"
-                  rows={data?.classes ?? []}
-                  isLoading={isLoading}
-                  error={error}
-                  onToggleArchive={archiveClass}
-                  isMutating={setArchived.isPending}
-                  expertNamesById={expertNamesById}
-                  creationBlocked={blocked ? noExperts : undefined}
-                />
-              ),
-            },
+            })),
             ...(productsEnabled
               ? [
                   {

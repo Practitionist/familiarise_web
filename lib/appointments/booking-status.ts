@@ -389,7 +389,15 @@ function reasonOf(
   if (word === "Refunded" && f.refunded) {
     const at = asDate(f.refunded.at);
     const amount = formatCurrencyAmount(f.refunded.paise, f.refunded.currency);
-    return at ? `${amount} refunded on ${day(at)}.` : `${amount} refunded.`;
+    const money = at
+      ? `${amount} refunded on ${day(at)}.`
+      : `${amount} refunded.`;
+    // How it ended, and by whom, is read before what came back.
+    const ended =
+      stage === "CANCELLED" || stage === "DECLINED"
+        ? endedReason(cause, f, viewer, consultant, payer, day)
+        : "";
+    return [ended, money].filter(Boolean).join(" ");
   }
   switch (stage) {
     case "REQUESTED":

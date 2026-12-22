@@ -35,7 +35,6 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("../../lib/email", () => ({
   __esModule: true,
   sendNewsletterConfirmEmail: (...args: unknown[]) => mockSendConfirm(...args),
-  sendNewsletterWelcomeEmail: jest.fn(),
 }));
 
 const mockCaptureMessage = jest.fn();

@@ -24,6 +24,7 @@ import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { mayDeliverPlan } from "@/lib/enterprise/membership-guards";
 import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
@@ -80,6 +81,7 @@ const REMEDY_SELECT = {
               consultationPlan: {
                 select: {
                   title: true,
+                  organizationId: true,
                   expertProfileId: true,
                   expertProfile: { select: { user: PERSON } },
                 },
@@ -94,7 +96,7 @@ const REMEDY_SELECT = {
               expertProfileId: true,
               learnerProfile: { select: { user: PERSON } },
               expertProfile: { select: { user: PERSON } },
-              mentorshipPlan: { select: { title: true } },
+              mentorshipPlan: { select: { title: true, organizationId: true } },
             },
           },
         },
@@ -113,6 +115,8 @@ interface VoidedBooking {
   id: string;
   status: string;
   expertProfileId: string;
+  /** The organisation that owns the plan, or null for the expert's own. */
+  organizationId: string | null;
   expert: { id: string; name: string | null };
   learnerName: string | null;
   title: string;
@@ -127,6 +131,7 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       id: trial.id,
       status: trial.status,
       expertProfileId: trial.expertProfileId,
+      organizationId: trial.mentorshipPlan.organizationId,
       expert: trial.expertProfile.user,
       learnerName: trial.learnerProfile.user.name,
       title: trial.mentorshipPlan.title,
@@ -140,6 +145,7 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       id: consultation.id,
       status: consultation.status,
       expertProfileId: plan.expertProfileId,
+      organizationId: plan.organizationId,
       expert: plan.expertProfile.user,
       learnerName: consultation.requestedBy.user.name,
       title: plan.title,
@@ -225,7 +231,11 @@ async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
     },
   });
   const expert = ctx.booking.expert.name ?? "Your expert";
-  if (!profile || profile.deletedAt) {
+  if (
+    !profile ||
+    profile.deletedAt ||
+    !(await mayDeliverPlan(tx, ctx.booking, ctx.booking.expertProfileId))
+  ) {
     throw slotUnavailable(`${expert} is no longer taking bookings.`);
   }
   const result = await new ScheduleValidationService(tx).validate(

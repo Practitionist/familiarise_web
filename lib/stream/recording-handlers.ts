@@ -4,7 +4,7 @@
  */
 
 import type { z } from "zod";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import {
   type Prisma,
   RecordingStatus,
@@ -193,6 +193,7 @@ const NOTIFIABLE_STATUSES: RecordingStatus[] = [
 
 /** Claims outlive the webhook sweeper's 168-hour retry horizon. */
 const NOTICE_CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const READY_NOTICE_SCOPE = "stream.recording-ready";
 
 // Types for Stream webhook payloads
 export interface StreamRecordingStartedEvent {
@@ -432,10 +433,34 @@ function resolveRecordingNotificationMeta(
   };
 }
 
+/** Claims the ready bell for each of `userIds` not yet rung for this recording and returns those. */
+async function claimReadyBells(
+  tx: Pick<Tx, "idempotencyRecord">,
+  recordingId: string,
+  userIds: string[],
+): Promise<string[]> {
+  const claimed = await tx.idempotencyRecord.createManyAndReturn({
+    data: userIds.map((userId) => {
+      const key = `bell:${recordingId}:${userId}`;
+      return {
+        scope: READY_NOTICE_SCOPE,
+        key,
+        userId,
+        requestHash: key,
+        completedAt: new Date(),
+        expiresAt: new Date(Date.now() + NOTICE_CLAIM_TTL_MS),
+      };
+    }),
+    skipDuplicates: true,
+    select: { userId: true },
+  });
+  return claimed.map((row) => row.userId);
+}
+
 /**
  * Announce a live recording. A removed or expired row is never announced, and
- * the bell (`transactionId`) and email (per-recipient claim) are each
- * at-most-once, so a repeated ready event or a reconciler pass stays silent.
+ * the bell and the email each claim every recipient once, so a repeated ready
+ * event or a reconciler pass tells only a seat that joined in between.
  */
 export async function stageAndSendRecordingReadyNotifications(
   appointment: RecordingNotificationAppointment | null | undefined,
@@ -443,13 +468,20 @@ export async function stageAndSendRecordingReadyNotifications(
 ): Promise<void> {
   const row = await prisma.recording.findUnique({
     where: { id: recordingId },
-    select: { status: true, removedAt: true },
+    select: {
+      status: true,
+      removedAt: true,
+      meeting: { select: { occurrence: { select: { ordinal: true } } } },
+    },
   });
   if (!row || row.removedAt || !NOTIFIABLE_STATUSES.includes(row.status)) {
     return;
   }
   if (!appointment) return;
-  const userIds = await getEventAttendeeIds(appointment);
+  const userIds = await getEventAttendeeIds(
+    appointment,
+    row.meeting.occurrence.ordinal,
+  );
   if (userIds.length === 0) return;
 
   const { appointmentType, consultantName } =
@@ -459,18 +491,21 @@ export async function stageAndSendRecordingReadyNotifications(
   // Sequential: the email claim runs in a transaction, which holds the only
   // pooled connection under PG_POOL_MAX=1.
   const [bellOutcome] = await Promise.allSettled([
-    notifyRecordingAvailable(
-      userIds,
-      {
-        ...notificationScope(appointment.organizationId),
-        appointmentId: appointment.id,
-        appointmentType,
-        consultantName,
-        dashboardUrl,
-      },
-      `recording.ready:${recordingId}`,
-      { deferAttempt: true, entityRef: `recording:${recordingId}` },
-    ),
+    prisma.$transaction(async (tx) => {
+      const unrung = await claimReadyBells(tx, recordingId, userIds);
+      return notifyRecordingAvailable(
+        unrung,
+        {
+          ...notificationScope(appointment.organizationId),
+          appointmentId: appointment.id,
+          appointmentType,
+          consultantName,
+          dashboardUrl,
+        },
+        `recording.ready:${recordingId}`,
+        { tx, entityRef: `recording:${recordingId}` },
+      );
+    }),
   ]);
   const [emailOutcome] = await Promise.allSettled([
     stageDocumentAndRecordingEmailOnce(
@@ -482,7 +517,7 @@ export async function stageAndSendRecordingReadyNotifications(
         dashboardUrl,
       },
       {
-        scope: "stream.recording-ready",
+        scope: READY_NOTICE_SCOPE,
         key: (userId) => `recording-ready:${recordingId}:${userId}`,
         ttlMs: NOTICE_CLAIM_TTL_MS,
       },
@@ -958,7 +993,9 @@ export async function handleRecordingFailed(
       }));
 
     const appointment = meeting.occurrence.appointment;
-    const userIds = appointment ? await getEventAttendeeIds(appointment) : [];
+    const userIds = appointment
+      ? await getEventAttendeeIds(appointment, meeting.occurrence.ordinal)
+      : [];
 
     if (appointment) {
       await notifyRecordingFailedChunked(

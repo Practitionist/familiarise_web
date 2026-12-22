@@ -146,6 +146,7 @@ import {
   isFreeCreditIntent,
   isInternalFundedIntent,
   isPriceFreePayment,
+  REFUND_RETURNED_TO,
 } from "@/lib/payments/funding-rail";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -197,6 +198,7 @@ async function stageRefundNotice(
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
       note: outageRefundNote(reason, amountPaise),
+      returnedTo: REFUND_RETURNED_TO[rail],
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
     },
