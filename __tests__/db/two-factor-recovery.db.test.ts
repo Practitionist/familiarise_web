@@ -483,6 +483,14 @@ describe("using the link", () => {
       },
     ],
     [
+      "a link whose row a password change did not delete",
+      (id: string) =>
+        prisma.account.updateMany({
+          where: { userId: id, providerId: "credential" },
+          data: { updatedAt: new Date() },
+        }),
+    ],
+    [
       "a link for an account that is no longer an ADMIN",
       (id: string) =>
         prisma.user.update({ where: { id }, data: { role: "STAFF" } }),
