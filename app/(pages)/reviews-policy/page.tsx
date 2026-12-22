@@ -192,8 +192,9 @@ export default function ReviewsPolicyPage() {
 
               <Section title="8. Reporting a review">
                 <p>
-                  Anyone signed in can report a review they did not write, from
-                  the menu on the review, on one of these grounds:
+                  Anyone signed in can report a review of an expert that they
+                  did not write, from the menu on the review, on one of these
+                  grounds:
                 </p>
                 <ul>
                   {REVIEW_REPORT_REASONS.map((reason) => (
@@ -203,8 +204,12 @@ export default function ReviewsPolicyPage() {
                 <p>
                   You can have one open report on a review at a time. You get a
                   reference such as <code>RPT-XXXXXXXX</code>, and we tell you
-                  in the app and by email when it is decided. A person decides
-                  every report; no automated decision removes or hides a review.
+                  in the app and by email when it is decided.
+                </p>
+                <p>
+                  A review of a digital product can be reported by its seller. A
+                  person decides every report of either kind; no automated
+                  decision removes or hides a review.
                 </p>
               </Section>
 
