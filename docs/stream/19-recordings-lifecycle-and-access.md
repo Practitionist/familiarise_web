@@ -8,10 +8,10 @@ A recording is a `Recording` row hanging off a `Meeting`, which hangs off one `A
 
 ```mermaid
 stateDiagram-v2
-    [*] --> RECORDING: Start Recording
-    RECORDING --> PROCESSING: call.recording_stopped
-    PROCESSING --> READY: call.recording_ready
-    PROCESSING --> FAILED: call.recording_failed
+    [*] --> READY: call.recording_ready
+    [*] --> FAILED: call.recording_failed
+    FAILED --> READY: call.recording_ready
+    [*] --> AVAILABLE: host upload
 
     READY --> TRANSFERRING: transfer claim (CAS READY)
     TRANSFERRING --> AVAILABLE: size-verified R2 copy (CAS TRANSFERRING)
@@ -28,14 +28,14 @@ Each transition has one enforcer, and every write is a conditional `updateMany` 
 
 | Transition                                        | Enforcer                                                                                                    |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `PROCESSING` or placeholder to `READY`            | `handleRecordingReady` in `lib/stream/recording-handlers.ts`, CAS on the pre-ready statuses                 |
+| `FAILED` to `READY`                               | `handleRecordingReady` in `lib/stream/recording-handlers.ts`, CAS on `FAILED`                               |
 | `READY` to `TRANSFERRING` to `AVAILABLE`          | `lib/stream/recording-transfer-service.ts`; `transferredAt` is written only after a HEAD size check matches |
 | `READY` to `EXPIRED` (`COPY_LAPSED`)              | `expireLapsedCopies` in `lib/stream/recording-retention.ts`                                                 |
 | Stream copy deleted on `AVAILABLE`                | `deleteTransferredStreamCopies` in the same file, which clears `recordingUrl`                               |
 | `AVAILABLE` or `READY` to `EXPIRED` (`RETENTION`) | `expireGroup` in the same file, CAS on `retainableWhere`                                                    |
 | Any live status to `EXPIRED` by a person          | `DELETE /api/stream/recordings/:id`, the decline discard and erasure                                        |
 
-A failed copy never lands in `FAILED`; every transfer failure returns the row to `READY` so the next run retries it. `FAILED` is reached only through `call.recording_failed`.
+Starting or stopping a recording writes the `Meeting` flags only; the first `Recording` row appears with Stream's ready or failed event. The enum values `RECORDING` and `PROCESSING` are never written. A failed copy never lands in `FAILED`; every transfer failure returns the row to `READY` so the next run retries it. `FAILED` is reached only through `call.recording_failed`.
 
 ### The removal tombstone
 
@@ -234,7 +234,7 @@ flowchart TD
   E -- no --> UP[upcoming]
   E -- yes --> C{Learner, plan allows catch-up, another run's same ordinal ended with a playable recording?}
   C -- yes --> CU[catch_up: the most recently ended such run]
-  C -- no --> OWN[processing, not_recorded, declined, removed, expired or cancelled]
+  C -- no --> OWN[not_recorded, declined, removed, expired or cancelled]
 ```
 
 `sharedOrdinals` and `pickSharedSources` pick the shared slots; `readSharedRows` reads the pinned runs' sessions for a whole page in one query, issued only when a booking on the page has a pin, and filters their recordings to `AVAILABLE` on `PLATFORM` in the query itself.
@@ -245,7 +245,7 @@ The rule lives in `lib/stream/recording-slots.ts` as one pure core and one batch
 
 - **Pure core.** `recordingViewerOf` decides the viewer's role (hosts and 1:1 learners are matched by profile id), `sharedOrdinals` and `pickSharedSources` choose which sessions the pinned run fills, `catchUpOrdinals` and `pickCatchUpSources` which need a catch-up and from which run, and `buildRecordingView` turns the loaded rows into slots. None of them touch the database.
 - **Batched loader.** `loadRecordingViews` reads identity, bookings with their sessions, late-join floors, pinned-run sessions, catch-up candidates and retention labels once per request for any number of bookings.
-- **Shared by every caller.** The library, the per-appointment recordings route and page, and playback access (`crossRunPlaybackAccess`, `viewerPlaybackAccess`) all call the same core, so the list and playback cannot disagree. Each slot is in exactly one state: `recorded`, `shared`, `catch_up`, `upcoming`, `processing`, `not_recorded`, `declined`, `removed`, `expired`, `before_you_joined` or `cancelled`. A slot that is `not_recorded`, `declined`, `removed` or `expired` also carries a `missingReason`, and a `catch_up` or `shared` slot keeps the reason its own session has nothing to play (none when it has not been held).
+- **Shared by every caller.** The library, the per-appointment recordings route and page, and playback access (`crossRunPlaybackAccess`, `viewerPlaybackAccess`) all call the same core, so the list and playback cannot disagree. Each slot is in exactly one state: `recorded`, `shared`, `catch_up`, `upcoming`, `not_recorded`, `declined`, `removed`, `expired`, `before_you_joined` or `cancelled`. A slot that is `not_recorded`, `declined`, `removed` or `expired` also carries a `missingReason`, and a `catch_up` or `shared` slot keeps the reason its own session has nothing to play (none when it has not been held).
 
 ### Who may rename or delete
 
@@ -365,7 +365,6 @@ SESSION          RECORDING                              LENGTH
 | Cancelled         | "Cancelled" (every session of that ordinal was cancelled or moved and nothing was recorded); the row is muted                                                                                                                                                               |
 | Declined          | "Not recorded · <name> declined recording" (1:1 only)                                                                                                                                                                                                                       |
 | Not recorded      | "Not recorded"                                                                                                                                                                                                                                                              |
-| Being prepared    | "Being prepared"                                                                                                                                                                                                                                                            |
 | Upcoming          | "Upcoming"                                                                                                                                                                                                                                                                  |
 | Before you joined | "Before you joined"                                                                                                                                                                                                                                                         |
 | Expired           | "Expired"                                                                                                                                                                                                                                                                   |
@@ -401,7 +400,6 @@ type Slot = {
     | "shared"
     | "catch_up"
     | "upcoming"
-    | "processing"
     | "not_recorded"
     | "declined"
     | "removed"
@@ -462,7 +460,6 @@ type LibraryRecording = {
     | "removed"
     | "declined"
     | "not_recorded"
-    | "preparing"
     | "expired"
     | "upcoming"
     | "before_you_joined"
@@ -544,6 +541,7 @@ Recordings live in the private R2 bucket and are served by per-request presigned
 
 ## Deprecated & Superseded Approaches
 
+- **A "Being prepared" row between the stop and the ready event.** The slot state `processing` and the timeline state `preparing` were read from `RECORDING` or `PROCESSING` rows that nothing creates. An ended session with no row reads "Not recorded" until Stream's ready event.
 - **`resolveRecordingViewer` and `readRecordingSlots`.** They resolved the viewer and read slots once per booking, so a learner page issued hundreds of serial statements and hit the platform timeout. Superseded by the pure core plus `loadRecordingViews`; delete any remaining caller.
 
 - **Plan-wide class access.** A viewer with an entitled seat on any batch could play every batch of a class plan (`lib/stream/recording-attendee-scope.ts`, applied in the playback route), and the webinar arm let one share flag widen access to every run. Superseded by the slot-aware catch-up rule; delete the plan-wide arm.

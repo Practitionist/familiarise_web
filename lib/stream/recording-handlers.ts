@@ -337,16 +337,6 @@ export async function handleRecordingStopped(
       return;
     }
 
-    await prisma.recording.updateMany({
-      where: {
-        meetingId: meeting.id,
-        status: RecordingStatus.RECORDING,
-      },
-      data: {
-        status: RecordingStatus.PROCESSING,
-      },
-    });
-
     streamLogger.info("Meeting session updated - recording stopped", {
       sessionId: meeting.id,
       streamCallId,
@@ -358,13 +348,6 @@ export async function handleRecordingStopped(
     throw error;
   }
 }
-
-/** Statuses a recording_ready may promote to READY. */
-const PRE_READY_STATUSES: RecordingStatus[] = [
-  RecordingStatus.RECORDING,
-  RecordingStatus.PROCESSING,
-  RecordingStatus.FAILED,
-];
 
 /**
  * Handle call.recording_ready event
@@ -601,7 +584,7 @@ const ERASED_BEFORE_READY = {
 } satisfies Prisma.RecordingWhereInput;
 
 /**
- * Stamps a ready file onto one erased pre-ready row of the meeting, which
+ * Stamps a ready file onto one erased, unnamed row of the meeting, which
  * stays EXPIRED, then deletes Stream's copy. A failed delete leaves the
  * filename on the row for expire-recordings. Null when no such row is left.
  */
@@ -716,12 +699,7 @@ async function resolveReadyRecordingRecord(
   const existingRecording =
     byFilename ??
     (await prisma.recording.findFirst({
-      where: {
-        meetingId: params.meetingId,
-        status: {
-          in: PRE_READY_STATUSES,
-        },
-      },
+      where: { meetingId: params.meetingId, status: RecordingStatus.FAILED },
       orderBy: { createdAt: "desc" },
     }));
 
@@ -729,11 +707,10 @@ async function resolveReadyRecordingRecord(
     return createReadyRecordingOrAdoptRace(params);
   }
 
+  // Only a FAILED row is promoted to READY; any other is adopted as it stands.
   const canPromote =
     existingRecording.storageType !== "PLATFORM" &&
-    existingRecording.status !== "AVAILABLE" &&
-    existingRecording.status !== "TRANSFERRING" &&
-    PRE_READY_STATUSES.includes(existingRecording.status);
+    existingRecording.status === RecordingStatus.FAILED;
 
   if (!canPromote) {
     streamLogger.info("Recording already exists, adopting existing row", {
@@ -746,7 +723,7 @@ async function resolveReadyRecordingRecord(
   const [adopted] = await prisma.recording.updateManyAndReturn({
     where: {
       id: existingRecording.id,
-      status: { in: PRE_READY_STATUSES },
+      status: RecordingStatus.FAILED,
     },
     data: {
       title: params.title,

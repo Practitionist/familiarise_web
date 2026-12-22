@@ -109,10 +109,9 @@ graph TB
 
 ```mermaid
 stateDiagram-v2
-    [*] --> RECORDING: Start Recording
-    RECORDING --> PROCESSING: Stop Recording
-    PROCESSING --> READY: Processing Complete
-    PROCESSING --> FAILED: Processing Error
+    [*] --> READY: Processing Complete
+    [*] --> FAILED: Processing Error
+    FAILED --> READY: A later ready for the call
 
     READY --> TRANSFERRING: Transfer Initiated
     TRANSFERRING --> AVAILABLE: Transfer Success
@@ -129,13 +128,13 @@ stateDiagram-v2
 
 | Status         | Description                                    | Storage Type       | URL Available |
 | -------------- | ---------------------------------------------- | ------------------ | ------------- |
-| `RECORDING`    | Recording in progress                          | N/A                | No            |
-| `PROCESSING`   | Stream processing video                        | Stream S3          | No            |
 | `READY`        | Available on Stream S3                         | STREAM_S3          | Yes (14 days) |
 | `TRANSFERRING` | Being copied to R2                             | STREAM_S3          | Yes           |
 | `AVAILABLE`    | Copied to R2                                   | PLATFORM           | Yes           |
 | `EXPIRED`      | Past retention, or Stream copy lapsed uncopied | STREAM_S3/PLATFORM | No            |
 | `FAILED`       | Recording capture failed                       | N/A                | No            |
+
+Starting or stopping a recording writes the `Meeting` flags only, so no row exists until Stream's ready or failed event. The enum below still lists `RECORDING` and `PROCESSING`, which are never written.
 
 A failed copy never lands in `FAILED`: every transfer failure returns the row to `READY` so the next `transfer-recordings` run retries it. `FAILED` is reached only through `call.recording_failed`.
 
@@ -376,7 +375,7 @@ Every start in this app goes through the server SDK (`POST /api/stream/recording
 
 #### Which event may clear the REC flag
 
-A call can carry several recording segments (a host stops and restarts), and a reopen rotates the call id. A delayed event for segment 1, or for the old call, must not clear the flag of a live segment 2. `clearRecordingFlag` in `lib/stream/recording-handlers.ts` therefore clears `isRecording` with one conditional `updateMany`: the row's `streamCallId` must equal the event's call id, and `recordingStartedAt` must be null or no later than the event's time (`created_at` for a stop or a failure, `call_recording.end_time` for a ready). For example, if segment 1 stops at 10:30 and segment 2 starts at 10:40, a stop for segment 1 that arrives at 10:45 matches no row, so the flag stays on and the `RECORDING` rows are not moved to `PROCESSING`.
+A call can carry several recording segments (a host stops and restarts), and a reopen rotates the call id. A delayed event for segment 1, or for the old call, must not clear the flag of a live segment 2. `clearRecordingFlag` in `lib/stream/recording-handlers.ts` therefore clears `isRecording` with one conditional `updateMany`: the row's `streamCallId` must equal the event's call id, and `recordingStartedAt` must be null or no later than the event's time (`created_at` for a stop or a failure, `call_recording.end_time` for a ready). For example, if segment 1 stops at 10:30 and segment 2 starts at 10:40, a stop for segment 1 that arrives at 10:45 matches no row, so the flag stays on.
 
 #### call.recording_stopped
 
@@ -477,7 +476,7 @@ flowchart TD
 Stream retries a webhook, the stuck-event sweeper re-drives one for up to 168 hours, and the orphan reconciler re-lists calls daily, so every handler must be safe to run twice.
 
 1. **Event receipts.** `recordStreamEventReceipt` (`lib/stream/webhook-receipt.ts`) writes the receipt with one `create` before any handler runs; the unique `WebhookEvent.eventId` index is the duplicate check, and only a duplicate tries to re-claim an abandoned receipt (`reclaimAbandonedWebhookReceipt`: unprocessed, no error, claim older than 5 minutes, fewer than 5 reclaims). `processStreamEvent` (`lib/stream/webhook-dispatch.ts`) takes the claim the caller holds, from the route or from the sweeper's fenced `reclaimStaleProcessingWebhookEvent`, and fences its completion write on it; it no longer claims for itself.
-2. **One row per segment.** `handleRecordingReady` adopts an existing row for the same `(meetingId, streamRecordingId)` and promotes a placeholder only with a CAS on the pre-ready statuses; a concurrent create that loses the unique index adopts the winner.
+2. **One row per segment.** `handleRecordingReady` adopts an existing row for the same `(meetingId, streamRecordingId)` and promotes a `FAILED` row only with a CAS on that status; a concurrent create that loses the unique index adopts the winner.
 3. **Notices only for a live row.** `stageAndSendRecordingReadyNotifications` re-reads the row and announces nothing unless it is `READY`, `TRANSFERRING` or `AVAILABLE` with no `removedAt`, so a late ready for an `EXPIRED` or removed recording stays silent.
 4. **At-most-once notices.** Each recipient of the ready bell is claimed once in an `IdempotencyRecord` (scope `stream.recording-ready`, key `bell:<recordingId>:<userId>`) in the transaction that stages the bell, so a repeat rings only a seat that joined in between. The claim is needed because the outbox `transactionId` names the whole recipient list, and one new seat would otherwise ring everyone again. The failed bell is staged per recipient and dedupes on its `transactionId` (`recording.failed:<recordingId>`). The email dedupes on an `IdempotencyRecord` claim per recipient: scope `stream.recording-ready` with key `recording-ready:<recordingId>:<userId>`, and scope `stream.recording-failed` with key `recording-failed:<failedRowId>:<userId>`. `stageSpecOncePerRecipient` (`lib/email/senders/shared.ts`) renders outside the transaction, then inserts the claims with `skipDuplicates` and stages a `EmailOutbox` row only for the claims it won, in the same transaction. A repeat delivery, or a concurrent one, therefore stages no second email. Claims live 30 days, past the sweeper's horizon. A staging failure leaves no claim, and the ready handler rethrows it so the retried event stages the notice.
 5. **A ready for an unknown meeting dead-letters.** The handler throws `permanent: recording_ready for unknown meeting (<callId>)`, which the sweeper treats as terminal (`TERMINAL_ERROR_PREFIXES` in `lib/webhooks/event-log.ts`). If the meeting appears later, the orphan reconciler re-lists the call and creates the row.
@@ -1023,6 +1022,7 @@ The ticker job `stream-control-plane-drift` (`lib/stream/control-plane-drift.ts`
 
 ## Deprecated & Superseded Approaches
 
+- **In-flight recording rows.** A start was drawn as a `RECORDING` row that the stop moved to `PROCESSING`. No code ever created one, and the reads of both statuses are gone.
 - **Raw Stream payloads in `WebhookEvent.payload`, and a find-then-create receipt**: the full event, including participant names, was stored for 30 to 90 days, and every first delivery cost two round trips. Superseded by the schema-parsed payload and the single-`create` receipt above.
 - **`livestream` in `OWNED_CALL_TYPES`**: livestream is unused at launch, and an authentic event from a type this app does not run can collide with a real Meeting id. Removed; the drift detector guards that `user` holds no create-call on it.
 - **Shared `recordings/{id}/composite.mp4` R2 keys during transfer retries**: Using a single static object key across retry attempts allowed a stalled worker's late `deleteR2Object` cleanup on CAS loss to delete a newer winning attempt's published MP4. Superseded by attempt-scoped `recordings/{recordingId}/attempt-{attempt}.mp4` keys with asynchronous cleanup of prior `attempt-1..{attempt-1}.mp4` objects after `status = AVAILABLE` commits.

@@ -36,10 +36,6 @@ export const PLAYABLE: ReadonlySet<RecordingStatus> = new Set([
   RecordingStatus.TRANSFERRING,
   RecordingStatus.AVAILABLE,
 ]);
-const IN_FLIGHT: ReadonlySet<RecordingStatus> = new Set([
-  RecordingStatus.RECORDING,
-  RecordingStatus.PROCESSING,
-]);
 const ENDED_SESSION = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
 
 export type SlotState =
@@ -47,7 +43,6 @@ export type SlotState =
   | "shared"
   | "catch_up"
   | "upcoming"
-  | "processing"
   | "not_recorded"
   | "declined"
   | "removed"
@@ -773,19 +768,6 @@ function draftSlots(
         parts,
         removed: [],
         state: "upcoming",
-        missing: null,
-      };
-    }
-    const inFlight = slotSessions.some((s) =>
-      (s.meeting?.recordings ?? []).some((r) => IN_FLIGHT.has(r.status)),
-    );
-    if (inFlight) {
-      return {
-        ordinal,
-        rep,
-        parts,
-        removed: [],
-        state: "processing",
         missing: null,
       };
     }
