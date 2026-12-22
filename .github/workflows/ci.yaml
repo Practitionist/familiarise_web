@@ -323,8 +323,8 @@ jobs:
           phase: wait
 
       - name: Build the database from the migration history
-        # Only ever the throwaway container above: the job's URLs name nothing else.
-        # are the only URLs prisma.config.ts and lib/prisma.ts see. The history sets no
+        # Only ever the throwaway container above: these are the only URLs
+        # prisma.config.ts and lib/prisma.ts see. The history sets no
         # time zone, because that is a database setting; every database must be UTC.
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
