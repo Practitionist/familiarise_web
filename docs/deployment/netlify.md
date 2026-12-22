@@ -196,14 +196,12 @@ If this is set to `http://localhost:3000` in production (as it was initially), e
 Via the Netlify CLI:
 
 ```bash
-# Set for production only
+# Production only. The URL variables need no branch-deploy or preview value (see below).
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
 
-# Set for branch deploys (dev, etc.)
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
-
-# Set for ALL contexts at once (omit --context flag)
-netlify env:set SOME_VAR "value"
+# A value that differs between environments: set the non-production contexts, then production on its own
+netlify env:set SOME_VAR "$NON_PRODUCTION_VALUE" --context deploy-preview branch-deploy
+netlify env:set SOME_VAR "$PRODUCTION_VALUE" --context production
 
 # Remove a variable
 netlify env:unset VARIABLE_NAME
@@ -212,8 +210,7 @@ netlify env:unset VARIABLE_NAME
 netlify env:list --json
 ```
 
-> **Tip:** `--context production` and `--context branch-deploy` are separate calls.
-> Omitting `--context` sets the var in the `all` context (all contexts inherit it).
+> **A value on the `all` context is a value on production.** Omitting `--context` writes `all`, which every context inherits, so never omit it for a credential. Off production, `next.config.mjs` replaces `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` with the deploy's own `DEPLOY_PRIME_URL` and adds that origin to `BETTER_AUTH_TRUSTED_ORIGINS`. The [context table](./vendor-environment-separation.md#2-the-context-table) says which names differ per context.
 
 ### The legacy NextAuth variables
 
@@ -290,12 +287,10 @@ export const authClient = createAuthClient({
 **Netlify env vars** — fixed via CLI:
 
 ```bash
+# Production only. Off production the build replaces this with the deploy's own URL (next.config.mjs).
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
 netlify env:set BETTER_AUTH_TRUSTED_ORIGINS "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_TRUSTED_ORIGINS "https://familiarisenow.com" --context branch-deploy
 netlify env:set NEXT_PUBLIC_APP_URL "https://familiarisenow.com" --context production
-netlify env:set NEXT_PUBLIC_APP_URL "https://familiarisenow.com" --context branch-deploy
 ```
 
 ### Why the fix also helps referral links
@@ -797,8 +792,8 @@ Netlify project was first configured.
 **Fix:**
 
 ```bash
+# Production only. Off production the build replaces this with the deploy's own URL (next.config.mjs).
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
 ```
 
 > **Lesson:** Always audit your Netlify env vars after initial setup.
@@ -900,9 +895,8 @@ follow this checklist:
 - [ ] Create the git branch (e.g. `staging`)
 - [ ] Add it to `netlify api updateSite` `build_settings.allowed_branches`
 - [ ] If using a custom domain, set `branch_deploy_custom_domain` or `deploy_preview_custom_domain` at the site level
-- [ ] Run `netlify env:set BETTER_AUTH_URL "https://staging.familiarisenow.com" --context branch-deploy`
-- [ ] Run `netlify env:set BETTER_AUTH_TRUSTED_ORIGINS "..." --context branch-deploy`
-- [ ] Run `netlify env:set NEXT_PUBLIC_APP_URL "https://staging.familiarisenow.com" --context branch-deploy`
+- [ ] Set no URL variable for the new branch: the build uses the deploy's own URL. A `branch-deploy` value is shared by every branch deploy, `dev` included
+- [ ] Never copy a `production` credential to `branch-deploy`: a branch deploy uses the non-production database and vendor accounts ([context table](./vendor-environment-separation.md#2-the-context-table))
 - [ ] Update GCP OAuth credentials to add the new origin and redirect URI
 - [ ] Verify env vars: `netlify env:list --json | grep -i auth`
 - [ ] Ensure `NPM_FLAGS=--include=dev` is set (required for Next.js builds with `NODE_ENV=production`)
@@ -918,9 +912,8 @@ follow this checklist:
 netlify status
 netlify env:list --json
 
-# Fix auth env vars (replace URL as needed)
+# Fix production's auth env vars. Off production the build derives these URLs.
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
 netlify env:set BETTER_AUTH_TRUSTED_ORIGINS "https://familiarisenow.com" --context production
 netlify env:set NEXT_PUBLIC_APP_URL "https://familiarisenow.com" --context production
 

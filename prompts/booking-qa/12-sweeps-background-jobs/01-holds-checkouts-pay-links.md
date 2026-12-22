@@ -24,7 +24,7 @@ WHERE "jobName" IN ('cleanup-abandoned-payments','cleanup-tentative-occurrences'
 GROUP BY "jobName", environment, outcome ORDER BY "jobName", last_run DESC;
 ```
 
-**Expect:** no rows, or only rows with outcome `REFUSED` (a preview or branch deploy that was asked and stood down). Any other row means a local checkout ran that job against this database in the last day: ask the owner whose run it was before trusting a "before" or "after" value. The page agrees with the query.
+**Expect:** no rows, or only rows with outcome `REFUSED` (a preview or branch deploy that was asked and stood down). Any other row means a local checkout ran that job against this database in the last day: ask the owner whose run it was before trusting a "before" or "after" value. Then compare the page with the query, one environment at a time: the page opens on the deploy's own, `preview` on a preview, so pick the environment of the query row on it (`?env=development` for a local run). Look at the same 24 hours, and count only runs that finished, because the page leaves stand-downs (`REFUSED`) out of a job's last run. A job with such a row shows a last-run time that matches its newest one, give or take the run's duration; a job with none shows no run, or one older than 24 hours.
 
 **Probe further:** does System health (All jobs tab, a job's runs) show which environment and commit each run used? If not, MISSED-OPPORTUNITY (QA and ops can't tell which code ran).
 

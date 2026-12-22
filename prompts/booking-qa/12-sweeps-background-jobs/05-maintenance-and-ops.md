@@ -33,7 +33,7 @@ WHERE "startedAt" > :windowStart ORDER BY "startedAt";
 
 **Steps:** as AD on a preview open the All jobs tab of System health (`/dashboard/admin/system-jobs?tab=jobs`); press **Run** on `expire-stale-requests`; as ST do the same. Read each job's row (last run, status, items, errors).
 
-**Expect:** AD: `409` `JOB_RUN_PRODUCTION_ONLY` with human copy on the page (record); ST: refused by permission or the same 409 (record). The page lists every booking job in the README table with a last-run time that matches `SystemJobExecution` (SW-01). A job a typed confirm guards (financial) asks for it before any attempt.
+**Expect:** AD: `409` `JOB_RUN_PRODUCTION_ONLY` with human copy on the page (record); ST: refused by permission or the same 409 (record). The page lists every booking job in the README table. Its last-run times match `SystemJobExecution` when both are read for the same environment and the same hours (SW-01 says how). A job a typed confirm guards (financial) asks for it before any attempt.
 
 **Probe further:** does the page say before the press that jobs run only on production, or only after it? Quote the sentence. If it says nothing before the press, MISSED-OPPORTUNITY; if it says this preview shares production's database, FALSE-INFO.
 
