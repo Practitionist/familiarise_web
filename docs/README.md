@@ -208,7 +208,7 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 - [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
 - [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
-- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds: the dormant-chat sweep never reopens one, and `stream-sync` leaves an erased person's Stream user to their open erasure
+- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds, and `stream-sync` leaves an erased person's Stream user to their open erasure; the chat reconciler now keeps the freeze ([lifecycle](./stream/17-channel-lifecycle.md))
 
 ---
 
@@ -263,7 +263,7 @@ privacy and retention.
 - [05-money-remedies.md](./support/05-money-remedies.md) - Refund recommendations, the refund doors, staff caps and payout holds
 - [06-chat-access-and-intervention.md](./support/06-chat-access-and-intervention.md) - Case-linked chat read grants, transcripts and visible Familiarise Support intervention
 - [07-sla-sweep.md](./support/07-sla-sweep.md) - The leased sweep and its arms: notices, auto-close, cascade, purge and the chat backstop
-- [08-privacy-and-retention.md](./support/08-privacy-and-retention.md) - Export, erasure, the 180-day evidence purge and legal hold
+- [08-privacy-and-retention.md](./support/08-privacy-and-retention.md) - Export, erasure, the evidence purge (files 1 year, text 3 years) and legal hold
 - [09-org-scopes-and-visibility.md](./support/09-org-scopes-and-visibility.md) - Ownership scopes, who can see which record, and support beside feedback and reviews
 - [10-notifications.md](./support/10-notifications.md) - The durable outbox, recipients and guarded delivery
 - [11-schema-and-invariants.md](./support/11-schema-and-invariants.md) - Every support table, each invariant and the enforcer behind it
@@ -375,7 +375,7 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
 - [2026-10-26-launch-sweep-observability-and-money-holds.md](./decisions/2026-10-26-launch-sweep-observability-and-money-holds.md) - ADR-01 to ADR-12: money holds, invoice healing, tax identity, auth abuse controls, the three observability layers, ticker escalation and the Sentry quota posture
 - [2026-12-07-readiness-redis-fallback-fleet-switch.md](./decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md) - `/api/health/live` for liveness, `/api/health` answers 503 when Postgres is down, jobs read the Postgres window when Redis is down, the edge closes only money and booking writes, and the audited fleet-switch control
-- [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - CI stays on GitHub-hosted runners: the cuts applied, the roughly $15 a month hard-stop budget, the launch-pace target and the runner fallback
+- [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - Superseded by [CI in parallel jobs](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md): the earlier cuts to one CI job and the spend cap, from the time the repository was private
 
 ---
 
@@ -487,6 +487,9 @@ Generic software architecture patterns and learning material (not Familiarise-sp
 
 Internal team documentation — onboarding, testing guides, and contributor resources.
 
+- [02-how-we-ship.md](./team/02-how-we-ship.md) - The principle behind reviews, merges, releases and agent roles, the merge rule, what each check has caught, and how to take it to another team
+- [2026-12-22-release-and-review-rules.md](./decisions/2026-12-22-release-and-review-rules.md) - A release is a small job on the owner's go-ahead, and outside reviews get one pass on risky new work
+- [2026-12-22-ci-parallel-on-free-public-runners.md](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md) - CI in parallel jobs on free public runners, with the whole unit suite on every pull request
 - [01-who-does-what.md](./team/01-who-does-what.md) - The operations playbook for one founder (`ADMIN`) and a few interns (`STAFF`): roles and two-factor, the daily digest and the queues on Home, the weekly payout approval and the review of System health's Backlog tab, the two-person money rules, what each alert means, maintenance and staff changes, and what interns must never do
 - [platform-testing-playbook.md](./team/platform-testing-playbook.md) - Comprehensive platform feature walkthrough and testing checklists
 

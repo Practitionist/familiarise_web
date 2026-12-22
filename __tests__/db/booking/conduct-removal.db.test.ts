@@ -364,7 +364,6 @@ describe("removal", () => {
         userId,
         planId: webinar.appointmentId,
         planType: null,
-        counterpartUserId: null,
         createdAt: block.createdAt,
       }),
     ).toBeNull();

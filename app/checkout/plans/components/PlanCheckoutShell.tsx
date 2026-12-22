@@ -168,7 +168,7 @@ export interface CheckoutPlanAdapter {
   soldOutLabel?: string;
   /** Runs after billing-state validation; false stops the payment. */
   beforePay?: () => Promise<boolean> | boolean;
-  /** A refusal only this plan type handles; true when it did. */
+  /** A refusal this plan type reacts to; true when it also told the buyer, so the shell shows nothing more. */
   onCheckoutRefusal?: (errorData: CheckoutApiError) => boolean;
   /** Gateway-reported failures go through the refusal handler, not the card-decline wording. */
   paymentErrorsAsRefusals?: boolean;
@@ -547,7 +547,7 @@ export function PlanCheckoutShell({
     () => createRazorpayCheckoutHandlers(toast),
     [toast],
   );
-  const { paymentErrorsAsRefusals } = adapter;
+  const { paymentErrorsAsRefusals, onCheckoutRefusal } = adapter;
   const onPaymentError = useCallback(
     (error: CheckoutPaymentError) => {
       if (showPriceChange(error.body)) return;
@@ -570,11 +570,22 @@ export function PlanCheckoutShell({
         });
         return;
       }
+      // The pay button's refusal reaches the plan type that reacts to it.
+      if (
+        onCheckoutRefusal?.({
+          error: error.description ?? error.message,
+          errorType: error.errorType,
+          code: error.code,
+        })
+      ) {
+        return;
+      }
       razorpayHandlers.onPaymentError(error);
     },
     [
       appliedDiscount?.code,
       handleApiError,
+      onCheckoutRefusal,
       paymentErrorsAsRefusals,
       razorpayHandlers,
       refuseDiscount,

@@ -339,6 +339,24 @@ export function inboxBucketOf(
   return "later";
 }
 
+/**
+ * Where "Next request" goes: the grid of the first row, in the list's own
+ * order, that the expert must still answer and that is not the one on screen.
+ * Null when nothing else awaits them.
+ */
+export function nextRequestHref(
+  rows: readonly Pick<InboxRowInput, "id" | "bucket" | "hrefs">[],
+  currentId: string,
+): string | null {
+  const next = rows.find(
+    (row) =>
+      row.id !== currentId &&
+      row.bucket !== "waiting-on-them" &&
+      row.hrefs.allocate !== null,
+  );
+  return next?.hrefs.allocate ?? null;
+}
+
 const BUCKET_RANK: Record<InboxBucket, number> = {
   "answer-today": 0,
   "this-week": 1,

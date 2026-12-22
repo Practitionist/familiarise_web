@@ -1,7 +1,7 @@
 /**
  * Releases abandoned tentative holds: a tentative slot with no successful
  * payment, last written over 24 hours ago, whose booking is not under review,
- * live or being moved, is cancelled with a tombstone (`CANCELLED` plus
+ * a draft, live or being moved, is cancelled with a tombstone (`CANCELLED` plus
  * `deletedAt`); the row is never deleted. Runs every 15 minutes, started only
  * from the `tentative-occurrences` entry of `lib/cron/cleanup-registry.ts`.
  */
@@ -24,13 +24,14 @@ import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 const TENTATIVE_EXPIRATION_HOURS = 24;
 
 const REVIEWING = ["PENDING", "APPROVED_PENDING_PAYMENT"] as const;
-const LIVE_EVENT = ["SCHEDULED"] as const;
+// A draft keeps the times its host typed until publish confirms them or the event ends.
+const KEPT_EVENT = ["DRAFT", "SCHEDULED"] as const;
 // A trial holding its time: the unpaid-trial sweep ends an unpaid hold.
 const LIVE_TRIAL = ["AWAITING_PAYMENT", "SCHEDULED"] as const;
 
 /**
  * A live tentative hold with no successful payment whose parent is not under
- * review, a live event or a live trial, and whose booking has no open
+ * review, a draft or live event or a live trial, and whose booking has no open
  * reschedule request (a session released for a move is tentative until that
  * request ends); the release CAS re-states it under the row lock.
  */
@@ -59,13 +60,13 @@ function releasableTentativeWhere() {
         {
           OR: [
             { webinar: null },
-            { webinar: { status: { notIn: [...LIVE_EVENT] } } },
+            { webinar: { status: { notIn: [...KEPT_EVENT] } } },
           ],
         },
         {
           OR: [
             { class: null },
-            { class: { status: { notIn: [...LIVE_EVENT] } } },
+            { class: { status: { notIn: [...KEPT_EVENT] } } },
           ],
         },
         {

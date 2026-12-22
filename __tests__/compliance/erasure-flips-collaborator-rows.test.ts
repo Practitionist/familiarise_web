@@ -50,6 +50,7 @@ import { supportScrubModels } from "../fixtures/support-erasure-models";
 import {
   endedCollaboratorModel,
   erasureClient,
+  lockReads,
   quietBookingModels,
 } from "../fixtures/erasure-scrub-models";
 
@@ -72,7 +73,7 @@ const tx = {
     deleteMany: jest.fn(async () => ({ count: 0 })),
   },
   sessionAccessLog: { updateMany: jest.fn(async () => ({ count: 2 })) },
-  $queryRaw: jest.fn(async () => [{ ready: true }]),
+  $queryRaw: lockReads(),
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   referral: { updateMany: jest.fn(async () => ({ count: 1 })) },

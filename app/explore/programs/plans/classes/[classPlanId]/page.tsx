@@ -1,4 +1,5 @@
 import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
+import { PlanReviews } from "@/app/explore/programs/plans/components/PlanReviews";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
@@ -16,6 +17,7 @@ import {
 } from "@/lib/seo/event-plan-share";
 import { ClassDetails } from "./components/ClassDetails";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
+import { describeViewerZone } from "@/lib/time/viewer-zone";
 
 // Stream behind the static layout's instant skeleton; don't prerender at build (#932).
 export const dynamic = "force-dynamic";
@@ -66,6 +68,10 @@ export default async function ClassDetailsPage({
   }
 
   const viewerUserId = session?.user?.id ?? null;
+  // A saved profile zone is known here, so the first render already prints in it.
+  const viewerZone = describeViewerZone({
+    userTimezone: session?.user?.timezone ?? null,
+  });
   const batchAppointmentIds = classPlan.classes.flatMap((c) =>
     c.appointment ? [c.appointment.id] : [],
   );
@@ -95,6 +101,15 @@ export default async function ClassDetailsPage({
         enrolledAppointmentIds={enrolledAppointmentIds}
         waitingAppointmentIds={waitingAppointmentIds}
         viewerUserId={viewerUserId}
+        profileZone={viewerZone.own ? viewerZone.zone : null}
+        reviews={
+          <PlanReviews
+            plan={{ kind: "class", id: classPlan.id }}
+            publishedRating={classPlan.publishedRating}
+            ratedReviewerCount={classPlan.ratedReviewerCount}
+            viewerSignedIn={viewerUserId !== null}
+          />
+        }
       />
     </>
   );

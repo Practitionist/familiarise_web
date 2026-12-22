@@ -57,7 +57,7 @@ import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import {
   checkProposalPlaceable,
@@ -75,6 +75,7 @@ import {
 } from "@/lib/booking/transitions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { recordActForOrg, resolveOrgActor } from "@/lib/booking/org-actor";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import {
   isSuspendedInFundingOrg,
   membershipSuspendedError,
@@ -422,25 +423,27 @@ async function requestReschedule(
           let isParticipant = false;
           let initiatorRole: RescheduleInitiatorRole | null = null;
 
+          // On an organisation's 1:1 or mentorship plan the named expert moves
+          // the booking only while its active expert.
           if (appointment.consultation) {
-            const consultationConsultantId =
-              appointment.consultation.consultationPlan?.expertProfileId;
             const isConsultant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === consultationConsultantId) ||
-              isHostOrgOperator;
+              (await isNamedExpertOfPlan(
+                tx,
+                appointment.consultation.consultationPlan,
+                consultantProfileId,
+              )) || isHostOrgOperator;
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.consultation.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.mentorship) {
-            const subscriptionConsultantId =
-              appointment.mentorship.mentorshipPlan?.expertProfileId;
             const isConsultant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === subscriptionConsultantId) ||
-              isHostOrgOperator;
+              (await isNamedExpertOfPlan(
+                tx,
+                appointment.mentorship.mentorshipPlan,
+                consultantProfileId,
+              )) || isHostOrgOperator;
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.mentorship.requestedById;
@@ -1329,10 +1332,7 @@ async function requestReschedule(
             proposedAt,
             autoConfirmed,
           });
-          const dashboardUrl = notificationHref(
-            appointment.organizationId,
-            "appointments",
-          );
+          const dashboardUrl = appointmentItemHref(appointment.id);
           // A proposal, or a move that confirmed itself, reaches the party who
           // did not act whatever their switches say.
           const proposed = variant.outcome === "PROPOSED";

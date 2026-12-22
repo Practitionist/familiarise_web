@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The database tier (jest.db.config.ts) on a disposable Postgres 17 container
-# for the current worktree, behind the heavy lock. Never touches a shared
+# for the current worktree. Each heavy step queues in heavy.sh. Never touches a shared
 # database: the URL it builds must be @localhost:<port>/ci.
 # Usage: scripts/dev/db-tier-local.sh [--log-statements] <log-file> [jest args...]
 # --log-statements runs Postgres with log_statement=all and writes the
@@ -22,6 +22,7 @@ fi
 LOG_ARG="$1"
 shift
 
+HEAVY="$(cd "$(dirname "$0")" && pwd)/heavy.sh"
 ROOT="$(git rev-parse --show-toplevel)" || exit 2
 mkdir -p "$(dirname "$LOG_ARG")" || exit 2
 LOG_FILE="$(cd "$(dirname "$LOG_ARG")" && pwd)/$(basename "$LOG_ARG")"
@@ -47,19 +48,16 @@ docker info >/dev/null 2>&1 || die "docker is not running"
 
 NAME="fw-dbtier-$$-$(date +%s)"
 WORK="$(mktemp -d)"
-LOCK="${FW_HEAVY_LOCK:-/tmp/fw-heavy.lock}"
-HAVE_LOCK=false
 
-# The container with its data volume, the scratch directory and the lock go on every exit.
-trap 'docker rm -fv "$NAME" >/dev/null 2>&1; rm -rf "$WORK"; if [[ "$HAVE_LOCK" == true ]]; then rmdir "$LOCK"; fi' EXIT
+# The container with its data volume and the scratch directory go on every exit.
+trap 'docker rm -fv "$NAME" >/dev/null 2>&1; rm -rf "$WORK"' EXIT
 trap 'exit 130' INT TERM HUP
 
-# The heavy lock, as model-orchestration.md section 6b defines it.
-if ! mkdir "$LOCK" 2>/dev/null; then
-  echo "waiting for $LOCK"
-  until mkdir "$LOCK" 2>/dev/null; do sleep 15; done
-fi
-HAVE_LOCK=true
+heavy() { # heavy <label> <MB> <command...>
+  local label="$1" mem="$2"
+  shift 2
+  "$HEAVY" --label "$label" --mem "$mem" -- "$@"
+}
 
 HEAD_START="$(git rev-parse --short HEAD)"
 echo "head start: $HEAD_START"
@@ -136,8 +134,8 @@ for url in "$DATABASE_URL" "$DIRECT_URL"; do
 done
 echo "target: host=localhost port=$PORT database=ci container=$NAME"
 
-# Every worktree shares one generated client, so it is generated inside the
-# lock. File identity and times show a rewrite that a content hash would miss.
+# A worktree with a symlinked node_modules shares its client, so a generate elsewhere can rewrite it
+# mid-run. File identity and times show a rewrite that a content hash would miss.
 CLIENT=node_modules/.prisma/client
 client_fingerprint() {
   node -e '
@@ -165,7 +163,7 @@ client_schema_check() {
   ' "$CLIENT/index.js" "$schema"
 }
 
-"$BIN/prisma" generate || die "prisma generate failed"
+heavy generate 1024 "$BIN/prisma" generate || die "prisma generate failed"
 # The fingerprint comes first, so a swap after it still changes the last one.
 CLIENT_START="$(client_fingerprint)" || die "no generated client in $CLIENT"
 CLIENT_SCHEMA="$(client_schema_check prisma/schema.prisma)" ||
@@ -173,7 +171,7 @@ CLIENT_SCHEMA="$(client_schema_check prisma/schema.prisma)" ||
 [[ "$CLIENT_SCHEMA" == same ]] ||
   die "the generated client does not match prisma/schema.prisma: another generate replaced it; rerun"
 
-"$BIN/prisma" migrate deploy || die "prisma migrate deploy failed"
+heavy migrate 1024 "$BIN/prisma" migrate deploy || die "prisma migrate deploy failed"
 docker exec "$NAME" psql -U postgres -d ci -v ON_ERROR_STOP=1 -q -c "ALTER DATABASE ci SET timezone TO 'UTC'" ||
   die "could not set the database time zone"
 echo "migration history applied"
@@ -181,7 +179,7 @@ echo "migration history applied"
 # The diff wipes its shadow database. Without CI set, no base ref is needed here: CI compares with one.
 docker exec "$NAME" createdb -U postgres migrations_shadow ||
   die "could not create the shadow database"
-env -u CI SHADOW_DATABASE_URL="${DATABASE_URL%/ci}/migrations_shadow" \
+heavy migration-gate 1024 env -u CI SHADOW_DATABASE_URL="${DATABASE_URL%/ci}/migrations_shadow" \
   "$BIN/tsx" scripts/ci/check-migrations.ts || die "the migration gate failed"
 
 MARKER=fw-dbtier-jest-start
@@ -190,7 +188,7 @@ if [[ "$LOG_STATEMENTS" == true ]]; then
     die "could not write the statement-log marker"
 fi
 
-"$BIN/jest" -c jest.db.config.ts --maxWorkers=1 --coverage=false "$@"
+heavy db-jest 3072 "$BIN/jest" -c jest.db.config.ts --maxWorkers=1 --coverage=false "$@"
 JEST_RC=$?
 CLIENT_SWAPPED=false
 CLIENT_END="$(client_fingerprint)" || CLIENT_END=""

@@ -72,6 +72,11 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     refund: true,
     amount: afterKey("amountRefundedPaise"),
   },
+  "refund.unrecorded-share": {
+    label: "Refund left to a person",
+    refund: true,
+    amount: afterKey("amountRefundedPaise"),
+  },
   "support.refund.review": {
     label: "Support refund",
     refund: true,

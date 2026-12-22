@@ -6,6 +6,7 @@
 // as `price` is never read by code that reads `pricePaise`.
 
 const mockStore = new Map<string, unknown>();
+const mockTags = new Map<string, string[]>();
 const cacheKey = (keyParts: string[], args: unknown[]) =>
   JSON.stringify([keyParts, args]);
 
@@ -17,8 +18,10 @@ jest.mock("next/cache", () => ({
     <A extends unknown[], R>(
       fn: (...args: A) => Promise<R>,
       keyParts: string[],
+      options: { tags: string[] },
     ) =>
     async (...args: A): Promise<R> => {
+      mockTags.set(keyParts[0], options.tags);
       const key = cacheKey(keyParts, args);
       if (mockStore.has(key)) return mockStore.get(key) as R;
       const value = await fn(...args);
@@ -191,3 +194,16 @@ describe("Data Cache keys after the single review score", () => {
     },
   );
 });
+
+it.each(cases.filter((c) => c.reader() === db.expertProfile.findMany))(
+  "$name never serves an entry whose star sample held organisation-only reviews",
+  async ({ oldKey, args, read }) => {
+    mockStore.clear();
+    mockStore.set(cacheKey([oldKey, "v4"], args), OLD_SHAPE);
+    expect(await read()).not.toBe(OLD_SHAPE);
+    // The sample depends on plan visibility, so a plan write's `reviews` purge clears the entry.
+    expect(mockTags.get(oldKey)).toEqual(
+      expect.arrayContaining(["experts", "reviews"]),
+    );
+  },
+);

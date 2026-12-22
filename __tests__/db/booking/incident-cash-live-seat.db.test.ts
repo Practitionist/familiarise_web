@@ -155,6 +155,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
         userId: seat.userId,
         paymentId: seat.paymentId,
         trialId: null,
+        oneSession: false,
       }),
     ).resolves.toEqual({ kind: "done", refundedPaise: 100_000 });
 

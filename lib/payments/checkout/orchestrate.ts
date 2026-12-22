@@ -42,7 +42,7 @@ import { prepareSeatNotice } from "@/lib/payments/checkout/booked-notice";
 import {
   DIRECT_CHECKOUT_HOLD_MS,
   SEAT_CHECKOUT_HOLD_MS,
-  seatGatewayDeadline,
+  checkoutGatewayDeadline,
 } from "@/lib/payments/constants";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import {
@@ -87,6 +87,7 @@ import {
 } from "@/lib/payments/checkout/org-funding";
 import { commitCheckout } from "@/lib/payments/checkout/commit";
 import {
+  assertPlanNotHeldWithSessionsLeft,
   assertSubscriptionDemandRoom,
   resolveSubscriptionPurchase,
 } from "@/lib/payments/checkout/subscription-demand";
@@ -202,6 +203,7 @@ export async function handleCheckout(
   validatedData = orgFunding.validatedData;
   const {
     organizationId,
+    organizationName,
     programAssignmentId,
     fundingProgramId,
     callerMembershipId,
@@ -442,6 +444,8 @@ export async function handleCheckout(
     );
     const confirmsAtCheckout =
       isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment;
+    // The learner's booked notice names the organisation that paid on its rails.
+    const paidBy = isOrgSponsoredPayment ? organizationName : null;
 
     // STEP 4: Create payment intent (INSIDE LOCK)
 
@@ -469,6 +473,7 @@ export async function handleCheckout(
             ...openOrderTarget,
             expectedAmountPaise: amount,
             expectedDiscountCodeId: priced.discountCodeId,
+            expectedClassSessions: validatedData.classSessionsShown,
           })
         : { reusable: null, supersede: [] };
     if (supersededOrders.length > 0) {
@@ -521,9 +526,9 @@ export async function handleCheckout(
         // above findReusablePendingOrderPayment), so the page must open it.
         skipPayment: reusableOrder.isMockPayment,
         holdExpiresAt: reusableOrder.expiresAt
-          ? (appointmentType === "WEBINAR" || appointmentType === "CLASS"
-              ? seatGatewayDeadline(reusableOrder.expiresAt)
-              : reusableOrder.expiresAt
+          ? checkoutGatewayDeadline(
+              reusableOrder.expiresAt,
+              appointmentType,
             ).toISOString()
           : null,
         message: "Resuming your in-progress checkout.",
@@ -581,14 +586,20 @@ export async function handleCheckout(
     };
     await renewOrAbort(perAttemptTtl);
 
-    // A full expert is refused before any gateway order exists; the commit
-    // re-checks under the same lock. No transaction is open here.
+    // A buyer still holding this plan, or a full expert, is refused before any
+    // gateway order exists; the commit re-checks under the same lock. Runs after
+    // the resume above, whose own PENDING plan would otherwise refuse it.
     if (appointmentType === "MENTORSHIP") {
       const purchase = await resolveSubscriptionPurchase(
         prisma,
         validatedData,
         priced.learnerProfileId,
         subscriptionSchedulingPeriod,
+      );
+      await assertPlanNotHeldWithSessionsLeft(
+        prisma,
+        purchase,
+        priced.learnerProfileId,
       );
       await assertSubscriptionDemandRoom(
         prisma,
@@ -608,9 +619,10 @@ export async function handleCheckout(
     );
     // A seat's gateway window ends a grace before its hold, so a capture the
     // gateway accepted late still lands on a seat that counts.
-    const gatewayExpiresAt = isSeatCheckout
-      ? seatGatewayDeadline(holdExpiresAt)
-      : holdExpiresAt;
+    const gatewayExpiresAt = checkoutGatewayDeadline(
+      holdExpiresAt,
+      validatedData.appointmentType,
+    );
     // A gateway seat is committed with a pre-mint intent under the event key;
     // its order is minted after the key is released (see seat-pre-mint).
     const preMintSeat =
@@ -733,6 +745,7 @@ export async function handleCheckout(
               appointmentType: seatType,
               eventId: validatedData.eventId,
               userId,
+              paidBy,
             })
           : null;
 
@@ -775,6 +788,7 @@ export async function handleCheckout(
         exhaustedBell,
         priced,
         preparedSeatNotice,
+        paidBy,
       }).catch(async (err) => {
         // #1435 — post-rollback delivery for the one bell whose news IS the
         // refusal. Nothing else below is reached when the transaction fails.
@@ -871,15 +885,18 @@ export async function handleCheckout(
 
         const appointmentIdForChannels = result.appointmentId;
         if (appointmentIdForChannels) {
+          // The commit marked the chat; this is the best-effort first pass and the room pre-add.
           await scheduleAfter(async () => {
-            try {
-              const { ensureChannelsForAppointment } =
-                await import("@/lib/payments/webhooks/ensure-channels");
-              await ensureChannelsForAppointment(appointmentIdForChannels);
-            } catch (channelErr) {
-              console.error("[checkout.ensure-channels] failed:", channelErr);
-            }
-          }, "checkout.ensure-channels");
+            const { reconcileChatScopeNow } =
+              await import("@/lib/stream/chat-channel/reconcile");
+            await reconcileChatScopeNow(
+              "APPOINTMENT",
+              appointmentIdForChannels,
+            );
+            const { addPaidSeatsToOpenCalls } =
+              await import("@/lib/meetings/seat-call-members");
+            await addPaidSeatsToOpenCalls(appointmentIdForChannels);
+          }, "checkout.chat-channels");
         }
       }
 
@@ -890,8 +907,9 @@ export async function handleCheckout(
       } else if (isMockPayment) {
         message = "Mock payment completed and appointment created successfully";
       } else if (isOrgSponsoredPayment) {
-        message =
-          "Payment completed via organization funding. Appointment booked successfully.";
+        message = result.overageBell
+          ? "Your booking is confirmed. It went over your programme's limit, so an extra amount is due from you. We have sent you a link to pay it."
+          : "Payment completed via organization funding. Appointment booked successfully.";
         if (referralCreditsDropped) {
           message += ` ${REFERRAL_CREDITS_DROPPED_NOTICE}`;
         }
@@ -917,9 +935,9 @@ export async function handleCheckout(
           isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment,
         // #1861 L1 — Checkout's `timeout` is sized to this.
         holdExpiresAt: result.holdExpiresAt
-          ? (isSeatCheckout
-              ? seatGatewayDeadline(result.holdExpiresAt)
-              : result.holdExpiresAt
+          ? checkoutGatewayDeadline(
+              result.holdExpiresAt,
+              validatedData.appointmentType,
             ).toISOString()
           : null,
       };
@@ -955,7 +973,6 @@ export async function handleCheckout(
       const rolledBack =
         isRolledBackTransaction(dbError) ||
         dbError instanceof CheckoutDeadlineError;
-      console.error("Failed to create payment record:", dbError);
       // Classification for Sentry tagging ONLY — deliberately NOT the same
       // list `preservedMessages` below uses for the rethrow decision, so
       // adding a tagging-only pattern here can never change which message
@@ -1018,6 +1035,11 @@ export async function handleCheckout(
             // "ended" match "unintended", tagging real faults as routine.
             new RegExp(`\\b${msg}\\b`, "i").test(dbError.message),
           ));
+      // A modelled refusal is an answer to the buyer, logged below error level.
+      (isModelledOutcome ? console.warn : console.error)(
+        "Failed to create payment record:",
+        dbError,
+      );
       if (!rolledBack) {
         reportSentryError(dbError, {
           subsystem: "payments",

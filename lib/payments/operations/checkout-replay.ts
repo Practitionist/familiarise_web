@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 import type { z } from "zod";
 import prisma from "@/lib/prisma";
 import type { checkoutSchema } from "@/schemas/checkout";
-import { isUnimplementedGateway } from "@/lib/payments/constants";
+import {
+  checkoutGatewayDeadline,
+  isUnimplementedGateway,
+} from "@/lib/payments/constants";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import { liveParticipant } from "@/lib/booking/participants";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
@@ -15,6 +18,7 @@ import {
   REFUND_STATUSES_RETURNING_MONEY,
 } from "@/lib/payments/webhooks/auto-refund-marker";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { sessionNumberSet } from "@/lib/booking/class-enrolment";
 
 type CheckoutInput = z.infer<typeof checkoutSchema>;
 
@@ -123,6 +127,7 @@ export async function replayByIdempotencyKey(
       appointment: {
         select: {
           deletedAt: true,
+          appointmentType: true,
           // The caller's own seat or party row, while it is live.
           participants: {
             where: liveParticipant(userId),
@@ -184,6 +189,24 @@ export async function replayByIdempotencyKey(
     existing.paymentStatus === "PENDING" &&
     !isUnimplementedGateway(existing.paymentGateway)
   ) {
+    const gatewayDeadline = existing.expiresAt
+      ? checkoutGatewayDeadline(
+          existing.expiresAt,
+          existing.appointment?.appointmentType,
+        )
+      : null;
+    // Past its gateway deadline the order cannot be paid; the next attempt's order reuse supersedes the row.
+    if (gatewayDeadline && gatewayDeadline.getTime() <= Date.now()) {
+      return NextResponse.json(
+        {
+          error:
+            "Your reserved time ran out before this payment finished. Wait a few minutes, then press Pay to start a new checkout.",
+          errorType: ErrorTypes.CHECKOUT_HOLD_EXPIRED,
+          timestamp: new Date().toISOString(),
+        },
+        { status: 409 },
+      );
+    }
     return NextResponse.json({
       success: true,
       reused: true,
@@ -194,8 +217,8 @@ export async function replayByIdempotencyKey(
       amount: Number(existing.amountPaise),
       currency: SETTLEMENT_CURRENCY,
       isMockPayment: existing.isMockPayment,
-      // #1861 L1 — Checkout's `timeout` is sized to the hold's end.
-      holdExpiresAt: existing.expiresAt?.toISOString() ?? null,
+      // Checkout's `timeout` is sized to the same gateway deadline a fresh attempt answers.
+      holdExpiresAt: gatewayDeadline?.toISOString() ?? null,
       message: "Resuming your in-progress checkout.",
     });
   }
@@ -214,8 +237,8 @@ export async function replayByIdempotencyKey(
 
 /**
  * The priced inputs behind one checkout attempt. A replay under the same key
- * with a different fingerprint (a coupon, credits, org or window changed) is a
- * new attempt, never the old order at the old price.
+ * with a different fingerprint (a coupon, credits, org, window or a class's
+ * shown sessions changed) is a new attempt, never the old order.
  */
 export function checkoutRequestFingerprint(input: CheckoutInput): string {
   const priced = [
@@ -230,6 +253,10 @@ export function checkoutRequestFingerprint(input: CheckoutInput): string {
     input.organizationId ?? "",
     input.renewsSubscriptionId ?? "",
   ];
+  // A class attempt is also the session numbers its page showed.
+  if (input.classSessionsShown) {
+    priced.push(sessionNumberSet(input.classSessionsShown).join(","));
+  }
   return createHash("sha256").update(JSON.stringify(priced)).digest("hex");
 }
 

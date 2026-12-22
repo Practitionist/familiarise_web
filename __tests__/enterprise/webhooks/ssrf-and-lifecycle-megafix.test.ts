@@ -380,6 +380,15 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
         findUnique: jest.fn().mockResolvedValue({ expertProfileId: null }),
         update: jest.fn().mockResolvedValue({}),
       },
+      // The scrub's locked read: the membership as its write finds it.
+      $queryRaw: jest.fn().mockResolvedValue([
+        {
+          id: "mem-erase-1",
+          organizationId: "org-1",
+          role: "EXPERT",
+          status: "ACTIVE",
+        },
+      ]),
       orgMembership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       programAssignment: { ...zeroCount(), ...emptyFind() },
       payoutAccount: zeroCount(),
@@ -405,6 +414,9 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       consentArtifact: zeroCount(),
+      chatChannelDirtyMark: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
       webhookEndpoint: {
         findMany: jest.fn().mockResolvedValue([{ id: "ep-1" }]),

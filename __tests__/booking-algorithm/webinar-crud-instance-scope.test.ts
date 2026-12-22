@@ -9,6 +9,7 @@
  */
 
 const mockTx = {
+  chatChannelDirtyMark: { createMany: jest.fn() },
   webinarPlan: { update: jest.fn() },
   webinar: {
     findUnique: jest.fn(),
