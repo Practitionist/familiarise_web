@@ -82,6 +82,8 @@ const plan = {
   waitlistEnabled: false,
   imageUrl: null,
   level: "BEGINNER",
+  publishedRating: null,
+  ratedReviewerCount: 0,
   collaborators: [],
   expertProfile: { id: "cp-1", user: { name: "Coach", image: null } },
   classes: [

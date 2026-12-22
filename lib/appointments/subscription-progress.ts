@@ -10,14 +10,14 @@ import {
 import { openProposalTarget } from "./consultee-affordances";
 
 /** A subscription the expert approved: its sold sessions are the plan's total. */
-export const SOLD_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set([
+const SOLD_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set([
   "APPROVED",
   "APPROVED_PENDING_PAYMENT",
   "COMPLETED",
 ]);
 
 /** Sold now, or before an open whole-booking move parked it at PENDING. */
-export function wasSold(
+function wasSold(
   status: string,
   moveOrigin: string | null | undefined,
 ): boolean {
@@ -32,7 +32,7 @@ type SoldTerms = Parameters<typeof schedulableSessionsOf>[0];
 type ProposalCarrier = Parameters<typeof openProposalTarget>[0][number];
 
 /** A sold plan totals its sessions sold minus refunded; a never-sold request counts its live rows. */
-export function soldPlanTotal(
+function soldPlanTotal(
   subscription: SoldTerms | null | undefined,
   status: string,
   appointments: readonly ProposalCarrier[],

@@ -259,6 +259,18 @@ describe("a renewal's start", () => {
     );
   });
 
+  it("leaves both the buyer's own open checkout and the renewed plan out of the demand", async () => {
+    db.mentorship.findUnique.mockResolvedValue(prior());
+    mockOwnOpenSubscriptionIds.mockResolvedValueOnce(["sub-own-open"]);
+    await read(`?renewsSubscriptionId=${PRIOR_ID}`);
+    expect(assessExpertFeasibility).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        planDemand: { excludeSubscriptionIds: ["sub-own-open", PRIOR_ID] },
+      }),
+    );
+  });
+
   it("rejects a renewal id that is not a uuid", async () => {
     expect((await read("?renewsSubscriptionId=abc")).status).toBe(400);
   });
