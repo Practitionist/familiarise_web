@@ -6,7 +6,7 @@
  * What managers see of an invitation's email and how they send it again:
  * the list's delivery state (never the error, the body or the row), "Send
  * again" with the same link and a new expiry, "Send all unsent", and the
- * organisation's daily invitation email limit.
+ * organisation's daily invitation email limit. An expired one gets a new link.
  */
 
 import { NextRequest } from "next/server";
@@ -41,16 +41,22 @@ const mockStageNotSent = jest.fn();
 const mockStop = jest.fn();
 const mockUse = jest.fn();
 
-const byWhere = (where: Partial<Inv>) =>
+type Where = { [K in keyof Inv]?: Inv[K] | { in: Inv[K][] } };
+const byWhere = (where: Where) =>
   store.invitations.find((i) =>
-    Object.entries(where).every(([k, v]) => i[k as keyof Inv] === v),
+    Object.entries(where).every(([k, v]) => {
+      const value = i[k as keyof Inv];
+      return typeof v === "object" && "in" in v
+        ? (v.in as unknown[]).includes(value)
+        : value === v;
+    }),
   ) ?? null;
 
 const mockTx = {
   orgMembership: { findFirst: jest.fn(async () => null) },
   user: { findUnique: jest.fn(async () => null) },
   invitation: {
-    findFirst: jest.fn(async ({ where }: { where: Partial<Inv> }) => {
+    findFirst: jest.fn(async ({ where }: { where: Where }) => {
       const found = byWhere(where);
       return found && { ...found };
     }),
@@ -82,6 +88,13 @@ const mockTx = {
         const inv = byWhere({ id: where.id }) as Inv;
         Object.assign(inv, data);
         return { ...inv };
+      },
+    ),
+    updateMany: jest.fn(
+      async ({ where, data }: { where: Where; data: Partial<Inv> }) => {
+        const inv = byWhere(where);
+        if (inv) Object.assign(inv, data);
+        return { count: inv ? 1 : 0 };
       },
     ),
     create: jest.fn(),
@@ -193,6 +206,11 @@ const callResend = (invitationId: string) =>
 const callSendUnsent = () =>
   sendUnsent(req("POST"), { params: Promise.resolve({ orgId: "org-1" }) });
 
+const createsInvitation = () =>
+  mockTx.invitation.create.mockImplementation(
+    async ({ data }: { data: Partial<Inv> }) => ({ ...inv("new"), ...data }),
+  );
+
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
   jest.clearAllMocks();
@@ -270,13 +288,14 @@ describe("GET: each invitation's email delivery", () => {
 
 describe("POST resend: Send again", () => {
   it("keeps the link, moves the expiry 14 days out, audits a re-send and sends one email", async () => {
-    store.invitations = [inv("a", { expiresAt: new Date(+NOW - DAY) })];
+    store.invitations = [inv("a")];
 
     const res = await callResend("a");
     const body = ResendInvitationResponseSchema.parse(await res.json());
 
     expect(res.status).toBe(200);
     expect(body.delivery).toBe("sent");
+    expect(body.newLink).toBe(false);
     const update = mockTx.invitation.update.mock.calls[0][0];
     expect(update.data).not.toHaveProperty("token");
     expect(update.data.expiresAt).toEqual(new Date(+NOW + 14 * DAY));
@@ -290,6 +309,39 @@ describe("POST resend: Send again", () => {
     );
     expect(mockAttemptOne).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["still marked pending", "PENDING"],
+    ["marked expired", "EXPIRED"],
+  ])(
+    "answers with a new link for an expired invitation %s, and emails that one",
+    async (_, status) => {
+      store.invitations = [
+        inv("a", { status, expiresAt: new Date(+NOW - DAY) }),
+      ];
+      createsInvitation();
+
+      const res = await callResend("a");
+      const body = ResendInvitationResponseSchema.parse(await res.json());
+
+      expect(res.status).toBe(200);
+      expect(body).toMatchObject({
+        newLink: true,
+        invitation: {
+          id: "new",
+          expiresAt: new Date(+NOW + 14 * DAY).toISOString(),
+        },
+      });
+      expect(store.invitations[0]).toMatchObject({
+        token: "tok-a",
+        status: "EXPIRED",
+        expiresAt: new Date(+NOW - DAY),
+      });
+      expect(mockStageEmail.mock.calls[0][0].inviteUrl).toBe(
+        "https://app.test/organizations/invite/tok-new",
+      );
+    },
+  );
 
   it("refuses a MAINTAINER on an OWNER invitation before any write", async () => {
     mockRequireOrgAccess.mockResolvedValue(access("MAINTAINER"));
@@ -439,6 +491,39 @@ describe("POST send-unsent: Send all unsent", () => {
   });
 });
 
+describe("POST send-unsent: what each invitation got", () => {
+  it("says how many expired ones got a new link", async () => {
+    store.invitations = [
+      inv("lapsed", { expiresAt: new Date(+NOW - DAY) }),
+      inv("live"),
+    ];
+    createsInvitation();
+
+    const body = SendUnsentInvitationsResponseSchema.parse(
+      await (await callSendUnsent()).json(),
+    );
+
+    expect(body).toMatchObject({ reissued: 2, sent: 2, newLinks: 1 });
+  });
+
+  it("leaves one alone whose email another request sent while this one ran", async () => {
+    store.invitations = [inv("a"), inv("b")];
+    mockAttemptOne.mockImplementation(async () => {
+      store.outbox.push(row("b", "SENT", null));
+      return { sent: true, stoppedBy: null };
+    });
+
+    const body = SendUnsentInvitationsResponseSchema.parse(
+      await (await callSendUnsent()).json(),
+    );
+
+    expect(mockStageEmail.mock.calls.map(([args]) => args.email)).toEqual([
+      "a@learner.test",
+    ]);
+    expect(body).toMatchObject({ reissued: 2, sent: 2, notSent: 0 });
+  });
+});
+
 describe("POST send-unsent: emails that keep failing", () => {
   it("reaches every unsent invitation in turn, though the first ones fail each time", async () => {
     store.invitations = Array.from({ length: 14 }, (_, i) =>
@@ -468,12 +553,7 @@ describe("the daily invitation email limit", () => {
     mockUse.mockResolvedValue([
       { used: 30, oldest: new Date(+NOW - 3_600_000) },
     ]);
-    mockTx.invitation.create.mockImplementation(
-      async ({ data }: { data: Partial<Inv> }) => ({
-        ...inv("new"),
-        ...data,
-      }),
-    );
+    createsInvitation();
 
     const res = await invite(
       req("POST", {

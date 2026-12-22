@@ -94,6 +94,59 @@ describe("BulkImportDialog continues a large import", () => {
     expect(posted(1)).toEqual(["b@acme.test"]);
   });
 
+  it("keeps an entry whose result is not known yet, asks again under the same import, and ends only with its result", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        answer({
+          results: [sent("a@acme.test")],
+          inFlight: ["b@acme.test"],
+          notReached: ["c@acme.test"],
+        }),
+      )
+      .mockResolvedValueOnce(
+        answer({
+          results: [sent("c@acme.test")],
+          inFlight: ["b@acme.test"],
+        }),
+      )
+      .mockResolvedValueOnce(
+        answer({ results: [{ ...sent("b@acme.test"), delivery: "sending" }] }),
+      );
+
+    open();
+
+    expect(await screen.findByText(/Invited 3/)).toBeInTheDocument();
+    expect(posted(1)).toEqual(["b@acme.test", "c@acme.test"]);
+    expect(posted(2)).toEqual(["b@acme.test"]);
+    const ids = fetchMock.mock.calls.map(
+      ([, init]) =>
+        BulkImportRequestSchema.parse(JSON.parse(init.body)).importId,
+    );
+    expect(ids[0]).toEqual(expect.any(String));
+    expect(new Set(ids).size).toBe(1);
+  });
+
+  it("imports the same people again under the same import after a lost answer", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new Error("The connection was lost."))
+      .mockResolvedValueOnce(
+        answer({
+          results: ["a", "b", "c"].map((n) => sent(`${n}@acme.test`)),
+        }),
+      );
+    open();
+    await screen.findByText(/connection was lost/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByText(/Invited 3/)).toBeInTheDocument();
+    const [first, second] = fetchMock.mock.calls.map(([, init]) =>
+      BulkImportRequestSchema.parse(JSON.parse(init.body)),
+    );
+    expect(first.importId).toEqual(expect.any(String));
+    expect(second).toEqual(first);
+  });
+
   it("stops when sending is stopped and keeps the people it did not reach", async () => {
     fetchMock.mockResolvedValueOnce(
       answer({

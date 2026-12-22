@@ -15,6 +15,11 @@ jest.mock(
   }),
 );
 
+const mockToast = jest.fn();
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: mockToast }),
+}));
+
 import { MemberInvitationsPanel } from "@/app/dashboard/organization/[orgId]/members/MemberInvitationsPanel";
 import type { InvitationRow } from "@/schemas/organizations";
 
@@ -28,6 +33,7 @@ const json = (body: unknown) => ({
 const invitation = (
   id: string,
   emailDelivery: InvitationRow["emailDelivery"],
+  overrides: Partial<InvitationRow> = {},
 ) => ({
   id,
   token: `tok-${id}`,
@@ -39,6 +45,7 @@ const invitation = (
   createdAt: "2026-12-21T00:00:00.000Z",
   inviterId: "u-owner",
   emailDelivery,
+  ...overrides,
 });
 
 beforeEach(() => {
@@ -67,11 +74,13 @@ beforeEach(() => {
           expiresAt: "2027-01-05T00:00:00.000Z",
         },
         delivery: "sent",
+        newLink: false,
         sendingStop: null,
       });
     }
     return json({
       reissued: 2,
+      newLinks: 0,
       sent: 2,
       notSent: 0,
       ownerOnly: 0,
@@ -127,6 +136,64 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     );
   });
 
+  it("offers an expired invitation again with a new link, and says after sending that the old one is dead", async () => {
+    const lapsed = { status: "EXPIRED", expiresAt: "2026-12-01T00:00:00.000Z" };
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/resend")
+        ? json({
+            invitation: {
+              id: "new",
+              status: "PENDING",
+              expiresAt: "2027-01-05T00:00:00.000Z",
+            },
+            delivery: "sent",
+            newLink: true,
+            sendingStop: null,
+          })
+        : json({
+            data: [
+              invitation("late", "sent", lapsed),
+              // Replaced already: its person holds a newer pending invitation.
+              invitation("done", "sent", lapsed),
+              invitation("next", "sent", { email: "done@learner.test" }),
+            ],
+            emailAllowance: { limit: 30, used: 3, freesAt: null },
+            sendingStop: null,
+          }),
+    );
+    renderPanel();
+
+    const again = await screen.findAllByRole("button", {
+      name: "Send again to late@learner.test",
+    });
+    expect(again[0]).toHaveAttribute(
+      "title",
+      expect.stringContaining("a new link"),
+    );
+    const toDone = screen.getAllByRole("button", {
+      name: "Send again to done@learner.test",
+    });
+    expect(toDone[0]).toHaveAttribute(
+      "title",
+      expect.stringContaining("the same link"),
+    );
+    expect(toDone).toHaveLength(again.length);
+    // A dead link is not offered for copying.
+    expect(
+      screen.getAllByRole("button", { name: "Copy invite link" }),
+    ).toHaveLength(again.length);
+
+    fireEvent.click(again[0]);
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: expect.stringMatching(/new link.*old link/),
+        }),
+      ),
+    );
+  });
+
   it("Send all unsent tries each invitation once, though every send fails", async () => {
     const answerOther = fetchMock.getMockImplementation()!;
     let posts = 0;
@@ -136,6 +203,7 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
       if (posts > 10) throw new Error("still posting");
       return json({
         reissued: 2,
+        newLinks: 0,
         sent: 0,
         notSent: 2,
         ownerOnly: 0,

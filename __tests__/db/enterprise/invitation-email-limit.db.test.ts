@@ -19,6 +19,7 @@ import {
   orgInvitationEmailUse,
   readInvitationEmailDelivery,
 } from "../../../lib/enterprise/invitation-email";
+import { issueOne } from "../../../lib/enterprise/invitation-sends";
 import { inRolledBackTransaction } from "../rollback-harness";
 
 const OLD_MODE = process.env.EMAIL_DELIVERY_MODE;
@@ -205,6 +206,206 @@ describe("organisation invitation emails", () => {
         "INVITE_RESENT",
       ]);
     });
+  });
+});
+
+describe("sending again an invitation whose time has run out", () => {
+  const lapsed = (tx: Tx, id: string, status: "PENDING" | "EXPIRED") =>
+    tx.invitation.update({
+      where: { id },
+      data: { expiresAt: new Date(Date.now() - 60_000), status },
+    });
+  const rowsOf = (tx: Tx, organizationId: string) =>
+    tx.invitation.findMany({
+      where: { organizationId },
+      select: { id: true, token: true, status: true },
+      orderBy: { createdAt: "asc" },
+    });
+
+  it.each([
+    ["Send again, still marked pending", "PENDING", true],
+    ["Send again, already marked expired", "EXPIRED", true],
+    ["Add people for the same address", "PENDING", false],
+  ] as const)(
+    "issues a new link and leaves the old one dead: %s",
+    async (_, status, reissue) => {
+      await inRolledBackTransaction(async (tx) => {
+        const w = await world(tx);
+        const { invitation: old } = await issueInvitation(
+          tx,
+          w.base(address()),
+        );
+        await lapsed(tx, old.id, status);
+
+        const again = await issueInvitation(tx, {
+          ...w.base(old.email),
+          ...(reissue ? { reissueId: old.id } : {}),
+        });
+
+        expect(again.newLink).toBe(true);
+        expect(again.invitation.token).not.toBe(old.token);
+        expect(again.invitation.expiresAt.getTime()).toBeGreaterThan(
+          Date.now() + INVITE_TTL_MS - 60_000,
+        );
+        expect(await rowsOf(tx, w.orgId)).toEqual([
+          { id: old.id, token: old.token, status: "EXPIRED" },
+          {
+            id: again.invitation.id,
+            token: again.invitation.token,
+            status: "PENDING",
+          },
+        ]);
+        const resent = await tx.orgAuditLog.findFirstOrThrow({
+          where: { organizationId: w.orgId, action: "INVITE_RESENT" },
+        });
+        expect(resent.description).toContain("new link");
+        expect(resent.details).toMatchObject({
+          newLink: true,
+          replacesInvitationId: old.id,
+        });
+      });
+    },
+  );
+
+  it("keeps the link of one that has not expired, and its audit row says so", async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      const { invitation } = await issueInvitation(tx, w.base(address()));
+      const again = await issueInvitation(tx, {
+        ...w.base(invitation.email),
+        reissueId: invitation.id,
+      });
+      expect(again.newLink).toBe(false);
+      expect(again.invitation.token).toBe(invitation.token);
+      const resent = await tx.orgAuditLog.findFirstOrThrow({
+        where: { organizationId: w.orgId, action: "INVITE_RESENT" },
+      });
+      expect(resent.details).toMatchObject({ newLink: false });
+    });
+  });
+
+  it("refuses an expired one once a newer invitation to the person is pending", async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      const { invitation: old } = await issueInvitation(tx, w.base(address()));
+      await lapsed(tx, old.id, "EXPIRED");
+      await issueInvitation(tx, w.base(old.email));
+
+      await expect(
+        issueInvitation(tx, { ...w.base(old.email), reissueId: old.id }),
+      ).rejects.toMatchObject({ code: "INVITATION_NOT_PENDING" });
+      expect(await rowsOf(tx, w.orgId)).toHaveLength(2);
+    });
+  });
+});
+
+describe("what counts against the day", () => {
+  it("counts every email Resend may have taken, whatever its row says now, and none it refused", async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      const row = async (data: {
+        status: "PENDING" | "DEAD_LETTER" | "SENT";
+        lastError?: string;
+        firstAttemptAt?: Date;
+      }) => {
+        const { invitation } = await issueInvitation(tx, w.base(address()));
+        await tx.emailOutbox.updateMany({
+          where: { entityRef: `orgInvite:${invitation.id}` },
+          data,
+        });
+      };
+      const called = new Date();
+      await row({ status: "SENT", firstAttemptAt: called });
+      await row({ status: "PENDING" });
+      // A call started and nothing says it was refused.
+      for (const lastError of [
+        "review:delivery_unconfirmed: timed out",
+        "review:provider_acceptance_unknown",
+        "review:idempotency_mismatch: another request holds the key",
+        "not replayed: ORG_INVITATION carried a single-use credential",
+      ]) {
+        await row({ status: "DEAD_LETTER", lastError, firstAttemptAt: called });
+      }
+      await row({
+        status: "PENDING",
+        lastError: "internal_server_error: try later",
+        firstAttemptAt: called,
+      });
+      const possible = 7;
+      // Refused, or never tried: the anchor is clear.
+      for (const lastError of [
+        "validation_error: bad address",
+        "stopped:daily_quota: not sent",
+        "suppressed:HARD_BOUNCE",
+        "capped:org_daily_invitations: not sent",
+      ]) {
+        await row({ status: "DEAD_LETTER", lastError });
+      }
+
+      expect((await orgInvitationEmailUse(tx, w.orgId, new Date())).used).toBe(
+        possible,
+      );
+    });
+  });
+});
+
+describe("one email for one intent, under concurrency", () => {
+  const orgs: string[] = [];
+  afterAll(async () => {
+    const ids = await prisma.invitation.findMany({
+      where: { organizationId: { in: orgs } },
+      select: { id: true },
+    });
+    await prisma.emailOutbox.deleteMany({
+      where: { entityRef: { in: ids.map((i) => `orgInvite:${i.id}`) } },
+    });
+  });
+  const emailsOf = (invitationId: string) =>
+    prisma.emailOutbox.count({
+      where: { entityRef: `orgInvite:${invitationId}` },
+    });
+
+  it("two overlapping Send all unsent requests stage one email", async () => {
+    const w = await world(prisma);
+    orgs.push(w.orgId);
+    const { invitation } = await prisma.$transaction((tx) =>
+      issueInvitation(tx, w.base(address())),
+    );
+    await prisma.emailOutbox.updateMany({
+      where: { entityRef: `orgInvite:${invitation.id}` },
+      data: { status: "DEAD_LETTER", lastError: "stopped:daily_quota: held" },
+    });
+    const again = () =>
+      issueOne({
+        ...w.base(invitation.email),
+        emailLimit: "refuse",
+        reissueId: invitation.id,
+        onlyIfUnsent: true,
+      });
+
+    const outcomes = await Promise.all([again(), again()]);
+
+    expect(outcomes.map((o) => o.kind).sort()).toEqual(["already", "issued"]);
+    expect(await emailsOf(invitation.id)).toBe(2);
+  });
+
+  it("an import entry posted again, at once or later, stages one email and answers with its state", async () => {
+    const w = await world(prisma);
+    orgs.push(w.orgId);
+    const entry = { ...w.base(address()), importId: randomUUID() };
+
+    const first = await Promise.all([issueOne(entry), issueOne(entry)]);
+    const later = await issueOne(entry);
+
+    expect(first.map((o) => o.kind).sort()).toEqual(["already", "issued"]);
+    expect(later).toMatchObject({ kind: "already", delivery: "sending" });
+    const { id } = await prisma.invitation.findFirstOrThrow({
+      where: { organizationId: w.orgId },
+    });
+    expect(await emailsOf(id)).toBe(1);
+    // Another import is another intent.
+    await issueOne({ ...entry, importId: randomUUID() });
+    expect(await emailsOf(id)).toBe(2);
   });
 });
 

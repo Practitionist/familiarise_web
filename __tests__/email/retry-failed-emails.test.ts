@@ -514,6 +514,36 @@ describe("runEmailRetryTick — terminal and expired rows (#1298)", () => {
     },
   );
 
+  it.each(["PASSWORD_RESET", "ORG_INVITATION"])(
+    "puts a %s row whose send was started but never settled up for review, as possibly delivered",
+    async (emailType) => {
+      const stub = makePrismaStub(
+        makeRow({
+          emailType,
+          firstAttemptAt: new Date(FROZEN_NOW_MS - 600_000),
+        }),
+      );
+      const resend = mockResend(async () => ({
+        data: { id: "re-never" },
+        error: null,
+        headers: null,
+      }));
+
+      const result = await runEmailRetryTick({
+        prisma: stub.prisma,
+        resend,
+        now: () => FROZEN_NOW_MS,
+      });
+
+      expect(resend.send).not.toHaveBeenCalled();
+      expect(result.deadLettered).toBe(1);
+      expect(stub.updates[0].data).toMatchObject({
+        status: "DEAD_LETTER",
+        lastError: expect.stringMatching(/^review:delivery_unconfirmed/),
+      });
+    },
+  );
+
   it("still relays a collaborator invitation, which links only to the dashboard", async () => {
     const stub = makePrismaStub(makeRow({ emailType: "collaborator_invited" }));
     const resend = mockResend(async () => ({
