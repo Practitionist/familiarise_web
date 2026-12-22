@@ -1,4 +1,8 @@
 import type { BetterAuthPlugin } from "better-auth";
+import {
+  getCurrentRequestState,
+  hasRequestState,
+} from "@better-auth/core/context";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import prisma from "@/lib/prisma";
 import {
@@ -16,6 +20,24 @@ const CREDENTIAL_MAIL_PATHS = new Set([
   "/request-password-reset",
   "/email-otp/send-verification-otp",
 ]);
+
+/**
+ * Sign-ins whose person was told to wait, by Better Auth's per-request state:
+ * the hooks and the callbacks share it, while sign-in hands its callback a
+ * clone of the `Request`.
+ */
+const refusedSignIns = new WeakSet<object>();
+
+/**
+ * Called while a request runs; answers, once its response is sent, whether it
+ * refused the code its callback was asked to mail. An unverified sign-in is
+ * decided after that callback starts.
+ */
+export async function codeRefusedLater(): Promise<() => boolean> {
+  if (!(await hasRequestState())) return () => false;
+  const request: object = await getCurrentRequestState();
+  return () => refusedSignIns.has(request);
+}
 
 /**
  * The refusal while the account's sending is stopped, the same for every
@@ -36,7 +58,8 @@ async function sendingStoppedError(): Promise<APIError | null> {
 /**
  * Sign-up, a new verification code and a reset link are refused honestly
  * while sending is stopped, before anything is created or sent. An unverified
- * sign-in, whose answer says a code was sent, is turned into the same refusal.
+ * sign-in, whose answer says a code was sent, is turned into the same refusal
+ * and its code is not mailed.
  */
 export const sendingStopPolicy = {
   id: "sending-stop-policy",
@@ -62,9 +85,10 @@ export const sendingStopPolicy = {
             return;
           }
           const error = await sendingStoppedError();
+          if (!error) return;
+          refusedSignIns.add(await getCurrentRequestState());
           // A Response, because a thrown error here keeps the endpoint's 403 status.
-          if (error)
-            return Response.json(error.body, { status: error.statusCode });
+          return Response.json(error.body, { status: error.statusCode });
         }),
       },
     ],

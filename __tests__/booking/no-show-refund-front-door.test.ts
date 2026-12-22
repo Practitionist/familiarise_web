@@ -79,6 +79,11 @@ jest.mock("../../lib/prisma", () => {
     },
     maintenanceWindow: { findMany: jest.fn().mockResolvedValue([]) },
     platformIncident: { findMany: jest.fn().mockResolvedValue([]) },
+    // The claim owes the cancelled booking's room access with its own rows.
+    streamRevocationOutbox: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     // The claim writes the expert's reliability strike.
     systemEvent: { create: jest.fn().mockResolvedValue({}) },
     // The claim stamps the owed refund; the drive clears it by CAS.

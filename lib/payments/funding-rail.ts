@@ -1,6 +1,15 @@
 /** Which rail a booking's money travels on, in or out. */
 export type FundingRail = "GATEWAY" | "INTERNAL" | "CREDITS";
 
+/** Where a rail's refund goes: a bank or card, the paying organisation, or the buyer's credits. */
+export type RefundReturnedTo = "BANK" | "ORGANISATION" | "CREDITS";
+
+export const REFUND_RETURNED_TO: Record<FundingRail, RefundReturnedTo> = {
+  GATEWAY: "BANK",
+  INTERNAL: "ORGANISATION",
+  CREDITS: "CREDITS",
+};
+
 /** Org-funded bookings carry a synthetic paymentIntent no gateway can refund. */
 export function isInternalFundedIntent(paymentIntent: string): boolean {
   return paymentIntent.startsWith("org_");

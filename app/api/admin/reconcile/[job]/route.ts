@@ -5,8 +5,13 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   isReconcileJob,
+  reconcileCheckWord,
   type ReconcileJob,
 } from "@/lib/backoffice/reconcile-jobs";
+import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
 import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { jobsMayRunHere } from "@/lib/cron/dispatch-refusal";
 import { reconcilePendingRefunds } from "@/scripts/refunds/reconcile-pending-refunds";
@@ -18,7 +23,7 @@ import { startLedgerReconciliation } from "@/lib/backoffice/ledger-run";
 export const POST = withOpsAction(
   "payouts.manage",
   "reconcile.run",
-  {},
+  typedConfirmShape,
   {
     mode: "gateway",
     target: ({ params }) => ({ kind: "ReconcileJob", id: params.job }),
@@ -30,7 +35,7 @@ export const POST = withOpsAction(
       if (!jobsMayRunHere()) {
         throw new OpsRefusal(
           "JOB_RUN_PRODUCTION_ONLY",
-          "Reconcile jobs run only on the production deploy; this deploy shares its database.",
+          "Reconcile jobs run only on the production deploy.",
         );
       }
       await assertMoneyEffectMayRun("reconcile-console");
@@ -59,7 +64,16 @@ export const POST = withOpsAction(
       };
     },
   },
-  { stepUp: true },
+  {
+    stepUp: true,
+    // A check whose job can refund needs that job's typed word, refused before any audit row.
+    precheck: async ({ params, body }) => {
+      const word = isReconcileJob(params.job)
+        ? reconcileCheckWord(params.job)
+        : undefined;
+      if (word) assertTypedConfirm(body.confirm, word, true);
+    },
+  },
 );
 
 /**

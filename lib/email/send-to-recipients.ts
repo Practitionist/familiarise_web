@@ -26,7 +26,6 @@ import { renderEmail } from "./render";
 import { EmailSendingStoppedError } from "./sending-stop";
 import {
   createRunReport,
-  reportSendFailures,
   type RunReport,
   type SendFailure,
 } from "./send-report";
@@ -266,6 +265,7 @@ export async function sendToRecipients(
   const result: SendToRecipientsResult = { sent: 0, skipped: 0, failed: 0 };
   const stagedEmails: StagedRecipientEmail[] = [];
   const failures: SendFailure[] = [];
+  const report = createRunReport();
   const renders = { failed: 0, first: null as unknown };
   for (const recipient of args.recipients) {
     const outcome = await prepare(recipient, args);
@@ -281,6 +281,7 @@ export async function sendToRecipients(
     const delivered = await deliverUnreported(outcome.message, args.emailType, {
       entityRef: args.entityRef,
       budgetMs: args.budgetMs,
+      report,
       ...(args.deferAttempt ? { deferAttempt: true } : {}),
     });
     if (!delivered.success && delivered.failure) {
@@ -307,7 +308,8 @@ export async function sendToRecipients(
   if (!args.traceFailures) {
     reportRenderFailures(args.emailType, renders.failed, renders.first);
   }
-  reportSendFailures(args.emailType, failures);
+  report.addFailures(args.emailType, failures);
+  report.flush();
   return args.deferAttempt ? { ...result, stagedEmails } : result;
 }
 
@@ -329,6 +331,7 @@ export async function attemptEach(
   report?: RunReport,
 ): Promise<void> {
   const failures: SendFailure[] = [];
+  const own = report ?? createRunReport();
   let stoppedBy: string | null = null;
   let notAttempted = 0;
   for (const { staged, message, emailType } of list) {
@@ -337,7 +340,10 @@ export async function attemptEach(
       if (!staged) await recordFailedEmail(message, emailType, stoppedBy);
       continue;
     }
-    const result = await attempt(staged, message, emailType, { budgetMs });
+    const result = await attempt(staged, message, emailType, {
+      budgetMs,
+      report: own,
+    });
     if (result.success) continue;
     if (result.error instanceof EmailSendingStoppedError) {
       stoppedBy = result.error.message;
@@ -346,7 +352,6 @@ export async function attemptEach(
     failures.push(result.failure);
     if (isStopClass(result.failure.kind)) stoppedBy = result.failure.message;
   }
-  const own = report ?? createRunReport();
   own.addFailures(reportAs, failures, notAttempted);
   if (!report) own.flush();
 }

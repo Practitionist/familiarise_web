@@ -7,7 +7,8 @@
  *  - consent is read at send time, in the job and in the relay's retry;
  *  - the pre-launch hold and the signup cooldown hold on real rows;
  *  - a quota refusal stops the campaign until the deadline and is reported once;
- *  - a send held past the provider's replay window is recorded as unconfirmed.
+ *  - a send held past the provider's replay window is recorded as unconfirmed;
+ *  - a relay that runs out of time still leaves the campaign its turn.
  */
 import { randomUUID } from "node:crypto";
 
@@ -52,11 +53,14 @@ jest.mock("../../lib/email", () => ({
 
 import prisma from "../../lib/prisma";
 import {
+  retryFailedEmails,
   runEmailRetryTick,
   type FailedEmailStore,
 } from "../../jobs/email/retry-failed-emails";
 import { HELD_PRE_LAUNCH } from "../../lib/email/held";
 import { readSendingStop } from "../../lib/email/sending-stop";
+import { recordQuotaUsage } from "../../lib/email/sending-quota";
+import { tierReleaseAt } from "../../lib/email/mail-tier";
 import { runCampaignTick } from "../../lib/newsletter/campaign-send";
 import {
   listRecentCampaigns,
@@ -614,7 +618,8 @@ describe("the sending quota", () => {
       expect.objectContaining({
         status: "RETRY",
         attempts: 0,
-        nextRetryAt: reset,
+        // Campaign mail is the last tier to go again once the window reopens.
+        nextRetryAt: tierReleaseAt("CAMPAIGN", reset),
         lastError: expect.stringMatching(/^stopped:daily_quota: /),
       }),
     ]);
@@ -630,6 +635,11 @@ describe("the sending quota", () => {
       error: null,
     });
     // The relay's trial past the deadline ends the stop and sends the held row first.
+    // The call's last check reads the database clock, so the deadline is moved into its past.
+    await prisma.emailSendingStop.update({
+      where: { provider: "resend" },
+      data: { until: new Date(Date.now() - 60_000) },
+    });
     await relayFor(campaignId, (reset.getTime() - Date.now()) / 60_000 + 1);
     expect(await readSendingStop(prisma)).toBeNull();
     // Mail the relay could not reach yet still goes before the campaign resumes.
@@ -643,6 +653,42 @@ describe("the sending quota", () => {
     expect(mockSend).toHaveBeenCalledTimes(4);
     expect(await statuses(campaignId)).toEqual(["SENT", "SENT", "SENT"]);
     expect(await campaignStatus(campaignId)).toBe("FINISHED");
+  });
+
+  it("claims nobody while campaigns are past their half of the day's quota, and sends once a read shows room", async () => {
+    const tag = randomUUID();
+    const members = await Promise.all([1, 2, 3].map(() => subscribed(tag)));
+    const campaignId = await queued(tag, { mode: "all" });
+    const quota = (dailyLimit: number) =>
+      recordQuotaUsage(
+        prisma,
+        {
+          read: true,
+          daily: {
+            used: 50,
+            limit: dailyLimit,
+            resetsAt: nextMidnight(new Date()),
+          },
+          monthly: { used: 50, limit: 3_000, resetsAt: null },
+        },
+        new Date(),
+      );
+    await quota(100);
+
+    const held = await runCampaignTick();
+
+    expect(held.reserved).toBe(true);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await statuses(campaignId)).toEqual(["QUEUED", "QUEUED", "QUEUED"]);
+
+    await quota(1_000);
+    const sent = await runCampaignTick();
+
+    expect(sent.reserved).toBe(false);
+    for (const member of members) {
+      expect(sendsTo(member.email)).toHaveLength(1);
+    }
+    expect(await statuses(campaignId)).toEqual(["SENT", "SENT", "SENT"]);
   });
 
   it("sends nothing from the campaign step once the relay holds a campaign row", async () => {
@@ -746,5 +792,78 @@ describe("the sending quota", () => {
       fingerprint: ["email-send-terminal", "invalid_from_address"],
       extra: { counts: { "terminal:invalid_from_address": 3 } },
     });
+  });
+});
+
+describe("a relay that runs out of time with a campaign waiting", () => {
+  const realNow = Date.now.bind(Date);
+  let skewMs = 0;
+  /** What one accepted provider call takes on the job's clock. */
+  const accept = (ms: number) => {
+    skewMs += ms;
+    return { data: { id: `re_${randomUUID()}` }, error: null };
+  };
+
+  beforeEach(async () => {
+    skewMs = 0;
+    jest.spyOn(Date, "now").mockImplementation(() => realNow() + skewMs);
+    // The whole job runs here, so mail and campaigns other cases left are put aside.
+    await prisma.emailOutbox.updateMany({
+      where: { status: { in: ["PENDING", "RETRY"] } },
+      data: { nextRetryAt: new Date(realNow() + 7 * 24 * 3_600_000) },
+    });
+    await prisma.campaign.updateMany({
+      where: { status: "SENDING" },
+      data: { status: "FINISHED" },
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("gives the campaign a turn on every busy run, and none once a refusal stops sending", async () => {
+    const tag = randomUUID();
+    await Promise.all(Array.from({ length: 30 }, () => subscribed(tag)));
+    const campaignId = await queued(tag, { mode: "all" });
+    const receipts = `busy-${randomUUID()}`;
+    await prisma.emailOutbox.createMany({
+      data: Array.from({ length: 15 }, (_, index) => ({
+        recipient: `${index}@db-tier.example.invalid`,
+        fromAddress: "Familiarise <payments@mail.test>",
+        subject: "Payment received",
+        htmlBody: "<p>Thanks</p>",
+        emailType: "PAYMENT_SUCCESS",
+        entityRef: receipts,
+      })),
+    });
+    const receiptsDue = () =>
+      prisma.emailOutbox.count({
+        where: { entityRef: receipts, status: "PENDING" },
+      });
+    mockSend.mockImplementation(async ({ subject }: { subject: string }) =>
+      accept(subject === "Payment received" ? 3_000 : 1_000),
+    );
+
+    for (const run of [1, 2, 3]) {
+      const result = await retryFailedEmails({ limit: 20 });
+
+      // Three 3 s calls pass the 8 s after which the relay starts no send.
+      expect(result.sent).toBe(3);
+      expect(await receiptsDue()).toBe(15 - 3 * run);
+      expect(result.campaigns.sent).toBeGreaterThan(0);
+    }
+
+    mockSend.mockResolvedValue({
+      data: null,
+      error: { name: "daily_quota_exceeded", statusCode: 429, message: "used" },
+      headers: null,
+    });
+    const stopped = await retryFailedEmails({ limit: 20 });
+
+    expect(stopped).toMatchObject({
+      stoppedBy: "quota_daily",
+      campaigns: { staged: 0, sent: 0 },
+    });
+    expect(
+      (await recipients(campaignId)).filter((row) => row.status === "QUEUED"),
+    ).not.toHaveLength(0);
   });
 });

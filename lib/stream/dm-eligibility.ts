@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import { paidParticipant } from "@/lib/booking/participants";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import {
   DM_ELIGIBLE_STATUSES,
@@ -146,15 +146,32 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
   if (eventDirections.length === 0) {
     return Promise.all([Promise.resolve([]), Promise.resolve([])]);
   }
+  // A webinar or class links a pair only through a paid seat, the event chat's own rule.
   const appointmentWhere = (participantUserId: string) => ({
     deletedAt: null,
     participants: {
       some: {
-        ...liveParticipant(participantUserId),
+        ...paidParticipant(participantUserId),
         role: "LEARNER" as const,
       },
     },
   });
+  // Each paid seat of the pair, with the organisation that paid for it.
+  const appointmentSelect = {
+    select: {
+      organizationId: true,
+      participants: {
+        where: {
+          role: "LEARNER" as const,
+          userId: {
+            in: [...new Set(eventDirections.map((d) => d.participantUserId))],
+          },
+          ...paidParticipant(),
+        },
+        select: { organizationId: true },
+      },
+    },
+  };
   return Promise.all([
     prisma.webinar.findMany({
       where: {
@@ -166,7 +183,7 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
       },
       select: {
         webinarPlan: { select: { organizationId: true } },
-        appointment: { select: { organizationId: true } },
+        appointment: appointmentSelect,
       },
     }),
     prisma.class.findMany({
@@ -179,7 +196,7 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
       },
       select: {
         classPlan: { select: { organizationId: true } },
-        appointment: { select: { organizationId: true } },
+        appointment: appointmentSelect,
       },
     }),
   ]);
@@ -234,20 +251,26 @@ export async function pairBookingContexts(
     recordOrg(bookingOrgId(row));
   }
   for (const w of webinars ?? []) {
-    recordOrg(
-      bookingOrgId({
-        webinarPlan: w.webinarPlan,
-        appointment: w.appointment,
-      }),
-    );
+    for (const seat of w.appointment?.participants ?? []) {
+      recordOrg(
+        bookingOrgId({
+          webinarPlan: w.webinarPlan,
+          seat,
+          appointment: w.appointment,
+        }),
+      );
+    }
   }
   for (const c of classes ?? []) {
-    recordOrg(
-      bookingOrgId({
-        classPlan: c.classPlan,
-        appointment: c.appointment,
-      }),
-    );
+    for (const seat of c.appointment?.participants ?? []) {
+      recordOrg(
+        bookingOrgId({
+          classPlan: c.classPlan,
+          seat,
+          appointment: c.appointment,
+        }),
+      );
+    }
   }
 
   return { personalAllowed, organizations: Array.from(organizations) };
@@ -591,7 +614,7 @@ async function hasWebinarLink(
           deletedAt: null,
           participants: {
             some: {
-              ...liveParticipant(d.participantUserId),
+              ...paidParticipant(d.participantUserId),
               role: "LEARNER",
             },
           },
@@ -622,7 +645,7 @@ async function hasClassLink(
           deletedAt: null,
           participants: {
             some: {
-              ...liveParticipant(d.participantUserId),
+              ...paidParticipant(d.participantUserId),
               role: "LEARNER",
             },
           },

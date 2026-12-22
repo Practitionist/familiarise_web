@@ -321,6 +321,33 @@ describe("User Actions", () => {
     });
   });
 
+  it("leaves a server sweep's failure to its run reporter, not a Sentry event per call", async () => {
+    mockPrisma.user.findMany.mockResolvedValue([
+      { id: "user-1", name: "User 1", image: null, role: "CONSULTANT" },
+    ]);
+    mockStreamClient.upsertUsers.mockRejectedValue(new Error("Stream 500"));
+    const failures = { add: jest.fn(), flush: jest.fn() };
+    const { upsertUsersToStream } =
+      await import("../../actions/stream/chat/user.action");
+    const { withStreamCircuitBreaker } =
+      await import("../../lib/stream-client");
+    const Sentry = await import("@sentry/nextjs");
+
+    await expect(
+      upsertUsersToStream(["user-1"], {
+        serverTrusted: Symbol.for("familiarise.stream.serverTrusted"),
+        failures,
+      }),
+    ).rejects.toThrow("Stream 500");
+
+    expect(withStreamCircuitBreaker).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(Function),
+      failures,
+    );
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
   describe("searchUsersWithRelationships", () => {
     it("should search users and include relationship status", async () => {
       const mockUsers = [

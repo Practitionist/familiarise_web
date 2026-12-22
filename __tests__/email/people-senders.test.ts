@@ -98,7 +98,7 @@ it("suspended: null category, delivered although email is switched off", async (
       headers: undefined,
     }),
     "ACCOUNT_SUSPENDED",
-    { entityRef: "user:user_1", budgetMs: 5_000 },
+    expect.objectContaining({ entityRef: "user:user_1", budgetMs: 5_000 }),
   );
 });
 

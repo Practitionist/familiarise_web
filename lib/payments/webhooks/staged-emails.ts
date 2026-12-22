@@ -35,7 +35,7 @@ import {
   failureReasonLabel,
   planTitleOrSessionLabel,
 } from "@/lib/novu/humanize";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { reportSentryError } from "@/lib/observability/report";
 import { getAppUrl } from "@/lib/url";
@@ -172,6 +172,7 @@ export async function loadAppointmentForEmails(
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
     include: APPOINTMENT_FOR_EMAILS_INCLUDE,
+    relationLoadStrategy: "join",
   });
 
   if (!appointment) {
@@ -305,18 +306,35 @@ export async function stagePaymentSuccessEmail(
   return staged ? { staged, message } : null;
 }
 
-/** Who booked: the paying user, or a free seat's holder. */
+/** Who booked: the paying user, or a free seat's holder, and the organisation that paid on its rails. */
 export type Booker = Pick<PaymentWithUser, "userId"> & {
   user: Pick<PaymentWithUser["user"], "name">;
+  paidBy?: string | null;
 };
+
+/** A subscription bought before any session exists: only its expert hears of it, to schedule them. */
+function isPlanPurchase(
+  appointment: AppointmentForEmails,
+  appointmentType: string,
+): boolean {
+  return (
+    appointmentType === AppointmentsType.MENTORSHIP &&
+    !appointment.occurrences?.[0]?.startsAt
+  );
+}
+
+/** One purchase, one expert notice, whichever rail confirms the payment. */
+export const subscriptionBoughtKey = (paymentId: string) =>
+  `subscription-bought:${paymentId}`;
 
 function bookedEmailArgs(
   payment: Booker,
   appointment: AppointmentForEmails,
   appointmentType: string,
 ): AppointmentBookedEmailArgs | null {
-  const startsAt = appointment.occurrences?.[0]?.startsAt;
-  if (!startsAt) return null;
+  const subscribed = isPlanPurchase(appointment, appointmentType);
+  const startsAt = appointment.occurrences?.[0]?.startsAt ?? null;
+  if (!startsAt && !subscribed) return null;
   const plan = planForEmails(appointment);
   const planTitle =
     appointmentType === AppointmentsType.TRIAL
@@ -339,8 +357,10 @@ function bookedEmailArgs(
     planTitle,
     appointmentType,
     startsAt,
+    ...(subscribed ? { subscribed } : {}),
+    ...(payment.paidBy ? { paidBy: payment.paidBy } : {}),
     calendarSession: nextSessionAhead(appointment.occurrences),
-    dashboardUrl: notificationHref(appointment.organizationId, "appointments"),
+    dashboardUrl: appointmentItemHref(appointment.id),
   };
 }
 
@@ -508,7 +528,15 @@ export async function stagePaymentSuccessBells(
   );
   if (paymentTrigger?.staged) staged.push(paymentTrigger.staged);
   staged.push(
-    ...(await stageBookedBells(tx, payment, appointment, appointmentType)),
+    ...(await stageBookedBells(
+      tx,
+      payment,
+      appointment,
+      appointmentType,
+      isPlanPurchase(appointment, appointmentType)
+        ? subscriptionBoughtKey(payment.id)
+        : undefined,
+    )),
   );
   return staged;
 }
@@ -551,8 +579,40 @@ export async function stageBookedBells(
     }
   }
 
+  const booked = {
+    ...scope,
+    appointmentId: appointment.id,
+    appointmentType,
+    consultantName,
+    consulteeName: payment.user.name || "User",
+    planTitle: resolvedPlanTitle,
+    dashboardUrl,
+  };
+  const ring = async (
+    userIds: string[],
+    payload: Parameters<typeof notifyAppointmentBooked>[1],
+  ) => {
+    if (userIds.length === 0) return;
+    const triggers = await notifyAppointmentBooked(
+      userIds,
+      payload,
+      dedupeKey,
+      {
+        tx,
+      },
+    );
+    // One staged row comes back per recipient of a batch; return each row once.
+    for (const item of triggers ?? []) {
+      if (item?.staged && !staged.some((row) => row.id === item.staged?.id)) {
+        staged.push(item.staged);
+      }
+    }
+  };
   const firstSlot = appointment.occurrences?.[0];
-  if (!firstSlot?.startsAt) {
+  const hostIds = notifUserIds.filter((id) => id !== payment.userId);
+  if (isPlanPurchase(appointment, appointmentType)) {
+    await ring(hostIds, { ...booked, subscribed: true });
+  } else if (!firstSlot?.startsAt) {
     console.log(
       JSON.stringify({
         event: "appointment_booked_notification_skipped_no_slots",
@@ -562,26 +622,13 @@ export async function stageBookedBells(
       }),
     );
   } else {
-    const bookedTriggers = await notifyAppointmentBooked(
-      notifUserIds,
-      {
-        ...scope,
-        appointmentId: appointment.id,
-        dateTime: firstSlot.startsAt.toISOString(),
-        appointmentType,
-        consultantName,
-        consulteeName: payment.user.name || "User",
-        planTitle: resolvedPlanTitle,
-        dashboardUrl,
-      },
-      dedupeKey,
-      { tx },
-    );
-    // One staged row comes back per recipient of a batch; return each row once.
-    for (const item of bookedTriggers ?? []) {
-      if (item?.staged && !staged.some((row) => row.id === item.staged?.id)) {
-        staged.push(item.staged);
-      }
+    const dated = { ...booked, dateTime: firstSlot.startsAt.toISOString() };
+    if (payment.paidBy) {
+      // Only the learner reads who paid, so their bell is a trigger of its own.
+      await ring([payment.userId], { ...dated, paidBy: payment.paidBy });
+      await ring(hostIds, dated);
+    } else {
+      await ring(notifUserIds, dated);
     }
   }
 

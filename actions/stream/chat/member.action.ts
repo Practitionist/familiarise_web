@@ -14,8 +14,8 @@
  *
  * Stream's server-side API bypasses its permission system entirely, so the
  * authz gate lives here. Membership of a Postgres-derived channel comes only
- * from eligibility, so non-staff are refused there and a staff add is audited;
- * elsewhere only the channel's creator may add.
+ * from the chat reconciler, so every caller, staff included, is refused there;
+ * elsewhere the channel's creator or staff may add.
  */
 import { z } from "zod";
 import { getStreamChatClient } from "@/lib/stream-client";
@@ -28,8 +28,6 @@ import {
   isManagedChannel,
 } from "@/lib/stream-channel-ids";
 import { Refusal, type RefusalShape } from "@/lib/errors/refusal";
-import prisma from "@/lib/prisma";
-import { reportSentryError } from "@/lib/observability/report";
 import { upsertUserToStream } from "./user.action";
 import { isUpsertRefusal } from "@/lib/stream/connect-failure";
 import * as Sentry from "@sentry/nextjs";
@@ -74,15 +72,14 @@ export async function addMemberToChannel(
     throw new Error("Forbidden: members cannot be added to direct messages");
   }
 
-  const privileged = isPrivileged(session.user.role);
-  const derived = isManagedChannel(channelId);
-  if (derived && !privileged) {
+  if (isManagedChannel(channelId)) {
     streamLogger.warn("Refused manual add to a derived channel", {
       channelId,
       userId,
     });
     return { success: false, refusal: derivedChannelRefusal.toShape() };
   }
+  const privileged = isPrivileged(session.user.role);
 
   const client = getStreamChatClient();
 
@@ -118,14 +115,6 @@ export async function addMemberToChannel(
     }
 
     const response = await channel.addMembers([userId]);
-    if (derived) {
-      await recordStaffAdd(
-        session.user.id,
-        session.user.role,
-        channelId,
-        userId,
-      );
-    }
 
     streamLogger.debug("Member added successfully", { channelId, userId });
     return { success: true, response };
@@ -139,32 +128,5 @@ export async function addMemberToChannel(
       { tags: { subsystem: "stream" } },
     );
     throw error;
-  }
-}
-
-async function recordStaffAdd(
-  actorUserId: string,
-  actorRole: string | null | undefined,
-  channelId: string,
-  userId: string,
-): Promise<void> {
-  try {
-    const { recordOpsAction } = await import("@/lib/backoffice/ops-action-log");
-    await recordOpsAction(prisma, {
-      actorUserId,
-      actorRole: String(actorRole ?? "STAFF"),
-      surface: "supportChat.intervene",
-      action: "stream.channel.member.add",
-      targetKind: "StreamChannel",
-      targetId: channelId,
-      reason: "Staff added a member to a Postgres-derived chat channel",
-      after: { userId },
-    });
-  } catch (auditErr) {
-    reportSentryError(auditErr, {
-      subsystem: "stream",
-      op: "member.add.audit",
-      extra: { channelId },
-    });
   }
 }

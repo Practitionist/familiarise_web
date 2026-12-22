@@ -5,6 +5,8 @@ import prisma from "@/lib/prisma";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { assertMoneyDoorsOpen } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   grantPlatformCancel,
@@ -36,6 +38,7 @@ const Body = z.object({
     .safe(),
   expectedCreditRestoresInFull: z.boolean().optional(),
   expectedPaid: z.boolean().optional(),
+  ...requiredConfirmShape(TYPED_CONFIRM_WORDS.cancel),
 });
 
 const CancelRefusal = z.object({

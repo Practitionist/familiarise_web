@@ -16,6 +16,8 @@ import {
   type StagedSeatOpened,
 } from "@/lib/booking/event-waitlist";
 import { scheduleAfter } from "@/lib/api/after-safe";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
+import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   curriculumCreateNested,
@@ -480,6 +482,10 @@ export async function POST(request: NextRequest) {
                 );
               }
 
+              // A session scheduled or moved without a transition: the plan's event and team chats recompute their dates.
+              await markChatDirty(tx, [
+                { scope: "CLASS_PLAN", scopeId: classPlan.id },
+              ]);
               return { classPlan, classEvent };
             },
             {
@@ -491,6 +497,7 @@ export async function POST(request: NextRequest) {
         }),
     );
 
+    await scheduleChatPass("CLASS_PLAN", result.classPlan.id);
     await purgePlanSurfaces(result.classPlan);
     // Transform topics to strings in response
     const transformedEvent = transformNestedPlanTopics(
@@ -1283,7 +1290,10 @@ export async function PATCH(request: NextRequest) {
                     }
                   }
 
-                  // Return the results
+                  // A session scheduled or moved without a transition: the plan's event and team chats recompute their dates.
+                  await markChatDirty(tx, [
+                    { scope: "CLASS_PLAN", scopeId: updatedClassPlan.id },
+                  ]);
                   return {
                     classPlan: updatedClassPlan,
                     class: updatedClass,
@@ -1303,6 +1313,7 @@ export async function PATCH(request: NextRequest) {
     console.log(
       "Update transaction completed successfully. Returning updated class data.",
     );
+    await scheduleChatPass("CLASS_PLAN", result.classPlan.id);
     await scheduleAfter(
       () => finishSeatOpenedNotices(result.seatOpened),
       "class-update.seat-opened",

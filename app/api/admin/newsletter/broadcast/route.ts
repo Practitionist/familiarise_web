@@ -27,8 +27,8 @@ import {
   appendUnsubscribeFooter,
   campaignMessage,
 } from "@/lib/newsletter/campaign-message";
+import { CAMPAIGN_EMAIL_TYPE } from "@/lib/newsletter/campaign-ref";
 import {
-  CAMPAIGN_EMAIL_TYPE,
   campaignContentKey,
   listRecentCampaigns,
   recordCampaign,

@@ -45,7 +45,10 @@ jest.mock("../../lib/observability/standing-finding", () => ({
 }));
 jest.mock("../../lib/prisma", () => {
   const db = {
-    supportCase: { findMany: jest.fn(async () => []) },
+    supportCase: {
+      findMany: jest.fn(async () => []),
+      fields: { resolvedAt: "resolvedAt" },
+    },
     dispute: { findMany: jest.fn(async () => []) },
     user: { findMany: jest.fn(async () => []) },
     notificationOutbox: {

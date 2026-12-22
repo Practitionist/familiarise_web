@@ -52,6 +52,11 @@ jest.mock("../../components/ui/select", () =>
 );
 
 import { PayoutsPage } from "../../components/dashboard/backoffice/payouts/PayoutsPage";
+import {
+  ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS,
+  ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE,
+} from "../../lib/payments/payouts/payout-requirements";
+import { formatCurrencyAmountDroppingZeroFraction } from "../../utils/formatting";
 
 beforeAll(() => {
   window.matchMedia = ((query: string) => ({
@@ -106,6 +111,7 @@ const PAGINATION = { total: 1, limit: 20, offset: 0, hasMore: false };
 
 interface Served {
   payouts?: unknown[];
+  orgPayouts?: unknown[];
   expert?: unknown;
   organization?: unknown;
   lookup?: unknown[];
@@ -122,9 +128,10 @@ function bodyFor(url: string, served: Served): unknown {
     };
   }
   if (url.startsWith("/api/admin/org-payouts")) {
+    const orgPayouts = served.orgPayouts ?? [];
     return {
-      payouts: [],
-      pagination: { ...PAGINATION, total: 0 },
+      payouts: orgPayouts,
+      pagination: { ...PAGINATION, total: orgPayouts.length },
       organization: served.organization ?? null,
     };
   }
@@ -392,6 +399,35 @@ describe("Payouts tab", () => {
     });
   });
 
+  it("asks for APPROVE on a payout of ₹10,000 or more, says it cannot be taken back, and sends the word", async () => {
+    serve({ payouts: [payout()] });
+    renderPage();
+    const table = within(await screen.findByRole("table"));
+    fireEvent.click(table.getByRole("button", { name: /Approve/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("note").textContent).toMatch(
+      /cannot be taken back/,
+    );
+    fireEvent.change(dialog.getByLabelText(/Reason for approving/), {
+      target: { value: "Bank details verified" },
+    });
+    const confirm = dialog.getByRole("button", { name: "Approve" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "APPROVE" },
+    });
+    expect(confirm).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    const [decision] = requestsTo("/api/admin/payouts/");
+    expect(JSON.parse(String(decision.init?.body))).toEqual({
+      action: "approve",
+      reason: "Bank details verified",
+      confirm: "APPROVE",
+    });
+  });
+
   it("exports the filters the list sends, without its paging", async () => {
     serve({ payouts: [payout()] });
     renderPage("?status=failed&q=asha&from=2026-12-01");
@@ -516,6 +552,72 @@ describe("Organisations tab", () => {
     expect(screen.queryByLabelText("Organisation id")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(window.location.search).toBe("?tab=organisations");
+  });
+
+  it("states the co-approval rule from its constants and who the server refuses", async () => {
+    serve({
+      orgPayouts: [
+        {
+          id: "cm9orgpayout0000000000aa",
+          organizationId: "org-9",
+          organization: { name: "Ravi Traders", slug: "ravi-traders" },
+          amountPaise: 6_000_000,
+          currency: "INR",
+          status: "PENDING",
+          createdAt: "2026-12-08T04:00:00.000Z",
+          platformApprovalRequiredAt: "2026-12-09T04:00:00.000Z",
+          platformHeldAt: null,
+          createdByUser: null,
+          orgApprovedByUser: null,
+          approvedByUser: null,
+        },
+      ],
+    });
+    renderPage("?tab=organisations");
+    const above = formatCurrencyAmountDroppingZeroFraction(
+      ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE,
+      "INR",
+    );
+    const days = ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000;
+    expect(
+      await screen.findByText(
+        `An organisation payout above ${above}, or created within ${days} days of a change to its payout account, needs your approval after the organisation approves it.`,
+      ),
+    ).toBeTruthy();
+    const table = within(await screen.findByRole("table"));
+    fireEvent.click(table.getByRole("button", { name: "Approve" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(
+      /approved it for the organisation, or created it as one of its members/,
+    );
+    expect(dialog.textContent).toMatch(
+      /A payout you started from the back office is yours to approve/,
+    );
+    expect(dialog.textContent).not.toMatch(/you created or approved/);
+    const scoped = within(dialog);
+    expect(scoped.getByRole("note").textContent).toMatch(
+      /cannot be taken back/,
+    );
+    fireEvent.change(scoped.getByLabelText(/Reason/), {
+      target: { value: "Checked the bank proof" },
+    });
+    const confirm = scoped.getByRole("button", { name: "Approve" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(scoped.getByLabelText(/to confirm/), {
+      target: { value: "APPROVE" },
+    });
+    expect(confirm).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    const [approval] = requestsTo("/api/admin/org-payouts/");
+    expect(approval.url).toBe(
+      "/api/admin/org-payouts/cm9orgpayout0000000000aa/approve",
+    );
+    expect(JSON.parse(String(approval.init?.body))).toEqual({
+      reason: "Checked the bank proof",
+      confirm: "APPROVE",
+    });
   });
 
   it("offers the search box when no organisation is picked", async () => {

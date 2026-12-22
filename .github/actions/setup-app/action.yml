@@ -1,0 +1,26 @@
+name: Node, dependencies and Prisma client
+description: >-
+  Node 22 with the npm download cache, `npm ci` without lifecycle scripts, the Prisma
+  engine cache and the generated client. Check out the repository first.
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: "22"
+        cache: "npm"
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci --ignore-scripts
+
+    - name: Restore Prisma engines
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/prisma
+        key: prisma-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+    - name: Generate Prisma Client
+      shell: bash
+      run: npm run db:generate

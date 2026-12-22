@@ -39,14 +39,15 @@ All of these live in `docs/enterprise/70-design-decisions/`.
 
 ## Dated decisions
 
-| Decision                                                                                                       | Subject                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| [Pay-link GST parity](../../decisions/2026-09-19-pay-link-gst-parity.md)                                       | A pay-link payment carries the same GST as a direct checkout.                                                   |
-| [Class-series money rules](../../decisions/2026-09-25-class-series-money-rules.md)                             | How refunds, credits and make-ups work for a class series.                                                      |
-| [Appointment money is per seat](../../decisions/2026-09-13-appointment-money-is-per-seat.md)                   | On a group event, money is a status per seat, and an attendee sees only their own.                              |
-| [Session outcomes](../../decisions/2026-09-25-session-outcomes.md)                                             | How presence, voids and misses decide a session's outcome, which in turn decides whether money is owed back.    |
-| [RBI payment aggregator posture](../../enterprise/40-compliance-and-data/07-rbi-payment-aggregator-posture.md) | Why the platform is not a payment aggregator and what must stay true for that to hold.                          |
-| [Payment gateways: one rail](../../decisions/2026-11-09-payment-gateways-one-rail.md)                          | Why only Razorpay and RazorpayX are integrated, what was rejected, and what is deferred with a revisit trigger. |
+| Decision                                                                                                                   | Subject                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [Pay-link GST parity](../../decisions/2026-09-19-pay-link-gst-parity.md)                                                   | A pay-link payment carries the same GST as a direct checkout.                                                   |
+| [Class-series money rules](../../decisions/2026-09-25-class-series-money-rules.md)                                         | How refunds, credits and make-ups work for a class series.                                                      |
+| [Appointment money is per seat](../../decisions/2026-09-13-appointment-money-is-per-seat.md)                               | On a group event, money is a status per seat, and an attendee sees only their own.                              |
+| [Session outcomes](../../decisions/2026-09-25-session-outcomes.md)                                                         | How presence, voids and misses decide a session's outcome, which in turn decides whether money is owed back.    |
+| [RBI payment aggregator posture](../../enterprise/40-compliance-and-data/07-rbi-payment-aggregator-posture.md)             | Why the platform is not a payment aggregator and what must stay true for that to hold.                          |
+| [Payment gateways: one rail](../../decisions/2026-11-09-payment-gateways-one-rail.md)                                      | Why only Razorpay and RazorpayX are integrated, what was rejected, and what is deferred with a revisit trigger. |
+| [Outage session refunded when the plan closes](../../decisions/2026-12-22-outage-session-refunded-when-the-plan-closes.md) | A plan session our own problem ruined is refunded in full on any close that comes before it was made up.        |
 
 ## Where in code
 

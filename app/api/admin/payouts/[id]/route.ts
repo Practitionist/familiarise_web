@@ -9,6 +9,11 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
@@ -84,6 +89,7 @@ export const POST = withOpsAction(
   {
     action: z.enum(["approve", "reject", "resolve-not-paid", "resolve-paid"]),
     gatewayPayoutId: gatewayPayoutIdSchema.optional(),
+    ...typedConfirmShape,
   },
   {
     mode: "gateway",
@@ -153,7 +159,22 @@ export const POST = withOpsAction(
       };
     },
   },
-  { stepUp: true },
+  {
+    stepUp: true,
+    // An approval at or above the typed-confirm line carries APPROVE, refused before any audit row.
+    precheck: async ({ body, params }) => {
+      if (body.action !== "approve") return;
+      const payout = await prisma.expertPayout.findUnique({
+        where: { id: params.id },
+        select: { amountPaise: true },
+      });
+      assertTypedConfirm(
+        body.confirm,
+        TYPED_CONFIRM_WORDS.approve,
+        payout !== null && needsTypedConfirm(payout.amountPaise),
+      );
+    },
+  },
 );
 
 /** The operator's finding as the service takes it; binding needs the gateway's payout id. */

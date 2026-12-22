@@ -17,7 +17,7 @@ const db = {
   $queryRaw: jest.fn(),
   $executeRaw: jest.fn(),
   session: { findMany: jest.fn(), deleteMany: jest.fn() },
-  sessionAccessLog: { createMany: jest.fn(), findMany: jest.fn() },
+  sessionAccessLog: { findMany: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -108,7 +108,8 @@ describe("session access log writes", () => {
     await expect(
       recordSessionEnds(client, [live], "SIGN_OUT", NOW),
     ).resolves.toBe(false);
-    await expect(recordSessionStart(live)).resolves.toBeUndefined();
+    db.$queryRaw.mockRejectedValue(new Error("connection reset"));
+    await expect(recordSessionStart(live)).resolves.toBeNull();
     await expect(
       recordSessionEnds(client, [live], "REVOKED", NOW),
     ).resolves.toBe(false);
@@ -116,23 +117,30 @@ describe("session access log writes", () => {
   });
 
   it("logs a start once per session with the full stamped client IP", async () => {
-    db.sessionAccessLog.createMany.mockResolvedValue({ count: 1 });
-    await recordSessionStart(
-      { ...live, ipAddress: "2001:db8:1:2:0:0:0:0" },
-      new Headers({ "x-familiarise-client-ip": "2001:db8:1:2::abcd" }),
-    );
-    expect(db.sessionAccessLog.createMany).toHaveBeenCalledWith({
-      data: [
-        {
-          sessionId: "s-live",
-          userId: "u1",
-          ipAddress: "2001:db8:1:2::abcd",
-          userAgent: "Firefox",
-          startedAt: live.createdAt,
-        },
-      ],
-      skipDuplicates: true,
-    });
+    db.$queryRaw.mockResolvedValue([{ userId: "u1" }]);
+    await expect(
+      recordSessionStart(
+        { ...live, ipAddress: "2001:db8:1:2:0:0:0:0" },
+        new Headers({ "x-familiarise-client-ip": "2001:db8:1:2::abcd" }),
+      ),
+    ).resolves.toBe(true);
+    const [sql, ...values] = db.$queryRaw.mock.calls.at(-1) ?? [];
+    expect(sql.join("?")).toMatch(/ON CONFLICT \("sessionId"\) DO NOTHING/);
+    expect(values).toEqual([
+      "s-live",
+      expect.objectContaining({ values: ["u1"] }),
+      "2001:db8:1:2::abcd",
+      "Firefox",
+      live.createdAt,
+    ]);
+  });
+
+  it.each([
+    ["an erased account", [{ userId: null }], false],
+    ["a session whose end was logged first", [], null],
+  ])("answers what the log read for %s", async (_label, rows, answer) => {
+    db.$queryRaw.mockResolvedValue(rows);
+    await expect(recordSessionStart(live)).resolves.toBe(answer);
   });
 
   it("an app revoke reads and deletes with the caller's predicate, then stamps on request", async () => {

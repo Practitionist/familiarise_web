@@ -1,6 +1,7 @@
 /**
- * End-user grants on the live Stream app, read on 2026-12-16, with the staff roles
- * trimmed. The control-plane tests derive the intended state from these shapes.
+ * End-user grants on the live Stream app, with the staff roles trimmed: the chat types
+ * read on 2026-12-16, the `default` call type on 2026-12-22. The control-plane tests
+ * derive the intended state from these shapes.
  */
 
 type Grants = Record<string, string[]>;
@@ -86,25 +87,36 @@ export const liveChatType = (): Grants => ({
 
 /** The `default` call type. */
 export const liveDefaultCallType = (): Grants => ({
-  user: [
+  user: [],
+  guest: [],
+  call_member: [
     "create-call-reaction",
-    "list-transcriptions",
+    "join-call",
+    "join-call-any-team",
     "mute-users-owner",
     "pin-call-track-owner",
     "read-call",
     "screenshare",
     "send-audio",
+    "send-call-data",
+    "send-closed-captions",
+    "send-event",
     "send-video",
+    "transcode",
   ],
-  guest: ["read-call", "send-audio", "send-video"],
-  call_member: [
+  co_presenter: [
     "create-call-reaction",
+    "join-backstage",
     "join-call",
-    "list-transcriptions",
-    "mute-users-owner",
-    "pin-call-track-owner",
+    "list-recordings",
+    "mute-users",
+    "pin-call-track",
     "read-call",
+    "screenshare",
     "send-audio",
+    "send-closed-captions",
+    "send-event",
+    "send-video",
   ],
   admin: ["end-call", "read-call", "update-call-member-role"],
 });

@@ -65,7 +65,7 @@ While unregistered, the daily ops digest (`ops-digest`, once a day at 09:20 IST 
 
 **Worked example.** By 10 January 2027 the platform has captured ₹15,40,000 of payments and ₹60,000 of referral credits in the financial year that began on 1 April 2026, and refunded ₹80,000 of them. The alarm reads 15,40,000 + 60,000 − 80,000 = ₹15,20,000, which is above ₹15,00,000, so the next morning's digest raises the warning. At the current pace the platform crosses ₹20 lakh within weeks, which leaves time for the roughly seven working days a registration takes.
 
-One Postgres database serves dev and prod, so test-mode payments that are not flagged as mock also count. The alarm errs early, never late.
+The alarm reads the database of the deploy that runs it, which for the scheduled digest is production's. A test-mode gateway payment made there is not flagged as mock, so it counts too, and the alarm errs early rather than late.
 
 ## 5. Switch-over runbook
 

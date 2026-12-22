@@ -268,6 +268,7 @@ function invoiceWorld(init: {
     expertEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
     orgMembership: { findMany: jest.fn(async () => []) },
     orgAuditLog: { create: jest.fn(async () => ({})) },
+    parkedCapture: { createMany: jest.fn(async () => ({ count: 1 })) },
   };
   return { tx: tx as unknown as Tx, raw: tx, state };
 }
@@ -553,6 +554,7 @@ describe("gateway capture", () => {
     const outcome = await applyOrgInvoiceCapture(tx, {
       invoiceId: "inv-1",
       gatewayPaymentId: "pay_parked",
+      gatewayOrderId: "order_current",
       capturedPaise: 118_000,
       notesOrganizationId: "org-1",
     });
@@ -578,6 +580,7 @@ describe("gateway capture", () => {
       await applyOrgInvoiceCapture(tx, {
         invoiceId: "inv-1",
         gatewayPaymentId: "pay_old_gross",
+        gatewayOrderId: "order_current",
         capturedPaise: 118_000,
         notesOrganizationId: "org-1",
       }),
@@ -594,6 +597,7 @@ describe("gateway capture", () => {
         await applyOrgInvoiceCapture(tx, {
           invoiceId: "inv-1",
           gatewayPaymentId: "pay_current_net",
+          gatewayOrderId: "order_current",
           capturedPaise: 100_000,
           notesOrganizationId: "org-1",
         })
@@ -610,7 +614,7 @@ describe("gateway capture", () => {
   });
 
   it("settles only the outstanding amount and parks anything else once", async () => {
-    const { tx, state } = invoiceWorld({
+    const { tx, raw, state } = invoiceWorld({
       status: "ISSUED",
       totalPaise: 118_000,
       creditedPaise: 18_000,
@@ -619,6 +623,7 @@ describe("gateway capture", () => {
       applyOrgInvoiceCapture(tx, {
         invoiceId: "inv-1",
         gatewayPaymentId,
+        gatewayOrderId: "order_current",
         capturedPaise,
         notesOrganizationId: "org-1",
       });
@@ -632,6 +637,34 @@ describe("gateway capture", () => {
     expect(posted()[0]).toMatchObject({
       idempotencyKey: "unapplied:pay_gross",
     });
+    // The row is what a later refund of this capture resolves it by.
+    expect(raw.parkedCapture.createMany).toHaveBeenCalledTimes(1);
+    expect(raw.parkedCapture.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          gatewayPaymentId: "pay_gross",
+          gatewayOrderId: "order_current",
+          paymentId: null,
+          reason: "INVOICE_UNSETTLED",
+          currency: "INR",
+          amountMinor: BigInt(118_000),
+        },
+      ],
+      skipDuplicates: true,
+    });
+    expect(mockSystemEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        correlationId: "unapplied-capture:pay_gross",
+        context: expect.objectContaining({
+          reason: "INVOICE_UNSETTLED",
+          invoiceReason: "AMOUNT_MISMATCH",
+          amount: 118_000,
+          currency: "INR",
+          orderId: "order_current",
+          paymentId: null,
+        }),
+      }),
+    );
 
     expect((await capture("pay_net", 100_000)).kind).toBe("PAID");
     expect(state.status).toBe("PAID");
@@ -642,6 +675,7 @@ describe("gateway capture", () => {
       reason: "INVOICE_NOT_PAYABLE",
     });
     expect(mockSystemEvent).toHaveBeenCalledTimes(1);
+    expect(raw.parkedCapture.createMany).toHaveBeenCalledTimes(1);
     expect(await capture("pay_net", 100_000)).toEqual({
       kind: "ALREADY_APPLIED",
     });
@@ -662,6 +696,7 @@ describe("gateway capture", () => {
       const outcome = await applyOrgInvoiceCapture(tx, {
         invoiceId: "inv-1",
         gatewayPaymentId: "pay_night",
+        gatewayOrderId: "order_current",
         capturedPaise: 118_000,
         notesOrganizationId: "org-1",
       });
@@ -692,6 +727,7 @@ describe("gateway capture redelivered concurrently", () => {
     const out = await applyOrgInvoiceCapture(tx, {
       invoiceId: "inv-1",
       gatewayPaymentId: "pay_dup",
+      gatewayOrderId: "order_current",
       capturedPaise: 118_000,
       notesOrganizationId: "org-1",
     });

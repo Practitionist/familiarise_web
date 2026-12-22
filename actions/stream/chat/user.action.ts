@@ -22,6 +22,7 @@ import type { UpsertRefusal } from "@/lib/stream/connect-failure";
 import * as Sentry from "@sentry/nextjs";
 import { getSession } from "@/lib/auth-server";
 import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
+import type { RunFailureReporter } from "@/lib/observability/run-failures";
 
 // Input validation schemas
 const userIdSchema = z.string().min(1, "User ID is required");
@@ -243,11 +244,14 @@ export const upsertUserToStream = async (
  */
 export const upsertUsersToStream = async (
   userIds: string[],
-  options?: { serverTrusted?: symbol },
+  options?: { serverTrusted?: symbol; failures?: RunFailureReporter },
 ) => {
   // Validate input
   const validatedIds = userIdsSchema.parse(userIds);
   const actor = await requireAuthenticatedStreamActor(validatedIds, options);
+  // A sweep passes its run reporter so a failure is reported once per run, not per call.
+  const failures =
+    options?.serverTrusted === SERVER_TRUSTED ? options.failures : undefined;
 
   // Filter out already synced users
   const unsyncedIds = validatedIds.filter((id) => !isUserSynced(id));
@@ -343,6 +347,7 @@ export const upsertUsersToStream = async (
         () => {
           throw new StreamUnavailableError();
         },
+        failures,
       );
     });
 
@@ -357,10 +362,12 @@ export const upsertUsersToStream = async (
       actor,
     );
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "stream" } },
-    );
+    if (!failures) {
+      Sentry.captureException(
+        error instanceof Error ? error : new Error(String(error)),
+        { tags: { subsystem: "stream" } },
+      );
+    }
     streamLogger.error("Failed to batch upsert users to Stream", error, {
       userCount: unsyncedIds.length,
     });

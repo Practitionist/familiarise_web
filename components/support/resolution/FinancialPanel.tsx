@@ -16,6 +16,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { throwSupportError } from "@/lib/support/error-copy";
+import { STAFF_REFUND_ROLLING_PAISE } from "@/lib/support/staff-refund-limits";
+import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
+import {
+  DestructiveNotice,
+  TypedConfirmField,
+} from "@/components/dashboard/TypedConfirm";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -215,16 +221,27 @@ function ReviewDialog({
 }>) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
+  const [typed, setTyped] = useState("");
+  const word = preview
+    ? typedWordFor(TYPED_CONFIRM_WORDS.refund, preview.amountPaise)
+    : undefined;
   const overLimit =
     preview !== null &&
     limitPaise !== null &&
     preview.committedPaise + preview.amountPaise > limitPaise;
+  // The cash amount against the staff rolling room; the approval refuses above it.
+  const roomLeftPaise = preview?.roomLeftPaise ?? null;
+  const overRoom =
+    preview !== null &&
+    roomLeftPaise !== null &&
+    preview.amountPaise > roomLeftPaise;
   return (
     <AlertDialog
       open={preview !== null}
       onOpenChange={(open) => {
         if (!open) {
           setReason("");
+          setTyped("");
           onClose();
         }
       }}
@@ -240,6 +257,10 @@ function ReviewDialog({
                 : `${inr(preview.amountPaise)} through ${preview.rail}. Current refundable balance: ${inr(preview.refundablePaise)}.`)}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <DestructiveNotice>
+          This sends the refund to the buyer the way they paid. A refund cannot
+          be undone.
+        </DestructiveNotice>
         {preview !== null && preview.committedPaise > 0 && (
           <p className="text-xs text-muted-foreground">
             Already refunded or committed on this payment:{" "}
@@ -263,6 +284,13 @@ function ReviewDialog({
             admin to send it.
           </p>
         )}
+        {overRoom && roomLeftPaise !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            This refund is more than the {inr(roomLeftPaise)} left of your{" "}
+            {inr(STAFF_REFUND_ROLLING_PAISE)} limit for the last 24 hours. Ask
+            an admin to send it.
+          </p>
+        )}
         <label htmlFor={reasonId} className="text-sm font-medium">
           Refund review reason
         </label>
@@ -272,12 +300,22 @@ function ReviewDialog({
           onChange={(event) => setReason(event.target.value)}
           placeholder="At least 5 characters"
         />
+        {word && (
+          <TypedConfirmField
+            word={word}
+            value={typed}
+            onChange={setTyped}
+            disabled={busy}
+          />
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <Button
             disabled={
               busy ||
               overLimit ||
+              overRoom ||
+              (word !== undefined && typed !== word) ||
               Boolean(preview?.blockedReason) ||
               reason.trim().length < 5
             }
@@ -290,9 +328,11 @@ function ReviewDialog({
                     approve: true,
                     reason: reason.trim(),
                     expectedRefundablePaise: preview.refundablePaise,
+                    ...(word ? { confirm: typed } : {}),
                   },
                   () => {
                     setReason("");
+                    setTyped("");
                     onClose();
                   },
                 );

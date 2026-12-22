@@ -7,6 +7,8 @@
 import {
   CALL_MEMBER_ROLE,
   CO_PRESENTER_CALL_ROLE,
+  HOST_CALL_ROLE,
+  VIEWER_CALL_ROLE,
 } from "@/lib/stream/call-cid";
 import { compareStringsByCodeUnit } from "@/lib/stream/config-fingerprint";
 import { DESIRED_EVENT_TYPES } from "@/lib/stream/webhook-events";
@@ -172,28 +174,6 @@ export function matchesPermissionWithScope(
   );
 }
 
-export const BILLABLE_PERMISSIONS = [
-  "start-recording",
-  "stop-recording",
-  "start-frame-recording",
-  "stop-frame-recording",
-  "start-raw-recording",
-  "stop-raw-recording",
-  "start-individual-recording",
-  "stop-individual-recording",
-  "start-transcription",
-  "stop-transcription",
-  "start-closed-captions",
-  "stop-closed-captions",
-  "start-broadcasting",
-  "stop-broadcasting",
-  "start-rtmp-broadcasts",
-  "stop-rtmp-broadcast",
-  "stop-all-rtmp-broadcasts",
-  "use-noise-cancellation",
-  "enable-noise-cancellation",
-];
-
 // ---------------------------------------------------------------------------
 // Unused built-in call types
 // ---------------------------------------------------------------------------
@@ -231,12 +211,9 @@ export function hardenedUnusedTypeGrants(
 // The `default` call type
 // ---------------------------------------------------------------------------
 
-export const CREATE_CALL = "create-call";
 export const JOIN_CALL = "join-call";
 export const READ_CALL = "read-call";
 export const END_CALL = "end-call";
-export const LIST_RECORDINGS = "list-recordings";
-export const LIST_TRANSCRIPTIONS = "list-transcriptions";
 
 /**
  * Roles that hold no grant on `default`: the join route admits a person as
@@ -244,109 +221,100 @@ export const LIST_TRANSCRIPTIONS = "list-transcriptions";
  */
 export const NON_MEMBER_CALL_ROLES = ["user", "guest"];
 
-export const DEFAULT_CALL_TYPE_REVOKED_PERMISSIONS = [
-  ...BILLABLE_PERMISSIONS,
-  CREATE_CALL,
-  END_CALL,
-  LIST_RECORDINGS,
-];
+/** Custom app roles `default` needs; Stream rejects grants or a membership naming a role that does not exist. */
+export const CUSTOM_CALL_ROLES = [
+  CO_PRESENTER_CALL_ROLE,
+  VIEWER_CALL_ROLE,
+] as const;
 
-/**
- * Call settings, permissions and membership change only through server routes that
- * act as admin, so no client role holds any of these in any scope.
- */
-export const SERVER_ONLY_CALL_STRUCTURE = [
-  "update-call",
-  "update-call-settings",
-  "update-call-permissions",
-  "update-call-member",
-  "update-call-member-role",
-  "remove-call-member",
-];
-
-/**
- * A conduct removal ends the seat, records the reason and opens a support review,
- * so no client role kicks or blocks inside a call; the server does both as admin.
- */
-const SERVER_ONLY_CALL_MODERATION = ["kick-user", "block-user"];
-
-/**
- * A sealed room stays sealed at Stream: reopening rotates to a fresh call id, so no
- * member ever needs to join a call Stream has ended.
- */
-export const JOIN_ENDED_CALL = "join-ended-call";
-
-/** No admitted role holds these; transcripts reach clients only as signed links. */
-const ADMITTED_ROLE_REVOKED_PERMISSIONS = [
-  ...SERVER_ONLY_CALL_STRUCTURE,
-  ...SERVER_ONLY_CALL_MODERATION,
-  JOIN_ENDED_CALL,
-  LIST_TRANSCRIPTIONS,
-];
-
-export function isRevokedClientPermission(perm: string): boolean {
-  return matchesPermissionWithScope(
-    perm,
-    DEFAULT_CALL_TYPE_REVOKED_PERMISSIONS,
-  );
-}
-
-/** The grants the `default` call type must hold, derived from what it holds now. */
-export function intendedDefaultCallTypeGrants(
-  existing: Record<string, string[]>,
-): Record<string, string[]> {
-  const grants: Record<string, string[]> = { ...existing };
-  for (const role of NON_MEMBER_CALL_ROLES) {
-    if (grants[role]) grants[role] = [];
-  }
-
-  const admitted = (held: string[] = []) =>
-    held.filter(
-      (g) => !matchesPermissionWithScope(g, ADMITTED_ROLE_REVOKED_PERMISSIONS),
-    );
-  if (grants[CO_PRESENTER_CALL_ROLE]) {
-    grants[CO_PRESENTER_CALL_ROLE] = admitted(grants[CO_PRESENTER_CALL_ROLE]);
-  }
-  const memberGrants = admitted(grants[CALL_MEMBER_ROLE]).filter(
-    (g) => !isRevokedClientPermission(g),
-  );
-  grants[CALL_MEMBER_ROLE] = memberGrants.includes(JOIN_CALL)
-    ? memberGrants
-    : [...memberGrants, JOIN_CALL];
-  return grants;
-}
-
-// ---------------------------------------------------------------------------
-// co_presenter role and session settings
-// ---------------------------------------------------------------------------
-
-export const TARGET_INACTIVITY_TIMEOUT_SECONDS = 300;
-
-/** Publish plus mute, pin and backstage; never end-call, permission changes or billable starts. */
-export const CO_PRESENTER_GRANTS = [
+/** A host and an accepted presenter collaborator do the same things in the room. */
+const ROOM_LEAD_GRANTS = [
   "create-call-reaction",
   "join-backstage",
-  "join-call",
-  "list-recordings",
+  JOIN_CALL,
   "mute-users",
   "pin-call-track",
-  "read-call",
+  READ_CALL,
   "screenshare",
   "send-audio",
-  "send-closed-captions",
   "send-event",
   "send-video",
 ];
 
-export function matchesCoPresenterGrants(
-  grants: readonly string[] | undefined,
-): boolean {
-  const held = new Set(grants ?? []);
-  return (
-    held.size === CO_PRESENTER_GRANTS.length &&
-    CO_PRESENTER_GRANTS.every((perm) => held.has(perm))
-  );
+/**
+ * Exactly what each role a person can hold in a call may do on `default`. Ending,
+ * recording, kicking and changing a call, its permissions or its members are server
+ * routes that act as admin, so no list here may name them, in any scope.
+ */
+export const CALL_ROLE_GRANTS: Readonly<Record<string, readonly string[]>> = {
+  [HOST_CALL_ROLE]: ROOM_LEAD_GRANTS,
+  [CO_PRESENTER_CALL_ROLE]: ROOM_LEAD_GRANTS,
+  [CALL_MEMBER_ROLE]: [
+    "create-call-reaction",
+    JOIN_CALL,
+    READ_CALL,
+    "screenshare",
+    "send-audio",
+    "send-event",
+    "send-video",
+  ],
+  [VIEWER_CALL_ROLE]: ["create-call-reaction", JOIN_CALL, READ_CALL],
+};
+
+/**
+ * The grants the `default` call type must hold, whatever it holds now: the lists above,
+ * nothing for any other role, and platform staff (the server acts as admin) unchanged.
+ */
+export function intendedDefaultCallTypeGrants(
+  existing: Record<string, string[]>,
+): Record<string, string[]> {
+  const grants = hardenedUnusedTypeGrants(existing);
+  for (const role of NON_MEMBER_CALL_ROLES) grants[role] = [];
+  for (const [role, held] of Object.entries(CALL_ROLE_GRANTS)) {
+    grants[role] = [...held];
+  }
+  return grants;
 }
+
+/** What `default` holds now plus every grant the contract adds; it removes nothing. */
+export function additiveDefaultCallTypeGrants(
+  existing: Record<string, string[]>,
+): Record<string, string[]> {
+  const grants: Record<string, string[]> = { ...existing };
+  for (const [role, held] of Object.entries(CALL_ROLE_GRANTS)) {
+    grants[role] = [...new Set([...(existing[role] ?? []), ...held])];
+  }
+  return grants;
+}
+
+/**
+ * Grants the live app keeps until the server assigns `host` and `viewer` and every call a
+ * person created has ended: a call's creator mutes through them. Delete this list, and the
+ * split below, once `ensure-call-type-grants.ts` has removed them from Stream.
+ */
+const PLANNED_GRANT_REMOVALS = new Set([
+  `${CALL_MEMBER_ROLE}:join-call-any-team`,
+  `${CALL_MEMBER_ROLE}:mute-users-owner`,
+  `${CALL_MEMBER_ROLE}:pin-call-track-owner`,
+  `${CALL_MEMBER_ROLE}:send-call-data`,
+  `${CALL_MEMBER_ROLE}:send-closed-captions`,
+  `${CALL_MEMBER_ROLE}:transcode`,
+  `${CO_PRESENTER_CALL_ROLE}:list-recordings`,
+  `${CO_PRESENTER_CALL_ROLE}:send-closed-captions`,
+]);
+
+/** Splits `grantDifferences` keys of `default` into the planned removals and everything else. */
+export function splitPlannedGrantRemovals(differences: readonly string[]): {
+  planned: string[];
+  unplanned: string[];
+} {
+  return {
+    planned: differences.filter((d) => PLANNED_GRANT_REMOVALS.has(d)),
+    unplanned: differences.filter((d) => !PLANNED_GRANT_REMOVALS.has(d)),
+  };
+}
+
+export const TARGET_INACTIVITY_TIMEOUT_SECONDS = 300;
 
 // ---------------------------------------------------------------------------
 // Chat channel types

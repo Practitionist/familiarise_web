@@ -13,6 +13,8 @@
  * the labels without dragging the database client into the bundle.
  */
 
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+
 import { NAME_MATCH_AUTO_VERIFY_MIN } from "./holder-name-match";
 
 export type RequirementCode =
@@ -76,6 +78,9 @@ export function payoutAccountChangedAt(
 export const ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE = 5_000_000;
 /** So does one minted within this long after its payout account changed. */
 export const ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Which organisation payouts need that co-approval, in words: "above ₹50,000, or created within 7 days …". */
+export const ORG_PAYOUT_PLATFORM_APPROVAL_RULE = `above ${formatCurrencyAmountDroppingZeroFraction(ORG_PAYOUT_PLATFORM_APPROVAL_ABOVE_PAISE, "INR")}, or created within ${ORG_PAYOUT_ACCOUNT_CHANGE_REVIEW_MS / 86_400_000} days of a change to its payout account`;
 
 export function orgPayoutNeedsPlatformApproval(
   payout: { amountPaise: number; createdAt: Date },

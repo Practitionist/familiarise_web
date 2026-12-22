@@ -58,7 +58,6 @@ jest.mock("../../lib/support/case-access", () => ({
   __esModule: true,
   canCorrespondOnCase: jest.fn(async () => true),
   caseCorrespondentIds: jest.fn(async () => []),
-  caseThreadPartyIds: jest.fn(async () => []),
 }));
 jest.mock("../../lib/novu", () => ({
   __esModule: true,
@@ -115,7 +114,7 @@ import {
 import { CaseConflictError } from "../../lib/support/case-transitions";
 import {
   canCorrespondOnCase,
-  caseThreadPartyIds,
+  caseCorrespondentIds,
 } from "../../lib/support/case-access";
 import { stageBell } from "../../lib/novu/stage-bell";
 import { notifySupportTicketUpdate } from "../../lib/novu";
@@ -294,7 +293,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
 
   it("notifies presenters of a status change without leaking resolution or refund text", async () => {
     jest
-      .mocked(caseThreadPartyIds)
+      .mocked(caseCorrespondentIds)
       .mockResolvedValue(["customer", "presenter"]);
     db.supportCase.findUnique.mockResolvedValue({
       id: "0193a8b2-0000-7000-8000-000000000011",
@@ -321,7 +320,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
 
     const res = await patch({ status: "RESOLVED" });
     expect(res.status).toBe(200);
-    expect(caseThreadPartyIds).toHaveBeenCalled();
+    expect(caseCorrespondentIds).toHaveBeenCalled();
     expect(notifySupportTicketUpdate).toHaveBeenCalledTimes(2);
     expect(stageSupportTicketUpdateEmail).toHaveBeenCalledTimes(2);
     const recipientIds = jest

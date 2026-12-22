@@ -121,6 +121,7 @@ const txStub = {
     findUnique: subscriptionFindUnique,
     updateMany: subscriptionUpdateMany,
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   bookingStatusHistory: { createMany: jest.fn(), create: historyCreate },
 };
 
@@ -171,14 +172,6 @@ jest.mock("../../lib/novu", () => ({
 }));
 jest.mock("../../lib/referrals/service", () => ({
   __esModule: true,
-}));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  __esModule: true,
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  __esModule: true,
-  createDirectMessageChannel: jest.fn(),
 }));
 jest.mock("../../lib/stream-logger", () => ({
   __esModule: true,

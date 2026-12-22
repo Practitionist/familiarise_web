@@ -177,19 +177,23 @@ export function invalidateAvailability(
   ]).then(() => undefined);
 }
 
-/** The event a host is placing: co-hosts fold in; a move frees its own sessions. */
+/** The event a host is placing: co-hosts fold in; a move or a new plan frees its own sessions. */
 export interface AvailabilityEvent {
   classId?: string;
   webinarId?: string;
   moving?: boolean;
+  /** The save replaces a class's saved sessions, so they read as free; the lead time is unchanged. */
+  replanning?: boolean;
 }
 
 function eventQueryOf(event: AvailabilityEvent | undefined): string {
+  const moving = event?.moving ? "&purpose=reschedule" : "";
   if (event?.classId) {
-    return `&classId=${encodeURIComponent(event.classId)}${event.moving ? "&purpose=reschedule" : ""}`;
+    const replanning = !event.moving && event.replanning ? "&replan=1" : "";
+    return `&classId=${encodeURIComponent(event.classId)}${moving}${replanning}`;
   }
   if (event?.webinarId) {
-    return `&webinarId=${encodeURIComponent(event.webinarId)}${event.moving ? "&purpose=reschedule" : ""}`;
+    return `&webinarId=${encodeURIComponent(event.webinarId)}${moving}`;
   }
   return "";
 }

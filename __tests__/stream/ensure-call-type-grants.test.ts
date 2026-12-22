@@ -18,6 +18,8 @@
 
 const mockGetCallType = jest.fn();
 const mockUpdateCallType = jest.fn();
+const mockListRoles = jest.fn();
+const mockCreateRole = jest.fn();
 const mockWriteFileSync = jest.fn();
 // #1270 — the pre-flight assertion reads real member records before it will
 // write. These back it.
@@ -34,6 +36,8 @@ jest.mock("node:fs", () => ({
 jest.mock("../../lib/stream-client", () => ({
   isStreamConfigured: jest.fn(() => true),
   getStreamVideoClient: jest.fn(() => ({
+    listRoles: mockListRoles,
+    createRole: mockCreateRole,
     video: {
       getCallType: mockGetCallType,
       updateCallType: mockUpdateCallType,
@@ -44,7 +48,11 @@ jest.mock("../../lib/stream-client", () => ({
 }));
 
 import { ensureCallTypeGrants } from "../../scripts/stream/ensure-call-type-grants";
-import { intendedDefaultCallTypeGrants } from "../../lib/stream/control-plane-contract";
+import {
+  CALL_ROLE_GRANTS,
+  additiveDefaultCallTypeGrants,
+  intendedDefaultCallTypeGrants,
+} from "../../lib/stream/control-plane-contract";
 import { liveDefaultCallType } from "../fixtures/stream-live-grants";
 
 /** The live `default` grants, trimmed to the permissions this script touches. */
@@ -83,20 +91,8 @@ const LIVE_GRANTS = (): Record<string, string[]> => ({
  * them `LIVE_GRANTS()` would trip the post-write grants assertions first and
  * make them pass — or fail — for the wrong reason.
  */
-const EXPECTED_GRANTS_AFTER = (): Record<string, string[]> => ({
-  admin: [
-    "join-call",
-    "end-call",
-    "start-recording",
-    "stop-recording",
-    "mute-users",
-  ],
-  call_member: ["join-call", "send-audio"],
-  global_admin: ["read-call"],
-  global_read_only: ["read-call"],
-  guest: [],
-  user: [],
-});
+const EXPECTED_GRANTS_AFTER = (): Record<string, string[]> =>
+  intendedDefaultCallTypeGrants(LIVE_GRANTS());
 
 const LIVE_SETTINGS = { recording: { mode: "available", quality: "720p" } };
 const LIVE_NOTIFICATIONS = { enabled: true };
@@ -141,6 +137,9 @@ function openCallWithMembers(roles: Array<string | undefined>) {
 beforeEach(() => {
   jest.clearAllMocks();
   stored = LIVE_GRANTS();
+  mockListRoles.mockResolvedValue({
+    roles: [{ name: "co_presenter" }, { name: "viewer" }],
+  });
   mockGetCallType.mockImplementation(async () => mockCallType({ ...stored }));
   mockUpdateCallType.mockImplementation(
     async ({ grants }: { grants: Record<string, string[]> }) => {
@@ -258,20 +257,107 @@ describe("ensure-call-type-grants", () => {
     expect(applied().admin).toEqual(LIVE_GRANTS().admin);
   });
 
-  it("does not invent role keys the call type does not have", async () => {
+  it("writes the four call roles and invents no other role key", async () => {
     await ensureCallTypeGrants({
       apply: true,
       restore: false,
       deployConfirmed: true,
     });
 
-    // Review suggested initialising `host` and `moderator`, on the strength of
-    // Stream's docs. Neither key exists on this app's `default` type, and the
-    // join route assigns neither, so creating them would add grants for roles
-    // nobody is ever given.
     expect(Object.keys(applied()).sort()).toEqual(
-      Object.keys(LIVE_GRANTS()).sort(),
+      [
+        ...new Set([
+          ...Object.keys(LIVE_GRANTS()),
+          ...Object.keys(CALL_ROLE_GRANTS),
+        ]),
+      ].sort(),
     );
+  });
+
+  describe("custom roles and the additive mode", () => {
+    /** Every step in the order Stream saw it. */
+    const order = () =>
+      [
+        ...mockCreateRole.mock.calls.map(([r], i) => ({
+          step: `create ${r.name}`,
+          at: mockCreateRole.mock.invocationCallOrder[i],
+        })),
+        ...mockUpdateCallType.mock.invocationCallOrder.map((at) => ({
+          step: "write grants",
+          at,
+        })),
+      ]
+        .sort((a, b) => a.at - b.at)
+        .map((s) => s.step);
+    const additive = (apply: boolean) =>
+      ensureCallTypeGrants({
+        apply,
+        additive: true,
+        restore: false,
+        deployConfirmed: false,
+      });
+
+    beforeEach(() => {
+      stored = liveDefaultCallType();
+      mockListRoles.mockResolvedValue({ roles: [{ name: "co_presenter" }] });
+    });
+
+    it("creates a missing custom role before it writes the role's grants", async () => {
+      stored = {};
+      mockListRoles.mockResolvedValue({ roles: [{ name: "host" }] });
+      const code = await ensureCallTypeGrants({
+        apply: true,
+        restore: false,
+        deployConfirmed: true,
+      });
+      expect(code).toBe(0);
+      expect(order()).toEqual([
+        "create co_presenter",
+        "create viewer",
+        "write grants",
+      ]);
+    });
+
+    it("additive mode never removes a grant and needs no deploy confirmation or member scan", async () => {
+      openCallWithMembers(["speaker"]);
+      expect(await additive(true)).toBe(0);
+      expect(order()).toEqual(["create viewer", "write grants"]);
+      expect(applied()).toEqual(
+        additiveDefaultCallTypeGrants(liveDefaultCallType()),
+      );
+      for (const [role, held] of Object.entries(liveDefaultCallType())) {
+        expect(applied()[role]).toEqual(held);
+      }
+      expect(mockQueryCalls).not.toHaveBeenCalled();
+    });
+
+    it("the additive dry run prints one role, 13 grants and no revoke, and writes nothing", async () => {
+      const log = jest.spyOn(console, "log").mockImplementation(() => {});
+      expect(await additive(false)).toBe(0);
+      const lines = log.mock.calls.map(([line]) => String(line));
+      log.mockRestore();
+      expect(lines.filter((l) => l.includes("create role"))).toEqual([
+        "  create role viewer",
+      ]);
+      expect(lines.filter((l) => l.startsWith("  grant"))).toHaveLength(13);
+      expect(lines.filter((l) => l.startsWith("  revoke"))).toEqual([]);
+      expect(order()).toEqual([]);
+    });
+
+    it("a second additive run changes nothing, whatever order Stream lists grants in", async () => {
+      await additive(true);
+      jest.clearAllMocks();
+      mockListRoles.mockResolvedValue({
+        roles: [{ name: "viewer" }, { name: "co_presenter" }],
+      });
+      stored = Object.fromEntries(
+        Object.entries(stored)
+          .reverse()
+          .map(([role, held]) => [role, [...held].reverse()]),
+      );
+      expect(await additive(true)).toBe(0);
+      expect(order()).toEqual([]);
+    });
   });
 
   it("heals a call type that arrives without a joinable member role", async () => {
@@ -399,7 +485,7 @@ describe("ensure-call-type-grants", () => {
    */
   describe("pre-flight: somebody has to hold the role", () => {
     it("refuses to apply when no member of any open call holds call_member", async () => {
-      openCallWithMembers(["host", "user"]);
+      openCallWithMembers(["speaker", "user"]);
 
       const code = await ensureCallTypeGrants({
         apply: true,
@@ -411,13 +497,27 @@ describe("ensure-call-type-grants", () => {
       expect(mockUpdateCallType).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["a group learner written as viewer", "viewer"],
+      ["a host", "host"],
+      ["an accepted presenter collaborator", "co_presenter"],
+    ])("counts %s as able to join", async (_who, role) => {
+      openCallWithMembers(["call_member", role]);
+      const code = await ensureCallTypeGrants({
+        apply: true,
+        restore: false,
+        deployConfirmed: true,
+      });
+      expect(code).toBe(0);
+    });
+
     it("refuses a MIXED roster, where only some members hold it", async () => {
       // #1270 review — the check used to pass on one member anywhere holding
-      // the role, which is exactly the shape that locks people out: `host` is
-      // not a role on this call type at all, so after the write that member
-      // cannot join a call they are entitled to. A guard against a partial
-      // outage must not be satisfied by a partial result.
-      openCallWithMembers(["host", "call_member"]);
+      // the role, which is exactly the shape that locks people out: `speaker`
+      // holds nothing on this call type, so after the write that member cannot
+      // join a call they are entitled to. A guard against a partial outage must
+      // not be satisfied by a partial result.
+      openCallWithMembers(["speaker", "call_member"]);
 
       const code = await ensureCallTypeGrants({
         apply: true,
@@ -487,7 +587,7 @@ describe("ensure-call-type-grants", () => {
       // --restore-user-join hands `join-call` BACK to `user`. It can only widen
       // access, so gating it on who holds `call_member` would block the very
       // command an operator reaches for when they are already locked out.
-      openCallWithMembers(["host", "user"]);
+      openCallWithMembers(["speaker", "user"]);
 
       const code = await ensureCallTypeGrants({
         apply: true,
@@ -678,7 +778,7 @@ describe("ensure-call-type-grants", () => {
     expect(applied().call_member).not.toContain("update-call-permissions");
   });
 
-  it("takes every creator-scoped update and member grant off user and call_member, keeping mute and pin", async () => {
+  it("takes every creator-scoped grant off user and call_member, mute and pin included", async () => {
     const creatorScoped = [
       "update-call-owner",
       "update-call-settings-owner",
@@ -702,18 +802,17 @@ describe("ensure-call-type-grants", () => {
 
     expect(code).toBe(0);
     expect(applied().user).toEqual([]);
-    expect(
-      applied().call_member.filter((p) =>
-        /^(update-call|remove-call-member)/.test(p),
-      ),
-    ).toEqual([]);
-    expect(applied().call_member).toEqual(
-      expect.arrayContaining(["mute-users-owner", "pin-call-track-owner"]),
+    expect(applied().call_member.filter((p) => p.endsWith("-owner"))).toEqual(
+      [],
     );
   });
 
   it("takes read-call and transcripts off a user or guest who is not a member", async () => {
-    stored = liveDefaultCallType();
+    stored = {
+      ...liveDefaultCallType(),
+      user: ["list-transcriptions", "read-call"],
+      guest: ["read-call", "send-audio"],
+    };
     expect(
       await ensureCallTypeGrants({
         apply: true,

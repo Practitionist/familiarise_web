@@ -1,6 +1,6 @@
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { bookingNoticeLink, buyerBookingsHref } from "@/lib/novu/resolve-href";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu/outbox";
 import { EMAIL_BUDGET_MS, sendAppointmentCancelledEmail } from "@/lib/email";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
@@ -10,22 +10,39 @@ import {
 } from "@/lib/email/send-to-recipients";
 import type { Tx } from "@/lib/prisma";
 
-/**
- * #1703 D2 — the consultee's notice when a request expires without them:
- * the 24 h pay-link lapsed, or the expert never answered within 48 h. Bell
- * and email ride their outboxes, so a re-run cannot ring twice (the bell's
- * transactionId is derived from this payload; the email dedupes on content).
- */
-export interface RequestExpiredNotice {
-  appointmentId: string;
+interface EndedRequestFields {
+  /** Whose bookings list the notice links when there is no booking to open; null is the learner's own. */
   organizationId: string | null;
-  consulteeUserId: string;
   consultantName: string;
   consulteeName: string;
   planTitle: string;
   appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   startsAt: Date | null;
   reason: string;
+}
+
+/**
+ * What ended. `appointmentId` is a booking every recipient can still open; without one
+ * (a request that never had a booking, a released seat) `entityRef` names it instead.
+ */
+export type EndedBooking =
+  | { appointmentId: string; entityRef?: undefined }
+  | {
+      appointmentId: null;
+      entityRef: `appointment:${string}` | `request:${string}`;
+    };
+
+type EndedRequestNotice = EndedRequestFields & EndedBooking;
+
+/**
+ * #1703 D2 — the consultee's notice when a request expires without them:
+ * the 24 h pay-link lapsed, or the expert never answered within 48 h. Bell
+ * and email ride their outboxes, so a re-run cannot ring twice (the bell's
+ * transactionId is derived from this payload; the email dedupes on content).
+ */
+export interface RequestExpiredNotice extends EndedRequestFields {
+  appointmentId: string;
+  consulteeUserId: string;
 }
 
 export const PAY_LINK_LAPSED_REASON =
@@ -43,19 +60,13 @@ export const UNSCHEDULED_SUBSCRIPTION_REASON =
 export async function notifyConsulteeRequestExpired(
   notice: RequestExpiredNotice,
 ): Promise<void> {
-  const dashboardUrl = notificationHref(notice.organizationId, "appointments");
   try {
     await notifyAppointmentCancelled(
       [notice.consulteeUserId],
-      bellPayload(notice, dashboardUrl),
+      bellPayload(notice),
     );
     await sendAppointmentCancelledEmail(
-      emailArgs(
-        notice,
-        dashboardUrl,
-        [notice.consulteeUserId],
-        [notice.consulteeUserId],
-      ),
+      emailArgs(notice, [notice.consulteeUserId], [notice.consulteeUserId]),
       EMAIL_BUDGET_MS.JOB,
     );
   } catch (error) {
@@ -92,7 +103,7 @@ export async function stageConsulteeRequestExpired(
  */
 export async function stageRequestEndedNotice(
   tx: Tx,
-  notice: Omit<RequestExpiredNotice, "consulteeUserId">,
+  notice: EndedRequestNotice,
   opts: {
     recipients: string[];
     /** Whose booking it is; the email is service mail for them. */
@@ -102,14 +113,13 @@ export async function stageRequestEndedNotice(
   },
 ): Promise<StagedRequestExpiredNotice> {
   if (opts.recipients.length === 0) return { bells: [], emails: [] };
-  const dashboardUrl = notificationHref(notice.organizationId, "appointments");
   const bells = await notifyAppointmentCancelled(
     opts.recipients,
-    bellPayload(notice, dashboardUrl),
-    { tx },
+    bellPayload(notice),
+    { tx, ...bellIdentity(notice) },
   );
   const emails = await stageAppointmentCancelledEmail(tx, {
-    ...emailArgs(notice, dashboardUrl, opts.recipients, opts.attendeeUserIds),
+    ...emailArgs(notice, opts.recipients, opts.attendeeUserIds),
     ...(opts.refundText
       ? { refundText: opts.refundText, refundUserIds: opts.refundUserIds }
       : {}),
@@ -131,37 +141,42 @@ export async function attemptStagedRequestExpired(
   ]);
 }
 
-function bellPayload(
-  notice: Omit<RequestExpiredNotice, "consulteeUserId">,
-  dashboardUrl: string,
-) {
+const noticeLink = (notice: EndedRequestNotice) =>
+  bookingNoticeLink(
+    notice.appointmentId,
+    buyerBookingsHref(notice.organizationId),
+  );
+
+/** A bell whose payload names no booking still carries what ended, in its row and its key. */
+const bellIdentity = ({ entityRef }: EndedRequestNotice) =>
+  entityRef ? { entityRef, dedupeKey: `request-ended:${entityRef}` } : {};
+
+function bellPayload(notice: EndedRequestNotice) {
   return {
     ...notificationScope(notice.organizationId),
-    appointmentId: notice.appointmentId,
+    ...noticeLink(notice),
     appointmentType: notice.appointmentType,
     consultantName: notice.consultantName,
     consulteeName: notice.consulteeName,
     planTitle: notice.planTitle,
     ...(notice.startsAt ? { dateTime: notice.startsAt.toISOString() } : {}),
-    dashboardUrl,
     cancelledBy: "system" as const,
     reason: notice.reason,
   };
 }
 
 function emailArgs(
-  notice: Omit<RequestExpiredNotice, "consulteeUserId">,
-  dashboardUrl: string,
+  notice: EndedRequestNotice,
   userIds: string[],
   attendeeUserIds: string[],
 ) {
   return {
-    appointmentId: notice.appointmentId,
+    entityRef: notice.entityRef ?? `appointment:${notice.appointmentId}`,
     userIds,
     attendeeUserIds,
     startsAt: notice.startsAt,
     cancelledBy: "Familiarise",
     reason: notice.reason,
-    dashboardUrl,
+    dashboardUrl: noticeLink(notice).dashboardUrl,
   };
 }

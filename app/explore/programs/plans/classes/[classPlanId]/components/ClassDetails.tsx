@@ -19,6 +19,7 @@ import { ClientClassRegistration } from "./ClientClassRegistration";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
 import { FeatureItem } from "@/app/explore/programs/plans/components/FeatureItem";
+import { PlanScoreLine } from "@/app/explore/programs/plans/components/PlanScoreLine";
 import type { TClassPlanDetailsData } from "../types";
 
 interface ClassDetailsProps {
@@ -29,6 +30,8 @@ interface ClassDetailsProps {
   readonly waitingAppointmentIds: readonly string[];
   /** Who the server rendered for, so the client can refresh on a mismatch. */
   readonly viewerUserId: string | null;
+  /** The plan's reviews, streamed by the server under the schedule. */
+  readonly reviews?: React.ReactNode;
 }
 
 export function ClassDetails({
@@ -36,6 +39,7 @@ export function ClassDetails({
   enrolledAppointmentIds,
   waitingAppointmentIds,
   viewerUserId,
+  reviews,
 }: ClassDetailsProps) {
   const [userTimeZone, setUserTimeZone] = useState("UTC");
   useEffect(() => {
@@ -80,6 +84,10 @@ export function ClassDetails({
               <span className="text-white/60">•</span>
               <span>{plan.durationInMonths} months</span>
             </div>
+            <PlanScoreLine
+              publishedRating={plan.publishedRating}
+              ratedReviewerCount={plan.ratedReviewerCount}
+            />
           </div>
         </div>
       </div>
@@ -152,6 +160,8 @@ export function ClassDetails({
                 />
               </CardContent>
             </Card>
+
+            {reviews}
           </motion.div>
 
           {/* Sidebar */}

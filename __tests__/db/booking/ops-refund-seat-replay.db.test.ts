@@ -95,7 +95,11 @@ const issue = (body: Record<string, unknown>) =>
   issueRefund(
     new NextRequest("https://x.test/api/admin/refunds/issue", {
       method: "POST",
-      body: JSON.stringify({ reason: "goodwill for a late start", ...body }),
+      body: JSON.stringify({
+        reason: "goodwill for a late start",
+        confirm: "REFUND",
+        ...body,
+      }),
     }),
     { params: Promise.resolve({}) },
   );

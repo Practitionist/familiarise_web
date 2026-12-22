@@ -57,7 +57,7 @@ import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import {
   checkProposalPlaceable,
@@ -75,6 +75,7 @@ import {
 } from "@/lib/booking/transitions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { recordActForOrg, resolveOrgActor } from "@/lib/booking/org-actor";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import {
   isSuspendedInFundingOrg,
   membershipSuspendedError,
@@ -103,6 +104,19 @@ import {
   spansPlanWeeks,
 } from "@/lib/booking/release-weeks";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
+import {
+  endingEarlier,
+  requestDeadline,
+  WRITE_FLOOR_MS,
+  WRITE_RUN_RESERVE_MS,
+  type RequestDeadline,
+} from "@/lib/api/request-budget";
+import { asOutOfTime, lockWaitUntilOrRefuse } from "@/lib/booking/out-of-time";
+
+/** What the release's commit leaves of the request for the auto-confirm and the notices that follow it. */
+const AFTER_RELEASE_RESERVE_MS = WRITE_FLOOR_MS + WRITE_RUN_RESERVE_MS;
+
+const RELEASE_WRITE = "the reschedule";
 import { bookingSettled } from "@/lib/booking/settled";
 
 const RESCHEDULE_REALLOCATION_BUFFER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -171,20 +185,24 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ appointmentId: string }> },
 ) {
+  // One budget from the instant the request started.
+  const deadline = requestDeadline();
   // A fresh, ban-aware read; the 401 / 403 / 503 shapes are the helper's.
   const authResult = await requireApiAuth({ expectUser: true });
   if (authResult.error) return authResult.error;
   const { session } = authResult;
   const { appointmentId } = await params;
   // A repeated `Idempotency-Key` replays the committed answer instead of
-  // releasing the booking a second time.
+  // releasing the booking a second time. Not rerun-safe: once the first
+  // release's request is closed, a second run would release the booking again.
   return await withIdempotency(
     request,
     {
       scope: `booking.reschedule:${appointmentId}`,
       userId: session.user.id,
     },
-    (body) => requestReschedule(request, session, appointmentId, body),
+    (body) =>
+      requestReschedule(request, session, appointmentId, body, deadline),
   );
 }
 
@@ -193,7 +211,10 @@ async function requestReschedule(
   session: Session,
   appointmentId: string,
   body: unknown,
+  deadline: RequestDeadline,
 ): Promise<NextResponse> {
+  // The release commits by `releaseBy` or refuses with nothing changed.
+  const releaseBy = endingEarlier(deadline, AFTER_RELEASE_RESERVE_MS);
   try {
     // #1319 — this route triggers refunds/reallocation and had no limiter.
     const limited = await applyRateLimit(eventMutationLimiter, session.user.id);
@@ -337,8 +358,11 @@ async function requestReschedule(
       orgScope?.organizationId,
     );
 
-    // The door's whole lock wait, slow Redis calls included, ends at one deadline.
-    const { withAppointmentLock } = requestLockTiers();
+    // The door's whole lock wait, slow Redis calls included, ends at one
+    // deadline, in time for the release to start before `releaseBy`.
+    const { withAppointmentLock } = requestLockTiers(
+      lockWaitUntilOrRefuse(releaseBy, RELEASE_WRITE, "reschedule"),
+    );
     const result = await withAppointmentLock(appointmentId, (lock) =>
       bookingTransaction(
         async (tx) => {
@@ -399,25 +423,27 @@ async function requestReschedule(
           let isParticipant = false;
           let initiatorRole: RescheduleInitiatorRole | null = null;
 
+          // On an organisation's 1:1 or mentorship plan the named expert moves
+          // the booking only while its active expert.
           if (appointment.consultation) {
-            const consultationConsultantId =
-              appointment.consultation.consultationPlan?.expertProfileId;
             const isConsultant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === consultationConsultantId) ||
-              isHostOrgOperator;
+              (await isNamedExpertOfPlan(
+                tx,
+                appointment.consultation.consultationPlan,
+                consultantProfileId,
+              )) || isHostOrgOperator;
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.consultation.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.mentorship) {
-            const subscriptionConsultantId =
-              appointment.mentorship.mentorshipPlan?.expertProfileId;
             const isConsultant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === subscriptionConsultantId) ||
-              isHostOrgOperator;
+              (await isNamedExpertOfPlan(
+                tx,
+                appointment.mentorship.mentorshipPlan,
+                consultantProfileId,
+              )) || isHostOrgOperator;
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.mentorship.requestedById;
@@ -1030,11 +1056,14 @@ async function requestReschedule(
           };
         },
         {
-          timeout: 60000, // 60 second timeout for complex transactions
+          budget: { deadline: releaseBy, stage: RELEASE_WRITE },
           beforeAttempt: () => renewAppointmentLock(lock),
         },
       ),
-    );
+    ).catch((err: unknown) => {
+      // Out of time before the commit: the door's busy answer, nothing changed.
+      throw asOutOfTime(err, "reschedule");
+    });
 
     // A consultee's proposal that lands in published availability and finds both
     // calendars free needs no approval, so take it now. Deliberately AFTER the
@@ -1050,7 +1079,11 @@ async function requestReschedule(
     // #FAMILIARISE_WEB-2W — the refusal reason used to be discarded, which
     // made a green-slot auto-confirm failure undiagnosable from the response.
     let autoConfirmReason: string | null = null;
-    if (result.rescheduleRequestId && result.logContext.trialId) {
+    if (result.rescheduleRequestId && deadline()) {
+      // Out of time once the release is committed: no confirm is started, and
+      // the proposal stays open for the other side to answer.
+      autoConfirmReason = "APPOINTMENT_BUSY";
+    } else if (result.rescheduleRequestId && result.logContext.trialId) {
       // A trial has no allocator: the proposal confirms in place or not at all,
       // and a time that cannot be confirmed is never left on a released trial.
       const outcome = await confirmTrialProposal({
@@ -1108,6 +1141,7 @@ async function requestReschedule(
             result.rescheduleRequestId,
             proposalTarget.type,
             proposalTarget.id,
+            deadline,
           );
           autoConfirmed = outcome.confirmed;
           autoConfirmReason = outcome.confirmed ? null : outcome.reason;
@@ -1118,6 +1152,7 @@ async function requestReschedule(
               result.rescheduleRequestId,
               proposalTarget.type,
               proposalTarget.id,
+              deadline,
             );
             const taken =
               !check.placeable && autoConfirmTimesTaken(check.reason);
@@ -1297,10 +1332,7 @@ async function requestReschedule(
             proposedAt,
             autoConfirmed,
           });
-          const dashboardUrl = notificationHref(
-            appointment.organizationId,
-            "appointments",
-          );
+          const dashboardUrl = appointmentItemHref(appointment.id);
           // A proposal, or a move that confirmed itself, reaches the party who
           // did not act whatever their switches say.
           const proposed = variant.outcome === "PROPOSED";

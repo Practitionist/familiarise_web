@@ -141,6 +141,7 @@ const tx = {
   consultation: { findMany: jest.fn(async () => []) },
   mentorship: { findMany: jest.fn(async () => []) },
   trial: { findMany: jest.fn(async () => []) },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   collaborator: {
     findMany: jest.fn(async ({ where }: { where: Where }) =>
       live(where).map(({ id }) => ({ id })),

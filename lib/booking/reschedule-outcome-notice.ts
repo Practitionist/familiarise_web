@@ -3,7 +3,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { notifyAppointmentRescheduled } from "@/lib/novu";
 import { sendAppointmentRescheduledEmail } from "@/lib/email";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 
 const PARTY_USER = { select: { user: { select: { id: true, name: true } } } };
 
@@ -144,7 +144,7 @@ export async function notifyRescheduleRestored(
       orderBy: { startsAt: "asc" },
       select: { startsAt: true },
     });
-    const dashboardUrl = notificationHref(appt.organizationId, "appointments");
+    const dashboardUrl = appointmentItemHref(appt.id);
     // A lapse reaches every party; a withdrawal reaches everyone but the proposer who withdrew.
     const required =
       outcome === "EXPIRED"
