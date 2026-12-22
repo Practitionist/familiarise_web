@@ -1,7 +1,7 @@
 # The repository is public, so standard GitHub-hosted runners cost nothing: checks run as
 # parallel jobs, and every run gets the whole unit suite. Larger runners are billed; use none.
-# Fork pull requests get no secret and a read-only token. Only the release Build reads a
-# secret, so never add one to a job that runs on a pull request into any other branch.
+# Fork pull requests get no secret and a read-only token. No job here reads a secret: every
+# one runs pull-request code, so keep it that way.
 # The workflow runs on every change so the required check always reports: drafts run
 # nothing, and a docs-only change runs just the suites that read docs. At most 8 jobs run
 # at once, 9 on a release.
@@ -323,8 +323,8 @@ jobs:
           phase: wait
 
       - name: Build the database from the migration history
-        # Only ever the throwaway container above, and before `.env` exists, so these
-        # are the only URLs prisma.config.ts and lib/prisma.ts see. The history sets no
+        # Only ever the throwaway container above: these are the only URLs
+        # prisma.config.ts and lib/prisma.ts see. The history sets no
         # time zone, because that is a database setting; every database must be UTC.
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
@@ -384,6 +384,16 @@ jobs:
       (github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging')
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Everything `next build` needs from the environment, all fake: this job runs pull-request
+    # code, so it reads no secret. `.invalid` never resolves; the database is the container below.
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+      # Modules the prerender imports refuse to load without these.
+      NEXT_PUBLIC_SUPABASE_URL: https://supabase.build-placeholder.invalid
+      UPSTASH_REDIS_REST_URL: https://redis.build-placeholder.invalid
+      UPSTASH_REDIS_REST_TOKEN: build-placeholder-not-a-token
+      BETTER_AUTH_SECRET: build-placeholder-not-a-secret-never-deploy
     steps:
       - uses: actions/checkout@v7
         with:
@@ -402,31 +412,9 @@ jobs:
           phase: wait
 
       - name: Build the database from the migration history
-        # Only ever the throwaway container above, and before `.env` exists, so these
-        # are the only URLs prisma.config.ts sees.
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
-          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
         run: |
           node_modules/.bin/prisma migrate deploy
           docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
-
-      - name: Load environment
-        # The production environment is materialised here, and `npm run build` below runs with
-        # it: the job's same-repo condition keeps fork code away. The build prerenders against
-        # the throwaway database, so every database line in ENV_FILE is dropped and the
-        # container's URLs are appended; no repository database secret reaches this job.
-        # The storage URL is appended only when its repository secret is set; dotenv keeps
-        # the last value, so it overrides the stale one inside ENV_FILE.
-        env:
-          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-        run: |
-          echo "${{ secrets.ENV_FILE }}" | base64 -d | grep -Ev '^[[:space:]]*(export[[:space:]]+)?(DATABASE_URL|DIRECT_URL|SHADOW_DATABASE_URL)[[:space:]]*=' > .env
-          printf '\nDATABASE_URL="%s"\nDIRECT_URL="%s"\n' \
-            postgresql://postgres:postgres@localhost:5432/ci postgresql://postgres:postgres@localhost:5432/ci >> .env
-          if [ -n "$SUPABASE_URL" ]; then
-            printf 'NEXT_PUBLIC_SUPABASE_URL="%s"\n' "$SUPABASE_URL" >> .env
-          fi
 
       - name: Runner resources
         run: nproc && free -m
@@ -435,9 +423,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '!node_modules/**', '!.next/**') }}
+          key: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '!node_modules/**', '!.next/**') }}
           restore-keys: |
-            next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
       - name: Build
         # A raised V8 heap stops `next build` running out of memory. CI_LEAN_BUILD

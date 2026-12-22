@@ -239,117 +239,7 @@ it("rejects a stale public reply instead of overwriting a concurrent resolution"
     }),
   );
 });
-it("stores a presenter reply as a provider message without reopening or claiming the case", async () => {
-  mockPresenter();
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
-    record({
-      status: "RESOLVED",
-      resolvedAt: now,
-      assignedToId: "staff",
-      appointmentId: "appt-1",
-    }),
-  );
-  const result = await appendSupportCaseTurn(
-    {
-      caseId: "case",
-      authorUserId: "presenter",
-      sender: "AGENT",
-      actorKind: "PRESENTER",
-      body: "Reply",
-      isInternal: false,
-    },
-    now,
-  );
-  expect(result).toMatchObject({ ok: true });
-  // A follow-up on a resolved case: compare-and-set on the wait it would end.
-  expect(cases.updateMany).toHaveBeenCalledWith({
-    where: {
-      id: "case",
-      status: "RESOLVED",
-      deletedAt: null,
-      awaitingUserSinceAt: null,
-    },
-    data: { messageSeq: { increment: 1 }, lastMessageAt: now },
-  });
-  const update = (cases.updateMany as jest.Mock).mock.calls[0][0];
-  expect(update.data).not.toHaveProperty("firstAgentReplyAt");
-  expect(update.data).not.toHaveProperty("assignedToId");
-  expect(update.data).not.toHaveProperty("awaitingUserSinceAt");
-  expect(update.data).not.toHaveProperty("status");
-  expect(prisma.supportCaseEvent.create).not.toHaveBeenCalled();
-  expect(prisma.supportCaseMessage.create).toHaveBeenCalledWith(
-    expect.objectContaining({
-      data: expect.objectContaining({
-        sender: "AGENT",
-        metadata: { actorKind: "PRESENTER" },
-      }),
-    }),
-  );
-});
-it.each([
-  [
-    "an anonymous external requester's case",
-    { externalRequesterEmail: "x@y.invalid" },
-  ],
-  ["a safety concern", { category: "SAFETY_CONCERN" }],
-  ["a quality complaint", { category: "QUALITY_COMPLAINT" }],
-  ["a sensitive issue type", { issueType: "WRONG_EXPERT" }],
-])("refuses a presenter reply on %s", async (_label, overrides) => {
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
-    record({ appointmentId: "appt-1", ...overrides }),
-  );
-  const result = await appendSupportCaseTurn(
-    {
-      caseId: "case",
-      authorUserId: "presenter",
-      sender: "AGENT",
-      actorKind: "PRESENTER",
-      body: "Reply",
-      isInternal: false,
-    },
-    now,
-  );
-  expect(result).toMatchObject({ ok: false, status: 403, code: "FORBIDDEN" });
-  expect(prisma.supportCaseMessage.create).not.toHaveBeenCalled();
-});
-it("refuses a presenter reply from someone who does not present the booking", async () => {
-  mockPresenter();
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
-    record({ appointmentId: "appt-1" }),
-  );
-  const result = await appendSupportCaseTurn(
-    {
-      caseId: "case",
-      authorUserId: "impostor",
-      sender: "AGENT",
-      actorKind: "PRESENTER",
-      body: "Reply",
-      isInternal: false,
-    },
-    now,
-  );
-  expect(result).toMatchObject({ ok: false, status: 403, code: "FORBIDDEN" });
-  expect(prisma.supportCaseMessage.create).not.toHaveBeenCalled();
-});
-it("refuses a presenter's private note", async () => {
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
-    record({ appointmentId: "appt-1" }),
-  );
-  const result = await appendSupportCaseTurn(
-    {
-      caseId: "case",
-      authorUserId: "presenter",
-      sender: "AGENT",
-      actorKind: "PRESENTER",
-      body: "Private",
-      isInternal: true,
-    },
-    now,
-  );
-  expect(result).toMatchObject({ ok: false, status: 403, code: "FORBIDDEN" });
-  expect(prisma.supportCaseMessage.create).not.toHaveBeenCalled();
-});
-it("notifies accepted presenters on staff replies", async () => {
+it("never notifies the booking's co-presenter of a staff reply", async () => {
   mockPresenter();
   (cases.findUnique as jest.Mock).mockResolvedValueOnce(
     record({ appointmentId: "appt-1" }),
@@ -365,7 +255,7 @@ it("notifies accepted presenters on staff replies", async () => {
     now,
   );
   const recipients = (stageBell as jest.Mock).mock.calls[0][1].recipients;
-  expect(recipients).toEqual(expect.arrayContaining(["customer", "presenter"]));
+  expect(recipients).toEqual(["customer"]);
 });
 
 const mockRecipientEmails = () => {
@@ -396,77 +286,18 @@ describe("case turn notification routing", () => {
       now,
     );
     const recipients = (stageBell as jest.Mock).mock.calls[0][1].recipients;
-    expect(recipients).toEqual(
-      expect.arrayContaining(["customer", "presenter", "staff"]),
-    );
+    expect(recipients).toEqual(expect.arrayContaining(["customer", "staff"]));
     expect(recipients).not.toContain("staff2");
-    expect(emailed()).toEqual(
-      expect.arrayContaining(["customer@example.com", "presenter@example.com"]),
-    );
-    expect(emailed()).not.toContain("staff@example.com");
+    expect(recipients).not.toContain("presenter");
+    expect(emailed()).toEqual(["customer@example.com"]);
     expect(emailed()).not.toContain("staff2@example.com");
   });
 
-  it("emails correspondents, not the assignee, when a presenter replies", async () => {
+  it("bells the assignee and emails nobody on a customer reply", async () => {
     mockPresenter();
     mockRecipientEmails();
     (cases.findUnique as jest.Mock).mockResolvedValueOnce(
       record({ appointmentId: "appt-1", assignedToId: "staff" }),
-    );
-    await appendSupportCaseTurn(
-      {
-        caseId: "case",
-        authorUserId: "presenter",
-        sender: "AGENT",
-        actorKind: "PRESENTER",
-        body: "Reply",
-        isInternal: false,
-      },
-      now,
-    );
-    const bell = stageBell as jest.Mock;
-    expect(bell.mock.calls[0][1].recipients).toEqual(
-      expect.arrayContaining(["customer", "staff"]),
-    );
-    expect(bell.mock.calls[0][1].recipients).not.toContain("presenter");
-    expect(emailed()).toEqual(["customer@example.com"]);
-    const [email] = (stageEmail as jest.Mock).mock.calls[0];
-    expect(email.subject).toBe("New presenter reply — FAM-2026-000001");
-    expect(email.text.split("\n").at(-1)).toBe(supportRequestHref("c_case"));
-    expect(email.text).toContain("Reply");
-  });
-
-  it("bells the assignee but emails only presenters on a customer reply", async () => {
-    mockPresenter();
-    mockRecipientEmails();
-    (cases.findUnique as jest.Mock).mockResolvedValueOnce(
-      record({ appointmentId: "appt-1", assignedToId: "staff" }),
-    );
-    await appendSupportCaseTurn(
-      {
-        caseId: "case",
-        authorUserId: "customer",
-        sender: "USER",
-        body: "Following up",
-        isInternal: false,
-      },
-      now,
-    );
-    const recipients = (stageBell as jest.Mock).mock.calls[0][1].recipients;
-    expect(recipients).toEqual(expect.arrayContaining(["staff", "presenter"]));
-    expect(recipients).not.toContain("customer");
-    expect(emailed()).toEqual(["presenter@example.com"]);
-  });
-
-  it("keeps presenters out of a sensitive case's notifications", async () => {
-    mockPresenter();
-    mockRecipientEmails();
-    (cases.findUnique as jest.Mock).mockResolvedValueOnce(
-      record({
-        appointmentId: "appt-1",
-        assignedToId: "staff",
-        category: "SAFETY_CONCERN",
-      }),
     );
     await appendSupportCaseTurn(
       {
@@ -535,72 +366,25 @@ it("does not reveal external complainants through a personal case read", async (
     }),
   ).toBeNull();
 });
-it("gives a presenter the ordinary thread with the presenter marker and redactions", async () => {
+it("reads a co-presenter nothing, and still marks the messages presenters wrote earlier", async () => {
   mockPresenter();
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
-    record({
-      appointmentId: "appt-1",
-      callbackWindow: "09:00-12:00 IST",
-      csatRating: 5,
-      subjects: [
-        {
-          id: "s1",
-          subjectType: "APPOINTMENT",
-          subjectId: "appt-1",
-          isPrimary: true,
-        },
-        {
-          id: "s2",
-          subjectType: "PAYMENT",
-          subjectId: "pay-1",
-          isPrimary: false,
-        },
-      ],
-      messages: [
-        {
-          id: "m1",
-          seq: 1,
-          sender: "USER",
-          body: "Hello",
-          isInternal: false,
-          metadata: null,
-          createdAt: now,
-        },
-        {
-          id: "m2",
-          seq: 2,
-          sender: "AGENT",
-          body: "Presenter here",
-          isInternal: false,
-          metadata: { actorKind: "PRESENTER" },
-          createdAt: now,
-        },
-      ],
-    }),
-  );
-  const view = await readSupportCaseForViewer("case", {
-    userId: "presenter",
-    role: "USER",
-    isStaff: false,
+  const withPresenterMessage = record({
+    appointmentId: "appt-1",
+    messages: [
+      {
+        id: "m2",
+        seq: 2,
+        sender: "AGENT",
+        body: "Presenter here",
+        isInternal: false,
+        metadata: { actorKind: "PRESENTER" },
+        createdAt: now,
+      },
+    ],
   });
-  expect(view).toMatchObject({
-    viewerIsPresenter: true,
-    callbackWindow: null,
-    csatRating: null,
-  });
-  expect(view?.subjects.map((subject) => subject.subjectType)).toEqual([
-    "APPOINTMENT",
-  ]);
-  expect(view?.messages).toEqual([
-    expect.objectContaining({ id: "m1", actorKind: undefined }),
-    expect.objectContaining({ id: "m2", actorKind: "PRESENTER" }),
-  ]);
-});
-it("hides a sensitive presenter case from a direct read", async () => {
-  mockPresenter();
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
-    record({ appointmentId: "appt-1", category: "SAFETY_CONCERN" }),
-  );
+  (cases.findUnique as jest.Mock)
+    .mockResolvedValueOnce(withPresenterMessage)
+    .mockResolvedValueOnce(withPresenterMessage);
   expect(
     await readSupportCaseForViewer("case", {
       userId: "presenter",
@@ -608,6 +392,14 @@ it("hides a sensitive presenter case from a direct read", async () => {
       isStaff: false,
     }),
   ).toBeNull();
+  const own = await readSupportCaseForViewer("case", {
+    userId: "customer",
+    role: "USER",
+    isStaff: false,
+  });
+  expect(own?.messages).toEqual([
+    expect.objectContaining({ id: "m2", actorKind: "PRESENTER" }),
+  ]);
 });
 it("rejects an expired CSAT without writing a rating", async () => {
   (cases.findUnique as jest.Mock).mockResolvedValueOnce(
