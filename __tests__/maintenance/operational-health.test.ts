@@ -50,7 +50,7 @@ const groupBy = jest.mocked(prisma.systemJobExecution.groupBy);
 const queryRaw = jest.mocked(prisma.$queryRaw);
 const now = new Date("2026-10-22T12:00:00Z");
 const MINUTE_MS = 60_000;
-/** The raw gauge statement's row when no money or delivery queue owes anything. */
+/** The raw gauge statement's row when no money, delivery or chat queue owes anything. */
 const SQL_GAUGES_IDLE = {
   refundsOwed: 0,
   payoutsStuck: 0,
@@ -59,6 +59,8 @@ const SQL_GAUGES_IDLE = {
   webhookEvents: 0,
   emailRetries: 0,
   notificationRetries: 0,
+  chatMarks: 0,
+  chatDirty: 0,
 };
 const originalEnvironment = process.env;
 
