@@ -8,16 +8,18 @@ import {
 } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { paidParticipant } from "@/lib/booking/participants";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
+import { noAutoRefundMarkerWhere } from "@/lib/payments/webhooks/auto-refund-marker";
 import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
 } from "@/lib/stream/recording-retention";
 import {
   DEAD_SESSION,
-  ENTITLED_SEAT,
   holdsRecordingSeat,
+  SEAT_CONFIRMED,
   slotHiddenFrom,
   slotSession,
 } from "@/lib/stream/recording-seat";
@@ -339,22 +341,23 @@ export function bookingLearnerProfileId(row: BookingRow): string | null {
   );
 }
 
-/** Entitled seat holders of a group run: a confirmed seat or a payment not fully refunded. */
+/** Runs `holdsRecordingSeat` may admit the viewer to: a seat the room admits, or a payment it may still count. */
 function entitledSeatWhere(userId: string): Prisma.AppointmentWhereInput {
   return {
     OR: [
       {
         participants: {
-          some: {
-            userId,
-            role: "LEARNER",
-            status: { in: [...ENTITLED_SEAT] },
-          },
+          some: { ...paidParticipant(userId), role: "LEARNER" },
         },
       },
       {
         payments: {
-          some: { userId, paymentStatus: "SUCCEEDED", deletedAt: null },
+          some: {
+            userId,
+            paymentStatus: "SUCCEEDED",
+            deletedAt: null,
+            ...noAutoRefundMarkerWhere,
+          },
         },
       },
     ],
@@ -1001,11 +1004,21 @@ export function buildRecordingView(
 function viewerBookingSelect(userId: string) {
   return {
     ...bookingSelect,
+    // The seat: whether the room's own rule admits it, and whether a capture of the viewer's ever confirmed it.
+    _count: {
+      select: {
+        statusHistory: { where: { ...SEAT_CONFIRMED, actorUserId: userId } },
+        participants: {
+          where: { ...paidParticipant(userId), role: "LEARNER" as const },
+        },
+      },
+    },
     // One seat per booking and user; it decides entitlement and the late-join floor.
     participants: {
       where: { userId, role: "LEARNER" as const },
       select: {
         status: true,
+        paymentId: true,
         createdAt: true,
         holdStartedAt: true,
         payment: { select: { createdAt: true } },
@@ -1014,6 +1027,8 @@ function viewerBookingSelect(userId: string) {
     payments: {
       where: { userId, paymentStatus: "SUCCEEDED" as const, deletedAt: null },
       select: {
+        id: true,
+        description: true,
         amountPaise: true,
         paymentIntent: true,
         refunds: {
@@ -1071,7 +1086,7 @@ function unusedRelations(
     .map(([, relation]) => [relation]);
   if (!kinds.has("WEBINAR") && !kinds.has("CLASS")) {
     // A 1:1 has no seat, but its refund revocation still reads the payment rows.
-    paths.push(["participants"]);
+    paths.push(["participants"], ["_count"]);
   }
   if (!canHost) {
     // Co-hosts only matter on the host side.
@@ -1340,7 +1355,14 @@ export async function loadRecordingViews(
   const drafts = rows.flatMap((row) => {
     const seat = row.participants?.[0];
     const payments = row.payments ?? [];
-    const holdsSeat = holdsRecordingSeat(seat?.status, payments);
+    const holdsSeat = holdsRecordingSeat(
+      seat && {
+        ...seat,
+        admitted: (row._count?.participants ?? 0) > 0,
+        wasConfirmed: (row._count?.statusHistory ?? 0) > 0,
+      },
+      payments,
+    );
     // A learner refunded in full loses playback; a partial refund keeps it.
     const paymentRevoked = isFullyRefundedPurchase(payments);
     const booking: BookingRow = {

@@ -118,7 +118,7 @@ Cancellation is authorized at the API layer, not merely hidden in the UI. Here i
 
 ### Who can decline a request or end a trial
 
-A decline refunds a paid request in full, and a trial cancel refunds the learner, so these routes apply the same rule as the cancel route through the same helper, `platformCancelDoorRefusal` in `lib/booking/platform-cancel.ts`: a STAFF or ADMIN caller who is not the learner or the expert is refused with 403 `PLATFORM_CANCEL_DOOR_REQUIRED` before anything is written, whatever status the request names. Party identity is checked first, so an expert or a learner whose account is STAFF or ADMIN keeps that party's rights.
+A decline refunds a paid request in full, and a trial cancel refunds the learner, so these routes apply the same rule as the cancel route through the same helper, `platformCancelDoorRefusal` in `lib/booking/platform-cancel.ts`: a STAFF or ADMIN caller who is not the learner or the expert (or, for a trial's cancel, a catalog manager of the plan's organisation) is refused with 403 `PLATFORM_CANCEL_DOOR_REQUIRED` before anything is written, whatever status the request names. Party identity is checked first, so an expert or a learner whose account is STAFF or ADMIN keeps that party's rights.
 
 | Route                                                                                                         | What is refused to a non-party operator                     |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -127,7 +127,7 @@ A decline refunds a paid request in full, and a trial cancel refunds the learner
 | `PATCH /api/trials/[trialId]`                                                                                 | Every status (decline, cancel, schedule, complete, convert) |
 | `DELETE /api/trials/[trialId]`                                                                                | Every cancel                                                |
 
-A paid pending 1:1 or plan request always has a tentative appointment, created with the capture, so the back-office platform cancel door ends it: its allowed-from set includes `PENDING`, and an operator's cancel is priced at the expert-side tier of the frozen policy. There is no staff door for a trial, so an operator cannot end a paid trial until one is built; only the learner or the expert can.
+A paid pending 1:1 or plan request always has a tentative appointment, created with the capture, so the back-office platform cancel door ends it: its allowed-from set includes `PENDING`, and an operator's cancel is priced at the expert-side tier of the frozen policy. There is no staff door for a trial, so a platform operator cannot end a paid trial until one is built; only the learner, the expert or a `catalog.manage` holder of the organisation that owns the plan can ([trials](./09-trials.md#cancellation-behaviour)).
 
 **Where the org admin sits in the refund maths**: an org admin acts on the **payer** side, not the consultant side. That distinction is load-bearing, because a consultant-initiated cancellation settles at the policy's consultant-initiated percentage — one hundred per cent under the platform defaults — while a payer-initiated one falls to whatever tier the remaining notice earns. The route therefore computes `isConsultantInitiated` from the consultant's own user ID or from a privileged actor who is not the consultee, and an org admin matches neither.
 

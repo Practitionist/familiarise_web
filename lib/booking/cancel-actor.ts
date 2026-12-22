@@ -65,7 +65,8 @@ function planOf(appointment: CancelActorAppointment): CancelActorPlan {
   );
 }
 
-async function isHostOrgOperatorOf(
+/** An active member of the organisation that owns the plan, holding `catalog.manage` there. */
+export async function isHostOrgOperatorOf(
   userId: string,
   hostOrganizationId: string | null,
 ): Promise<boolean> {
