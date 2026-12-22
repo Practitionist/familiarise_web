@@ -29,17 +29,20 @@ One CI run takes about 8 of the roughly 20 jobs the account runs at once. Finish
 
 ## Stacked pull requests and merge commits
 
-- After the parent is squashed into `dev`, merge `dev` into the child with the parent's last head as the merge base:
+- After the parent is squashed into `dev`, merge `dev` into the child with the parent branch's last head (`PARENT_HEAD`) as the merge base. Run it as one chain, so that the first failure stops it:
 
   ```bash
-  git fetch origin dev
-  git merge-base --is-ancestor "$PARENT_HEAD" HEAD   # else merge $PARENT_HEAD into the child first
-  TREE=$(git merge-tree --write-tree --merge-base="$PARENT_HEAD" HEAD origin/dev)   # fails on a real conflict
-  COMMIT=$(git commit-tree "$TREE" -p HEAD -p origin/dev -m "Merge dev after the parent was squashed")
-  git merge --ff-only "$COMMIT"
+  git fetch origin dev &&
+    git merge-base --is-ancestor "$PARENT_HEAD" HEAD &&
+    TREE=$(git merge-tree --write-tree --merge-base="$PARENT_HEAD" HEAD origin/dev) &&
+    COMMIT=$(git commit-tree "$TREE" -p HEAD -p origin/dev -m "Merge dev after the parent was squashed") &&
+    git merge --ff-only "$COMMIT"
   ```
 
-  On a failure, merge normally and resolve by hand. `git commit-tree` runs no hook, so add the commit trailer to `-m` yourself.
+  A non-zero exit means the branch has not changed; never run the remaining commands by hand.
+  - The ancestry check fails when the parent gained commits after the child was cut. Without the check, the files those commits added would be recorded as deleted. Merge `$PARENT_HEAD` into the child, then run the chain again.
+  - `git merge-tree` fails on a real conflict. Run `git merge origin/dev` and resolve it by hand.
+  - `git commit-tree` runs no hook, so add the commit trailer to `-m` yourself.
 
 - Before merging with a merge commit, check that no other open pull request's head is inside the branch (`git merge-base --is-ancestor <other-head> origin/<branch>`): GitHub marks every contained pull request merged. Squash when one is.
 - Detail: `docs/prisma/09-cutover-lessons.md`, lessons 1, 2 and 10.

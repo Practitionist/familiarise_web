@@ -61,17 +61,7 @@ A CI run uses about eight runners at once, and the free account runs about twent
 
 ### 3.2 Stacked pull requests after a squash merge
 
-A **stacked** pull request is cut from another open pull request's branch instead of from `dev`. A squash merge writes the parent to `dev` as one new commit that Git does not recognise as the child's history, so an ordinary merge of `dev` into the child conflicts over changes that are already identical. The fix is to tell Git what the two sides really have in common, which is the parent branch's last head.
-
-```bash
-git fetch origin dev
-git merge-base --is-ancestor "$PARENT_HEAD" HEAD   # the child must contain all of the parent
-TREE=$(git merge-tree --write-tree --merge-base="$PARENT_HEAD" HEAD origin/dev)
-COMMIT=$(git commit-tree "$TREE" -p HEAD -p origin/dev -m "Merge dev after the parent was squashed")
-git merge --ff-only "$COMMIT"
-```
-
-If `git merge-tree` exits with an error there is a real conflict, and the child needs an ordinary merge resolved by hand. If the second command fails, the parent gained commits after the child was cut, so merge the parent's head into the child first.
+A **stacked** pull request is cut from another open pull request's branch instead of from `dev`. A squash merge writes the parent to `dev` as one new commit that Git does not recognise as the child's history, so an ordinary merge of `dev` into the child starts from a point before the parent's work and can conflict over lines the parent wrote. The fix is to tell Git what the two sides really have in common, which is the parent branch's last head. That is safe only while the child contains all of the parent, so the steps stop at the first check that fails. The commands and what to do on each failure are in the [merge protocol](../../.claude/skills/workflow/references/merge-protocol.md#stacked-pull-requests-and-merge-commits).
 
 ## 4. What each check catches
 
