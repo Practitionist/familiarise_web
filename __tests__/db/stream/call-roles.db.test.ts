@@ -117,7 +117,7 @@ async function teamMember(planId: string, role: TeamRole, user = seedHost()) {
       webinarPlanId: planId,
       role,
       tier: role === "CO_HOST" ? "PRESENTER" : "CREW",
-      revenueShareBps: 0,
+      revenueShareBps: 1000,
     },
   });
   await prisma.collaborator.update({

@@ -1,3 +1,4 @@
+import type { MeetingRole } from "@/lib/meetings/access";
 import {
   CALL_MEMBER_ROLE,
   CO_PRESENTER_CALL_ROLE,
@@ -7,7 +8,7 @@ import {
 
 /** How a person was admitted to a room, as `resolveMeetingAccess` reports it. */
 export interface RoomStanding {
-  role: "host" | "participant";
+  role: MeetingRole;
   coPresenter?: boolean;
   speakingCrew?: boolean;
 }
