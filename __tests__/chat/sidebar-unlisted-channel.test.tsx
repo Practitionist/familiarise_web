@@ -74,9 +74,6 @@ jest.mock("../../components/chat/CreateChannelDialog", () => ({
 jest.mock("../../components/chat/NewMessageDialog", () => ({
   NewMessageDialog: () => null,
 }));
-jest.mock("../../components/chat/InitializeUserChannelsButton", () => ({
-  InitializeUserChannelsButton: () => null,
-}));
 jest.mock("../../components/chat/DebugDialog", () => ({
   DebugDialog: () => null,
 }));

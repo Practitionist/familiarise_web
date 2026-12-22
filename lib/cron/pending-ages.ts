@@ -33,6 +33,9 @@ export const PENDING_AGE_LIMITS_MS: Readonly<
   notificationRetries: HOUR_MS,
   // No sweep clears a parked capture, so every one is past due.
   parkedCaptures: 0,
+  // Two runs of the 90-minute chat job; a scope pass usually clears both at once.
+  chatMarks: 3 * HOUR_MS,
+  chatDirty: 3 * HOUR_MS,
   // Four runs of the sweep that clears each: 15-minute sweeps, then the two half-hourly ones.
   unpaidTrialHolds: HOUR_MS,
   rescheduleProposals: HOUR_MS,
@@ -61,6 +64,8 @@ const sqlGaugesSchema = pendingAgesSchema.pick({
   webhookEvents: true,
   emailRetries: true,
   notificationRetries: true,
+  chatMarks: true,
+  chatDirty: true,
 });
 
 /** The scheduling reads import their sweeps, so they load on first use, not with this module. */
@@ -132,6 +137,8 @@ export async function readPendingAges(
     notification: epochOf(
       Prisma.sql`min(GREATEST(COALESCE("nextRetryAt", "createdAt"), COALESCE("notBeforeAt", "createdAt")))`,
     ),
+    chatMark: epochOf(Prisma.sql`min("createdAt")`),
+    chatDirty: epochOf(Prisma.sql`min("dirtyAt")`),
   };
   const rows = await tx.$queryRaw(Prisma.sql`
     SELECT
@@ -188,7 +195,16 @@ export async function readPendingAges(
           FROM "NotificationOutbox"
           WHERE status IN ('PENDING', 'RETRY')`,
         now,
-      )} AS "notificationRetries"
+      )} AS "notificationRetries",
+      ${ageOf(
+        Prisma.sql`SELECT ${due.chatMark} FROM "ChatChannelDirtyMark"`,
+        now,
+      )} AS "chatMarks",
+      ${ageOf(
+        Prisma.sql`SELECT ${due.chatDirty} FROM "ChatChannel"
+          WHERE "dirtyAt" IS NOT NULL`,
+        now,
+      )} AS "chatDirty"
   `);
   const [ages] = z.tuple([sqlGaugesSchema]).parse(rows);
   if (budget.outOfTime()) return null;

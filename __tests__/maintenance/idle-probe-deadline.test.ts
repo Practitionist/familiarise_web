@@ -182,6 +182,8 @@ describe("pending-age gauges", () => {
     webhookEvents: 120,
     emailRetries: 0,
     notificationRetries: 0,
+    chatMarks: 0,
+    chatDirty: 0,
   };
 
   it("reads the gauges in their own bounded transaction", async () => {

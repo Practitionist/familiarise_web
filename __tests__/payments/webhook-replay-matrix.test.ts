@@ -152,12 +152,6 @@ jest.mock("../../lib/email/senders/money", () => ({
   sendOrgBillingEmail: jest.fn(),
   stageDisputeNoticeEmail: jest.fn(async () => []),
 }));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: { info: jest.fn(), error: jest.fn() },
 }));

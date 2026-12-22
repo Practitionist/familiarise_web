@@ -63,9 +63,7 @@ import {
   isPrivileged,
   forbiddenResponse,
 } from "@/lib/auth-helpers";
-import { createDirectMessageChannel } from "@/actions/stream/chat/channel.action";
-import { streamLogger } from "@/lib/stream-logger";
-import { bookingOrgId } from "@/lib/stream-utils";
+import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 
 export async function GET(
   _request: NextRequest,
@@ -563,49 +561,13 @@ export async function PATCH(
         }
       }
 
-      // --- Stream channel creation (fire-and-forget, after transaction) ---
-      if (
-        !result.duplicate &&
-        status === AppointmentStatus.APPROVED &&
-        "data" in result &&
-        result.data
-      ) {
-        try {
-          const subData = result.data;
-          const consultantUid = subData.mentorshipPlan?.expertProfile?.user?.id;
-          const consulteeUid = subData.requestedBy?.user?.id;
-
-          if (consultantUid && consulteeUid) {
-            // #1134 P0-7 / P0-8 — see the consultation twin. No
-            // `subscription-<id>` channel (the reconciler deleted it on the next
-            // load), and the org is threaded so the DM key matches what
-            // getDmPairsForUser expects.
-            // #1554 — a subscription is one appointment, so the org tag is a
-            // single column and `bookingOrgId` reads the same row the creator did.
-            const dmOrgId = bookingOrgId(subData);
-            await createDirectMessageChannel(
-              consultantUid,
-              consulteeUid,
-              dmOrgId,
-            );
-            streamLogger.info(
-              "Stream DM channel ensured on subscription approval",
-              { mentorshipId: subData.id, organizationId: dmOrgId },
-            );
-          }
-        } catch (channelError) {
-          Sentry.captureException(
-            channelError instanceof Error
-              ? channelError
-              : new Error(String(channelError)),
-            { tags: { subsystem: "bookings" } },
-          );
-          streamLogger.error(
-            "Auto-channel creation failed on subscription approval",
-            channelError,
-            { mentorshipId: subscriptionId },
-          );
-        }
+      // The approval's history row marked the pair's chat; this is the best-effort first pass.
+      if (!result.duplicate && status === AppointmentStatus.APPROVED) {
+        const approved = await prisma.appointment.findUnique({
+          where: { mentorshipId: subscriptionId },
+          select: { id: true },
+        });
+        if (approved) await scheduleChatPass("APPOINTMENT", approved.id);
       }
 
       // Return success response (exclude emailData from response)

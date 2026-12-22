@@ -176,6 +176,11 @@ jest.mock("../../lib/prisma", () => {
       upsert: jest.fn(async () => ({})),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    // The claim owes the cancelled booking's room access with its own rows.
+    streamRevocationOutbox: {
+      updateMany: jest.fn(async () => ({ count: 0 })),
+      createMany: jest.fn(async () => ({ count: 1 })),
+    },
     $queryRaw: jest.fn(async (query: { text: string }) => {
       if (query.text.includes('JOIN "Mentorship"')) return [];
       return withNoRefundOwedMarker(await paymentRows());

@@ -40,9 +40,6 @@ jest.mock("@/lib/stream/access-revocation", () => ({
     mockPersist(...args),
   revokeCollaboratorAccess: (...args: unknown[]) => mockRevoke(...args),
 }));
-jest.mock("@/lib/stream/collaborator-access", () => ({
-  grantCollaboratorAccess: jest.fn(),
-}));
 jest.mock("@/lib/booking/host-slot-batch", () => ({
   HostTimeHeldError: class HostTimeHeldError extends Error {},
   hostBatchEntries: jest.fn(),
@@ -130,6 +127,7 @@ function matches(r: Row, where: Where): boolean {
 }
 
 const mockTx = {
+  chatChannelDirtyMark: { createMany: jest.fn() },
   collaborator: {
     findMany: jest.fn(async ({ where, take }: Read) =>
       rows
