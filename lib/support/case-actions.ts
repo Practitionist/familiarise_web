@@ -1895,12 +1895,15 @@ async function actionableCase(tx: Tx, caseId: string, actor: CaseActor) {
   return supportCase;
 }
 
+/** Every action that is finished when its transaction commits; a refund review also sends after it. */
+export type TxCaseAction = Exclude<CaseAction, { action: "REVIEW_REFUND" }>;
+
 /** Runs one case action on the caller's transaction; the door or wrapper owns the role check. */
 export async function performCaseActionTx(
   tx: Tx,
   caseId: string,
   actor: CaseActor,
-  input: CaseAction,
+  input: TxCaseAction,
 ) {
   const supportCase = await actionableCase(tx, caseId, actor);
   const replay = await replayCaseActionTx(tx, caseId, actor, input);
@@ -1908,8 +1911,6 @@ export async function performCaseActionTx(
   switch (input.action) {
     case "DECIDE":
       return recordCaseDecisionTx(tx, supportCase, actor, input);
-    case "REVIEW_REFUND":
-      return reviewRefundTx(tx, caseId, actor, input);
     case "VOID_RECOMMENDATION":
       return voidRecommendationTx(tx, caseId, actor, input);
     case "APPLY_HOLD":
@@ -1977,6 +1978,8 @@ export async function performCaseAction(
       "This action is not available to your role.",
       403,
     );
+  if (input.action === "REVIEW_REFUND")
+    return reviewAndSendRefund(caseId, actor, input);
   if (input.action === "DECIDE" && input.outcome === "OVERTURNED")
     await assertRemovalRefundMayRun(caseId);
   const result = await withSerializableRetry(() =>
@@ -2007,9 +2010,25 @@ export async function performCaseAction(
         : undefined,
     );
   }
-  if (!("refundDispatch" in result)) return result;
-  const { refundDispatch, ...reviewed } = result;
-  if (input.action !== "REVIEW_REFUND" || !input.approve) return reviewed;
+  return result;
+}
+
+/** Claims the review, then sends exactly what the claim allowed once it has committed. */
+async function reviewAndSendRefund(
+  caseId: string,
+  actor: CaseActor,
+  input: ActionInput<"REVIEW_REFUND">,
+) {
+  const { refundDispatch, ...reviewed } = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        await actionableCase(tx, caseId, actor);
+        return reviewRefundTx(tx, caseId, actor, input);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+  if (!input.approve) return reviewed;
   return {
     ...reviewed,
     ...(await executeApprovedRefund(caseId, actor, input, refundDispatch)),
