@@ -83,7 +83,7 @@ beforeAll(async () => {
  */
 async function classWithSeats() {
   const cls = await seedClassUnderWay(await seedHost(), SHAPE);
-  await seatClassBuyer(cls, SHAPE);
+  const card = await seatClassBuyer(cls, SHAPE);
   const org = await prisma.organization.create({
     data: {
       name: "db-tier",
@@ -119,7 +119,7 @@ async function classWithSeats() {
   });
   await seatClassBuyer(cls, { ...SHAPE, price: 0 });
   await seatClassBuyer(cls, SHAPE, { unpaid: true });
-  return cls;
+  return { ...cls, cardPaymentId: card.paymentId };
 }
 
 describe("voiding a group session", () => {
@@ -189,6 +189,35 @@ describe("voiding a group session", () => {
       reviewSeats: review,
     });
     expect([settled.refunded, review]).toEqual([3, 2]);
+  });
+
+  it("leaves out a seat whose same session was already refunded, as the settle job does", async () => {
+    const cls = await classWithSeats();
+    const id = cls.occurrenceIds[0];
+    await prisma.refund.create({
+      data: {
+        paymentId: cls.cardPaymentId,
+        amountPaise: BigInt(SHAPE.price / SHAPE.sessions),
+        status: "SUCCEEDED",
+        refundId: `rfnd_dbtier_${randomUUID()}`,
+        dedupeKey: `incident:dbtier:${id}:${cls.cardPaymentId}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    const windowOver = new Date(Date.now() - 15 * 24 * HOUR_MS);
+    await prisma.appointmentOccurrence.update({
+      where: { id },
+      data: {
+        completionStatus: "VOIDED",
+        voidedAt: windowOver,
+        outcome: "PLATFORM_OUTAGE",
+        outcomeAt: windowOver,
+      },
+    });
+    const impact = await (await previewOutcome(request(), at(id))).json();
+
+    expect((await settleCancelledSessionForOne(id)).refunded).toBe(2);
+    expect(impact).toEqual({ refundedSeats: 2, reviewSeats: 2 });
   });
 
   it("a webinar nobody paid for says no seat can be refunded, and still asks", async () => {

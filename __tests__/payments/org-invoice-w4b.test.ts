@@ -35,6 +35,8 @@ const mockPrisma = {
     ),
   },
   organizationInvoiceReceipt: { groupBy: jest.fn(async () => []) },
+  // Nothing was parked on any order.
+  parkedCapture: { findMany: jest.fn(async () => []) },
   $transaction: jest.fn(),
 };
 
