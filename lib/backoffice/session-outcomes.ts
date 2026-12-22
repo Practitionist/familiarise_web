@@ -60,6 +60,8 @@ import {
   PROPOSED_CONSULTANT_NO_SHOW,
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
+import { lockPlanPayments } from "@/lib/booking/plan-advances";
+import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
   redateTranchesAfterVoid,
@@ -134,15 +136,18 @@ const DECIDED = new Set<OccurrenceCompletionStatus>([
   "VOIDED",
 ]);
 
-/** Whether money moved, or is moving, for this session: a refund under a key that names it, or a hand refund recorded as paying one. */
+/** Whether this session was refunded: a refund under a key that names it, a hand refund recorded as paying one, or an approved support refund that took it off the plan. */
 export async function voidRefundExists(
-  tx: Pick<Tx, "refund">,
+  tx: Pick<Tx, "refund" | "supportFinancialRecommendation">,
   occurrenceId: string,
 ): Promise<boolean> {
+  const payment = {
+    appointment: { occurrences: { some: { id: occurrenceId } } },
+  } satisfies Prisma.PaymentWhereInput;
   const refunds = await tx.refund.findMany({
     where: {
       status: { notIn: ["FAILED", "CANCELLED"] },
-      payment: { appointment: { occurrences: { some: { id: occurrenceId } } } },
+      payment,
     },
     select: {
       paymentId: true,
@@ -151,11 +156,13 @@ export async function voidRefundExists(
       metadata: true,
     },
   });
-  return refunds.some(
-    (r) =>
-      refundPaidForPaise(r, r.paymentId, (key) =>
-        refundNamesSession(key, occurrenceId),
-      ) > 0,
+  return (
+    refunds.some(
+      (r) =>
+        refundPaidForPaise(r, r.paymentId, (key) =>
+          refundNamesSession(key, occurrenceId),
+        ) > 0,
+    ) || (await takenOffByName(tx, payment, [occurrenceId])).size > 0
   );
 }
 
@@ -782,9 +789,10 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   });
   assertDecided(occ, now);
   assertUnmoved(occ, args.review);
-  // A plan's tranche lock comes before any row lock or write in this transaction.
+  // A plan's tranche lock comes before any row lock or write in this transaction, then its payments.
   if (occ.appointment.mentorship) {
     await lockPlanTranches(tx, occ.appointmentId);
+    await lockPlanPayments(tx, occ.appointmentId);
   }
   let strike: SessionStrike | null = null;
   let refund: SessionNoShowRefund | null = null;

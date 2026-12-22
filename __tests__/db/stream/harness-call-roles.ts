@@ -48,14 +48,34 @@ class FakeCall {
 const notFound = () =>
   Object.assign(new Error("Can't find call"), { status: 404, code: 16 });
 
+type VendorOp = "create" | "query" | "members" | "permissions";
+
 export const fakeRooms = {
   calls: new Map<string, FakeCall>(),
   users: new Set<string>(),
   upserts: 0,
+  inFlight: null as { op: VendorOp; run: () => Promise<unknown> } | null,
   reset() {
     this.calls.clear();
     this.users.clear();
     this.upserts = 0;
+    this.inFlight = null;
+  },
+  /** Runs `run` once, while the next `op` request is on its way to Stream and has not landed. */
+  during(op: VendorOp, run: () => Promise<unknown>) {
+    this.inFlight = { op, run };
+  },
+  async arrive(op: VendorOp) {
+    if (this.inFlight?.op !== op) return;
+    const { run } = this.inFlight;
+    this.inFlight = null;
+    await run();
+  },
+  /** A call Stream already holds although no Meeting names it. */
+  seedCall(id: string, members: Member[]) {
+    const call = new FakeCall("system-video");
+    for (const m of members) call.roles.set(m.user_id, m.role);
+    this.calls.set(id, call);
   },
   call(id: string): FakeCall {
     const call = this.calls.get(id);
@@ -70,18 +90,26 @@ const videoCall = (id: string) => ({
   }) => {
     assertValidGetOrCreateCall(payload);
     const { created_by_id: createdBy, members = [] } = payload.data;
-    if (!fakeRooms.users.has(createdBy)) throw new Error("unknown creator");
-    if (fakeRooms.calls.has(id)) return {};
-    const call = new FakeCall(createdBy);
-    for (const m of members) call.roles.set(m.user_id, m.role);
-    fakeRooms.calls.set(id, call);
-    return {};
+    await fakeRooms.arrive("create");
+    if (!fakeRooms.users.has(createdBy)) {
+      throw Object.assign(new Error("unknown creator"), { status: 400 });
+    }
+    let call = fakeRooms.calls.get(id);
+    if (!call) {
+      call = new FakeCall(createdBy);
+      for (const m of members) call.roles.set(m.user_id, m.role);
+      fakeRooms.calls.set(id, call);
+    }
+    return {
+      members: [...call.roles].map(([user_id, role]) => ({ user_id, role })),
+    };
   },
   updateCallMembers: async (payload: {
     update_members?: Member[];
     remove_members?: string[];
   }) => {
     assertValidUpdateCallMembers(payload);
+    await fakeRooms.arrive("members");
     const call = fakeRooms.call(id);
     for (const m of payload.update_members ?? []) {
       call.roles.set(m.user_id, m.role);
@@ -102,6 +130,8 @@ const videoCall = (id: string) => ({
         return role ? [{ user_id, role }] : [];
       },
     );
+    // Read first, so what runs meanwhile is newer than the answer.
+    await fakeRooms.arrive("query");
     return { members };
   },
   queryCallParticipants: async (req: {
@@ -123,6 +153,7 @@ const videoCall = (id: string) => ({
     revoke_permissions?: string[];
   }) => {
     assertValidUpdateUserPermissions(payload);
+    await fakeRooms.arrive("permissions");
     const call = fakeRooms.call(id);
     if (payload.grant_permissions && call.beforeGrant) {
       const race = call.beforeGrant;

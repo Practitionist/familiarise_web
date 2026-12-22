@@ -925,7 +925,15 @@ Nothing is renamed. A client that sends the device's IANA zone needs no change.
 | `PUT /api/user/[id]` (`currentTimezone`), onboarding submit and organisation onboarding (`timezone`)             | req | any text up to 64 characters                       | an IANA name such as `Asia/Kolkata`; a made-up name or a bare offset such as `+05:30` is a 400. `PUT /api/user/[id]` names it as `field: "currentTimezone"` and still ignores an empty string |
 | `PUT /api/novu/preferences` (`quietHoursTimezone`), `POST /api/scheduling/availability/weekly/zone` (`timezone`) | req | a made-up name was a 400, a bare offset was stored | a bare offset is a 400 too                                                                                                                                                                    |
 
-### 6.32 Recording consent is opt-in (`claude/comms-recording-consent`)
+### 6.32 A trial's cancel answers with its id and status (`claude/org-cancels-trials`)
+
+A client that reads nothing but the status code, `refund` and the refusals needs no change; the web reads nothing else.
+
+| Route or reader                     | Dir | Old                         | New                                           |
+| ----------------------------------- | --- | --------------------------- | --------------------------------------------- |
+| `DELETE /api/trials/[trialId]`, 200 | res | `data`: the whole trial row | `data`: `id` and `status`; `refund` as before |
+
+### 6.33 Recording consent is opt-in (`claude/comms-recording-consent`)
 
 A client that records or asks for consent must change: no answer now means no ([decision](../decisions/2026-12-22-recording-consent-opt-in.md)).
 

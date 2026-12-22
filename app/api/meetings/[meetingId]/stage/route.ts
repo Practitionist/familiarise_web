@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { z } from "zod";
 
 import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
-import { currentTeam, type PlanRef } from "@/lib/collaborators/team";
+import { currentTeam, teamPlanOf } from "@/lib/collaborators/team";
 import { isPresenterRole } from "@/lib/collaborators/roles";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import {
@@ -38,6 +39,7 @@ import { allowsRecording } from "@/lib/stream/recording-consent";
 import { RECORDING_CONSENT_REQUIRED } from "@/lib/stream/recording-consent-contract";
 import { isRecordingEnabledForAppointment } from "@/lib/stream/recording-utils";
 import { reportSentryError } from "@/lib/observability/report";
+import { revokeCollaboratorAccess } from "@/lib/stream/access-revocation";
 
 type StageAccess = MeetingRouteGrant["access"];
 
@@ -100,6 +102,57 @@ async function hostsTheRoom(
 const stagePlanOf = (access: StageAccess) =>
   access.appointment?.webinar?.webinarPlan ??
   access.appointment?.class?.classPlan;
+
+/** Why this person may not be brought on or taken off the stage as Postgres stands now, or null. */
+async function stageTargetRefusal(
+  access: StageAccess,
+  targetUserId: string,
+  action: z.infer<typeof stageRequestSchema>["action"],
+): Promise<{ error: string; reason: string } | null> {
+  const appointmentId = access.appointment?.id;
+  if (!appointmentId) return null;
+  const targetSeat = await prisma.appointmentParticipant.findFirst({
+    where: {
+      appointmentId,
+      ...liveParticipant(targetUserId),
+      ...NOT_COLLABORATOR_ROW,
+    },
+    select: { id: true },
+  });
+  // Crew hold no seat: they are in the room because they are on the plan's team.
+  const plan = teamPlanOf(access.appointment);
+  const teamMember =
+    plan && (action === "revoke" || !targetSeat)
+      ? (await currentTeam(prisma, plan)).find(
+          (member) => member.userId === targetUserId,
+        )
+      : undefined;
+  // A member the plan's organisation suspended is taken off like anyone, and never brought on by their place.
+  const activeMember =
+    teamMember &&
+    (await mayHostSession(
+      prisma,
+      stagePlanOf(access),
+      teamMember.expertProfileId,
+    ));
+  if (
+    action === "revoke" &&
+    ((activeMember && isPresenterRole(teamMember.role)) ||
+      (await hostsTheRoom(access, targetUserId)))
+  ) {
+    return {
+      error: "A host or co-presenter can't be taken off the stage.",
+      reason: "target_is_host",
+    };
+  }
+  if (!targetSeat && !activeMember && !(teamMember && action === "revoke")) {
+    return {
+      error: "Target user is not an active participant of this session.",
+      reason: "target_not_participant",
+    };
+  }
+  return null;
+}
 
 /** Tells every open People tab to read the stage again. Best effort: the grant has already changed. */
 async function announceStageChange(callId: string, hostUserId: string) {
@@ -180,65 +233,9 @@ export async function POST(
     }
 
     const { targetUserId, action } = parsed.data;
-    const appointmentId = access.appointment?.id;
-    if (appointmentId) {
-      const targetSeat = await prisma.appointmentParticipant.findFirst({
-        where: {
-          appointmentId,
-          ...liveParticipant(targetUserId),
-          ...NOT_COLLABORATOR_ROW,
-        },
-        select: { id: true },
-      });
-      // Crew hold no seat: they are in the room because they are on the plan's team.
-      const webinarPlanId = access.appointment?.webinar?.webinarPlan?.id;
-      const classPlanId = access.appointment?.class?.classPlan?.id;
-      const plan: PlanRef | null = webinarPlanId
-        ? { planType: "webinar", planId: webinarPlanId }
-        : classPlanId
-          ? { planType: "class", planId: classPlanId }
-          : null;
-      const teamMember =
-        plan && (action === "revoke" || !targetSeat)
-          ? (await currentTeam(prisma, plan)).find(
-              (member) => member.userId === targetUserId,
-            )
-          : undefined;
-      // A member the plan's organisation suspended is taken off like anyone, and never brought on by their place.
-      const activeMember =
-        teamMember &&
-        (await mayHostSession(
-          prisma,
-          stagePlanOf(access),
-          teamMember.expertProfileId,
-        ));
-      if (
-        action === "revoke" &&
-        ((activeMember && isPresenterRole(teamMember.role)) ||
-          (await hostsTheRoom(access, targetUserId)))
-      ) {
-        return NextResponse.json(
-          {
-            error: "A host or co-presenter can't be taken off the stage.",
-            reason: "target_is_host",
-          },
-          { status: 403 },
-        );
-      }
-      if (
-        !targetSeat &&
-        !activeMember &&
-        !(teamMember && action === "revoke")
-      ) {
-        return NextResponse.json(
-          {
-            error: "Target user is not an active participant of this session.",
-            reason: "target_not_participant",
-          },
-          { status: 403 },
-        );
-      }
-    }
+    const refuseTarget = () => stageTargetRefusal(access, targetUserId, action);
+    const targetRefusal = await refuseTarget();
+    if (targetRefusal) return NextResponse.json(targetRefusal, { status: 403 });
     // Anyone on stage of a recordable session may end up in its recording, so they say yes first.
     const needsConsent =
       action === "grant" &&
@@ -272,13 +269,32 @@ export async function POST(
 
     assertValidUpdateUserPermissions(permissionPayload);
 
-    await withStreamCircuitBreaker(async () => {
-      const call = getStreamVideoClient().video.call(
-        STREAM_CALL_TYPE,
-        resolvedCallId,
-      );
-      await call.updateUserPermissions(permissionPayload);
-    });
+    const plan = teamPlanOf(access.appointment);
+    // A seat or team place that changed while the write was out, or can't be read, decides over it.
+    const recheckTarget = async () => {
+      try {
+        const refusal = await refuseTarget();
+        if (refusal && plan) await revokeCollaboratorAccess(plan, targetUserId);
+        return refusal;
+      } catch (error) {
+        if (plan) await revokeCollaboratorAccess(plan, targetUserId);
+        throw error;
+      }
+    };
+    try {
+      await withStreamCircuitBreaker(async () => {
+        const call = getStreamVideoClient().video.call(
+          STREAM_CALL_TYPE,
+          resolvedCallId,
+        );
+        await call.updateUserPermissions(permissionPayload);
+      });
+    } catch (error) {
+      await recheckTarget();
+      throw error;
+    }
+    const lateRefusal = await recheckTarget();
+    if (lateRefusal) return NextResponse.json(lateRefusal, { status: 403 });
     await markStageHolder(resolvedCallId, targetUserId, action === "grant");
     // A no saved while the grant was in flight found nobody on stage to take off.
     if (

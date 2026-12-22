@@ -9,13 +9,16 @@ import {
 } from "@/lib/booking/plan-owners";
 import { liveParticipant } from "@/lib/booking/participants";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
-import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
+import { isPresenterRole } from "@/lib/collaborators/roles";
+import { teamPlanOf } from "@/lib/collaborators/team";
 import { getSession } from "@/lib/auth-server";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
 import { SYSTEM_VIDEO_USER_ID } from "@/lib/stream/system-users";
-import { callRoleFor } from "@/lib/meetings/call-roles";
+import { callRoleFor, collaboratorCallRole } from "@/lib/meetings/call-roles";
+import { HOST_CALL_ROLE } from "@/lib/stream/call-cid";
+import type { RoomGrant } from "@/lib/stream/access-revocation";
 import { bookingOrgId } from "@/lib/stream-utils";
 import {
   resolveRoomCapSeconds,
@@ -96,6 +99,7 @@ const appointmentAccessSelect = (userId: string) =>
         maxParticipants: true,
         webinarPlan: {
           select: {
+            id: true,
             maxParticipants: true,
             title: true,
             organizationId: true,
@@ -110,6 +114,7 @@ const appointmentAccessSelect = (userId: string) =>
         maxParticipants: true,
         classPlan: {
           select: {
+            id: true,
             maxParticipants: true,
             title: true,
             organizationId: true,
@@ -341,19 +346,7 @@ function teamCallRoles(
   ];
   for (const { role, expertProfile } of collaborators) {
     const userId = profileToUser.get(expertProfile.id);
-    if (!userId) continue;
-    const coPresenter = isPresenterRole(role);
-    roles.set(
-      userId,
-      callRoleFor(
-        {
-          role: coPresenter ? "host" : "participant",
-          coPresenter,
-          speakingCrew: isSpeakingCrew(role),
-        },
-        isGroupEvent,
-      ),
-    );
+    if (userId) roles.set(userId, collaboratorCallRole(role));
   }
   for (const profileId of [
     occurrenceProfileId,
@@ -674,7 +667,7 @@ function resolveEventCapacity(
 
 /**
  * The one getOrCreate payload a room is created with, whether provisioned or reopened.
- * The caller runs `ensureSystemVideoUser` first: Stream refuses a creator it does not hold.
+ * It names people as they stand now, so the caller re-checks them with `fenceRoomGrant` once the room is saved.
  */
 export async function buildRoomCallPlan(
   authorized: AuthorizedSlot,
@@ -727,4 +720,23 @@ export async function buildRoomCallPlan(
     },
   };
   return payload;
+}
+
+/** The people a create names, with the booking and plan their places are re-checked against. A person listed twice counts under the first role. */
+export function roomGrantOf(
+  { slot, appointment }: AuthorizedSlot,
+  members: readonly { user_id: string; role?: string }[],
+): RoomGrant {
+  const roles = new Map<string, string | undefined>();
+  for (const { user_id, role } of members) {
+    if (!roles.has(user_id)) roles.set(user_id, role);
+  }
+  const userIds = [...roles.keys()];
+  return {
+    appointmentId: slot.appointmentId,
+    plan: teamPlanOf(appointment),
+    userIds,
+    // An organisation cannot take out an expert who still hosts its sessions, so a `host` place needs no re-check.
+    teamUserIds: userIds.filter((id) => roles.get(id) !== HOST_CALL_ROLE),
+  };
 }

@@ -38,7 +38,7 @@ jest.mock("../../lib/stream-client", () => ({
     video: {
       call: () => ({
         end: (...a: unknown[]) => mockEnd(...a),
-        getOrCreate: jest.fn().mockResolvedValue({}),
+        getOrCreate: jest.fn().mockResolvedValue({ members: [] }),
       }),
     },
   })),
@@ -96,7 +96,11 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
 }));
 
+jest.mock("../../lib/stream/access-revocation", () => ({
+  fenceRoomGrant: jest.fn(async () => undefined),
+}));
 jest.mock("../../lib/meetings/call-provisioning", () => ({
+  roomGrantOf: () => ({}),
   readSlotForCaller: jest
     .fn()
     .mockResolvedValue({ slot: { id: "occ-perm-1" } }),

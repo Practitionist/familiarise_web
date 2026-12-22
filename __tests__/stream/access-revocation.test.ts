@@ -39,6 +39,7 @@ const seats = {
 const mockRevocationPrisma = {
   // A re-admitted seat's chat is marked for the chat reconciler in its own transaction.
   chatChannelDirtyMark: { createMany: jest.fn() },
+  collaborator: { findMany: jest.fn(async () => []) },
   $transaction: (fn: (tx: unknown) => unknown) => fn(mockRevocationPrisma),
   streamRevocationOutbox: {
     updateMany: jest.fn(async (args: unknown) => {
@@ -174,6 +175,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 }));
 
 const plan = (hostUserId: string) => ({
+  id: "plan-1",
   organizationId: null,
   expertProfile: { userId: hostUserId },
   collaborators: [],

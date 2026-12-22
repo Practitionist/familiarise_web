@@ -504,6 +504,20 @@ describe("money refunded by hand after the plan closed", () => {
   );
 });
 
+it("a held session found ruined after the plan's end is owed in full on top of the share that end returned", async () => {
+  const plan = await seedHalfHeldPlan(new Date(Date.now() + 7 * DAY_MS));
+  await prisma.mentorship.update({
+    where: { id: plan.mentorshipId },
+    data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
+  });
+  await settleCancelledSessions();
+  expect(await refundedPaise(plan.paymentId)).toBe(2 * SHARE);
+
+  await outageFound(plan, new Date(plan.hit.getTime() + 7 * DAY_MS));
+
+  expect(await refundedPaise(plan.paymentId)).toBe(3 * SHARE);
+});
+
 /** An approved support refund of `paise`, taking `sessions` off the plan when given, on a case about `occurrenceId`. */
 async function supportRefund(
   plan: SeededPlan,

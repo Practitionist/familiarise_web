@@ -67,6 +67,7 @@ import {
 } from "@/lib/payments/operations/refund";
 import { reportSentryError } from "@/lib/observability/report";
 import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
+import { lockPlanPayments } from "@/lib/booking/plan-advances";
 import { recordActForOrg } from "@/lib/booking/org-actor";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
 import {
@@ -993,6 +994,8 @@ export async function POST(
               // after it makes the cancel match zero rows instead of cancelling
               // a paid booking with no refund.
               const observedStatus = await readRequestStatus(tx, appointment);
+              if (appointment.mentorship)
+                await lockPlanPayments(tx, appointmentId);
               // #1695 — the quote's inputs (the next live session, the SUCCEEDED
               // payment and its refundable balance, the frozen policy) are read
               // under the lock, before the CAS terminalises the slots, on the

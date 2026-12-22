@@ -33,7 +33,9 @@ import { reportSentryError } from "@/lib/observability/report";
 import {
   fenceCollaboratorGrant,
   fenceSeatGrants,
+  restoreTeamPlaces,
 } from "@/lib/stream/access-revocation";
+import { teamPlanOf } from "@/lib/collaborators/team";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 
 /** The only capabilities Stream's UpdateUserPermissions accepts; any other name fails the whole request. */
@@ -129,6 +131,8 @@ export async function POST(
 
     await upsertUsersToStream([userId]);
     const appointmentId = access.appointment?.id;
+    const teamPlan = teamPlanOf(access.appointment);
+    let lowered = false;
     const grant = withStreamCircuitBreaker(async () => {
       const call = getStreamVideoClient().video.call(
         STREAM_CALL_TYPE,
@@ -150,6 +154,7 @@ export async function POST(
         role === VIEWER_CALL_ROLE && heldRole !== role && heldRole !== null;
       try {
         if (mayHoldFormerGrant) {
+          lowered = true;
           const revokePayload = {
             user_id: userId,
             revoke_permissions: [...PUBLISH_PERMISSIONS],
@@ -195,6 +200,7 @@ export async function POST(
       if (access.collaboratorOf) {
         await fenceCollaboratorGrant(access.collaboratorOf, userId);
       }
+      if (lowered && teamPlan) await restoreTeamPlaces(teamPlan, [userId]);
       throw error;
     }
 
@@ -243,6 +249,9 @@ export async function POST(
         { status: 503 },
       );
     }
+
+    // A place on the team accepted or reinstated while this lowered their role keeps its own.
+    if (lowered && teamPlan) await restoreTeamPlaces(teamPlan, [userId]);
 
     // A collaborator's access rests on their row alone: an ended one is taken back, an unread one is never admitted.
     const collaboratorFence = access.collaboratorOf

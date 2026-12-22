@@ -300,10 +300,16 @@ function answerQueries() {
           return [
             {
               ...bookingRow(run),
-              participants: seat ? [{ ...seat, payment: null }] : [],
-              payments: (run.payments ?? []).filter(
-                (p) => p.userId === args.select?.payments?.where.userId,
-              ),
+              // The room's seat rule, counted by the select's filtered `_count`.
+              _count: {
+                participants: seat && ENTITLED.has(seat.status) ? 1 : 0,
+              },
+              participants: seat
+                ? [{ ...seat, paymentId: null, payment: null }]
+                : [],
+              payments: (run.payments ?? [])
+                .filter((p) => p.userId === args.select?.payments?.where.userId)
+                .map((p, i) => ({ id: `pay-${i}`, description: null, ...p })),
               occurrences: run.sessions.map((s) => occurrence(run, s)),
             },
           ];

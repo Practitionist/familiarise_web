@@ -69,6 +69,7 @@ const mockPrisma = {
   appointment: { findUnique: jest.fn() },
   appointmentParticipant: { findMany: jest.fn(async () => []) },
   user: { findMany: jest.fn(async () => []) },
+  collaborator: { findMany: jest.fn(async () => []) },
   meeting: {
     findMany: jest.fn(async () => [{ id: "m1", streamCallId: "occurrence-1" }]),
     findFirst: jest.fn(async () => null),
@@ -98,6 +99,7 @@ const webinarContext = {
     id: "w1",
     status: "SCHEDULED",
     webinarPlan: {
+      id: "plan-1",
       organizationId: null,
       expertProfile: { userId: "host-1" },
       collaborators: [],

@@ -41,7 +41,7 @@ jest.mock("../../lib/stream-client", () => ({
           assertValidGetOrCreateCall(payload);
           mockStreamCallsCreated.push(id);
           mockCallPayloads.push(payload as CallData);
-          return {};
+          return { members: [] };
         },
       }),
     },

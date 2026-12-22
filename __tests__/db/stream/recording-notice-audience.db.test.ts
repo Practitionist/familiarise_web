@@ -7,6 +7,17 @@ jest.mock("../../../lib/email/render", () =>
   jest.requireActual("../booking/harness-edges").markupEmailMock(),
 );
 
+import type { Prisma } from "@prisma/client";
+import {
+  paidParticipant,
+  transitionParticipant,
+} from "../../../lib/booking/participants";
+import { readRecordingLibrary } from "../../../lib/data/recording-library";
+import { parseLibraryQuery } from "../../../lib/library/library-query";
+import {
+  AUTO_REFUND_PENDING_PREFIX,
+  MANUAL_RECOVERY_PREFIX,
+} from "../../../lib/payments/webhooks/auto-refund-marker";
 import prisma from "../../../lib/prisma";
 import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
 import { stageAndSendRecordingReadyNotifications } from "../../../lib/stream/recording-handlers";
@@ -24,6 +35,18 @@ const IN_CHECKOUT = {
   status: "PENDING" as const,
   expiresAt: new Date(Date.now() + HOUR_MS),
 };
+
+const refund = (paymentId: string, paise: number) =>
+  prisma.refund.create({
+    data: {
+      paymentId,
+      amountPaise: paise,
+      status: "PENDING",
+      reason: "Database tier refund",
+      paymentGateway: "RAZORPAY",
+      refundId: `rfnd_dbtier_${paymentId}`,
+    },
+  });
 
 /** A READY recording of the booking's first session. */
 async function seedRecording(appointmentId: string) {
@@ -95,16 +118,7 @@ it("tells the webinar seats that may play the recording, and no seat still in ch
   const paid = (await seedHeldSeat(webinar, PAID)).buyer.userId;
   const inCheckout = (await seedHeldSeat(webinar, IN_CHECKOUT)).buyer.userId;
   const refunded = await seedHeldSeat(webinar, PAID);
-  await prisma.refund.create({
-    data: {
-      paymentId: refunded.payment.id,
-      amountPaise: refunded.payment.amountPaise,
-      status: "PENDING",
-      reason: "Database tier refund",
-      paymentGateway: "RAZORPAY",
-      refundId: `rfnd_dbtier_${refunded.payment.id}`,
-    },
-  });
+  await refund(refunded.payment.id, Number(refunded.payment.amountPaise));
   const recordingId = await seedRecording(appointmentId);
 
   await stageAndSendRecordingReadyNotifications(
@@ -158,6 +172,130 @@ it("seats paid after the recording was announced are told by the next pass, and 
   ].toSorted();
   expect(await announcedTo(recordingId)).toEqual({ bells: once, emails: once });
 });
+
+type SeatShape = {
+  seat: "HELD" | "CONFIRMED" | "CANCELLED";
+  payment?: Prisma.PaymentUncheckedUpdateInput;
+  refundPaise?: number;
+  /** The seat was confirmed before, as a recovery's capture confirms it. */
+  confirmedBefore?: boolean;
+};
+const PENDING_RETURN = `${AUTO_REFUND_PENDING_PREFIX} capture amount 1p`;
+
+it.each<[string, SeatShape, { room: boolean; plays: boolean }]>([
+  ["a confirmed seat", { seat: "CONFIRMED" }, { room: true, plays: true }],
+  [
+    "a held seat whose capture settled",
+    { seat: "HELD" },
+    { room: true, plays: true },
+  ],
+  [
+    "a held seat whose capture is going back",
+    { seat: "HELD", payment: { description: PENDING_RETURN } },
+    { room: false, plays: false },
+  ],
+  [
+    "a held seat whose payment owes a refund",
+    { seat: "HELD", payment: { refundOwedKey: "seat-leave:db-tier" } },
+    { room: false, plays: false },
+  ],
+  [
+    "a confirmed seat whose payment did not succeed",
+    { seat: "CONFIRMED", payment: { paymentStatus: "FAILED" } },
+    { room: false, plays: false },
+  ],
+  [
+    "a confirmed seat refunded in part",
+    { seat: "CONFIRMED", refundPaise: 10_000 },
+    { room: true, plays: true },
+  ],
+  [
+    "a seat left with part of its payment kept",
+    { seat: "CANCELLED", refundPaise: 10_000 },
+    { room: false, plays: true },
+  ],
+  [
+    "a seat staff recovered, since left with part of its payment kept",
+    {
+      seat: "CANCELLED",
+      payment: { description: `${MANUAL_RECOVERY_PREFIX} capture unlinked` },
+      refundPaise: 10_000,
+      confirmedBefore: true,
+    },
+    { room: false, plays: true },
+  ],
+  [
+    "a released seat whose capture is still left to staff",
+    {
+      seat: "CANCELLED",
+      payment: { description: `${MANUAL_RECOVERY_PREFIX} capture unlinked` },
+    },
+    { room: false, plays: false },
+  ],
+  [
+    "a seat left and refunded in full",
+    { seat: "CANCELLED", refundPaise: 50_000 },
+    { room: false, plays: false },
+  ],
+  [
+    "a released seat whose late capture is going back",
+    { seat: "CANCELLED", payment: { description: PENDING_RETURN } },
+    { room: false, plays: false },
+  ],
+])(
+  "recordings follow the same seat rule as the room: %s",
+  async (_name, shape, expected) => {
+    const webinar = await seedWebinar({
+      capacity: 20,
+      startsAt: new Date(Date.now() - 3 * HOUR_MS),
+    });
+    const { appointmentId } = webinar;
+    const { buyer, payment } = await seedHeldSeat(webinar, PAID);
+    const { userId } = buyer;
+    await prisma.payment.update({
+      where: { id: payment.id },
+      data: shape.payment ?? {},
+    });
+    if (shape.confirmedBefore) {
+      await prisma.appointmentParticipant.updateMany({
+        where: { paymentId: payment.id },
+        data: { status: "HELD" },
+      });
+      await prisma.$transaction((tx) =>
+        transitionParticipant(tx, { paymentId: payment.id }, "CONFIRMED", {
+          history: { reason: "registered", actorUserId: userId },
+        }),
+      );
+    }
+    await prisma.appointmentParticipant.updateMany({
+      where: { paymentId: payment.id },
+      data: { status: shape.seat },
+    });
+    if (shape.refundPaise) await refund(payment.id, shape.refundPaise);
+    const recordingId = await seedRecording(appointmentId);
+
+    await stageAndSendRecordingReadyNotifications(
+      { id: appointmentId, webinar: { id: webinar.webinarId } },
+      recordingId,
+    );
+
+    const inRoom = await prisma.appointmentParticipant.count({
+      where: { appointmentId, ...paidParticipant(userId) },
+    });
+    const library = await readRecordingLibrary({
+      userId,
+      owner: { kind: "personal", side: "learner" },
+      query: parseLibraryQuery(() => null),
+    });
+    const { bells } = await announcedTo(recordingId);
+    expect({
+      room: inRoom === 1,
+      plays: await plays(userId, recordingId, appointmentId),
+      told: bells.includes(userId),
+      inLibrary: library.total === 1,
+    }).toEqual({ ...expected, told: expected.room, inLibrary: expected.room });
+  },
+);
 
 describe("a class that hides past sessions from late joiners", () => {
   const joined = (paymentId: string, daysAgo: number) =>
