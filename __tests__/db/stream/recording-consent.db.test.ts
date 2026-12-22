@@ -23,6 +23,7 @@ import {
 } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
 import { seedUser } from "../seed";
+import { seedOrgWithExpert } from "../enterprise/harness-org";
 import { fakeRooms } from "./harness-call-roles";
 
 jest.mock(
@@ -566,4 +567,51 @@ it("the second host of a 1:1 is asked, and their no mutes them without discardin
   await expect(landed()).resolves.toBeNull();
   await room.decide(client.userId, "DECLINED");
   await expect(landed()).resolves.toBe("DECLINED");
+});
+
+it("a co-host or speaker the organisation has suspended holds up no recording, is never heard in it, and starts none", async () => {
+  const { appointmentId, planId, host } = await recordableWebinar();
+  const { orgId } = await seedOrgWithExpert(host);
+  await prisma.webinarPlan.update({
+    where: { id: planId },
+    data: { organizationId: orgId },
+  });
+  const coHost = await teamMember(planId, "CO_HOST");
+  const speaker = await teamMember(planId, "GUEST_SPEAKER");
+  await prisma.appointmentParticipant.create({
+    data: {
+      appointmentId,
+      userId: speaker,
+      role: "LEARNER",
+      status: "CONFIRMED",
+    },
+  });
+  for (const userId of [coHost, speaker]) {
+    const { id: expertProfileId } =
+      await prisma.expertProfile.findUniqueOrThrow({
+        where: { userId },
+        select: { id: true },
+      });
+    await prisma.orgMembership.create({
+      data: {
+        userId,
+        organizationId: orgId,
+        role: "MEMBER",
+        persona: "EXPERT",
+        expertProfileId,
+        status: "SUSPENDED",
+      },
+    });
+  }
+  const room = await openRoom(appointmentId, host.userId);
+  await room.enter(host.userId);
+
+  expect(await room.enter(coHost)).toBe(403);
+  expect((await room.record(coHost)).status).toBe(403);
+  // On their paid seat the speaker watches, like any learner.
+  expect(await room.enter(speaker)).toBe(200);
+  expect((await room.notice(speaker)).audience).toBe("VIEWER");
+
+  expect((await room.record()).status).toBe(200);
+  expect(room.call.publishes(speaker)).toBe(false);
 });

@@ -19,7 +19,10 @@ import { streamLogger } from "@/lib/stream-logger";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
-import { mayHostSession } from "@/lib/enterprise/membership-guards";
+import {
+  barredFromHosting,
+  mayHostSession,
+} from "@/lib/enterprise/membership-guards";
 import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { planWhere, type PlanRef } from "@/lib/collaborators/team";
@@ -327,14 +330,8 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
     ctx.class?.classPlan ??
     ctx.consultation?.consultationPlan ??
     ctx.mentorship?.mentorshipPlan;
-  if (plan?.organizationId) {
-    const profiles = await prisma.expertProfile.findMany({
-      where: { userId: { in: [...staff] } },
-      select: { id: true, userId: true },
-    });
-    for (const { id, userId } of profiles) {
-      if (!(await mayHostSession(prisma, plan, id))) staff.delete(userId);
-    }
+  for (const id of await barredFromHosting(prisma, plan, [...staff])) {
+    staff.delete(id);
   }
   return staff;
 }

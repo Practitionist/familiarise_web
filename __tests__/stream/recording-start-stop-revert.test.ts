@@ -23,7 +23,7 @@ jest.mock("../../lib/stream/recording-consent", () => ({
   checkRecordingConsent: jest.fn(async () => ({
     streamCallId: "occurrence-1",
     refusal: null,
-    absentWithoutYes: [],
+    toSilence: [],
   })),
   recordRecordingConsent: jest.fn(async () => undefined),
 }));
@@ -120,7 +120,7 @@ describe("recording start/stop reverts", () => {
         appointment: {},
       },
     });
-    const check = { streamCallId: "occurrence-1", absentWithoutYes: [] };
+    const check = { streamCallId: "occurrence-1", toSilence: [] };
     (checkRecordingConsent as jest.Mock)
       .mockResolvedValueOnce({ ...check, refusal: null })
       .mockResolvedValueOnce({

@@ -275,14 +275,14 @@ export async function POST(req: NextRequest) {
       });
 
     // Read the answers and the room again: whoever withdrew or arrived before the claim is seen here, and later ones
-    // see the claim. Everyone outside without a yes loses their voice before Stream begins, so arriving now captures nobody.
+    // see the claim. Whoever is not waited for loses their voice before Stream begins, so arriving now captures nobody.
     try {
       const check = await checkRecordingConsent(meetingId, userId);
       if (check.refusal) {
         await releaseClaim();
         return refuse(check.refusal);
       }
-      await silenceMembers(check.streamCallId, check.absentWithoutYes);
+      await silenceMembers(check.streamCallId, check.toSilence);
     } catch (error) {
       await releaseClaim();
       return roomUnavailable(error);

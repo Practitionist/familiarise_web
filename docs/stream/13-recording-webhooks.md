@@ -752,7 +752,7 @@ It answers 400 when the person is not asked, and 502 when Stream could not be to
 
 #### Who a recording waits for
 
-`POST /api/stream/recordings/start` answers 409 `RECORDING_CONSENT_MISSING` with `waiting`, the number of people without a yes, or `RECORDING_DECLINED` after a learner's no in a 1:1. Any other no is reported as missing, so nobody learns who refused. A 1:1 learner is waited for in or out of the room. Everyone else is waited for only while Stream's `queryCallParticipants` says they are in it; if Stream does not answer, the start answers 502 `VENDOR_UNAVAILABLE`.
+`POST /api/stream/recordings/start` answers 409 `RECORDING_CONSENT_MISSING` with `waiting`, the number of people without a yes, or `RECORDING_DECLINED` after a learner's no in a 1:1. Any other no is reported as missing, so nobody learns who refused. A 1:1 learner is waited for in or out of the room. Everyone else is waited for only while Stream's `queryCallParticipants` says they are in it; if Stream does not answer, the start answers 502 `VENDOR_UNAVAILABLE`. Someone the plan's organisation has suspended is never waited for (`barredFromHosting`): they may not be heard, so the start silences them, in the room on a paid seat or out of it.
 
 ```mermaid
 flowchart TD

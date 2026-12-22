@@ -9,6 +9,7 @@ import { RecordingConsentDecision } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { liveLearnerSeat } from "@/lib/booking/participants";
+import { barredFromHosting } from "@/lib/enterprise/membership-guards";
 import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
 import { connectedAmong } from "@/lib/stream/live-voices";
 import type { RoomStanding } from "@/lib/meetings/call-roles";
@@ -86,7 +87,11 @@ export function consentRefusal(
 }
 
 const planSelect = {
-  select: { expertProfileId: true, recordingEnabled: true },
+  select: {
+    organizationId: true,
+    expertProfileId: true,
+    recordingEnabled: true,
+  },
 } as const;
 const groupPlanSelect = {
   select: {
@@ -144,6 +149,13 @@ const collaboratorsOf = ({ occurrence: { appointment } }: ConsentRoom) =>
   (appointment.webinar?.webinarPlan ?? appointment.class?.classPlan)
     ?.collaborators ?? [];
 
+const planOf = ({ occurrence: { appointment } }: ConsentRoom) =>
+  appointment.webinar?.webinarPlan ??
+  appointment.class?.classPlan ??
+  appointment.consultation?.consultationPlan ??
+  appointment.mentorship?.mentorshipPlan ??
+  appointment.trial?.mentorshipPlan;
+
 export async function userIdsOfProfiles(
   profileIds: readonly string[],
 ): Promise<string[]> {
@@ -182,13 +194,14 @@ export interface RecordingConsentCheck {
   streamCallId: string;
   /** Why the room may not be recorded now, or null when everyone in it who would be captured has said yes. */
   refusal: ConsentRefusal | null;
-  /** People outside the room without a yes, who must be silenced before a recording starts. */
-  absentWithoutYes: string[];
+  /** People without a yes nobody waits for, who must be silenced before a recording starts. */
+  toSilence: string[];
 }
 
 /**
  * Whether `startedByUserId` may record this room now. Pressing Record is that person's own yes.
- * A learner of a 1:1 is waited for in or out of the room; everyone else only while Stream says they are in it.
+ * A learner of a 1:1 is waited for in or out of the room; everyone else only while Stream says they are in it,
+ * and someone the plan's organisation has suspended never: they may not be heard, so they are silenced.
  */
 export async function checkRecordingConsent(
   meetingId: string,
@@ -211,7 +224,11 @@ export async function checkRecordingConsent(
     if (isStandingYes(answer)) audible.delete(answer.userId);
   }
   const withoutYes = [...audible];
-  const connected = await connectedAmong(streamCallId, withoutYes);
+  const barred = await barredFromHosting(prisma, planOf(room), withoutYes);
+  const connected = await connectedAmong(
+    streamCallId,
+    withoutYes.filter((id) => !barred.has(id)),
+  );
   return {
     streamCallId,
     refusal: consentRefusal(regime, answers, {
@@ -222,7 +239,7 @@ export async function checkRecordingConsent(
       speakers: connected,
       hosts,
     }),
-    absentWithoutYes: withoutYes.filter((id) => !connected.has(id)),
+    toSilence: withoutYes.filter((id) => !connected.has(id)),
   };
 }
 
