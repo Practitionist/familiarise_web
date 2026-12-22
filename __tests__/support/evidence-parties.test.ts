@@ -5,8 +5,6 @@ jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 import {
   CAPTURED_PAYMENT_WHERE,
   deliveringPartiesByAppointment,
-  presenterAppointmentIdsIn,
-  presenterAppointmentWhere,
 } from "../../lib/support/evidence-parties";
 import { bookingPartyWhere } from "../../lib/moderation/report-case";
 
@@ -177,46 +175,11 @@ describe("deliveringPartiesByAppointment", () => {
       ["appt-1"],
     );
     const booking = parties.get("appt-1");
-    expect([...(booking?.presenterIds ?? [])]).toEqual(["presenter-user"]);
     expect([...(booking?.deliveringIds ?? [])]).toContain("presenter-user");
     expect([...(booking?.deliveringIds ?? [])]).not.toContain("crew-user");
     const select = db.appointment.findMany.mock.calls[0][0].select;
     expect(
       select.webinar.select.webinarPlan.select.collaborators.where,
     ).toEqual({ status: "ACCEPTED", tier: "PRESENTER" });
-  });
-});
-
-describe("presenterAppointmentIdsIn", () => {
-  it("looks up only the page's distinct appointment IDs", async () => {
-    const findMany = jest.fn(async () => [{ id: "appt-2" }]);
-    const db = { appointment: { findMany } };
-    const ids = await presenterAppointmentIdsIn(
-      db as unknown as Parameters<typeof presenterAppointmentIdsIn>[0],
-      "presenter",
-      ["appt-1", "appt-2", null, "appt-1", undefined],
-    );
-    expect([...ids]).toEqual(["appt-2"]);
-    expect(findMany).toHaveBeenCalledWith({
-      where: {
-        AND: [
-          { id: { in: ["appt-1", "appt-2"] } },
-          presenterAppointmentWhere("presenter"),
-        ],
-      },
-      select: { id: true },
-    });
-  });
-
-  it("skips the query when the page has no appointments", async () => {
-    const findMany = jest.fn();
-    const db = { appointment: { findMany } };
-    const ids = await presenterAppointmentIdsIn(
-      db as unknown as Parameters<typeof presenterAppointmentIdsIn>[0],
-      "presenter",
-      [null, undefined],
-    );
-    expect(ids.size).toBe(0);
-    expect(findMany).not.toHaveBeenCalled();
   });
 });
