@@ -7,6 +7,7 @@ import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 import { seedBuyer } from "./harness-host";
 import { classCheckoutInput, seedLateJoinClass } from "./harness-class-series";
+import { expectOpenOrderPayable } from "./harness-open-order";
 import { priorSeatRead as mockPriorSeatRead } from "./harness-edges";
 
 jest.mock("../../../lib/payments/index", () =>
@@ -136,22 +137,22 @@ it("refuses a page that showed both sessions once session 1 has started, sells n
   expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(1);
 });
 
-it("resumes its open order under a new key that shows the same sessions, and retires it for a request that shows others", async () => {
+it("resumes its open order under a new key that shows the same sessions, and leaves it payable when a request that shows others is refused", async () => {
   const cls = await seedLateJoinClass(await seedHost(), PRICE);
   const buyer = await seedBuyer();
   const first = await classCheckoutInput(cls, `first-${randomUUID()}`);
-  await handleCheckout(first, buyer.userId);
+  const opened = await handleCheckout(first, buyer.userId);
 
   const again = await handleCheckout(
     { ...first, clientIdempotencyKey: `again-${randomUUID()}` },
     buyer.userId,
   );
 
-  expect(again).toMatchObject({ reused: true });
-  expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(1);
-  expect(await seatOf(cls.appointmentId, buyer.userId)).toMatchObject({
-    sessionsSold: [1, 2],
+  expect(again).toMatchObject({
+    reused: true,
+    orderId: opened.paymentIntent.id,
   });
+  expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(1);
 
   // Session 2 alone is neither the open order's list nor what is on sale.
   const refusal = await handleCheckout(
@@ -163,21 +164,62 @@ it("resumes its open order under a new key that shows the same sessions, and ret
     buyer.userId,
   ).catch((error: unknown) => error);
 
-  expect(refusal).toMatchObject({ code: "CLASS_PRICE_CHANGED" });
-  const order = await prisma.payment.findFirstOrThrow({
-    where: { appointmentId: cls.appointmentId, userId: buyer.userId },
-    select: { paymentStatus: true },
+  expect(refusal).toMatchObject({
+    code: "CLASS_PRICE_CHANGED",
+    message: CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
   });
-  expect(order.paymentStatus).toBe("EXPIRED");
-  const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-    where: {
-      appointmentId: cls.appointmentId,
-      userId: buyer.userId,
-      role: "LEARNER",
+  await expectOpenOrderPayable({
+    appointmentId: cls.appointmentId,
+    userId: buyer.userId,
+    orderId: opened.paymentIntent.id,
+    metadata: {
+      appointmentType: "CLASS",
+      planId: cls.classPlanId,
+      eventId: cls.classId,
     },
-    select: { status: true },
   });
-  expect(seat.status).toBe("CANCELLED");
+  expect(await seatOf(cls.appointmentId, buyer.userId)).toMatchObject({
+    sessionsSold: [1, 2],
+  });
+});
+
+it("refuses the first page's list once session 1 has started and keeps its order, then replaces that order for the offer read again", async () => {
+  const { cls, startsAt, buyer } = await aboutToStart();
+  const first = await classCheckoutInput(cls, `first-${randomUUID()}`);
+  const opened = await handleCheckout(first, buyer.userId);
+  await until(startsAt)();
+  const orderNow = () =>
+    prisma.payment.findFirstOrThrow({
+      where: { appointmentId: cls.appointmentId, userId: buyer.userId },
+      select: { paymentIntent: true, paymentStatus: true },
+    });
+
+  const refusal = await handleCheckout(
+    { ...first, clientIdempotencyKey: `stale-${randomUUID()}` },
+    buyer.userId,
+  ).catch((error: unknown) => error);
+
+  expect(refusal).toMatchObject({ code: "CLASS_PRICE_CHANGED" });
+  expect(await orderNow()).toEqual({
+    paymentIntent: opened.paymentIntent.id,
+    paymentStatus: "PENDING",
+  });
+
+  const replaced = await handleCheckout(
+    await classCheckoutInput(cls, `read-again-${randomUUID()}`),
+    buyer.userId,
+  );
+
+  expect(replaced).not.toHaveProperty("reused");
+  expect(replaced.paymentIntent.id).not.toBe(opened.paymentIntent.id);
+  expect(await orderNow()).toEqual({
+    paymentIntent: replaced.paymentIntent.id,
+    paymentStatus: "PENDING",
+  });
+  expect(await seatOf(cls.appointmentId, buyer.userId)).toMatchObject({
+    sessionsPurchased: 1,
+    sessionsSold: [2],
+  });
 });
 
 it("holds both sessions from the instant it decided on when the read returns before the start", async () => {

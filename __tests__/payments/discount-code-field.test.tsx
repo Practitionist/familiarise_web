@@ -150,6 +150,39 @@ describe("an applied code being re-read", () => {
     expect(screen.getByText("₹25 off")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
   });
+
+  it("keeps the newest of two overlapping reads when the older answer lands last", async () => {
+    const worth = (discountAmount: number) => ({
+      valid: true,
+      code: "SAVE10",
+      discountType: "PERCENTAGE",
+      percentBps: 1000,
+      amountPaise: null,
+      discountAmount,
+    });
+    mockValidate(worth(10000));
+    render(<Field />);
+    await apply("save10");
+    const answers: Array<(body: unknown) => void> = [];
+    global.fetch = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          answers.push((body) => resolve({ json: async () => body }));
+        }),
+    ) as unknown as typeof fetch;
+
+    act(() => void harness?.requote());
+    act(() => void harness?.requote());
+    expect(answers).toHaveLength(2);
+
+    await act(async () => answers[1](worth(30000)));
+    expect(screen.getByText("₹300 off")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+
+    await act(async () => answers[0](worth(20000)));
+    expect(screen.getByText("₹300 off")).toBeTruthy();
+    expect(screen.queryByText("₹200 off")).toBeNull();
+  });
 });
 
 describe("isDiscountRefusal", () => {

@@ -180,7 +180,7 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 - Preview: the scheduler sends the class, so H3's busy time is folded in and that Monday reads Busy (record the label); a Monday that reads Free is a **BUG** (P2).
 - Save: 409 `errorCode: "COLLABORATOR_UNAVAILABLE"` (toast "Co-host unavailable") or the conflict copy "A co-host already has a session at one of these times. Pick another time." Nothing written.
 
-**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: does `override: true` skip "One of these times is outside a co-host's available hours…"? Record.
+**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: the preview row must read "Outside a co-host's hours" and keep the button disabled, and a save sent by hand with `override: true` must still answer 400 "One of these times is outside a co-host's available hours…". Either one passing is a **BUG** (P1).
 
 ## CL-23b — A draft class's scheduled sessions hold the host's time
 

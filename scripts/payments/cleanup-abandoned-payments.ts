@@ -1233,10 +1233,11 @@ async function expireOneLapsedRequest(
         id: request.id,
         reason: "PAYMENT_LAPSED",
         actorUserId: null,
+        lapsedAt: new Date(),
       });
       if (moved === 0) {
         console.log(
-          `⏭️ Skipped ${kind} ${request.id} — status changed since the sweep read`,
+          `⏭️ Skipped ${kind} ${request.id} — paid, moved or its pay link reissued since the sweep read`,
         );
         return { status: "skipped" as const, holdNotices: undefined };
       }

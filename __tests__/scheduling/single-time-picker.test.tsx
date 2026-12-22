@@ -304,3 +304,27 @@ it("says bookings open up to 90 days ahead on a day past the horizon", () => {
   expect(screen.getByText("Bookings open up to 90 days ahead.")).toBeVisible();
   expect(screen.queryByText("No free times on this day")).toBeNull();
 });
+
+it("shows a host a co-host's closed time as its own state that cannot be picked", () => {
+  const closed = (fromH: number, toH: number) =>
+    atoms(fromH, toH).map((atom) => ({ ...atom, outsideCoHostHours: true }));
+  mockMonth = {
+    "2026-11-04": [
+      ...closed(9, 10),
+      ...atoms(10, 13),
+      ...closed(15, 17).map((atom) => ({ ...atom, hostClosed: true })),
+    ],
+  };
+  const onPick = jest.fn();
+  render(<Harness audience="host" purpose="retime" onPick={onPick} />);
+  const row = time(/^9:00 am to 10:00 am, outside a co-host's hours/);
+  expect(row).toHaveTextContent("Outside a co-host's hours");
+  expect(row).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(row);
+  expect(onPick).not.toHaveBeenCalled();
+  // Closed for both is listed with the host's own closed time, still not pickable.
+  expect(screen.queryByRole("button", { name: /^3:00 pm/ })).toBeNull();
+  fireEvent.click(screen.getByRole("switch"));
+  fireEvent.click(time(/^3:00 pm to 4:00 pm, outside a co-host's hours/));
+  expect(onPick).not.toHaveBeenCalled();
+});
