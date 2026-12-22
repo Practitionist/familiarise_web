@@ -62,6 +62,8 @@ export interface RefundProcessedEmailProps {
   /** The Sec 34 credit note the refund cascade minted, when one is in scope. */
   creditNoteNumber?: string;
   returnedTo?: RefundReturnedTo;
+  /** What the refund covers, when its cause needs saying. */
+  note?: string;
   refundPolicyUrl: string;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
@@ -74,6 +76,7 @@ export const RefundProcessedEmail = ({
   planTitle,
   creditNoteNumber,
   returnedTo = "BANK",
+  note,
   refundPolicyUrl,
   dashboardUrl,
   unsubscribeUrl,
@@ -95,6 +98,7 @@ export const RefundProcessedEmail = ({
       <Text style={paragraph}>
         {BODY[returnedTo](<strong>{amountText}</strong>, forPlan)}
       </Text>
+      {note ? <Text style={paragraph}>{note}</Text> : null}
       {creditNoteNumber ? (
         <Text style={paragraph}>
           Credit note reference: <strong>{creditNoteNumber}</strong>. Keep this

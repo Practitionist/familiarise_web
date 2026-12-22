@@ -743,10 +743,15 @@ export async function PATCH(
         if (approved) await scheduleChatPass("APPOINTMENT", approved.id);
       }
 
-      // Return success response
+      // Named fields only: the result also carries the staged bells and rendered emails.
       return NextResponse.json({
-        ...result,
         data: withPlanCurrency(result.data),
+        duplicate: result.duplicate,
+        message: "message" in result ? result.message : undefined,
+        requiresPayment:
+          "requiresPayment" in result ? result.requiresPayment : undefined,
+        needsPaymentLink:
+          "needsPaymentLink" in result ? result.needsPaymentLink : undefined,
         ...mintedLink,
         refund: rejectionRefund,
       });

@@ -13,10 +13,12 @@ import { refundDoor } from "./harness-edges";
 import { declareOver, incidentOver } from "./harness-incident";
 import { watchLockRefusals } from "./harness-lock-refusals";
 import {
-  payInCredit,
-  seedLivePlan,
-  type LivePlan,
-} from "./harness-plan-sessions";
+  payFromWallet,
+  seedHalfHeldPlan,
+  SHARE,
+  type SeededPlan,
+} from "./harness-outage-plan";
+import { payInCredit } from "./harness-plan-sessions";
 import { noRefundPolicy } from "./harness-plans";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { trancheLockOrder } from "./harness-statements";
@@ -24,82 +26,8 @@ import { trancheLockOrder } from "./harness-statements";
 refundOnRowsEachTest();
 
 const DAY_MS = 24 * HOUR_MS;
-const SHARE = 150_000;
 const PAST = () => new Date(Date.now() - HOUR_MS);
 const AHEAD = () => new Date(Date.now() + 7 * DAY_MS);
-
-/** The plan's payment as its learner's organisation's wallet makes it. */
-async function payFromWallet(plan: LivePlan) {
-  const org = await prisma.organization.create({
-    data: { name: "Acme", slug: `db-tier-${randomUUID()}`, status: "ACTIVE" },
-  });
-  const account = await prisma.billingAccount.create({
-    data: {
-      ownerOrgId: org.id,
-      billingEmail: "billing@acme.test",
-      fundingSource: "WALLET",
-      walletBalancePaise: BigInt(0),
-    },
-  });
-  await prisma.payment.update({
-    where: { id: plan.paymentId },
-    data: {
-      paymentMethod: "NONE",
-      paymentIntent: `org_wallet_dbtier_${randomUUID()}`,
-      organizationId: org.id,
-      billingAccountId: account.id,
-      legs: {
-        deleteMany: {},
-        create: [{ source: "WALLET", amountPaise: BigInt(600_000) }],
-      },
-    },
-  });
-  return account.id;
-}
-
-const seeded: string[] = [];
-
-/** The tier shares one database, so no ended plan of this suite is left for another suite's settlement run. */
-afterAll(async () => {
-  await prisma.mentorship.updateMany({
-    where: { id: { in: seeded } },
-    data: { status: "COMPLETED" },
-  });
-  await prisma.appointmentOccurrence.updateMany({
-    where: { appointment: { mentorshipId: { in: seeded } } },
-    data: { seatsSettledAt: new Date() },
-  });
-});
-
-/** The plan with both placed sessions held and two never placed; the first session is the incident's. */
-async function seedPlan(planEndsAt: Date) {
-  // A random hour months back, so no other suite's incident or session overlaps it.
-  const hit = new Date(
-    Date.now() -
-      Math.floor((40 + Math.random() * 300) * 24) * HOUR_MS -
-      Math.floor(Math.random() * 3_000_000),
-  );
-  const plan = await seedLivePlan([hit, new Date(hit.getTime() + 7 * DAY_MS)]);
-  seeded.push(plan.mentorshipId);
-  await prisma.mentorship.update({
-    where: { id: plan.mentorshipId },
-    data: { sessionsTotal: 4, planEndsAt },
-  });
-  await prisma.appointmentOccurrence.updateMany({
-    where: { appointmentId: plan.appointmentId },
-    data: { completionStatus: "COMPLETED", completedAt: hit },
-  });
-  await prisma.payment.update({
-    where: { id: plan.paymentId },
-    data: { createdAt: new Date(hit.getTime() - 30 * DAY_MS) },
-  });
-  await prisma.appointmentParticipant.updateMany({
-    where: { appointmentId: plan.appointmentId, role: "LEARNER" },
-    data: { paymentId: plan.paymentId },
-  });
-  return { ...plan, hit, occurrenceId: plan.occurrenceIds[0] };
-}
-type SeededPlan = Awaited<ReturnType<typeof seedPlan>>;
 
 const endPlan = (plan: SeededPlan) =>
   prisma.mentorship.update({
@@ -109,7 +37,7 @@ const endPlan = (plan: SeededPlan) =>
 
 /** The plan voided while live, its extension recorded and not applied yet. */
 async function voidedLivePlan() {
-  const plan = await seedPlan(AHEAD());
+  const plan = await seedHalfHeldPlan(AHEAD());
   const incidentId = await declareOver(plan.hit, plan.host.userId);
   expect(await remedyOf(plan)).toMatchObject({
     kind: "MENTORSHIP_EXTEND",
@@ -175,7 +103,7 @@ const REFUNDED = { kind: "REFUND_NOW", done: true, owed: null };
 it.each(["held", "already voided for another reason"])(
   "a session %s on an approved plan past its end is refunded its share once, and the plan end pays only the rest",
   async (state) => {
-    const plan = await seedPlan(PAST());
+    const plan = await seedHalfHeldPlan(PAST());
     if (state !== "held") {
       await prisma.appointmentOccurrence.update({
         where: { id: plan.occurrenceId },
@@ -214,7 +142,7 @@ it.each(["held", "already voided for another reason"])(
 );
 
 it("an organisation-wallet plan past its end gets the session's share back in the wallet, through the real refund door, and the learner keeps the seat", async () => {
-  const plan = await seedPlan(PAST());
+  const plan = await seedHalfHeldPlan(PAST());
   const billingAccountId = await payFromWallet(plan);
   const writer = jest.requireActual<
     typeof import("../../../lib/payments/operations/booking-refund")
@@ -242,7 +170,7 @@ it("an organisation-wallet plan past its end gets the session's share back in th
 });
 
 it("a referral-credit plan past its end has the session voided with no cash, and its plan end queues the credit's return", async () => {
-  const plan = await seedPlan(PAST());
+  const plan = await seedHalfHeldPlan(PAST());
   await payInCredit(plan);
 
   const incidentId = await declareOver(plan.hit, plan.host.userId);
@@ -301,7 +229,7 @@ it("a plan cancelled after its session was voided is not refunded for it again: 
 });
 
 it.each(["before", "after"])(
-  "a learner who cancels a plan sold with no refund gets its terms for the outage's session, the worker running %s the cancel",
+  "a learner who cancels a plan sold with no refund gets the outage's session in full, once, the worker running %s the cancel",
   async (order) => {
     const { plan, incidentId } = await voidedLivePlan();
     await noRefundPolicy(plan.appointmentId);
@@ -319,12 +247,12 @@ it.each(["before", "after"])(
     });
     expect(status).toBe("CANCELLED");
     expect(await remedyOf(plan)).toMatchObject({ done: true, owed: null });
-    expect(await refundedPaise(plan.paymentId)).toBe(0);
+    expect(await refundedPaise(plan.paymentId)).toBe(SHARE);
   },
 );
 
 it("an extension recorded on a plan already cancelled counting the session as held becomes the session's cash", async () => {
-  const plan = await seedPlan(AHEAD());
+  const plan = await seedHalfHeldPlan(AHEAD());
   expect((await learnerCancels(plan.learner, plan.appointmentId)).status).toBe(
     200,
   );
@@ -432,7 +360,7 @@ it.each(["extends", "refunds"])(
 describe("a remedy that gave up", () => {
   /** The session's refund failed at every attempt and the incident settled without it. */
   async function givenUp() {
-    const plan = await seedPlan(PAST());
+    const plan = await seedHalfHeldPlan(PAST());
     const incidentId = await declareOver(plan.hit, plan.host.userId);
     failRefundsOf(plan.paymentId, 3);
     for (let run = 0; run < 4; run++) {
