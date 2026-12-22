@@ -295,6 +295,8 @@ describe("daily ops digest", () => {
             "ERASURE_REVOKE",
             "CONDUCT_CALL_BLOCK",
             "COLLAB_REVOKE",
+            "RECORDING_STOP",
+            "RECORDING_START_CHECK",
           ],
         },
         attempts: { gte: 6 },
