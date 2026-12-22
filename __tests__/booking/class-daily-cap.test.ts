@@ -109,4 +109,18 @@ describe("assertClassDailyCap", () => {
       ),
     ).resolves.toBeUndefined();
   });
+
+  it("is not blocked by another day that already holds three sessions", async () => {
+    // Three on 9 March, from before the cap applied to make-ups; the new start is on 12 March.
+    const third = session("third", "2030-03-09T08:30:00Z");
+    await expect(
+      assertClassDailyCap(
+        txWith([morning, evening, third]),
+        "apt-1",
+        { movingIds: [], starts: [at("2030-03-12T04:30:00Z")] },
+        ZONE,
+        ADVICE,
+      ),
+    ).resolves.toBeUndefined();
+  });
 });

@@ -9,8 +9,8 @@ import { BookingRuleError } from "./booking-rule-error";
 import { classSessionsPerDay, holdsItsDay } from "./class-day-counts";
 
 /**
- * Refuses when the class's confirmed sessions, less the ones moving and plus
- * the new starts, would put more than the cap on one scheduling-zone day.
+ * Refuses when a new start would put more than the cap on its scheduling-zone
+ * day, counting the class's confirmed sessions less the ones moving.
  * `advice` ends the sentence with what the host can do instead.
  */
 export async function assertClassDailyCap(
@@ -30,7 +30,13 @@ export async function assertClassDailyCap(
     [...staying.map((row) => row.startsAt), ...change.starts],
     zone,
   );
-  if ([...perDay.values()].some((n) => n > MAX_CLASS_SESSIONS_PER_DAY)) {
+  // Only a day that takes a new start is judged: an older day already over the cap blocks nothing else.
+  const receiving = classSessionsPerDay(change.starts, zone);
+  if (
+    [...receiving.keys()].some(
+      (day) => (perDay.get(day) ?? 0) > MAX_CLASS_SESSIONS_PER_DAY,
+    )
+  ) {
     throw new BookingRuleError(
       "EVENT_TIME_INVALID",
       `A class can meet at most ${MAX_CLASS_SESSIONS_PER_DAY} times a day. ${advice}`,
