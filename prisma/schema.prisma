@@ -6132,7 +6132,7 @@ model Payment {
   deletedAt            DateTime?      @db.Timestamptz(3)
   expiresAt            DateTime?      @db.Timestamptz(3) // For tracking payment intent expiration
   capturedAt           DateTime?      @db.Timestamptz(3) // capture time; the 48 h allocate-or-refund clock (null → createdAt)
-  isMockPayment        Boolean        @default(false) // For development: mock payments skip gateway calls
+  isMockPayment        Boolean        @default(false) // a development mock order; read via isDevelopmentMockPayment, which ignores it on a NONE row
 
   // The country the sale was taxed in (ISO 3166-1 alpha-2); every consumer sale written now is IN, older rows may differ.
   buyerCountry              String? @db.VarChar(2)
