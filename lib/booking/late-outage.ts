@@ -23,11 +23,7 @@ import {
 import { refundPaidForPaise } from "./class-series";
 import { sessionShareOf } from "./entitlement";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
-import {
-  lockPlanPayments,
-  PLAN_REFUND_SELECT,
-  planAdvancesPaise,
-} from "./plan-advances";
+import { PLAN_REFUND_SELECT, planAdvancesPaise } from "./plan-advances";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { takenOffByName } from "./plan-refund";
 import { LIVE_SUBSCRIPTION_STATUSES } from "./transitions";
@@ -182,7 +178,7 @@ export type LateOutageShortfall =
 /**
  * What `occ`, just found lost to a platform problem, is still owed by one payment of its closed plan: what the plan
  * owes for every such session, less all it gave back towards them, and never more than this session adds. The
- * caller holds the booking's lock.
+ * caller holds the booking's lock and the plan's payments (`lockPlanPayments`).
  */
 export async function lateOutageShortfall(
   tx: Tx,
@@ -191,7 +187,6 @@ export async function lateOutageShortfall(
   plan: { paymentId: string; sessionsTotal: number },
 ): Promise<LateOutageShortfall> {
   if (pricedAs(occ, close) === null) return { kind: "not-priced" };
-  await lockPlanPayments(tx, occ.appointmentId);
   const payment = await tx.payment.findUnique({
     where: { id: plan.paymentId },
     select: {

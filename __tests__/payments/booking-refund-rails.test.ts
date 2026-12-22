@@ -116,6 +116,8 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       const staged: unknown[] = [];
       const out = await fn({
+        // The payment lock a hand refund takes.
+        $queryRaw: async () => [],
         payment: {
           findUnique: (...a: unknown[]) => mockTxPaymentFindUnique(...a),
           updateMany: async () => ({ count: 1 }),
@@ -221,6 +223,7 @@ const PAYMENT_ID = "pay-1";
 function orgFundedPayment(intent: string) {
   return {
     id: PAYMENT_ID,
+    refunds: [],
     amountPaise: 100_000,
     currency: "INR",
     paymentStatus: "SUCCEEDED",

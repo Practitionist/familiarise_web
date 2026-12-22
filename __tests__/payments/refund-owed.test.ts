@@ -261,6 +261,8 @@ const mockDb = {
     });
     return count;
   }),
+  // The payment lock a hand refund takes.
+  $queryRaw: jest.fn(async () => []),
   $transaction: jest.fn(
     async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
   ),

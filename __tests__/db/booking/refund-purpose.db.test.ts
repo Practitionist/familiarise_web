@@ -439,6 +439,32 @@ it.each(RACES)(
   },
 );
 
+it.each([
+  ["PART_OF_OWED", SHARE],
+  ["GOODWILL", SHARE + GIFT],
+] as const)(
+  "₹500 is being written when an outage found after a no-refund cancel is priced: %s ends at %i in all",
+  async (purpose, total) => {
+    const plan = await planPaidByWallet("none");
+    await LATER["the learner's cancel"](plan);
+    const send = await ready(plan, "Issue refund", purpose);
+    const holder = await gateHolder();
+    try {
+      await holder.hold("refund", plan.paymentId);
+      const refund = send();
+      const writing = await holder.waiterAtGate();
+      const pricing = declareOver(plan.hit, plan.host.userId);
+      await Promise.race([pricing, holder.waiterBehind(writing)]);
+      await holder.letGo("refund");
+      await Promise.all([refund, pricing]);
+    } finally {
+      await holder.end();
+    }
+
+    expect(await returnedOrOwed(plan.paymentId)).toBe(total);
+  },
+);
+
 it("one dialog sent twice, once for each purpose, refunds once under the purpose stored", async () => {
   const plan = await planPaidByWallet();
   const idempotencyKey = randomUUID();

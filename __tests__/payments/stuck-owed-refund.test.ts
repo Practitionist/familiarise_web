@@ -48,6 +48,8 @@ function fakeDb(
 ) {
   const updates: unknown[] = [];
   const db = {
+    // The payment lock a hand refund takes.
+    $queryRaw: jest.fn(async () => []),
     payment: {
       findUnique: jest.fn(async () => ({
         refundOwedKey: "cancel:appt-1:pay-1",

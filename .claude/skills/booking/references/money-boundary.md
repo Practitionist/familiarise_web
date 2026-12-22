@@ -519,8 +519,9 @@ short once a session void or not judged at the cancel is named an outage, less e
 advance live at that moment. What counts as an advance has one reader,
 `lib/booking/plan-advances.ts`, for the cancel, the plan end and a late outage: a
 refund marked `GOODWILL` never does, one with no purpose does. A plan's close
-calls `lockPlanPayments` before that read, so a hand refund sent at the same
-moment is either netted or settles the marker, never both missed. Match a refund to
+calls `lockPlanPayments` first in its transaction (order: Redis booking lock,
+payments by id, the plan, its sessions and earnings), and a hand refund locks the
+payment before it reads the marker; neither holds a lock across a gateway call. Match a refund to
 a session through `refundPaidForPaise`, never by its outer key alone: a hand
 refund keeps an `ops:` key and names the session in its record. Any new
 door that ends a plan on its own terms stores its quote too. The plan-end

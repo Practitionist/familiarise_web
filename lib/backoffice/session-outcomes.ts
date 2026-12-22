@@ -60,6 +60,7 @@ import {
   PROPOSED_CONSULTANT_NO_SHOW,
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
+import { lockPlanPayments } from "@/lib/booking/plan-advances";
 import {
   lockPlanTranches,
   redateTranchesAfterVoid,
@@ -782,9 +783,10 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   });
   assertDecided(occ, now);
   assertUnmoved(occ, args.review);
-  // A plan's tranche lock comes before any row lock or write in this transaction.
+  // A plan's tranche lock comes before any row lock or write in this transaction, then its payments.
   if (occ.appointment.mentorship) {
     await lockPlanTranches(tx, occ.appointmentId);
+    await lockPlanPayments(tx, occ.appointmentId);
   }
   let strike: SessionStrike | null = null;
   let refund: SessionNoShowRefund | null = null;

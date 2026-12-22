@@ -13,6 +13,7 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: jest.fn(),
     // The plan's advisory lock, taken before a void re-reads its sessions.
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn(),
     appointment: { findUnique: jest.fn() },
     appointmentOccurrence: {
       findFirst: jest.fn(),
