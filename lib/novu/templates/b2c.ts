@@ -514,7 +514,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.TRIAL_REFUNDED,
     name: "Trial refunded",
     description:
-      "The learner, when the expert cancels a paid trial and its money moved.",
+      "The learner, when the expert or staff cancel a paid trial and the refund is still with the gateway.",
     category: "TRIALS",
     inApp: {
       subject:
