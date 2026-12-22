@@ -11,9 +11,9 @@
  * `--list-unmanaged` reads Stream only and prints the managed channels that have
  * no `ChatChannel` row; it writes and deletes nothing.
  *
- *   npx tsx scripts/stream/backfill-chat-channel-marks.ts                    # dry run, counts only
- *   npx tsx scripts/stream/backfill-chat-channel-marks.ts --apply            # writes the marks
- *   npx tsx scripts/stream/backfill-chat-channel-marks.ts --list-unmanaged   # read-only listing
+ *   npx tsx scripts/backfill/backfill-chat-channel-marks.ts                    # dry run, counts only
+ *   npx tsx scripts/backfill/backfill-chat-channel-marks.ts --apply            # writes the marks
+ *   npx tsx scripts/backfill/backfill-chat-channel-marks.ts --list-unmanaged   # read-only listing
  */
 import "dotenv/config";
 

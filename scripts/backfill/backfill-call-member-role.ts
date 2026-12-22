@@ -30,8 +30,8 @@
  * Calls that have already ENDED are left alone. Nobody joins them again, the
  * role there is inert, and the list of them only grows.
  *
- *   npx tsx scripts/stream/backfill-call-member-role.ts
- *   npx tsx scripts/stream/backfill-call-member-role.ts --apply
+ *   npx tsx scripts/backfill/backfill-call-member-role.ts
+ *   npx tsx scripts/backfill/backfill-call-member-role.ts --apply
  *
  * NOTE: a dry run READS production. An apply WRITES member roles to production.
  */
