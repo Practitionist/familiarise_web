@@ -818,6 +818,8 @@ describe("a trial on the host's detail grid", () => {
     const detailQuery = mockedAppointments.mock.calls[0][0];
     expect(detailQuery.include.trial).toEqual({
       select: {
+        status: true,
+        paymentDueAt: true,
         learnerProfile: { select: { user: { select: { name: true } } } },
       },
     });
@@ -827,7 +829,10 @@ describe("a trial on the host's detail grid", () => {
     const anonymous = await cellsOf(await GET(request(DAY_QUERY), { params }));
     expect(anonymous.some((c) => "overlappingAppointments" in c)).toBe(false);
     for (const [args] of mockedAppointments.mock.calls) {
-      expect(args.include).not.toHaveProperty("trial");
+      // The hold's own facts only: never whose trial it is.
+      expect(args.include.trial).toEqual({
+        select: { status: true, paymentDueAt: true },
+      });
     }
   });
 });
@@ -1056,7 +1061,7 @@ describe("host-only cell flags", () => {
       mockedSession.mockResolvedValue(OWNER);
       mockedAppointments.mockImplementation(
         async ({ include }: { include: Record<string, unknown> }) =>
-          "trial" in include
+          "webinar" in include
             ? []
             : [
                 hostSession(
@@ -1237,7 +1242,7 @@ describe("host-only cell flags", () => {
             include: Record<string, unknown>;
             where: unknown;
           }) => {
-            if ("trial" in include) return [hold()];
+            if ("webinar" in include) return [hold()];
             const coHostRead = JSON.stringify(where).includes("cohost-1");
             return coHostRead === (who === "co-host") ? theirs : [];
           },
@@ -1338,6 +1343,8 @@ describe("host-only cell flags", () => {
       ]);
       expect(include.trial).toEqual({
         select: {
+          status: true,
+          paymentDueAt: true,
           learnerProfile: { select: { user: { select: { name: true } } } },
         },
       });
@@ -1499,9 +1506,9 @@ describe("host-only cell flags", () => {
       expect(own.headers.get("ETag")).not.toBe(anonymous.headers.get("ETag"));
     });
 
-    // The body gained fields for detail viewers, so every tag issued for the
-    // older shape has to miss once.
-    it("moved the marker version with the body's shape", () => {
+    // A lapsed unpaid trial paints free with no row written, so every tag
+    // issued under the older rule has to miss once.
+    it("moved the marker version with the cells' rule", () => {
       const marker = readFileSync(
         path.join(
           process.cwd(),
@@ -1511,7 +1518,7 @@ describe("host-only cell flags", () => {
         ),
         "utf8",
       );
-      expect(marker).toContain('const MARKER_VERSION = "av7";');
+      expect(marker).toContain('const MARKER_VERSION = "av8";');
     });
   });
 });

@@ -31,6 +31,7 @@ import {
   ScheduleType,
   BookingSource,
   PaymentStatus,
+  TrialStatus,
 } from "@prisma/client";
 import {
   type ConflictDetail,
@@ -78,6 +79,8 @@ type RequestOccupancy = {
 export interface LiveAppointmentOccupancy {
   consultation?: RequestOccupancy | null;
   mentorship?: RequestOccupancy | null;
+  /** A trial read without its deadline never lapses by the clock. */
+  trial?: { status?: TrialStatus | null; paymentDueAt?: Date | null } | null;
   payments?: Array<{
     expiresAt?: Date | null;
     paymentStatus?: PaymentStatus | null;
@@ -89,8 +92,9 @@ export interface LiveAppointmentOccupancy {
 /**
  * An overlapping appointment holds its time unless it is a dead hold: an
  * APPROVED_PENDING_PAYMENT or direct-checkout PENDING request whose every
- * payment is dead, or an unanswered request past its hold window that is not
- * being moved. The SQL twin is `buildDeadHoldFilter`.
+ * payment is dead, an unanswered request past its hold window that is not
+ * being moved, or an unpaid trial past its pay deadline. The SQL twin is
+ * `buildDeadHoldFilter`.
  *
  * @param now - injectable clock so callers share a single transaction timestamp.
  */
@@ -98,6 +102,16 @@ export function isOccupiedByLiveAppointment(
   appointment: LiveAppointmentOccupancy,
   now: Date = new Date(),
 ): boolean {
+  const trial = appointment.trial;
+  if (
+    trial?.status === TrialStatus.AWAITING_PAYMENT &&
+    trial.paymentDueAt &&
+    new Date(trial.paymentDueAt) < now
+  ) {
+    return (appointment.payments ?? []).some(
+      (p) => p.paymentStatus === PaymentStatus.SUCCEEDED,
+    );
+  }
   const request = appointment.consultation ?? appointment.mentorship;
   const pendingStatus = request?.status;
   // A row is dead when the sweep marked it EXPIRED, the gateway FAILED it, or

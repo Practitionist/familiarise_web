@@ -219,11 +219,11 @@ refetched grid with "That time was just taken — pick another." The checkout pa
 
 The ETag (`lib/scheduling/availabilityGridMarker.ts`) folds in more than the
 rows, because three things change a cell without any row changing: the earliest
-live hold's `expiresAt` (`nextHoldExpiry`), so a hold that lapses by the clock
+live hold's `expiresAt` or unpaid trial's `paymentDueAt` (`nextHoldExpiry`), so a hold that lapses by the clock
 changes the tag; the lead time and its bucket (`leadMs`, `leadTimeBucket`), so a
 cell that enters the lead time, or a grid drawn for another purpose, changes it;
 and, when the overlay is asked for, the subscription quota fold. The change
-marker (`MARKER_VERSION` `av7`) also reads the newest seat row
+marker (`MARKER_VERSION` `av8`) also reads the newest seat row
 (`AppointmentParticipant.updatedAt`) of the consultant and the consultee on the
 window's appointments, because a free seat given up or taken back writes no
 other row, and the horizon bucket (`horizonBucket`) when the window reaches past
@@ -315,8 +315,8 @@ and `SCHEDULED`; `OCCUPIED_EVENT_STATUSES` is `SCHEDULED` (a published event sta
 `SCHEDULED` until it completes), and a `DRAFT` webinar or class occupies through
 its placed sessions (below);
 trials occupy at `SCHEDULED` and `AWAITING_PAYMENT`, because a paid trial holds
-the learner's picked time from the request until it is paid or the
-expire-unpaid-trials sweep releases it. The capture re-checks that time as it does
+the learner's picked time from the request until it is paid or its
+`paymentDueAt` passes. The capture re-checks that time as it does
 for a consultation, against both parties and the expert's co-host seats
 (`occurrence-fix-pins.test.ts` pins it). `buildConsultantOccupancyWhere`
 asks both questions the grid and allocator once asked separately: busy if
@@ -371,7 +371,12 @@ subscription (`requestHoldCutoff`, from the same `requestHoldDeadline` window
 the request caps count by, so the cap and the calendar let go at the same
 instant). Past it the time is free by the clock, swept or not. A booking being
 moved (an open reschedule request or a released session, `BEING_MOVED_COUNTS`)
-keeps its hold, because a reschedule puts the parent back to `PENDING`.
+keeps its hold, because a reschedule puts the parent back to `PENDING`. An
+`AWAITING_PAYMENT` trial lapses by its own `paymentDueAt`, because its order is
+minted after the hold and may be missing; it keeps its time with no deadline or
+with a `SUCCEEDED` payment. Two holds on one time cannot both confirm: the capture
+re-checks, past its window against live holds too
+(`references/money-boundary.md` §9).
 
 ## 6. Allocation modes, partial allocation, and the collaborator guard
 

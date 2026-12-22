@@ -28,7 +28,8 @@ while the trial is `AWAITING_PAYMENT`, with `Trial.paymentDueAt` and the order's
 the session). The capture webhook confirms it (`confirmExistingAppointment`, then
 `transitionTrial` to `SCHEDULED`), and the expire-unpaid-trials sweep cancels
 and tombstones a lapsed one (`bookTrialInTx` in `lib/trials/book-trial.ts`).
-The hold occupies its time until the sweep releases it.
+The hold occupies its time until `paymentDueAt` passes; the sweep then ends the
+row (`references/availability.md` §5).
 
 A webinar or class seat holds for 15 minutes instead: a 12-minute gateway
 window plus a 3-minute capture grace (`SEAT_CHECKOUT_HOLD_MS`; see

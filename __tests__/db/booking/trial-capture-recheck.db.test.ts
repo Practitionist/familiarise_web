@@ -2,7 +2,8 @@
  * A paid trial's capture against real Postgres: the held time is re-checked for
  * both parties before the trial is booked. A trial whose time went to someone
  * else ends CANCELLED with its time and seats released, owes its refund once,
- * and is never confirmed by a later sweep.
+ * and is never confirmed by a later sweep. An unpaid trial frees its time at
+ * its pay deadline, before any sweep.
  */
 import prisma from "../../../lib/prisma";
 import {
@@ -13,8 +14,12 @@ import {
   seedOneToOne,
   type SeededHost,
 } from "./harness";
-import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
+import { publishEveryHour, seedBuyer, seedPaidTrialHold } from "./harness-host";
 import { seedWebinar } from "./harness-seats";
+import {
+  bookTrialInTx,
+  TrialTimeRefusedError,
+} from "../../../lib/trials/book-trial";
 
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
@@ -141,6 +146,42 @@ async function expectCancelledAndOwed(held: Held) {
   ]);
 }
 
+/** The pay window closes with nothing paid and no sweep run. */
+async function lapse(held: Held) {
+  const past = new Date(Date.now() - 60_000);
+  await prisma.trial.update({
+    where: { id: held.trial.id },
+    data: { paymentDueAt: past },
+  });
+  await prisma.payment.update({
+    where: { id: held.payment.id },
+    data: { expiresAt: past },
+  });
+}
+
+/** Another buyer picks the held trial's own time. */
+async function pickSameTime(host: SeededHost, held: Held) {
+  const buyer = await seedBuyer();
+  const { mentorshipPlanId } = await prisma.trial.findUniqueOrThrow({
+    where: { id: held.trial.id },
+    select: { mentorshipPlanId: true },
+  });
+  return prisma.$transaction((tx) =>
+    bookTrialInTx(tx, {
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId,
+      organizationId: null,
+      consulteeUserId: buyer.userId,
+      consultantUserId: host.userId,
+      paid: true,
+      agreedPricePaise: 20_000,
+      startsAt: held.startsAt,
+      endsAt: new Date(held.startsAt.getTime() + HOUR_MS / 2),
+    }),
+  );
+}
+
 beforeEach(() => refundPayment.mockClear());
 
 describe("a paid trial's capture re-checks its time", () => {
@@ -234,5 +275,59 @@ describe("a paid trial's capture re-checks its time", () => {
       expect.objectContaining({ isTentative: false }),
     ]);
     expect(refundPayment).not.toHaveBeenCalled();
+  });
+});
+
+describe("an unpaid trial past its pay deadline", () => {
+  it("frees its time for a new buyer, who keeps it when the late payment lands", async () => {
+    const host = await seedHost();
+    const held = await seedTrialHold(host);
+    await lapse(held);
+
+    const next = await pickSameTime(host, held);
+    expect(next.status).toBe("AWAITING_PAYMENT");
+
+    await capture(held);
+
+    await expectCancelledAndOwed(held);
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+    expect(
+      await prisma.trial.findUniqueOrThrow({
+        where: { id: next.id },
+        select: {
+          status: true,
+          appointment: {
+            select: { occurrences: { select: { deletedAt: true } } },
+          },
+        },
+      }),
+    ).toEqual({
+      status: "AWAITING_PAYMENT",
+      appointment: { occurrences: [{ deletedAt: null }] },
+    });
+  });
+
+  it("still books when the late payment lands and nobody took the time", async () => {
+    const held = await seedTrialHold(await seedHost());
+    await lapse(held);
+
+    expect(await capture(held)).toBe("confirmed");
+
+    expect((await readTrial(held)).status).toBe("SCHEDULED");
+    expect(refundPayment).not.toHaveBeenCalled();
+  });
+
+  it("holds its time while it carries no deadline", async () => {
+    const host = await seedHost();
+    const held = await seedTrialHold(host);
+    await prisma.trial.update({
+      where: { id: held.trial.id },
+      data: { paymentDueAt: null },
+    });
+
+    const refused = await pickSameTime(host, held).catch((e: unknown) => e);
+
+    expect(refused).toBeInstanceOf(TrialTimeRefusedError);
+    expect((refused as TrialTimeRefusedError).code).toBe("SLOT_TAKEN");
   });
 });
