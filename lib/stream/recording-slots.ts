@@ -9,7 +9,6 @@ import {
 
 import prisma from "@/lib/prisma";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
-import { RECORDING_OVERDUE_MS } from "@/lib/stream/recording-utils";
 import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
@@ -21,6 +20,7 @@ import {
   slotHiddenFrom,
   slotSession,
 } from "@/lib/stream/recording-seat";
+import { RECORDING_OVERDUE_MS } from "@/lib/stream/recording-utils";
 
 /**
  * The one rule for which recordings a viewer sees on a booking and may play:
