@@ -193,6 +193,8 @@ export async function handleOrgPaymentSuccess(
    * notes but refuse to mark an invoice PAID.
    */
   gatewayAmountPaise?: number,
+  /** The gateway order the capture was taken on, recorded on a parked invoice capture. */
+  gatewayOrderId?: string,
 ): Promise<void> {
   // credit_purchase settles the WalletTopUp via `confirmTopUp` from
   // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
@@ -408,6 +410,7 @@ export async function handleOrgPaymentSuccess(
       applyOrgInvoiceCapture(tx, {
         invoiceId,
         gatewayPaymentId: razorpayPaymentId,
+        gatewayOrderId: gatewayOrderId ?? null,
         capturedPaise: gatewayAmountPaise,
         notesOrganizationId: organizationId ?? null,
       }),
