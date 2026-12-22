@@ -7,6 +7,7 @@
 
 import type { AppointmentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
+import type { ViewerZone } from "@/lib/time/viewer-zone";
 import type { RequestDeadline } from "@/lib/api/request-budget";
 import type { ApprovalLock } from "@/utils/appointmentlock";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
@@ -150,12 +151,19 @@ export interface AllocationRequest {
    * end by it. Absent, the budget runs from the allocator's own entry.
    */
   deadline?: RequestDeadline;
+  /** The zone a refusal names a time in; the event's own, labelled, when absent. */
+  viewer?: ViewerZone;
 }
 
 /** The per-call extras every allocation mode threads into its transaction. */
 export type AllocationTxOptions = Pick<
   AllocationRequest,
-  "approvableFrom" | "inTx" | "actorUserId" | "checkOnly" | "deadline"
+  | "approvableFrom"
+  | "inTx"
+  | "actorUserId"
+  | "checkOnly"
+  | "deadline"
+  | "viewer"
 > & {
   /** The `reason` the approval's history row records (`scheduleReason`). */
   historyReason?: string;
@@ -235,6 +243,7 @@ export type AllocationErrorCode =
   | "PERIOD_ENDED" // scheduling period is in the past — 400
   | "SLOT_SHORTAGE" // not enough free slots in the window — 400
   | "COLLABORATOR_UNAVAILABLE" // AE-2 (#784) — a co-host is already committed — 409
+  | "COHOST_OUTSIDE_HOURS" // a time a co-host has not published — 409
   | "SUBSCRIPTION_UNPAID" // #1775 C-1 — a plan with no settled payment is never approved — 409
   | "CHECKOUT_IN_PROGRESS" // the buyer's own direct checkout is still being paid — 409
   | "TOO_CLOSE_TO_START" // an unpaid approval whose first session starts too soon to pay — 409
@@ -301,7 +310,8 @@ export interface AllocationResult {
   placeableSessions?: number;
   /**
    * The picked 30-minute interval starts (ISO) that are not free: held by
-   * another writer on TIMES_TAKEN, already booked on a pre-save refusal.
+   * another writer on TIMES_TAKEN, already booked on a pre-save refusal, or the
+   * start of the session a co-host has not published on COHOST_OUTSIDE_HOURS.
    */
   takenSlotStarts?: string[];
   /** On ALLOCATION_RACE: when a retry may succeed. */

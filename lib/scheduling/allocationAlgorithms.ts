@@ -54,6 +54,8 @@ export interface AllocationOptions {
   // Timezone defining the limit day/week buckets (ADR B9); defaults to
   // Asia/Kolkata in the shared helpers.
   schedulingTimezone?: string;
+  /** The zone the page shows times in, for a refusal that names one. */
+  displayZone?: string;
 }
 
 export interface AllocationResult {
@@ -238,6 +240,7 @@ export class AllocationAlgorithms {
           initialAllocation: options.initialAllocation,
           expectedTentativeSlotCount: options.expectedTentativeSlotCount,
           override: options.override,
+          displayZone: options.displayZone,
           topUp: options.topUp,
           allowPartial: options.allowPartial,
         },

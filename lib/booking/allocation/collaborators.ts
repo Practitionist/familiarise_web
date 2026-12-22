@@ -1,9 +1,15 @@
-// Refuses times an accepted co-host is already committed elsewhere.
+// Refuses times an accepted co-host is committed elsewhere or has not published.
 
-import type { Tx } from "@/lib/prisma";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { EventType } from "@/utils/scheduling-engine/types";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
-import { assertCollaboratorsAvailableForWindows } from "@/lib/collaborators/availability";
+import {
+  assertCollaboratorsAvailableForWindows,
+  cohostHoursSentence,
+  findWindowOutsideCohostHours,
+} from "@/lib/collaborators/availability";
+import { CohostOutsideHoursError } from "@/utils/scheduling-engine/errors";
+import { UTC_ZONE, type ViewerZone } from "@/lib/time/viewer-zone";
 import { lockPlanAndCheckBatch } from "@/lib/booking/host-slot-batch";
 import { AllocationRaceError } from "@/lib/booking/allocation/slot-batch";
 
@@ -58,4 +64,48 @@ export async function assertCollaboratorsFree(
     })),
     excludeAppointmentIds,
   });
+}
+
+/**
+ * Refuses the first session a co-host's published hours, as they stand now, do
+ * not cover whole, naming the co-host and the time. The host's override never
+ * reaches here: it waives the host's own hours.
+ */
+export async function assertInsideCohostHours(
+  db: PrismaLike,
+  args: {
+    eventType: EventType;
+    planId: string | null | undefined;
+    slotStarts: readonly Date[];
+    slotsPerCall: number;
+    viewer?: ViewerZone;
+    schedulingTimezone?: string;
+  },
+): Promise<void> {
+  const { eventType, planId, slotsPerCall } = args;
+  if (eventType !== "webinar" && eventType !== "class") return;
+  if (!planId) return;
+  const starts = [...args.slotStarts].sort((a, b) => a.getTime() - b.getTime());
+  const windows = starts
+    .filter((_, i) => i % slotsPerCall === 0)
+    .map((startsAt) => ({
+      startsAt,
+      endsAt: new Date(
+        startsAt.getTime() + slotsPerCall * SCHEDULING_INTERVAL_MS,
+      ),
+    }));
+  const closed = await findWindowOutsideCohostHours(db, {
+    planType: eventType === "webinar" ? "WEBINAR" : "CLASS",
+    planId,
+    windows,
+  });
+  if (!closed) return;
+  const viewer = args.viewer ?? {
+    zone: args.schedulingTimezone ?? UTC_ZONE,
+    own: false,
+  };
+  throw new CohostOutsideHoursError(
+    cohostHoursSentence(closed, viewer),
+    closed.window.startsAt,
+  );
 }
