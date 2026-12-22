@@ -45,6 +45,7 @@ const run = (
   orphanedFilesDeleted: 0,
   missingFilesFound: 0,
   missingFilesMarked: 0,
+  privateBucketsRefused: [],
   imageBuckets: [],
   uploadStaging: { listed: 0, deleted: 0, refused: null },
   errors: [],

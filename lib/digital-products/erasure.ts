@@ -81,7 +81,7 @@ export async function scrubDigitalProductsTx(
 }
 
 /** Deletes every object a product has in R2; returns only once a fresh listing of its prefix is empty. */
-async function emptyProductPrefix(
+export async function emptyProductPrefix(
   bucket: string,
   productId: string,
 ): Promise<void> {
