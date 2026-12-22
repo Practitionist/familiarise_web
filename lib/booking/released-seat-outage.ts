@@ -71,7 +71,23 @@ const PAYMENT_SELECT = {
   refunds: { select: PLAN_REFUND_SELECT },
   disputes: REFUNDABLE_BALANCE_SELECT.disputes,
 } satisfies Prisma.PaymentSelect;
-type SeatPayment = Prisma.PaymentGetPayload<{ select: typeof PAYMENT_SELECT }>;
+
+const readSeatPayments = (
+  tx: Tx,
+  appointmentId: string,
+  userIds: readonly string[],
+) =>
+  tx.payment.findMany({
+    relationLoadStrategy: "join",
+    where: {
+      appointmentId,
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+      userId: { in: [...userIds] },
+    },
+    select: PAYMENT_SELECT,
+  });
+type SeatPayment = Awaited<ReturnType<typeof readSeatPayments>>[number];
 
 /** The reason on a refund owed because the session itself was named an outage, not an incident. */
 export const RULED_OUTAGE_REASON =
@@ -185,16 +201,11 @@ export async function releasedSeatsOwed(
     select: { id: true, userId: true, paymentId: true, sessionsSold: true },
   });
   if (seats.length === 0) return [];
-  const payments = await tx.payment.findMany({
-    relationLoadStrategy: "join",
-    where: {
-      appointmentId: occ.appointmentId,
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-      userId: { in: seats.map((s) => s.userId) },
-    },
-    select: PAYMENT_SELECT,
-  });
+  const payments = await readSeatPayments(
+    tx,
+    occ.appointmentId,
+    seats.map((s) => s.userId),
+  );
   const bought = seats.flatMap((seat) => {
     const payment = payments.find(
       (p) =>
