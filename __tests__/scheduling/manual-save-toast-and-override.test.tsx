@@ -1,0 +1,114 @@
+/**
+ * What a hand-placed save says and sends: a partial save names the sessions
+ * still to be placed, and the override goes out only when the host asks for it.
+ */
+import React, { useEffect } from "react";
+import { act, render } from "@testing-library/react";
+
+import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
+
+const mockToast = jest.fn();
+const mockManualAllocate = jest.fn();
+jest.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: mockToast }),
+}));
+jest.mock("@/lib/scheduling/allocationAlgorithms", () => ({
+  AllocationAlgorithms: {
+    manualAllocate: (...args: unknown[]) => mockManualAllocate(...args),
+  },
+}));
+
+import {
+  useEventSlotAllocation,
+  type UseEventSlotAllocationReturn,
+} from "@/hooks/scheduling/useScheduling";
+import { partiallyScheduled } from "@/lib/scheduling/allocationMessages";
+
+const ATOM = 30 * 60 * 1000;
+const START = Date.UTC(2030, 5, 12, 4, 30);
+const picks: CalendarInterval[] = [0, 1].map((i) => ({
+  startTime: new Date(START + i * ATOM),
+  endTime: new Date(START + (i + 1) * ATOM),
+  isAvailable: true,
+  isBooked: false,
+}));
+
+let api: UseEventSlotAllocationReturn | null = null;
+
+function Probe({ allowOverride }: Readonly<{ allowOverride?: boolean }>) {
+  const value = useEventSlotAllocation({
+    eventType: "consultation",
+    eventId: "consultation-1",
+    consultantId: "consultant-1",
+    durationInHours: 1,
+    allowOverride,
+  });
+  useEffect(() => {
+    api = value;
+  });
+  return null;
+}
+
+/** Saves the two picks by hand and returns what the allocator was asked. */
+async function save(
+  result: Record<string, unknown>,
+  props: { allowOverride?: boolean } = {},
+  allocateOptions?: { allowPartial?: boolean },
+): Promise<Record<string, unknown>> {
+  mockManualAllocate.mockResolvedValue({
+    success: true,
+    selectedSlots: [],
+    ...result,
+  });
+  render(<Probe {...props} />);
+  act(() => api?.setSelectedSlots(picks));
+  await act(async () => {
+    await api?.manualAllocate(allocateOptions);
+  });
+  return mockManualAllocate.mock.calls[0][1] as Record<string, unknown>;
+}
+
+beforeEach(() => {
+  mockToast.mockClear();
+  mockManualAllocate.mockReset();
+});
+
+describe("the toast after a hand-placed save", () => {
+  it("says the picked times are confirmed after a full save", async () => {
+    await save({});
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Sessions scheduled",
+        description: "The times you picked are confirmed.",
+      }),
+    );
+  });
+
+  it("names the sessions still to be placed after a partial save", async () => {
+    await save(
+      {
+        partial: true,
+        placedSessions: 3,
+        requiredSessions: 4,
+        unplacedSessions: 1,
+      },
+      {},
+      { allowPartial: true },
+    );
+    expect(mockToast).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledWith(partiallyScheduled(3, 4));
+    expect(partiallyScheduled(3, 4).description).toBe(
+      "3 of 4 sessions now have times. The remaining 1 session stays unscheduled until more availability opens.",
+    );
+  });
+});
+
+describe("the override in a hand-placed save", () => {
+  it("is not sent unless the host asked for it", async () => {
+    expect((await save({})).override).toBeUndefined();
+  });
+
+  it("is sent when the host asked for it", async () => {
+    expect((await save({}, { allowOverride: true })).override).toBe(true);
+  });
+});
