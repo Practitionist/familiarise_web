@@ -22,7 +22,7 @@ A new test is a Vitest test. The Jest ratchet (`scripts/ci/check-jest-ratchet.ts
 
 ## Setup
 
-- **A process for every file** (`pool: "forks"`, `isolate: true`). Nothing a suite leaves in `process.env`, a global, a timer, a built-in module or a module's state reaches another file. VM pools and shared threads are faster and are not used: see below.
+- **A process for every file** (`pool: "forks"`, `isolate: true`). Nothing a suite leaves in `process.env`, a global, a timer, a built-in module or a module's state reaches another file. VM pools and shared threads are faster and are not used: see below. On 243 files on a GitHub runner this pool took about two and a half times as long as Jest.
 - `globals: true`, so Testing Library cleans up between tests. Converted files still import from `vitest`.
 - `clearMocks` is on by Vitest 5's default, as `clearMocks: true` is in Jest.
 - `sequence.hooks: "list"` runs hooks in Jest's order.
@@ -56,5 +56,5 @@ Jest's 60% branch threshold is read from the files its tests load, and CI passes
 
 ## Deprecated & Superseded Approaches
 
-- **`vmForks`** (the pilot's pool): about twice as fast as `forks`, but one process serves many files. `process.env`, process listeners and built-in modules stayed changed for the next file, which broke suites in one run and could let a suite pass for the wrong reason.
-- **Shared threads** (`isolate: false`): 56 of 180 DOM-free files failed or changed result under some file order.
+- **`vmForks`** (the pilot's pool): about as fast as Jest, but one process serves many files. `process.env`, process listeners and built-in modules stayed changed for the next file, which broke suites in random runs. A hand-written reset between files closed what was probed; a process per file needs no such list.
+- **Shared threads** (`isolate: false`): 57 of 180 DOM-free files failed or changed result under some file order.
