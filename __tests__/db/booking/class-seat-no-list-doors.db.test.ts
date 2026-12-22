@@ -112,6 +112,7 @@ it("the admin whole-event refund is refused before it is priced, and the team is
       body: JSON.stringify({
         classId: cls.classId,
         reason: "the class was a poor fit",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },

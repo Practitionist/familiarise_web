@@ -45,16 +45,18 @@ export type PlanSurfaceRef = {
 };
 
 /**
- * A class or webinar plan write: clears the Programs tag, the owning experts'
- * pages and the hosting organisations' pages, which list the plan and cache by
- * path. Pass every plan row the write touched (the old and the new owner of a
- * reassignment). The org slug read runs here, after the commit, and a failed
- * read still purges everything else.
+ * A plan write of any type (consultation, mentorship, webinar or class): clears
+ * the Programs tag, the owning experts' pages and the plans' organisations'
+ * pages, which cache by path. Pass every plan row the write touched (the old and
+ * the new owner of a reassignment). The org slug read runs here, after the
+ * commit, and a failed read still purges everything else.
  */
 export async function purgePlanSurfaces(
   plans: PlanSurfaceRef | readonly PlanSurfaceRef[],
 ): Promise<void> {
   purgeProgramSurfaces();
+  // The public review strips leave out an organisation-only plan of any type (PUBLIC_REVIEW_WHERE).
+  revalidateTag("reviews");
   const list: readonly PlanSurfaceRef[] = Array.isArray(plans)
     ? plans
     : [plans as PlanSurfaceRef];

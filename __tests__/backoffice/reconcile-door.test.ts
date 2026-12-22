@@ -39,7 +39,10 @@ jest.mock("../../scripts/refunds/reconcile-pending-refunds", () => {
     },
   };
 });
-jest.mock("../../scripts/payments/reconcile-payment-status", () => ({}));
+const reconcileStatus = jest.fn(async (_a: unknown) => ({ totalProcessed: 0 }));
+jest.mock("../../scripts/payments/reconcile-payment-status", () => ({
+  reconcilePaymentStatus: (a: unknown) => reconcileStatus(a),
+}));
 jest.mock("../../scripts/earnings/sync-payment-earnings", () => ({}));
 const runLedger = jest.fn();
 jest.mock("../../lib/backoffice/ledger-run", () => ({
@@ -55,7 +58,10 @@ it("answers 409 ALREADY_RUNNING and logs the attempt", async () => {
   const res = await POST(
     new NextRequest("https://x.test/api/admin/reconcile/refunds", {
       method: "POST",
-      body: JSON.stringify({ reason: "refund stuck since noon" }),
+      body: JSON.stringify({
+        reason: "refund stuck since noon",
+        confirm: "REFUND",
+      }),
     }),
     { params: Promise.resolve({ job: "refunds" }) },
   );
@@ -68,6 +74,31 @@ it("answers 409 ALREADY_RUNNING and logs the attempt", async () => {
       after: { status: "FAILED", code: "CRON_LOCK_HELD" },
     },
   });
+});
+
+it("asks REFUND for the two checks whose job can refund, before any audit row", async () => {
+  const check = (job: string, body: object) =>
+    POST(
+      new NextRequest(`https://x.test/api/admin/reconcile/${job}`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "payments look stuck", ...body }),
+      }),
+      { params: Promise.resolve({ job }) },
+    );
+  for (const job of ["payment-status", "refunds"]) {
+    const refused = await check(job, {});
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      code: "CONFIRM_WORD_REQUIRED",
+    });
+  }
+  expect(create).not.toHaveBeenCalled();
+  expect(reconcileStatus).not.toHaveBeenCalled();
+
+  expect((await check("payment-status", { confirm: "REFUND" })).status).toBe(
+    200,
+  );
+  expect(reconcileStatus).toHaveBeenCalledTimes(1);
 });
 
 it.each([

@@ -1,3 +1,8 @@
+import {
+  TYPED_CONFIRM_WORDS,
+  needsTypedConfirmIn,
+  type TypedConfirmWord,
+} from "@/lib/ui/typed-confirm";
 import { Prisma, type PrismaPromise } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
@@ -79,6 +84,8 @@ export interface ParkedCaptureRefundAction {
   heldText: string;
   /** What a click does, by the rule the refund door decides with; "waiting" disables the button. */
   step: Exclude<ConsoleRefundStep, "refunded">;
+  /** The word the door requires for this capture, judged on its captured amount and currency. */
+  confirmWord?: TypedConfirmWord;
 }
 
 /** Puts a gateway event the retries gave up on back in line. */
@@ -219,6 +226,9 @@ function parkedCaptureAction(
     gatewayPaymentId: c.gatewayPaymentId,
     heldText: capturedAmountText(minor, c.currency),
     step: actionStep,
+    ...(needsTypedConfirmIn(c.amountMinor, c.currency)
+      ? { confirmWord: TYPED_CONFIRM_WORDS.refund }
+      : {}),
   });
   if (step === "first_attempt" || step === "refunded") {
     return {

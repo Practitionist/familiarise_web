@@ -18,7 +18,7 @@ import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import { tentativeSlotCountOf } from "@/lib/booking/allocation/counts";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
-import { liveParticipant } from "@/lib/booking/participants";
+import { liveLearnerSeat } from "@/lib/booking/participants";
 import {
   ALREADY_SCHEDULED_COPY,
   soldEventMoveCopy,
@@ -129,8 +129,7 @@ export async function assertGroupEventUnsoldInTx(
   // Buyers only: the host and co-hosts hold participant rows of their own.
   const liveSeats = await tx.appointmentParticipant.count({
     where: {
-      ...liveParticipant(),
-      role: "LEARNER",
+      ...liveLearnerSeat(),
       appointment: {
         [`${relationField}Id`]: eventId,
         deletedAt: null,

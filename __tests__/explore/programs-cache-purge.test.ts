@@ -5,10 +5,22 @@
 /**
  * Every write that changes what the explore Programs readers show clears their
  * "programs" data-cache tag after it commits, which is what lets those readers
- * hold hour-long windows.
+ * hold hour-long windows. A 1:1 plan write clears the same helper's surfaces:
+ * the expert page that sells it and the public review strips.
  */
 
+const mockOneOnOnePlan = {
+  findUnique: jest.fn(),
+  findFirst: jest.fn(),
+  create: jest.fn(),
+  update: jest.fn(),
+  updateMany: jest.fn(),
+  deleteMany: jest.fn(),
+};
 const mockTx = {
+  consultationPlan: mockOneOnOnePlan,
+  mentorshipPlan: mockOneOnOnePlan,
+  recording: { findMany: jest.fn().mockResolvedValue([]) },
   classPlan: { create: jest.fn(), update: jest.fn() },
   class: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
   classContent: { deleteMany: jest.fn() },
@@ -35,6 +47,13 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...args: unknown[]) => transaction(...args),
+    get consultationPlan() {
+      return mockOneOnOnePlan;
+    },
+    get mentorshipPlan() {
+      return mockOneOnOnePlan;
+    },
+    mentorship: { count: jest.fn().mockResolvedValue(0) },
     expertProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
     classPlan: {
       findUnique: jest.fn(),
@@ -102,6 +121,12 @@ jest.mock("../../lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: jest.fn(),
 }));
 
+jest.mock("../../lib/booking/feasibility", () => ({
+  ...jest.requireActual("../../lib/booking/feasibility"),
+  planPublishFeasibility: jest
+    .fn()
+    .mockResolvedValue({ refusal: null, warnings: [] }),
+}));
 jest.mock("../../utils/contentValidation", () =>
   jest.requireActual("../fixtures/content-validation-stub"),
 );
@@ -109,6 +134,7 @@ jest.mock("../../lib/topics", () => ({
   __esModule: true,
   findOrCreateTopics: jest.fn().mockResolvedValue(["topic-1"]),
   transformNestedPlanTopics: jest.fn((row: unknown) => row),
+  transformTopicsToStrings: (row: unknown) => row,
 }));
 jest.mock("../../lib/data/plan-details", () => ({
   fetchWebinarPlanDetail: jest.fn(),
@@ -133,6 +159,10 @@ import {
 import { PATCH as webinarCrudPatch } from "@/app/api/bookings/webinars/crud-with-plan/route";
 import { PATCH as classArchive } from "@/app/api/plans/classes/[classPlanId]/route";
 import { PATCH as webinarArchive } from "@/app/api/plans/webinars/[webinarPlanId]/route";
+import * as consultationRoute from "@/app/api/plans/consultations/[consultationPlanId]/route";
+import { POST as consultationPost } from "@/app/api/plans/consultations/route";
+import * as mentorshipRoute from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
+import { POST as mentorshipPost } from "@/app/api/plans/subscriptions/route";
 import { PUT as classInstancePut } from "@/app/api/bookings/classes/[classId]/route";
 import { DELETE as orgCatalogDelete } from "@/app/api/organizations/[orgId]/catalog/route";
 import {
@@ -365,6 +395,161 @@ describe("a successful plan write clears the programs tag", () => {
     expect(mockPurge.revalidateTag).not.toHaveBeenCalled();
     expect(mockPurge.revalidatePath).not.toHaveBeenCalled();
   });
+});
+
+const ONE_ON_ONE_ROW = {
+  id: "plan-1",
+  expertProfileId: "cp-1",
+  expertProfile: { id: "cp-1", userId: "user-1" },
+  organizationId: null as string | null,
+  archivedAt: null,
+  status: "PUBLISHED",
+  pricePaise: 500_000,
+  durationInHours: 1,
+  sessionsPerWeek: 1,
+  sessionDurationInHours: 1,
+  totalSessions: 4,
+  durationInMonths: 1,
+  durationInWeeks: null,
+  topics: [],
+};
+const ONE_ON_ONE_POST_BODY = {
+  expertProfileId: "cp-1",
+  title: "Career advice",
+  description: "A long enough description to satisfy the plan schema rules.",
+  pricePaise: 500_000,
+  language: "English",
+  level: "BEGINNER",
+  topics: ["careers"],
+  learningOutcomes: ["Plan the next move"],
+};
+const consultationParams = {
+  params: Promise.resolve({ consultationPlanId: "plan-1" }),
+};
+const mentorshipParams = {
+  params: Promise.resolve({ subscriptionPlanId: "plan-1" }),
+};
+
+const ONE_ON_ONE_EDITS: [string, () => Promise<Response>][] = [
+  [
+    "consultation plan PUT",
+    () =>
+      consultationRoute.PUT(
+        json("PUT", { title: "Renamed" }),
+        consultationParams,
+      ),
+  ],
+  [
+    "consultation plan DELETE",
+    () => consultationRoute.DELETE(json("DELETE", {}), consultationParams),
+  ],
+  [
+    "mentorship plan PUT",
+    () =>
+      mentorshipRoute.PUT(json("PUT", { title: "Renamed" }), mentorshipParams),
+  ],
+  [
+    "mentorship plan DELETE",
+    () => mentorshipRoute.DELETE(json("DELETE", {}), mentorshipParams),
+  ],
+];
+const ONE_ON_ONE_ARCHIVES: [string, () => Promise<Response>][] = [
+  [
+    "consultation plan PATCH",
+    () =>
+      consultationRoute.PATCH(
+        json("PATCH", { archived: true }),
+        consultationParams,
+      ),
+  ],
+  [
+    "mentorship plan PATCH",
+    () =>
+      mentorshipRoute.PATCH(
+        json("PATCH", { archived: true }),
+        mentorshipParams,
+      ),
+  ],
+];
+const ONE_ON_ONE_CREATES: [string, () => Promise<Response>][] = [
+  [
+    "consultation plan POST",
+    () =>
+      consultationPost(
+        json("POST", { ...ONE_ON_ONE_POST_BODY, durationInHours: 1 }),
+      ),
+  ],
+  [
+    "mentorship plan POST",
+    () =>
+      mentorshipPost(
+        json("POST", {
+          ...ONE_ON_ONE_POST_BODY,
+          durationInMonths: 1,
+          sessionsPerWeek: 1,
+          sessionDurationInHours: 1,
+          emailSupport: "GENERAL",
+        }),
+      ),
+  ],
+];
+
+describe("a 1:1 plan write clears the expert page and the review strips", () => {
+  const stored = (over: Partial<typeof ONE_ON_ONE_ROW> = {}) => {
+    const row = { ...ONE_ON_ONE_ROW, ...over };
+    for (const read of ["findUnique", "findFirst", "create", "update"] as const)
+      mockOneOnOnePlan[read].mockResolvedValue(row);
+    mockOneOnOnePlan.updateMany.mockResolvedValue({ count: 1 });
+    mockOneOnOnePlan.deleteMany.mockResolvedValue({ count: 1 });
+  };
+  const expectNoPurge = () => {
+    expect(mockPurge.revalidateTag).not.toHaveBeenCalled();
+    expect(mockPurge.revalidatePath).not.toHaveBeenCalled();
+  };
+
+  it.each([...ONE_ON_ONE_EDITS, ...ONE_ON_ONE_ARCHIVES, ...ONE_ON_ONE_CREATES])(
+    "%s",
+    async (_name, run) => {
+      stored();
+      // A purge before the commit would leave the cache cleared against unchanged data.
+      transaction.mockImplementation(async (callback) => {
+        const result = await callback(mockTx);
+        expectNoPurge();
+        return result;
+      });
+
+      expect((await run()).ok).toBe(true);
+
+      expect(mockPurge.revalidateTag).toHaveBeenCalledWith("reviews");
+      expect(mockPurge.revalidatePath.mock.calls).toEqual([
+        ["/explore/experts/cp-1"],
+      ]);
+    },
+  );
+
+  it.each(ONE_ON_ONE_EDITS)(
+    "%s of an organisation's plan clears that organisation's page too",
+    async (_name, run) => {
+      stored({ organizationId: "org-1" });
+
+      expect((await run()).ok).toBe(true);
+
+      expect(mockPurge.revalidatePath.mock.calls).toEqual([
+        ["/explore/experts/cp-1"],
+        ["/explore/enterprise/organisations/acme"],
+      ]);
+    },
+  );
+
+  it.each(ONE_ON_ONE_ARCHIVES)(
+    "%s refused on an organisation's plan clears nothing",
+    async (_name, run) => {
+      stored({ organizationId: "org-1" });
+
+      expect((await run()).status).toBe(403);
+      expectNoPurge();
+    },
+  );
 });
 
 describe("an accepted co-host leaving changes the card", () => {

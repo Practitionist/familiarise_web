@@ -8,6 +8,7 @@ import { MaintenancePhase, Prisma } from "@prisma/client";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 
 import { createIncident, resolveIncident } from "@/lib/betterstack";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
@@ -62,14 +63,33 @@ const postSchema = z.object({
   reason: z.string().trim().min(5).max(1000),
   estimatedEnd: z.string().datetime({ offset: true }).optional(),
   bypassDisputeCheck: z.boolean().optional(),
+  confirm: z.string().max(40).optional(),
 });
 
 const patchSchema = z.object({
   phase: z.enum(["DEGRADED", "OFFLINE"]).optional(),
   reason: z.string().trim().min(5).max(1000),
   estimatedEnd: z.string().datetime({ offset: true }).optional(),
+  confirm: z.string().max(40).optional(),
 });
 const endSchema = z.object({ reason: z.string().trim().min(5).max(1000) });
+
+/** Taking the site offline from another phase carries the typed OFFLINE; a retry while offline does not. */
+function offlineUnconfirmed(
+  currentPhase: MaintenancePhase,
+  targetPhase: MaintenancePhase,
+  confirm: string | undefined,
+): NextResponse | null {
+  if (targetPhase !== "OFFLINE" || currentPhase === "OFFLINE") return null;
+  if (confirm === TYPED_CONFIRM_WORDS.offline) return null;
+  return NextResponse.json(
+    {
+      error: `Type ${TYPED_CONFIRM_WORDS.offline} to confirm.`,
+      code: "CONFIRM_WORD_REQUIRED",
+    },
+    { status: 400 },
+  );
+}
 
 /**
  * Run the transition, then `afterCommit` once it committed, including when only its mirror
@@ -269,6 +289,12 @@ async function startMaintenance(request: NextRequest) {
 
   const targetPhase = phase;
   const currentState = await getMaintenanceState();
+  const unconfirmed = offlineUnconfirmed(
+    currentState.phase,
+    targetPhase,
+    parsed.data.confirm,
+  );
+  if (unconfirmed) return unconfirmed;
   if (currentState.phase !== "OFF") {
     return retryMaintenanceActivation(
       currentState,
@@ -374,6 +400,12 @@ async function updateMaintenance(request: NextRequest) {
 
   const currentPhase = currentState.phase;
   const targetPhase = phase ?? currentPhase;
+  const unconfirmed = offlineUnconfirmed(
+    currentPhase,
+    targetPhase,
+    parsed.data.confirm,
+  );
+  if (unconfirmed) return unconfirmed;
   const nextEstimatedEnd =
     estimatedEnd === undefined
       ? (currentState.estimatedEnd ?? undefined)

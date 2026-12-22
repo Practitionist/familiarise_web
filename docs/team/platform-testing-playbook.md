@@ -972,30 +972,26 @@ The staff dashboard is the operations control center. Here's everything staff ca
 
 ### Refund Management
 
-**Where:** `/dashboard/staff/[id]/refunds`
+**Where:** `/dashboard/staff/money/refunds` (read) and the refund panel of a support case (act)
 
-- Process refund requests
-- Track refund status
-- View refund history
+- Track refund status and history on the Refunds list; STAFF read it, and an ADMIN issues refunds from it
+- Send a support refund from a case within the staff limits: ₹5,000 per payment and ₹30,000 over a rolling 24 hours (`lib/support/staff-refund-limits.ts`). The review dialog shows what is left; above either limit it says an admin sends the refund and keeps its confirm button off
 
 ### Dispute Resolution
 
 **Where:** `/dashboard/staff/[id]/disputes`
 
 - Monitor active disputes
-- Submit evidence to payment gateways
+- Submit evidence to payment gateways (ADMIN; STAFF read the dispute)
 - Track dispute outcomes (WON/LOST)
 - Manage deadline alerts (45-day window)
 
 ### Payout Management
 
-**Where:** `/dashboard/staff/[id]/payouts`
+**Where:** `/dashboard/staff/money/payouts`
 
-- View pending payouts
-- Create payout batches
-- Approve payouts
-- Process payouts to consultant bank accounts
-- Track payout status
+- View payouts by status and track each one; STAFF read the list only, with no Approve, Reject or tabs
+- An ADMIN approves or rejects a waiting payout, one they created included, and works the Earnings and Organisations tabs; a payout at ₹10,000 or more asks them to type APPROVE
 
 ### Moderation
 
@@ -1055,7 +1051,7 @@ graph TD
 
 **Where:** `/dashboard/admin/system-jobs` (`systemJobs.manage`, ADMIN only)
 
-The platform runs 25+ automated jobs. An admin monitors them on System health, which has four tabs: Problems, Backlog (stuck work), Incidents and All jobs. "Run now" on the All jobs tab triggers a manual run.
+The platform runs 25+ automated jobs. An admin monitors them on System health, which has four tabs: Problems, Backlog (stuck work), Incidents and All jobs. "Run now" on the All jobs tab triggers a manual run; a job that can refund, pay or cancel for people asks for REFUND, PAY or CANCEL first.
 
 | Category         | Jobs                                                                               | What They Do                                               |
 | ---------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -1301,12 +1297,12 @@ Use these checklists to systematically test every feature. Check off each item a
 
 - [ ] Access staff dashboard
 - [ ] View all platform payments
-- [ ] Process a refund
+- [ ] Approve a support refund of ₹5,000 or less on a case, and check that its audit row (`support.refund.review`) names you
+- [ ] On a case, review a cash refund larger than what the dialog says is left of your ₹30,000 rolling limit: the dialog says an admin sends it and its confirm button stays off
+- [ ] Cancel a booking for the platform within your limits: the dialog asks you to type CANCEL before it cancels
+- [ ] On a class series page, "Cancel for host" asks you to type CANCEL, because it cancels the session for every attendee
 - [ ] View dispute details
-- [ ] Submit dispute evidence
-- [ ] Create a payout batch
-- [ ] Approve a payout
-- [ ] Process a payout
+- [ ] On Payouts, check that no Approve, Reject, Earnings or Organisations is offered
 - [ ] View moderation reports
 - [ ] Take moderation action (warn, remove, suspend)
 - [ ] Verify a consultant profile
@@ -1324,7 +1320,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Open a booking's drawer and check that "Scheduled At" and every session print the same IST time, with UTC on hover
 - [ ] Filter Appointments by Trial, and find a cancelled trial under Issues and a scheduled one under Scheduled
 - [ ] Check that a booking's timeline lists an answered reschedule once as "Proposed" and once as its answer, with no "approved → approved" row
-- [ ] On Money, check that Payments, Refunds, Disputes and the Earnings tab of Payouts name the buyer and the booking on every row, and that the names match the payment in the database
+- [ ] On Money, check that Payments, Refunds and Disputes name the buyer and the booking on every row, and that the names match the payment in the database
 - [ ] Page each money list to its last page and check that the "1–20 of N" total matches a count in the database
 - [ ] As STAFF, open the payments and refunds API responses in the network panel and check that no `payerVpaHash`, `payerPhoneHash`, `metadata` or `failureReason` appears, and that the disputes list carries no buyer email
 - [ ] Check that the Audit log names the person and the booking a row points at, and falls back to the kind and id for anything else
@@ -1348,11 +1344,18 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Enable maintenance mode
 - [ ] Disable maintenance mode
 - [ ] Verify bypass secret works during maintenance
-- [ ] Run a system job manually (System health, All jobs tab)
+- [ ] Run a system job manually (System health, All jobs tab); Process payouts keeps Run now off until you type PAY, Settle platform incidents until you type REFUND, and "Run check now" on Reconcile pending refunds until you type REFUND
 - [ ] View system job execution history (a job's row on the All jobs tab)
 - [ ] View TDS records
 - [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
 - [ ] Check that a refund above ₹25,000 runs at once for an admin, with the typed confirm, and that Payouts has no Approvals tab
+- [ ] Submit dispute evidence
+- [ ] On the Earnings tab of Payouts, check that every row names the buyer and the booking, and that the names match the payment in the database
+- [ ] More than 15 minutes after signing in, Cancel whole series on a class: after you type CANCEL the app asks you to sign in again, then cancels without asking for the word a second time
+- [ ] Approve a consultant payout you created yourself; at ₹10,000 or more the dialog shows a red banner and keeps Approve off until you type APPROVE, and nothing on the page mentions a second admin
+- [ ] Check each typed word holds its confirm off until typed: REFUND on a refund or support refund approval of ₹10,000 or more and on a large parked capture's "Refund to source", CANCEL on Cancel booking and Cancel whole series, OFFLINE on Start offline mode, APPROVE on a fee schedule; each dialog's banner says what happens and whether it can be undone
+- [ ] On a class series page, "Refund missed session" asks for REFUND and "Cancel for host" asks for CANCEL whatever the amount; on System health › Incidents, "Settle now" asks for REFUND; "Expire and refund" on an unbooked plan asks for no word (one learner)
+- [ ] On the Organisations tab of Payouts, check the line on which payouts need your approval names the amount and the days, and that the Approve dialog says only who approved it for the organisation, or created it as a member, cannot approve it; co-approve a payout you started from the back office after typing APPROVE
 - [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
 - [ ] On the Fee schedule tab of Pricing & referrals, propose a schedule as a percentage with an IST effective-from time, then approve it yourself at once by typing APPROVE (any ADMIN may, its author included); check the worked example against a real ₹1,000 booking
 - [ ] Send a newsletter test with a reason and find its audit row (`newsletter.broadcast`)

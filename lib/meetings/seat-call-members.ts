@@ -8,8 +8,67 @@ import {
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { STREAM_CALL_TYPE, VIEWER_CALL_ROLE } from "@/lib/stream/call-cid";
-import { assertValidUpdateCallMembers } from "@/lib/stream/video-contracts";
+import {
+  assertValidUpdateCallMembers,
+  assertValidUpdateUserPermissions,
+  STREAM_PUBLISH_PERMISSIONS,
+} from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
+
+/** Stream answers at most this many members a read and takes no more in one write. */
+const MEMBER_CHUNK = 100;
+
+/**
+ * Makes these seat holders viewers of one call. Someone who held another role loses their publish
+ * right first and keeps that role when the revoke fails: it is what the join route takes publish
+ * back on. Someone who is a viewer already is left alone, with any stage grant.
+ */
+async function addViewers(
+  streamCallId: string,
+  userIds: string[],
+): Promise<void> {
+  const call = getStreamVideoClient().video.call(
+    STREAM_CALL_TYPE,
+    streamCallId,
+  );
+  const failed: unknown[] = [];
+  for (let i = 0; i < userIds.length; i += MEMBER_CHUNK) {
+    const chunk = userIds.slice(i, i + MEMBER_CHUNK);
+    const { members } = await call.queryMembers({
+      filter_conditions: { user_id: { $in: chunk } },
+      limit: MEMBER_CHUNK,
+    });
+    const roles = new Map(members.map((m) => [m.user_id, m.role]));
+    const viewers: string[] = [];
+    for (const userId of chunk) {
+      if (roles.get(userId) === VIEWER_CALL_ROLE) continue;
+      if (roles.has(userId)) {
+        const revoke = {
+          user_id: userId,
+          revoke_permissions: [...STREAM_PUBLISH_PERMISSIONS],
+        };
+        assertValidUpdateUserPermissions(revoke);
+        try {
+          await call.updateUserPermissions(revoke);
+        } catch (error) {
+          failed.push(error);
+          continue;
+        }
+      }
+      viewers.push(userId);
+    }
+    if (viewers.length === 0) continue;
+    const payload = {
+      update_members: viewers.map((user_id) => ({
+        user_id,
+        role: VIEWER_CALL_ROLE,
+      })),
+    };
+    assertValidUpdateCallMembers(payload);
+    await call.updateCallMembers(payload);
+  }
+  if (failed.length > 0) throw failed[0];
+}
 
 /**
  * Adds confirmed webinar or class attendees, as viewers, to the Stream calls already provisioned
@@ -37,21 +96,10 @@ export async function addSeatHoldersToOpenCalls(
   const staff = await appointmentStaffUserIds(appointmentId);
   const attendeeIds = userIds.filter((userId) => !staff.has(userId));
   if (attendeeIds.length === 0) return;
-  const memberPayload = {
-    update_members: attendeeIds.map((user_id) => ({
-      user_id,
-      role: VIEWER_CALL_ROLE,
-    })),
-  };
-  assertValidUpdateCallMembers(memberPayload);
 
   const results = await Promise.allSettled(
     meetings.map(({ streamCallId }) =>
-      withStreamCircuitBreaker(() =>
-        getStreamVideoClient()
-          .video.call(STREAM_CALL_TYPE, streamCallId)
-          .updateCallMembers(memberPayload),
-      ),
+      withStreamCircuitBreaker(() => addViewers(streamCallId, attendeeIds)),
     ),
   );
   const failures = results.filter(

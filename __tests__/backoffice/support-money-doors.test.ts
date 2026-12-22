@@ -103,6 +103,8 @@ const mockAuditRows: Record<string, unknown>[] = [];
 const mockOpsRows: { after: unknown }[] = [];
 /** Every audit write after the money moved fails: the final row, or its settle in place. */
 let mockFinalAuditFails = false;
+/** The cash amount of the recommendation under review. */
+let mockRecommendationPaise = 100_000;
 jest.mock("../../lib/prisma", () => {
   const db = {
     user: { count: async () => 2 },
@@ -125,7 +127,10 @@ jest.mock("../../lib/prisma", () => {
         classId: null,
       }),
     },
-    supportFinancialRecommendation: { findMany: async () => [] },
+    supportFinancialRecommendation: {
+      findMany: async () => [],
+      findFirst: async () => ({ amountPaise: BigInt(mockRecommendationPaise) }),
+    },
     refund: { findMany: async () => [] },
     expertEarnings: {
       findMany: async () => [
@@ -215,6 +220,7 @@ beforeEach(() => {
   mockAuditRows.length = 0;
   mockOpsRows.length = 0;
   mockFinalAuditFails = false;
+  mockRecommendationPaise = 100_000;
   mockLocks.clear();
   mockPerformCaseAction.mockResolvedValue({
     paymentId: "pay-1",
@@ -397,9 +403,21 @@ describe("platform cancel door", () => {
   const cancel = (expectedRefundPaise: number) =>
     post(
       platformCancel,
-      { cancellationReason: "OTHER", expectedRefundPaise },
+      { cancellationReason: "OTHER", expectedRefundPaise, confirm: "CANCEL" },
       { appointmentId: APPT },
     );
+
+  it("refuses a cancel without the typed CANCEL before anything runs", async () => {
+    const response = await post(
+      platformCancel,
+      { cancellationReason: "OTHER", expectedRefundPaise: 100_000 },
+      { appointmentId: APPT },
+    );
+    expect(response.status).toBe(400);
+    expect(mockCancel).not.toHaveBeenCalled();
+    expect(mockAuditRows).toHaveLength(0);
+    expect(mockLocks.size).toBe(0);
+  });
 
   it("runs a staff cancel within the limit under a one-request grant, audited", async () => {
     const response = await cancel(400_000);
@@ -497,7 +515,7 @@ describe("platform cancel door", () => {
   });
 });
 
-const reviewRefund = () =>
+const reviewRefund = (extra: object = {}) =>
   post(
     reviewSupportRefundDoor,
     {
@@ -507,13 +525,14 @@ const reviewRefund = () =>
       recommendationId: "rec-1",
       approve: true,
       expectedRefundablePaise: 1_000_000,
+      ...extra,
     },
     { caseId: "case-1" },
   );
 const cancelFor = (expectedRefundPaise: number) =>
   post(
     platformCancel,
-    { cancellationReason: "OTHER", expectedRefundPaise },
+    { cancellationReason: "OTHER", expectedRefundPaise, confirm: "CANCEL" },
     { appointmentId: APPT },
   );
 /** The one audit row a door wrote; a reservation is settled in place, never duplicated. */
@@ -521,6 +540,21 @@ const auditAfter = () => {
   expect(mockAuditRows).toHaveLength(1);
   return mockAuditRows[0].after as Record<string, unknown>;
 };
+
+describe("support refund approval of ₹10,000 or more", () => {
+  it("is refused without the typed REFUND before any audit row, lock or case action, and sent with it", async () => {
+    mockViewer.role = "ADMIN";
+    mockRecommendationPaise = 1_500_000;
+    const refused = await reviewRefund();
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+    expect(mockPerformCaseAction).not.toHaveBeenCalled();
+    expect(mockAuditRows).toHaveLength(0);
+    expect(mockLocks.size).toBe(0);
+    expect((await reviewRefund({ confirm: "REFUND" })).status).toBe(200);
+    expect(mockPerformCaseAction).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("a staff refund's reservation on each exit of its door", () => {
   it("passes the reserving row to the case action, so the run's own limit check counts it once", async () => {

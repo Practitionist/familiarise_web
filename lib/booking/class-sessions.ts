@@ -90,6 +90,8 @@ import {
 } from "./retime-leave";
 import {
   isNegativeMoneyOutcome,
+  makeUpStartDeadline,
+  makeUpStartsByDeadline,
   makeUpWindowStart,
   MAKEUP_WINDOW_DAYS,
   MISS_WHERE,
@@ -101,7 +103,7 @@ import {
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
 import { isReliabilityClear } from "./reliability-flag";
-import { pendingVoidRefusal } from "./pending-void-gate";
+import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
   seatLedger,
@@ -111,6 +113,8 @@ import {
 } from "./class-series";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
 import { sessionNumberRefunded } from "./session-number-refunds";
+import { liveLearnerSeat } from "./participants";
+import { assertClassDailyCap } from "./class-daily-cap";
 
 // Lives with the miss predicates so light readers (Home, #1527) skip this module.
 export { MAKEUP_WINDOW_DAYS };
@@ -317,6 +321,9 @@ async function onExitRightTripped(
 /** The history reason of a host's one-session cancel; the refund sweep reads its actor. */
 export const HOST_CANCELLED_SESSION_REASON = "HOST_CANCELLED_SESSION";
 
+const UNSOLD_CLASS_HAS_NO_SESSION_CANCEL =
+  "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead.";
+
 export async function cancelClassSession(
   hosted: HostedClass,
   occurrenceId: string,
@@ -333,6 +340,16 @@ export async function cancelClassSession(
   const result = await withAppointmentLock(appointmentId, () =>
     prisma.$transaction(async (tx) => {
       const now = new Date();
+      // A session is owed to a seat: with no live learner seat the class is re-planned, as the allocator allows.
+      const liveSeats = await tx.appointmentParticipant.count({
+        where: { appointmentId, ...liveLearnerSeat() },
+      });
+      if (liveSeats === 0) {
+        throw new BookingRuleError(
+          "USE_TIMINGS",
+          UNSOLD_CLASS_HAS_NO_SESSION_CANCEL,
+        );
+      }
       const moved = await transitionOccurrenceCompletion(tx, {
         where: {
           id: occurrenceId,
@@ -969,11 +986,8 @@ export function makeUpWindowRefusal(args: {
   if (source.seatsSettledAt) {
     return "This session was already refunded, so it can no longer have a make-up.";
   }
-  const windowStart = makeUpWindowStart(source);
-  const deadline = new Date(
-    (windowStart ?? now).getTime() + MAKEUP_WINDOW_DAYS * DAY_MS,
-  );
-  if (!bypass && startsAt.getTime() > deadline.getTime()) {
+  const deadline = makeUpStartDeadline(source, now);
+  if (!bypass && !makeUpStartsByDeadline(startsAt, deadline)) {
     const by = formatForViewer(deadline, viewer, "EEE d MMM, h:mm a");
     return deadline <= now
       ? `The make-up window closed on ${by}, ${MAKEUP_WINDOW_DAYS} days after the session was cancelled.`
@@ -1073,6 +1087,24 @@ export async function scheduleClassMakeUp(
                 refusal ?? MAKEUP_SOURCE_MISSING,
               );
             }
+            // A make-up counts toward its day like every session of the class, in the series move's zone.
+            const classRow = await tx.class.findUnique({
+              where: { id: hosted.cls.id },
+              select: { schedulingTimezone: true },
+            });
+            if (!classRow) {
+              throw new BookingRuleError(
+                "MAKEUP_WINDOW_LAPSED",
+                MAKEUP_SOURCE_MISSING,
+              );
+            }
+            await assertClassDailyCap(
+              tx,
+              appointmentId,
+              { movingIds: [], starts: [startsAt] },
+              classRow.schedulingTimezone,
+              "Pick another day for the make-up.",
+            );
             const endsAt = new Date(
               startsAt.getTime() +
                 (source.endsAt.getTime() - source.startsAt.getTime()),
@@ -1367,6 +1399,7 @@ async function skipUnderLock(args: {
         select: {
           id: true,
           amountPaise: true,
+          originalAmountPaise: true,
           createdAt: true,
           paymentIntent: true,
         },
@@ -1427,6 +1460,13 @@ async function skipUnderLock(args: {
     );
   }
   if (ledger.unitPaise <= BigInt(0)) {
+    // A free seat of a zero-priced class paid nothing and spent no credit: no refund, and nobody to tell.
+    if (!seatCarriesMoney(payment)) {
+      throw new BookingRuleError(
+        "MAKEUP_NOT_SKIPPABLE",
+        "This seat was free, so there is nothing to refund for this session.",
+      );
+    }
     // A credit-funded seat: the credits rail restores whole or not at all.
     await recordSystemErrorSafe({
       category: "PAYMENT",

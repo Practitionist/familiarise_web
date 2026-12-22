@@ -31,6 +31,8 @@ class FakeCall {
   /** Runs once, just after Stream answered who is in the room / just before it applies a grant. */
   afterPresenceRead: (() => void) | null = null;
   beforeGrant: (() => Promise<unknown>) | null = null;
+  /** Makes Stream fail every permission write. */
+  permissionsDown = false;
   constructor(readonly createdBy: string) {}
 
   publishes(userId: string): boolean {
@@ -129,6 +131,9 @@ const videoCall = (id: string) => ({
     }
     if (call.refusesStrangers && !call.roles.has(payload.user_id)) {
       throw Object.assign(new Error("not a member"), { status: 400 });
+    }
+    if (call.permissionsDown) {
+      throw Object.assign(new Error("gateway timeout"), { status: 504 });
     }
     call.permissionWrites.push(payload);
     const held = call.overrides.get(payload.user_id) ?? new Map();

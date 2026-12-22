@@ -4,7 +4,7 @@ import { useToast } from "@/components/ui/use-toast";
 import type { ConsultantDetailData } from "./types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
 import type {
-  ExpertReviewSummary,
+  PublicReviewSummary,
   PublicReviewsPage,
 } from "@/lib/data/expert-reviews";
 import Link from "next/link";
@@ -47,7 +47,7 @@ interface ExpertProfileClientProps {
   consultantDetails: ConsultantDetailData;
   userDetails: ConsultantDetailData["user"];
   reviews: PublicReviewsPage;
-  reviewSummary: ExpertReviewSummary;
+  reviewSummary: Pick<PublicReviewSummary, "breakdown">;
   digitalProducts: PublicProductCard[];
 }
 
@@ -411,7 +411,7 @@ export function ExpertProfileClient({
             transition={{ duration: 0.5, delay: 0.3 }}
           >
             <ReviewsSection
-              consultantId={consultantDetails.id}
+              source={{ consultantId: consultantDetails.id }}
               firstPage={reviews}
               summary={reviewSummary}
               viewerSignedIn={Boolean(session?.user)}

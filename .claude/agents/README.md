@@ -12,7 +12,7 @@ The full rationale — current model prices and context windows, what each effor
 | Teacher (executes complex, well-specified work)     | Opus 5.6                                       | high (build a PR) or medium (triage)                                                             | Multi-file coherence in money, state, access-control and concurrency code, claim-vs-code verification on review threads there, and the independent second-look review. Opus builds nothing else by default.                                                                                                                                     |
 | Student (everything that is not the teacher's code) | Sonnet 5.6, or Haiku 5.5 for the smallest jobs | high (UI, docs, small low-risk PRs), medium (doc regen, enumeration) or low (rename, lint sweep) | UI, docs, merging the base branch into a PR, the final check runs and small low-risk PRs, plus mechanical breadth: regenerating a reference doc, sweeping unused imports, applying an already-decided change across many files. The orchestrator reads every Sonnet-built diff.                                                                 |
 
-At most four Opus builders run at once, and a builder that is mid-task keeps the model it started on. The reason and the rest of the rule are in model-orchestration section 5.1.
+At most four Opus builders run at once (a quota rule), and a builder that is mid-task keeps the model it started on. The reason and the rest of the rule are in model-orchestration section 5.1.
 
 ## The role agents
 

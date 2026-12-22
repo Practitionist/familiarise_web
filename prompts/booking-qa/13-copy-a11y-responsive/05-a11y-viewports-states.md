@@ -14,7 +14,7 @@
 
 **Steps:** HM-48 owns roving focus, arrows, Home/End, PageUp/PageDown, Enter/Space and the "x of y times picked" live region. Here, keyboard only on the allocate page:
 
-1. Tab from the page top to the grid. Count the tab stops before it (toolbar, zone switch, week navigation, Open hours / Full day, context chips).
+1. Tab from the page top to the grid. Count the tab stops before it (toolbar, zone switch, week navigation, the Key button, context chips). Inside the grid, count the Earlier, Later or break controls as stops of their own.
 2. From the grid, Tab into the tray: each pick's remove button, Auto-schedule, Save, Cancel.
 3. Open the partial dialog (SU-45) by keyboard, answer it, and note where focus lands after it closes.
 4. Trigger a refusal toast by keyboard (pick a busy cell). Read the toast's role in the tree.

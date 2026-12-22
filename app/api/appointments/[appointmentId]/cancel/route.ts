@@ -31,7 +31,7 @@ import { refundOnItsWay } from "@/lib/email";
 import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
 
@@ -91,6 +91,7 @@ import {
   cancelRefundReason,
   type CancelSide,
   creditCancelRefundReason,
+  outageRefundNote,
   wholeEventCancelRefundReason,
 } from "@/lib/payments/operations/refund-cause";
 import {
@@ -421,7 +422,10 @@ function cancelRefundOwed(
     paymentId,
     amountPaise: quote.refundPaise,
     key: cancelRefundKey(appointmentId, paymentId),
-    reason: cancelRefundReason(quote.refundPct, side),
+    reason: cancelRefundReason(quote.refundPct, side, {
+      sessions: quote.outage.sessions,
+      refundPaise: quote.refundPaise,
+    }),
   };
 }
 
@@ -1024,6 +1028,7 @@ export async function POST(
                       scheduledStarts: bookingCtx.scheduledStarts,
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+                      outageVoids: bookingCtx.outageVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
                       isSubscription: !!appointment.mentorship,
                       isConsultantInitiated,
@@ -1575,6 +1580,9 @@ export async function POST(
           : refund?.status === "PENDING" && refund.amountRefundedPaise > 0
             ? refundStartedText(refund.amountRefundedPaise, "INR")
             : undefined;
+      const outageNote =
+        refundText &&
+        outageRefundNote(owed?.reason, refund?.amountRefundedPaise ?? 0);
       const emailArgs = {
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
@@ -1663,14 +1671,14 @@ export async function POST(
                 ? notificationMeta.consulteeName || "The consultee"
                 : "Familiarise",
           reason: validatedData.reason || undefined,
-          refundText,
+          refundText: outageNote
+            ? `${refundText.replace(/\.$/, "")}. ${outageNote}`
+            : refundText,
           refundUserIds: refund
             ? [consulteeUserId].filter((id): id is string => !!id)
             : [],
-          dashboardUrl: notificationHref(
-            appointment.organizationId,
-            "appointments",
-          ),
+          // An event's ended seats get the list link above; the parties left can open the booking.
+          dashboardUrl: appointmentItemHref(appointmentId),
         }).catch(() => []),
       ]);
       await flushNotificationsAfter(

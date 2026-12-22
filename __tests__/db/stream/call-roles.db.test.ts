@@ -287,6 +287,46 @@ it("a learner on stage stays on it through a rejoin, until a host takes it back"
   expect(room.publishes(buyer)).toBe(false);
 });
 
+it("the seat sync silences a removed presenter before it makes them a viewer, and leaves a learner on stage alone", async () => {
+  const { appointmentId, planId, host } = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const former = await teamMember(planId, "CO_HOST", seedDualRole());
+  await seatOn(appointmentId, former.userId);
+  const onStageBuyer = await seatOn(appointmentId, await learner());
+  const callId = await openRoom(appointmentId, host.userId);
+  const room = fakeRooms.call(callId);
+  for (const id of [host.userId, former.userId, onStageBuyer]) {
+    await join(callId, id);
+  }
+  await stage(callId, host.userId, onStageBuyer, "grant");
+
+  // The collaboration ends while Stream refuses the revoke, so it stays owed.
+  room.permissionsDown = true;
+  await prisma.collaborator.update({
+    where: { id: former.collaboratorId },
+    data: { status: "REMOVED" },
+  });
+  await revokeCollaboratorAccess(
+    { planType: "webinar", planId },
+    former.userId,
+  );
+  expect(room.publishes(former.userId)).toBe(true);
+
+  // A capture syncs the seats: still no revoke, so the old role stays for the next join to act on.
+  await addPaidSeatsToOpenCalls(appointmentId);
+  expect(room.roles.get(former.userId)).toBe("co_presenter");
+
+  room.permissionsDown = false;
+  await addPaidSeatsToOpenCalls(appointmentId);
+  expect(room.roles.get(former.userId)).toBe("viewer");
+  expect(room.publishes(former.userId)).toBe(false);
+  expect(await join(callId, former.userId)).toBe(200);
+  expect(room.publishes(former.userId)).toBe(false);
+  expect(room.publishes(onStageBuyer)).toBe(true);
+});
+
 it("a learner admitted under the publishing role before becomes a viewer who cannot publish", async () => {
   const { appointmentId, host } = await seedWebinar({
     capacity: 10,

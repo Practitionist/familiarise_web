@@ -162,6 +162,14 @@ export function computeRefundPct(
   return 0;
 }
 
+/** A placed plan session as a cancel prices it, in epoch ms. */
+export interface ScheduledStart {
+  /** When it really starts; a released one still without a new time sits past every placed one. */
+  startsAt: number;
+  /** The instant its notice is measured to: its start, capped by the shortest notice the learner gave when moving it. */
+  noticeAt: number;
+}
+
 /** Everything the quote needs, all of it read off `BookingRefundContext`. */
 export interface BookingRefundQuoteInput {
   /** The terms loaded from the booking's policy row; null falls back to platform. */
@@ -191,13 +199,15 @@ export interface BookingRefundQuoteInput {
   sessionsRefunded: number;
   /** #1766 — sessions delivered (COMPLETED or UNVERIFIED). */
   sessionsCompleted?: number;
-  /** One start instant (epoch ms) per session priced at a notice tier; a released session counts at its capped original start. */
-  scheduledStarts?: number[];
+  /** One entry per session priced at a notice tier. */
+  scheduledStarts?: ScheduledStart[];
   /**
    * Subscriptions only: what single sessions of this payment already got back
    * (a voided session refunded one unit), netted so no session refunds twice.
    */
   alreadyRefundedPaise?: number;
+  /** Subscriptions only: sessions a platform problem voided; the ones the plan has not made up come back in full. */
+  outageVoids?: number;
   /** The instant the notice is measured from; defaults to now. */
   nowMs?: number;
   /**
@@ -231,7 +241,11 @@ export interface BookingRefundQuote {
    * restores whole or not at all, so the undelivered share goes to a human.
    */
   creditReturnNeedsReview: boolean;
+  /** Sessions a platform problem took, priced in full in `refundPaise`, and what they come to. */
+  outage: { sessions: number; paise: number };
 }
+
+const NO_OUTAGE = { sessions: 0, paise: 0 } as const;
 
 /**
  * What cancelling a 1:1 booking right now pays back (#1319).
@@ -373,7 +387,8 @@ export function quoteClassSeatRefund(input: {
  * half the price for a buyer owed 141 sessions. The base is now the plan:
  * every session never scheduled has infinite notice and comes back in full,
  * every session still on the calendar comes back at its own notice tier, and
- * a delivered session comes back not at all. The floor is taken once per
+ * a session a platform problem took and the plan has not made up comes back in
+ * full whatever the tiers, a delivered session comes back not at all. The floor is taken once per
  * notice tier over the sessions in it, so an untouched plan refunds the whole
  * gross and the ≤1-paisa-per-tier remainder stays with the platform (#778 §C).
  */
@@ -384,6 +399,7 @@ function quoteUnusedSessions(
   noticeHours: number;
   proratedBasePaise: number;
   refundBeforeClamp: number;
+  outageOwed: number;
 } {
   const total = input.sessionsTotal;
   const completed = Math.min(input.sessionsCompleted ?? 0, total);
@@ -392,21 +408,34 @@ function quoteUnusedSessions(
   const owed = Math.max(0, total - input.sessionsRefunded - completed);
   const now = input.nowMs ?? Date.now();
   const scheduled = [...(input.scheduledStarts ?? [])]
-    .sort((a, b) => a - b)
+    .sort((a, b) => a.noticeAt - b.noticeAt)
     .slice(0, owed);
   const neverScheduled = Math.max(0, owed - scheduled.length);
   const noticeHours =
     scheduled.length > 0
-      ? (scheduled[0] - now) / 3_600_000
+      ? (scheduled[0].noticeAt - now) / 3_600_000
       : Number.POSITIVE_INFINITY;
 
+  // The plan makes an outage up last, so its sessions are the last ones still undelivered: never more than
+  // are owed, and never one a support refund already paid for. Unplaced sessions first, then
+  // the placed ones that really run last, whatever notice each was moved with.
+  const outageOwed = Math.min(
+    owed,
+    Math.max(0, (input.outageVoids ?? 0) - input.sessionsRefunded),
+  );
+  const outagePlaced = Math.max(0, outageOwed - neverScheduled);
   const perBps = sessionsByTier({
     policy: input.policy,
     isConsultantInitiated: input.isConsultantInitiated,
     nowMs: now,
-    starts: scheduled,
-    neverScheduled,
+    starts: scheduled
+      .sort((a, b) => a.startsAt - b.startsAt)
+      .slice(0, scheduled.length - outagePlaced)
+      .map((s) => s.noticeAt),
+    neverScheduled: neverScheduled - (outageOwed - outagePlaced),
   });
+  if (outageOwed > 0)
+    perBps.set(10_000, (perBps.get(10_000) ?? 0) + outageOwed);
 
   const gross = BigInt(input.grossPaise);
   const den = BigInt(total) * BigInt(10_000);
@@ -424,7 +453,29 @@ function quoteUnusedSessions(
     noticeHours,
     proratedBasePaise: Number((gross * BigInt(owed)) / BigInt(total)),
     refundBeforeClamp: Number(refundBeforeClamp),
+    outageOwed,
   };
+}
+
+/** How much of the refund names the outage: whole sessions left after what the payment already got back for single sessions. */
+function namedOutage(
+  input: BookingRefundQuoteInput & { sessionsTotal: number },
+  outageOwed: number,
+  refundPaise: number,
+): { sessions: number; paise: number } {
+  const share = (n: number) =>
+    Number(
+      (BigInt(input.grossPaise) * BigInt(n)) / BigInt(input.sessionsTotal),
+    );
+  const left = Math.min(
+    refundPaise,
+    share(outageOwed) - (input.alreadyRefundedPaise ?? 0),
+  );
+  let sessions = outageOwed;
+  while (sessions > 0 && share(sessions) > left) sessions -= 1;
+  return sessions > 0 && share(sessions) > 0
+    ? { sessions, paise: share(sessions) }
+    : NO_OUTAGE;
 }
 
 export function quoteBookingRefund(
@@ -446,11 +497,11 @@ export function quoteBookingRefund(
     const delivered = (input.sessionsCompleted ?? 0) > 0;
     const creditRestoresInFull =
       input.isFreeCreditFunded && !delivered && unused.tierRefundPct > 0;
-    // Queued only when the ladder owes the undelivered sessions something,
+    // Queued only when the quote owes the undelivered sessions something,
     // priced on a notional unit because the money gross of a credit plan is 0.
     const creditReturnNeedsReview =
       input.isFreeCreditFunded &&
-      delivered &&
+      (delivered || (!creditRestoresInFull && unused.outageOwed > 0)) &&
       quoteUnusedSessions({
         ...input,
         sessionsTotal: input.sessionsTotal,
@@ -484,6 +535,13 @@ export function quoteBookingRefund(
       refundPaise,
       creditRestoresInFull,
       creditReturnNeedsReview,
+      outage: input.isFreeCreditFunded
+        ? NO_OUTAGE
+        : namedOutage(
+            { ...input, sessionsTotal: input.sessionsTotal },
+            unused.outageOwed,
+            refundPaise,
+          ),
     };
   }
 
@@ -528,5 +586,6 @@ export function quoteBookingRefund(
     refundPaise: Math.min(refundBeforeClamp, input.refundablePaise),
     creditRestoresInFull,
     creditReturnNeedsReview: false,
+    outage: NO_OUTAGE,
   };
 }
