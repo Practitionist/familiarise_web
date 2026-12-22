@@ -1,10 +1,9 @@
-import { createChannel } from "@/actions/stream/chat/channel.action";
 import { liveParticipant } from "@/lib/booking/participants";
 import prisma, { type Tx } from "@/lib/prisma";
 import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
 import { getStreamChatClient, isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import { getDmChannelId } from "@/lib/stream-utils";
+import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import type { StageQuestion } from "@/lib/meetings/stage-qa";
 
 export interface CanonicalMeetingChannel {
@@ -18,6 +17,8 @@ export interface CanonicalMeetingChannel {
 type AppointmentForMirroring = {
   id?: string;
   appointmentType?: string | null;
+  /** The organisation that funded a booking on a personal plan. */
+  organizationId?: string | null;
   consultation?: {
     consultationPlan?: {
       organizationId?: string | null;
@@ -35,6 +36,10 @@ type AppointmentForMirroring = {
   trial?: unknown;
 };
 
+const planScope = (
+  plan: { organizationId?: string | null } | null | undefined,
+) => (plan ? { organizationId: plan.organizationId ?? null } : null);
+
 function resolveAppointmentKind(
   appointment: AppointmentForMirroring,
 ): string | null {
@@ -47,7 +52,7 @@ function resolveAppointmentKind(
 /**
  * Resolves the canonical Stream Chat channel for a session:
  * - 1:1 Consultations & Subscriptions -> persistent DM (`dm-*` / `dmo-*`)
- * - Webinars & Classes -> cohort channel (`webinar-*` / `class-*`, 7d freeze / 90d retention)
+ * - Webinars & Classes -> cohort channel (`webinar-*` / `class-*`)
  * - Trials -> null (chat disabled)
  */
 export async function resolveCanonicalMeetingChannel(
@@ -77,10 +82,12 @@ export async function resolveCanonicalMeetingChannel(
     appointment.consultation?.consultationPlan?.expertProfile?.userId ??
     appointment.mentorship?.mentorshipPlan?.expertProfile?.userId ??
     null;
-  const organizationId =
-    appointment.consultation?.consultationPlan?.organizationId ??
-    appointment.mentorship?.mentorshipPlan?.organizationId ??
-    null;
+  // The ledger's own scope rule: the plan's organisation, else the one that funded the booking.
+  const organizationId = bookingOrgId({
+    consultationPlan: planScope(appointment.consultation?.consultationPlan),
+    mentorshipPlan: planScope(appointment.mentorship?.mentorshipPlan),
+    appointment: { organizationId: appointment.organizationId ?? null },
+  });
 
   if (!consultantUserId || !appointment.id) return null;
 
@@ -109,6 +116,22 @@ export async function resolveCanonicalMeetingChannel(
 }
 
 /**
+ * The channel the mirror may post into: one the chat reconciler created and left open.
+ * Stream answers 201 to a send into a read-only channel and stores nothing.
+ */
+async function openMirrorTarget(
+  appointment: AppointmentForMirroring | null | undefined,
+): Promise<CanonicalMeetingChannel | null> {
+  const target = await resolveCanonicalMeetingChannel(appointment);
+  if (!target) return null;
+  const row = await prisma.chatChannel.findUnique({
+    where: { streamChannelId: target.channelId },
+    select: { frozenAt: true, purgedAt: true },
+  });
+  return row && !row.frozenAt && !row.purgedAt ? target : null;
+}
+
+/**
  * Mirrors an in-room chat message into the session's canonical Stream Chat channel
  * so pre-call, live in-room, and post-call messages share one history.
  */
@@ -122,23 +145,8 @@ export async function mirrorChatMessageToStreamChannel(args: {
   if (!isStreamConfigured()) return null;
 
   try {
-    const target = await resolveCanonicalMeetingChannel(args.appointment);
+    const target = await openMirrorTarget(args.appointment);
     if (!target) return null;
-
-    if (
-      target.channelType === "messaging" &&
-      target.consultantUserId &&
-      target.consulteeUserId
-    ) {
-      await createChannel({
-        channelType: "messaging",
-        channelId: target.channelId,
-        members: [target.consultantUserId, target.consulteeUserId],
-        createdById: args.senderUserId,
-        organizationId: target.organizationId,
-      });
-    }
-
     const chat = getStreamChatClient();
     const res = await chat
       .channel(target.channelType, target.channelId)
@@ -171,22 +179,8 @@ export async function mirrorAnsweredQuestionToStreamChannel(args: {
   if (!isStreamConfigured() || !args.question.answerText) return;
 
   try {
-    const target = await resolveCanonicalMeetingChannel(args.appointment);
+    const target = await openMirrorTarget(args.appointment);
     if (!target) return;
-
-    if (
-      target.channelType === "messaging" &&
-      target.consultantUserId &&
-      target.consulteeUserId
-    ) {
-      await createChannel({
-        channelType: "messaging",
-        channelId: target.channelId,
-        members: [target.consultantUserId, target.consulteeUserId],
-        createdById: args.hostUserId,
-        organizationId: target.organizationId,
-      });
-    }
 
     const formatted = `Q (${args.question.authorName}): ${args.question.text}\nA: ${args.question.answerText}`;
     await getStreamChatClient()

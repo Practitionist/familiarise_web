@@ -106,6 +106,7 @@ const sharedBookingWhere = (
 const CHANNEL_SELECT = {
   id: true,
   appointmentType: true,
+  organizationId: true,
   consultation: {
     select: {
       consultationPlan: {

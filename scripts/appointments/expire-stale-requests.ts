@@ -106,7 +106,7 @@ import {
 export const PENDING_CONSULTATION_EXPIRATION_HOURS = 48;
 
 // Expire requests in PENDING state for more than 30 days (subscriptions).
-const PENDING_EXPIRATION_DAYS = 30;
+export const PENDING_EXPIRATION_DAYS = 30;
 
 // Also expire APPROVED_PENDING_PAYMENT after 7 days
 const PAYMENT_PENDING_EXPIRATION_DAYS = 7;
@@ -223,12 +223,13 @@ const HAS_SUCCEEDED_PAYMENT = {
   },
 } satisfies Prisma.MentorshipWhereInput;
 
-// Cohort predicates shared by each arm's read and the ticker's idle probe.
+// Cohort predicates shared by each arm's read and the ticker's idle probe; the
+// two unanswered-request arms are also the scheduling gauge's.
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 /** A1: the payment filter splits the cohort into the expirable read and the marker-held read. */
-function stalePendingConsultationWhere(
+export function stalePendingConsultationWhere(
   expirationDate: Date,
   payment?: Prisma.PaymentListRelationFilter,
 ) {
@@ -247,7 +248,7 @@ function stalePendingConsultationWhere(
   } satisfies Prisma.ConsultationWhereInput;
 }
 
-function stalePendingSubscriptionWhere(expirationDate: Date) {
+export function stalePendingSubscriptionWhere(expirationDate: Date) {
   return {
     status: AppointmentStatus.PENDING,
     requestedAt: { lt: expirationDate },

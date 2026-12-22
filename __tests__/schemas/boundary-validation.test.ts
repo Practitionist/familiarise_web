@@ -85,25 +85,19 @@ describe("payoutAccountPatchSchema", () => {
 describe("channelCreateSchema", () => {
   const BASE = { channelType: "messaging", createdById: "user_1" };
 
-  it("accepts event-linked and custom shapes", () => {
-    expect(
-      channelCreateSchema.safeParse({
-        ...BASE,
-        eventType: "webinar",
-        eventId: "evt_1",
-      }).success,
-    ).toBe(true);
-    expect(
-      channelCreateSchema.safeParse({
-        ...BASE,
-        channelName: "Ops room",
-        members: ["user_1", "user_2"],
-      }).success,
-    ).toBe(true);
+  it("accepts a custom channel and carries no event to create", () => {
+    const parsed = channelCreateSchema.safeParse({
+      ...BASE,
+      channelName: "Ops room",
+      members: ["user_1", "user_2"],
+      eventType: "webinar",
+      eventId: "evt_1",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty("eventType");
   });
 
   it.each([
-    ["unknown event type", { ...BASE, eventType: "dm" }],
     ["oversized members", { ...BASE, members: Array(101).fill("u") }],
     ["missing creator", { channelType: "messaging" }],
     ["blank channel type", { ...BASE, channelType: "" }],

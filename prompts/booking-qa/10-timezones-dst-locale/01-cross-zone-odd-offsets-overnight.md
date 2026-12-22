@@ -176,7 +176,7 @@ FROM "EmailOutbox" WHERE "entityRef" LIKE '%' || :appointmentId || '%' ORDER BY 
 
 **Steps:**
 
-1. Make sure week 1 holds a session on Mon 09:00 IST (= Sun 19:30 PST for B3). Use Manage timings as H1 if needed.
+1. Make sure week 1 holds a session on Mon 09:00 IST (= Sun 19:30 PST for B3). Place it from the plan's allocate page as H1 if needed.
 2. As B3, open Reschedule on a different session of the same week. Propose Mon 20:00 IST (= Mon 06:30 PST): two different days on B3's calendar, one day on H1's.
 3. Read the refusal. Repeat as H1 placing a second session on that Monday from the allocate grid.
 

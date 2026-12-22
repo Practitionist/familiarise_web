@@ -212,10 +212,13 @@ function commit(
   return commitCheckout(input as CheckoutCommitInput);
 }
 
+/** The commit's only own write here is the chat mark of the booking it wrote. */
+const chatTx = () => ({ chatChannelDirtyMark: { createMany: jest.fn() } });
+
 beforeEach(() => {
   jest.clearAllMocks();
   $transaction.mockImplementation(
-    async (fn: (tx: object) => Promise<unknown>) => fn({}),
+    async (fn: (tx: object) => Promise<unknown>) => fn(chatTx()),
   );
   stageOneToOneNoticeTx.mockResolvedValue(CONSULTATION_BUNDLE);
   stageSeatNoticeTx.mockResolvedValue(SEAT_BUNDLE);
@@ -311,7 +314,7 @@ it("a write conflict's rolled-back notice is replaced by the retry's", async () 
     .mockResolvedValueOnce(RETRY_BUNDLE);
   $transaction.mockImplementationOnce(
     async (fn: (tx: object) => Promise<unknown>) => {
-      await fn({});
+      await fn(chatTx());
       throw new Prisma.PrismaClientKnownRequestError("serialization failure", {
         code: "P2034",
         clientVersion: "7.10.1",

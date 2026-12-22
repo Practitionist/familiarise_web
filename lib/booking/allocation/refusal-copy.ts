@@ -3,10 +3,13 @@
 // to logs and Sentry, never the response.
 
 import { SLOT_TOO_FAR_MESSAGE } from "@/lib/payments/utils/slot-validation";
+import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 import {
   AllocationConflictError,
   AllocationValidationError,
+  PickedTimesBookedError,
 } from "@/utils/scheduling-engine/errors";
+import type { ConflictDetail } from "@/utils/scheduling-engine/types";
 
 /** Plain copy per validator tag. */
 const COPY_BY_TAG: Record<string, string> = {
@@ -45,24 +48,45 @@ const PLAN_WEEK_TAGS = [
   "OUTSIDE_PLAN_WEEK",
 ];
 
-/** Plain copy for a list of validator findings: a plan-week finding first, else the first tagged one. */
-export function refusalCopyFor(findings: readonly string[]): string {
+/** The tag a list of validator findings is reported under: a plan-week finding first, else the first tagged one. */
+function reportedTag(findings: readonly string[]): string | null {
   const tags = findings.map(tagOf);
-  const tag =
+  return (
     PLAN_WEEK_TAGS.find((planTag) => tags.includes(planTag)) ??
-    tags.find((found) => found !== null && COPY_BY_TAG[found] !== undefined);
+    tags.find((found) => found !== null && COPY_BY_TAG[found] !== undefined) ??
+    null
+  );
+}
+
+/** Plain copy for a list of validator findings. */
+export function refusalCopyFor(findings: readonly string[]): string {
+  const tag = reportedTag(findings);
   return tag ? COPY_BY_TAG[tag] : FALLBACK_COPY;
 }
 
-/** A failed out-of-transaction validation, as a typed 400 with plain copy. */
+/** The booked picks as full ISO instants; a conflict's `slot` is UTC without its zone suffix. */
+function bookedStartsOf(conflicts: readonly ConflictDetail[]): string[] {
+  return [
+    ...new Set(
+      conflicts.map((conflict) => new Date(`${conflict.slot}Z`).toISOString()),
+    ),
+  ].sort(byCodeUnit);
+}
+
+/**
+ * A failed out-of-transaction validation, as a typed 400 with plain copy. One
+ * reported as a booked time also names the booked picks, so the grid drops them.
+ */
 export function validationRefusal(
   findings: readonly string[],
+  conflicts: readonly ConflictDetail[] = [],
 ): AllocationValidationError {
-  return new AllocationValidationError(
-    refusalCopyFor(findings),
-    "VALIDATION_ERROR",
-    { findings },
-  );
+  const message = refusalCopyFor(findings);
+  const booked =
+    reportedTag(findings) === "CONFLICT" ? bookedStartsOf(conflicts) : [];
+  return booked.length > 0
+    ? new PickedTimesBookedError(message, booked, { findings })
+    : new AllocationValidationError(message, "VALIDATION_ERROR", { findings });
 }
 
 /** A time taken between the validation and the write, as a typed 409. */

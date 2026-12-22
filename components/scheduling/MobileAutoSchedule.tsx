@@ -6,10 +6,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/use-toast";
 import { AllocationService } from "@/lib/scheduling/allocationService";
-import {
-  autoScheduled,
-  partiallyScheduled,
-} from "@/lib/scheduling/allocationMessages";
+import { autoScheduleOutcome } from "@/lib/scheduling/allocationMessages";
 
 /**
  * The phone's allocation door: the server places this booking's open sessions
@@ -68,14 +65,7 @@ export function MobileAutoSchedule({
         );
         return;
       }
-      toast(
-        response.partial
-          ? partiallyScheduled(
-              response.placedSessions ?? 0,
-              response.requiredSessions ?? 0,
-            )
-          : autoScheduled(),
-      );
+      toast(autoScheduleOutcome(eventType, response));
       onDone();
     } catch {
       setRefusal(
