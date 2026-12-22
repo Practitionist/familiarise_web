@@ -78,6 +78,8 @@ it("reads the entitlement for a fresh subscription: 0 of 12", () => {
       occurrences: [],
       mentorship: {
         ...base,
+        // A sold plan totals its entitlement; a never-sold request counts its rows.
+        status: "APPROVED",
         sessionsTotal: 12,
         sessionsRefunded: 0,
         schedulingPeriodStartsAt: NOW,
