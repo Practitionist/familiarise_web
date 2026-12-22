@@ -21,10 +21,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
-import {
-  makeUpStartDeadline,
-  MAKEUP_WINDOW_DAYS,
-} from "@/lib/booking/misses";
+import { makeUpStartDeadline, MAKEUP_WINDOW_DAYS } from "@/lib/booking/misses";
 import { makeUpOf } from "@/lib/appointments/stored-session-numbers";
 import { fullClassDays } from "@/lib/booking/class-day-counts";
 
