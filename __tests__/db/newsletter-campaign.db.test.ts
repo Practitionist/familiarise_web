@@ -777,6 +777,33 @@ describe("the sending quota", () => {
     expect(summary).toMatchObject({ unconfirmed: 1, failed: 0 });
   });
 
+  it.each(["the campaign's own send", "the relay's retry"])(
+    "records a recipient whose request Resend already holds as unconfirmed, not failed: %s",
+    async (sender) => {
+      const tag = randomUUID();
+      await subscribed(tag);
+      const campaignId = await queued(tag, { mode: "all" });
+      const mismatch = refusal("invalid_idempotent_request", 409);
+      if (sender === "the relay's retry") {
+        mockSend.mockResolvedValueOnce(refusal("internal_server_error", 500));
+        await runCampaignTick();
+      }
+      mockSend.mockResolvedValue(mismatch);
+
+      await relayFor(campaignId, 5);
+      await runCampaignTick();
+
+      expect(await outbox(campaignId)).toEqual([
+        expect.objectContaining({
+          status: "DEAD_LETTER",
+          lastError: expect.stringMatching(/^review:idempotency_mismatch: /),
+        }),
+      ]);
+      expect(await statuses(campaignId)).toEqual(["UNCONFIRMED"]);
+      expect(await campaignStatus(campaignId)).toBe("FINISHED");
+    },
+  );
+
   it("reports a run's terminal refusals once", async () => {
     const tag = randomUUID();
     await Promise.all([1, 2, 3].map(() => subscribed(tag)));

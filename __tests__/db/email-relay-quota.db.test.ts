@@ -9,6 +9,7 @@
  * line once and writes the stop at 100%; held tiers go again in tier order.
  */
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 
 const mockInlineSend = jest.fn();
 jest.mock("resend", () => ({
@@ -31,6 +32,7 @@ import {
   hasEmailRetryWork,
   relayLeftDueMail,
   runEmailRetryTick,
+  type FailedEmailStore,
   type RelaySender,
   type RetryWorkReader,
 } from "../../jobs/email/retry-failed-emails";
