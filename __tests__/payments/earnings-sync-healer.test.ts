@@ -165,6 +165,7 @@ describe("the cohort has no age window", () => {
       // Either kind of earnings row means the payment is settled.
       earnings: { none: {} },
       organizationEarnings: { none: {} },
+      goodwillCoveredPaise: 0,
       // Money that already left is not owed to anyone; goodwill is the platform's own cost.
       refunds: {
         none: {

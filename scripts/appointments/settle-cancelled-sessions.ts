@@ -74,6 +74,7 @@ import {
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
 import {
+  goodwillPaise,
   goodwillRoomPaise,
   lockPlanPayments,
 } from "@/lib/booking/plan-advances";
@@ -1574,7 +1575,8 @@ function planEndDuePaise(
   const returned =
     payment.amountPaise -
     owedBalancePaise(payment.amountPaise, payment) -
-    goodwillRoomPaise(payment);
+    goodwillPaise(payment.refunds) +
+    payment.goodwillCoveredPaise;
   const share = Math.floor(
     (payment.amountPaise * Math.min(unused, total)) / total,
   );

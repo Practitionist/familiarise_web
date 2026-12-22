@@ -193,7 +193,7 @@ Debits 57,200, credits 57,200. The second refund completes the payment: `EXPERT_
 
 **Credit-funded.** A booking paid entirely with credits is refunded by restoring the credits (a zero-amount `Refund` row) and `refund:<refundId>` credits `PLATFORM_PROMO` (and `DISCOUNT` for a coupon) while debiting the payables, GST and fee plug.
 
-**Goodwill.** ₹500 of goodwill on a ₹6,000 plan: `Dr PLATFORM_GOODWILL 50,000 / Cr GATEWAY_CLEARING 50,000` under `refund:<refundId>`, with the GST of the credit note, if any, debited to `GST_PAYABLE` instead of that part of the cost. No payable and no fee line moves. When a later close owes ₹6,000 and can send ₹5,500, `goodwill-covered:<close>` posts `Dr EXPERT_PAYABLE 40,000 / Dr PLATFORM_FEE 10,000 / Cr PLATFORM_GOODWILL 50,000`, and `refund:<refundId>` reverses the rest as usual.
+**Goodwill.** ₹500 of goodwill on a ₹6,000 plan: `Dr PLATFORM_GOODWILL 50,000 / Cr GATEWAY_CLEARING 50,000` under `refund:<refundId>`, with the GST of the credit note, if any, debited to `GST_PAYABLE` instead of that part of the cost. No payable and no fee line moves. When a later close owes ₹6,000 and can send ₹5,500, `goodwill-covered:<close>:<paymentId>` posts `Dr EXPERT_PAYABLE 40,000 / Dr PLATFORM_FEE 10,000 / Cr PLATFORM_GOODWILL 50,000`, and `refund:<refundId>` reverses the rest as usual.
 
 **Parked capture.** Covered in section 4: only `UNAPPLIED_RECEIPTS` and `GATEWAY_CLEARING` move.
 

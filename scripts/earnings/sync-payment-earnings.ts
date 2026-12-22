@@ -68,6 +68,8 @@ const TOOK_FROM_SALE = {
 const REFUNDED_OR_DISPUTED: Prisma.PaymentWhereInput = {
   OR: [
     { refunds: { some: TOOK_FROM_SALE } },
+    // Goodwill that covered money owed took the shares of it, which an earning made now would not know.
+    { goodwillCoveredPaise: { gt: 0 } },
     { disputes: { some: RETURNED_DISPUTE_WHERE } },
   ],
 };
@@ -91,6 +93,7 @@ const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   appointmentId: { not: null },
   ...NO_EARNINGS,
   refunds: { none: TOOK_FROM_SALE },
+  goodwillCoveredPaise: 0,
   disputes: { none: RETURNED_DISPUTE_WHERE },
   // A parked capture's cash sits in UNAPPLIED_RECEIPTS; booking it would count CASH twice.
   AND: [notSettledElsewhereWhere],

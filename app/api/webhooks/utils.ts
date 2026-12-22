@@ -3217,14 +3217,17 @@ export async function applyB2cChargebackReversal(
       ),
     }))
     .filter((p) => p.amountPaise > 0);
-  if (coveredPaise > 0) {
+  if (coveredPaise > 0 && supply) {
     postings.push({
       account: { kind: "PLATFORM_GOODWILL" },
       direction: "CREDIT",
-      amountPaise: goodwillCostPaise(
+      amountPaise: await goodwillCostPaise(
+        tx,
         {
+          id: paymentId,
           amountPaise: paymentAmountPaise,
-          taxAmountPaise: supply?.taxAmountPaise ?? 0,
+          taxAmountPaise: supply.taxAmountPaise,
+          createdAt: supply.createdAt,
         },
         coveredPaise,
       ),

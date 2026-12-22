@@ -101,6 +101,7 @@ import {
   retireSupersededPlaceholderTx,
   settleAdoptedLateSuccess,
 } from "./refund-placeholder";
+import { isGoodwillOwedKey } from "./owed-refund-failure";
 import {
   seatIntentOf,
   settleRefundSeatTx,
@@ -706,7 +707,13 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `pending_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey ?? null,
-              purpose: input.purpose ?? null,
+              // Settling a failed goodwill refund's debt by hand sends that goodwill again.
+              purpose:
+                settledOwed &&
+                isGoodwillOwedKey(settledOwed.key) &&
+                settledOwed.settledPaise >= requested
+                  ? "GOODWILL"
+                  : (input.purpose ?? null),
               ...(input.supportRecommendationId
                 ? {
                     supportRecommendation: {
@@ -1887,7 +1894,11 @@ export async function applyRefundCascade(
     }
 
     // Goodwill that covered money owed is no longer the platform's own cost.
-    const coveredCost = goodwillCostPaise(payment, onShares.coveredPaise);
+    const coveredCost = await goodwillCostPaise(
+      tx,
+      payment,
+      onShares.coveredPaise,
+    );
     if (coveredCost > 0) {
       credits.push({
         account: { kind: "PLATFORM_GOODWILL" },

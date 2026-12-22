@@ -10,10 +10,14 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedCase } from "../seed";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
-import { settleDisputeVerdict } from "../../../app/api/webhooks/utils";
+import {
+  handleRefundCreated,
+  settleDisputeVerdict,
+} from "../../../app/api/webhooks/utils";
+import { syncPaymentEarnings } from "../../../scripts/earnings/sync-payment-earnings";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { HOUR_MS } from "./harness";
-import { banLearner } from "./harness-ban";
+import { banLearner, sweepOwed } from "./harness-ban";
 import { shownCancelBody } from "./harness-cancel-quote";
 import { hostCancels, learnerCancels } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
@@ -43,8 +47,8 @@ beforeEach(() => {
 
 type Rail = "card" | "wallet" | "invoice";
 
-/** The plan with `held` of its two placed sessions held and the other taken off the calendar, its sale booked. */
-async function plan(held: 0 | 1 | 2, rail: Rail = "card") {
+/** The plan with `held` of its two placed sessions held and the other taken off the calendar. */
+async function seeds(held: 0 | 1 | 2, rail: Rail = "card") {
   const seeded = await seedHalfHeldPlan(new Date(Date.now() + 7 * DAY_MS));
   await prisma.appointmentOccurrence.updateMany({
     where: { id: { in: seeded.occurrenceIds.slice(held) } },
@@ -57,6 +61,24 @@ async function plan(held: 0 | 1 | 2, rail: Rail = "card") {
       data: { source: "INVOICE_ACCRUAL" },
     });
   }
+  return seeded;
+}
+
+/** {@link seeds}, its sale booked. */
+async function plan(held: 0 | 1 | 2, rail: Rail = "card", gstPaise = 0) {
+  const seeded = await seeds(held, rail);
+  if (gstPaise > 0) {
+    await prisma.payment.update({
+      where: { id: seeded.paymentId },
+      data: { taxAmountPaise: BigInt(gstPaise) },
+    });
+  }
+  await sale(seeded, held, gstPaise);
+  return seeded;
+}
+
+/** The payment's earnings and its sale on the ledger, with `held` sessions delivered. */
+async function sale(seeded: SeededPlan, held: number, gstPaise = 0) {
   const org = await prisma.organization.create({
     data: { name: "Host", slug: `db-tier-${randomUUID()}`, status: "ACTIVE" },
   });
@@ -89,31 +111,35 @@ async function plan(held: 0 | 1 | 2, rail: Rail = "card") {
     paymentId: seeded.paymentId,
     postings: [
       {
-        account: { kind: "GATEWAY_CLEARING" },
-        direction: "DEBIT",
+        account: { kind: "GATEWAY_CLEARING" as const },
+        direction: "DEBIT" as const,
         amountPaise: PRICE,
       },
       {
         account: {
-          kind: "EXPERT_PAYABLE",
+          kind: "EXPERT_PAYABLE" as const,
           expertProfileId: seeded.host.expertProfileId,
         },
-        direction: "CREDIT",
+        direction: "CREDIT" as const,
         amountPaise: 4 * SPLIT.expert,
       },
       {
-        account: { kind: "ORG_PAYABLE", organizationId: org.id },
-        direction: "CREDIT",
+        account: { kind: "ORG_PAYABLE" as const, organizationId: org.id },
+        direction: "CREDIT" as const,
         amountPaise: 4 * SPLIT.org,
       },
       {
-        account: { kind: "PLATFORM_FEE" },
-        direction: "CREDIT",
-        amountPaise: 4 * SPLIT.fee,
+        account: { kind: "PLATFORM_FEE" as const },
+        direction: "CREDIT" as const,
+        amountPaise: 4 * SPLIT.fee - gstPaise,
       },
-    ],
+      {
+        account: { kind: "GST_PAYABLE" as const },
+        direction: "CREDIT" as const,
+        amountPaise: gstPaise,
+      },
+    ].filter((posting) => posting.amountPaise > 0),
   });
-  return seeded;
 }
 
 const gives = (p: SeededPlan, amountPaise: number) =>
@@ -460,3 +486,214 @@ async function settleOwed(p: SeededPlan) {
     keepSeatIfPartial: true,
   });
 }
+
+it.each([
+  ["before", 35, 45_000],
+  ["after", 3 * 365, 50_000],
+])(
+  "a sale with GST, %s the credit-note cutoff: goodwill that was owed leaves no cost behind",
+  async (_when, daysAgo, cost) => {
+    const p = await plan(0, "card", 60_000);
+    await prisma.payment.update({
+      where: { id: p.paymentId },
+      data: { createdAt: new Date(Date.now() - daysAgo * DAY_MS) },
+    });
+    await gives(p, 50_000);
+    expect((await balances(p)).PLATFORM_GOODWILL).toBe(cost);
+
+    await CLOSES["the learner's cancel"](p);
+
+    expect((await balances(p)).PLATFORM_GOODWILL).toBe(0);
+  },
+);
+
+it("a sale whose earnings were never recorded still earns in full after goodwill, unless the goodwill covered money owed", async () => {
+  const [onTop, covered] = [await seeds(2), await seeds(1)];
+  await gives(onTop, 50_000);
+  await gives(covered, PRICE);
+  await CLOSES["the learner's cancel"](covered);
+  // The job reads gateway sales only.
+  await prisma.payment.updateMany({
+    where: { id: { in: [onTop.paymentId, covered.paymentId] } },
+    data: { isMockPayment: false },
+  });
+
+  await syncPaymentEarnings();
+
+  const earned = async (p: SeededPlan) =>
+    prisma.expertEarnings.count({ where: { paymentId: p.paymentId } });
+  expect(await earned(onTop)).toBeGreaterThan(0);
+  expect(await earned(covered)).toBe(0);
+});
+
+describe("goodwill the bank refuses after a close counted on it", () => {
+  /** ₹ of goodwill still on its way at the bank. */
+  async function onItsWay(p: SeededPlan, amountPaise: number) {
+    const refund = await prisma.refund.create({
+      data: {
+        paymentId: p.paymentId,
+        amountPaise: BigInt(amountPaise),
+        status: "PENDING",
+        purpose: "GOODWILL",
+        reason: "ops refund: sorry",
+        refundId: `rfnd_dbtier_${randomUUID()}`,
+        dedupeKey: `ops:${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    const payment = await prisma.payment.findUniqueOrThrow({
+      where: { id: p.paymentId },
+      select: { paymentIntent: true },
+    });
+    return (status: "failed" | "processed") =>
+      handleRefundCreated(
+        refund.refundId,
+        payment.paymentIntent,
+        amountPaise,
+        "INR",
+        status,
+      );
+  }
+  const owed = async (p: SeededPlan) => {
+    const { refundOwedKey, refundOwedPaise } =
+      await prisma.payment.findUniqueOrThrow({
+        where: { id: p.paymentId },
+        select: { refundOwedKey: true, refundOwedPaise: true },
+      });
+    return { refundOwedKey, refundOwedPaise };
+  };
+  /** The wait before a refund owed again is over, and the sweep runs. */
+  async function resend(p: SeededPlan) {
+    await prisma.payment.update({
+      where: { id: p.paymentId },
+      data: { refundOwedNextAt: null },
+    });
+    await sweepOwed(p.paymentId);
+  }
+  const NOTHING = { refundOwedKey: null, refundOwedPaise: null };
+
+  it.each(
+    ["the learner's cancel", "the plan's end"].flatMap((close) =>
+      (
+        [
+          [50_000, 0, 50_000],
+          [200_000, 1, 50_000],
+          [600_000, 0, 600_000],
+        ] as const
+      ).map((row) => [close, ...row] as const),
+    ),
+  )(
+    "%s after %i paise, %i held: the %i that stood in for money owed is owed again, and sent once",
+    async (close, goodwill, held, again) => {
+      const without = await plan(held);
+      await CLOSES[close](without);
+      const p = await plan(held);
+      const bank = await onItsWay(p, goodwill);
+      await CLOSES[close](p);
+
+      await bank("failed");
+      await bank("failed");
+
+      expect(await owed(p)).toEqual({
+        refundOwedKey: expect.stringMatching(/^goodwill-owed:/),
+        refundOwedPaise: again,
+      });
+      await resend(p);
+      await resend(p);
+      expect(await owed(p)).toEqual(NOTHING);
+      expect(await refundedPaise(p.paymentId)).toBe(
+        await refundedPaise(without.paymentId),
+      );
+      expect(await kept(p)).toEqual(await kept(without));
+      expect((await balances(p)).PLATFORM_GOODWILL).toBe(0);
+    },
+  );
+
+  it("goodwill that stood in for nothing owes nothing when it fails", async () => {
+    const p = await plan(2);
+    const bank = await onItsWay(p, 50_000);
+    await CLOSES["the learner's cancel"](p);
+
+    await bank("failed");
+
+    expect(await owed(p)).toEqual(NOTHING);
+  });
+
+  it("the bank sends it after all: nothing is owed any more", async () => {
+    const p = await plan(0);
+    const bank = await onItsWay(p, 50_000);
+    await CLOSES["the learner's cancel"](p);
+    await bank("failed");
+
+    await bank("processed");
+
+    expect(await owed(p)).toEqual(NOTHING);
+    await resend(p);
+    expect(await refundedPaise(p.paymentId)).toBe(PRICE);
+    expect(await kept(p)).toEqual({ expert: 0, org: 0 });
+  });
+
+  it("staff send it again by hand: the same money, and no share moves twice", async () => {
+    const without = await plan(1);
+    await CLOSES["the learner's cancel"](without);
+    const p = await plan(1);
+    const bank = await onItsWay(p, 200_000);
+    await CLOSES["the learner's cancel"](p);
+    await bank("failed");
+
+    await writer()({
+      paymentId: p.paymentId,
+      amountPaise: 50_000,
+      reason: "ops refund: the refused part",
+      dedupeKey: `ops:${randomUUID()}`,
+      initiatedByUserId: p.host.userId,
+      settlesOwedByHand: true,
+      purpose: "PART_OF_OWED",
+    });
+
+    expect(await owed(p)).toEqual(NOTHING);
+    expect(await refundedPaise(p.paymentId)).toBe(
+      await refundedPaise(without.paymentId),
+    );
+    expect(await kept(p)).toEqual(await kept(without));
+  });
+
+  it("the close's own refund is still owed: a person is asked to send the rest", async () => {
+    const p = await plan(0);
+    const bank = await onItsWay(p, 50_000);
+    refundDoor.refundBookingPayment.mockRejectedValue(new Error("down"));
+    await CLOSES["the learner's cancel"](p);
+    const before = await owed(p);
+    expect(before.refundOwedPaise).toBe(PRICE - 50_000);
+
+    await bank("failed");
+
+    expect(await owed(p)).toEqual(before);
+    expect(
+      await prisma.systemEvent.count({
+        where: {
+          message: { contains: p.paymentId },
+          AND: { message: { contains: "₹500.00" } },
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("the refusal and the cancel at the same moment leave the learner whole", async () => {
+    const p = await plan(0);
+    const bank = await onItsWay(p, 50_000);
+
+    await Promise.allSettled([
+      CLOSES["the learner's cancel"](p),
+      bank("failed"),
+    ]);
+    if ((await refundedPaise(p.paymentId)) === 0) {
+      await CLOSES["the learner's cancel"](p);
+    }
+    await resend(p);
+    await resend(p);
+
+    expect(await refundedPaise(p.paymentId)).toBe(PRICE);
+    expect(await kept(p)).toEqual({ expert: 0, org: 0 });
+  });
+});

@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import {
+  refundMetadataObject,
   refundMetadataSchema,
   type HandSettledOwed,
 } from "@/schemas/refund-metadata";
@@ -50,6 +51,61 @@ export function restoredOwedKeyOwner(owedKey: string): string | null {
 /** The door's own key under any give-backs. */
 export const owedKeyBase = (owedKey: string) => owedKey.split(RESTORED)[0];
 
+/** Money a close owed that a goodwill refund stood in for, owed again because that refund failed; sent as goodwill, so no share moves twice. */
+const GOODWILL_OWED_KEY_PREFIX = "goodwill-owed:";
+
+/** Whether an owed key is a failed goodwill refund's own. */
+export const isGoodwillOwedKey = (owedKey: string): boolean =>
+  owedKey.startsWith(GOODWILL_OWED_KEY_PREFIX);
+
+/**
+ * What a goodwill refund that just failed leaves owed: the part of the goodwill that covered money a close owed and
+ * that no other goodwill, sent, on its way or owed again, still stands for. Null when nothing is.
+ */
+async function owedByFailedGoodwill(
+  tx: Tx,
+  paymentId: string,
+): Promise<HandSettledOwed | null> {
+  // The write orders this against a close that read the refund as on its way.
+  const payment = await tx.payment.update({
+    where: { id: paymentId },
+    data: { updatedAt: new Date() },
+    select: {
+      goodwillCoveredPaise: true,
+      refundOwedKey: true,
+      refundOwedPaise: true,
+      refunds: {
+        where: {
+          purpose: "GOODWILL",
+          status: { in: [RefundStatus.PENDING, RefundStatus.SUCCEEDED] },
+        },
+        select: { amountPaise: true, dedupeKey: true },
+      },
+    },
+  });
+  const marker = payment.refundOwedKey;
+  const waiting =
+    marker &&
+    isGoodwillOwedKey(marker) &&
+    !payment.refunds.some((r) => r.dedupeKey === marker)
+      ? Number(payment.refundOwedPaise ?? 0)
+      : 0;
+  const stands = payment.refunds.reduce(
+    (sum, r) => sum + Number(r.amountPaise),
+    waiting,
+  );
+  const owedPaise = Number(payment.goodwillCoveredPaise) - stands;
+  if (owedPaise <= 0) return null;
+  return {
+    key: `${GOODWILL_OWED_KEY_PREFIX}${paymentId}`,
+    reason: "a refund the bank refused, which the closed plan still owes",
+    owedPaise,
+    settledPaise: owedPaise,
+    stillOwedPaise: 0,
+    note: `${rupees(owedPaise)} of a goodwill refund stood in for money the plan owed.`,
+  };
+}
+
 /** Failed drives after which an operator refunds by hand. */
 export const MAX_REFUND_OWED_ATTEMPTS = 3;
 
@@ -77,7 +133,8 @@ const RESTORE_ATTEMPTS = 3;
 const RESTAMP_GRACE_MS = 15 * 60_000;
 
 /**
- * A hand refund that failed gives back the owed refund it settled, in the
+ * A hand refund that failed gives back the owed refund it settled, and a
+ * goodwill refund the money it stood in for (`owedByFailedGoodwill`), in the
  * transaction that failed it, capped at the refundable balance: a reduced
  * marker grows back by CAS, a cleared one is re-stamped under a new key.
  * `settledOwedRestored`, claimed by CAS on the row, makes it once-only.
@@ -88,12 +145,22 @@ export async function restoreOwedOnFailedRefund(
 ): Promise<void> {
   const refund = await tx.refund.findUnique({
     where: { id: refundRowId },
-    select: { paymentId: true, status: true, metadata: true, updatedAt: true },
+    select: {
+      paymentId: true,
+      status: true,
+      metadata: true,
+      purpose: true,
+      updatedAt: true,
+    },
   });
   if (refund?.status !== RefundStatus.FAILED) return;
   const meta = FAILED_HAND_REFUND.safeParse(refund.metadata);
-  if (!meta.success || meta.data.settledOwedRestored) return;
-  const settled = meta.data.settledOwed;
+  if (meta.success && meta.data.settledOwedRestored) return;
+  const goodwill = refund.purpose === "GOODWILL";
+  const settled = goodwill
+    ? await owedByFailedGoodwill(tx, refund.paymentId)
+    : meta.data?.settledOwed;
+  if (!settled) return;
   // A concurrent hand refund can move the marker between the read and the
   // CAS, so the plan is re-read against the debt as it stands now.
   for (let attempt = 0; attempt < RESTORE_ATTEMPTS; attempt += 1) {
@@ -108,7 +175,7 @@ export async function restoreOwedOnFailedRefund(
       await recordSystemError({
         organizationId: null,
         category: "PAYMENT",
-        summary: `A failed hand refund on payment ${refund.paymentId} could not give back the ${rupees(settled.settledPaise)} it settled (${settled.key}): another refund is owed or the payment is no longer live — refund by hand`,
+        summary: `A failed hand refund on payment ${refund.paymentId} could not give back the ${rupees(settled.settledPaise)} it settled (${settled.key}): another refund is owed or the payment is no longer live — refund by hand${goodwill ? ", marked as goodwill" : ""}`,
         err: new Error("OWED_REFUND_NOT_RESTORED"),
         context: { refundRowId, heldKey: plan.heldKey, ...settled },
         db: tx,
@@ -123,7 +190,8 @@ export async function restoreOwedOnFailedRefund(
       },
       data: {
         metadata: {
-          ...meta.data,
+          ...refundMetadataObject(refund.metadata),
+          settledOwed: settled,
           settledOwedRestored: true,
           settledOwedRestoredPaise: restoredPaise,
           ...(plan.kind === "write"

@@ -7,7 +7,8 @@ import { goodwillRoomPaise } from "@/lib/booking/plan-advances";
 import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { takenOffPaise } from "@/lib/payments/dispute-taken-twice";
-import { prorate } from "@/lib/payments/utils/money";
+import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import type { Tx } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import {
@@ -64,15 +65,47 @@ export function sharesAfterRefund(
   return { reversedPaise: own + coveredPaise, coveredPaise };
 }
 
-/** `coveredPaise` of goodwill as the platform bore it: without the GST its credit note took back. */
-export const goodwillCostPaise = (
-  payment: { amountPaise: number; taxAmountPaise: number | null },
+/**
+ * `coveredPaise` of goodwill as the platform bore it: its part of what the settled goodwill refunds put on
+ * `PLATFORM_GOODWILL`, which leaves out only the GST they really took back. Goodwill still on its way is read by the
+ * credit-note cutoff as it stands now.
+ */
+export async function goodwillCostPaise(
+  tx: Pick<Tx, "ledgerEntry" | "refund">,
+  payment: {
+    id: string;
+    amountPaise: number;
+    taxAmountPaise: number | null;
+    createdAt: Date;
+  },
   coveredPaise: number,
-): number =>
-  coveredPaise > 0
-    ? coveredPaise -
-      prorate(payment.taxAmountPaise ?? 0, coveredPaise, payment.amountPaise)
-    : 0;
+): Promise<number> {
+  if (coveredPaise <= 0) return 0;
+  const settled = await tx.refund.aggregate({
+    where: {
+      paymentId: payment.id,
+      purpose: "GOODWILL",
+      cascadedAt: { not: null },
+    },
+    _sum: { amountPaise: true },
+  });
+  const givenPaise = sumPaise(settled._sum.amountPaise);
+  if (givenPaise > 0) {
+    const booked = await tx.ledgerEntry.aggregate({
+      where: {
+        transaction: { paymentId: payment.id },
+        account: { kind: "PLATFORM_GOODWILL" },
+        direction: "DEBIT",
+      },
+      _sum: { amountPaise: true },
+    });
+    return prorate(sumPaise(booked._sum.amountPaise), coveredPaise, givenPaise);
+  }
+  return isPastGstCreditNoteCutoff(payment.createdAt)
+    ? coveredPaise
+    : coveredPaise -
+        prorate(payment.taxAmountPaise ?? 0, coveredPaise, payment.amountPaise);
+}
 
 /** What a quoted close of a plan owes, as if no goodwill had been given: the same quote with that money still there. */
 export const owedWithoutGoodwillPaise = (
@@ -104,7 +137,7 @@ const COVER_INCLUDE = {
 
 /**
  * A close owed `owedPaise` and can send only `sendsPaise`, because goodwill used up the rest: the shares of that
- * rest come back here, in the close's own transaction, whether or not it sends anything. Once per `key`.
+ * rest come back here, in the close's own transaction, whether or not it sends anything. Once per `key` and payment.
  */
 export async function coverWithGoodwill(
   tx: Tx,
@@ -123,7 +156,8 @@ export async function coverWithGoodwill(
     close.goodwillPaise,
   );
   if (shortPaise <= 0) return;
-  const idempotencyKey = `goodwill-covered:${close.key}`;
+  const key = `${close.key}:${close.paymentId}`;
+  const idempotencyKey = `goodwill-covered:${key}`;
   const covered = await tx.ledgerTransaction.findUnique({
     where: { idempotencyKey },
     select: { id: true },
@@ -149,12 +183,12 @@ export async function coverWithGoodwill(
     ),
     {
       source: { cause: "GOODWILL_COVERED" },
-      key: `goodwill:${close.key}`,
+      key: `goodwill:${key}`,
       amountPaise: coveredPaise,
       reason: close.reason,
     },
   );
-  const cost = goodwillCostPaise(payment, coveredPaise);
+  const cost = await goodwillCostPaise(tx, payment, coveredPaise);
   const shares: Posting[] = [
     ...payment.earnings.map((e) => ({
       account: {
