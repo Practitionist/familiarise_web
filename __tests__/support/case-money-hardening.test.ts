@@ -134,6 +134,8 @@ jest.mock("../../lib/prisma", () => {
         _sum: { amountPaise: mockStore.creditUsedPaise },
       })),
     },
+    // The payment lock an approval by session count takes.
+    $queryRaw: jest.fn(async () => []),
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>

@@ -66,6 +66,7 @@ import {
   RULED_OUTAGE_REASON,
   stampReleasedSeats,
 } from "@/lib/booking/released-seat-outage";
+import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
   redateTranchesAfterVoid,
@@ -140,15 +141,18 @@ const DECIDED = new Set<OccurrenceCompletionStatus>([
   "VOIDED",
 ]);
 
-/** Whether money moved, or is moving, for this session: a refund under a key that names it, or a hand refund recorded as paying one. */
+/** Whether this session was refunded: a refund under a key that names it, a hand refund recorded as paying one, or an approved support refund that took it off the plan. */
 export async function voidRefundExists(
-  tx: Pick<Tx, "refund">,
+  tx: Pick<Tx, "refund" | "supportFinancialRecommendation">,
   occurrenceId: string,
 ): Promise<boolean> {
+  const payment = {
+    appointment: { occurrences: { some: { id: occurrenceId } } },
+  } satisfies Prisma.PaymentWhereInput;
   const refunds = await tx.refund.findMany({
     where: {
       status: { notIn: ["FAILED", "CANCELLED"] },
-      payment: { appointment: { occurrences: { some: { id: occurrenceId } } } },
+      payment,
     },
     select: {
       paymentId: true,
@@ -157,11 +161,13 @@ export async function voidRefundExists(
       metadata: true,
     },
   });
-  return refunds.some(
-    (r) =>
-      refundPaidForPaise(r, r.paymentId, (key) =>
-        refundNamesSession(key, occurrenceId),
-      ) > 0,
+  return (
+    refunds.some(
+      (r) =>
+        refundPaidForPaise(r, r.paymentId, (key) =>
+          refundNamesSession(key, occurrenceId),
+        ) > 0,
+    ) || (await takenOffByName(tx, payment, [occurrenceId])).size > 0
   );
 }
 

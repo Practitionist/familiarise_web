@@ -10,6 +10,7 @@ import { NextRequest } from "next/server";
 import { Client } from "pg";
 import prisma from "../../../lib/prisma";
 import { caseVersion, rowId, seedCase, seedUser } from "../seed";
+import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { performCaseAction } from "../../../lib/support/case-actions";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
@@ -92,12 +93,22 @@ async function supportRecommends(
     purpose?: Purpose;
     sessions?: number;
     coveredOccurrenceIds?: string[];
+    /** The session the case is about. */
+    about?: string;
   },
 ) {
+  const { about, ...input } = what;
   const supportCase = await seedCase(plan.learner.userId, {
     category: "PAYMENT_ISSUE",
+    ...(about
+      ? { appointmentId: plan.appointmentId, appointmentOccurrenceId: about }
+      : {}),
     subjects: [
-      { subjectType: "PAYMENT", subjectId: plan.paymentId, isPrimary: true },
+      {
+        subjectType: "PAYMENT",
+        subjectId: plan.paymentId,
+        isPrimary: !about,
+      },
     ],
   });
   const recommendation = await performCaseAction(
@@ -111,7 +122,7 @@ async function supportRecommends(
       amountPaise: paise,
       reason: "sorry for the delay",
       releasesSeat: false,
-      ...what,
+      ...input,
     },
   );
   const review = {
@@ -347,6 +358,83 @@ it.each([
     expect(await refundedPaise(plan.paymentId)).toBe(total);
   },
 );
+
+/** The outcome ops give the ruined session, as the session door does. */
+const rules = (plan: SeededPlan, outcome: "HELD" | "PLATFORM_OUTAGE") =>
+  overturnSessionOutcome({
+    occurrenceId: plan.occurrenceId,
+    outcome,
+    actorUserId: admin.userId,
+  });
+
+const sessionOf = (plan: SeededPlan) =>
+  prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: plan.occurrenceId },
+    select: { completionStatus: true },
+  });
+
+it.each(["ticked on the refund", "the case is about"])(
+  "a lost session %s stays lost once support refunded it: it cannot be given back as held",
+  async (named) => {
+    const plan = await planPaidByWallet();
+    await declareOver(plan.hit, plan.host.userId);
+    await supportRefunds(plan, SHARE, {
+      sessions: 1,
+      ...(named === "ticked on the refund"
+        ? { coveredOccurrenceIds: [plan.occurrenceId] }
+        : { about: plan.occurrenceId }),
+    });
+
+    await expect(rules(plan, "HELD")).rejects.toMatchObject({
+      code: "OUTCOME_SETTLED",
+    });
+
+    expect(await sessionOf(plan)).toEqual({ completionStatus: "VOIDED" });
+    expect(await refundedPaise(plan.paymentId)).toBe(SHARE);
+  },
+);
+
+/** A lost session and support's recommendation that names it, ready to approve. */
+async function namedRecommendation() {
+  const plan = await planPaidByWallet();
+  await declareOver(plan.hit, plan.host.userId);
+  const approve = await supportRecommends(plan, SHARE, {
+    sessions: 1,
+    coveredOccurrenceIds: [plan.occurrenceId],
+  });
+  return { plan, approve };
+}
+
+it("a ticked session given back as held before the approval is not refunded", async () => {
+  const { plan, approve } = await namedRecommendation();
+  await rules(plan, "HELD");
+
+  await expect(approve()).rejects.toMatchObject({ code: "INVALID_SESSIONS" });
+
+  expect(await refundedPaise(plan.paymentId)).toBe(0);
+});
+
+it("a ticked session is either refunded or given back as held when both happen at the same moment", async () => {
+  for (let round = 0; round < 4; round += 1) {
+    const { plan, approve } = await namedRecommendation();
+
+    await Promise.allSettled([approve(), rules(plan, "HELD")]);
+
+    const lost = (await sessionOf(plan)).completionStatus === "VOIDED";
+    expect(await refundedPaise(plan.paymentId)).toBe(lost ? SHARE : 0);
+  }
+});
+
+it("a session support already refunded cannot be named on a second refund", async () => {
+  const plan = await planPaidByWallet();
+  await declareOver(plan.hit, plan.host.userId);
+  const named = { sessions: 1, coveredOccurrenceIds: [plan.occurrenceId] };
+  await supportRefunds(plan, SHARE, named);
+
+  await expect(supportRefunds(plan, SHARE, named)).rejects.toMatchObject({
+    code: "INVALID_SESSIONS",
+  });
+});
 
 it("support cannot name a session that was not lost, or more sessions than it refunds", async () => {
   const plan = await planPaidByWallet();

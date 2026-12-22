@@ -63,6 +63,7 @@ import { deliveringPartiesByAppointment } from "./evidence-parties";
 import {
   planRefundBasis,
   removePlanSessions,
+  takenOffByName,
   restorePlanSessions,
   type PlanSessionsChange,
 } from "@/lib/booking/plan-refund";
@@ -423,6 +424,11 @@ async function casePlanRefund(
   const quote = await prisma.$transaction((tx) =>
     quoteCaseRefund(tx, supportCase.id, { paymentId: payment.id }),
   );
+  const refunded = await takenOffByName(
+    prisma,
+    payment.id,
+    basis.voided.map((o) => o.id),
+  );
   return {
     paymentId: payment.id,
     amountPaise: Number(payment.amountPaise),
@@ -430,7 +436,7 @@ async function casePlanRefund(
     sessionsTotal: basis.sessionsTotal,
     sessionsRefunded: basis.sessionsRefunded,
     removable: basis.removable,
-    voided: basis.voided,
+    voided: basis.voided.filter((o) => !refunded.has(o.id)),
   };
 }
 
@@ -1500,10 +1506,10 @@ async function recommendRefundTx(
   return recommendation;
 }
 
-/** The sessions a refund by session count names were voided on this plan, and are no more than it refunds. */
+/** The sessions a refund by session count names were voided on this plan, not refunded by an earlier one, and are no more than it refunds. */
 async function assertSessionsLost(
   tx: Tx,
-  { paymentId, sessions }: ActionInput<"RECOMMEND_REFUND">,
+  { paymentId, sessions }: { paymentId: string; sessions?: number },
   covered: readonly string[],
 ) {
   const plan = await planRefundBasis(tx, paymentId);
@@ -1511,11 +1517,12 @@ async function assertSessionsLost(
   if (
     new Set(covered).size !== covered.length ||
     covered.length > (sessions ?? 0) ||
-    covered.some((id) => !voided.has(id))
+    covered.some((id) => !voided.has(id)) ||
+    (await takenOffByName(tx, paymentId, covered)).size > 0
   )
     throw new CaseActionError(
       "INVALID_SESSIONS",
-      "Name only sessions of this plan that were lost, and no more of them than you refund.",
+      "Name only sessions of this plan that were lost and not refunded yet, and no more of them than you refund.",
       400,
     );
 }
@@ -1611,6 +1618,30 @@ async function removeApprovedSessions(
   if (!change.ok) throw planSessionsError(change);
 }
 
+/**
+ * A named session given back as held since the recommendation is not refunded. The payment is locked as the session
+ * door locks it, then the sessions' rows, so a change that commits meanwhile restarts this Serializable approval.
+ */
+async function assertNamedStillLost(
+  tx: Tx,
+  recommendation: {
+    paymentId: string;
+    sessionsRemoved: number | null;
+    coveredOccurrenceIds: string[];
+  },
+) {
+  const { paymentId, sessionsRemoved, coveredOccurrenceIds } = recommendation;
+  if (!sessionsRemoved) return;
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`;
+  if (coveredOccurrenceIds.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM "AppointmentOccurrence" WHERE id = ANY(${coveredOccurrenceIds}) ORDER BY id FOR SHARE`;
+  await assertSessionsLost(
+    tx,
+    { paymentId, sessions: sessionsRemoved },
+    coveredOccurrenceIds,
+  );
+}
+
 function openRecommendationError() {
   return new CaseActionError(
     "RECOMMENDATION_OPEN",
@@ -1666,6 +1697,7 @@ async function reviewRefundTx(
   }
   if (input.approve) {
     await assertUndecidedForApproval(tx, caseId, false);
+    await assertNamedStillLost(tx, recommendation);
     await assertRefundExecutable(tx, caseId, actor, recommendation, input);
   }
   const decidedAt = new Date();
