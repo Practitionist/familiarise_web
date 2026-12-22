@@ -170,7 +170,18 @@ async function resetSecondFactor(
       select: { id: true, email: true, name: true, twoFactorEnabled: true },
     });
     const claimed = await tx.user.updateMany({
-      where: { id: userId, role: "ADMIN", banned: false },
+      where: {
+        id: userId,
+        role: "ADMIN",
+        banned: false,
+        // Decided again here: a password change after the request may not have deleted the link.
+        accounts: {
+          some: {
+            providerId: "credential",
+            updatedAt: { lte: new Date(Date.now() - PASSWORD_CHANGE_HOLD_MS) },
+          },
+        },
+      },
       data: { twoFactorEnabled: false },
     });
     if (!user || claimed.count !== 1) return null;

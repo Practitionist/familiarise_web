@@ -243,8 +243,9 @@ the request and answer shapes are in `lib/auth/two-factor-recovery-contract.ts`.
 - **`POST /api/auth/two-factor-recovery/confirm`** `{ token }`. The page the
   link opens (`/auth/two-factor/recover`, no referrer) changes nothing until
   its button posts the token. The token is taken atomically and once
-  (`consumeVerificationValue`); then one transaction re-checks the account is
-  a non-banned ADMIN by compare-and-set and deletes the `TwoFactor` row,
+  (`consumeVerificationValue`); then one transaction re-checks by
+  compare-and-set that the account is a non-banned ADMIN whose password is
+  still unchanged for 48 hours, and deletes the `TwoFactor` row,
   passkeys, every `Verification` row of the user and every session, clears
   `twoFactorEnabled` and writes `team.member.recover-2fa.completed`. The
   password is kept, because enrolling again needs it. A spent, expired or
