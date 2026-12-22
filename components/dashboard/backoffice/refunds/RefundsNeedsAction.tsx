@@ -21,7 +21,7 @@ import { useToast } from "@/hooks/use-toast";
 import { recordDeductionBody } from "@/lib/backoffice/dispute-deduction";
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { needsTypedConfirm } from "@/lib/ui/typed-confirm";
+import { needsTypedConfirm, TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 import {
@@ -324,10 +324,12 @@ export function RefundsNeedsAction({
           requireReason={{}}
           requireTyped={
             sharePaise !== null && needsTypedConfirm(sharePaise)
-              ? "REFUND"
+              ? TYPED_CONFIRM_WORDS.refund
               : undefined
           }
-          onConfirm={async ({ reason }) => {
+          confirmFor={`${sharing.id}:${sharePaise}`}
+          warning="The money goes back to the payer. This cannot be undone."
+          onConfirm={async ({ reason, typed }) => {
             if (sharePaise === null || sharePaise <= 0) {
               throw new Error(
                 "Enter the amount in rupees, like 3000 or 3000.50.",
@@ -338,6 +340,7 @@ export function RefundsNeedsAction({
               paymentId: sharing.paymentId,
               amountPaise: sharePaise,
               reason,
+              confirm: typed,
             });
             toast({ title: "Refund sent" });
             refresh();

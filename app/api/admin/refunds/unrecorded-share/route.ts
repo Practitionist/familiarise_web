@@ -15,9 +15,14 @@ import {
   shareRefundCapPaise,
   type UnrecordedShareRow,
 } from "@/lib/backoffice/unrecorded-share";
+import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
 import prisma from "@/lib/prisma";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 /** A replay of this row's refund, or the amount a new one may send once it fits the row's share and the balance. */
@@ -55,6 +60,7 @@ export const POST = withOpsAction(
     rowId: z.string().uuid(),
     paymentId: z.string().min(1),
     amountPaise: z.number().int().positive(),
+    ...typedConfirmShape,
   },
   {
     mode: "gateway",
@@ -92,9 +98,14 @@ export const POST = withOpsAction(
     price: async (body) => {
       const row = await readUnrecordedShareRow(prisma, body);
       const { replay } = await sizeShareRefund(row, body.amountPaise);
-      return replay
-        ? { amountPaise: 0, replay: true }
-        : { amountPaise: body.amountPaise, replay: false };
+      if (replay) return { amountPaise: 0, replay: true };
+      // At or above the typed-confirm line the body carries REFUND, refused before any audit row.
+      assertTypedConfirm(
+        body.confirm,
+        TYPED_CONFIRM_WORDS.refund,
+        needsTypedConfirm(body.amountPaise),
+      );
+      return { amountPaise: body.amountPaise, replay: false };
     },
   },
 );
