@@ -108,7 +108,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - 9 → 400 "Send the new start times as ISO 8601 strings."
 - No DB change in any case.
 
-**Probe further:** the server doesn't re-check the class per-day cap here. Send 8 starts with 3 on one day: accepted? A class meets at most twice a day (`MAX_CLASS_SESSIONS_PER_DAY`). Report **BUG** (P2) if 3 land on one day.
+**Probe further:** the server re-checks the class per-day cap here (`assertClassDailyCap`, shared with the make-up). Send 8 starts with 3 on one day: expect 400 `EVENT_TIME_INVALID`, "A class can meet at most 2 times a day. Spread the sessions across more days." Report **BUG** (P2) if 3 land on one day.
 
 ## CL-44 — The editor can't move a sold class's dates
 

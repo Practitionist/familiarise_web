@@ -25,6 +25,10 @@ import {
   weekRangeLabel,
   type ScheduleSession,
 } from "@/lib/appointments/session-schedule";
+import {
+  sessionNumberLabel,
+  type StoredSessionNumber,
+} from "@/lib/appointments/stored-session-numbers";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
 import { useDisplayZone } from "@/lib/time/use-display-zone";
 import {
@@ -136,6 +140,8 @@ interface SessionScheduleProps {
   cancelledNote?: (session: OccurrenceVM) => string | null;
   /** The files attached to this session, under its time on every live row. */
   renderSessionFiles?: (session: OccurrenceVM) => ReactNode;
+  /** A class's stored session numbers by occurrence id; without it rows are numbered by date. */
+  storedNumbers?: ReadonlyMap<string, StoredSessionNumber>;
 }
 
 /**
@@ -169,9 +175,15 @@ export function SessionSchedule(props: Readonly<SessionScheduleProps>) {
   );
 }
 
-type Row = { key: string; startsAt: Date; endsAt: Date; vm: OccurrenceVM };
+type Row = {
+  key: string;
+  startsAt: Date;
+  endsAt: Date;
+  vm: OccurrenceVM;
+  storedNumber?: number;
+};
 
-function toRow(vm: OccurrenceVM): Row {
+function toRow(vm: OccurrenceVM, storedNumber?: number): Row {
   return {
     key: vm.occurrenceId,
     startsAt: vm.startsAt,
@@ -179,6 +191,7 @@ function toRow(vm: OccurrenceVM): Row {
       vm.endsAt ??
       new Date(vm.startsAt.getTime() + DEFAULT_MEETING_DURATION_MS),
     vm,
+    storedNumber,
   };
 }
 
@@ -194,6 +207,7 @@ function ScheduleBody({
   footnote,
   cancelledNote,
   renderSessionFiles,
+  storedNumbers,
   zone,
 }: Readonly<SessionScheduleProps & { zone: string }>) {
   const format = useZonedFormat();
@@ -210,18 +224,20 @@ function ScheduleBody({
   );
   const held = live
     .filter((s) => s.isTentative && !isDeadOccurrence(s))
-    .map(toRow);
+    .map((s) => toRow(s));
   const model = useMemo(
     () =>
       buildScheduleModel(
-        live.filter((s) => !s.isTentative || isDeadOccurrence(s)).map(toRow),
+        live
+          .filter((s) => !s.isTentative || isDeadOccurrence(s))
+          .map((s) => toRow(s, storedNumbers?.get(s.occurrenceId)?.number)),
         zone,
         {
           sessionsPerWeek,
           counts: (row) => !isDeadOccurrence(row.vm),
         },
       ),
-    [live, zone, sessionsPerWeek],
+    [live, zone, sessionsPerWeek, storedNumbers],
   );
 
   const statusOf = (s: ScheduleSession<Row>) =>
@@ -254,6 +270,7 @@ function ScheduleBody({
       renderSessionFiles={renderSessionFiles}
       actions={rowActions?.(s.session.vm) ?? []}
       cancelledNote={noteOf(s.session.vm)}
+      makeUp={storedNumbers?.get(s.session.key)?.makeUp ?? false}
       format={format}
       now={now}
     />
@@ -393,11 +410,14 @@ function SessionRow({
   renderSessionFiles,
   actions,
   cancelledNote,
+  makeUp,
   format,
   now,
 }: Readonly<{
   entry: ScheduleSession<Row>;
   cancelledNote: string | null;
+  /** The row replaces a missed class session and carries its number. */
+  makeUp: boolean;
   status: RowStatus;
   isNext: boolean;
   showLength: boolean;
@@ -415,7 +435,7 @@ function SessionRow({
   const inline = actions.find((a) => !a.destructive && !a.disabled);
   const isPast = !cancelled && PAST.has(status);
   const details = [
-    `Session ${entry.number}`,
+    sessionNumberLabel(entry.number, makeUp),
     showLength ? lengthLabel(entry.minutes) : null,
     entry.sharesDay ? "Same day as another session" : null,
     cancelledNote,
