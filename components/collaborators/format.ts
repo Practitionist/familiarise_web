@@ -12,6 +12,7 @@ import { bpsToPercent, percentToBps } from "@/lib/collaborators/rules";
 import { prorate } from "@/lib/payments/utils/money";
 import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
 import type { TeamMember } from "./types";
+import { timeRange } from "@/lib/time/time-range";
 
 const clockTime = (at: string, zone: string): string =>
   formatInViewerZone(at, zone, "h:mm a");
@@ -24,13 +25,13 @@ export const formatSessionDay = (at: string, zone: string): string =>
 export const formatSessionStart = (at: string, zone: string): string =>
   `${clockTime(at, zone)} ${zoneLabel(at, zone)}`;
 
-/** A session's hours in `zone`, the zone named once: "6:15 PM – 7:45 PM IST". */
+/** A session's hours in `zone`, the zone named once: "6:15 – 7:45 PM IST". */
 export const formatSessionHours = (
   startsAt: string,
   endsAt: string,
   zone: string,
 ): string =>
-  `${clockTime(startsAt, zone)} – ${clockTime(endsAt, zone)} ${zoneLabel(startsAt, zone)}`;
+  timeRange(new Date(startsAt), new Date(endsAt), zone, { named: true });
 
 const RUNTIME_DAY = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
