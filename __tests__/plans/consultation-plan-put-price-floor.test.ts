@@ -25,6 +25,10 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/topics", () => ({
   findOrCreateTopics: jest.fn(async () => []),

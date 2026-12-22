@@ -12,6 +12,7 @@ import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds
 import { planEditRefusal } from "@/lib/api/plans/plan-edit-guard";
 import { findOrCreateTopics } from "@/lib/topics";
 import { planJson } from "@/lib/api/plans/plan-json";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 import { faqCreateNested, planContentInclude } from "@/lib/api/plans/content";
 import * as Sentry from "@sentry/nextjs";
@@ -112,6 +113,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    await purgePlanSurfaces(newConsultationPlan);
     // Transform topics to strings in response
     return NextResponse.json(
       {

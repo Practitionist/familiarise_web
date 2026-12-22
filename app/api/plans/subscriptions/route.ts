@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/plans/content";
 import { findOrCreateTopics } from "@/lib/topics";
 import { planJson } from "@/lib/api/plans/plan-json";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { subscriptionPlanTotals } from "@/lib/booking/entitlement";
 
 import { getMinTrialPriceInPaise } from "@/lib/trials/pricing-config";
@@ -204,6 +205,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    await purgePlanSurfaces(newSubscriptionPlan);
     // Transform topics to strings in response
     return NextResponse.json(
       {
