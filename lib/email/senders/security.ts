@@ -11,6 +11,8 @@ import SecurityEventEmail, {
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import {
   defineFixedBudgetEmailSender,
+  defineLifecyclePreparer,
+  defineLifecycleStager,
   greet,
   whenText,
   type RecipientEmailSpec,
@@ -35,6 +37,7 @@ function buildSecurityEventSpec({
       emailType: "SECURITY_EVENT",
       category: null,
       from: SENDERS.security,
+      traceRenderFailure: true,
       entityRef: `user:${userId}`,
       subject: () => securityEventSubject(event),
       render: (r) =>
@@ -57,3 +60,11 @@ export const sendSecurityNoticeEmail =
     EMAIL_BUDGET_MS.AUTH,
     buildSecurityEventSpec,
   );
+
+/** Renders the notice before the transaction that stages it. */
+export const prepareSecurityNoticeEmail =
+  defineLifecyclePreparer<SecurityEventEmailArgs>(buildSecurityEventSpec);
+
+/** Stages the notice in the transaction of the change it reports. */
+export const stageSecurityNoticeEmail =
+  defineLifecycleStager<SecurityEventEmailArgs>(buildSecurityEventSpec);

@@ -63,10 +63,10 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: jest.fn(async () => null),
   staffCreateLimiter: {},
 }));
-const mockSendSecurityEventEmail = jest.fn();
+const mockStageSecurityEvent = jest.fn(async (..._a: unknown[]) => ({}));
 jest.mock("../../lib/auth/security-email", () => ({
   __esModule: true,
-  sendSecurityEventEmail: (...a: unknown[]) => mockSendSecurityEventEmail(...a),
+  stageSecurityEvent: (...a: unknown[]) => mockStageSecurityEvent(...a),
 }));
 jest.mock("../../lib/observability/report", () => ({
   __esModule: true,
@@ -221,8 +221,9 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
         redirectTo: "/auth/reset-password",
       },
     });
-    expect(mockSendSecurityEventEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "op1" }),
+    expect(mockStageSecurityEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      "op1",
       { kind: "two-factor-reset-by-admin" },
     );
   });

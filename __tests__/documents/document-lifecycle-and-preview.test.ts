@@ -12,7 +12,7 @@ import {
   createSignedStorageUrl,
   verifyDirectUploadedObject,
 } from "@/lib/documents/storage-verify";
-import { notifyDocumentAdded } from "@/lib/documents/document-notify";
+import { stageDocumentAdded } from "@/lib/documents/document-notify";
 import { resolveDocumentParty } from "@/lib/documents/document-party";
 
 jest.mock("../../lib/auth-server", () => ({
@@ -34,8 +34,8 @@ jest.mock("../../lib/rate-limit", () => ({
 }));
 jest.mock("../../lib/documents/document-notify", () => ({
   __esModule: true,
-  notifyDocumentAdded: jest.fn(),
-  notifyDocumentReviewOutcome: jest.fn(),
+  stageDocumentAdded: jest.fn(async () => null),
+  stageDocumentReviewOutcome: jest.fn(async () => null),
 }));
 jest.mock("../../lib/supabase-storage-core", () => ({
   __esModule: true,
@@ -144,7 +144,7 @@ describe("upload commit", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(notifyDocumentAdded).not.toHaveBeenCalled();
+    expect(stageDocumentAdded).not.toHaveBeenCalled();
     expect(await res.json()).toMatchObject({
       document: { id: "doc-1", rootId: "doc-1", versionNo: 1 },
     });
@@ -390,7 +390,7 @@ describe("review", () => {
 
     expect(res.status).toBe(200);
     expect(verifyDirectUploadedObject).not.toHaveBeenCalled();
-    expect(notifyDocumentAdded).not.toHaveBeenCalled();
+    expect(stageDocumentAdded).not.toHaveBeenCalled();
     expect(await res.json()).toMatchObject({
       document: { id: "doc-1", reviewStatus: "PENDING" },
       reply: { id: "reply-1", versionNo: 1 },

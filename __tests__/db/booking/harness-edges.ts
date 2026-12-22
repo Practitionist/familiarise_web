@@ -49,11 +49,6 @@ export function noFlushMock(): object {
   return {
     __esModule: true,
     flushNotificationsAfter: jest.fn(async () => undefined),
-    stageNowAttemptAfter: jest.fn(
-      async (_label: string, stage: () => Promise<unknown>) => {
-        await stage();
-      },
-    ),
   };
 }
 

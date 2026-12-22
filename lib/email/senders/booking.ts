@@ -1386,6 +1386,12 @@ export const stageDocumentAndRecordingEmail =
     buildDocumentAndRecordingEmail,
   );
 
+/** The before-the-transaction half of {@link stageDocumentAndRecordingEmail}. */
+export const prepareDocumentAndRecordingEmail =
+  defineLifecyclePreparer<DocumentAndRecordingEmailArgs>(
+    buildDocumentAndRecordingEmail,
+  );
+
 /** Stages the notice at most once per recipient under `claim`. */
 export function stageDocumentAndRecordingEmailOnce(
   args: DocumentAndRecordingEmailArgs,

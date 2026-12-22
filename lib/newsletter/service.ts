@@ -17,9 +17,12 @@ import prisma, { type PrismaLike } from "@/lib/prisma";
 import { UNSETTLED } from "@/lib/retry/provider-window";
 import { canSignLinks } from "@/lib/auth/link-signing";
 import {
+  EMAIL_BUDGET_MS,
+  prepareNewsletterWelcomeEmail,
   sendNewsletterConfirmEmail,
-  sendNewsletterWelcomeEmail,
+  stageNewsletterWelcomeEmail,
 } from "@/lib/email";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   purposeCodeAliases,
   PURPOSE_CODES,
@@ -216,8 +219,8 @@ export async function confirmLinkState(params: {
 }
 
 /**
- * Confirms a sign-up and records its `MARKETING_COMMS` consent in one
- * transaction; a matching account is linked to the row and the artifact.
+ * Confirms a sign-up, records its `MARKETING_COMMS` consent and stages the
+ * welcome in one transaction; a matching account is linked to the row and the artifact.
  */
 export async function confirmSubscription(params: {
   email: string;
@@ -230,11 +233,24 @@ export async function confirmSubscription(params: {
     return { outcome: "INVALID" };
   }
 
+  const member = await prisma.newsletterMailingListMember.findUnique({
+    where: { email },
+    select: { status: true, name: true },
+  });
+  if (!member) return { outcome: "INVALID" };
+  if (member.status === NewsletterMailingListMemberStatus.SUBSCRIBED) {
+    return { outcome: "ALREADY_CONFIRMED" };
+  }
+  const message = await prepareNewsletterWelcomeEmail({
+    email,
+    name: member.name,
+  });
+
   const now = new Date();
   const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.newsletterMailingListMember.findUnique({
       where: { email },
-      select: { status: true, name: true, consentSubjectId: true },
+      select: { status: true, consentSubjectId: true },
     });
     if (!existing) return { outcome: "INVALID" } as const;
     if (existing.status === NewsletterMailingListMemberStatus.SUBSCRIBED) {
@@ -267,11 +283,29 @@ export async function confirmSubscription(params: {
     });
     if (count === 0) return { outcome: "ALREADY_CONFIRMED" } as const;
     await recordNewsletterConsent(tx, { email, userId, subjectId, now });
-    return { outcome: "CONFIRMED", name: existing.name } as const;
+    return {
+      outcome: "CONFIRMED",
+      welcome: message
+        ? await stageNewsletterWelcomeEmail(tx, email, message)
+        : null,
+    } as const;
   });
 
   if (result.outcome !== "CONFIRMED") return result;
-  await sendNewsletterWelcomeEmail({ email, name: result.name });
+  if (result.welcome) {
+    await flushNotificationsAfter(
+      {
+        emails: [
+          {
+            list: [result.welcome],
+            emailType: result.welcome.emailType,
+            budgetMs: EMAIL_BUDGET_MS.CONTACT_AND_NEWSLETTER,
+          },
+        ],
+      },
+      "newsletter-welcome",
+    );
+  }
   return { outcome: "CONFIRMED" };
 }
 

@@ -5,7 +5,8 @@ import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import { stampSessionEnds } from "@/lib/auth/session-access-log";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { sendOperatorSetupLink } from "@/lib/auth/operators";
-import { sendSecurityEventEmail } from "@/lib/auth/security-email";
+import { stageSecurityEvent } from "@/lib/auth/security-email";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 
 /**
  * DELETE /api/admin/team/members/{userId}/two-factor — reset an operator's
@@ -14,7 +15,7 @@ import { sendSecurityEventEmail } from "@/lib/auth/security-email";
  * ADMIN-only (`users.moderate`), never on oneself. In one transaction it
  * deletes the TwoFactor row, passkeys and pending verification tokens, clears
  * `twoFactorEnabled`, replaces the password with an unusable value and ends
- * every session; after commit the operator is
+ * every session and stages the operator's security notice; after commit the operator is
  * emailed a set-password link. Re-enrolment therefore needs the mailbox, not
  * the old password, which may be what was compromised.
  */
@@ -80,6 +81,9 @@ export const DELETE = withOpsAction(
         data: { password },
       });
       const { revoked, ended } = await revokeAllUserSessions(tx, userId);
+      const notice = await stageSecurityEvent(tx, userId, {
+        kind: "two-factor-reset-by-admin",
+      });
 
       return {
         target: { kind: "User", id: userId },
@@ -99,9 +103,7 @@ export const DELETE = withOpsAction(
           await stampSessionEnds(ended);
           const results = await Promise.allSettled([
             sendOperatorSetupLink(target.email),
-            sendSecurityEventEmail(target, {
-              kind: "two-factor-reset-by-admin",
-            }),
+            flushNotificationsAfter(notice, "two-factor-reset"),
           ]);
           const failures = results.flatMap((r) =>
             r.status === "rejected" ? [r.reason] : [],
