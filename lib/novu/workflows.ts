@@ -402,6 +402,8 @@ export type RefundPayload = NotificationScope & {
   amountPaise: number;
   currency: string;
   reason?: string;
+  /** What the refund covers, when its cause needs saying. */
+  note?: string;
   appointmentType?: string;
   appointmentTypeCode?: string;
   consultantName?: string;

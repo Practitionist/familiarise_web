@@ -57,6 +57,13 @@ export const LIVE_SLOT_WHERE = {
   completionStatus: { in: [...LIVE_SLOT_STATUSES] },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
+/** A session the platform's own failure voided, declared or judged. */
+const isOutageVoid = (s: {
+  completionStatus: string;
+  outcome: string | null;
+}): boolean =>
+  s.completionStatus === "VOIDED" && s.outcome === "PLATFORM_OUTAGE";
+
 /** A live session in a voided one's place (the same ordinal) makes it up. */
 const MAKE_UP_STATUSES: ReadonlySet<string> = new Set([
   "SCHEDULED",
@@ -127,6 +134,8 @@ export type BookingRefundContext = {
    * is counted through `sessionsRefunded` instead, never both.
    */
   alreadyRefundedPaise: number;
+  /** A plan's sessions voided by a platform problem, whatever happened to them since; 0 for any other booking. */
+  outageVoids: number;
   /**
    * Slots of ANY status on the booking. Zero means no session was ever
    * scheduled, which is a different fact from "every session is terminal" —
@@ -395,6 +404,7 @@ export async function resolveBookingRefundContext(
     scheduledStarts,
     quotedAtMs: nowMs,
     alreadyRefundedPaise,
+    outageVoids: row?.mentorship ? slots.filter(isOutageVoid).length : 0,
     windowState,
     unsettledVoidIds,
   };

@@ -35,7 +35,11 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isLiveSession } from "@/lib/booking/misses";
-import { noticeReason, refundNoticeOverride } from "./refund-cause";
+import {
+  noticeReason,
+  outageRefundNote,
+  refundNoticeOverride,
+} from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
@@ -161,6 +165,7 @@ function refundReceiptArgs(
   payment: { id: string; userId: string },
   amountPaise: number,
   rail: FundingRail,
+  reason: string | null | undefined,
 ) {
   return {
     userId: payment.userId,
@@ -168,6 +173,7 @@ function refundReceiptArgs(
     amountPaise,
     currency: SETTLEMENT_CURRENCY,
     rail,
+    reason,
   };
 }
 
@@ -189,6 +195,7 @@ async function stageRefundNotice(
       ...notificationScope(payment.organizationId),
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
+      note: outageRefundNote(reason),
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
     },
@@ -200,7 +207,7 @@ async function stageRefundNotice(
   );
   const emails = await stageRefundProcessedEmail(
     tx,
-    refundReceiptArgs(payment, amountPaise, rail),
+    refundReceiptArgs(payment, amountPaise, rail, reason),
     receipt,
   );
   return { bell: bell?.staged ?? null, emails };
@@ -1452,7 +1459,12 @@ async function refundInternalFundedPayment(
     input.amountPaise === undefined
       ? null
       : await prepareRefundProcessedEmail(
-          refundReceiptArgs(payment, input.amountPaise, "INTERNAL"),
+          refundReceiptArgs(
+            payment,
+            input.amountPaise,
+            "INTERNAL",
+            input.reason,
+          ),
         ).catch(() => null);
   const result = await withSerializableRetry(() =>
     prisma.$transaction(

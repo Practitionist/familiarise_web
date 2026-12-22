@@ -9,8 +9,29 @@ export type CancelSide = "consultant" | "consultee" | "staff";
 export function cancelRefundReason(
   refundPct: number,
   side: CancelSide,
+  outageSessions = 0,
 ): string {
-  return `cancellation (${refundPct}% per booking-time policy, ${side}-initiated)`;
+  const outage =
+    outageSessions > 0
+      ? `, ${outageSessions} lost to a platform problem in full`
+      : "";
+  return `cancellation (${refundPct}% per booking-time policy${outage}, ${side}-initiated)`;
+}
+
+const OUTAGE_SESSIONS =
+  /^cancellation \(.*, (\d+) lost to a platform problem in full, /;
+
+/** Sessions a cancel's refund returned in full because a platform problem took them; 0 for any other refund. */
+const outageSessionsIn = (reason: string | null | undefined): number =>
+  Number(OUTAGE_SESSIONS.exec(reason ?? "")?.[1] ?? 0);
+
+/** The sentence a refund's bell and receipt add for the sessions a platform problem took, read back from its reason. */
+export function outageRefundNote(
+  reason: string | null | undefined,
+): string | undefined {
+  const sessions = outageSessionsIn(reason);
+  if (sessions === 0) return undefined;
+  return `It includes ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
 }
 
 /** A credit-funded 1:1 cancel restores the credit in full whatever the tier. */
@@ -118,7 +139,9 @@ export function noticeReason(
   settledOwed: { reason: string } | null | undefined,
   reason: string | null | undefined,
 ): string | null | undefined {
-  return settledOwed && refundNoticeKind(settledOwed.reason) !== null
+  return settledOwed &&
+    (refundNoticeKind(settledOwed.reason) !== null ||
+      outageRefundNote(settledOwed.reason))
     ? settledOwed.reason
     : reason;
 }

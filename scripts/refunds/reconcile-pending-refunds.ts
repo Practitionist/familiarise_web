@@ -5,7 +5,10 @@
  * Registered as `reconcile-refunds` in lib/cron/cleanup-registry.ts.
  */
 
-import { refundNoticeOverride } from "@/lib/payments/operations/refund-cause";
+import {
+  outageRefundNote,
+  refundNoticeOverride,
+} from "@/lib/payments/operations/refund-cause";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { refundMetadataObject } from "@/schemas/refund-metadata";
 import {
@@ -516,6 +519,7 @@ async function reconcilePendingRefundsUnlocked(
           paymentId: refund.payment.id,
           amountPaise: refund.amountPaise,
           currency: SETTLEMENT_CURRENCY,
+          reason: refund.reason,
         };
         const receipt = await prepareRefundProcessedEmail(receiptArgs).catch(
           () => null,
@@ -553,6 +557,7 @@ async function reconcilePendingRefundsUnlocked(
                   ...notificationScope(refund.payment.organizationId),
                   amount: refund.amountPaise,
                   currency: SETTLEMENT_CURRENCY,
+                  note: outageRefundNote(refund.reason),
                   // The payer's money view, matching the other money bells.
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
@@ -780,6 +785,7 @@ async function bindGatewayRefundToPlaceholder(
     paymentId: cascade.paymentId,
     amountPaise: cascade.amountPaise,
     currency: cascade.currency,
+    reason: cascade.reason,
   };
   const receipt =
     nextStatus === RefundStatus.SUCCEEDED
@@ -832,6 +838,7 @@ async function bindGatewayRefundToPlaceholder(
               ...notificationScope(cascade.organizationId),
               amount: cascade.amountPaise,
               currency: cascade.currency,
+              note: outageRefundNote(cascade.reason),
               dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
             },
             {

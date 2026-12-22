@@ -37,7 +37,11 @@
  * the paise.
  */
 
-import { noticeReason, refundNoticeOverride } from "./refund-cause";
+import {
+  noticeReason,
+  outageRefundNote,
+  refundNoticeOverride,
+} from "./refund-cause";
 import { casMiss } from "@/lib/cron/run-counters";
 import {
   reportSentryError,
@@ -1044,6 +1048,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         paymentId: payment.id,
         amountPaise: requested,
         currency: SETTLEMENT_CURRENCY,
+        reason: cause,
       }
     : null;
   // Rendered before the settling transaction; a failed pre-read renders inside it instead.
@@ -1116,6 +1121,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                   ...notificationScope(payment.organizationId),
                   amount: requested,
                   currency: SETTLEMENT_CURRENCY,
+                  note: outageRefundNote(cause),
                   ...(input.customerReason
                     ? { reason: input.customerReason }
                     : {}),

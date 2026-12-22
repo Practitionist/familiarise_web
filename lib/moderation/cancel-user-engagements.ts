@@ -489,6 +489,7 @@ async function quoteModerationRefund(
     scheduledStarts: bookingCtx.scheduledStarts,
     nowMs: bookingCtx.quotedAtMs,
     alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+    outageVoids: bookingCtx.outageVoids,
     isSubscription: kind === "subscription",
     isConsultantInitiated: true,
     isFreeCreditFunded:

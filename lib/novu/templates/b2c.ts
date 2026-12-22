@@ -290,7 +290,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject: "Refund on its way",
-      body: "Your refund of {{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} has been processed. Banks usually post it within 5–7 working days.",
+      body: "Your refund of {{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} has been processed.{% if payload.note %} {{payload.note}}{% endif %} Banks usually post it within 5–7 working days.",
       redirect: "dashboardUrl",
     },
   },

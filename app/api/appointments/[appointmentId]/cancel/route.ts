@@ -91,6 +91,7 @@ import {
   cancelRefundReason,
   type CancelSide,
   creditCancelRefundReason,
+  outageRefundNote,
   wholeEventCancelRefundReason,
 } from "@/lib/payments/operations/refund-cause";
 import {
@@ -421,7 +422,7 @@ function cancelRefundOwed(
     paymentId,
     amountPaise: quote.refundPaise,
     key: cancelRefundKey(appointmentId, paymentId),
-    reason: cancelRefundReason(quote.refundPct, side),
+    reason: cancelRefundReason(quote.refundPct, side, quote.outage.sessions),
   };
 }
 
@@ -1024,6 +1025,7 @@ export async function POST(
                       scheduledStarts: bookingCtx.scheduledStarts,
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+                      outageVoids: bookingCtx.outageVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
                       isSubscription: !!appointment.mentorship,
                       isConsultantInitiated,
@@ -1575,6 +1577,7 @@ export async function POST(
           : refund?.status === "PENDING" && refund.amountRefundedPaise > 0
             ? refundStartedText(refund.amountRefundedPaise, "INR")
             : undefined;
+      const outageNote = refundText && outageRefundNote(owed?.reason);
       const emailArgs = {
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
@@ -1663,7 +1666,9 @@ export async function POST(
                 ? notificationMeta.consulteeName || "The consultee"
                 : "Familiarise",
           reason: validatedData.reason || undefined,
-          refundText,
+          refundText: outageNote
+            ? `${refundText.replace(/\.$/, "")}. ${outageNote}`
+            : refundText,
           refundUserIds: refund
             ? [consulteeUserId].filter((id): id is string => !!id)
             : [],

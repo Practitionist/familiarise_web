@@ -53,6 +53,7 @@ import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
 import type { FundingRail } from "@/lib/payments/funding-rail";
+import { outageRefundNote } from "@/lib/payments/operations/refund-cause";
 import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import type { EmailRecipient } from "../preferences";
@@ -113,6 +114,8 @@ export interface RefundProcessedEmailArgs {
   creditNoteNumber?: string;
   /** The rail that returned the money: it decides the receipt's wording. */
   rail?: FundingRail;
+  /** The refund's own reason; the receipt names the sessions a platform problem took. */
+  reason?: string | null;
 }
 
 /** Where each funding rail's refund goes, for the receipt's wording. */
@@ -143,6 +146,7 @@ function refundProcessedSpec(
         returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
+        note: outageRefundNote(args.reason),
         refundPolicyUrl: absolute(`${appUrl}/refund`),
         dashboardUrl: absolute(goHref("client", "payments")),
         unsubscribeUrl: r.unsubscribeUrl,
