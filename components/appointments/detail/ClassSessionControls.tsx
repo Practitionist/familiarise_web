@@ -98,6 +98,7 @@ export function useClassSessionActions({
   role,
   liveSeats,
   schedulingZone,
+  seatPriceFree,
   unitLabel,
   onChanged,
 }: Readonly<{
@@ -112,6 +113,8 @@ export function useClassSessionActions({
   liveSeats: number;
   /** The class's scheduling zone, which its two-sessions-a-day cap is counted in. */
   schedulingZone: string | null;
+  /** The learner's own seat was free (no charge, no credit spent): a skipped make-up has nothing to refund. */
+  seatPriceFree: boolean;
   /** The seat's per-session amount, e.g. "₹1,000"; null when unknown. */
   unitLabel: string | null;
   onChanged: () => void;
@@ -193,21 +196,23 @@ export function useClassSessionActions({
                   Make-up for the {when(source.startsAt)} session is on{" "}
                   {row && when(row.startsAt)}.
                 </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={skip.isPending}
-                  onClick={() =>
-                    setPending({
-                      title: "Refund this session?",
-                      body: `This session${skipUnit} comes back to you instead of the make-up. You keep your seat for the rest of the series.`,
-                      confirmLabel: "Can't make it — refund this session",
-                      onConfirm: () => skip.mutate(source.id),
-                    })
-                  }
-                >
-                  Can&apos;t make it — refund this session
-                </Button>
+                {!seatPriceFree && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={skip.isPending}
+                    onClick={() =>
+                      setPending({
+                        title: "Refund this session?",
+                        body: `This session${skipUnit} comes back to you instead of the make-up. You keep your seat for the rest of the series.`,
+                        confirmLabel: "Can't make it — refund this session",
+                        onConfirm: () => skip.mutate(source.id),
+                      })
+                    }
+                  >
+                    Can&apos;t make it — refund this session
+                  </Button>
+                )}
               </div>
             ))}
           </div>

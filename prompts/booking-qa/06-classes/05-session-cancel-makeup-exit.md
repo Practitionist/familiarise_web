@@ -109,6 +109,8 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 
 **Probe further:** a late joiner (CL-31) skipping a make-up for a session before their seat → 409 "This session was before your seat was bought."
 
+**A free seat:** on a zero-priced class (`qa-CL-55-free`, price ₹0, B2 seated), cancel a session and schedule its make-up. As B2 the class shows "Make-up for the <date> session is on <date>." with no **Can't make it — refund this session** button; the skip door called by hand answers 409 `MAKEUP_NOT_SKIPPABLE`, "This seat was free, so there is nothing to refund for this session.", and no `SystemEvent` of category PAYMENT is written (count before and after). A seat paid wholly in referral credit on a priced class still shows the button; its skip answers 200 with `rail: "CREDITS"`, no `Refund` row, and one PAYMENT `SystemEvent` for a person. A free seat that is offered the button, or a click that writes a payment error, is a **BUG** (P2).
+
 ## CL-56 — No make-up within 14 days: every seat gets one unit back [sweep]
 
 **Setup:** cancel session 7 (no make-up). Owner-approved: set its `hostCancelledAt` to 15 days ago.

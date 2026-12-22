@@ -235,9 +235,9 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 ## UX-42 — `MAKEUP_NOT_SKIPPABLE`
 
-**Trigger:** CL-55 variants: skip with no upcoming make-up; skip a session before your seat; skip after it can no longer be refunded.
+**Trigger:** CL-55 variants: skip with no upcoming make-up; skip a session before your seat; skip after it can no longer be refunded; skip on a free seat of a zero-priced class.
 
-**Expect:** "This session has no upcoming make-up to skip, or you do not hold it." / "This session was before your seat was bought." / "This session can no longer be refunded."
+**Expect:** "This session has no upcoming make-up to skip, or you do not hold it." / "This session was before your seat was bought." / "This session can no longer be refunded." / "This seat was free, so there is nothing to refund for this session."
 
 **Probe further:** the first sentence joins two causes with "or". The learner can't tell which. **COPY** (P3).
 

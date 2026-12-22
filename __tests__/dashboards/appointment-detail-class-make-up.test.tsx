@@ -94,7 +94,12 @@ const owed = session("occ-owed", 2, later(2 * DAY), {
 const ahead = session("occ-ahead", 3, later(9 * DAY), {});
 const makeUp = session("occ-make-up", 2, later(5 * DAY), {});
 
-function stored(occurrences: Row[], status = "SCHEDULED", sold = true): Row {
+function stored(
+  occurrences: Row[],
+  status = "SCHEDULED",
+  sold = true,
+  seatOrder: Row = {},
+): Row {
   return wrapper({
     appointmentType: "CLASS",
     classId: "cls-1",
@@ -127,6 +132,8 @@ function stored(occurrences: Row[], status = "SCHEDULED", sold = true): Row {
     payments: [
       {
         ...payment("paid"),
+        originalAmountPaise: 50_000,
+        ...seatOrder,
         taxAmountPaise: 0,
         paymentGateway: "RAZORPAY",
         receiptUrl: null,
@@ -238,6 +245,33 @@ describe("a cancelled class", () => {
 describe("a learner whose cancelled session has a make-up ahead", () => {
   it("is offered the refund in place of the make-up", async () => {
     const html = await page(stored([delivered, owed, makeUp]), "consultee");
+    expect(html).toContain(LEARNER_REFUND);
+  });
+});
+
+describe("a learner whose seat has nothing to refund for a session", () => {
+  const seat = (order: Row) =>
+    page(
+      stored([delivered, owed, makeUp], "SCHEDULED", true, order),
+      "consultee",
+    );
+
+  it("a free seat of a zero-priced class is told of the make-up and offered no refund", async () => {
+    const html = await seat({
+      paymentIntent: "free_seat",
+      amountPaise: 0,
+      originalAmountPaise: 0,
+    });
+    expect(html).toContain("Make-up for the");
+    expect(html).not.toContain(LEARNER_REFUND);
+  });
+
+  it("a seat paid in referral credit is still offered it", async () => {
+    const html = await seat({
+      paymentIntent: "free_credit",
+      amountPaise: 0,
+      originalAmountPaise: 50_000,
+    });
     expect(html).toContain(LEARNER_REFUND);
   });
 });

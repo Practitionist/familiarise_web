@@ -57,6 +57,7 @@ function Harness({ sessions }: Readonly<{ sessions: ClassSessionRow[] }>) {
     role: "consultant",
     liveSeats: 1,
     schedulingZone: "Asia/Kolkata",
+    seatPriceFree: false,
     unitLabel: null,
     onChanged: jest.fn(),
     sessions,

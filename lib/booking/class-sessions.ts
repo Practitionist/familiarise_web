@@ -103,7 +103,7 @@ import {
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
 import { isReliabilityClear } from "./reliability-flag";
-import { pendingVoidRefusal } from "./pending-void-gate";
+import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
   seatLedger,
@@ -1399,6 +1399,7 @@ async function skipUnderLock(args: {
         select: {
           id: true,
           amountPaise: true,
+          originalAmountPaise: true,
           createdAt: true,
           paymentIntent: true,
         },
@@ -1459,6 +1460,13 @@ async function skipUnderLock(args: {
     );
   }
   if (ledger.unitPaise <= BigInt(0)) {
+    // A free seat of a zero-priced class paid nothing and spent no credit: no refund, and nobody to tell.
+    if (!seatCarriesMoney(payment)) {
+      throw new BookingRuleError(
+        "MAKEUP_NOT_SKIPPABLE",
+        "This seat was free, so there is nothing to refund for this session.",
+      );
+    }
     // A credit-funded seat: the credits rail restores whole or not at all.
     await recordSystemErrorSafe({
       category: "PAYMENT",

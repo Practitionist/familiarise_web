@@ -407,6 +407,15 @@ export function AppointmentDetailClient({
       queryKey: ["appointment-detail", appointmentId],
     });
   };
+  // The viewer's own paid order, newest first: a seat bought again has an older, refunded one.
+  const ownSeatOrder = detail?.appointment.payments
+    .filter(
+      (p) => p.userId === session?.user?.id && p.paymentStatus === "SUCCEEDED",
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    )[0];
   // Per-session actions live on the session rows; the hooks run before the
   // loading and error returns below, so they take the read as it stands.
   const classActions = useClassSessionActions({
@@ -417,6 +426,7 @@ export function AppointmentDetailClient({
     role,
     liveSeats: mapped?.vm.raw.liveSeats ?? 0,
     schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
+    seatPriceFree: ownSeatOrder?.priceFree === true,
     // A seat's unit depends on when it was bought; the copy says "one
     // session" rather than guess a list price.
     unitLabel: null,
