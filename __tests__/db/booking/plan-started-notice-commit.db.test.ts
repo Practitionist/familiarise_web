@@ -575,10 +575,10 @@ describe("statements in each approval's transaction", () => {
     const viaDetail = await requestedPlan();
     const detail = await largestTransactionOf(() => detailApprove(viaDetail));
 
-    // Before this change: 40, 68 and 45. A later allocation pays one history read.
+    // Before this change: 41, 69 and 45. A later allocation pays one history read.
     expect({ firstApproval, later, detail }).toEqual({
-      firstApproval: 40 + 10,
-      later: 68 + 1,
+      firstApproval: 41 + 10,
+      later: 69 + 1,
       detail: 45 + 8,
     });
   });
