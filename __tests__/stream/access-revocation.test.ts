@@ -97,7 +97,9 @@ const mockRevocationPrisma = {
   class: { findUnique: jest.fn(), findFirst: jest.fn() },
   webinarPlan: { findUnique: jest.fn() },
   classPlan: { findUnique: jest.fn() },
-  orgMembership: { findFirst: jest.fn() },
+  orgMembership: { findFirst: jest.fn(), count: jest.fn(async () => 0) },
+  // Nobody on these plans is suspended by their organisation.
+  expertProfile: { findMany: jest.fn(async () => []) },
   user: {
     findMany: jest.fn(async (_args?: unknown): Promise<unknown[]> => []),
   },
