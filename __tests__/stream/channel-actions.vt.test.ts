@@ -4,9 +4,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import {
-  createMockChannel,
-} from "../fixtures/stream-mocks.vt";
+import { createMockChannel } from "../fixtures/stream-mocks.vt";
 
 // Create mock instances
 const mockPrisma = await vi.hoisted(async () => {
