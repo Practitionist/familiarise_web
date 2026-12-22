@@ -289,7 +289,8 @@ describe("credential mail while sending is stopped", () => {
     });
     const taken = fakeStopStore(pause(50));
     const takenGate = await passCredentialGate(taken, async (ms) => {
-      await new Promise((resolve) => setTimeout(resolve, ms));
+      // A timer may fire a moment early; the deadline must have passed for the trial to be free.
+      await new Promise((resolve) => setTimeout(resolve, ms + 20));
       await passSendingGate(taken, new Date(), "REQUIRED");
     });
 

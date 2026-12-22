@@ -282,6 +282,10 @@ it("reports a run's stage failure and failed sends in one report, flushed once",
       [stop, dead],
     );
     expect(mockRunReport.flush).toHaveBeenCalledTimes(1);
+    // A send that crosses a quota line adds that to the same report.
+    for (const call of mockAttempt.mock.calls) {
+      expect(call[3]).toMatchObject({ report: mockRunReport });
+    }
     expect(mockReport).not.toHaveBeenCalled();
   } finally {
     mockAdmins = ["admin-1"];

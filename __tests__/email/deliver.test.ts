@@ -81,6 +81,7 @@ import {
   type RenderedEmail,
 } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
+import { attemptStaged } from "@/lib/email/send-to-recipients";
 import {
   credentialMailBlocked,
   readSendingStop,
@@ -385,6 +386,57 @@ describe("quota reserves", () => {
       rest.flatMap(flat),
     );
     expect(values).toEqual(expect.arrayContaining([42, 900]));
+  });
+
+  it("reports a fan-out once when one send crosses a quota line and another fails", async () => {
+    // The recording says this answer was the first to cross the day's first line.
+    mockQueryRaw.mockResolvedValueOnce([
+      {
+        dailyUsed: 50,
+        dailyLimit: 100,
+        dailyResetsAt: midnight(),
+        monthlyUsed: null,
+        monthlyLimit: null,
+        monthlyResetsAt: null,
+        reason: null,
+        refusal: null,
+        refusedAt: null,
+        until: null,
+        trialUntil: null,
+        dailyCrossed: true,
+        monthlyCrossed: false,
+        stopAlert: false,
+      },
+    ]);
+    mockSend
+      .mockResolvedValueOnce({
+        data: { id: "re-50" },
+        error: null,
+        headers: { "x-resend-daily-quota": "50" },
+      })
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          name: "invalid_api_key",
+          statusCode: 403,
+          message: "API key is invalid",
+        },
+        headers: null,
+      });
+
+    await attemptStaged(
+      [1, 2].map((n) => ({
+        staged: { id: `fe-${n}`, idempotencyKey: `k${n}` },
+        message,
+      })),
+      "PAYMENT_SUCCESS",
+      3_000,
+    );
+
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mockCaptureMessage.mock.calls[0])).toMatch(
+      /invalid_api_key.*daily quota 50 of 100/s,
+    );
   });
 });
 
