@@ -4698,7 +4698,7 @@ enum CampaignRecipientStatus {
   SENT
   SKIPPED
   FAILED
-  /// The provider may have accepted it, but too long ago to resend safely; staff review it.
+  /// The provider may have delivered it: too long ago to resend, or refused under a used key. Never resent; staff review it.
   UNCONFIRMED
 }
 
