@@ -25,6 +25,8 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    // As in jest.config.ts; written out so that a change of default cannot drop it.
+    clearMocks: true,
     environment: "jsdom",
     // A VM context per file, as Jest has. Processes are shared, so `vitest.env.ts` resets what
     // they hold between files.

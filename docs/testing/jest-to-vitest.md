@@ -25,7 +25,7 @@ New tests are Vitest tests. The last step of the migration renames `.vt.test` ba
 - **A VM context for every file** (`pool: "vmForks"`), as Jest has. Worker processes are shared between files, so `vitest.env.ts`, the first setup file, puts back what a process holds: `process.env`, listeners, `exitCode`, `cwd`, added properties, `nextTick`, `fs`, `fs/promises`, `crypto`, `timers` and the HTTP agent.
 - **The leak probes** (`__tests__/fixtures/vitest-leaks/`) run two files in one worker and fail when the second one finds anything the first one left. `__tests__/agents/vitest-leaks.vt.test.ts` runs them in every test run, and once without the reset file to show they still see a leak. When you learn of a new shared object, add a probe first, then reset it.
 - `globals: true`, so Testing Library cleans up between tests. Converted files still import from `vitest`.
-- `clearMocks` is on by Vitest 5's default, as `clearMocks: true` is in Jest.
+- `clearMocks: true`, as in Jest: mock calls are cleared before every test.
 - `sequence.hooks: "list"` runs hooks in Jest's order.
 - `jest.setup.ts` is shared. `vitest.setup.ts` adds the jest-dom matchers and the `jest` global that Testing Library's `waitFor` needs under fake timers.
 - `.env` files are not loaded. `next/jest` loads them for Jest.
@@ -80,7 +80,10 @@ If you cannot convert a file safely, leave it on Jest and list it.
 
 1. Branch `vitest/batch-<number>` from the latest origin/dev. List the files:
    for d in <folders>; do git ls-files "__tests__/$d" | grep -E '\.test\.tsx?$' | grep -vE '\.vt\.|\.db\.test\.' | grep -vE '(refund|payout|price|checkout|wallet|ledger|race|lock|access|permission)[^/]*$'; done > /tmp/batch.txt
-   Remove every file that an open pull request changes, and list those. More than 150 files: split the batch and do the first part.
+   Remove every file that an open pull request changes, and list those:
+   for n in $(gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[].number'); do gh api "repos/{owner}/{repo}/pulls/$n/files?per_page=100" --paginate --jq '.[].filename'; done | sort -u > /tmp/open.txt
+   grep -vxFf /tmp/open.txt /tmp/batch.txt > /tmp/batch.free && mv /tmp/batch.free /tmp/batch.txt
+   More than 150 files: split the batch and do the first part. In every shell, first: unset DATABASE_URL DIRECT_URL
 2. BEFORE:
    npx jest --coverage=false --json --outputFile=/tmp/jest.json --runTestsByPath $(cat /tmp/batch.txt)
    Every test must pass. If one does not, stop and report it.
