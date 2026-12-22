@@ -747,7 +747,9 @@ before the stamp's statement holds it; one committed after is fixed by `session.
 A weak, disputed or reported verdict stays for ops, who confirm it with
 `session.confirm-outcome` (`confirmSessionOutcome`, which leaves `outcomeAt` alone)
 or decide it with `session.set-outcome` (a negative outcome is stamped at once, any
-other clears the stamp). Never let a reader treat a null stamp as confirmed.
+other clears the stamp). On a class or webinar both doors need `confirm: "REFUND"` for an
+outcome that voids the session (`assertGroupVoidConfirmed` in `lib/backoffice/group-void.ts`).
+Never let a reader treat a null stamp as confirmed.
 
 The consultant no-show is the second reader. `detect-consultant-no-shows` only
 proposes (every judged session `UNVERIFIED` with its verdict, unconfirmed, which

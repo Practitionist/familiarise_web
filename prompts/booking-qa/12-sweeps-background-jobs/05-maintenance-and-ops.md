@@ -55,7 +55,7 @@ WHERE "startedAt" > :windowStart ORDER BY "startedAt";
 
 **How to run now:** not provable on a preview. Local run by the owner: `settle-platform-incidents`. Mocked suite covers the logic: `__tests__/booking/settle-platform-incidents.test.ts`. Database tier covers the rule: `__tests__/db/booking/incident-ended-plan.db.test.ts`.
 
-**Setup:** AD declares an incident covering a short past window that contains one QA consultation and one QA class session (owner-approved shift of the sessions into that window; declare on the Incidents tab of System health). Don't declare an incident covering anyone else's sessions (the dev database is shared): keep the window narrow and check by SQL that only QA occurrences fall inside it before saving.
+**Setup:** AD declares an incident covering a short past window that contains one QA consultation and one QA class session (owner-approved shift of the sessions into that window; declare on the Incidents tab of System health, typing REFUND). Don't declare an incident covering anyone else's sessions (the dev database is shared): keep the window narrow and check by SQL that only QA occurrences fall inside it before saving.
 
 **Steps:** NEEDS-OWNER-RUN `settle-platform-incidents`; run again.
 

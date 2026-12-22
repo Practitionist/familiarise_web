@@ -85,7 +85,10 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   authorize.mockResolvedValue({
-    session: { user: { id: "admin", role: "ADMIN", name: "Admin" } },
+    session: {
+      user: { id: "admin", role: "ADMIN", name: "Admin" },
+      session: { createdAt: new Date() },
+    },
   });
   maintenance.mockResolvedValue({ phase: "OFF" });
   windowPhase.mockResolvedValue("OFF");
@@ -228,6 +231,24 @@ it.each([
     expect(create.mock.calls.length + invoke.mock.calls.length).toBe(1);
   },
 );
+
+it("needs a sign-in from the last 15 minutes for a job with a word, and for no other", async () => {
+  const stale = {
+    session: {
+      user: { id: "admin", role: "ADMIN", name: "Admin" },
+      session: { createdAt: new Date(Date.now() - 16 * 60_000) },
+    },
+  };
+  authorize.mockResolvedValue(stale);
+  const refused = await post(request("process-payouts", KEY_A, "PAY"));
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({ code: "REAUTH_REQUIRED" });
+  expect(create).not.toHaveBeenCalled();
+  expect(audit).not.toHaveBeenCalled();
+  expect(after).not.toHaveBeenCalled();
+
+  expect((await post(request())).status).toBe(202);
+});
 
 it("returns the job's open request on a unique conflict and dispatches nothing", async () => {
   db.$transaction.mockRejectedValueOnce(
