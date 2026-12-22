@@ -52,6 +52,22 @@ const byWhere = (where: Where) =>
     }),
   ) ?? null;
 
+/** The one write that keeps a link: refused by the clock, as Postgres does, once the time has run out. */
+const mockRefresh = jest.fn(
+  async (
+    _sql: TemplateStringsArray,
+    expiresAt: Date,
+    role: string,
+    persona: string | null,
+    id: string,
+  ) => {
+    const inv = byWhere({ id, status: "PENDING" });
+    if (!inv || inv.expiresAt <= new Date()) return 0;
+    Object.assign(inv, { expiresAt, role, persona });
+    return 1;
+  },
+);
+
 const mockTx = {
   orgMembership: { findFirst: jest.fn(async () => null) },
   user: { findUnique: jest.fn(async () => null) },
@@ -77,19 +93,9 @@ const mockTx = {
             ),
           ),
     ),
-    update: jest.fn(
-      async ({
-        where,
-        data,
-      }: {
-        where: { id: string };
-        data: Partial<Inv>;
-      }) => {
-        const inv = byWhere({ id: where.id }) as Inv;
-        Object.assign(inv, data);
-        return { ...inv };
-      },
-    ),
+    findUniqueOrThrow: jest.fn(async ({ where }: { where: Where }) => ({
+      ...byWhere(where),
+    })),
     updateMany: jest.fn(
       async ({ where, data }: { where: Where; data: Partial<Inv> }) => {
         const inv = byWhere(where);
@@ -108,6 +114,7 @@ const mockTx = {
   },
   emailSendingStop: { findUnique: () => mockStop() },
   $queryRaw: () => mockUse(),
+  $executeRaw: mockRefresh,
 };
 
 // Read when a handler runs: imports are hoisted above `mockTx`.
@@ -296,10 +303,9 @@ describe("POST resend: Send again", () => {
     expect(res.status).toBe(200);
     expect(body.delivery).toBe("sent");
     expect(body.newLink).toBe(false);
-    const update = mockTx.invitation.update.mock.calls[0][0];
-    expect(update.data).not.toHaveProperty("token");
-    expect(update.data.expiresAt).toEqual(new Date(+NOW + 14 * DAY));
-    expect(store.invitations[0].token).toBe("tok-a");
+    expect(store.invitations).toEqual([
+      inv("a", { expiresAt: new Date(+NOW + 14 * DAY) }),
+    ]);
     expect(mockTx.orgAuditLog.create.mock.calls[0][0].data.action).toBe(
       "INVITE_RESENT",
     );
@@ -351,7 +357,7 @@ describe("POST resend: Send again", () => {
 
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe("ROLE_REQUIRES_OWNER");
-    expect(mockTx.invitation.update).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -371,7 +377,7 @@ describe("POST resend: Send again", () => {
       store.invitations = [invitation];
 
       expect((await callResend("a")).status).toBe(code);
-      expect(mockTx.invitation.update).not.toHaveBeenCalled();
+      expect(mockRefresh).not.toHaveBeenCalled();
     },
   );
 
@@ -417,7 +423,7 @@ describe("POST resend: Send again", () => {
       code: "EMAIL_SENDING_STOPPED",
       sendingStop: { reason: "DAILY_QUOTA", until: until.toISOString() },
     });
-    expect(mockTx.invitation.update).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
   });
 
   it("is refused at the daily limit with the time a send frees up, and writes nothing", async () => {
@@ -432,7 +438,7 @@ describe("POST resend: Send again", () => {
       code: "INVITE_EMAIL_DAILY_LIMIT",
       freesAt: new Date(+oldest + DAY).toISOString(),
     });
-    expect(mockTx.invitation.update).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
     expect(mockTx.orgAuditLog.create).not.toHaveBeenCalled();
     expect(mockStageEmail).not.toHaveBeenCalled();
   });

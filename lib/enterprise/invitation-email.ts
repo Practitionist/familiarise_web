@@ -85,10 +85,11 @@ const MAYBE_DELIVERED = [
 ];
 
 /**
- * The organisation's invitation emails in the rolling day that were sent, may
- * have been sent, or are on their way. A started send keeps its
- * `firstAttemptAt` until Resend definitely refuses it. One read; inside a Serializable
- * transaction a concurrent issue that would pass the limit too is aborted.
+ * The organisation's invitation emails that were sent, may have been sent, or
+ * are on their way, each for the 24 hours after its send started (after its
+ * staging while it has not). A started send keeps its `firstAttemptAt` until
+ * Resend definitely refuses it. One read; inside a Serializable transaction a
+ * concurrent issue that would pass the limit too is aborted.
  */
 export async function orgInvitationEmailUse(
   db: Pick<Tx, "$queryRaw">,
@@ -96,16 +97,16 @@ export async function orgInvitationEmailUse(
   now: Date,
 ): Promise<InvitationEmailUse> {
   const since = new Date(now.getTime() - WINDOW_MS);
-  // An invitation emailed in the window expires after the window began, which bounds the join.
+  // An invitation lives at least a day from its staging, longer than its send can take, so one sent in the window expires after the window began.
   const [row] = await db.$queryRaw<
     { used: number; oldest: Date | null }[]
-  >`SELECT count(*)::int AS used, min(e."createdAt") AS oldest
+  >`SELECT count(*)::int AS used, min(COALESCE(e."firstAttemptAt", e."createdAt")) AS oldest
     FROM "Invitation" i
     JOIN "EmailOutbox" e ON e."entityRef" = 'orgInvite:' || i.id::text
     WHERE i."organizationId" = ${orgId}::uuid
       AND i."expiresAt" >= ${since}
       AND e."emailType" = 'ORG_INVITATION'
-      AND e."createdAt" >= ${since}
+      AND COALESCE(e."firstAttemptAt", e."createdAt") >= ${since}
       AND (
         e.status = 'SENT'
         OR (e.status IN ('PENDING', 'RETRY') AND e."lastError" IS NULL)

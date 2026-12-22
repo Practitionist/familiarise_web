@@ -150,6 +150,26 @@ async function readReissued(tx: Tx, orgId: string, id: string) {
   return found;
 }
 
+/**
+ * Gives an open invitation its new expiry, role and persona; false when its time
+ * has run out. The row is locked first, so the database clock is read as the
+ * write happens, never before a wait for another writer.
+ */
+async function refreshOpen(
+  tx: Tx,
+  id: string,
+  next: { role: OrgRole; persona: Persona | null; expiresAt: Date },
+): Promise<boolean> {
+  await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${id}::uuid FOR UPDATE`;
+  const refreshed = await tx.$executeRaw`
+    UPDATE "Invitation"
+    SET "expiresAt" = ${next.expiresAt}, "role" = ${next.role}::"OrgRole",
+        "persona" = ${next.persona}::"Persona"
+    WHERE "id" = ${id}::uuid AND "status" = 'PENDING'
+      AND "expiresAt" > clock_timestamp()`;
+  return refreshed === 1;
+}
+
 /** Marks an invitation whose time has run out, so its token can never be redeemed again. */
 async function closeLapsed(tx: Tx, id: string): Promise<void> {
   const { count } = await tx.invitation.updateMany({
@@ -297,16 +317,14 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
     throw new InvitationEmailLimitError(use.freesAt);
   }
 
-  const lapsed =
+  const kept =
     existing !== null &&
-    (existing.status === "EXPIRED" || existing.expiresAt <= new Date());
+    (await refreshOpen(tx, existing.id, { role, persona, expiresAt }));
+  const lapsed = existing !== null && !kept;
   if (lapsed) await closeLapsed(tx, existing.id);
-  const newLink = existing === null || lapsed;
-  const record = !newLink
-    ? await tx.invitation.update({
-        where: { id: existing.id },
-        data: { role, persona, expiresAt },
-      })
+  const newLink = !kept;
+  const record = kept
+    ? await tx.invitation.findUniqueOrThrow({ where: { id: existing.id } })
     : await tx.invitation.create({
         data: {
           organizationId: orgId,
