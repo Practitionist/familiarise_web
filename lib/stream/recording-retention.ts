@@ -37,6 +37,7 @@ import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { reportSentryMessage } from "@/lib/observability/report";
+import { orphanPageRefusal } from "@/lib/storage/orphan-page-guard";
 import {
   abortUploadWhere,
   assembledCutoff,
@@ -1239,11 +1240,11 @@ async function deleteRecordingOrphanPage(
     )
     .map((o) => o.key);
   progress.orphans = next;
-  if (orphans.length > 0 && named.size === 0) {
-    run.result.orphanPageRefused = `no row names any of the page's ${page.objects.length} keys`;
-  } else if (orphans.length * 2 > page.objects.length) {
-    run.result.orphanPageRefused = `${orphans.length} of the page's ${page.objects.length} keys would be deleted`;
-  }
+  run.result.orphanPageRefused = orphanPageRefusal({
+    keys: page.objects.length,
+    named: named.size,
+    orphans: orphans.length,
+  });
   markOrphanPage(progress, cursor, run.result.orphanPageRefused !== null);
   if (orphans.length === 0 || run.result.orphanPageRefused) return;
   const { deleted, finished } = await deleteOrphanKeys(orphans, run);
