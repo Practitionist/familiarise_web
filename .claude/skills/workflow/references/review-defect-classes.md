@@ -183,3 +183,11 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** `driveCollaboratorRevocation` in `lib/stream/collaborator-access.ts` compares the room roles it wrote with a fresh read and re-arms the intent when it cannot settle them. Room creates and reopens call `fenceRoomGrant`; writes that lower someone for their seat's sake call `restoreTeamPlaces` (both in `lib/stream/access-revocation.ts`); `driveConductCallBlock` re-arms through its `rearm` callback; the stage route reads its target again.
 
 **How to look for it.** List the vendor writes (`git grep -nE 'updateCallMembers|updateUserPermissions|getOrCreateSystemCall|blockUser|kickUser' -- lib app actions`). For each one name the fact that decided it, and find the read of that same fact after the write, on the error path too. Prove it with a vendor stand-in that runs the other request while the write is in flight (`fakeRooms.during` in `__tests__/db/stream/harness-call-roles.ts`).
+
+## w. A local flag cleared before the vendor confirms what it stands for
+
+**Pattern.** A route clears its own flag to claim a stop, or treats a failed start as "never started", and only then hears from the vendor. Every restriction that rests on the flag is lifted while the vendor may still be doing the thing. Rule: the flag changes when the vendor confirms; an unconfirmed start or stop is an order owed in the queue the sweep already drains; a lost answer to a start counts as "may have started".
+
+**Where it bites now.** `Meeting.isRecording` decides who may be heard (`mustStaySilent`). Only `recordRecordingStopped` in `lib/stream/recording-stop.ts` clears it for a stop, together with the room's `RECORDING_STOP` and `RECORDING_START_CHECK` orders, and `confirmRecordingStart` settles a start after a second look at the answers.
+
+**How to look for it.** For each local flag that mirrors a vendor's state, list its writers (`git grep -n 'isRecording: false' -- lib app actions`) and ask of each: has the vendor answered yet, and what does a timeout mean here? A test makes the vendor act and then lose its answer (`startAnswerLost`, `stopsDown` in `__tests__/db/stream/harness-call-roles.ts`).

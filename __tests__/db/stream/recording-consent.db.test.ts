@@ -743,6 +743,43 @@ describe("a recording goes on only while everyone in it is confirmed to agree", 
     expect(room.call.publishes(coHost)).toBe(true);
   });
 
+  it("a start refused after its claim leaves the room as the earlier recording left it", async () => {
+    const { room, coHost, host } = await webinarWithCoHost();
+    const earlier = {
+      recordingStartedAt: new Date("2026-10-03T09:00:00.000Z"),
+      recordingStartedBy: coHost,
+    };
+    await prisma.meeting.update({
+      where: { id: room.meetingId },
+      data: earlier,
+    });
+    // The co-host walks in between the two looks at the room.
+    room.call.afterPresenceRead = () => {
+      room.call.afterPresenceRead = null;
+      room.call.connected.add(coHost);
+    };
+    expect((await room.record(host)).status).toBe(409);
+    await expect(
+      prisma.meeting.findUnique({
+        where: { id: room.meetingId },
+        select: {
+          isRecording: true,
+          recordingStartedAt: true,
+          recordingStartedBy: true,
+        },
+      }),
+    ).resolves.toEqual({ isRecording: false, ...earlier });
+    expect(await room.sweep()).toEqual([]);
+
+    // An ended or settled room is not claimed at all.
+    room.call.connected.delete(coHost);
+    await prisma.appointmentOccurrence.updateMany({
+      where: { meeting: { id: room.meetingId } },
+      data: { completionStatus: "COMPLETED" },
+    });
+    expect((await room.record(host)).code).toBe("APPOINTMENT_TERMINAL");
+  });
+
   it("while a host's stop is on its way, or refused, nobody without a yes is given a voice", async () => {
     const { room, planId } = await recordedWebinar();
     const speaker = await teamMember(planId, "GUEST_SPEAKER");
@@ -760,32 +797,39 @@ describe("a recording goes on only while everyone in it is confirmed to agree", 
     expect(room.call.publishes(speaker)).toBe(true);
   });
 
-  it("a learner's no that Stream does not take stays pending, and is finished by asking again or by the sweep", async () => {
-    for (const finish of ["again", "sweep"] as const) {
-      const { room, learner } = await recordedOneToOne();
-      room.call.stopsDown = true;
-      expect(await room.decide(learner, "DECLINED")).toMatchObject({
-        status: 200,
-        stopPending: true,
-        recordingStopped: false,
-      });
-      expect(await room.isRecording()).toBe(true);
-      expect((await room.notice(learner)).stopPending).toBe(true);
-      expect((await room.sweep())[0]).toMatch(/not confirmed/);
+  it("a learner's no that Stream does not take stays pending, with the room still held as recording", async () => {
+    const { room, learner } = await recordedOneToOne();
+    room.call.stopsDown = true;
+    expect(await room.decide(learner, "DECLINED")).toMatchObject({
+      status: 200,
+      stopPending: true,
+      recordingStopped: false,
+    });
+    expect(await room.isRecording()).toBe(true);
+    expect((await room.notice(learner)).stopPending).toBe(true);
+    expect((await room.sweep())[0]).toMatch(/not confirmed/);
 
-      room.call.stopsDown = false;
-      if (finish === "again") {
-        expect(await room.decide(learner, "DECLINED")).toMatchObject({
-          stopPending: false,
-          recordingStopped: true,
-        });
-      } else {
-        expect(await room.sweep()).toEqual([null]);
-      }
-      expect(room.call.recording).toBe(false);
-      expect(await room.isRecording()).toBe(false);
-      expect((await room.notice(learner)).stopPending).toBe(false);
-    }
+    // The page asks again, and Stream answers this time.
+    room.call.stopsDown = false;
+    expect(await room.decide(learner, "DECLINED")).toMatchObject({
+      stopPending: false,
+      recordingStopped: true,
+    });
+    expect(room.call.recording).toBe(false);
+    expect(await room.isRecording()).toBe(false);
+  }, 60_000);
+
+  it("the sweep finishes a pending no for someone who has left the page", async () => {
+    const { room, learner } = await recordedOneToOne();
+    room.call.stopsDown = true;
+    await room.decide(learner, "DECLINED");
+    room.call.stopsDown = false;
+
+    expect(await room.sweep()).toEqual([null]);
+    expect(room.call.recording).toBe(false);
+    expect(await room.isRecording()).toBe(false);
+    expect((await room.notice(learner)).stopPending).toBe(false);
+    expect(await room.sweep()).toEqual([]);
   }, 60_000);
 
   it("a speaker's no stops the recording only when Stream does not confirm that they are silent", async () => {

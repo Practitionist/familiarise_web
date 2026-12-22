@@ -19,10 +19,7 @@ import { streamLogger } from "@/lib/stream-logger";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
-import {
-  barredFromHosting,
-  mayHostSession,
-} from "@/lib/enterprise/membership-guards";
+import { barredFromHosting } from "@/lib/enterprise/membership-guards";
 import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { planWhere, teamPlanOf, type PlanRef } from "@/lib/collaborators/team";

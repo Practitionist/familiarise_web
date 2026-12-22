@@ -19,6 +19,7 @@ jest.mock("../../lib/prisma", () => ({
     meeting: {
       findUnique: (...args: unknown[]) => mockFindUnique(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),
+      count: async () => 0,
     },
   },
 }));
@@ -57,13 +58,8 @@ describe("handleRecordingStarted — actor and claim time", () => {
 
     expect(mockUpdateMany).toHaveBeenCalledTimes(1);
     const { where, data } = mockUpdateMany.mock.calls[0][0];
-    expect(where).toEqual({
-      id: "session-1",
-      streamCallId: "call-1",
-      endedAt: null,
-    });
+    expect(where).toEqual({ id: "session-1" });
     expect(data).toEqual({
-      isRecording: true,
       recordingStartedAt: new Date("2026-09-12T22:06:28.522Z"),
     });
     expect(data).not.toHaveProperty("recordingStartedBy");
@@ -89,7 +85,6 @@ describe("handleRecordingStarted — actor and claim time", () => {
     });
 
     expect(mockUpdateMany.mock.calls[0][0].data).toEqual({
-      isRecording: true,
       recordingStartedAt: new Date("2026-09-12T22:06:28.522Z"),
     });
   });

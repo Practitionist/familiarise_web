@@ -33,6 +33,7 @@ import {
 
 /** The waits between one request's own tries; the sweep owns what they leave. */
 const RETRY_WAITS_MS = [500, 1_500, 3_000];
+const REQUEST_BUDGET_MS = 8_000;
 
 const callState = async (streamCallId: string) => {
   const { call } = await withStreamCircuitBreaker(() =>
@@ -82,7 +83,7 @@ export async function recordRecordingStopped(
 /** Asks Stream to stop the room's recording, a few times at most and never past `deadlineMs`. True once it is confirmed. */
 export async function stopRecordingNow(
   meetingId: string,
-  deadlineMs = Number.POSITIVE_INFINITY,
+  deadlineMs = Date.now() + REQUEST_BUDGET_MS,
 ): Promise<boolean> {
   let first: string | null = null;
   for (let tries = 0; ; tries++) {

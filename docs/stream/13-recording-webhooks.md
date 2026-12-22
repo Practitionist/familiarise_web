@@ -269,18 +269,20 @@ sequenceDiagram
     API->>API: Verify ownership of session
     API->>API: Check recordingEnabled on plan
 
+    API->>DB: Claim Meeting.isRecording, save the host's yes, owe RECORDING_START_CHECK
+
     API->>Service: startRecording(streamCallId, userId)
     Service->>Stream: call.startRecording()
     Stream-->>Service: OK
 
-    API->>DB: Update Meeting.isRecording = true
+    API->>DB: Read the answers again, settle the check
     API-->>UI: {success: true}
     UI-->>C: Show recording indicator
 
     Note over Stream: Recording in progress...
 
     Stream->>Webhook: call.recording_started
-    Webhook->>DB: Update Meeting (redundant but ensures consistency)
+    Webhook->>DB: Record the start time (an unclaimed recording is stopped)
 ```
 
 ### Stop Recording Sequence
@@ -303,7 +305,7 @@ sequenceDiagram
     Service->>Stream: call.stopRecording()
     Stream-->>Service: OK
 
-    API->>DB: Update Meeting.isRecording = false
+    API->>DB: Clear isRecording and settle every recording order
     API-->>UI: {success: true}
     UI-->>C: Hide recording indicator
 
@@ -371,11 +373,11 @@ interface StreamRecordingStartedEvent {
 }
 ```
 
-Every start in this app goes through the server SDK (`POST /api/stream/recordings/start`). `handleRecordingStarted` resolves the meeting directly or through the occurrence fallback, and arms `isRecording` only when the event's call id is the meeting's current one: a late start for a superseded call is logged and leaves the flag alone. It advances `recordingStartedAt` to the event's `created_at` only when that is newer, and keeps a `recordingStartedBy` the route already wrote.
+Every start in this app goes through the server SDK (`POST /api/stream/recordings/start`). `handleRecordingStarted` resolves the meeting directly or through the occurrence fallback, and acts only when the event's call id is the meeting's current one: a late start for a superseded call is logged and leaves the flag alone. The route claims the room before it asks Stream, so an event that finds an open room unclaimed is about a recording nobody confirmed: the handler orders it to stop (`orderRecordingStop`). A replayed event finds nothing being recorded and clears itself. It advances `recordingStartedAt` to the event's `created_at` only when that is newer, and keeps a `recordingStartedBy` the route already wrote.
 
 #### Which event may clear the REC flag
 
-A call can carry several recording segments (a host stops and restarts), and a reopen rotates the call id. A delayed event for segment 1, or for the old call, must not clear the flag of a live segment 2. `clearRecordingFlag` in `lib/stream/recording-handlers.ts` therefore clears `isRecording` with one conditional `updateMany`: the row's `streamCallId` must equal the event's call id, and `recordingStartedAt` must be null or no later than the event's time (`created_at` for a stop or a failure, `call_recording.end_time` for a ready). For example, if segment 1 stops at 10:30 and segment 2 starts at 10:40, a stop for segment 1 that arrives at 10:45 matches no row, so the flag stays on.
+A call can carry several recording segments (a host stops and restarts), and a reopen rotates the call id. A delayed event for segment 1, or for the old call, must not clear the flag of a live segment 2. `recordRecordingStopped` in `lib/stream/recording-stop.ts` therefore clears `isRecording`, and settles the room's recording orders with it, through one conditional `updateMany`: the row's `streamCallId` must equal the event's call id, and `recordingStartedAt` must be null or no later than the event's time (`created_at` for a stop or a failure, `call_recording.end_time` for a ready). For example, if segment 1 stops at 10:30 and segment 2 starts at 10:40, a stop for segment 1 that arrives at 10:45 matches no row, so the flag stays on.
 
 #### call.recording_stopped
 
@@ -458,7 +460,7 @@ flowchart TD
 
     E --> L{Meeting found, call current?}
     L -->|No| M[Log, flag untouched]
-    L -->|Yes| N[CAS isRecording=true]
+    L -->|Yes| N[Record the start time; stop it if nobody claimed the room]
 
     G --> O{Meeting found?}
     O -->|No| P[Dead-letter: permanent]
@@ -525,7 +527,7 @@ sequenceDiagram
 
 ### Invariants
 
-- **Out-of-order webhook CAS (`endedAt: null`):** `handleRecordingStarted` sets `isRecording = true` strictly via `updateMany({ where: { id, endedAt: null } })`. If `call.ended` arrived earlier (`count === 0`), only `{ recordingStartedAt, recordingStartedBy }` metadata is updated without re-arming `isRecording`.
+- **A started event never arms a room.** `handleRecordingStarted` writes `{ recordingStartedAt, recordingStartedBy }`, and orders a stop only for an open room (`endedAt: null`) that nobody claimed.
 - **Transfer resilience & exponential backoff (`[15m, 1h, 6h, 24h]`):** Failed copies return to `READY` and retry up to `MAX_TRANSFER_ATTEMPTS = 12` spaced by `15 min`, `1 hour`, `6 hours`, and `24 hours`. While `READY` or `TRANSFERRING`, playback serves Stream's URL seamlessly.
 - **Attempt-isolated R2 object keys (`recordings/{recordingId}/attempt-{attempt}.mp4`):** Each upload writes to its own `attempt-{attempt}.mp4` key so a timed-out worker's failure cleanup (`deleteR2Object`) can only delete its own object and can never remove a newer winning worker's published MP4. Once `status = AVAILABLE` commits, prior `attempt-1..{attempt-1}.mp4` keys are deleted asynchronously best-effort.
 - **Database CHECK invariant (`Recording_storage_check`):** Enforced in `prisma/sql/check-constraints.sql` (`NOT VALID` + `VALIDATE CONSTRAINT`): active `PLATFORM` rows require `storagePath IS NOT NULL` (an `EXPIRED` platform row may have a null `storagePath`); `AVAILABLE` rows require `PLATFORM` storage.
@@ -539,8 +541,8 @@ recordings/{recordingId}/attempt-{attempt}.mp4
 
 ### Mid-session decline
 
-For a 1:1 meeting where a learner's `DECLINED` consent was decided at or
-before the recording's end time, `recording_ready` and the sync path delete the
+For a 1:1 meeting whose learner's first no (`Meeting.recordingDiscardDecidedAt`, or a stored
+`DECLINED` under any notice version) was decided at or before the recording's end time, `recording_ready` and the sync path delete the
 recording from Stream (`call.deleteRecording({ session, filename })`) and
 CAS-expire any row instead of creating a playable one
 (`lib/stream/recording-decline.ts`). Retries are no-ops.
@@ -596,7 +598,7 @@ Start recording for a video call.
 - `404` - Meeting session not found
 - `502` - Stream did not start the recording
 
-The route claims the meeting with a CAS on `isRecording: false` and writes `recordingStartedAt` and `recordingStartedBy`. The same claim requires the room to be recordable (`RECORDABLE_ROOM_WHERE` in `app/api/stream/recordings/start/route.ts`): the meeting has not ended and its session is still `SCHEDULED` with no outcome and not deleted. An earlier read answers 403 `APPOINTMENT_TERMINAL` in that case, and a session that is classified between the read and the write matches zero rows. If Stream then refuses, the revert is a CAS on exactly those values, so a `call.recording_started` that already advanced `recordingStartedAt` (Stream started after all) keeps the flag on.
+The route claims the meeting with a CAS on `isRecording: false` and writes `recordingStartedAt` and `recordingStartedBy`. The same claim requires the room to be recordable (`RECORDABLE_ROOM_WHERE` in `app/api/stream/recordings/start/route.ts`): the meeting has not ended and its session is still `SCHEDULED` with no outcome and not deleted. An earlier read answers 403 `APPOINTMENT_TERMINAL` in that case, and a session that is classified between the read and the write matches zero rows. A start refused before Stream was asked gives back exactly that claim (`releaseClaim`), with the earlier recording's start. Once Stream was asked, a lost or failed answer may still have started it, so the room stays claimed until a stop is confirmed (`orderRecordingStop`).
 
 ---
 
@@ -624,7 +626,7 @@ Stop recording for a video call.
 }
 ```
 
-The stop claim is a CAS on `isRecording: true` plus the `streamCallId` and `recordingStartedAt` the route read. If Stream refuses the stop, the flag is restored only for that same segment and only while the meeting has not ended, so a failed stop never re-arms a newer segment or an ended call.
+The flag is cleared only after Stream confirmed the stop (`stopRecordingNow`), so nobody without a yes is given a voice while the stop is on its way. A stop Stream does not confirm answers 502 and changes nothing.
 
 ---
 
@@ -736,23 +738,24 @@ Both handlers are gated by `resolveMeetingAccess`, the resolver the join gate us
 - `regime` is `ONE_TO_ONE` or `GROUP`.
 - `audience` picks the words: `LEARNER` in a 1:1, `HOST` for one of two hosts of a 1:1, `SPEAKER` for anyone in a group whose role can be heard, `VIEWER` for anyone who watches.
 - `decision` is null when the person never answered, or answered an older notice.
-- `canChange` is false after a learner's no in a 1:1 that had been recorded.
+- `canChange` is false after a learner's no in a 1:1 that had been recorded, whichever notice that no answered.
+- `stopPending` is true after this person's no while a stop is still owed for it. The page repeats the no every 10 seconds until it is false.
 
 #### POST /api/meetings/[meetingId]/recording-consent
 
-Takes `{ "decision": "GRANTED" | "DECLINED" }`. It saves the answer first, then reads the room, and answers with the notice plus `recordingStopped`.
+Takes `{ "decision": "GRANTED" | "DECLINED", "noticeVersion": 2 }`. The answer, a learner's discard and the stop a no owes are saved in one transaction (`saveRecordingAnswer`); then the room follows. It answers with the notice plus `recordingStopped`. A yes without the current `noticeVersion` answers 409 `RECORDING_NOTICE_CHANGED` with the current `notice`; a no needs no version.
 
-| Who                                      | `DECLINED`                                                                       | `GRANTED`                                        |
-| ---------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------ |
-| 1:1 learner                              | A running recording stops and is discarded ([below](#mid-session-decline))       | Saved. 409 once a recorded session was declined. |
-| Second host of a 1:1, speaker in a group | If a recording runs, their publish rights are revoked. The recording goes on.    | Publish rights are granted again.                |
-| Viewer or learner on stage               | Publish rights are revoked and they leave the stage list. The recording goes on. | Saved. A host may now bring them on stage.       |
+| Who                                      | `DECLINED`                                                                                                             | `GRANTED`                                        |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 1:1 learner                              | A running recording stops and is discarded ([below](#mid-session-decline))                                             | Saved. 409 once a recorded session was declined. |
+| Second host of a 1:1, speaker in a group | If a recording runs, their publish rights are revoked. The recording goes on, unless Stream does not confirm the mute. | Publish rights are granted again.                |
+| Viewer or learner on stage               | The same, and they leave the stage list.                                                                               | Saved. A host may now bring them on stage.       |
 
-It answers 400 when the person is not asked, and 502 when Stream could not be told and the person may be heard or recorded; a failed write for someone still in the lobby is only logged, because joining sets their rights again. The answer is saved with a 502 too, and the message tells the person to leave the call, because they may still be recorded.
+It answers 400 when the person is not asked. A stop that Stream has not confirmed answers 200 with `stopPending: true`. 502 means that the answer is saved but a voice did not follow it: a yes during a recording that did not bring the voice back, or a no without a recording that did not take someone off the stage.
 
 #### Who a recording waits for
 
-`POST /api/stream/recordings/start` answers 409 `RECORDING_CONSENT_MISSING` with `waiting`, the number of people without a yes, or `RECORDING_DECLINED` after a learner's no in a 1:1. Any other no is reported as missing, so nobody learns who refused. A 1:1 learner is waited for in or out of the room. Everyone else is waited for only while Stream's `queryCallParticipants` says they are in it; if Stream does not answer, the start answers 502 `VENDOR_UNAVAILABLE`. Someone the plan's organisation has suspended is never waited for (`barredFromHosting`): they may not be heard, so the start silences them, in the room on a paid seat or out of it.
+`POST /api/stream/recordings/start` answers 409 `RECORDING_CONSENT_MISSING` with `waiting`, the number of people without a yes, or `RECORDING_DECLINED` after a learner's no in a 1:1. Any other no is reported as missing, so nobody learns who refused. A 1:1 learner is waited for in or out of the room. Everyone else is waited for only while Stream's `queryCallParticipants` says they are in it; if Stream does not answer, the start answers 502 `VENDOR_UNAVAILABLE`. Someone the plan's organisation has suspended is never waited for (`barredFromHosting`): they may not be heard, so the start silences them, in the room on a paid seat or out of it. Anyone else whose call role can be heard (`membersWithVoice`) and whom no record expects is silenced as well, and the start answers 502 when that is not confirmed.
 
 ```mermaid
 flowchart TD
@@ -764,14 +767,17 @@ flowchart TD
     Q -- "Yes" --> X
     Q -- "No" --> S["Save the host's own yes and claim the room"]
     S --> A{"Read the answers and the room again: the same?"}
-    A -- "No" --> U["Give the claim back, 409 or 502"]
+    A -- "No" --> U["Give the claim and the voices back, 409 or 502"]
     A -- "Yes" --> M["Take the voice of each absent person without a yes"]
     M --> G["Stream starts recording"]
+    G --> C{"Read the answers again: the same, and Stream confirmed?"}
+    C -- "Yes" --> O["Recording"]
+    C -- "No" --> Z["Stop it, and keep trying until Stream confirms"]
 ```
 
-Two more routes hold the rule while a recording runs. The stage route refuses a grant with 409 `RECORDING_CONSENT_REQUIRED` in any room whose plan may be recorded, and checks again after the grant. The join route lets in a host or speaker without a yes and keeps them silent until they give one (`mustStaySilent`); it looks once more after granting a voice, so a recording claimed in between is seen. In a 1:1 this applies only when the session has two hosts.
+Two more routes hold the rule while a recording runs. The stage route refuses a grant with 409 and `reason: "target_not_ready"` in any room whose plan may be recorded, without saying why, and checks again after the grant. The join route lets in a host or speaker without a yes and keeps them silent until they give one (`mustStaySilent`); it looks once more after granting a voice, so a recording claimed in between is seen (`settleVoice`). A team role given back during a recording (`placeInRoom`) follows the same rule. When a voice cannot be taken from someone who must stay silent, the recording stops (`silenceOrStop`). In a 1:1 this applies only when the session has two hosts.
 
-**Client.** `useRecordingNotice` (`app/meetings/[id]/hooks/`) reads and saves the answer, one request at a time. `RecordingConsentNotice` asks in the lobby with two equal buttons and never blocks Join; when the question does not load it says so. In the call, `RecordingControls` shows REC, "You are not being recorded" to anyone without a yes, and `RecordingChoiceButton`, which gives or takes back the yes after one confirmation. `StageControls` asks a viewer before raising their hand.
+**Client.** `useRecordingNotice` (`app/meetings/[id]/hooks/`) reads and saves the answer, one request at a time. `RecordingConsentNotice` asks in the lobby with two equal buttons and never blocks Join; when the question does not load it says so. In the call, `RecordingControls` shows REC, "You are not being recorded" to anyone whose missing yes it has read, and `RecordingChoiceButton`, which gives or takes back the yes after one confirmation. `StageControls` asks a viewer before raising their hand.
 
 ---
 
@@ -1000,7 +1006,8 @@ The ticker job `stream-control-plane-drift` (`lib/stream/control-plane-drift.ts`
 - **Webhook-only `Meeting.endedAt` writes on host end**: `POST /api/meetings/[meetingId]/end` now calls `recordMeetingEndedSynchronously` (`lib/stream/session-handlers.ts`) synchronously so dashboard cards reflect ended status immediately, while `handleCallEnded` / `handleSessionEnded` reconcile monotonically (`endedAt > existing.endedAt`).
 - **Unscoped `isPrivileged` operator playback access**: Replaced by `lib/stream/recording-operator-access.ts` (`recordings.read` for `STAFF` metadata-only vs `recordings.play` for `ADMIN` with mandatory `OrgAuditLog` + `SystemEvent` trails).
 - **Notices re-sent on every ready delivery and every user sync**: The bell deduped on its outbox `transactionId`, but the email had no key, so a duplicate `call.recording_ready` or a press of "Sync" re-sent it, and a late ready for an `EXPIRED` row still announced it. Superseded by the live-row check and per-recipient `IdempotencyRecord` claims; the user sync sends nothing.
-- **Unconditional REC-flag clears**: `handleRecordingStopped`, `handleRecordingReady` and `handleRecordingFailed` cleared `isRecording` with a plain update, so a late event for an earlier segment or a rotated call cleared a live segment's flag. Superseded by `clearRecordingFlag`. The start and stop routes' unconditional reverts were replaced by CAS reverts on their own writes.
+- **Clearing the REC flag before Stream confirmed the stop, and re-arming it on a failure**: the stop route claimed `isRecording: false` first, and `handleRecordingStarted` re-armed the flag. Superseded by `stopRecordingNow` and the claim-first start.
+- **Unconditional REC-flag clears**: `handleRecordingStopped`, `handleRecordingReady` and `handleRecordingFailed` cleared `isRecording` with a plain update, so a late event for an earlier segment or a rotated call cleared a live segment's flag. Superseded by `recordRecordingStopped`. The start and stop routes' unconditional reverts were replaced by CAS reverts on their own writes.
 - **`getCallRecordingsFromStream` returning `null` for every error**: A 404 for a call Stream no longer holds read the same as an outage, and each failure reported to Sentry. Superseded by the `listed` / `call-not-found` / `unavailable` result.
 - **An unbounded user sync**: `syncRecordingsForConsultant` and `syncRecordingsForConsultee` read every meeting the user ever had and listed each one sequentially. Superseded by the 30-day, 25-meeting page.
 - **Retrying a ready event for an unknown meeting for 168 hours**: Superseded by the `permanent:` dead-letter.

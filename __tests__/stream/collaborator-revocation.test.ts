@@ -46,6 +46,8 @@ const mockDb = {
     findMany: jest.fn(),
   },
   appointmentOccurrence: { findMany: jest.fn() },
+  // No recording runs, so nobody's answer to one decides their voice.
+  meeting: { findUnique: async () => ({ isRecording: false }) },
 };
 
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
@@ -60,6 +62,7 @@ jest.mock("../../lib/stream-client", () => ({
     },
   }),
   isStreamConfigured: () => true,
+  withStreamCircuitBreaker: (op: () => unknown) => op(),
   isExpectedStreamError: () => false,
 }));
 jest.mock("../../lib/stream/dm-eligibility", () => ({}));

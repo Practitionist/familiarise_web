@@ -540,6 +540,8 @@ describe("retryModerationEnforcement", () => {
               "ERASURE_REVOKE",
               "CONDUCT_CALL_BLOCK",
               "COLLAB_REVOKE",
+              "RECORDING_STOP",
+              "RECORDING_START_CHECK",
             ],
           },
         },
@@ -737,6 +739,39 @@ describe("retryModerationEnforcement", () => {
     );
     expect(result.erasureRevocationsRecovered).toBe(1);
     expect(result.success).toBe(true);
+  });
+
+  it("tells staff once that a recording has not stopped, at the first missed try, and keeps trying", async () => {
+    findMany.mockResolvedValue([]);
+    for (const attempts of [0, 1, 5]) {
+      (redriveAccessRevocation as jest.Mock).mockResolvedValueOnce(
+        "Stream has not confirmed that the recording stopped",
+      );
+      outboxFindMany.mockResolvedValueOnce([
+        {
+          id: "stop-1",
+          kind: "RECORDING_STOP",
+          erasureRequestId: null,
+          userId: "learner-1",
+          planType: null,
+          planId: "meeting-1",
+          attempts,
+          nextRetryAt: new Date(),
+          createdAt: new Date(),
+        },
+      ]);
+      const result = await retryModerationEnforcement();
+      expect(result).toMatchObject({ stillFailing: 1, gaveUp: 0 });
+      expect(outboxUpdateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "RETRY",
+            attempts: attempts + 1,
+          }),
+        }),
+      );
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("dead-letters a capped vendor erasure row on its sixth failed attempt", async () => {

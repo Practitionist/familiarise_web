@@ -92,6 +92,7 @@ export function useRecordingNotice(
           if (stale.success) {
             setState({ status: "ready", notice: stale.data.notice });
           }
+          if (res.status >= 500) reload();
           const parsed = errorSchema.safeParse(body);
           return {
             ok: false,
@@ -102,6 +103,8 @@ export function useRecordingNotice(
         setState({ status: "ready", notice });
         return { ok: true, recordingStopped, stopPending: notice.stopPending };
       } catch {
+        // The answer may be saved although the reply was lost, so the page reads what holds.
+        reload();
         return { ok: false, error: FALLBACK_ERROR };
       } finally {
         answers.current++;
@@ -109,16 +112,16 @@ export function useRecordingNotice(
         setSaving(false);
       }
     },
-    [url, noticeVersion],
+    [url, noticeVersion, reload],
   );
 
   // Until Stream confirms a no, the page keeps asking, as long as it is open.
-  const stopPending = state.notice?.stopPending === true;
+  const { notice } = state;
   useEffect(() => {
-    if (!stopPending || saving) return;
+    if (!notice?.stopPending || saving) return;
     const timer = setTimeout(() => void decide("DECLINED"), STOP_RETRY_MS);
     return () => clearTimeout(timer);
-  }, [stopPending, saving, decide]);
+  }, [notice, saving, decide]);
 
   return { ...state, saving, decide, reload };
 }

@@ -44,7 +44,10 @@ jest.mock("@stream-io/video-react-sdk", () => ({
 import { RecordingConsentNotice } from "@/app/meetings/[id]/components/RecordingConsentNotice";
 import RecordingControls from "@/app/meetings/[id]/components/RecordingControls";
 import { StageControls } from "@/app/meetings/[id]/components/StageControls";
-import { useRecordingNotice } from "@/app/meetings/[id]/hooks/useRecordingNotice";
+import {
+  STOP_RETRY_MS,
+  useRecordingNotice,
+} from "@/app/meetings/[id]/hooks/useRecordingNotice";
 
 const LEARNER: RecordingNotice = {
   required: true,
@@ -53,6 +56,7 @@ const LEARNER: RecordingNotice = {
   noticeVersion: 2,
   decision: null,
   canChange: true,
+  stopPending: false,
 };
 const SPEAKER: RecordingNotice = {
   ...LEARNER,
@@ -63,6 +67,10 @@ const VIEWER: RecordingNotice = { ...SPEAKER, audience: "VIEWER" };
 
 let server: RecordingNotice | null;
 let refuseWith: string | null;
+/** Stream has not confirmed a no yet. */
+let unconfirmed: boolean;
+/** What the server asks now, when it differs from the notice the page read. */
+let current: RecordingNotice | null;
 const posted: unknown[] = [];
 
 beforeEach(() => {
@@ -71,6 +79,8 @@ beforeEach(() => {
   mockCapabilities = [];
   server = null;
   refuseWith = null;
+  unconfirmed = false;
+  current = null;
   posted.length = 0;
   global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
     if (init?.method !== "POST") {
@@ -79,14 +89,21 @@ beforeEach(() => {
     if (refuseWith) {
       return { ok: false, json: async () => ({ error: refuseWith }) };
     }
-    const { decision } = consentRequestSchema.parse(
+    const { decision, noticeVersion } = consentRequestSchema.parse(
       JSON.parse(String(init.body)),
     );
+    if (current && noticeVersion !== current.noticeVersion) {
+      return {
+        ok: false,
+        json: async () => ({ error: "Please read it again.", notice: current }),
+      };
+    }
     posted.push(decision);
     server = { ...(server ?? LEARNER), decision };
     const recordingStopped =
       server.audience === "LEARNER" &&
       decision === "DECLINED" &&
+      !unconfirmed &&
       mockCall.state.recording;
     return {
       ok: true,
@@ -94,6 +111,7 @@ beforeEach(() => {
         ...server,
         canChange: !recordingStopped,
         recordingStopped,
+        stopPending: unconfirmed && decision === "DECLINED",
       }),
     };
   }) as unknown as typeof fetch;
@@ -131,6 +149,22 @@ describe("in the lobby", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "We could not load the recording choice",
     );
+  });
+
+  it("shows the current question when the page asked an older one, and takes the answer to that", async () => {
+    server = { ...LEARNER, noticeVersion: 1 };
+    current = LEARNER;
+    lobby();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Allow recording" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Please read it again.",
+    );
+    expect(posted).toEqual([]);
+
+    await press("Allow recording");
+    expect(posted).toEqual(["GRANTED"]);
   });
 
   it("asks nothing where nothing is recorded", async () => {
@@ -203,6 +237,84 @@ describe("in the call", () => {
       description: refuseWith,
       variant: "destructive",
     });
+  });
+
+  it("never claims that someone is not recorded when their answer could not be read", async () => {
+    render(<Room />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not check whether you are recorded.",
+    );
+    expect(screen.queryByText(NOT_RECORDED)).toBeNull();
+
+    server = { ...SPEAKER, decision: "GRANTED" };
+    await press("Check again");
+    expect(await screen.findByText("Stop recording me")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a read that overlaps an answer never replaces it", async () => {
+    let choice!: ReturnType<typeof useRecordingNotice>;
+    const Probe = () => {
+      choice = useRecordingNotice("call-1");
+      return null;
+    };
+    server = { ...SPEAKER, decision: "GRANTED" };
+    render(<Probe />);
+    await waitFor(() => expect(choice.status).toBe("ready"));
+
+    let answerRead!: (value: unknown) => void;
+    (global.fetch as jest.Mock).mockImplementationOnce(
+      () => new Promise((resolve) => (answerRead = resolve)),
+    );
+    const before = server;
+    act(() => choice.reload());
+    await act(async () => void (await choice.decide("DECLINED")));
+    await act(async () => answerRead({ ok: true, json: async () => before }));
+    expect(choice.notice?.decision).toBe("DECLINED");
+  });
+
+  it("a no that Stream has not confirmed is said to be open, and asked again until it is", async () => {
+    server = { ...LEARNER, decision: "GRANTED" };
+    unconfirmed = true;
+    render(<Room />);
+    fireEvent.click(await screen.findByText("Stop recording me"));
+    jest.useFakeTimers();
+    try {
+      await press("Stop and discard");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "the recording has not stopped yet",
+      );
+      expect(screen.queryByText(NOT_RECORDED)).toBeNull();
+      expect(toast).not.toHaveBeenCalled();
+
+      await act(async () => jest.advanceTimersByTimeAsync(STOP_RETRY_MS));
+      expect(posted).toHaveLength(2);
+      unconfirmed = false;
+      await act(async () => jest.advanceTimersByTimeAsync(STOP_RETRY_MS));
+      expect(posted).toEqual(["DECLINED", "DECLINED", "DECLINED"]);
+      expect(screen.queryByRole("alert")).toBeNull();
+      await act(async () => jest.advanceTimersByTimeAsync(3 * STOP_RETRY_MS));
+      expect(posted).toHaveLength(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("a no whose reply was lost is read back, and still shown as open", async () => {
+    server = { ...LEARNER, decision: "GRANTED" };
+    render(<Room />);
+    fireEvent.click(await screen.findByText("Stop recording me"));
+    (global.fetch as jest.Mock).mockImplementationOnce(async () => {
+      server = {
+        ...LEARNER,
+        decision: "DECLINED",
+        canChange: false,
+        stopPending: true,
+      };
+      throw new TypeError("network");
+    });
+    await press("Stop and discard");
+    expect(await screen.findByText(/has not stopped yet/)).toBeInTheDocument();
   });
 
   it("a co-host who has not said yes is told so, and allows it from the call", async () => {
