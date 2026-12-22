@@ -1,0 +1,27 @@
+import { fileURLToPath } from "node:url";
+
+import { defineConfig } from "vitest/config";
+
+const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
+
+export default defineConfig({
+  oxc: { jsx: { runtime: "automatic" } },
+  resolve: {
+    tsconfigPaths: true,
+    alias: [
+      {
+        find: /^(?:@\/lib\/|(?:\.\.?\/)+lib\/|\.\/)redis-edge$/,
+        replacement: path("./__mocks__/redis-edge.ts"),
+      },
+      { find: /^server-only$/, replacement: path("./node_modules/next/dist/build/jest/__mocks__/empty.js") },
+      { find: /^@\//, replacement: path("./") },
+    ],
+  },
+  test: {
+    globals: true,
+    environment: "jsdom",
+    include: ["__tests__/**/*.vt.test.{ts,tsx}"],
+    setupFiles: ["./jest.setup.ts", "./vitest.setup.ts"],
+    sequence: { hooks: "list" },
+  },
+});
