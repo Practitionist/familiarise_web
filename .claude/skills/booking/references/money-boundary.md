@@ -685,7 +685,8 @@ A published webinar is never rescheduled; its host re-times it
 (`POST /api/appointments/[appointmentId]/retime`, `retimeWebinar` in
 `lib/booking/event-retime.ts`). The session row moves in place and is stamped
 `movedAt`, and the move needs the new time at least 24 hours out and on the half
-hour (409 `RETIME_TOO_SOON`). The host and every ACCEPTED co-host must be free;
+hour (409 `RETIME_TOO_SOON`). The host and every ACCEPTED co-host must be free, and
+the time inside every such co-host's published hours (409 `COHOST_OUTSIDE_HOURS`);
 an attendee already busy then is flagged and notified, never a reason to refuse.
 The move opens a free leave: every seat bought before it may leave with a full
 refund of what is undelivered until `Webinar.retimeDeadlineAt`, which is the earlier of 7

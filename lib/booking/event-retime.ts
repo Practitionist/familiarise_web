@@ -2,7 +2,7 @@
  * Re-timing a published webinar: the host picks the new date in one step. The
  * session row moves in place (its Meeting and recordings stay attached) and is
  * stamped `movedAt`; the host and ACCEPTED co-hosts must be free at the new
- * time, attendees busy then are flagged but never block it, and every seat
+ * time and it must sit inside each co-host's published hours; attendees busy then are flagged but never block it, and every seat
  * bought before the move may leave with a full refund until `retimeDeadlineAt`.
  *
  * Lock order: event checkout → appointment → host + co-host slot batch, then
@@ -21,6 +21,7 @@ import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
+import type { ViewerZone } from "@/lib/time/viewer-zone";
 import { BookingRuleError } from "./booking-rule-error";
 import { isTooSoonFor, RESCHEDULE_MIN_LEAD_HOURS } from "./lead-time";
 import { transitionOccurrenceCompletion } from "./transitions";
@@ -68,6 +69,8 @@ export async function retimeWebinar(args: {
   appointmentId: string;
   startsAt: Date;
   actorUserId: string;
+  /** The zone a refusal names the time in. */
+  viewer?: ViewerZone;
 }): Promise<RetimeResult> {
   const { appointmentId, startsAt } = args;
   // join-loading: allow write-path read (retime POST); joining it is a separate, named decision
@@ -158,14 +161,13 @@ export async function retimeWebinar(args: {
                 hostBatchEntries(profiles, [{ startsAt, endsAt }]),
               );
               await lockPlanForMove(tx, "WEBINAR", plan.id, profiles);
-              await verifyCohostsFreeForMove(
-                tx,
-                "WEBINAR",
-                plan.id,
-                startsAt,
-                endsAt,
+              await verifyCohostsFreeForMove(tx, {
+                planType: "WEBINAR",
+                planId: plan.id,
+                windows: [{ startsAt, endsAt }],
                 appointmentId,
-              );
+                viewer: args.viewer,
+              });
               if (hostProfileId) {
                 await verifyHostFreeForMove(tx, {
                   expertProfileId: hostProfileId,

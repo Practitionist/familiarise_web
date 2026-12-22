@@ -77,8 +77,9 @@ import { notificationHref } from "@/lib/novu/resolve-href";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import {
-  assertCollaboratorsAvailable,
+  assertCollaboratorsAvailableForWindows,
   CollaboratorUnavailableError,
+  findWindowOutsideCohostHours,
 } from "@/lib/collaborators/availability";
 import { BookingRuleError } from "./booking-rule-error";
 import {
@@ -119,6 +120,7 @@ import { assertClassDailyCap } from "./class-daily-cap";
 // Lives with the miss predicates so light readers (Home, #1527) skip this module.
 export { MAKEUP_WINDOW_DAYS };
 const DAY_MS = 86_400_000;
+const UTC_VIEWER: ViewerZone = { zone: UTC_ZONE, own: false };
 
 /** The dedupe key of one seat's refund for one missed session. */
 export const occurrenceRefundKey = (occurrenceId: string, paymentId: string) =>
@@ -843,31 +845,52 @@ export async function onClassVoidConfirmed(
 }
 
 /**
- * Verifies that every ACCEPTED co-host on the plan is free for a session the
- * host is moving, mapping conflicts to a 409 BookingRuleError.
+ * Every ACCEPTED co-host can hold every new time of a move: free of other
+ * commitments (409 SCHEDULE_CONFLICT) and inside their published hours as they
+ * stand now (409 COHOST_OUTSIDE_HOURS). Nobody can override a co-host's hours.
  */
 export async function verifyCohostsFreeForMove(
   tx: Tx,
-  planType: "CLASS" | "WEBINAR",
-  planId: string | undefined,
-  startsAt: Date,
-  endsAt: Date,
-  appointmentId: string,
+  args: {
+    planType: "CLASS" | "WEBINAR";
+    planId: string | undefined;
+    windows: { startsAt: Date; endsAt: Date }[];
+    appointmentId: string;
+    /** The zone a refusal names its time in. */
+    viewer?: ViewerZone;
+  },
 ): Promise<void> {
+  const { planType, planId, windows, appointmentId } = args;
   if (!planId || !("collaborator" in tx)) return;
   try {
-    await assertCollaboratorsAvailable(tx, {
+    await assertCollaboratorsAvailableForWindows(tx, {
       planType,
       planId,
-      startsAt,
-      endsAt,
-      excludeAppointmentId: appointmentId,
+      windows,
+      excludeAppointmentIds: [appointmentId],
     });
   } catch (err) {
     if (err instanceof CollaboratorUnavailableError) {
       throw new BookingRuleError("SCHEDULE_CONFLICT", err.message, 409);
     }
     throw err;
+  }
+  const closed = await findWindowOutsideCohostHours(tx, {
+    planType,
+    planId,
+    windows,
+  });
+  if (closed) {
+    const when = formatForViewer(
+      closed.window.startsAt,
+      args.viewer ?? UTC_VIEWER,
+      "EEE d MMM, h:mm a",
+    );
+    throw new BookingRuleError(
+      "COHOST_OUTSIDE_HOURS",
+      `${closed.name}'s published hours don't cover ${when}. Pick another time.`,
+      409,
+    );
   }
 }
 
@@ -956,7 +979,6 @@ export async function createMakeUpOccurrence(
 }
 
 const MAKEUP_SOURCE_MISSING = "That session isn't part of this class.";
-const UTC_VIEWER: ViewerZone = { zone: UTC_ZONE, own: false };
 
 /**
  * Why a make-up cannot go at `startsAt`, one sentence per condition, or null.
@@ -1005,7 +1027,7 @@ export async function scheduleClassMakeUp(
   /** #1771 K-6 — an operator may hold it past day 14, never without a reason. */
   opts: {
     bypassWindow?: { opsActorUserId: string; reason: string };
-    /** The zone a refusal names its deadline in. */
+    /** The zone a refusal names its deadline or time in. */
     viewer?: ViewerZone;
   } = {},
 ) {
@@ -1111,14 +1133,13 @@ export async function scheduleClassMakeUp(
             );
             const consultantProfileId =
               source.expertProfileId ?? hosted.cls.classPlan.expertProfileId;
-            await verifyCohostsFreeForMove(
-              tx,
-              "CLASS",
-              hosted.cls.classPlan.id,
-              startsAt,
-              endsAt,
+            await verifyCohostsFreeForMove(tx, {
+              planType: "CLASS",
+              planId: hosted.cls.classPlan.id,
+              windows: [{ startsAt, endsAt }],
               appointmentId,
-            );
+              viewer: opts.viewer,
+            });
             if (consultantProfileId) {
               await verifyHostFreeForMove(tx, {
                 expertProfileId: consultantProfileId,

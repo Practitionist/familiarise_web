@@ -7,6 +7,12 @@ import {
   OCCUPYING_OCCURRENCE_WHERE,
   timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  findUncoveredAtomIn,
+  loadPublishedCoverage,
+  windowAtoms,
+} from "@/utils/scheduling-engine/availabilityCoverage";
+import { createWeeklyCoverage } from "@/utils/schedule/weekly-projection";
 import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
@@ -123,6 +129,80 @@ function mergeWindows(windows: CollaboratorWindow[]): CollaboratorWindow[] {
   return merged;
 }
 
+/** The plan's ACCEPTED co-hosts whose profile still exists. */
+function acceptedCohosts(
+  db: Pick<Tx, "collaborator">,
+  planType: "WEBINAR" | "CLASS",
+  planId: string,
+) {
+  return db.collaborator.findMany({
+    where: {
+      status: "ACCEPTED",
+      expertProfile: { deletedAt: null },
+      ...(planType === "WEBINAR"
+        ? { webinarPlanId: planId }
+        : { classPlanId: planId }),
+    },
+    select: {
+      expertProfileId: true,
+      expertProfile: {
+        select: { user: { select: { id: true, name: true } } },
+      },
+    },
+  });
+}
+
+/**
+ * The first of `windows` an ACCEPTED co-host's published hours do not cover
+ * whole, with that co-host's name, or null. Each co-host's hours are read once
+ * over the whole span, however many windows there are.
+ */
+export async function findWindowOutsideCohostHours(
+  db: Pick<
+    Tx,
+    | "collaborator"
+    | "expertProfile"
+    | "availabilityWindowWeekly"
+    | "availabilityWindowCustom"
+  >,
+  params: {
+    planType: "WEBINAR" | "CLASS";
+    planId: string;
+    windows: readonly CollaboratorWindow[];
+  },
+): Promise<{ name: string; window: CollaboratorWindow } | null> {
+  const windows = [...params.windows].sort(
+    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+  );
+  if (windows.length === 0) return null;
+  const from = windows[0].startsAt;
+  const to = new Date(Math.max(...windows.map((w) => w.endsAt.getTime())));
+  for (const cohost of await acceptedCohosts(
+    db,
+    params.planType,
+    params.planId,
+  )) {
+    const { weeklyRows, customRows } = await loadPublishedCoverage(
+      db,
+      cohost.expertProfileId,
+      from,
+      to,
+    );
+    const weekly = createWeeklyCoverage(weeklyRows);
+    const window = windows.find((w) =>
+      findUncoveredAtomIn(
+        windowAtoms(w.startsAt, w.endsAt),
+        weekly,
+        customRows,
+      ),
+    );
+    if (window) {
+      return { name: cohost.expertProfile.user.name ?? "A co-host", window };
+    }
+  }
+  return null;
+}
+
 /**
  * Throws CollaboratorUnavailableError if any ACCEPTED co-host on the plan has a
  * live commitment overlapping ANY of `windows` — confirmed sessions and live
@@ -150,21 +230,7 @@ export async function assertCollaboratorsAvailableForWindows(
   );
   if (windows.length === 0) return;
 
-  const collaborators = await db.collaborator.findMany({
-    where: {
-      status: "ACCEPTED",
-      expertProfile: { deletedAt: null },
-      ...(planType === "WEBINAR"
-        ? { webinarPlanId: planId }
-        : { classPlanId: planId }),
-    },
-    select: {
-      expertProfileId: true,
-      expertProfile: {
-        select: { user: { select: { id: true, name: true } } },
-      },
-    },
-  });
+  const collaborators = await acceptedCohosts(db, planType, planId);
   if (collaborators.length === 0) return;
 
   const excluded = (excludeAppointmentIds ?? []).filter(Boolean);
