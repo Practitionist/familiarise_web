@@ -7,9 +7,11 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { isUserEnrolled } from "@/lib/payments/utils/participants";
 import { getClassCapacity } from "@/lib/events/capacity";
 import {
+  CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
   classPriceChangedMessage,
   classEnrolmentFrom,
   classSessionsSold,
+  sameSessionNumbers,
 } from "@/lib/booking/class-enrolment";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
@@ -128,10 +130,25 @@ export async function handleClassCheckout(
       now: heldAt,
     }),
   );
+  // The price was quoted for this many sessions earlier in the request.
   if (quotedSessions !== null && enrolment.remaining !== quotedSessions) {
     throw new BookingRuleError(
       "CLASS_PRICE_CHANGED",
       classPriceChangedMessage(sessionRows, heldAt),
+    );
+  }
+  const sessionsSold = [...new Set(enrolment.soldOrdinals)];
+  if (sessionsSold.length !== enrolment.remaining) {
+    throw new Error(
+      `Class ${data.eventId}: sold ${enrolment.remaining} sessions but numbered ${sessionsSold.length}`,
+    );
+  }
+  // A new seat is sold exactly the session numbers the buyer's page showed;
+  // a make-up keeps its session's number, so it changes nothing here.
+  if (!sameSessionNumbers(data.classSessionsShown, sessionsSold)) {
+    throw new BookingRuleError(
+      "CLASS_PRICE_CHANGED",
+      CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
     );
   }
 
@@ -146,12 +163,6 @@ export async function handleClassCheckout(
   });
   // The seat keeps the sessions it was sold, by number and count, in one write;
   // every refund and holding reader reads this list.
-  const sessionsSold = [...new Set(enrolment.soldOrdinals)];
-  if (sessionsSold.length !== enrolment.remaining) {
-    throw new Error(
-      `Class ${data.eventId}: sold ${enrolment.remaining} sessions but numbered ${sessionsSold.length}`,
-    );
-  }
   await stampRecordedSeat(tx, {
     appointmentId: wrapper.id,
     userId,

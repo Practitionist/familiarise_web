@@ -212,10 +212,10 @@ const COLUMNS: ResponsiveColumn<IncidentListRow>[] = [
   },
 ];
 
-/** The row's Settle now button, offered until the incident is settled. */
+/** The row's Settle now button, offered until the incident is settled and while a remedy that gave up can be tried again. */
 function settleAction(onSettle: (incident: IncidentListRow) => void) {
   return (i: IncidentListRow) =>
-    i.settledAt ? null : (
+    i.settledAt && i.remedies.failed === 0 ? null : (
       <Button variant="outline" size="sm" onClick={() => onSettle(i)}>
         Settle now
       </Button>
@@ -392,7 +392,7 @@ export function IncidentsTab({
         open={settling !== null}
         onOpenChange={(o) => !o && setSettling(null)}
         title="Settle this incident now"
-        description="If it is already being settled, nothing starts twice."
+        description="Remedies that need a person are tried again. If it is already being settled, nothing starts twice."
         confirmLabel="Settle"
         pending={settle.isPending}
         onConfirm={(reason) =>

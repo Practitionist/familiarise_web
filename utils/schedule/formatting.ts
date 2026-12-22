@@ -117,26 +117,30 @@ export function snapInstantsToSchedulingGrid(
  * `formatCustomSlot`) re-applies the same shift, so a caller that never routes
  * through a picker still cannot publish an off-grid row.
  *
+ * A weekly row is snapped on the save probe date, as `weeklySlotForSave` does.
+ * A custom row passes its `dateKey` (YYYY-MM-DD) and is snapped with the zone's
+ * offset on that date, through the conversion `formatCustomSlot` saves with, so
+ * the input shows the time that will be stored.
+ *
  * Returns the slot untouched when either boundary is blank (a row still being
- * filled in) or when the zone cannot resolve it — an unusable timezone is the
- * save path's error to raise with a real message, not the picker's to swallow.
+ * filled in) or when the zone or the date cannot resolve it: an unusable
+ * timezone is the save path's error to raise with a real message, not the
+ * picker's to swallow.
  */
 export function normaliseSlotToSchedulingGrid<
   T extends { startTime: string; endTime: string },
->(slot: T, timezone: string): T {
+>(slot: T, timezone: string, dateKey?: string): T {
   if (!slot.startTime || !slot.endTime) return slot;
 
-  const startsAt = convertTimezoneToUtc(slot.startTime, PROBE_DATE, timezone);
-  const endsAt = convertTimezoneToUtc(
-    slot.endTime,
-    isOvernight(slot.startTime, slot.endTime) ? PROBE_NEXT_DATE : PROBE_DATE,
-    timezone,
-  );
-  if (!startsAt || !endsAt) return slot;
+  const instants =
+    dateKey === undefined
+      ? probeDateInstants(slot, timezone)
+      : customSlotInstants(slot, dateKey, timezone);
+  if (!instants) return slot;
 
   const snapped = snapInstantsToSchedulingGrid(
-    new Date(startsAt).getTime(),
-    new Date(endsAt).getTime(),
+    instants.startsAtMs,
+    instants.endsAtMs,
   );
   const startTime = convertUtcToTimezone(
     new Date(snapped.startsAtMs).toISOString(),
@@ -149,6 +153,59 @@ export function normaliseSlotToSchedulingGrid<
   if (!startTime || !endTime) return slot;
 
   return { ...slot, startTime, endTime };
+}
+
+interface SlotInstants {
+  startsAtMs: number;
+  endsAtMs: number;
+}
+
+const toInstants = (startsAt: string, endsAt: string): SlotInstants | null =>
+  startsAt && endsAt
+    ? {
+        startsAtMs: new Date(startsAt).getTime(),
+        endsAtMs: new Date(endsAt).getTime(),
+      }
+    : null;
+
+/** A weekly slot's instants on the save probe date; null when the zone cannot resolve it. */
+function probeDateInstants(
+  slot: { startTime: string; endTime: string },
+  timezone: string,
+): SlotInstants | null {
+  return toInstants(
+    convertTimezoneToUtc(slot.startTime, PROBE_DATE, timezone),
+    convertTimezoneToUtc(
+      slot.endTime,
+      isOvernight(slot.startTime, slot.endTime) ? PROBE_NEXT_DATE : PROBE_DATE,
+      timezone,
+    ),
+  );
+}
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A custom slot's instants on its own date, an overnight end landing on the
+ * next day; null when the key is not a date or the zone cannot resolve it. The
+ * editor's snap and the save both read a custom row through this.
+ */
+function customSlotInstants(
+  slot: { startTime: string; endTime: string },
+  dateKey: string,
+  timezone: string,
+): SlotInstants | null {
+  if (!DATE_KEY.test(dateKey)) return null;
+  return toInstants(
+    convertTimezoneToUtcWithOvernight(slot.startTime, dateKey, timezone, false),
+    convertTimezoneToUtcWithOvernight(
+      slot.endTime,
+      dateKey,
+      timezone,
+      true,
+      slot.startTime,
+    ),
+  );
 }
 
 /** The line the editor shows when the grid moved a typed slot; undefined when it did not. */
@@ -297,33 +354,14 @@ function formatCustomSlot(
   dateKey: string,
   timezone: string,
 ): CustomSlotApiFormat {
-  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-  if (!dateRegex.test(dateKey)) {
+  if (!DATE_KEY.test(dateKey)) {
     throw new Error(`Invalid date format: ${dateKey}`);
   }
 
-  const startTimeUtc = convertTimezoneToUtcWithOvernight(
-    slot.startTime,
-    dateKey,
-    timezone,
-    false, // isEndTime
-  );
-
-  const endTimeUtc = convertTimezoneToUtcWithOvernight(
-    slot.endTime,
-    dateKey,
-    timezone,
-    true, // isEndTime
-    slot.startTime, // startTimeStr for overnight detection
-  );
-
-  // Throws rather than returning null, which the caller then filtered away.
-  // `convertTimezoneToUtcWithOvernight` returns "" for both an unparseable time
-  // and a caught conversion error, so a null here was indistinguishable from
-  // "this slot is fine but omitted" — and it was omitted from a SAVE payload.
-  // Dropping a boundary the consultant typed is not a degradation we get to
-  // make on their behalf. (#1125)
-  if (!startTimeUtc || !endTimeUtc) {
+  // Throws rather than dropping the slot: an empty conversion cannot be told
+  // from a slot left out on purpose, and this feeds a save payload.
+  const instants = customSlotInstants(slot, dateKey, timezone);
+  if (!instants) {
     throw new Error(
       `Could not convert slot ${slot.startTime}-${slot.endTime} on ${dateKey} to UTC in ${timezone}`,
     );
@@ -332,8 +370,8 @@ function formatCustomSlot(
   // Both boundaries in real instants, so a shift that carries the start across
   // a UTC midnight carries the end with it and the date lands where it belongs.
   const snapped = snapInstantsToSchedulingGrid(
-    new Date(startTimeUtc).getTime(),
-    new Date(endTimeUtc).getTime(),
+    instants.startsAtMs,
+    instants.endsAtMs,
   );
 
   return {

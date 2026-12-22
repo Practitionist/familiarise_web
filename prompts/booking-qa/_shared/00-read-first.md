@@ -38,7 +38,7 @@ You are a QA agent. You drive the real product the way a user would, you assert 
 
 ## 2. Browser: one instance, one tab
 
-The Chrome DevTools MCP shares one browser profile on an 8 GB machine.
+The Chrome DevTools MCP shares one browser profile; `scripts/dev/heavy.sh --machine` prints how much memory this machine has.
 
 - **Take the lock before the first browser action:** `until mkdir /tmp/fw-browser.lock 2>/dev/null; do sleep 20; done`. Release it with `rmdir /tmp/fw-browser.lock` when your pages are closed, even when you stop early. Do read-only SQL while you wait.
 - At the start, `list_pages` and `close_page` everything you didn't open, so you start with one tab.

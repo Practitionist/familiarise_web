@@ -29,6 +29,17 @@ export const OwnTicketCaseSchema: z.ZodType<OwnTicketCase> = z.object({
     })
     .nullable(),
   organization: z.object({ id: z.string(), name: z.string() }).nullable(),
+  refunds: z
+    .array(
+      z.object({
+        id: z.string(),
+        amountPaise: z.number(),
+        returnedTo: z.enum(["BANK", "ORGANISATION", "CREDITS"]),
+        state: z.enum(["ON_ITS_WAY", "REFUNDED"]),
+        settledAt: z.string().nullable(),
+      }),
+    )
+    .optional(),
   timeline: z.array(
     z.object({
       id: z.string(),

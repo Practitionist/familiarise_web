@@ -9,6 +9,7 @@ import type {
   SupportCase,
 } from "@prisma/client";
 import { newId } from "@/lib/ids/new-id";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { stripCallbackTags } from "@/lib/validation/phone";
 import {
   createOrReuseSupportCase,
@@ -108,8 +109,8 @@ export interface GrievanceCaseInput {
   };
   /** The stated name and address of a filer without an account, and whether their receipt is staged. */
   external?: { email: string; name: string; receipt: boolean };
-  /** The staff member who entered a complaint taken by phone or email, and their retry key. */
-  recordedBy?: { userId: string; clientIntakeId: string };
+  /** The staff member who entered a complaint taken by phone or email, their retry key, and when it arrived if they said. */
+  recordedBy?: { userId: string; clientIntakeId: string; receivedAt?: Date };
 }
 
 /**
@@ -122,6 +123,8 @@ export async function createGrievanceCaseTx(
   input: GrievanceCaseInput,
 ): Promise<SupportCase> {
   const now = new Date();
+  // Every clock counts from the complaint's arrival; the receipt still acknowledges it now.
+  const receivedAt = input.recordedBy?.receivedAt ?? now;
   const caseId = newId();
   const supportCase = await tx.supportCase.create({
     data: {
@@ -146,12 +149,15 @@ export async function createGrievanceCaseTx(
           kind: "CREATED",
           toValue: "OPEN",
           actorId: input.recordedBy?.userId ?? input.message.authorUserId,
+          note: input.recordedBy?.receivedAt
+            ? `Received ${formatOperatorInstant(receivedAt, "dateTime")}, as entered by the staff member who recorded it`
+            : null,
         },
       },
       lastMessageAt: now,
-      ...slaDeadlinesFor("HIGH", now),
-      ...supportDeadline("GRIEVANCE", now),
-      receivedAt: now,
+      ...slaDeadlinesFor("HIGH", receivedAt),
+      ...supportDeadline("GRIEVANCE", receivedAt),
+      receivedAt,
       ...(input.external && !input.external.receipt
         ? {}
         : receiptAcknowledgement("USER", now)),
