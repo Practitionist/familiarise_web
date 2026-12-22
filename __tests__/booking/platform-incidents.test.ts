@@ -244,6 +244,7 @@ const openEndedPlan = {
   planEndsAt: null,
   schedulingPeriodStartsAt: at(0),
   schedulingTimezone: "UTC",
+  sessionsRefunded: 0,
 };
 
 function occ(
@@ -260,6 +261,7 @@ function occ(
     outcome: "HELD",
     voidedAt: null,
     seatsSettledAt: null,
+    deletedAt: null,
     ...over,
     appointment: {
       organizationId: null,
@@ -562,7 +564,6 @@ describe("the retroactive void", () => {
         ...openEndedPlan,
         status: "COMPLETED",
         sessionsTotal: 4,
-        sessionsRefunded: 0,
         mentorshipPlan: { totalSessions: 4, durationInMonths: 3 },
       },
     });
