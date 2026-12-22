@@ -351,25 +351,26 @@ describe("baseline accepted indexes", () => {
     expect(await plan(sql)).toContain(index);
   });
 
+  // The catalog, not a plan: on near-empty tables several indexes cost the same and the planner's pick varies.
   it.each([
-    ["Refund", `"status" = 'PENDING'`, "Refund_status_"],
-    ["Payment", `"paymentStatus" = 'PENDING'`, "Payment_paymentStatus_"],
-    [
-      "Invitation",
-      `"organizationId" = '0193b2c4-0000-7000-8000-000000000001'`,
-      "Invitation_organizationId_",
-    ],
-    [
-      "Dispute",
-      `"paymentId" = '0193b2c4-0000-7000-8000-000000000002'`,
-      "Dispute_paymentId_",
-    ],
+    ["Refund", "status", "Refund_status_"],
+    ["Payment", "paymentStatus", "Payment_paymentStatus_"],
+    ["Invitation", "organizationId", "Invitation_organizationId_"],
+    ["Dispute", "paymentId", "Dispute_paymentId_"],
   ])(
-    "%s lookups on a leading column still use the composite index",
-    async (table, where, prefix) => {
-      expect(
-        await plan(`SELECT "id" FROM "${table}" WHERE ${where}`),
-      ).toContain(prefix);
+    "%s lookups by %s are served by a composite index that leads with it",
+    async (table, column, prefix) => {
+      const names = await inRolledBackTransaction(
+        (tx) =>
+          tx.$queryRaw<{ name: string }[]>`
+          SELECT i.indexrelid::regclass::text AS name
+          FROM pg_index i
+          JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+          WHERE i.indrelid = ${`"${table}"`}::regclass
+            AND a.attname = ${column}
+            AND i.indnkeyatts > 1 AND i.indpred IS NULL AND i.indisvalid`,
+      );
+      expect(names.map((row) => row.name).join(" ")).toContain(prefix);
     },
   );
 });
