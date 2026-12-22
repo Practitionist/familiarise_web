@@ -254,7 +254,6 @@ export type RecordingRowState =
   | "removed"
   | "declined"
   | "not_recorded"
-  | "preparing"
   | "expired"
   | "upcoming"
   | "before_you_joined"
