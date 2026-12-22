@@ -241,6 +241,18 @@ describe("the host's own draft class or webinar", () => {
     expect(atomIsPlaceable(atom)).toBe(false);
   });
 
+  it("is This booking on the draft's own grid, where its session may be planned again", () => {
+    const cell = draftCell(at(13));
+    const atom = describeAtom(
+      cell.startMs,
+      cell.endMs,
+      atomContext([cell], MORNING, { eventStarts: new Set([cell.startMs]) }),
+    );
+    expect(atom.statusKey).toBe("thisEvent");
+    expect(atomIsPlaceable(atom)).toBe(true);
+    expect(stateLabelOf(atom)).toBe(SLOT_STATUS_TOKENS.thisEvent.label);
+  });
+
   it.each([
     ["CLASS", "Draft class"],
     ["WEBINAR", "Draft webinar"],
