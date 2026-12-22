@@ -19,9 +19,13 @@ import {
 } from "@/components/ui/responsive-table";
 import { useToast } from "@/hooks/use-toast";
 import { recordDeductionBody } from "@/lib/backoffice/dispute-deduction";
+import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { needsTypedConfirm, TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 import {
+  answersUnrecordedShare,
   fetchRefundNeeds,
   REFUND_NEEDS_QUERY_KEY,
   refundActionLabel,
@@ -88,6 +92,8 @@ interface NeedActions {
   onRecordDeduction: (disputeRowId: string) => void;
   onReleaseHold: (holdRef: string) => void;
   onNoCreditOwed: (paymentId: string) => void;
+  onRefundShare: (item: RefundNeed) => void;
+  onNothingOwed: (item: RefundNeed) => void;
 }
 
 /** Every action an item takes, as outline buttons: its case, a refund, a figure, a hold, or its payment. */
@@ -133,6 +139,26 @@ function NeedRowActions({
           Release hold
         </Button>
       )}
+      {answersUnrecordedShare(item) && (
+        <>
+          {(item.sharePaise ?? 0) > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => actions.onRefundShare(item)}
+            >
+              Refund the share
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => actions.onNothingOwed(item)}
+          >
+            Nothing owed
+          </Button>
+        </>
+      )}
       {item.creditPlan && paymentId && (
         <Button
           size="sm"
@@ -153,6 +179,12 @@ function NeedRowActions({
   );
 }
 
+/** What the share refund dialog tells the operator before they size it. */
+function shareRefundCopy(sharePaise: number): string {
+  const figure = formatCurrencyAmount(sharePaise, "INR");
+  return `Enter what is still owed: the row's figure of ${figure} less what the refunds it lists already paid for. One refund goes to the payer under this row's own key, so a second click sends nothing more. The door refuses more than the row's figure or what is left on the payment.`;
+}
+
 /** The table's renderer for an item's actions. */
 function needRowActions(actions: NeedActions) {
   return (item: RefundNeed) => <NeedRowActions item={item} actions={actions} />;
@@ -171,6 +203,11 @@ export function RefundsNeedsAction({
   const [recording, setRecording] = useState<string | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
   const [takenEvidence, setTakenEvidence] = useState("");
+  // The row left to a person an operator is refunding, and the rupees typed.
+  const [sharing, setSharing] = useState<RefundNeed | null>(null);
+  const [shareRupees, setShareRupees] = useState("");
+  // The row left to a person an operator is answering "nothing owed".
+  const [nothingOwed, setNothingOwed] = useState<RefundNeed | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const needs = useQuery({
@@ -191,7 +228,14 @@ export function RefundsNeedsAction({
     },
     onReleaseHold: setReleasing,
     onNoCreditOwed: setClosing,
+    // Nothing is preset: the row's figure does not net the refunds it lists, which a person sizes.
+    onRefundShare: (item) => {
+      setShareRupees("");
+      setSharing(item);
+    },
+    onNothingOwed: setNothingOwed,
   };
+  const sharePaise = rupeesToPaise(shareRupees);
 
   return (
     <>
@@ -269,6 +313,70 @@ export function RefundsNeedsAction({
             </div>
           </div>
         </ConfirmDialog>
+      )}
+      {sharing !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setSharing(null)}
+          title="Refund the share left to you"
+          description={shareRefundCopy(sharing.sharePaise ?? 0)}
+          confirmLabel="Refund"
+          requireReason={{}}
+          requireTyped={
+            sharePaise !== null && needsTypedConfirm(sharePaise)
+              ? TYPED_CONFIRM_WORDS.refund
+              : undefined
+          }
+          confirmFor={`${sharing.id}:${sharePaise}`}
+          warning="The money goes back to the payer. This cannot be undone."
+          onConfirm={async ({ reason, typed }) => {
+            if (sharePaise === null || sharePaise <= 0) {
+              throw new Error(
+                "Enter the amount in rupees, like 3000 or 3000.50.",
+              );
+            }
+            await callOpsDoor("/api/admin/refunds/unrecorded-share", {
+              rowId: sharing.id,
+              paymentId: sharing.paymentId,
+              amountPaise: sharePaise,
+              reason,
+              confirm: typed,
+            });
+            toast({ title: "Refund sent" });
+            refresh();
+            setSharing(null);
+          }}
+        >
+          <div className="space-y-1">
+            <Label htmlFor="share-rupees">Amount still owed (₹)</Label>
+            <Input
+              id="share-rupees"
+              inputMode="decimal"
+              value={shareRupees}
+              onChange={(e) => setShareRupees(e.target.value)}
+            />
+          </div>
+        </ConfirmDialog>
+      )}
+      {nothingOwed !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setNothingOwed(null)}
+          title="Nothing more is owed"
+          description="No money moves. The row closes with your reason, which stays on the payment's trace. Use this only when the refunds already on the payment cover what this row asks."
+          confirmLabel="Close, nothing owed"
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            await callOpsDoor("/api/admin/refunds/unrecorded-share/close", {
+              rowId: nothingOwed.id,
+              paymentId: nothingOwed.paymentId,
+              reason,
+            });
+            toast({ title: "Closed, nothing owed" });
+            refresh();
+            setNothingOwed(null);
+          }}
+        />
       )}
       {closing !== null && (
         <ConfirmDialog

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { schedulableSessionsOf } from "@/lib/booking/entitlement";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -244,16 +243,11 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
     Boolean(subscriptionPlanId) &&
     Boolean(subscriptionId);
 
-  const totalSessions =
-    vm.group?.total ??
-    (rawSub ? schedulableSessionsOf(rawSub) : null) ??
-    vm.occurrences.filter((o) => !isDeadOccurrence(o)).length;
-  const completedSessions =
-    vm.group?.completed ??
-    vm.occurrences.filter((o) => !isDeadOccurrence(o) && isOccurrenceOver(o))
-      .length;
+  // A subscription's detail view always carries its held-sessions progress.
   const remainingSessions =
-    totalSessions > 0 ? Math.max(0, totalSessions - completedSessions) : null;
+    vm.group && vm.group.total > 0
+      ? Math.max(0, vm.group.total - vm.group.completed)
+      : null;
 
   const showLowSessionRenewalNudge =
     canRenewSubscription &&
