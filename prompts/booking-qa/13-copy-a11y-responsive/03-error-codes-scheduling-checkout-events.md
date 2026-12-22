@@ -50,6 +50,8 @@
 
 **Expect:** 409 with a sentence naming the clash (whose calendar, which time).
 
+A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_HOURS`, "<name>'s published hours don't cover <day, time>. Pick another time." (CL-48b, CL-57b, WE-51b). A closed time described as a clash, or a clash as closed hours, is **FALSE-INFO** (P2).
+
 **Probe further:** the writer report (04–06) found co-host clashes described as "your calendar" and a webinar-create 409 with no code. Record each door's sentence and whether it names the co-host.
 
 ## UX-50 — `ALREADY_ALLOCATED` (409)

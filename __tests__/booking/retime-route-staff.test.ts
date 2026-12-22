@@ -19,6 +19,10 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
+const mockViewer = { zone: "Asia/Kolkata", own: true };
+jest.mock("../../lib/time/viewer-zone-server", () => ({
+  getViewerZone: async () => mockViewer,
+}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -66,6 +70,6 @@ it("lets the host move the webinar while one seat's payment is disputed", async 
   const res = await call();
   expect(res.status).toBe(200);
   expect(mockRetime).toHaveBeenCalledWith(
-    expect.objectContaining({ appointmentId: "apt-1" }),
+    expect.objectContaining({ appointmentId: "apt-1", viewer: mockViewer }),
   );
 });

@@ -562,6 +562,22 @@ async function requestReschedule(
             );
           }
 
+          // One open reschedule per booking: a second release (a double
+          // submit, the other side, a second tab) waits for the first to end.
+          // Asked first: the open request has already released the session it names.
+          const alreadyOpen = await tx.rescheduleRequest.findFirst({
+            where: { openForAppointmentId: appointmentId },
+            select: { id: true },
+          });
+          if (alreadyOpen) {
+            throw Object.assign(
+              new Error(
+                "A reschedule request is already open for this booking.",
+              ),
+              { httpStatus: 409, code: "RESCHEDULE_ALREADY_OPEN" },
+            );
+          }
+
           // A trial has no allocator to place it later, so it always moves to
           // a named window; the confirm checks the length.
           const isTrial = derivedType === "TRIAL";
@@ -683,21 +699,6 @@ async function requestReschedule(
               httpStatus: 409,
               code: "RELEASE_ONE_WEEK",
             });
-          }
-
-          // One open reschedule per booking: a second release (a double
-          // submit, the other side, a second tab) waits for the first to end.
-          const alreadyOpen = await tx.rescheduleRequest.findFirst({
-            where: { openForAppointmentId: appointmentId },
-            select: { id: true },
-          });
-          if (alreadyOpen) {
-            throw Object.assign(
-              new Error(
-                "A reschedule request is already open for this booking.",
-              ),
-              { httpStatus: 409, code: "RESCHEDULE_ALREADY_OPEN" },
-            );
           }
 
           // The parent's status as read under the lock: the CAS below is

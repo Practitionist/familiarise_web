@@ -156,6 +156,23 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Probe further:** the move's scheduler folds H3's busy time into its preview, so the clash should be labelled before saving; a clean preview that the server then refuses is a **BUG** (P2). If the refusal copy says "your calendar", it misleads H2 (see WE-51). Also sign in as H3 and open the class's detail page: H3 must not see "Move upcoming sessions", Timings, per-session Cancel or the make-up scheduler (the routes refuse a co-instructor); H2 and anyone acting on H2's dashboard do.
 
+## CL-48b — A co-host's published hours block a series move
+
+**Setup:** H3 accepted as Co-Instructor on `qa-CL-38` and free of bookings. H3's hours cover every new start but one; run once with H3 on weekly hours and once on custom dates.
+
+**Steps:**
+
+1. As H2, open **Move upcoming sessions** and pick the pattern. Read the row for the date H3 has not published.
+2. Pick a pattern whose sessions end exactly when H3's window ends. Move.
+3. Pick a pattern that fits, leave the form open, remove one of those hours as H3, then move.
+4. Send the POST by hand with a start at the instant H3's window ends.
+
+**Expect:**
+
+- Step 1: the row reads "Outside a co-host's hours", the header counts it, and the move button is disabled. This holds when the date is outside H2's own hours too. A row reading "Open", or "Outside your hours" with the button enabled, is a **BUG** (P1).
+- Step 2: 200.
+- Steps 3 and 4: 409 `COHOST_OUTSIDE_HOURS`, "James Anderson's published hours don't cover …" with the date and time. The form reads the calendar again and marks the row. No start, `movedAt` or `retimeDeadlineAt` changes and nobody is notified.
+
 ## CL-49 — An attendee clash is flagged, not blocking
 
 **Setup:** B2 holds an H1 consultation at a time T2 one of the new starts will hit.
