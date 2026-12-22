@@ -222,6 +222,10 @@ export function OfferingField<T extends FieldValues = FieldValues>({
     control,
     compute: (values: T) => !shownWhen || Boolean(get(values, shownWhen)),
   });
+  const priceLead = useWatch({
+    control,
+    compute: (values: T) => spec.leadFor?.(values) ?? "",
+  });
   if (!shown) return null;
 
   // Composite fields own their own internal layout; they just need the cell.
@@ -240,7 +244,9 @@ export function OfferingField<T extends FieldValues = FieldValues>({
           control={control}
           priceName={spec.name}
           label={spec.label}
-          description={spec.description}
+          description={
+            [priceLead, spec.description].filter(Boolean).join(" ") || undefined
+          }
           required={spec.required}
         />
       </div>
