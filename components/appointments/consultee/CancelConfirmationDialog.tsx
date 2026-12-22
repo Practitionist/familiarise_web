@@ -109,6 +109,7 @@ export function CancelConfirmationDialog({
     isLoading: isPreviewLoading,
     isError: isPreviewError,
     error: previewError,
+    refetch: refetchPreview,
   } = useQuery<CancelRefundPreview>({
     queryKey: cancelPreviewQueryKey(quoteUrl ?? ""),
     queryFn: async () => {
@@ -171,6 +172,14 @@ export function CancelConfirmationDialog({
   const seatRefused = !!seatPreview?.seated && seatPreview.refused;
   const cancelRefusal =
     previewError instanceof CancelRefusedError ? previewError.message : null;
+  // A paid cancel confirms the refund it shows; a host's whole event binds none.
+  const cancelQuoteMissing =
+    previewEnabled &&
+    isPreviewError &&
+    !preview &&
+    !cancelRefusal &&
+    appointmentType !== "Webinar" &&
+    appointmentType !== "Class";
 
   // Every booking type can have recordings; a learner's full refund ends their access to them.
   const recordingAccessLine = (
@@ -284,9 +293,8 @@ export function CancelConfirmationDialog({
 
   /**
    * The refund line. A quote only replaces the policy sentence when the server
-   * actually produced one — a 403, a network failure or a booking the preview
-   * cannot price all fall back to saying what is still true rather than
-   * guessing at a number someone would act on.
+   * actually produced one; a preview that failed offers to load it again,
+   * since a paid cancel must confirm the figure.
    */
   const renderRefundLine = () => {
     if (isPreviewLoading) {
@@ -302,18 +310,31 @@ export function CancelConfirmationDialog({
         <p className="text-red-600 text-sm font-medium">{cancelRefusal}</p>
       );
     }
+    if (cancelQuoteMissing) {
+      return (
+        <div className="space-y-1">
+          <p className="text-muted-foreground text-sm">
+            We couldn&apos;t load the refund just now. You can cancel once it
+            has loaded.
+          </p>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto p-0 text-sm"
+            onClick={() => void refetchPreview()}
+          >
+            Try again
+          </Button>
+        </div>
+      );
+    }
     if (!preview) {
       if (asConsultant) return consultantRefundLine();
-      // A quote that timed out or 500'd is a different fact from a booking that
-      // was never priced, and the difference matters to someone deciding: one
-      // says "we can't tell you right now", the other "there is nothing to
-      // tell". Both end at the same rule, which is what still governs the click.
       return (
         <>
           <p className="text-muted-foreground text-sm">
-            {isPreviewError
-              ? "We couldn't load the refund estimate just now — the booking's cancellation policy still applies."
-              : "If a payment was captured, any refund follows the booking's cancellation policy."}
+            If a payment was captured, any refund follows the booking&apos;s
+            cancellation policy.
           </p>
           {recordingAccessLine}
         </>
@@ -520,6 +541,7 @@ export function CancelConfirmationDialog({
               isPreviewLoading ||
               isSeatPreviewLoading ||
               seatQuoteMissing ||
+              cancelQuoteMissing ||
               seatRefused ||
               !!cancelRefusal
             }

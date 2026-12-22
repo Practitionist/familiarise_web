@@ -37,6 +37,7 @@ import {
   takenStartsFrom,
 } from "@/lib/scheduling/allocationMessages";
 import { takenSlotStartsOf } from "@/lib/scheduling/allocationService";
+import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 
 interface UseConsultantEventActionsOptions {
   consultantId: string;
@@ -291,6 +292,8 @@ export function useConsultantEventActions({
         description: userMessageFrom(error, "Couldn't move the webinar"),
         variant: "destructive",
       });
+      // The picker was read before whatever the server refused.
+      void invalidateAvailability(queryClient, consultantId);
       return false;
     } finally {
       setIsLoading(false);

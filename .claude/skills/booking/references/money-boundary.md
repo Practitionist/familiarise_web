@@ -606,7 +606,11 @@ dialog's `expectedRefundPaise` (and `expectedCreditRestoresInFull` on the credit
 rail). A difference commits nothing and answers 409 `REFUND_QUOTE_CHANGED` with
 the new `refundPaise`, `refundPct` and `creditRestoresInFull`; the client
 (`lib/appointments/cancel-requote.ts`) shows the new figure and re-asks. A body
-without `expectedRefundPaise` is an older client and is accepted unbound. A retry
+without `expectedRefundPaise` on a payment that carries money or credit answers
+409 `REFUND_QUOTE_REQUIRED` with the same fields, also before any write; an unpaid
+or price-free (`isPriceFreePayment`) booking needs no figure, and a webinar or
+class cancel has none. Every dialog therefore offers no confirm until its preview
+has loaded. A retry
 after a lost response gets the committed result, not `NOT_CANCELLABLE`:
 `replayCommittedCancel` answers `replayed: true` for a booking this caller already
 cancelled, reading the keyed `Refund` row or the owed marker rather than
@@ -697,7 +701,8 @@ A published webinar is never rescheduled; its host re-times it
 (`POST /api/appointments/[appointmentId]/retime`, `retimeWebinar` in
 `lib/booking/event-retime.ts`). The session row moves in place and is stamped
 `movedAt`, and the move needs the new time at least 24 hours out and on the half
-hour (409 `RETIME_TOO_SOON`). The host and every ACCEPTED co-host must be free;
+hour (409 `RETIME_TOO_SOON`). The host and every ACCEPTED co-host must be free, and
+the time inside every such co-host's published hours (409 `COHOST_OUTSIDE_HOURS`);
 an attendee already busy then is flagged and notified, never a reason to refuse.
 The move opens a free leave: every seat bought before it may leave with a full
 refund of what is undelivered until `Webinar.retimeDeadlineAt`, which is the earlier of 7
@@ -891,6 +896,9 @@ and reverses the refunded share.
   non-cancelled session, held ones included, at two reads each: a late joiner was
   refused for a session already over, and a long class could run out of time.
   Pass the whole list to `assertConsulteeHasNoOverlappingSession`.
+- **The unbound older client.** A booking cancel without `expectedRefundPaise` was
+  once accepted at the server's own quote. It is refused with
+  `REFUND_QUOTE_REQUIRED` now, as a seat leave and a trial cancel are.
 - **`Payment.isMockPayment` as "confirmed at checkout".** Checkout once stored
   the flag for every zero-amount and org-funded sale, so the back office labelled
   them "Mock" and readers used it as the no-capture signal. The flag now means a
