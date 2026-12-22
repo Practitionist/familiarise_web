@@ -141,7 +141,7 @@ function refundProcessedSpec(
         returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
-        note: outageRefundNote(args.reason),
+        note: outageRefundNote(args.reason, Number(args.amountPaise)),
         refundPolicyUrl: absolute(`${appUrl}/refund`),
         dashboardUrl: absolute(goHref("client", "payments")),
         unsubscribeUrl: r.unsubscribeUrl,

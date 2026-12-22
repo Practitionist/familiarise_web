@@ -195,7 +195,7 @@ async function stageRefundNotice(
       ...notificationScope(payment.organizationId),
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
-      note: outageRefundNote(reason),
+      note: outageRefundNote(reason, amountPaise),
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
     },

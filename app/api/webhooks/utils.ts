@@ -1174,7 +1174,7 @@ export async function handleRefundCreated(
                   ...notificationScope(payment.organizationId),
                   amount,
                   currency: SETTLEMENT_CURRENCY,
-                  note: outageRefundNote(existingRefund.reason),
+                  note: outageRefundNote(existingRefund.reason, amount),
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
                 {
@@ -1263,7 +1263,7 @@ export async function handleRefundCreated(
                     ...notificationScope(payment.organizationId),
                     amount,
                     currency: SETTLEMENT_CURRENCY,
-                    note: outageRefundNote(reservation.reason),
+                    note: outageRefundNote(reservation.reason, amount),
                     dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                   },
                   {

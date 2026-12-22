@@ -6,31 +6,35 @@ import type {
 /** Refund reasons keep the cancellation cause, which every later refund notice reads back. */
 export type CancelSide = "consultant" | "consultee" | "staff";
 
+/** Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can be told apart. */
 export function cancelRefundReason(
   refundPct: number,
   side: CancelSide,
-  outageSessions = 0,
+  outage?: { sessions: number; refundPaise: number },
 ): string {
-  const outage =
-    outageSessions > 0
-      ? `, ${outageSessions} lost to a platform problem in full`
+  const named =
+    outage && outage.sessions > 0
+      ? `, ₹${(outage.refundPaise / 100).toFixed(2)} with ${outage.sessions} lost to a platform problem in full`
       : "";
-  return `cancellation (${refundPct}% per booking-time policy${outage}, ${side}-initiated)`;
+  return `cancellation (${refundPct}% per booking-time policy${named}, ${side}-initiated)`;
 }
 
-const OUTAGE_SESSIONS =
-  /^cancellation \(.*, (\d+) lost to a platform problem in full, /;
+const OUTAGE_REFUND =
+  /^cancellation \(.*, ₹(\d+\.\d{2}) with (\d+) lost to a platform problem in full, /;
 
-/** Sessions a cancel's refund returned in full because a platform problem took them; 0 for any other refund. */
-const outageSessionsIn = (reason: string | null | undefined): number =>
-  Number(OUTAGE_SESSIONS.exec(reason ?? "")?.[1] ?? 0);
-
-/** The sentence a refund's bell and receipt add for the sessions a platform problem took, read back from its reason. */
+/**
+ * The sentence a refund's bell, receipt and cancellation email add for the
+ * sessions a platform problem took, read back from its reason. Only a payment
+ * of the whole refund the reason names returns them in full; a smaller one (a
+ * hand refund in parts, a balance or a dispute that left less) says nothing.
+ */
 export function outageRefundNote(
   reason: string | null | undefined,
+  paidPaise: number,
 ): string | undefined {
-  const sessions = outageSessionsIn(reason);
-  if (sessions === 0) return undefined;
+  const [, rupees, count] = OUTAGE_REFUND.exec(reason ?? "") ?? [];
+  if (!rupees || paidPaise < Math.round(Number(rupees) * 100)) return undefined;
+  const sessions = Number(count);
   return `It includes ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
 }
 
@@ -136,12 +140,12 @@ export function refundNoticeKind(
  * owed refund announces that refund's cause; any other refund, its own reason.
  */
 export function noticeReason(
-  settledOwed: { reason: string } | null | undefined,
+  settledOwed: { reason: string; settledPaise: number } | null | undefined,
   reason: string | null | undefined,
 ): string | null | undefined {
   return settledOwed &&
     (refundNoticeKind(settledOwed.reason) !== null ||
-      outageRefundNote(settledOwed.reason))
+      outageRefundNote(settledOwed.reason, settledOwed.settledPaise))
     ? settledOwed.reason
     : reason;
 }

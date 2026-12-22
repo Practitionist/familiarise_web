@@ -1121,7 +1121,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                   ...notificationScope(payment.organizationId),
                   amount: requested,
                   currency: SETTLEMENT_CURRENCY,
-                  note: outageRefundNote(cause),
+                  note: outageRefundNote(cause, requested),
                   ...(input.customerReason
                     ? { reason: input.customerReason }
                     : {}),

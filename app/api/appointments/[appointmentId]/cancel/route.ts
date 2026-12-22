@@ -422,7 +422,10 @@ function cancelRefundOwed(
     paymentId,
     amountPaise: quote.refundPaise,
     key: cancelRefundKey(appointmentId, paymentId),
-    reason: cancelRefundReason(quote.refundPct, side, quote.outage.sessions),
+    reason: cancelRefundReason(quote.refundPct, side, {
+      sessions: quote.outage.sessions,
+      refundPaise: quote.refundPaise,
+    }),
   };
 }
 
@@ -1577,7 +1580,9 @@ export async function POST(
           : refund?.status === "PENDING" && refund.amountRefundedPaise > 0
             ? refundStartedText(refund.amountRefundedPaise, "INR")
             : undefined;
-      const outageNote = refundText && outageRefundNote(owed?.reason);
+      const outageNote =
+        refundText &&
+        outageRefundNote(owed?.reason, refund?.amountRefundedPaise ?? 0);
       const emailArgs = {
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,

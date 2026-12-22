@@ -151,10 +151,12 @@ already paid (a void, an incident) before it applies the tier
 (`alreadyRefundedPaise`). A plan session voided as `PLATFORM_OUTAGE` that the
 plan has not made up is priced at 100 % on every ladder: `outageVoids` less the
 sessions support refunded, never more than the sessions still undelivered, so it
-re-prices sessions the quote already counts and cannot add one. Every caller of
+re-prices sessions the quote already counts and cannot add one. Unplaced ones
+go first, then the placed one that really runs last (`startsAt` beside
+`noticeAt` in `scheduledStarts`), never the one with the most notice. Every caller of
 the quote on a plan passes it; the preview returns it as `outageSessions`, and
-the refund's reason carries the count that the email, bell and receipt read back
-(`outageRefundNote`). The public `/refund` page renders its tiers from these
+the refund's reason carries the count and the whole amount that the email, bell
+and receipt read back (`outageRefundNote`), silent on a payment of less. The public `/refund` page renders its tiers from these
 same constants, so the policy text cannot drift from the engine.
 
 A quote that restates the rule is a rule that can drift from the charge. If you

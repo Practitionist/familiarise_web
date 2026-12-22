@@ -557,7 +557,10 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     await refundBookingPayment({
       paymentId: PAYMENT_ID,
       amountPaise: 40_000,
-      reason: cancelRefundReason(40, "consultee", 2),
+      reason: cancelRefundReason(40, "consultee", {
+        sessions: 2,
+        refundPaise: 40_000,
+      }),
     });
 
     expect(mockNotifyRefundProcessed.mock.calls[0][1]).toMatchObject({
@@ -566,7 +569,10 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
     expect(mockStageRefundProcessedEmail.mock.calls[0][1]).toMatchObject({
       amountPaise: 40_000,
-      reason: cancelRefundReason(40, "consultee", 2),
+      reason: cancelRefundReason(40, "consultee", {
+        sessions: 2,
+        refundPaise: 40_000,
+      }),
     });
   });
 

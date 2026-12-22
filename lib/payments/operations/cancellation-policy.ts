@@ -162,6 +162,14 @@ export function computeRefundPct(
   return 0;
 }
 
+/** A placed plan session as a cancel prices it, in epoch ms. */
+export interface ScheduledStart {
+  /** When it really starts; a released one still without a new time sits past every placed one. */
+  startsAt: number;
+  /** The instant its notice is measured to: its start, capped by the shortest notice the learner gave when moving it. */
+  noticeAt: number;
+}
+
 /** Everything the quote needs, all of it read off `BookingRefundContext`. */
 export interface BookingRefundQuoteInput {
   /** The terms loaded from the booking's policy row; null falls back to platform. */
@@ -191,8 +199,8 @@ export interface BookingRefundQuoteInput {
   sessionsRefunded: number;
   /** #1766 — sessions delivered (COMPLETED or UNVERIFIED). */
   sessionsCompleted?: number;
-  /** One start instant (epoch ms) per session priced at a notice tier; a released session counts at its capped original start. */
-  scheduledStarts?: number[];
+  /** One entry per session priced at a notice tier. */
+  scheduledStarts?: ScheduledStart[];
   /**
    * Subscriptions only: what single sessions of this payment already got back
    * (a voided session refunded one unit), netted so no session refunds twice.
@@ -400,16 +408,17 @@ function quoteUnusedSessions(
   const owed = Math.max(0, total - input.sessionsRefunded - completed);
   const now = input.nowMs ?? Date.now();
   const scheduled = [...(input.scheduledStarts ?? [])]
-    .sort((a, b) => a - b)
+    .sort((a, b) => a.noticeAt - b.noticeAt)
     .slice(0, owed);
   const neverScheduled = Math.max(0, owed - scheduled.length);
   const noticeHours =
     scheduled.length > 0
-      ? (scheduled[0] - now) / 3_600_000
+      ? (scheduled[0].noticeAt - now) / 3_600_000
       : Number.POSITIVE_INFINITY;
 
   // The plan makes an outage up last, so its sessions are the last ones still undelivered: never more than
-  // are owed, and never one a support refund already paid for. Unplaced sessions first, then the latest placed.
+  // are owed, and never one a support refund already paid for. Unplaced sessions first, then
+  // the placed ones that really run last, whatever notice each was moved with.
   const outageOwed = Math.min(
     owed,
     Math.max(0, (input.outageVoids ?? 0) - input.sessionsRefunded),
@@ -419,7 +428,10 @@ function quoteUnusedSessions(
     policy: input.policy,
     isConsultantInitiated: input.isConsultantInitiated,
     nowMs: now,
-    starts: scheduled.slice(0, scheduled.length - outagePlaced),
+    starts: scheduled
+      .sort((a, b) => a.startsAt - b.startsAt)
+      .slice(0, scheduled.length - outagePlaced)
+      .map((s) => s.noticeAt),
     neverScheduled: neverScheduled - (outageOwed - outagePlaced),
   });
   if (outageOwed > 0)

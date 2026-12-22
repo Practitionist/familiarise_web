@@ -557,7 +557,7 @@ async function reconcilePendingRefundsUnlocked(
                   ...notificationScope(refund.payment.organizationId),
                   amount: refund.amountPaise,
                   currency: SETTLEMENT_CURRENCY,
-                  note: outageRefundNote(refund.reason),
+                  note: outageRefundNote(refund.reason, refund.amountPaise),
                   // The payer's money view, matching the other money bells.
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
@@ -838,7 +838,7 @@ async function bindGatewayRefundToPlaceholder(
               ...notificationScope(cascade.organizationId),
               amount: cascade.amountPaise,
               currency: cascade.currency,
-              note: outageRefundNote(cascade.reason),
+              note: outageRefundNote(cascade.reason, cascade.amountPaise),
               dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
             },
             {

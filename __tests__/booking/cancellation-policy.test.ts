@@ -13,6 +13,7 @@
  * tier still restores nothing.
  */
 
+import { unmoved } from "../fixtures/scheduled-starts";
 import {
   computeRefundPct,
   quoteBookingRefund,
@@ -221,7 +222,7 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
       refundablePaise: 12_000,
       sessionsTotal: 12,
       sessionsCompleted: 4,
-      scheduledStarts: [NOW + 1 * HOUR],
+      scheduledStarts: unmoved(NOW + 1 * HOUR),
       nowMs: NOW,
       ...overrides,
     });
@@ -263,7 +264,11 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
       refundablePaise: 144_000,
       sessionsTotal: 144,
       sessionsCompleted: 3,
-      scheduledStarts: [NOW + 72 * HOUR, NOW + 96 * HOUR, NOW + 120 * HOUR],
+      scheduledStarts: unmoved(
+        NOW + 72 * HOUR,
+        NOW + 96 * HOUR,
+        NOW + 120 * HOUR,
+      ),
     });
     expect(quote.refundPaise).toBe(141_000);
     expect(quote.refundPct).toBe(100);
@@ -275,7 +280,11 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
       refundablePaise: 500_000,
       sessionsTotal: 3,
       sessionsCompleted: 0,
-      scheduledStarts: [NOW + 72 * HOUR, NOW + 96 * HOUR, NOW + 120 * HOUR],
+      scheduledStarts: unmoved(
+        NOW + 72 * HOUR,
+        NOW + 96 * HOUR,
+        NOW + 120 * HOUR,
+      ),
     });
     expect(quote.refundPaise).toBe(500_000);
     expect(quote.prorated).toBe(false);
@@ -326,7 +335,7 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
       ["already refunded on its own", { alreadyRefundedPaise: 1_000 }, 0, 0],
       [
         "its replacement placed in an hour",
-        { sessionsCompleted: 3, scheduledStarts: [NOW + HOUR] },
+        { sessionsCompleted: 3, scheduledStarts: unmoved(NOW + HOUR) },
         1_000,
         1,
       ],
@@ -347,7 +356,7 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
         four({
           policy: null,
           sessionsCompleted: 2,
-          scheduledStarts: [NOW + HOUR, NOW + 3 * HOUR],
+          scheduledStarts: unmoved(NOW + HOUR, NOW + 3 * HOUR),
         }).refundPaise,
       ).toBe(1_000);
     });

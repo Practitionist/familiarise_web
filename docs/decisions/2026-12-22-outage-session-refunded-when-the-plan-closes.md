@@ -12,8 +12,8 @@ A platform problem voids a paid session of a mentorship plan as `PLATFORM_OUTAGE
 ## Decision
 
 1. **Full share, whatever the terms.** When the plan closes before the session was made up, that session is refunded at its full share of the price. The other sessions follow the plan's terms. Example: 4 sessions for ₹4,000 on a no-refund plan, one ruined; a cancel refunds ₹1,000.
-2. **One rule for "made up".** The plan makes an outage up last. The ruined sessions still owed are `min(outage voids − sessions support already refunded, sessions still undelivered)`.
-3. **The same figure everywhere.** The quote shown before the cancel is the refund, and the dialog, the cancellation email, the bell and the receipt name the session.
+2. **One rule for "made up".** The plan makes an outage up last: an unplaced session first, then the placed one that really runs last, whatever notice the learner moved it with. Every other session keeps its own notice. The ruined sessions still owed are `min(outage voids − sessions support already refunded, sessions still undelivered)`.
+3. **The same figure everywhere.** The quote shown before the cancel is the refund, and the dialog, the cancellation email, the bell and the receipt name the session. A payment of less than the whole refund (a hand refund in parts, a balance or a dispute that left less) never says the session came back in full.
 4. **The payer's own rail.** An organisation's payment goes back to the organisation. Referral credit cannot be split, so an operator returns that session's credit. The expert's earning and the ledger reverse the same share.
 
 ## Why this rule and not another
