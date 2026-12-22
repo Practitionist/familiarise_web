@@ -66,6 +66,15 @@ import {
   buildDeadHoldFilter,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "../../utils/scheduling-engine/occupancyPolicy";
+import {
+  eventAppointment,
+  HOST,
+  NOW,
+  occupancyDb,
+  SESSION,
+} from "../fixtures/draft-hold-world";
+import { freezeDateAt } from "../fixtures/frozen-date";
+import type { Row } from "../fixtures/mem-db";
 
 describe("reconcile-occurrence-availability × tentative-clear race (#1424)", () => {
   it("skips a slot whose completion status changed after the cohort read", async () => {
@@ -317,6 +326,115 @@ describe("reconcile-occurrence-availability × double-booking scan", () => {
     expect(where.startsAt.lt.getTime() - now.getTime()).toBe(
       60 * 24 * 60 * 60 * 1000,
     );
+  });
+
+  describe("a draft class's session", () => {
+    const owner = {
+      id: HOST.profileId,
+      user: { id: HOST.userId, name: "Hannah" },
+    };
+    /** The host's draft class, readable as the scan resolves its expert. */
+    const draftClass = (session: Row = {}) => {
+      const appointment = eventAppointment({
+        id: "draft",
+        sessions: [session],
+      });
+      Object.assign((appointment.class as { classPlan: Row }).classPlan, {
+        expertProfile: owner,
+      });
+      return appointment;
+    };
+    /** Another booking of the host's at the draft session's hour. */
+    const booking = (kind: Row, isTentative: boolean): Row => {
+      const appointment: Row = {
+        id: "booking",
+        consultation: null,
+        mentorship: null,
+        webinar: null,
+        class: null,
+        trial: null,
+        participants: [],
+        payments: [],
+        rescheduleRequests: [],
+        ...kind,
+      };
+      appointment.occurrences = [
+        {
+          id: "booking-session",
+          appointmentId: "booking",
+          appointment,
+          ...SESSION,
+          isTentative,
+          deletedAt: null,
+          hostCancelledAt: null,
+          completionStatus: "SCHEDULED",
+        },
+      ];
+      return appointment;
+    };
+    const SOLD_SESSION = booking(
+      {
+        consultation: {
+          status: "APPROVED",
+          consultationPlan: { expertProfile: owner },
+        },
+      },
+      false,
+    );
+    const UNPAID_TRIAL_HOLD = booking(
+      {
+        trial: {
+          status: "AWAITING_PAYMENT",
+          expertProfileId: HOST.profileId,
+          expertProfile: owner,
+        },
+      },
+      true,
+    );
+    /** One run over `appointments`, the scan's page answered by its own where. */
+    const scan = (appointments: Row[]) => {
+      occurrenceFindMany
+        .mockResolvedValueOnce([])
+        .mockImplementationOnce(
+          occupancyDb(appointments).appointmentOccurrence.findMany,
+        );
+      (
+        prisma as unknown as { systemEvent: { findFirst: jest.Mock } }
+      ).systemEvent = { findFirst: jest.fn().mockResolvedValue(null) };
+      return reconcileOccurrenceAvailability();
+    };
+
+    beforeEach(() => {
+      freezeDateAt(NOW.toISOString());
+      recordSystemErrorSafe.mockClear();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it("raises nothing while it is tentative, even over a sold session", async () => {
+      const result = await scan([
+        draftClass({ isTentative: true }),
+        SOLD_SESSION,
+      ]);
+      expect(result.doubleBookingsDetected).toBe(0);
+      expect(recordSystemErrorSafe).not.toHaveBeenCalled();
+    });
+
+    it("once confirmed, is reported once against a live hold on its time and named as a draft", async () => {
+      const result = await scan([draftClass(), UNPAID_TRIAL_HOLD]);
+      expect(result.doubleBookings).toEqual([
+        expect.objectContaining({
+          consultantId: HOST.userId,
+          appointments: ["draft", "booking"],
+        }),
+      ]);
+      expect(recordSystemErrorSafe).toHaveBeenCalledTimes(1);
+      expect(recordSystemErrorSafe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          summary: `double-booking detected for consultant ${HOST.profileId}`,
+          context: expect.objectContaining({ eventStatuses: ["DRAFT", null] }),
+        }),
+      );
+    });
   });
 
   it("still reports a true overlap between the rows it reads", async () => {
