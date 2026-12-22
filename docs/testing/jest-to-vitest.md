@@ -11,7 +11,7 @@ The unit suite is moving from Jest to Vitest in batches. Until the last file has
 | `*.db.test.ts`                 | Jest, against Postgres       | `jest.db.config.ts`                            |
 | a helper `x.vt.ts[x]`          | the Vitest copy of `x.ts[x]` | kept until the last Jest user of `x` has moved |
 
-New tests are Vitest tests. The last step of the migration renames `.vt.test` back to `.test`.
+New tests are Vitest tests: the Jest ratchet (`scripts/ci/check-jest-ratchet.ts`) fails a pull request that raises the number of Jest test files. The last step of the migration renames `.vt.test` back to `.test`.
 
 ## Commands
 
