@@ -179,9 +179,9 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 ## UX-35 — `REFUND_QUOTE_CHANGED` and `REFUND_QUOTE_REQUIRED` (409)
 
-**Trigger:** CO-75 (move `startsAt` across a tier between dialog and confirm); TR-35 / a paid trial PATCH (`REFUND_QUOTE_REQUIRED`: "This trial was paid for. Cancel it from the cancel dialog, which shows the refund first.").
+**Trigger:** CO-75 (move `startsAt` across a tier between dialog and confirm); TR-35 / a paid trial PATCH (`REFUND_QUOTE_REQUIRED`: "This trial was paid for. Cancel it from the cancel dialog, which shows the refund first."); MO-17 (a paid booking cancel with no figure: "Check the refund for this booking, then confirm again.").
 
-**Expect:** the dialog refreshes with the new quote and says why; nothing committed.
+**Expect:** the dialog refreshes with the new quote and says why; nothing committed. `REFUND_QUOTE_REQUIRED` toasts "Check the refund first", never "The refund has changed".
 
 **Probe further:** does the new quote say what changed ("The refund is now ₹250 because the session is under 24 h away")? A bare "quote changed" is **MISSED-OPPORTUNITY**.
 

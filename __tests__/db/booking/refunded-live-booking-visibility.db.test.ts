@@ -132,7 +132,10 @@ const cancelAsBuyer = (appointmentId: string) =>
       `http://localhost/api/appointments/${appointmentId}/cancel`,
       {
         method: "POST",
-        body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
+        body: JSON.stringify({
+          reason: "SCHEDULE_CONFLICT",
+          expectedRefundPaise: PRICE_PAISE,
+        }),
         headers: { "Content-Type": "application/json" },
       },
     ),

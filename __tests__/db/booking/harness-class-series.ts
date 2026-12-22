@@ -3,8 +3,6 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { GET as preview } from "../../../app/api/appointments/[appointmentId]/cancel/preview/route";
-import { CancelRefundPreviewSchema } from "../../../schemas/appointments";
 import {
   HOUR_MS,
   seedHost,
@@ -13,6 +11,7 @@ import {
 } from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
 import { sessionUser } from "./harness-session";
+import { previewedCancel, shownCancelBody } from "./harness-cancel-quote";
 import { grantPlatformCancel } from "../../../lib/booking/platform-cancel";
 import { classEnrolmentFrom } from "../../../lib/booking/class-enrolment";
 
@@ -188,13 +187,17 @@ const learnerSession = (learner: SeededConsultee) => ({
   name: "Learner",
 });
 
-/** The learner cancels their booking through the real cancel route, bound to the figure they were `shown`. */
-export function learnerCancels(
+/** The learner cancels their booking through the real cancel route, bound to the figure they were `shown`, or to the one the dialog shows now. */
+export async function learnerCancels(
   learner: SeededConsultee,
   appointmentId: string,
   shown?: { expectedRefundPaise?: number },
 ) {
-  return cancelAs(learnerSession(learner), appointmentId, undefined, shown);
+  const session = learnerSession(learner);
+  sessionUser.current = session;
+  sessionUser.privileged = false;
+  const confirmed = shown ?? (await shownCancelBody(appointmentId));
+  return cancelAs(session, appointmentId, undefined, confirmed);
 }
 
 /** What the real cancel preview shows the learner before they confirm. */
@@ -204,13 +207,7 @@ export async function learnerPreviews(
 ) {
   sessionUser.current = learnerSession(learner);
   sessionUser.privileged = false;
-  const res = await preview(
-    new Request(
-      `http://localhost/api/appointments/${appointmentId}/cancel/preview`,
-    ),
-    { params: Promise.resolve({ appointmentId }) },
-  );
-  return CancelRefundPreviewSchema.parse(await res.json());
+  return previewedCancel(appointmentId);
 }
 
 /** An admin who is not a party cancels the whole class through the audited platform door. */

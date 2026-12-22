@@ -35,6 +35,7 @@ import {
   cancelRefusalFrom,
   CancelRefusedError,
   readRefundQuoteChanged,
+  refundChangedToast,
   refundNowSentence,
   shownQuoteBody,
 } from "@/lib/appointments/cancel-requote";
@@ -101,7 +102,10 @@ async function postJson(
   return json;
 }
 
-function RefundQuote({ appointmentId }: Readonly<{ appointmentId: string }>) {
+function RefundQuote({
+  appointmentId,
+  wholeEvent,
+}: Readonly<{ appointmentId: string; wholeEvent: boolean }>) {
   const url = cancelPreviewUrl(appointmentId);
   const quote = useQuery<CancelRefundPreview>({
     queryKey: cancelPreviewQueryKey(url),
@@ -126,6 +130,24 @@ function RefundQuote({ appointmentId }: Readonly<{ appointmentId: string }>) {
   }
   if (quote.error instanceof CancelRefusedError) {
     return <p className="text-sm text-destructive">{quote.error.message}</p>;
+  }
+  if (quote.isError && !wholeEvent) {
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-muted-foreground">
+          We couldn&apos;t load the refund just now. You can cancel once it has
+          loaded.
+        </p>
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto p-0 text-sm"
+          onClick={() => void quote.refetch()}
+        >
+          Try again
+        </Button>
+      </div>
+    );
   }
   if (quote.isError) {
     return (
@@ -182,6 +204,8 @@ export function OrgActorDetail({
   const status = fullStatus ? bookingStatusBadge(fullStatus) : null;
 
   const queryClient = useQueryClient();
+  // A webinar or class cancel refunds every seat and binds no figure.
+  const wholeEvent = meta.kind === "WEBINAR" || meta.kind === "CLASS";
   const cancel = async () => {
     // The click carries the quote the dialog showed; a different server quote
     // answers 409 with the new figure, which re-renders the dialog.
@@ -189,6 +213,15 @@ export function OrgActorDetail({
     const shown = queryClient.getQueryData<CancelRefundPreview>(
       cancelPreviewQueryKey(previewUrl),
     );
+    if (!shown && !wholeEvent) {
+      const { error } =
+        queryClient.getQueryState(cancelPreviewQueryKey(previewUrl)) ?? {};
+      throw error instanceof CancelRefusedError
+        ? error
+        : new Error(
+            "The refund hasn't loaded yet. Load it, then confirm again.",
+          );
+    }
     const res = await fetchWithIdentity(
       `/api/appointments/${appointmentId}/cancel`,
       {
@@ -214,7 +247,7 @@ export function OrgActorDetail({
       if (requote) {
         const currency = applyRefundRequote(queryClient, previewUrl, requote);
         throw new Error(
-          `The refund has changed. ${refundNowSentence(requote, currency)} Check it and confirm again.`,
+          `${refundChangedToast(requote, currency).title}. ${refundNowSentence(requote, currency)} Check it and confirm again.`,
         );
       }
       throw new Error(errorMessageFromBody(json, "That didn't go through."));
@@ -341,7 +374,12 @@ export function OrgActorDetail({
                 onConfirm={cancel}
                 trigger={<Button variant="destructive">Cancel booking</Button>}
               >
-                {cancelOpen && <RefundQuote appointmentId={appointmentId} />}
+                {cancelOpen && (
+                  <RefundQuote
+                    appointmentId={appointmentId}
+                    wholeEvent={wholeEvent}
+                  />
+                )}
               </ConfirmDialog>
             )}
           </div>

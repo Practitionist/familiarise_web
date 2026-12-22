@@ -54,7 +54,7 @@ it("names the refund the click will pay, not the original charge", async () => {
 it("keeps the reliability warning when the quote cannot be loaded", async () => {
   respond(500, {});
   openAsConsultant();
-  await screen.findByText(/If they paid, Priya gets a full refund/);
+  await screen.findByRole("button", { name: "Try again" });
   expect(screen.getByText(EXPERT_CANCEL_RELIABILITY_LINE)).toBeTruthy();
 });
 
