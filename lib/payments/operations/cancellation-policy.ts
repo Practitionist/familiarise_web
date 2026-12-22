@@ -206,7 +206,7 @@ export interface BookingRefundQuoteInput {
    * (a voided session refunded one unit), netted so no session refunds twice.
    */
   alreadyRefundedPaise?: number;
-  /** Subscriptions only: sessions a platform problem voided; the ones the plan has not made up come back in full. */
+  /** Subscriptions only: sessions a platform problem voided and no refund paid by name; the ones the plan has not made up come back in full. */
   outageVoids?: number;
   /** The instant the notice is measured from; defaults to now. */
   nowMs?: number;
@@ -280,7 +280,7 @@ const NO_OUTAGE = { sessions: 0, paise: 0 } as const;
 /**
  * Sessions per notice tier, keyed by basis points. Each scheduled session sits
  * at its own tier; the never-scheduled remainder has infinite notice, and a
- * start in `fullStarts` (a session the host moved, #1780) refunds at 100 %.
+ * start in `fullStarts` (a session the host moved, an outage's make-up) refunds at 100 %.
  */
 function sessionsByTier(args: {
   policy: CancellationPolicyTerms | null;
@@ -321,7 +321,7 @@ function sessionsByTier(args: {
 /**
  * #1780 (D-4) — what leaving a class series mid-way refunds one seat: each
  * remaining session it holds at its own notice tier, the never-scheduled rest
- * at infinite notice, a host-moved next session at 100 %, less the units
+ * at infinite notice, a host-moved next session and an outage's make-up at 100 %, less the units
  * already refunded per session (make-up lapses and skips, `occ:*` keys). The
  * floor is per tier over `unit`, so Σ refunds ≤ unit × undelivered sessions.
  */
@@ -336,6 +336,8 @@ export function quoteClassSeatRefund(input: {
   neverScheduled: number;
   /** Starts (epoch ms) the host moved after this seat was bought. */
   movedStartsMs?: number[];
+  /** Starts of make-ups that replace a session lost to a platform problem. */
+  outageMakeUpStartsMs?: number[];
   alreadyRefundedPaise?: number;
   refundablePaise: number;
   nowMs?: number;
@@ -348,7 +350,10 @@ export function quoteClassSeatRefund(input: {
     nowMs,
     starts,
     neverScheduled: input.neverScheduled,
-    fullStarts: new Set(input.movedStartsMs ?? []),
+    fullStarts: new Set([
+      ...(input.movedStartsMs ?? []),
+      ...(input.outageMakeUpStartsMs ?? []),
+    ]),
   });
   let owed = BigInt(0);
   perBps.forEach((n, bps) => {
@@ -416,13 +421,9 @@ function quoteUnusedSessions(
       ? (scheduled[0].noticeAt - now) / 3_600_000
       : Number.POSITIVE_INFINITY;
 
-  // The plan makes an outage up last, so its sessions are the last ones still undelivered: never more than
-  // are owed, and never one a support refund already paid for. Unplaced sessions first, then
-  // the placed ones that really run last, whatever notice each was moved with.
-  const outageOwed = Math.min(
-    owed,
-    Math.max(0, (input.outageVoids ?? 0) - input.sessionsRefunded),
-  );
+  // The plan makes an outage up last, so its sessions are the last ones still undelivered, never more than
+  // are owed. Unplaced sessions first, then the placed ones that really run last, whatever notice each was moved with.
+  const outageOwed = Math.min(owed, input.outageVoids ?? 0);
   const outagePlaced = Math.max(0, outageOwed - neverScheduled);
   const perBps = sessionsByTier({
     policy: input.policy,
@@ -476,6 +477,30 @@ function namedOutage(
   return sessions > 0 && share(sessions) > 0
     ? { sessions, paise: share(sessions) }
     : NO_OUTAGE;
+}
+
+/** Sessions a platform problem had already ruined when a plan was cancelled, found out only afterwards. */
+export interface LateOutages {
+  /** Starts of sessions that had ended with no verdict: the cancel priced them as still placed. */
+  endedStarts: readonly number[];
+  /** Sessions already void under another verdict: the cancel priced them as unplaced. */
+  voids: number;
+}
+
+/** The quote a plan's cancel would have given had it known of these outages; its excess over the first one is still owed. */
+export function requoteWithLateOutages(
+  input: BookingRefundQuoteInput,
+  late: LateOutages,
+): BookingRefundQuote {
+  const ended = new Set(late.endedStarts);
+  return quoteBookingRefund({
+    ...input,
+    // A voided session has no place left: it returns to the unplaced ones.
+    scheduledStarts: input.scheduledStarts?.filter(
+      (s) => !ended.has(s.startsAt),
+    ),
+    outageVoids: (input.outageVoids ?? 0) + ended.size + late.voids,
+  });
 }
 
 export function quoteBookingRefund(

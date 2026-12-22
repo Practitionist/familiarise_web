@@ -18,6 +18,7 @@ import {
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   cancelUnstartedMakeUp,
+  occurrenceRefundKey,
   onClassSessionVoided,
   onClassVoidConfirmed,
 } from "@/lib/booking/class-sessions";
@@ -51,7 +52,6 @@ import {
   settleOccurrenceAttendance,
   type AttendanceSettlement,
 } from "@/lib/meetings/settle-attendance";
-import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import {
   isAgedNeedsHuman,
   isNegativeMoneyOutcome,
@@ -80,6 +80,15 @@ import {
   type SessionNoShowRefund,
 } from "@/lib/booking/consultant-no-show";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
+import { refundPaidForPaise } from "@/lib/booking/class-series";
+import { lateOutageShortfall, readPlanClose } from "@/lib/booking/late-outage";
+import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
+import {
+  driveRefundOwed,
+  heldMarkerRefusal,
+  stampRefundOwed,
+  type RefundOwedMarker,
+} from "@/lib/payments/operations/refund-owed";
 import {
   applyPlanNoShowTx,
   finishPlanNoShow,
@@ -125,27 +134,29 @@ const DECIDED = new Set<OccurrenceCompletionStatus>([
   "VOIDED",
 ]);
 
-/** A keyed refund for this occurrence that moved, or is moving, money. */
+/** Whether money moved, or is moving, for this session: a refund under a key that names it, or a hand refund recorded as paying one. */
 export async function voidRefundExists(
   tx: Pick<Tx, "refund">,
   occurrenceId: string,
-) {
-  const row = await tx.refund.findFirst({
+): Promise<boolean> {
+  const refunds = await tx.refund.findMany({
     where: {
       status: { notIn: ["FAILED", "CANCELLED"] },
-      OR: [
-        { dedupeKey: { startsWith: `occ:${occurrenceId}:` } },
-        {
-          dedupeKey: {
-            startsWith: INCIDENT_REFUND_KEY_PREFIX,
-            contains: `:${occurrenceId}:`,
-          },
-        },
-      ],
+      payment: { appointment: { occurrences: { some: { id: occurrenceId } } } },
     },
-    select: { id: true },
+    select: {
+      paymentId: true,
+      dedupeKey: true,
+      amountPaise: true,
+      metadata: true,
+    },
   });
-  return row !== null;
+  return refunds.some(
+    (r) =>
+      refundPaidForPaise(r, r.paymentId, (key) =>
+        refundNamesSession(key, occurrenceId),
+      ) > 0,
+  );
 }
 
 const OVERTURN_SELECT = {
@@ -164,6 +175,7 @@ const OVERTURN_SELECT = {
   appointment: {
     select: {
       classId: true,
+      mentorshipId: true,
       organizationId: true,
       consultation: {
         select: {
@@ -216,9 +228,23 @@ function assertDecided(
   }
 }
 
+/** Whether a payment of the booking still owes a refund that names this session. */
+async function voidRefundOwed(
+  tx: Pick<Tx, "payment">,
+  occ: { id: string; appointmentId: string },
+): Promise<boolean> {
+  const owing = await tx.payment.findMany({
+    where: { appointmentId: occ.appointmentId, refundOwedKey: { not: null } },
+    select: { refundOwedKey: true },
+  });
+  return owing.some(
+    (p) => !!p.refundOwedKey && refundNamesSession(p.refundOwedKey, occ.id),
+  );
+}
+
 /**
- * An un-void is refused once its make-up or refund was honoured, or a make-up
- * holds the ordinal the un-voided row would take back.
+ * An un-void is refused once its make-up or refund was honoured or is owed, or a
+ * make-up holds the ordinal the un-voided row would take back.
  */
 async function assertUnvoidable(tx: Tx, occ: OverturnRow) {
   const makeUp = await tx.appointmentOccurrence.findFirst({
@@ -231,7 +257,12 @@ async function assertUnvoidable(tx: Tx, occ: OverturnRow) {
     },
     select: { id: true },
   });
-  if (occ.seatsSettledAt || makeUp || (await voidRefundExists(tx, occ.id))) {
+  if (
+    occ.seatsSettledAt ||
+    makeUp ||
+    (await voidRefundExists(tx, occ.id)) ||
+    (await voidRefundOwed(tx, occ))
+  ) {
     throw new OpsRefusal(
       "OUTCOME_SETTLED",
       "This void was already made up or refunded, so it can no longer be overturned.",
@@ -706,6 +737,42 @@ async function flushReviewedNotices(
   );
 }
 
+/** Ruling a void an outage after the learner's cancel owes what the cancel left of its share, under the session's own key. */
+async function oweRuledOutageTx(
+  tx: Tx,
+  occ: OverturnRow,
+): Promise<RefundOwedMarker | null> {
+  const { mentorship: plan, mentorshipId } = occ.appointment;
+  const close =
+    plan && mentorshipId
+      ? await readPlanClose(
+          tx,
+          { mentorshipId, status: plan.status },
+          occ.appointmentId,
+        )
+      : null;
+  if (!close?.cancel) return null;
+  const short = await lateOutageShortfall(tx, occ, close, {
+    paymentId: close.cancel.paymentId,
+    sessionsTotal: close.cancel.quote.sessionsTotal,
+  });
+  if (short.kind !== "owed") return null;
+  const marker: RefundOwedMarker = {
+    paymentId: short.paymentId,
+    amountPaise: short.amountPaise,
+    key: occurrenceRefundKey(occ.id, short.paymentId),
+    reason:
+      "a session of a cancelled plan ruled lost to a platform problem, the rest of its share of the price",
+  };
+  // Another refund still owed on the payment goes first; nothing is ruled until it is done.
+  if (!(await stampRefundOwed(tx, marker))) {
+    throw await heldMarkerRefusal(tx, marker.paymentId, {
+      occurrenceId: occ.id,
+    });
+  }
+  return marker;
+}
+
 /** Overturn one past session's outcome; the status follows the outcome. */
 export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   const now = args.now ?? new Date();
@@ -797,6 +864,12 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   const driveRefund = refund
     ? await oweSessionRefund(tx, occ, refund, now)
     : null;
+  const lateOutage =
+    occ.completionStatus === "VOIDED" &&
+    args.outcome === "PLATFORM_OUTAGE" &&
+    plan?.status === "CANCELLED"
+      ? await oweRuledOutageTx(tx, occ)
+      : null;
   const reviewed = await stageReviewedNotices(tx, occ, args);
   return {
     before: { completionStatus: occ.completionStatus, outcome: occ.outcome },
@@ -806,6 +879,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
       voided ||
       makeUp?.bells.length ||
       driveRefund ||
+      lateOutage ||
       reviewed ||
       planNoShow ||
       cycle
@@ -830,6 +904,8 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
               );
             }
             await driveRefund?.();
+            // A failed drive stays on its marker for the retry sweep.
+            if (lateOutage) await driveRefundOwed(lateOutage);
             await flushReviewedNotices(reviewed);
           }
         : undefined,
