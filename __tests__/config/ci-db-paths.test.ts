@@ -2,8 +2,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// The `db` output of ci.yaml's "Select changed files" step decides whether the
-// sidecar guard and the database tier run; this reads its grep pattern as written.
+// The `db` output of ci.yaml's `changes` job decides whether the database tier
+// runs; this reads its grep pattern as written.
 function dbPathPattern(): RegExp {
   const workflow = readFileSync(
     path.join(__dirname, "../../.github/workflows/ci.yaml"),
@@ -30,14 +30,34 @@ it.each([
   "scripts/ci/migration-ddl-exceptions.json",
   "prisma/migrations/0_baseline/migration.sql",
   "__tests__/db/session-time-zone.db.test.ts",
+  "lib/payments/operations/event-refunds.ts",
+  "lib/booking/allocation/manual.ts",
+  "lib/backoffice/x.ts",
+  "lib/stream/x.ts",
+  "lib/support/x.ts",
+  "lib/email/x.ts",
+  "lib/compliance/gst.ts",
+  "lib/cron/with-cron-lock.ts",
+  "utils/appointmentlock.ts",
+  "schemas/checkout.ts",
+  "actions/stream/x.ts",
+  "jobs/email/x.ts",
+  "scripts/appointments/x.ts",
+  "app/api/checkout/route.ts",
+  "jest.db.config.ts",
+  "package-lock.json",
+  ".github/workflows/ci.yaml",
+  ".github/actions/setup-app/action.yml",
 ])("runs the database checks when %s changes", (file) => {
   expect(dbPathPattern().test(file)).toBe(true);
 });
 
 it.each([
-  "lib/prisma-helpers.ts",
-  "lib/payments/core/razorpay.ts",
-  "scripts/ci/check-docs-drift.ts",
+  "components/ui/button.tsx",
+  "app/explore/page.tsx",
+  "__tests__/payments/x.test.ts",
+  "public/logo.svg",
+  ".github/workflows/knip.yml",
 ])("skips them for %s", (file) => {
   expect(dbPathPattern().test(file)).toBe(false);
 });

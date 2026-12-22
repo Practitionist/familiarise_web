@@ -1,11 +1,9 @@
 # The #874 load gate — the exit gate for the #837 and #1169 hardening trains.
 #
-# workflow_dispatch ONLY. There is no schedule and no pull-request trigger, for
-# two reasons. Actions minutes are tight (#866), and — the one that matters —
-# ONE Supabase project serves both dev and production, so every run of this
-# workflow writes production rows: real appointments on real calendars, real
-# seats on real events, and real earnings lines. A gate that fired on its own
-# would be a recurring production incident.
+# workflow_dispatch ONLY, with no schedule and no pull-request trigger: ONE Supabase
+# project serves both dev and production, so every run of this workflow writes
+# production rows (appointments, seats, earnings lines). A gate that fired on its
+# own would be a recurring production incident.
 #
 # Read docs/enterprise/50-operations/09-load-gate-runbook.md before dispatching.
 # The cleanup job runs after every scenario and its failure fails the workflow.
