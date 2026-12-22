@@ -512,10 +512,11 @@ export async function PATCH(
                 });
               }
               // Staged only on the plan's first approval; a required render failure rolls it back.
-              const args = startedArgs(subscription);
-              const startedNotice = args
-                ? await stageSubscriptionStartedTx(tx, args, preparedStarted)
-                : null;
+              const startedNotice = await stageSubscriptionStartedTx(
+                tx,
+                startedArgs(subscription),
+                preparedStarted,
+              );
               return {
                 data: subscription,
                 duplicate: false,
@@ -591,10 +592,10 @@ export async function PATCH(
         if (approved) await scheduleChatPass("APPOINTMENT", approved.id);
       }
 
-      // Return success response (exclude emailData from response)
+      // Named fields only: the result also carries the staged bells and rendered emails.
       return NextResponse.json({
-        ...result,
         data: withPlanCurrency(result.data),
+        duplicate: result.duplicate,
         refund: rejectionRefund,
       });
     } catch (error) {

@@ -196,6 +196,17 @@ const startedRows = (plan: Plan) =>
 const startedBells = (plan: Plan) =>
   bellRows(STARTED_BELL, [plan.learner.userId])();
 const toldOnce = (plan: Plan) => requiredFor([plan.learner.userId]);
+/** What the started bell carries, which the inbox tabs filter on. */
+const startedBellPayload = async (plan: Plan) =>
+  (
+    await prisma.notificationOutbox.findFirstOrThrow({
+      where: {
+        workflowId: STARTED_BELL,
+        recipients: { has: plan.learner.userId },
+      },
+      select: { payload: true },
+    })
+  ).payload;
 
 const countBy = (keys: string[]) =>
   keys.reduce<Record<string, number>>(
@@ -239,6 +250,10 @@ describe("the allocator's first approval of a plan", () => {
     });
     expect(row.status).toBe("PENDING");
     expect(row.htmlBody).toContain("/dashboard/go/client/appointments");
+    expect(await startedBellPayload(plan)).toMatchObject({
+      scope: "personal",
+      organizationId: null,
+    });
   });
 
   it.each(EMAIL_FAULTS)(
@@ -347,7 +362,17 @@ describe("never a second started email for one plan", () => {
     expect(await detailApprove(viaAllocator)).toMatchObject({ status: 200 });
 
     const viaDetail = await requestedPlan();
-    expect((await detailApprove(viaDetail)).status).toBe(200);
+    const approved = await detailApprove(viaDetail);
+    expect(approved.status).toBe(200);
+    // The expert's answer names the plan only: the learner's staged bell and email stay on the server.
+    expect(Object.keys(approved.body as object).sort()).toEqual([
+      "data",
+      "duplicate",
+      "refund",
+    ]);
+    expect(JSON.stringify(approved.body)).not.toMatch(
+      /<html|htmlBody|"bells"|"emails"/,
+    );
     succeeded(await placeByHand(viaDetail, 12, true));
 
     for (const plan of [viaAllocator, viaDetail]) {
@@ -554,6 +579,10 @@ describe("an organisation-funded plan", () => {
     expect(htmlBody).toContain(
       `/dashboard/organization/${org.id}/appointments`,
     );
+    expect(await startedBellPayload(plan)).toMatchObject({
+      scope: "org",
+      organizationId: org.id,
+    });
     for (const member of [owner, maintainer]) {
       expect(await received(member.userId)).toEqual({ emails: {}, bells: {} });
     }

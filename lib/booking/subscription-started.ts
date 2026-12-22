@@ -3,6 +3,7 @@
 
 import type { Tx } from "@/lib/prisma";
 import { notifySubscriptionStarted } from "@/lib/novu";
+import { notificationScope } from "@/lib/novu/workflows";
 import { buyerBookingsHref } from "@/lib/novu/resolve-href";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import type { SubscriptionLifecycleEmailArgs } from "@/lib/email/senders/booking";
@@ -64,10 +65,10 @@ async function isFirstApproval(tx: Tx, mentorshipId: string): Promise<boolean> {
  */
 export async function stageSubscriptionStartedTx(
   tx: Tx,
-  args: SubscriptionStartedArgs,
+  args: SubscriptionStartedArgs | null,
   pre?: PreparedSpecEmails | null,
 ): Promise<StagedNotificationBundle> {
-  if (!(await isFirstApproval(tx, args.mentorshipId))) return {};
+  if (!args || !(await isFirstApproval(tx, args.mentorshipId))) return {};
   const email = emailArgs(args);
   const bell = await notifySubscriptionStarted(
     args.learnerUserId,
@@ -77,6 +78,7 @@ export async function stageSubscriptionStartedTx(
       consultantName: args.consultantName,
       consulteeName: args.learnerName ?? undefined,
       dashboardUrl: email.dashboardUrl,
+      ...notificationScope(args.organizationId),
     },
     `sub:${args.mentorshipId}:started`,
     { tx },
