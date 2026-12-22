@@ -6,6 +6,7 @@ import {
   ADMIN_EVENT_REFUND_KEY_PREFIX,
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { handRefundPaidSchema } from "./top-up-record";
@@ -17,11 +18,14 @@ export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 /** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
 export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
 
+/** A person's "nothing owed" on one of those rows, keyed `<prefix><row event id>`: a later park writes a new row, which is open again. */
+export const UNRECORDED_SHARE_CLOSED_PREFIX = "unrecorded-share-closed:";
+
 /**
  * Keys of every door that stamps or sends a released class or webinar seat's
  * refund: the learner's leave and the organiser's removal, the class exit, a
  * ban, a lapsed conduct removal, a whole-event cancel, the admin event refund,
- * class end and a lost dispute.
+ * class end, a lost dispute, and a person's refund from the row that parked it.
  */
 export const SEAT_RELEASE_KEY_PREFIXES = [
   "seat-leave:",
@@ -32,6 +36,7 @@ export const SEAT_RELEASE_KEY_PREFIXES = [
   ADMIN_EVENT_REFUND_KEY_PREFIX,
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
 ] as const;
 
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
