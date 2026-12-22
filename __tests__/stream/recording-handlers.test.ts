@@ -100,7 +100,6 @@ import {
 import { RecordingService } from "../../lib/stream/recording-service";
 import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
 
-const SESSION_START = new Date("2026-10-03T10:00:00.000Z");
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
 const mockMeetingFindUnique = prisma.meeting.findUnique as jest.Mock;
@@ -140,7 +139,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     mockRecordingFindUnique.mockResolvedValue({
       status: "READY",
       removedAt: null,
-      meeting: { occurrence: { startsAt: SESSION_START } },
+      meeting: { occurrence: { ordinal: 1 } },
     });
   });
 

@@ -13,7 +13,13 @@ import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
 } from "@/lib/stream/recording-retention";
-import { ENTITLED_SEAT, holdsRecordingSeat } from "@/lib/stream/recording-seat";
+import {
+  DEAD_SESSION,
+  ENTITLED_SEAT,
+  holdsRecordingSeat,
+  slotHiddenFrom,
+  slotSession,
+} from "@/lib/stream/recording-seat";
 
 /**
  * The one rule for which recordings a viewer sees on a booking and may play:
@@ -34,7 +40,6 @@ const IN_FLIGHT: ReadonlySet<RecordingStatus> = new Set([
   RecordingStatus.RECORDING,
   RecordingStatus.PROCESSING,
 ]);
-const DEAD_SESSION = new Set(["CANCELLED", "RESCHEDULED"]);
 const ENDED_SESSION = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
 
 export type SlotState =
@@ -739,12 +744,9 @@ function draftSlots(
   }
   const isLearner = viewer.role === "learner";
   return [...byOrdinal.entries()].map(([ordinal, slotSessions]) => {
-    const live = slotSessions.filter(
-      (s) => !DEAD_SESSION.has(s.completionStatus),
-    );
-    const rep = (live.length > 0 ? live : slotSessions).at(-1)!;
+    const rep = slotSession(slotSessions)!;
     const parts = playableParts(slotSessions);
-    if (isLearner && floor !== null && rep.startsAt < floor) {
+    if (isLearner && floor !== null && slotHiddenFrom(rep, floor)) {
       return {
         ordinal,
         rep,

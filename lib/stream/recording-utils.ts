@@ -11,7 +11,11 @@ import {
 import { isPresenterRole } from "@/lib/collaborators/roles";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
-import { holdsRecordingSeat } from "@/lib/stream/recording-seat";
+import {
+  holdsRecordingSeat,
+  slotHiddenFrom,
+  slotSession,
+} from "@/lib/stream/recording-seat";
 import type { CollaboratorRole } from "@prisma/client";
 
 /**
@@ -180,19 +184,32 @@ export function generateRecordingTitle(
   return `${title} - ${dateStr}`;
 }
 
-/** Whether a class keeps the sessions before a seat joined from that seat. */
-async function hidesPastSessions(classId: string): Promise<boolean> {
+/** The class session that dates slot `ordinal`, when the class hides past sessions from late joiners; else null. */
+async function sessionHiddenFromLateJoiners(classId: string, ordinal: number) {
   const run = await prisma.class.findUnique({
+    relationLoadStrategy: "join",
     where: { id: classId },
-    select: { classPlan: { select: { lateJoinersGetPastRecordings: true } } },
+    select: {
+      classPlan: { select: { lateJoinersGetPastRecordings: true } },
+      appointment: {
+        select: {
+          occurrences: {
+            where: { ordinal, deletedAt: null },
+            orderBy: { startsAt: "asc" },
+            select: { startsAt: true, completionStatus: true },
+          },
+        },
+      },
+    },
   });
-  return run?.classPlan.lateJoinersGetPastRecordings === false;
+  if (!run || run.classPlan.lateJoinersGetPastRecordings) return null;
+  return slotSession(run.appointment?.occurrences ?? []) ?? null;
 }
 
 /**
  * The live seat holders of the meeting's booking who may play its recordings: the two sides of a 1:1,
- * or a run's hosts and the learners playback admits by seat, payment and refund. With `sessionStartsAt`,
- * a class that hides past sessions from late joiners leaves out the seats that joined after it.
+ * or a run's hosts and the learners playback admits by seat, payment and refund. With the recorded session's
+ * `ordinal`, a class that hides past sessions from late joiners leaves out the seats its slot is hidden from.
  */
 export async function getEventAttendeeIds(
   appointment:
@@ -203,7 +220,7 @@ export async function getEventAttendeeIds(
       }
     | null
     | undefined,
-  sessionStartsAt?: Date,
+  ordinal?: number,
 ): Promise<string[]> {
   if (!appointment) return [];
 
@@ -244,11 +261,9 @@ export async function getEventAttendeeIds(
     },
   });
   const isGroup = Boolean(appointment.webinar ?? appointment.class);
-  const hiddenFromJoinersAfter =
-    sessionStartsAt &&
-    appointment.class &&
-    (await hidesPastSessions(appointment.class.id))
-      ? sessionStartsAt
+  const slot =
+    appointment.class && ordinal !== undefined
+      ? await sessionHiddenFromLateJoiners(appointment.class.id, ordinal)
       : null;
   const entitled = seats.filter((seat) => {
     const own = payments.filter(
@@ -258,8 +273,7 @@ export async function getEventAttendeeIds(
     if (!isGroup || seat.role !== "LEARNER") return true;
     return (
       holdsRecordingSeat(seat.status, own) &&
-      (hiddenFromJoinersAfter === null ||
-        seatJoinedAt(seat, seat.payment) <= hiddenFromJoinersAfter)
+      (slot === null || !slotHiddenFrom(slot, seatJoinedAt(seat, seat.payment)))
     );
   });
   return Array.from(new Set(entitled.map((seat) => seat.userId)));

@@ -488,7 +488,7 @@ export async function stageAndSendRecordingReadyNotifications(
     select: {
       status: true,
       removedAt: true,
-      meeting: { select: { occurrence: { select: { startsAt: true } } } },
+      meeting: { select: { occurrence: { select: { ordinal: true } } } },
     },
   });
   if (!row || row.removedAt || !NOTIFIABLE_STATUSES.includes(row.status)) {
@@ -497,7 +497,7 @@ export async function stageAndSendRecordingReadyNotifications(
   if (!appointment) return;
   const userIds = await getEventAttendeeIds(
     appointment,
-    row.meeting.occurrence.startsAt,
+    row.meeting.occurrence.ordinal,
   );
   if (userIds.length === 0) return;
 
@@ -1017,7 +1017,7 @@ export async function handleRecordingFailed(
 
     const appointment = meeting.occurrence.appointment;
     const userIds = appointment
-      ? await getEventAttendeeIds(appointment, meeting.occurrence.startsAt)
+      ? await getEventAttendeeIds(appointment, meeting.occurrence.ordinal)
       : [];
 
     if (appointment) {

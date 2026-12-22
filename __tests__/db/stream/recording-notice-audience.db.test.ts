@@ -19,6 +19,7 @@ import {
 import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
 
 const PAID = { status: "SUCCEEDED" as const, expiresAt: null };
+const DAY_MS = 24 * HOUR_MS;
 const IN_CHECKOUT = {
   status: "PENDING" as const,
   expiresAt: new Date(Date.now() + HOUR_MS),
@@ -158,33 +159,94 @@ it("seats paid after the recording was announced are told by the next pass, and 
   expect(await announcedTo(recordingId)).toEqual({ bells: once, emails: once });
 });
 
-it("a class that hides past sessions from late joiners does not announce one to them", async () => {
-  const shape = { price: 80_000, sessions: 2, delivered: 1 };
-  const host = await seedHost();
-  const cls = await seedClassUnderWay(host, shape);
-  const early = await seatClassBuyer(cls, shape);
-  const late = await seatClassBuyer(cls, shape);
-  await prisma.appointmentParticipant.updateMany({
-    where: { paymentId: late.paymentId },
-    data: { holdStartedAt: new Date(Date.now() - HOUR_MS) },
-  });
-  const { classPlanId } = await prisma.class.findUniqueOrThrow({
-    where: { id: cls.classId },
-    select: { classPlanId: true },
-  });
-  await prisma.classPlan.update({
-    where: { id: classPlanId },
-    data: { lateJoinersGetPastRecordings: false },
-  });
-  const recordingId = await seedRecording(cls.appointmentId);
+describe("a class that hides past sessions from late joiners", () => {
+  const joined = (paymentId: string, daysAgo: number) =>
+    prisma.appointmentParticipant.updateMany({
+      where: { paymentId },
+      data: { holdStartedAt: new Date(Date.now() - daysAgo * DAY_MS) },
+    });
 
-  await stageAndSendRecordingReadyNotifications(
-    { id: cls.appointmentId, class: { id: cls.classId } },
-    recordingId,
-  );
+  /** Its first session ran ten days ago; one seat was bought before it and one five days ago. */
+  async function seedLateJoined() {
+    const shape = { price: 80_000, sessions: 2, delivered: 1 };
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, shape);
+    const early = await seatClassBuyer(cls, shape);
+    const late = await seatClassBuyer(cls, shape);
+    await joined(late.paymentId, 5);
+    const { classPlanId } = await prisma.class.findUniqueOrThrow({
+      where: { id: cls.classId },
+      select: { classPlanId: true },
+    });
+    await prisma.classPlan.update({
+      where: { id: classPlanId },
+      data: { lateJoinersGetPastRecordings: false },
+    });
+    return { host, cls, early, late };
+  }
+  const announce = (
+    cls: { appointmentId: string; classId: string },
+    recordingId: string,
+  ) =>
+    stageAndSendRecordingReadyNotifications(
+      { id: cls.appointmentId, class: { id: cls.classId } },
+      recordingId,
+    );
 
-  const told = [early.userId, host.userId].toSorted();
-  expect(await announcedTo(recordingId)).toEqual({ bells: told, emails: told });
-  expect(await plays(early.userId, recordingId, cls.appointmentId)).toBe(true);
-  expect(await plays(late.userId, recordingId, cls.appointmentId)).toBe(false);
+  it("does not announce an earlier session to them", async () => {
+    const { host, cls, early, late } = await seedLateJoined();
+    const recordingId = await seedRecording(cls.appointmentId);
+
+    await announce(cls, recordingId);
+
+    const told = [early.userId, host.userId].toSorted();
+    expect(await announcedTo(recordingId)).toEqual({
+      bells: told,
+      emails: told,
+    });
+    expect(await plays(early.userId, recordingId, cls.appointmentId)).toBe(
+      true,
+    );
+    expect(await plays(late.userId, recordingId, cls.appointmentId)).toBe(
+      false,
+    );
+  });
+
+  it("announces it to a seat that joined before its make-up, which plays both parts", async () => {
+    const { host, cls, early, late } = await seedLateJoined();
+    const recordingId = await seedRecording(cls.appointmentId);
+    await prisma.appointmentOccurrence.update({
+      where: { id: cls.occurrenceIds[0] },
+      data: { completionStatus: "VOIDED", voidedAt: new Date() },
+    });
+    const startsAt = new Date(Date.now() - 2 * DAY_MS);
+    await prisma.appointmentOccurrence.create({
+      data: {
+        appointmentId: cls.appointmentId,
+        ordinal: 1,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + HOUR_MS),
+        isTentative: false,
+        expertProfileId: host.expertProfileId,
+        completionStatus: "COMPLETED",
+      },
+    });
+    const afterMakeUp = await seatClassBuyer(cls, {
+      price: 80_000,
+      sessions: 2,
+    });
+    await joined(afterMakeUp.paymentId, 1);
+
+    await announce(cls, recordingId);
+
+    const told = [early.userId, late.userId, host.userId].toSorted();
+    expect(await announcedTo(recordingId)).toEqual({
+      bells: told,
+      emails: told,
+    });
+    expect(await plays(late.userId, recordingId, cls.appointmentId)).toBe(true);
+    expect(
+      await plays(afterMakeUp.userId, recordingId, cls.appointmentId),
+    ).toBe(false);
+  });
 });

@@ -1,4 +1,7 @@
-import type { ParticipantStatus } from "@prisma/client";
+import type {
+  OccurrenceCompletionStatus,
+  ParticipantStatus,
+} from "@prisma/client";
 
 import { isPaymentEntitled } from "@/lib/payments/utils/refund-balance";
 
@@ -20,4 +23,28 @@ export function holdsRecordingSeat(
     ENTITLED_SEAT.some((status) => status === seatStatus) ||
     payments.some(isPaymentEntitled)
   );
+}
+
+/** Session statuses a slot stands on only when it has no other. */
+export const DEAD_SESSION: ReadonlySet<OccurrenceCompletionStatus> = new Set([
+  "CANCELLED",
+  "RESCHEDULED",
+]);
+
+/** The session a slot is dated by: of the sessions sharing its number, in start order, the last live one, so a make-up dates it. */
+export function slotSession<
+  T extends { completionStatus: OccurrenceCompletionStatus },
+>(sessions: readonly T[]): T | undefined {
+  return (
+    sessions.filter((s) => !DEAD_SESSION.has(s.completionStatus)).at(-1) ??
+    sessions.at(-1)
+  );
+}
+
+/** Whether a slot, its earlier parts included, is hidden from a seat that joined at `joinedAt`. */
+export function slotHiddenFrom(
+  slot: { startsAt: Date },
+  joinedAt: Date,
+): boolean {
+  return slot.startsAt < joinedAt;
 }
