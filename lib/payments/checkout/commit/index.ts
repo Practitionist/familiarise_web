@@ -296,7 +296,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               }
             : null;
         // A seat confirmed here never sees a capture, so its booked notice is keyed on the join this commit wrote.
-        const stageConfirmedSeatNotice = async () => {
+        const stageConfirmedSeatNotice = async (payer: string | null) => {
           if (!confirmedSeat) return null;
           const join = await readSeatJoin(
             tx,
@@ -309,7 +309,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
                 userId,
                 join,
                 prepared: preparedSeatNotice,
-                paidBy,
+                paidBy: payer,
               })
             : null;
         };
@@ -327,7 +327,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             appointmentId: createdAppointment?.id,
             paymentId: payment.id,
             reusedPaymentIntent: payment.reusedPaymentIntent,
-            bookedNotice: await stageConfirmedSeatNotice(),
+            bookedNotice: await stageConfirmedSeatNotice(paidBy),
             holdExpiresAt: payment.expiresAt,
             creditsApplied: 0,
             creditNotices: {},
@@ -350,8 +350,11 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             payment,
           });
         await recordSynchronousEarnings(tx, input, { payment, skipPayment });
+        // A learner who owes the part over the programme's limit is told so by the
+        // overage notice, so the booked one never says there is nothing to pay.
+        const noticePaidBy = overageBell ? null : paidBy;
         // Every notice is staged after the commit's last refusal.
-        const seatNotice = await stageConfirmedSeatNotice();
+        const seatNotice = await stageConfirmedSeatNotice(noticePaidBy);
         // A consultation or subscription confirmed here never sees a capture.
         const oneToOneType = validatedData.appointmentType;
         const oneToOneNotice =
@@ -364,7 +367,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
                 userId,
                 buyerName: input.priced.buyerName,
                 paymentId: payment.id,
-                paidBy,
+                paidBy: noticePaidBy,
               })
             : null;
         // A gateway payment's notice waits for its capture; these rails never see one.

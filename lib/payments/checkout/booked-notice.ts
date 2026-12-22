@@ -168,7 +168,9 @@ export async function stageSeatNoticeTx(
       : null;
   }
   if (!ready) return {};
-  const { booker, appointment } = ready;
+  const { appointment } = ready;
+  // The commit decides the payer line; an email prepared with another one renders again here.
+  const booker = { ...ready.booker, paidBy: args.paidBy };
   const emails = await stageBookedEmails(
     tx,
     booker,
