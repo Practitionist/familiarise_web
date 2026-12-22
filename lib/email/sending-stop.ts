@@ -5,8 +5,10 @@
  * past its reserve line. Two stops share the row, each with its own deadline:
  * a refusal's (`until`), recorded by one atomic upsert in the transaction that
  * settles the refused row ({@link stopSending}), and the quota limit's
- * (`limitUntil`), written at 100%. The later one holds ({@link stopOf}). Past it one sender claims the trial send (`trialUntil`); its
- * success ends the stop, and a refusal sets the next deadline. Credential mail
+ * (`limitUntil`), written at 100%. The later one holds ({@link stopOf}). Past
+ * it one sender claims the trial send (`trialUntil`). Its success ends the
+ * refusal and nothing else: the limit's stop follows the count, which
+ * `recordQuotaUsage` writes. A refusal sets the next deadline. Credential mail
  * follows {@link credentialMailBlocked} instead, the same rule its request
  * endpoint answers by.
  */
@@ -172,11 +174,11 @@ function refusalStop(state: SendingState): StoredStop | null {
   };
 }
 
-/** The quota limit's stop; one still running holds only while a window is at the limit in force now. */
+/** The quota limit's stop: it holds only while a window is at the limit in force now, whatever its deadline says. */
 function limitStop(state: SendingState, now: Date): StoredStop | null {
   if (!state.limitUntil || !state.limitReason) return null;
   const usage = usageOf(state, now);
-  if (state.limitUntil > now && !tierHold("SIGN_IN", usage, now)) return null;
+  if (!tierHold("SIGN_IN", usage, now)) return null;
   const window = state.limitReason === "MONTHLY_QUOTA" ? "monthly" : "daily";
   return {
     reason: state.limitReason,
@@ -188,11 +190,9 @@ function limitStop(state: SendingState, now: Date): StoredStop | null {
   };
 }
 
-/** Whether the limit's stop still runs though no window is at the limit in force any more: the next recording lifts it. */
+/** Whether the row still carries a limit's stop though no window is at the limit in force any more: the next recording lifts it. */
 export function limitOutgrown(state: SendingState | null, now: Date): boolean {
-  return Boolean(
-    state?.limitUntil && state.limitUntil > now && !limitStop(state, now),
-  );
+  return Boolean(state?.limitUntil && !limitStop(state, now));
 }
 
 /**
@@ -323,25 +323,6 @@ export type SendingGate =
   | { open: false; stop: SendingStop }
   | { open: false; reserve: TierHold };
 
-/** The one conditional write that makes this sender the trial: neither deadline moved since `state` was read, and no live claim exists. */
-async function claimTrial(
-  db: SendingStopStore,
-  state: SendingState,
-  now: Date,
-): Promise<Date | null> {
-  const trialUntil = new Date(now.getTime() + TRIAL_LEASE_MS);
-  const { count } = await db.emailSendingStop.updateMany({
-    where: {
-      ...where,
-      until: state.until,
-      limitUntil: state.limitUntil,
-      OR: [{ trialUntil: null }, { trialUntil: { lte: now } }],
-    },
-    data: { trialUntil },
-  });
-  return count === 1 ? trialUntil : null;
-}
-
 /** Whether a month whose reset is unknown may be asked again: its count is an hour old. */
 export function mayProbeMonth(
   state: Pick<SendingState, "monthlyCheckedAt"> | null,
@@ -354,24 +335,44 @@ export function mayProbeMonth(
   );
 }
 
-/** The one conditional write that makes this sender the account's probe for the hour. */
-async function claimProbe(
+/**
+ * The one conditional write that lets this sender past what it met, nobody
+ * else having moved it since `state` was read: an elapsed stop's one trial
+ * (`trial`), the hour's one message past a line with an unknown reset
+ * (`probe`), or both. The trial's lease end, or null without a trial; false
+ * when another sender was first.
+ */
+async function claimPassage(
   db: SendingStopStore,
-  state: SendingState | null,
+  state: SendingState,
   now: Date,
-): Promise<boolean> {
-  if (!state || !mayProbeMonth(state, now)) return false;
+  { trial, probe }: { trial: boolean; probe: boolean },
+): Promise<{ trialUntil: Date | null } | false> {
+  const trialUntil = trial ? new Date(now.getTime() + TRIAL_LEASE_MS) : null;
   const { count } = await db.emailSendingStop.updateMany({
-    where: { ...where, monthlyCheckedAt: state.monthlyCheckedAt },
-    data: { monthlyCheckedAt: now },
+    where: {
+      ...where,
+      ...(trial
+        ? {
+            until: state.until,
+            limitUntil: state.limitUntil,
+            OR: [{ trialUntil: null }, { trialUntil: { lte: now } }],
+          }
+        : {}),
+      ...(probe ? { monthlyCheckedAt: state.monthlyCheckedAt } : {}),
+    },
+    data: {
+      ...(trial ? { trialUntil } : {}),
+      ...(probe ? { monthlyCheckedAt: now } : {}),
+    },
   });
-  return count === 1;
+  return count === 1 && { trialUntil };
 }
 
 /**
  * Whether the reserve closes a send. A window whose reset is unknown can only
- * be seen to reset by a send, so it does not close a `probe`: a trial past the
- * stop's deadline, or the one message an hour that asks ({@link claimProbe}).
+ * be seen to reset by a send, so it does not close a `probe`: the one message
+ * an hour, for the whole account, that asks ({@link claimPassage}).
  */
 export function reserveCloses(
   hold: TierHold | null,
@@ -385,8 +386,8 @@ export function reserveCloses(
  * or while `tier` is past its reserve line ({@link reserveCloses}); past the
  * deadline, the one sender whose conditional write claims the trial makes the
  * trial send, and every other sender stays closed until it ends or lapses.
- * With no stop, one message an hour passes a line whose only window has an
- * unknown reset. A batch passes with its size as `count`.
+ * One message an hour passes a line whose only window has an unknown reset, a
+ * trial included. A batch passes with its size as `count`.
  */
 export async function passSendingGate(
   db: SendingStopStore,
@@ -399,15 +400,20 @@ export async function passSendingGate(
   if (stop && stopActive(stop, now)) return { open: false, stop };
   // A tier past its reserve line waits for its window and claims no trial.
   const reserve = tierHold(tier, usageOf(state, now), now, count);
-  if (reserveCloses(reserve, true)) return { open: false, reserve };
-  if (stop && state) {
-    const trialUntil = await claimTrial(db, state, now);
-    return trialUntil ? { open: true, trialUntil } : { open: false, stop };
+  if (reserveCloses(reserve, mayProbeMonth(state, now))) {
+    return { open: false, reserve };
   }
-  if (!reserve) return { open: true, trialUntil: null };
-  return (await claimProbe(db, state, now))
-    ? { open: true, trialUntil: null, probe: true }
-    : { open: false, reserve };
+  const closed = stop
+    ? { open: false as const, stop }
+    : reserve && { open: false as const, reserve };
+  if (!state || !closed) return { open: true, trialUntil: null };
+  const probe = reserve !== null;
+  const passed = await claimPassage(db, state, now, {
+    trial: stop !== null,
+    probe,
+  });
+  if (!passed) return closed;
+  return { open: true, ...passed, ...(probe ? { probe } : {}) };
 }
 
 /**
@@ -451,35 +457,12 @@ export async function passCredentialGate(
   if (!stop || !state) return { open: true, trialUntil: null };
   const now = new Date();
   if (stopActive(stop, now)) return { open: false, stop };
-  const trialUntil = await claimTrial(db, state, now);
-  return trialUntil ? { open: true, trialUntil } : { open: false, stop };
-}
-
-/**
- * A trial Resend accepted ends the stop, keeping the quota numbers; a refusal
- * written meanwhile has cleared the claim and keeps it. Best-effort.
- */
-export async function endSendingStop(
-  db: SendingStopStore,
-  trialUntil: Date,
-): Promise<void> {
-  try {
-    await db.emailSendingStop.updateMany({
-      where: { ...where, trialUntil },
-      data: {
-        reason: null,
-        refusal: null,
-        refusedAt: null,
-        until: null,
-        limitReason: null,
-        limitUntil: null,
-        trialUntil: null,
-        alertedAt: null,
-      },
-    });
-  } catch (error) {
-    console.error("[email] sending stop could not be ended:", error);
-  }
+  // Sign-in mail has no line of its own, so it asks for no hour.
+  const passed = await claimPassage(db, state, now, {
+    trial: true,
+    probe: false,
+  });
+  return passed ? { open: true, ...passed } : { open: false, stop };
 }
 
 /** What a send is judged by at its last check: its tier, how many messages the call carries, and whether its gate opened as a probe. */
@@ -564,7 +547,7 @@ export async function admissionHolds(
     mail.tier !== "SIGN_IN" &&
     reserveCloses(
       tierHold(mail.tier, usageOf(state, now), now, mail.count),
-      mail.probe === true || trialUntil !== null,
+      mail.probe === true,
     )
   ) {
     return false;

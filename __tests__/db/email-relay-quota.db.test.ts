@@ -25,6 +25,7 @@ import prisma from "../../lib/prisma";
 import { sendingStopPolicy } from "../../lib/auth/sending-stop-policy";
 import { scrubMailFootprintTx } from "../../lib/compliance/erasure/mail-footprint";
 import {
+  noteSendQuota,
   quotaFromHeaders,
   recordQuotaUsage,
 } from "../../lib/email/sending-quota";
@@ -41,7 +42,6 @@ import { emailReplayRefusal } from "../../lib/email/replay-policy";
 import {
   confirmDispatch,
   credentialMailBlocked,
-  endSendingStop,
   passCredentialGate,
   passSendingGate,
   readSendingStop,
@@ -415,7 +415,8 @@ describe("the sending stop", () => {
         until: pausedUntil,
       }),
     );
-    await endSendingStop(prisma, gate.trialUntil);
+    const { trialUntil } = gate;
+    await noteSendQuota(prisma, null, { accepted: 1, trialUntil });
 
     expect(recorded).toMatchObject({ alert: false });
     expect(await readSendingStop(prisma)).toMatchObject({

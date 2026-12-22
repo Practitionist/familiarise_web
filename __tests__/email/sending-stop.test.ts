@@ -4,7 +4,6 @@
 import {
   admissionHolds,
   credentialMailBlocked,
-  endSendingStop,
   passCredentialGate,
   passSendingGate,
   readSendingStopView,
@@ -12,6 +11,7 @@ import {
   stopDeadline,
   TRIAL_LEASE_MS,
 } from "@/lib/email/sending-stop";
+import { noteSendQuota } from "@/lib/email/sending-quota";
 import { sendingStoppedMessage } from "@/lib/email/sending-stop-copy";
 import {
   dailyStop,
@@ -71,9 +71,11 @@ describe("passSendingGate", () => {
     // The claim is its own column: the deadline still reads as passed.
     expect(store.current()).toMatchObject({ until: STOP_UNTIL, trialUntil });
 
-    await endSendingStop(store, new Date(trialUntil.getTime() + 1));
+    const later = new Date(trialUntil.getTime() + 1);
+    await noteSendQuota(store, null, { accepted: 1, trialUntil: later });
+    await noteSendQuota(store, null, { accepted: 0, trialUntil });
     expect(store.current()).not.toBeNull();
-    await endSendingStop(store, trialUntil);
+    await noteSendQuota(store, null, { accepted: 1, trialUntil });
     expect(store.current()).toBeNull();
   });
 });
@@ -223,7 +225,8 @@ describe("recordSendingStop", () => {
     if (!gate.open || !gate.trialUntil) throw new Error("no trial");
 
     await recordSendingStop(store, rate(after));
-    await endSendingStop(store, gate.trialUntil);
+    const { trialUntil } = gate;
+    await noteSendQuota(store, null, { accepted: 1, trialUntil });
 
     expect(store.current()).toMatchObject({ until: rate(after).until });
   });
