@@ -3,6 +3,7 @@
  * with their share of the price, so the expert never delivers a session whose
  * earnings were already reversed. `Mentorship.sessionsRefunded` records them.
  */
+import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import {
   soldTermsOf,
@@ -37,6 +38,7 @@ export async function planRefundBasis(
   now = new Date(),
 ): Promise<PlanRefundBasis | null> {
   const payment = await tx.payment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: paymentId },
     select: {
       refundOwedKey: true,
@@ -106,13 +108,13 @@ export async function planRefundBasis(
 /** Of `occurrenceIds`, the sessions an approved support refund took off the plan: the ones it names, else the one its case is about. */
 export async function takenOffByName(
   tx: Pick<Tx, "supportFinancialRecommendation">,
-  paymentId: string,
+  payment: string | Prisma.PaymentWhereInput,
   occurrenceIds: readonly string[],
 ): Promise<Set<string>> {
   if (occurrenceIds.length === 0) return new Set();
   const removals = await tx.supportFinancialRecommendation.findMany({
     where: {
-      paymentId,
+      payment: typeof payment === "string" ? { id: payment } : payment,
       isApproved: true,
       voidedAt: null,
       sessionsRemoved: { gt: 0 },
