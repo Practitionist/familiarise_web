@@ -40,6 +40,7 @@ jest.mock("../../hooks/use-toast", () => ({
 
 import { AccountActionDialog } from "../../components/dashboard/backoffice/AccountActionDialog";
 import { ReportDecision } from "../../components/dashboard/backoffice/moderation/ReportDecision";
+import { refuseNextWriteAsStale } from "../fixtures/stale-sign-in";
 import {
   NEXT_REPORT_ID,
   REPORT_ID,
@@ -411,6 +412,30 @@ it("offers staff no way to take a review down", async () => {
   });
   await screen.findByText(/This report is resolved/);
   expect(screen.queryByRole("button", { name: "Remove review" })).toBeNull();
+});
+
+it("a ban with an old sign-in asks to sign in once, then sends the same typed ban again without asking for the word", async () => {
+  renderReport();
+  await screen.findByRole("radiogroup", { name: "Decision" });
+  const { signIn, writes: sent } = refuseNextWriteAsStale();
+  choose(/^Suspend or ban/);
+  fireEvent.change(reasonField(), {
+    target: { value: "Threatened the expert" },
+  });
+  fireEvent.click(button("Decide"));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("radio", { name: /^Ban/ }));
+  typeCancel(dialog);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Ban account" }));
+
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(signIn).toHaveBeenCalledTimes(1);
+  expect(sent[0]).toMatchObject({
+    actionType: "USER_BANNED",
+    confirm: "CANCEL",
+  });
+  expect(sent[1]).toEqual(sent[0]);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 describe("AccountActionDialog on its own", () => {
