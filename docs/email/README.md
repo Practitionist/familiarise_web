@@ -136,6 +136,15 @@ stateDiagram-v2
 
 ---
 
+### Which deployment made a message
+
+Previews and `dev` share the database and the Resend key with production, so every message carries a Resend tag named `environment`, and its `EmailOutbox` row keeps it in `tags`. The value is `jobEnvironment()` (`lib/cron/run-outcome.ts`, the name `SystemJobExecution.environment` records), with any character Resend refuses in a tag written as `-`. Deploy Previews and the `dev` branch deploy both read `preview`, and production reads `production`. `deliver()` adds the tag when the message is staged, and the relay sends the stored tags, so a preview's row that production's relay sends still says `preview`. Rows staged before the tag existed carry none, and a row for a message that failed to render (`review:render_failed`) is never sent and carries none.
+
+```sql
+SELECT "emailType", status, "createdAt" FROM "EmailOutbox"
+WHERE tags @> '[{"name": "environment", "value": "preview"}]';
+```
+
 ## 2. Outbound Catalog (`lib/email/config.ts`)
 
 ### Transactional & Lifecycle Emails (`@mail.familiarisenow.com`)

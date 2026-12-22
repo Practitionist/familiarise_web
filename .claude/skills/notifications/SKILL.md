@@ -107,7 +107,7 @@ The plan, its monthly run allowance and its activity retention are stated once, 
 ## Never
 
 - Never call `novu.trigger` or the Resend SDK outside the outbox and `deliver()` (`lib/email/deliver.ts`); every send must pass the `EMAIL_DELIVERY_MODE` guard and the suppression check.
-- Never derive headers, tags or the sender at send time. Every single-message send is shaped by `wireRequestOf` (`lib/email/wire-request.ts`), its `headers` and `tags` are stored on the `EmailOutbox` row, and the relay sends the stored request (`storedRequestOf`) under the row's key, so a retry is the request the inline attempt sent.
+- Never derive headers, tags or the sender at send time. Every single-message send is shaped by `wireRequestOf` (`lib/email/wire-request.ts`), its `headers` and `tags` are stored on the `EmailOutbox` row, and the relay sends the stored request (`storedRequestOf`) under the row's key, so a retry is the request the inline attempt sent. `deliver()` adds the `environment` tag (the maker's `jobEnvironment()`) to every message; never set it in a sender or restamp it in the relay.
 - Never store or read preferences in Novu: no `subscriber.data` flags, no `updateSubscriberPreferences`, no step `skip`, no native-mute UI. `npm run novu:check` fails on a leftover.
 - Never `Sentry.capture*` per row in a relay loop. Collect failures and report once per run (the 5,000-a-month quota): the email job's relay and campaign step share one `createRunReport` (`lib/email/send-report.ts`) flushed once, also on an early exit.
 - Never use the global `prisma` inside `$transaction`.

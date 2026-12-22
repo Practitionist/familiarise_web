@@ -7,6 +7,7 @@ import {
 } from "resend";
 import type { EmailSuppressionReason, Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
+import { jobEnvironment } from "@/lib/cron/run-outcome";
 import { EMAIL_BUDGET_MS, supportEmail } from "./config";
 import {
   REDACTED_CREDENTIAL_BODY,
@@ -166,11 +167,23 @@ export function getResendClient(): Resend | null {
   return resendClient;
 }
 
-// Customers reply to a real mailbox unless the sender chose its own (the
-// contact inquiry keeps the visitor's address). Idempotent, so stage and
-// attempt derive the same row and the same key from the same message.
-function withReplyTo(message: RenderedEmail): RenderedEmail {
-  return { ...message, replyTo: message.replyTo ?? supportEmail() };
+const ENVIRONMENT_TAG = "environment";
+
+/** Which deployment made the mail, in the letters, digits, `_` and `-` Resend takes in a tag. */
+function environmentTag(): Tag {
+  const value = jobEnvironment().replace(/[^A-Za-z0-9_-]/g, "-");
+  return { name: ENVIRONMENT_TAG, value: value || "unknown" };
+}
+
+// Customers reply to a real mailbox unless the sender chose its own, and every message names its
+// environment. Idempotent, so stage and attempt derive the same row and key from one message.
+function asSent(message: RenderedEmail): RenderedEmail {
+  const own = (message.tags ?? []).filter((t) => t.name !== ENVIRONMENT_TAG);
+  return {
+    ...message,
+    replyTo: message.replyTo ?? supportEmail(),
+    tags: [...own, environmentTag()],
+  };
 }
 
 /** The headers and tags of the request a row sends; absent ones stay null. */
@@ -204,7 +217,7 @@ export async function recordFailedEmail(
   sendError: unknown,
   retryAt: Date = new Date(),
 ): Promise<void> {
-  const payload = withReplyTo(message);
+  const payload = asSent(message);
   try {
     await prisma.emailOutbox.create({
       data: {
@@ -241,7 +254,7 @@ export async function stage(
   emailType: string,
   opts: StageOptions = {},
 ): Promise<StagedEmail | null> {
-  const payload = withReplyTo(message);
+  const payload = asSent(message);
   const db = opts.tx ?? prisma;
   const write = async (): Promise<StagedEmail> => {
     const heldDomain = heldRecipientDomain(recipientsOf(payload));
@@ -350,7 +363,7 @@ export async function screenForStaging(
   emailType: string,
   db?: SuppressionReader,
 ): Promise<ScreenedEmail[]> {
-  const payloads = messages.map(withReplyTo);
+  const payloads = messages.map(asSent);
   const heldDomains = payloads.map((payload) =>
     heldRecipientDomain(recipientsOf(payload)),
   );
@@ -376,7 +389,7 @@ export async function stageScreened(
   entityRef: string,
 ): Promise<StagedEmail[]> {
   if (screened.length === 0) return [];
-  const payloads = screened.map(({ message }) => withReplyTo(message));
+  const payloads = screened.map(({ message }) => asSent(message));
   const rows = await tx.emailOutbox.createManyAndReturn({
     data: payloads.map((payload, i) =>
       stagedRowData(payload, emailType, screened[i].verdict, entityRef),
@@ -1088,7 +1101,7 @@ export async function attempt(
       staged: staged !== null,
     };
   }
-  const payload = withReplyTo(message);
+  const payload = asSent(message);
   const refused = await recheckRecipient(staged, payload, emailType);
   if (refused) return refused;
   const idempotencyKey =
