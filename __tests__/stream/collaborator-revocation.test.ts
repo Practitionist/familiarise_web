@@ -195,6 +195,21 @@ describe("the drive", () => {
     ]);
     expect(mockDb.appointmentParticipant.updateMany).not.toHaveBeenCalled();
   });
+
+  it("leaves a seat holder's old role in place when their publish could not be taken, so the join route and the sweep still see it", async () => {
+    mockDb.appointmentOccurrence.findMany.mockResolvedValue([
+      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+    ]);
+    mockDb.appointmentParticipant.findMany.mockResolvedValue([
+      { appointmentId: "a-1" },
+    ]);
+    mockCallMute.mockRejectedValueOnce(new Error("timeout"));
+
+    await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
+
+    expect(mockCallUpdate).not.toHaveBeenCalled();
+    expect(intent?.status).toBe("PENDING");
+  });
 });
 
 describe("the drive's time budget", () => {

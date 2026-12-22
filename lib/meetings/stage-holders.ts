@@ -2,11 +2,7 @@ import redis from "@/lib/redis";
 import { STAGE_QUESTION_TTL_MS } from "@/lib/meetings/stage-qa";
 import { streamLogger } from "@/lib/stream-logger";
 
-/**
- * Who a host brought on stage in a live room, so the room can offer to take them off
- * again: Stream reports nobody's grants but the reader's own. It only drives that
- * control. Stream enforces the grant, so a lost entry never gives or takes a right.
- */
+/** Only decides who is offered "Take off stage"; Stream holds and enforces the grant, so never read a right from it. */
 const stageHoldersKey = (callId: string) => `stage-holders:${callId}`;
 
 const warn = (op: string, callId: string, error: unknown) =>

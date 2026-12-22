@@ -108,10 +108,7 @@ async function announceStageChange(callId: string, hostUserId: string) {
   }
 }
 
-/**
- * GET /api/meetings/[meetingId]/stage
- * The people a host brought on stage in this room, for the room's hosts.
- */
+/** The people a host brought on stage in this room, for the room's hosts. */
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ meetingId: string }> },
@@ -139,13 +136,8 @@ export async function GET(
 }
 
 /**
- * POST /api/meetings/[meetingId]/stage
- * Server-side stage moderation route for Webinar and Class sessions.
- * Allows any verified host (plan owner, accepted co-presenter collaborator, or
- * occurrence-assigned org consultant) to approve or decline attendee stage requests and
- * to take an attendee off stage. A grant is a permission on top of the `viewer` role, never
- * a role change, and lasts for the call until a host revokes it. The people who run the
- * room are never taken off.
+ * Brings an attendee on stage or takes them off, for any host of a webinar or class room.
+ * A grant sits on top of the `viewer` role and lasts for the call; the people who run the room are never revoked.
  */
 export async function POST(
   req: NextRequest,

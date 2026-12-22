@@ -81,7 +81,6 @@ async function removeFromRoom(
     });
   const writes = seated
     ? [
-        // The old role stays until the publish grant is gone, so the join route still sees a cut-short drive.
         mute,
         () =>
           call.updateCallMembers({
@@ -101,7 +100,10 @@ async function removeFromRoom(
     try {
       await write();
     } catch (error) {
-      if (!isExpectedStreamError(error)) outcome = "failed";
+      if (isExpectedStreamError(error)) continue;
+      outcome = "failed";
+      // A seat holder's old role stays until their publish is gone: it is what the join route takes publish back on.
+      if (seated) return outcome;
     }
   }
   return outcome;
