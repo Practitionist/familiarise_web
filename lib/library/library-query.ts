@@ -253,6 +253,7 @@ export type RecordingRowState =
   | "catch_up"
   | "removed"
   | "declined"
+  | "preparing"
   | "not_recorded"
   | "expired"
   | "upcoming"
