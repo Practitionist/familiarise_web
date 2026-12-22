@@ -39,7 +39,7 @@ import {
   POLICY_TERMS_INCLUDE,
   termsFromPolicyRow,
 } from "@/lib/payments/operations/cancellation-policy-store";
-import { occurrenceRefundsPaise } from "@/lib/booking/class-series";
+import { readPlanAdvancesPaise } from "@/lib/booking/plan-advances";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { countedReleases } from "@/lib/booking/released-sessions";
@@ -134,8 +134,8 @@ export type BookingRefundContext = {
   quotedAtMs: number;
   /**
    * Subscriptions: what the payment already got back for single voided
-   * sessions and money-only support remedies. A session-count remedy and an
-   * incident's refund are counted through `sessionsRefunded` instead, never both.
+   * sessions, and money-only refunds not marked as goodwill. A session-count remedy
+   * and an incident's refund are counted through `sessionsRefunded` instead, never both.
    */
   alreadyRefundedPaise: number;
   /** A plan's sessions a platform problem voided and no refund paid by name; 0 for any other booking. */
@@ -368,8 +368,7 @@ export async function resolveBookingRefundContext(
   const sessionsCompleted = slots.filter(isCompletedOccurrence).length;
   const alreadyRefundedPaise =
     row?.mentorship && payment
-      ? (await occurrenceRefundsPaise(db, payment.id)) +
-        (await moneyOnlySupportRefundsPaise(db, payment.id))
+      ? await readPlanAdvancesPaise(db, payment.id)
       : 0;
   const sessionsTotal = row?.mentorship
     ? sessionsTotalOf(row.mentorship)
@@ -428,26 +427,6 @@ export async function resolveBookingRefundContext(
     windowState,
     unsettledVoidIds,
   };
-}
-
-/**
- * Live money-only support refunds (goodwill) on a payment: an advance against
- * what the plan owes, so a cancel nets them as the plan end does. A
- * session-count remedy is netted through `sessionsRefunded` instead.
- */
-async function moneyOnlySupportRefundsPaise(
-  db: Pick<Tx, "refund">,
-  paymentId: string,
-): Promise<number> {
-  const rows = await db.refund.findMany({
-    where: {
-      paymentId,
-      status: { in: ["SUCCEEDED", "PENDING"] },
-      supportRecommendation: { is: { sessionsRemoved: null } },
-    },
-    select: { amountPaise: true },
-  });
-  return rows.reduce((sum, r) => sum + Number(r.amountPaise), 0);
 }
 
 /**

@@ -128,6 +128,7 @@ import {
   claimOwedMarker,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
+  settlesOwed,
   type OwedMarkerInput,
 } from "./refund-owed";
 import {
@@ -267,7 +268,7 @@ type RailOutcome = {
 };
 
 async function refundBookingPaymentOnRail(
-  input: {
+  request: {
     paymentId: string;
     /** Defaults to the full remaining refundable balance. */
     amountPaise?: number;
@@ -293,8 +294,15 @@ async function refundBookingPaymentOnRail(
 ): Promise<RailOutcome> {
   // #781 §B — soft-deleted financial rows are retired; never refund them.
   const payment = await prisma.payment.findUnique({
-    where: { id: input.paymentId, deletedAt: null },
+    relationLoadStrategy: "join",
+    where: { id: request.paymentId, deletedAt: null },
     select: {
+      refunds: {
+        where: {
+          status: { in: [RefundStatus.SUCCEEDED, RefundStatus.PENDING] },
+        },
+        select: { dedupeKey: true },
+      },
       paymentIntent: true,
       refundOwedKey: true,
       userId: true,
@@ -303,11 +311,17 @@ async function refundBookingPaymentOnRail(
   });
   if (!payment) {
     throw new RefundValidationError(
-      `Payment ${input.paymentId} not found`,
+      `Payment ${request.paymentId} not found`,
       "PAYMENT_NOT_FOUND",
     );
   }
-  if (input.settlesOwedByHand)
+  const input = settlesOwed(request)
+    ? {
+        ...request,
+        sentBefore: payment.refunds.flatMap((r) => r.dedupeKey ?? []),
+      }
+    : request;
+  if (settlesOwed(input))
     await refuseIfOwedAlreadySent(input.paymentId, payment.refundOwedKey);
   // A replayed key matched this payment (findDedupedRefund), so its payer is this payment's.
   const endedFor = (generation: Date | null | undefined) =>
@@ -1539,6 +1553,7 @@ async function refundInternalFundedPayment(
             // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `internal_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
+            purpose: input.purpose ?? null,
             ...(input.supportRecommendationId
               ? {
                   supportRecommendation: {

@@ -12,6 +12,10 @@ import { useToast } from "@/hooks/use-toast";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { throwSupportError } from "@/lib/support/error-copy";
 import { invalidateSupportCase, supportKeys } from "@/lib/support/support-keys";
+import {
+  refundPurposeSchema,
+  type RefundPurposeChoice,
+} from "@/schemas/refund-purpose";
 import type { CaseWorkspace } from "@/types/support-case";
 
 export const Outcome = z.enum([
@@ -72,6 +76,8 @@ const Resolution = z.object({
         releasesSeat: z.boolean(),
         /** Plan sessions the remedy removes; null for a money-only remedy. */
         sessionsRemoved: z.number().nullable(),
+        /** What a money-only refund on a plan is for; null on any other. */
+        purpose: refundPurposeSchema.nullable(),
         voidedAt: z.string().nullable(),
         voidedById: z.string().nullable(),
         refund: z.object({ id: z.string(), status: z.string() }).nullable(),
@@ -117,6 +123,8 @@ const Resolution = z.object({
         sessionsTotal: z.number(),
         sessionsRefunded: z.number(),
         removable: z.number(),
+        /** The plan's voided sessions, which a refund by session count may name. */
+        voided: z.array(z.object({ id: z.string(), startsAt: z.string() })),
       })
       .nullable(),
     ownershipScope: z.enum(["PERSONAL", "ORG_OPERATIONS", "ORG_BILLING"]),
@@ -208,6 +216,9 @@ export type CaseActionPayload =
       amountPaise: number;
       reason: string;
       releasesSeat: boolean;
+      sessions?: number;
+      coveredOccurrenceIds?: string[];
+      purpose?: RefundPurposeChoice;
     }
   | {
       action: "REVIEW_REFUND";
