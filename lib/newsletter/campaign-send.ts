@@ -39,7 +39,6 @@ import {
 } from "@/lib/email/sending-stop";
 import { tierHold } from "@/lib/email/mail-tier";
 import { EmailReservedError } from "@/lib/email/sending-quota";
-import { IDEMPOTENCY_MISMATCH } from "@/lib/email/replay-policy";
 import { findSuppressed, normaliseEmail } from "@/lib/email/suppression";
 import prisma from "@/lib/prisma";
 import {
@@ -317,13 +316,10 @@ async function sendQueued(
   }
 }
 
-/** Rows whose key Resend already holds for an earlier request, as a LIKE pattern. */
-const HELD_UNDER_KEY = `${IDEMPOTENCY_MISMATCH}%`;
-
 /**
  * Copies each settled outbox row's outcome onto its recipient: sent, an
- * expected refusal, unconfirmed (Resend may have accepted it: too long ago to
- * resend, or it holds an earlier request under the key; staff review it), or failed.
+ * expected refusal, unconfirmed (it may have been accepted too long ago to
+ * resend; staff review it), or failed.
  */
 async function settleStaged(campaignId: string): Promise<void> {
   await prisma.$executeRaw`
@@ -332,7 +328,7 @@ async function settleStaged(campaignId: string): Promise<void> {
           WHEN o."status" = 'SENT' THEN 'SENT'::"CampaignRecipientStatus"
           WHEN o."lastError" LIKE 'policy:%' OR o."lastError" LIKE 'suppressed:%' OR o."lastError" = ${HELD_PRE_LAUNCH}
             THEN 'SKIPPED'::"CampaignRecipientStatus"
-          WHEN o."lastError" = ${PROVIDER_WINDOW_EXPIRED} OR o."lastError" LIKE ${HELD_UNDER_KEY}
+          WHEN o."lastError" = ${PROVIDER_WINDOW_EXPIRED}
             THEN 'UNCONFIRMED'::"CampaignRecipientStatus"
           ELSE 'FAILED'::"CampaignRecipientStatus"
         END,
