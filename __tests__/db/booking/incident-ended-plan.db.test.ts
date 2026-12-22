@@ -87,6 +87,10 @@ async function seedPlan(planEndsAt: Date) {
     where: { id: plan.paymentId },
     data: { createdAt: new Date(hit.getTime() - 30 * DAY_MS) },
   });
+  await prisma.appointmentParticipant.updateMany({
+    where: { appointmentId: plan.appointmentId, role: "LEARNER" },
+    data: { paymentId: plan.paymentId },
+  });
   return { ...plan, hit, occurrenceId: plan.occurrenceIds[0] };
 }
 type SeededPlan = Awaited<ReturnType<typeof seedPlan>>;
