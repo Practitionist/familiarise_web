@@ -25,7 +25,13 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
 import prisma from "@/lib/prisma";
+import type { Tx } from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import { findWindowOutsideCohostHours } from "@/lib/collaborators/availability";
+import {
+  atomIndex,
+  singleSessionOptions,
+} from "@/lib/scheduling/single-session-options";
 
 const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
@@ -541,6 +547,51 @@ describe("a co-host's published hours", () => {
       "09:00",
       "09:30",
     ]);
+  });
+
+  it("agrees with the move's own check on every start of the day, inside the host's hours or not", async () => {
+    const res = await GET(request(`${query}&coHostClosed=1`), { params });
+    const { data } = (await res.json()) as {
+      data: Parameters<typeof atomIndex>[0];
+    };
+    const dayStartMs = Date.parse("2026-09-07T00:00:00.000Z");
+    const options = singleSessionOptions({
+      atoms: atomIndex(data),
+      dayStartMs,
+      dayEndMs: dayStartMs + 23 * 60 * 60 * 1000,
+      sessionMinutes: 60,
+      notBeforeMs: dayStartMs,
+    });
+    const { classPlan } = await (prisma.class.findFirst as Mock)();
+    const [{ expertProfile: coHost }] = classPlan.collaborators;
+    const db = {
+      collaborator: { findMany: async () => classPlan.collaborators },
+      expertProfile: { findUnique: async () => coHost },
+      availabilityWindowCustom: {
+        findMany: async () => coHost.availabilityWindowsCustom,
+      },
+    } as unknown as Tx;
+    const refused = await Promise.all(
+      options.map(async (o) =>
+        Boolean(
+          await findWindowOutsideCohostHours(db, {
+            planType: "CLASS",
+            planId: "plan-1",
+            windows: [
+              { startsAt: new Date(o.startMs), endsAt: new Date(o.endMs) },
+            ],
+          }),
+        ),
+      ),
+    );
+    expect(options.map((o) => !o.selectable)).toEqual(refused);
+    // 10:00, 10:30 and 11:00 are the only hours the co-host publishes whole.
+    expect(options.filter((o) => o.selectable)).toHaveLength(3);
+  });
+
+  it("sends a co-host's closed time beyond the host's hours only when asked", async () => {
+    const plain = await cellsOf(await GET(request(query), { params }));
+    expect(plain.some((c) => "hostClosed" in c)).toBe(false);
   });
 
   it("names the co-host only for a viewer who already sees names", async () => {
