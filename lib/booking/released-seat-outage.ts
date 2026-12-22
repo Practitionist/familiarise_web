@@ -12,7 +12,7 @@ import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import { rupees } from "@/lib/payments/operations/owed-refund-failure";
 import {
-  stampOwedOrHeld,
+  heldInsteadOf,
   stampRefundsOwed,
 } from "@/lib/payments/operations/refund-owed";
 import {
@@ -364,17 +364,16 @@ export async function oweReleasedSeats(
   const blocked = await stampReleasedSeats(
     tx,
     await releasedSeatsOwed(tx, occ),
-    {
-      key,
-      reason,
-    },
+    { key, reason },
   );
-  for (const share of blocked) {
-    await stampOwedOrHeld(tx, {
+  // Never stamped again one by one: a session's own key is refused on a seat that has left.
+  await heldInsteadOf(
+    tx,
+    blocked.map((share) => ({
       paymentId: share.paymentId,
       amountPaise: share.amountPaise,
       key: key(share),
       reason,
-    });
-  }
+    })),
+  );
 }

@@ -6,13 +6,18 @@
  */
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
-import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import {
   decideSlotOutcome,
   OUTCOME_SLOT_SELECT,
 } from "../../../lib/booking/session-outcome-sweep";
+import {
+  enumerateIncident,
+  OtherRefundOwedError,
+} from "../../../lib/booking/platform-incidents";
+import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/operations/top-up-record";
+import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
 import { HOUR_MS } from "./harness";
@@ -25,11 +30,10 @@ import {
 import { payInCredit } from "./harness-plan-sessions";
 import { payFromWallet } from "./harness-outage-plan";
 import { refundDoor } from "./harness-edges";
-import { declareOver } from "./harness-incident";
+import { declareOver, incidentOver } from "./harness-incident";
 import {
   declareIncident,
   handRefundSettlingOwed,
-  operatorRows,
   owedKeyOf,
   owedUnder,
   paidClassSeat,
@@ -409,19 +413,109 @@ it("a banned learner's attended session is returned the same way", async () => {
   expect(await total(f.seat.paymentId)).toBe(7 * UNIT);
 });
 
-it("while the leave's own refund is still owed, a ruling is refused and an incident waits its turn", async () => {
-  const f = await attended();
-  await leaves(f);
-  const seatKey = `seat-leave:${randomUUID()}`;
-  await prisma.payment.update({
-    where: { id: f.seat.paymentId },
-    data: { refundOwedKey: seatKey, refundOwedPaise: BigInt(UNIT) },
+describe("while the leave's own ₹6,000 could not be sent yet", () => {
+  /** The learner left, a second one stayed, and the bank refused the leave's refund. */
+  async function leaveStillOwed(status?: "SCHEDULED") {
+    const f = await attended(status);
+    const stays = await seatClassBuyer(f.cls, SHAPE);
+    // The leave sends its refund, then retries it once.
+    const down = new Error("the bank is down");
+    refundDoor.refundBookingPayment
+      .mockRejectedValueOnce(down)
+      .mockRejectedValueOnce(down);
+    await leaves(f);
+    const leaveKey = await owedKeyOf(f.seat.paymentId);
+    expect(leaveKey).toMatch(/^seat-leave:/);
+    return { ...f, stays, leaveKey };
+  }
+  /** The wait after the failed tries is over, and the sweep sends the leave's own refund. */
+  async function leaveIsRefunded(f: Fixture) {
+    await prisma.payment.update({
+      where: { id: f.seat.paymentId },
+      data: { refundOwedNextAt: null },
+    });
+    expect(await total(f.seat.paymentId)).toBe(6 * UNIT);
+  }
+  const session = (f: Fixture) =>
+    prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: f.occurrenceId },
+      select: { completionStatus: true, outcome: true },
+    });
+  const topUps = (paymentId: string) =>
+    prisma.systemEvent.findMany({
+      where: {
+        correlationId: {
+          startsWith: `${OWED_ALREADY_HELD_PREFIX}${paymentId}:`,
+        },
+      },
+      select: { context: true },
+    });
+
+  it("the attendance sweep records its verdict and leaves the ₹1,000 to an operator, once", async () => {
+    const f = await leaveStillOwed("SCHEDULED");
+    const declared = await incidentOver(f.startsAt, f.host.userId);
+
+    await autoCompleteAppointments();
+
+    expect(await session(f)).toEqual({
+      completionStatus: "VOIDED",
+      outcome: "PLATFORM_OUTAGE",
+    });
+    expect(await owedKeyOf(f.seat.paymentId)).toBe(f.leaveKey);
+    expect(await topUps(f.seat.paymentId)).toEqual([
+      { context: expect.objectContaining({ owedPaise: UNIT }) },
+    ]);
+    await leaveIsRefunded(f);
+    await plainRefund(f.seat.paymentId, UNIT);
+
+    await settlePlatformIncidentForOne(declared.id);
+    await ruled(f);
+
+    expect(await total(f.seat.paymentId)).toBe(7 * UNIT);
+    expect(await topUps(f.seat.paymentId)).toHaveLength(1);
   });
 
-  await expect(ruled(f)).rejects.toMatchObject({ httpStatus: 409 });
+  it("a staff ruling is refused with its message and changes nothing, then pays once the leave is refunded", async () => {
+    const f = await leaveStillOwed();
 
-  expect(await owedKeyOf(f.seat.paymentId)).toBe(seatKey);
-  expect(await operatorRows(f.seat.paymentId)).toBe(0);
+    await expect(ruled(f)).rejects.toMatchObject({
+      httpStatus: 409,
+      message: expect.stringMatching(/refund/i),
+    });
+
+    expect(await session(f)).toMatchObject({ completionStatus: "COMPLETED" });
+    expect(await owedKeyOf(f.seat.paymentId)).toBe(f.leaveKey);
+    expect(await topUps(f.seat.paymentId)).toEqual([]);
+    await leaveIsRefunded(f);
+    await ruled(f);
+    expect(await total(f.seat.paymentId)).toBe(7 * UNIT);
+  });
+
+  it("an incident waits, then pays on its next run", async () => {
+    const f = await leaveStillOwed();
+    const declared = await incidentOver(f.startsAt, f.host.userId);
+    const walk = async () => {
+      const failures: unknown[] = [];
+      await enumerateIncident(
+        declared,
+        { limit: 10, pastDeadline: () => false, now: new Date() },
+        {
+          voided: 0,
+          remediesCreated: 0,
+          failed: (_id, error) => failures.push(error),
+        },
+      );
+      return failures;
+    };
+
+    expect(await walk()).toEqual([expect.any(OtherRefundOwedError)]);
+
+    expect(await session(f)).toMatchObject({ completionStatus: "COMPLETED" });
+    expect(await topUps(f.seat.paymentId)).toEqual([]);
+    await leaveIsRefunded(f);
+    expect(await walk()).toEqual([]);
+    expect(await total(f.seat.paymentId)).toBe(7 * UNIT);
+  });
 });
 
 it("a seat an organisation paid for gets the share back in its wallet", async () => {
