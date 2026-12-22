@@ -113,10 +113,11 @@ WHERE p."appointmentId" = :webinarAid;
 - A: a tentative occurrence whose appointment has only an `EXPIRED` payment and whose request is `CANCELLED` or `EXPIRED`; set the occurrence `updatedAt = now() - interval '25 hours'`.
 - B: a tentative occurrence of a `PENDING` request with `bookingSource = REQUEST_SUBMITTED` (CO-20 shape), `updatedAt` 25 h ago.
 - C: as A but `updatedAt` 23 h ago (control).
+- D: a draft class saved from the class editor with a start date, its occurrences' `updatedAt` 25 h ago.
 
 **Steps:** NEEDS-OWNER-RUN `tentative-occurrences`.
 
-**Expect:** A released; B kept (parent under review); C kept. Run record `cleanup-tentative-occurrences` with `slotsReleased = 1`.
+**Expect:** A released; B kept (parent under review); C kept; D kept, and publishing the draft still finds its times. Run record `cleanup-tentative-occurrences` with `slotsReleased = 1`.
 
 **Probe further:** the script's header says "Schedule: Every 2 hours" and its comment mentions "the 2-hourly cron cadence", but the ticker runs it every 15 minutes (`lib/cron/schedule.ts`): DOC-DRIFT (minor).
 

@@ -532,7 +532,10 @@ sequenceDiagram
   writes, back-office payout processing and refunds. Back office
   (`withOpsAction({ stepUp: true })`): team member create, suspend,
   reactivate, setup link and 2FA reset; refund issue and credits; payout
-  override; SSO provider approval and enforcement.
+  override; SSO provider approval and enforcement; a ban or suspension from a
+  report or User 360 (`stepUp` as a function of the body, so a warning or a
+  dismissal through the same route needs none); a System Health run of a job
+  that can refund, pay or cancel (`requireFreshSession` in the route).
 - **Client.** `fetchWithReauth` / `withReauth` (`lib/auth/reauth-client.ts`)
   open the dialog (`ReauthProvider` in `components/auth/ReauthDialog.tsx`) on
   `REAUTH_REQUIRED` and retry the original call once. `fetchWithReauth` also

@@ -179,8 +179,11 @@ type OpsRouteHandler = (
 ) => Promise<NextResponse>;
 
 interface OpsActionOptions<B> {
-  /** IAM and money doors also need a session re-authenticated within 15 minutes. */
-  stepUp?: boolean;
+  /**
+   * IAM and money doors also need a session re-authenticated within 15 minutes. A door only some of whose
+   * bodies need it decides from the parsed body, still before the precheck and any audit row.
+   */
+  stepUp?: boolean | ((ctx: { body: B; actor: OpsActor }) => boolean);
   /**
    * Prices the request after the precheck, before any audit row; the run reads it as
    * `ctx.priced` and sends no more. A refusal it throws is the answer.
@@ -305,7 +308,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
   const handler: OpsRouteHandler = async (req, route) => {
     const auth = await requireBackofficeSurface(surface, { expectUser: true });
     if (auth.error) return auth.error;
-    if (options.stepUp) {
+    if (options.stepUp === true) {
       const stale = requireFreshSession(auth.session);
       if (stale) return stale;
     }
@@ -328,6 +331,10 @@ export function withOpsAction<S extends z.ZodRawShape>(
         ((await route?.params) as Record<string, string> | undefined) ?? {},
       opsActionId: newId(),
     };
+    if (typeof options.stepUp === "function" && options.stepUp(ctx)) {
+      const stale = requireFreshSession(auth.session);
+      if (stale) return stale;
+    }
     const action = actionFor(ctx.body);
     try {
       await options.precheck?.(ctx);
