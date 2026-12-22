@@ -208,6 +208,8 @@ import { POST as cancelHandler } from "@/app/api/appointments/[appointmentId]/ca
 import { GET as previewHandler } from "@/app/api/appointments/[appointmentId]/cancel/preview/route";
 import type { RefundTier } from "@/lib/payments/operations/cancellation-policy";
 import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
+import { shownQuoteBody } from "@/lib/appointments/cancel-requote";
+import type { CancelRefundPreview } from "@/schemas/appointments";
 import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
 
 const HOUR = 3_600_000;
@@ -640,6 +642,15 @@ beforeEach(() => {
   );
 });
 
+/** The cancel click that confirms the figure `preview` showed; a refused preview showed none. */
+const confirming = (res: Response, preview: CancelRefundPreview) =>
+  new Request(`http://localhost/api/appointments/${APPT}/cancel`, {
+    method: "POST",
+    body: JSON.stringify(
+      res.ok && preview.paid !== false ? shownQuoteBody(preview) : {},
+    ),
+  });
+
 /** Quote it, then cancel it, in that order — the only order a buyer can make. */
 async function quoteThenCancel(c: Case) {
   mockGetSession.mockResolvedValue(sessionAs(c.actor));
@@ -659,9 +670,7 @@ async function quoteThenCancel(c: Case) {
   const preview = await previewRes.json();
 
   const cancelRes = await cancelHandler(
-    new Request(`http://localhost/api/appointments/${APPT}/cancel`, {
-      method: "POST",
-    }) as never,
+    confirming(previewRes, preview) as never,
     makeParams(APPT),
   );
   const cancelled = await cancelRes.json();

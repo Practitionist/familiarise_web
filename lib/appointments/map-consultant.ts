@@ -25,6 +25,7 @@ import {
 } from "./occurrences";
 import { bookingEntitlement } from "./presentation-input";
 import { normalizeStatus } from "./status";
+import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
 import { bookingStatus, type BookingStatus } from "./booking-status";
 import {
@@ -372,7 +373,6 @@ function mapGroup(
     children.flatMap((c) => occurrencesOfAppointment(c)),
   );
   const { title, counterpart, status } = eventFacts(first, consultantId);
-  // #1554 — progress is counted over live occurrence rows, not wrappers.
   const live = liveOccurrences(occurrences);
   // A parked session is over but not done: it waits on ops.
   const completed = live.filter(
@@ -389,6 +389,18 @@ function mapGroup(
     classPlanSessions === undefined
       ? null
       : classProgress(occurrences, classPlanSessions);
+  // A mentorship counts its sold plan and held sessions; a class its live rows.
+  const group =
+    first.appointmentType === "MENTORSHIP"
+      ? planProgressOf({
+          subscription: first.mentorship,
+          status,
+          appointments: children,
+          live,
+        })
+      : classPlan
+        ? { total: classPlan.total, completed, scheduled: classPlan.scheduled }
+        : { total: live.length, completed };
   const target = nextActionableChild(children, now);
   const source = first.mentorship?.bookingSource ?? null;
   const facts = listStatusFacts(first, occurrences, {
@@ -423,9 +435,7 @@ function mapGroup(
     parkedSessions: children.reduce((n, c) => n + (c.parkedSessions ?? 0), 0),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: classPlan
-      ? { total: classPlan.total, completed, scheduled: classPlan.scheduled }
-      : { total: live.length, completed },
+    group,
     meta: null,
     organizationId: first.organizationId ?? null,
     pendingPaymentUrl: null,

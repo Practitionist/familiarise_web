@@ -69,6 +69,45 @@ describe("singleSessionOptions (host)", () => {
   });
 });
 
+describe("singleSessionOptions with a co-host", () => {
+  const coHostClosed = { outsideCoHostHours: true };
+  // The host publishes 09:00–12:00; the co-host closes until 10:00 and from 13:00.
+  const options = singleSessionOptions({
+    atoms: atomIndex({
+      "2026-11-20": [
+        { ...cell(9, 9.5), ...coHostClosed },
+        { ...cell(9.5, 10, "fully-booked") },
+        { ...cell(10, 12) },
+        { ...cell(0, 10), ...coHostClosed, hostClosed: true },
+        { ...cell(13, 24), ...coHostClosed, hostClosed: true },
+      ],
+    }),
+    dayStartMs: DAY_START,
+    dayEndMs: DAY_START + 24 * HOUR,
+    sessionMinutes: 60,
+    notBeforeMs: DAY_START,
+  });
+  const at = (h: number) =>
+    options.find((o) => o.startMs === DAY_START + h * HOUR);
+
+  it("never offers a session any part of which the co-host has closed", () => {
+    expect(at(8)).toMatchObject({
+      state: "outside-cohost-hours",
+      selectable: false,
+      outsideHostHours: true,
+    });
+    // Runs into the co-host's closed time, inside no published hour of the host's.
+    expect(at(12.5)).toMatchObject({
+      state: "outside-cohost-hours",
+      selectable: false,
+    });
+    expect(at(9)?.state).toBe("taken");
+    expect(at(10)).toMatchObject({ state: "free", selectable: true });
+    // Outside the host's hours alone stays the host's choice.
+    expect(at(12)).toMatchObject({ state: "outside-hours", selectable: true });
+  });
+});
+
 describe("buyerTimeOptions", () => {
   const base = {
     dayStartMs: DAY_START,

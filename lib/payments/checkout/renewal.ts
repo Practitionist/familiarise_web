@@ -109,6 +109,8 @@ export async function resolvePriorSubscriptionForRenewal(
   renewsSubscriptionId: string | undefined,
   learnerProfileId: string,
   planId: string,
+  /** The buyer's own renewals this checkout is about to release; they never block it. */
+  replacedSubscriptionIds: readonly string[] = [],
 ) {
   if (!renewsSubscriptionId) return null;
 
@@ -145,6 +147,7 @@ export async function resolvePriorSubscriptionForRenewal(
   if (priorSubscription.renewal) {
     const child = priorSubscription.renewal;
     if (isLiveRenewal(child)) {
+      if (replacedSubscriptionIds.includes(child.id)) return priorSubscription;
       throw Object.assign(
         new Error("This subscription has already been renewed."),
         { httpStatus: 409, code: "ALREADY_RENEWED" },

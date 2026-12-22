@@ -181,3 +181,61 @@ it("a pause flipped while the order is minted is refused by the commit, which to
     data: { paymentIntent: "order_paused", paymentStatus: "EXPIRED" },
   });
 });
+
+/** The buyer's live subscription to this plan, none of its 12 sessions scheduled. */
+const liveSubscription = {
+  sessionsTotal: 12,
+  sessionsPerWeek: 3,
+  sessionsRefunded: 0,
+  schedulingPeriodStartsAt: START,
+  schedulingTimezone: "Asia/Kolkata",
+  planEndsAt: null,
+  mentorshipPlan: {
+    totalSessions: 12,
+    sessionsPerWeek: 3,
+    durationInMonths: 1,
+  },
+  appointment: { occurrences: [] },
+};
+/** Answers the double-buy read, one answer per call; other mentorship reads see nothing. */
+const doubleBuyReads = (...answers: object[][]) => {
+  const queue = [...answers];
+  return (args: unknown) => {
+    const where = (args as { where?: { requestedById?: string } }).where;
+    return where?.requestedById ? (queue.shift() ?? []) : [];
+  };
+};
+
+it("a buyer who already holds the plan with sessions left is refused before any gateway order", async () => {
+  resetDouble({
+    ...rows,
+    "mentorship.findMany": doubleBuyReads([liveSubscription]),
+  });
+  expect(await checkout()).toMatchObject({
+    httpStatus: 409,
+    code: "SUBSCRIPTION_ALREADY_ACTIVE",
+  });
+  expect(createPaymentIntent).not.toHaveBeenCalled();
+  expect(calls.some((c) => c.path === "payment.create")).toBe(false);
+  expect(demandRoom).not.toHaveBeenCalled();
+});
+
+it("a plan bought after the pre-check is still refused by the commit, which tombstones the order", async () => {
+  resetDouble({
+    ...rows,
+    "mentorship.findMany": doubleBuyReads([], [liveSubscription]),
+  });
+  expect(await checkout()).toMatchObject({
+    httpStatus: 409,
+    code: "SUBSCRIPTION_ALREADY_ACTIVE",
+  });
+  expect(createPaymentIntent).toHaveBeenCalledTimes(1);
+  expect(calls.some((c) => c.path === "mentorship.create")).toBe(false);
+  expect(calls.find((c) => c.path === "payment.create")?.args).toMatchObject({
+    data: { paymentIntent: "order_1", paymentStatus: "EXPIRED" },
+  });
+  // A modelled refusal logs below error level.
+  const recordLog = ["Failed to create payment record:", expect.anything()];
+  expect(console.warn).toHaveBeenCalledWith(...recordLog);
+  expect(console.error).not.toHaveBeenCalledWith(...recordLog);
+});

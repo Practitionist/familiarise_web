@@ -328,6 +328,8 @@ export interface AvailabilityGridEtagKey {
   excludedAppointmentId?: string | null;
   /** {@link horizonBucket} when the window reaches past the booking horizon. */
   horizonBucket?: number | null;
+  /** The answer also carries co-hosts' closed time beyond the host's hours. */
+  coHostClosed?: boolean;
 }
 
 const THIRTY_MIN_MS = 30 * 60 * 1000;
@@ -412,6 +414,7 @@ export function availabilityGridEtag(
     iso(marker.participantsUpdatedAt ?? null),
     // Appended only when set, so every other request keeps its tag.
     ...(key.excludedAppointmentId ? [`x:${key.excludedAppointmentId}`] : []),
+    ...(key.coHostClosed ? ["c:1"] : []),
     ...(typeof key.horizonBucket === "number"
       ? [`h:${key.horizonBucket}`]
       : []),
