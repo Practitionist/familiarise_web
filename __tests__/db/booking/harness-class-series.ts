@@ -165,8 +165,12 @@ async function cancelAs(
   return { status: res.status, body: (await res.json()) as unknown };
 }
 
-/** The host cancels the whole class through the real cancel route. */
-export function hostCancels(host: SeededHost, appointmentId: string) {
+/** The host cancels the whole booking through the real cancel route; a paid 1:1 names the refund `shown`. */
+export function hostCancels(
+  host: SeededHost,
+  appointmentId: string,
+  shown?: { expectedRefundPaise?: number },
+) {
   return cancelAs(
     {
       id: host.userId,
@@ -176,6 +180,8 @@ export function hostCancels(host: SeededHost, appointmentId: string) {
       name: "Host",
     },
     appointmentId,
+    undefined,
+    shown,
   );
 }
 

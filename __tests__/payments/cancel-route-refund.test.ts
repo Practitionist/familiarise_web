@@ -206,6 +206,7 @@ jest.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),
+    recordSystemEvent: jest.fn(async () => undefined),
   };
 });
 

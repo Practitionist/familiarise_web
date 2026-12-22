@@ -81,7 +81,12 @@ export interface SeatLedger {
   /** Held sessions under way right now: delivered for a leave, refundable for a host cancel. */
   inProgressHeld: number;
   /** Live sessions the seat holds that have not started, earliest first. */
-  remaining: { startsAt: Date; movedAt: Date | null }[];
+  remaining: {
+    startsAt: Date;
+    movedAt: Date | null;
+    /** It is the make-up of a session a platform problem voided. */
+    replacesOutage: boolean;
+  }[];
   neverScheduled: number;
   /** Sessions sold to the seat that no row ever placed: not delivered, live or missed, by distinct ordinal. */
   unplaced: number;
@@ -161,6 +166,11 @@ export function seatLedgerFrom(args: {
       (o) => o.ordinal,
     ),
   );
+  const outageOrdinals = new Set(
+    held
+      .filter((o) => !!o.voidedAt && o.outcome === "PLATFORM_OUTAGE")
+      .map((o) => o.ordinal),
+  );
   const heldCount =
     sold?.size || args.sessionsPurchased || Math.min(N, ordinals.size) || N;
   const deliveredHeld = Math.min(delivered.length, heldCount);
@@ -174,6 +184,7 @@ export function seatLedgerFrom(args: {
     remaining: remaining.map((o) => ({
       startsAt: o.startsAt,
       movedAt: o.movedAt,
+      replacesOutage: outageOrdinals.has(o.ordinal),
     })),
     neverScheduled: Math.max(
       0,
@@ -559,19 +570,13 @@ export function returnsUndeliveredSessionsOf(
   );
 }
 
-/** Whether a refund on `paymentId` returns sessions of it: the one dedupe-key predicate. */
-function returnsSessionsOf(dedupeKey: string | null, paymentId: string) {
-  if (!dedupeKey) return false;
-  if (dedupeKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)) return true;
-  return returnsUndeliveredSessionsOf(dedupeKey, paymentId);
-}
-
 /**
  * What each payment already got back for sessions it will not be delivered:
- * per session (`occ:*`, `incident:*`) and per seat (`seat-leave:*`,
- * `seat-exit:*`, `class-end:*`, `dispute-lost:*`, `admin-event-refund:*`),
- * under those keys or recorded on a hand refund as settling or paying them
- * ({@link refundPaidForPaise}), in one read whatever the count.
+ * per session (`occ:*`) and per seat (`seat-leave:*`, `seat-exit:*`,
+ * `class-end:*`, `dispute-lost:*`, `admin-event-refund:*`), under those keys or
+ * recorded on a hand refund as settling or paying them
+ * ({@link refundPaidForPaise}), in one read whatever the count. A session an
+ * incident refunded left its plan (`sessionsRefunded`) and is counted there.
  */
 async function occurrenceRefundsByPayment(
   db: Pick<Tx, "refund">,
@@ -593,7 +598,7 @@ async function occurrenceRefundsByPayment(
   });
   for (const r of rows) {
     const paid = refundPaidForPaise(r, r.paymentId, (key) =>
-      returnsSessionsOf(key, r.paymentId),
+      returnsUndeliveredSessionsOf(key, r.paymentId),
     );
     totals.set(r.paymentId, (totals.get(r.paymentId) ?? 0) + paid);
   }
