@@ -414,6 +414,7 @@ beforeEach(() => {
       ),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    chatChannelDirtyMark: { createMany: jest.fn() },
     bookingStatusHistory: {
       createMany: jest.fn(async () => ({ count: 1 })),
       // A seat confirmed at checkout keys its booked notice on this join; none is read back here.

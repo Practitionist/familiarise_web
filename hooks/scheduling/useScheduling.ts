@@ -40,8 +40,7 @@ import {
   sessionAdded,
   keepGoing,
   timingsSaved,
-  autoScheduled,
-  partiallyScheduled,
+  autoScheduleOutcome,
   requestRefreshedInPlace,
   timesJustTaken,
   allocationFailed,
@@ -1291,14 +1290,12 @@ export function useEventSlotAllocation(
               isBooked: false,
             }));
           setSelectedSlots([]);
-          // #1206 — "all sessions scheduled" would be a lie on a partial run.
+          // Says what was placed, or that nothing was and why.
           toast(
-            response.partial
-              ? partiallyScheduled(
-                  response.placedSessions ?? pickedSlots.length,
-                  response.requiredSessions ?? 0,
-                )
-              : autoScheduled(),
+            autoScheduleOutcome(eventType, {
+              ...response,
+              placedSessions: response.placedSessions ?? pickedSlots.length,
+            }),
           );
           onSuccess?.({
             success: true,

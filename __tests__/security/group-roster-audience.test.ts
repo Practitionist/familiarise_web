@@ -53,10 +53,6 @@ jest.mock("../../lib/payments/operations/event-refunds", () => ({
   __esModule: true,
   refundRemovedAttendeeSeat: jest.fn(),
 }));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  __esModule: true,
-  removeUserFromEventChannel: jest.fn(),
-}));
 
 const PROFILES: Record<string, string> = {
   "host-user": "host-profile",

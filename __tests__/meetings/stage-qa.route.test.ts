@@ -18,7 +18,6 @@ const mockSendCallEvent = jest.fn();
 const mockCallGet = jest.fn();
 const mockCallUpdate = jest.fn();
 const mockSendChatChannelMessage = jest.fn();
-const mockCreateChannel = jest.fn();
 
 jest.mock("../../lib/meetings/route-guard", () => ({
   guardMeetingRoute: (...args: unknown[]) => mockGuardMeetingRoute(...args),
@@ -33,11 +32,11 @@ jest.mock("../../lib/prisma", () => ({
     appointmentParticipant: {
       findFirst: (...args: unknown[]) => mockFindFirstParticipant(...args),
     },
+    // The mirror posts only into a chat the reconciler created and left open.
+    chatChannel: {
+      findUnique: async () => ({ frozenAt: null, purgedAt: null }),
+    },
   },
-}));
-
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createChannel: (...args: unknown[]) => mockCreateChannel(...args),
 }));
 
 jest.mock("../../lib/stream-client", () => ({
@@ -133,7 +132,6 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
     mockSendChatChannelMessage.mockResolvedValue({
       message: { id: "stream_msg_1" },
     });
-    mockCreateChannel.mockResolvedValue({});
     mockCallGet.mockResolvedValue({
       call: { custom: { organizationId: "org_wipro_123" } },
     });
@@ -334,11 +332,11 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
       { params: Promise.resolve({ meetingId: "occurrence-consult-1" }) },
     );
     expect(res.status).toBe(200);
-    expect(mockCreateChannel).toHaveBeenCalledWith(
-      expect.objectContaining({
-        channelType: "messaging",
-        members: ["user_consultant_1", "user_consultee_99"],
-      }),
+    // The mirror runs after the response; let its reads settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The mirror posts into the pair's DM and never creates a channel itself.
+    expect(mockSendChatChannelMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "Hello before screen share!" }),
     );
   });
 

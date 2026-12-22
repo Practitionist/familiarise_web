@@ -38,10 +38,6 @@ jest.mock("../../../lib/novu/stage-then-attempt", () =>
 jest.mock("../../../lib/email/render", () =>
   jest.requireActual("./harness-edges").renderedEmailMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => undefined),
-}));
 
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { readBookingOps } from "../../../lib/backoffice/booking-ops-read";

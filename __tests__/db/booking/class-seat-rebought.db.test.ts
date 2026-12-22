@@ -13,9 +13,6 @@ import { refundOnRowsEachTest } from "./harness-refunds";
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
 // The sweep reads the order at the gateway before it expires a hold: this one holds no money.
 jest.mock("../../../lib/payments/core/razorpay", () => ({
   ...jest.requireActual("../../../lib/payments/core/razorpay"),

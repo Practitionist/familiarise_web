@@ -306,7 +306,7 @@ export const refundEventOf = (
   },
 });
 
-/** Every row the Backlog lists under "Captures no booking can take". */
+/** Every row the Backlog lists under "Captures no booking or invoice can take". */
 export const unappliedQueueItems = () => backlogQueueItems("unappliedCaptures");
 
 /** The stored rows of one gateway refund's events. */

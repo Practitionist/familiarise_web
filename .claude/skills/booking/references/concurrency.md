@@ -406,7 +406,9 @@ participant row never counts), a manual or auto allocation that would replace it
 sessions answers 409 `USE_RETIME`: `assertGroupEventUnsoldInTx`
 (`lib/booking/allocation/guards.ts`) counts the live seats with `tx` right after
 `guardAllocationInTx` takes the event's advisory lock, so a seat checkout that
-commits first is always seen. A top-up that only appends sessions skips the check.
+commits first is always seen. Only a request that itself carries `topUp` skips the
+check and appends sessions; the add the allocator derives for a partly scheduled
+class is refused like a re-plan.
 The move for a sold event is the webinar re-time (`retimeWebinar` in
 `lib/booking/event-retime.ts`, the "Move to a new date" button) or, for a class,
 the series move (`retimeClassSeries`, "Move upcoming sessions"), which carry the

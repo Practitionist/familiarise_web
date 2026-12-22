@@ -48,7 +48,11 @@ import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
-import { grantCollaboratorAccess } from "@/lib/stream/collaborator-access";
+import {
+  markChatDirty,
+  planChatMark,
+} from "@/lib/stream/chat-channel/dirty-mark";
+import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 import {
   COLLABORATOR_ROLES_BY_PLAN_TYPE,
   MAX_SHARE_PERCENT,
@@ -715,6 +719,7 @@ async function acceptInTx(
       "This invitation is no longer open.",
     );
   }
+  await markChatDirty(tx, [planChatMark(ref, standing.userId)]);
   const notices = await stageCollaboratorNotifications(
     tx,
     "ACCEPTED",
@@ -769,7 +774,7 @@ async function acceptInvitation(
 
   purgeProgramSurfaces();
   await flushNotificationsAfter(committed.notices, "collaborator.accepted");
-  await grantCollaboratorAccess(ref, committed.userId);
+  await scheduleChatPass(planChatMark(ref).scope, ref.planId);
   const { learnerEmails } = committed.notices;
   if (learnerEmails) {
     await sendOwedCohostEmails([learnerEmails], "collaborator.accepted");

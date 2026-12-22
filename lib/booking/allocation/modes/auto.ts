@@ -87,6 +87,7 @@ import { assertSlotsStillPublished } from "@/lib/booking/allocation/coverage";
 import { createSearchBudget } from "@/utils/scheduling-engine/availability-search";
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
 import { deleteExistingAppointments } from "@/lib/booking/allocation/commit/release-tentative";
+import { numberClassSessionsInTx } from "@/lib/booking/allocation/commit/number-class-sessions";
 import {
   reconnectEnrolledUsers,
   collectEventParticipantIds,
@@ -263,6 +264,7 @@ export async function autoAllocate(
       existingNonTentativeSlotCount,
       isReschedule,
       topUp,
+      { config, slotsPerCall, pickedAtoms: null },
     );
 
     const topUpPlanSessions = isTopUp
@@ -554,8 +556,8 @@ export async function autoAllocate(
         // and before any read of the team, so a co-host accept and this write
         // queue on one plan.
         await lockPlanForAllocation(tx, eventType, planId, batchProfiles);
-        // A sold webinar or class is re-timed, never re-planned.
-        if (!isTopUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
+        // A sold webinar or class takes only a top-up the request asks for.
+        if (!topUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
         // #1766 — a stale tab must not append a second cycle: re-count the
         // held sessions under the advisory lock before writing.
         if (isTopUp) {
@@ -663,6 +665,12 @@ export async function autoAllocate(
           freedOrdinals, // #1554 — replacements keep their position
           { isReschedule, freedWindows }, // #1780 decision 9 — moves
         );
+
+        // A class is numbered in date order after every save; the numbering
+        // step itself leaves a class that ever had a learner seat alone.
+        if (eventType === "class") {
+          await numberClassSessionsInTx(tx, appointments[0]);
+        }
 
         // Reconnect enrolled users to new slots (for group events like classes)
         if (enrolledUserIds.length > 0) {

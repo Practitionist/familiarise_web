@@ -7,8 +7,5 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: jest.fn(async () => null),
   eventMutationLimiter: {},
 }));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
 jest.mock("../../lib/stream-logger", () => ({ streamLogger: {} }));
 jest.mock("../../lib/stream-utils", () => ({ bookingOrgId: jest.fn() }));

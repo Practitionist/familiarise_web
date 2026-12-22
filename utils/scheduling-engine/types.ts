@@ -115,14 +115,8 @@ export interface AllocationRequest {
    */
   allowPartial?: boolean;
   /**
-   * #1206 — place ONLY the sessions an earlier partial allocation left
-   * unplaced, treating every confirmed appointment as fixed. Off by default
-   * because the ordinary auto path is a re-plan: it deletes what exists and
-   * lays the whole schedule out again. That is right for a reschedule and
-   * catastrophic for an event whose earlier sessions are already booked and
-   * paid. Honoured only for a recurring event that already has confirmed
-   * sessions and no reschedule in flight; every other shape falls through to
-   * today's behaviour unchanged.
+   * Add to the confirmed sessions instead of re-planning. The server derives it for a mentorship and
+   * an unsold class; only an append to a sold class, or beyond the plan's total, needs the flag.
    */
   topUp?: boolean;
   /**

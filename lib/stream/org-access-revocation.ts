@@ -10,7 +10,6 @@ import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
 import { streamLogger } from "@/lib/stream-logger";
 import type { RunFailureReporter } from "@/lib/observability/run-failures";
-import { markMembership } from "@/lib/stream-cache";
 import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import { dmEligibleStatusFilter } from "@/lib/stream/dm-eligibility-statuses";
@@ -30,11 +29,9 @@ export interface OrgStreamSurfaces {
 function buildOrgWebinarSurfaceWhere(
   orgId: string,
   userId: string | undefined,
-  onlyUnfrozen: boolean,
 ): Prisma.WebinarWhereInput {
   return {
     deletedAt: null,
-    ...(onlyUnfrozen ? { chatFrozenAt: null } : {}),
     AND: [
       {
         OR: [
@@ -74,11 +71,9 @@ function buildOrgWebinarSurfaceWhere(
 function buildOrgClassSurfaceWhere(
   orgId: string,
   userId: string | undefined,
-  onlyUnfrozen: boolean,
 ): Prisma.ClassWhereInput {
   return {
     deletedAt: null,
-    ...(onlyUnfrozen ? { chatFrozenAt: null } : {}),
     AND: [
       {
         OR: [
@@ -142,18 +137,18 @@ function addOneToOneOrgDmChannels(
 
 export async function loadOrgStreamSurfaces(
   orgId: string,
-  opts: { userId?: string; onlyUnfrozen?: boolean } = {},
+  opts: { userId?: string } = {},
 ): Promise<OrgStreamSurfaces> {
-  const { userId, onlyUnfrozen = false } = opts;
+  const { userId } = opts;
 
   const webinars = await prisma.webinar.findMany({
-    where: buildOrgWebinarSurfaceWhere(orgId, userId, onlyUnfrozen),
+    where: buildOrgWebinarSurfaceWhere(orgId, userId),
     select: { id: true },
     take: ORG_STREAM_SURFACE_LIMIT + 1,
   });
 
   const classes = await prisma.class.findMany({
-    where: buildOrgClassSurfaceWhere(orgId, userId, onlyUnfrozen),
+    where: buildOrgClassSurfaceWhere(orgId, userId),
     select: { id: true },
     take: ORG_STREAM_SURFACE_LIMIT + 1,
   });
@@ -349,10 +344,8 @@ async function removeMemberFromTargetChannels(
     if (budgetSpent(budget, failures, "removeMembers")) break;
     try {
       await chat.channel(type, cid).removeMembers([userId]);
-      markMembership(cid, userId, false);
       channelsRemoved++;
     } catch (err) {
-      markMembership(cid, userId, false);
       if (isExpectedStreamError(err)) continue;
       const msg = err instanceof Error ? err.message : String(err);
       failures.push(`removeMembers:${cid}:${msg}`);

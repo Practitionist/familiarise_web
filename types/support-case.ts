@@ -183,14 +183,15 @@ export interface OwnTicketCase {
   appointmentId?: string | null;
   filedByOrganizationNotice?: boolean;
   canReply?: boolean;
-  /** An accepted presenter on the linked booking: thread-only access, no CSAT or reopen. */
-  viewerIsPresenter?: boolean;
   subject: string;
   reference: string | null;
   topic: CaseTopic;
   status: string;
   ackDueAt?: string | null;
-  acknowledgedAt?: string | null;
+  /** The first staff reply; the receipt acknowledges a case, but a reply is owed until a person writes. */
+  firstReplyAt?: string | null;
+  /** Resolved, and the customer has written since with no staff answer yet. */
+  followUpPending?: boolean;
   resolvedAt?: string | null;
   /** Submitted as `{ rating }` to `/api/support/cases/[caseId]/csat`; returned as `csatRating`. */
   csatRating?: number | null;

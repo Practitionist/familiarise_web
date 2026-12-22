@@ -174,11 +174,14 @@ describe("a consultation that already has a time (server-derived)", () => {
 
 it("the allocate page, the grid, the inbox and the detail page use the same sentence", () => {
   const read = (rel: string) => fs.readFileSync(rel, "utf8");
-  const page = read(
-    "app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/page.tsx",
-  );
-  expect(page).toContain("{ALREADY_SCHEDULED_COPY}");
-  expect(page).toContain("/reschedule`}");
+  expect(
+    read(
+      "app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/page.tsx",
+    ),
+  ).toContain("<AlreadyScheduledNotice");
+  const notice = read("components/scheduling/AlreadyScheduledNotice.tsx");
+  expect(notice).toContain("{ALREADY_SCHEDULED_COPY}");
+  expect(notice).toContain("/reschedule`}");
   expect(read("hooks/scheduling/useScheduling.ts")).toMatch(
     /eventType === "consultation"\s*\?\s*alreadyScheduled\(\)/,
   );
