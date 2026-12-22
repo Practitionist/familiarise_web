@@ -356,17 +356,33 @@ describe("never a second started email for one plan", () => {
     }
   });
 
-  it("a rejected plan is never approved, so it never starts", async () => {
-    const plan = await requestedPlan();
+  const decline = async (plan: Plan) => {
     expect((await decide(plan, "REJECTED")).status).toBe(200);
+  };
+  const expire = async (plan: Plan) => {
+    await prisma.mentorship.update({
+      where: { id: plan.mentorshipId },
+      data: { status: "EXPIRED" },
+    });
+  };
 
-    expect(await approveRequested(plan)).toMatchObject({ success: false });
-    expect((await detailApprove(plan)).status).not.toBe(200);
+  it.each([
+    ["REJECTED", decline],
+    ["EXPIRED", expire],
+  ] as const)(
+    "a %s request is never approved, so it never starts",
+    async (status, close) => {
+      const plan = await requestedPlan();
+      await close(plan);
 
-    expect(await statusOf(plan)).toBe("REJECTED");
-    expect(await startedRows(plan)).toEqual([]);
-    expect(await startedBells(plan)).toBe(0);
-  });
+      expect(await approveRequested(plan)).toMatchObject({ success: false });
+      expect((await detailApprove(plan)).status).not.toBe(200);
+
+      expect(await statusOf(plan)).toBe(status);
+      expect(await startedRows(plan)).toEqual([]);
+      expect(await startedBells(plan)).toBe(0);
+    },
+  );
 
   it("a plan approved before history was kept starts no email when it is allocated again", async () => {
     const plan = await unplacedPlan();
