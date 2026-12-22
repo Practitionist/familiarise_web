@@ -19,6 +19,8 @@ class FakeCall {
   readonly roles = new Map<string, string>();
   readonly overrides = new Map<string, Map<string, boolean>>();
   readonly permissionWrites: { user_id: string }[] = [];
+  /** Makes Stream fail every permission write. */
+  permissionsDown = false;
   constructor(readonly createdBy: string) {}
 
   publishes(userId: string): boolean {
@@ -77,10 +79,18 @@ const videoCall = (id: string) => ({
     }
     return {};
   },
-  queryMembers: async (req: { filter_conditions: { user_id: string } }) => {
-    const userId = req.filter_conditions.user_id;
-    const role = fakeRooms.call(id).roles.get(userId);
-    return { members: role ? [{ user_id: userId, role }] : [] };
+  queryMembers: async (req: {
+    filter_conditions: { user_id: string | { $in: string[] } };
+  }) => {
+    const asked = req.filter_conditions.user_id;
+    const { roles } = fakeRooms.call(id);
+    const members = (typeof asked === "string" ? [asked] : asked.$in).flatMap(
+      (user_id) => {
+        const role = roles.get(user_id);
+        return role ? [{ user_id, role }] : [];
+      },
+    );
+    return { members };
   },
   updateUserPermissions: async (payload: {
     user_id: string;
@@ -89,6 +99,9 @@ const videoCall = (id: string) => ({
   }) => {
     assertValidUpdateUserPermissions(payload);
     const call = fakeRooms.call(id);
+    if (call.permissionsDown) {
+      throw Object.assign(new Error("gateway timeout"), { status: 504 });
+    }
     call.permissionWrites.push(payload);
     const held = call.overrides.get(payload.user_id) ?? new Map();
     for (const p of payload.grant_permissions ?? []) held.set(p, true);
