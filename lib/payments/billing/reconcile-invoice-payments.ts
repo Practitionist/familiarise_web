@@ -16,6 +16,7 @@ import {
   fetchRazorpayOrder,
   readRazorpayOrderHolding,
 } from "@/lib/payments/core/razorpay";
+import { orderCapturesRefundedInFull } from "@/lib/payments/webhooks/unapplied-capture";
 import type { Tx } from "@/lib/prisma";
 import prisma from "@/lib/prisma";
 
@@ -201,7 +202,10 @@ async function reconcileOrgInvoicePaymentsUnlocked(
             order.notes.invoiceId !== invoice.id ||
             order.notes.organizationId !== invoice.organizationId ||
             order.currency !== "INR" ||
-            (order.status !== "created" && order.status !== "attempted")
+            (order.status !== "created" &&
+              order.status !== "attempted" &&
+              (order.status !== "paid" ||
+                !(await orderCapturesRefundedInFull(prisma, order.id))))
           ) {
             throw new Error(
               "Settled invoice order remains unconfirmed at the gateway",

@@ -41,6 +41,14 @@ jest.mock("../../lib/booking/expiry-notices", () => ({
     mockNotifyExpired(...(a as [])),
 }));
 
+const mockNotifyPaymentLink = jest.fn();
+jest.mock("../../lib/novu/service", () => ({
+  notifyPaymentLink: (...a: unknown[]) => mockNotifyPaymentLink(...(a as [])),
+}));
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: jest.fn(),
+}));
+
 import prisma from "../../lib/prisma";
 import {
   cleanupAbandonedPayments,
@@ -82,6 +90,7 @@ function reminderCandidate(id = "cons_1", ageMs = 0) {
     requestedBy: { user: consultee },
     consultationPlan: { expertProfile: consultantUser },
     appointment: {
+      id: `apt_${id}`,
       payments: [
         {
           id: `pay_${id}`,
@@ -106,6 +115,7 @@ beforeEach(() => {
     expiresAt: inSixHours,
   });
   mockSendPaymentLinkEmail.mockResolvedValue({ success: true, staged: true });
+  mockNotifyPaymentLink.mockResolvedValue({});
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -136,6 +146,14 @@ describe("remindApprovalPaymentsDue", () => {
     const second = await remindApprovalPaymentsDue();
     expect(second.skippedCount).toBe(1);
     expect(mockSendPaymentLinkEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the booking on the reminder bell, never the request", async () => {
+    db.consultation.findMany.mockResolvedValue([reminderCandidate()]);
+    await remindApprovalPaymentsDue();
+    expect(mockNotifyPaymentLink.mock.calls[0][1]).toMatchObject({
+      appointmentId: "apt_cons_1",
+    });
   });
 
   it("filters Consultation only on fields its model declares", async () => {
