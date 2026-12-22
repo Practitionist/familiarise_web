@@ -66,6 +66,20 @@ async function payFromWallet(plan: LivePlan) {
   return account.id;
 }
 
+const seeded: string[] = [];
+
+/** The tier shares one database, so no ended plan of this suite is left for another suite's settlement run. */
+afterAll(async () => {
+  await prisma.mentorship.updateMany({
+    where: { id: { in: seeded } },
+    data: { status: "COMPLETED" },
+  });
+  await prisma.appointmentOccurrence.updateMany({
+    where: { appointment: { mentorshipId: { in: seeded } } },
+    data: { seatsSettledAt: new Date() },
+  });
+});
+
 /** The plan with both placed sessions held and two never placed; the first session is the incident's. */
 async function seedPlan(planEndsAt: Date) {
   // A random hour months back, so no other suite's incident or session overlaps it.
@@ -75,6 +89,7 @@ async function seedPlan(planEndsAt: Date) {
       Math.floor(Math.random() * 3_000_000),
   );
   const plan = await seedLivePlan([hit, new Date(hit.getTime() + 7 * DAY_MS)]);
+  seeded.push(plan.mentorshipId);
   await prisma.mentorship.update({
     where: { id: plan.mentorshipId },
     data: { sessionsTotal: 4, planEndsAt },
