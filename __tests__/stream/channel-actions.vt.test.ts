@@ -5,10 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
-  createMockPrisma,
-  createMockChannelClient,
   createMockChannel,
-  createMockLogger,
 } from "../fixtures/stream-mocks.vt";
 
 // Create mock instances

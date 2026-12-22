@@ -46,7 +46,7 @@ A `vi.mock` factory that lacks an export makes Vitest throw when the code under 
    - Type a mocked Prisma method with `vi.mocked(prisma, { deep: true })`.
 3. Compare test names and results with the Jest run made before the conversion. Every name must be there with the same result.
 4. Break one product line under some of the suites and see the same tests fail in both runners (`scripts/dev/vitest/mutate.py` does this for the first batch).
-5. Run `npx tsc --noEmit`, eslint and prettier.
+5. Run `npx eslint --fix` (it drops imports the conversion left unused), then `npx tsc --noEmit` and prettier.
 
 Never delete, skip or loosen a test, and never raise a timeout.
 

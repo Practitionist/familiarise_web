@@ -6,7 +6,7 @@
  * cannot make a guarded write look safe.
  */
 
-import { test, vi } from "vitest";
+import { vi } from "vitest";
 export type Row = Record<string, unknown>;
 export type Where = Record<string, unknown>;
 

@@ -106,7 +106,6 @@ vi.mock("../../lib/prisma", () => {
 });
 
 import { NextRequest } from "next/server";
-import prisma from "../../lib/prisma";
 import {
   requireApiAuth,
   requireBackofficeSurface,

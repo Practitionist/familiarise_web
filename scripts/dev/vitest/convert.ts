@@ -422,7 +422,6 @@ function imports(file: string, input: string, types: Set<string>) {
   return input.slice(0, at) + line + input.slice(at);
 }
 
-const [listFile, reportFile] = process.argv.slice(2);
 const reports: Record<string, Report> = {};
 const twins = new Map<string, string>();
 const twinName = (file: string) =>

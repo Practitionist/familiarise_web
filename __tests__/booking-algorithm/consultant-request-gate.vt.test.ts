@@ -21,7 +21,6 @@ import {
   vi,
   type Mock,
 } from "vitest";
-import { requestDoorProfile } from "../fixtures/request-door-db.vt";
 
 // The database's host-time locks are pinned in host-time-locks.test.ts.
 vi.mock("../../lib/booking/allocation/host-time-locks", () => ({
