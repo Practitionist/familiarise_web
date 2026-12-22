@@ -7,6 +7,7 @@
 import { NextRequest } from "next/server";
 import type { MemberStatus, OrgRole } from "@prisma/client";
 import prisma from "../../../lib/prisma";
+import { readAppointmentDetail } from "../../../lib/data/appointment-detail";
 import { HOUR_MS } from "../booking/harness";
 import { refundDoor, sessionUser } from "../booking/harness-edges";
 import { seedUser } from "../seed";
@@ -99,6 +100,19 @@ const preview = (trialId: string) =>
 const statusOf = async (trialId: string) =>
   (await prisma.trial.findUniqueOrThrow({ where: { id: trialId } })).status;
 
+const strikesOf = (org: SeededOrg) =>
+  prisma.systemEvent.count({
+    where: { correlationId: `expert-reliability:${org.host.expertProfileId}` },
+  });
+
+/** The side the booking page names for the cancel. */
+async function cancelledBy(appointmentId: string) {
+  const detail = await readAppointmentDetail(appointmentId);
+  return detail?.appointment.statusHistory.find(
+    (edge) => edge.toStatus === "CANCELLED",
+  )?.by;
+}
+
 /** The cancel bells and emails staged for one person. */
 async function toldOfCancel(userId: string) {
   const [bells, emails] = await Promise.all([
@@ -152,13 +166,7 @@ it("a manager cancels a paid trial two hours before it starts: a full refund, bo
     expect(await toldOfCancel(userId)).toEqual({ bells: 1, emails: 1 });
   }
   expect(await toldOfCancel(manager)).toEqual({ bells: 0, emails: 0 });
-  expect(
-    await prisma.systemEvent.count({
-      where: {
-        correlationId: `expert-reliability:${org.host.expertProfileId}`,
-      },
-    }),
-  ).toBe(0);
+  expect(await strikesOf(org)).toBe(0);
   // The booking's own history names who did it.
   expect(
     await prisma.bookingStatusHistory.findMany({
@@ -225,6 +233,73 @@ it("a manager who is also the trial's learner cancels at the learner's own refun
   expect((await (await preview(trial.trialId)).json()).refundPct).toBeLessThan(
     100,
   );
+});
+
+it("a former expert who now runs the organisation cancels for it: no strike, and not in the expert's name", async () => {
+  const org = await seedOrgWithExpert();
+  const trial = await seedBookedTrial(org.host, org.orgId, inTwoHours(), {
+    paidPaise: PRICE,
+  });
+  await prisma.orgMembership.update({
+    where: { id: org.memberId },
+    data: { role: "MAINTAINER", persona: null, expertProfileId: null },
+  });
+  actAs(org.host.userId, { expertProfileId: org.host.expertProfileId });
+
+  expect((await cancel(trial.trialId, PRICE)).status).toBe(200);
+  expect(await strikesOf(org)).toBe(0);
+  expect(await cancelledBy(trial.appointmentId)).toBe("OTHER");
+});
+
+it("the expert's own cancel is a strike and stays in their name", async () => {
+  const org = await seedOrgWithExpert();
+  const trial = await seedBookedTrial(org.host, org.orgId);
+  actAs(org.host.userId, { expertProfileId: org.host.expertProfileId });
+
+  expect((await cancel(trial.trialId, 0)).status).toBe(200);
+  expect(await strikesOf(org)).toBe(1);
+  expect(await cancelledBy(trial.appointmentId)).toBe("CONSULTANT");
+});
+
+it("every answer of the two doors carries only the listed keys, and never the learner's notes", async () => {
+  const org = await seedOrgWithExpert();
+  const trial = await seedBookedTrial(org.host, org.orgId, undefined, {
+    paidPaise: PRICE,
+  });
+  const notes = "Private question for the expert";
+  await prisma.trial.update({
+    where: { id: trial.trialId },
+    data: { notes },
+  });
+  actAs(await memberOf(org, "MANAGER"));
+
+  const quoteKeys = [
+    "creditRestoresInFull",
+    "currency",
+    "estimatedRefundPaise",
+    "fundingRail",
+    "grossPaise",
+    "hoursUntilNextSession",
+    "paymentId",
+    "prorated",
+    "refundPct",
+    "refundablePaise",
+    "tierRefundPct",
+  ];
+  const quoted = await (await preview(trial.trialId)).json();
+  const changed = await (await cancel(trial.trialId, 1)).json();
+  const done = await (await cancel(trial.trialId, PRICE)).json();
+  const again = await (await cancel(trial.trialId, PRICE)).json();
+
+  expect(Object.keys(quoted).sort()).toEqual(
+    [...quoteKeys, "expectedPaid", "freeBooking", "paid"].sort(),
+  );
+  expect(Object.keys(changed).sort()).toEqual(["code", "error", "quote"]);
+  expect(Object.keys(changed.quote).sort()).toEqual(quoteKeys);
+  expect(Object.keys(done).sort()).toEqual(["data", "refund"]);
+  expect(done.data).toEqual({ id: trial.trialId, status: "CANCELLED" });
+  expect(Object.keys(again).sort()).toEqual(["code", "error"]);
+  expect(JSON.stringify([quoted, changed, done, again])).not.toContain(notes);
 });
 
 it("the learner, the expert and the organisation cancelling at once make one cancel and one refund", async () => {

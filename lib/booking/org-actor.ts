@@ -15,6 +15,9 @@ import {
 } from "@/lib/booking/transitions";
 import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 
+/** The history reason on a cancel made for the plan's organisation, so it is never shown as the expert's own. */
+export const CANCELLED_FOR_ORGANISATION = "CANCELLED_FOR_ORGANISATION";
+
 /** What the funding org may do to one of its bookings as the payer. */
 export type OrgActorAction = "reschedule" | "cancel";
 

@@ -42,8 +42,10 @@ export async function isFormerTrialExpert(
 
 export interface TrialCancelActor {
   isLearner: boolean;
-  /** The trial's own expert, whose cancel of a confirmed trial is a strike. */
+  /** The trial's expert today, whose cancel of a confirmed trial is a strike; never one who has left. */
   isTrialExpert: boolean;
+  /** Acts for the organisation that owns the plan, not as a side of the trial. */
+  forOrganisation: boolean;
   /** The learner, the expert, or a catalog manager of the organisation that owns the plan. */
   isParty: boolean;
   /** Whose cancel this is for the refund and the notices; the organisation acts for the host. */
@@ -59,17 +61,24 @@ export async function resolveTrialCancelActor(
   user: TrialUser,
 ): Promise<TrialCancelActor | null> {
   const isLearner = user.learnerProfileId === trial.learnerProfileId;
-  const isTrialExpert = user.expertProfileId === trial.expertProfileId;
+  const plan = trialPlanOf(trial);
+  const isTrialExpert = await isNamedExpertOfPlan(
+    prisma,
+    plan,
+    user.expertProfileId,
+  );
   // Being on the trial beats managing it: a manager who booked it cancels as its learner.
-  const isParty =
-    isLearner ||
-    (isTrialExpert && !(await isFormerTrialExpert(trial, user))) ||
-    (await isHostOrgOperatorOf(user.id, trialPlanOf(trial).organizationId));
+  const forOrganisation =
+    !isLearner &&
+    !isTrialExpert &&
+    (await isHostOrgOperatorOf(user.id, plan.organizationId));
+  const isParty = isLearner || isTrialExpert || forOrganisation;
   if (!isParty && !isPrivileged(user.role)) return null;
   const hostSide: CancelSide = isParty ? "consultant" : "staff";
   return {
     isLearner,
     isTrialExpert,
+    forOrganisation,
     isParty,
     side: isLearner ? "consultee" : hostSide,
   };

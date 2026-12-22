@@ -54,6 +54,7 @@ async function pageProps(org: SeededOrg, appointmentId: string, role: string) {
   })) as ReactElement<{
     canCancel: boolean;
     trialId: string | null;
+    meta: object;
   }>;
   return element.props;
 }
@@ -89,12 +90,32 @@ it("opens a trial on its plan to a catalog manager only, with Cancel until the t
   const org = await seedOrgWithExpert();
   const other = await seedOrgWithExpert();
   const { appointmentId, trialId } = await seedBookedTrial(org.host, org.orgId);
+  const notes = "Private question for the expert";
+  await prisma.trial.update({ where: { id: trialId }, data: { notes } });
 
-  expect(await pageProps(org, appointmentId, "MANAGER")).toMatchObject({
+  const props = await pageProps(org, appointmentId, "MANAGER");
+  expect(props).toMatchObject({
     canCancel: true,
     canReschedule: false,
     trialId,
   });
+  expect(Object.keys(props.meta).sort()).toEqual([
+    "expertName",
+    "expertProfileId",
+    "kind",
+    "learnerName",
+    "learnerUserId",
+    "paid",
+    "parkedSessions",
+    "planEnded",
+    "reschedule",
+    "sessionMinutes",
+    "sessions",
+    "source",
+    "status",
+    "title",
+  ]);
+  expect(JSON.stringify(props)).not.toContain(notes);
   await expect(pageProps(org, appointmentId, "SUPPORT")).rejects.toThrow();
   await expect(pageProps(other, appointmentId, "OWNER")).rejects.toThrow();
 

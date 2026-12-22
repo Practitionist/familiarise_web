@@ -67,6 +67,7 @@ import {
   type TrialCancelBody,
 } from "@/schemas/trials";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import type { CancelSide } from "@/lib/payments/operations/refund-cause";
 import {
   isFormerTrialExpert,
@@ -895,12 +896,21 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         }
         await transitionTrial(tx, {
           actorUserId: session.user.id,
+          ...(actor.forOrganisation
+            ? { reason: CANCELLED_FOR_ORGANISATION }
+            : {}),
           where: { id: trialId },
           to: TrialStatus.CANCELLED,
           fromIn: [existingTrial.status],
         });
         const cancelled = await tx.trial.findUniqueOrThrow({
           where: { id: trialId },
+          select: {
+            id: true,
+            status: true,
+            appointmentId: true,
+            organizationId: true,
+          },
         });
         if (cancelled.appointmentId && isExpertCancel) {
           const cancelledSessions = await tx.appointmentOccurrence.findMany({
@@ -1002,8 +1012,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       "trial.delete.cancelled",
     );
 
+    // An allowlist: every caller gets these two fields and no more of the row.
     return NextResponse.json({
-      data: withPlanCurrency(updatedTrial),
+      data: { id: updatedTrial.id, status: updatedTrial.status },
       ...(refund ? { refund } : {}),
     });
   } catch (error) {
