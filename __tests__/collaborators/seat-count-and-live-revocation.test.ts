@@ -45,6 +45,7 @@ jest.mock("../../lib/prisma", () => {
     mentorshipPlan: { findMany: jest.fn() },
     expertProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
     collaborator: {
+      findFirst: jest.fn(async () => null),
       findMany: jest.fn(),
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
@@ -157,17 +158,15 @@ describe("learner seat counts and live-room revocation", () => {
       (prisma.webinar.findMany as jest.Mock).mockResolvedValueOnce([
         { id: "w-live" },
       ]);
-      (
-        prisma.appointmentOccurrence.findMany as jest.Mock
-      ).mockResolvedValueOnce([
+      (prisma.appointmentOccurrence.findMany as jest.Mock).mockResolvedValue([
         {
           appointmentId: "appt-live",
           meeting: { streamCallId: "occurrence-occ-live" },
         },
       ]);
-      (
-        prisma.appointmentParticipant.findMany as jest.Mock
-      ).mockResolvedValueOnce([]);
+      (prisma.appointmentParticipant.findMany as jest.Mock).mockResolvedValue(
+        [],
+      );
 
       const owed = await driveCollaboratorRevocation(
         { planType: "webinar", planId: "wp-live" },

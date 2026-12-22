@@ -13,25 +13,20 @@ import { hasStreamConsent } from "@/lib/meetings/access";
 import {
   buildRoomCallPlan,
   readSlotForCaller,
+  roomGrantOf,
 } from "@/lib/meetings/call-provisioning";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import { endAllowsHostReopen } from "@/lib/meetings/end-reasons";
 import { meetingIdParamSchema } from "@/lib/meetings/route-guard";
 import { applyRateLimit, meetingControlLimiter } from "@/lib/rate-limit";
 import {
-  getStreamVideoClient,
   isStreamConfigured,
   StreamUnavailableError,
-  withStreamCircuitBreaker,
 } from "@/lib/stream-client";
+import { fenceRoomGrant } from "@/lib/stream/access-revocation";
 import { streamLogger } from "@/lib/stream-logger";
-import {
-  STREAM_CALL_TYPE,
-  parseOccurrenceIdFromCallId,
-  toCallId,
-} from "@/lib/stream/call-cid";
-import { ensureSystemVideoUser } from "@/lib/stream/system-video-user";
-import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
+import { parseOccurrenceIdFromCallId, toCallId } from "@/lib/stream/call-cid";
+import { getOrCreateSystemCall } from "@/lib/stream/system-video-user";
 import { reportSentryError } from "@/lib/observability/report";
 import { isId } from "@/schemas/common/id";
 
@@ -312,29 +307,28 @@ export async function POST(
     });
 
     const nextCallId = `occurrence-${meeting.occurrence.id}-r${Date.now().toString(36)}`;
-    await ensureSystemVideoUser();
-    assertValidGetOrCreateCall(payload);
-    await withStreamCircuitBreaker(() =>
-      getStreamVideoClient()
-        .video.call(STREAM_CALL_TYPE, nextCallId)
-        .getOrCreate(payload),
-    );
+    await getOrCreateSystemCall(nextCallId, payload);
 
-    const updated = await prisma.meeting.updateMany({
-      where: {
-        id: meeting.id,
-        streamCallId: meeting.streamCallId,
-        endedAt: meeting.endedAt,
-        // A room whose attendance settled while this waited on Stream stays closed; its record names only the old call.
-        attendanceSettledAt: null,
-      },
-      data: {
-        streamCallId: nextCallId,
-        endedAt: null,
-        endedReason: null,
-        isRecording: false,
-      },
-    });
+    const updated = await prisma.meeting
+      .updateMany({
+        where: {
+          id: meeting.id,
+          streamCallId: meeting.streamCallId,
+          endedAt: meeting.endedAt,
+          // A room whose attendance settled while this waited on Stream stays closed; its record names only the old call.
+          attendanceSettledAt: null,
+        },
+        data: {
+          streamCallId: nextCallId,
+          endedAt: null,
+          endedReason: null,
+          isRecording: false,
+        },
+      })
+      // A place or seat that ended before the Meeting named this call found no room to clear.
+      .finally(() =>
+        fenceRoomGrant(roomGrantOf(authorized, payload.data.members ?? [])),
+      );
 
     if (updated.count === 0) {
       const current = await prisma.meeting.findUnique({

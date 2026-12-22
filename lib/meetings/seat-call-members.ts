@@ -21,11 +21,13 @@ const MEMBER_CHUNK = 100;
 /**
  * Makes these seat holders viewers of one call. Someone who held another role loses their publish
  * right first and keeps that role when the revoke fails: it is what the join route takes publish
- * back on. Someone who is a viewer already is left alone, with any stage grant.
+ * back on. Someone who is a viewer already is left alone, with any stage grant. `written` collects
+ * everyone a write was sent for, whether or not it landed.
  */
 async function addViewers(
   streamCallId: string,
   userIds: string[],
+  written: Set<string>,
 ): Promise<void> {
   const call = getStreamVideoClient().video.call(
     STREAM_CALL_TYPE,
@@ -42,6 +44,7 @@ async function addViewers(
     const viewers: string[] = [];
     for (const userId of chunk) {
       if (roles.get(userId) === VIEWER_CALL_ROLE) continue;
+      written.add(userId);
       if (roles.has(userId)) {
         const revoke = {
           user_id: userId,
@@ -73,8 +76,8 @@ async function addViewers(
 /**
  * Adds confirmed webinar or class attendees, as viewers, to the Stream calls already provisioned
  * for the appointment, so their join skips the membership write. A host or team member who also
- * holds a seat keeps their own call role. Best effort and post-commit: a missing
- * call is fine because the join route adds any member the call lacks. The caller fences the grants.
+ * holds a seat keeps their own call role, also one who came to it while this wrote. Best effort and
+ * post-commit: a missing call is fine because the join route adds any member the call lacks. The caller fences the seats.
  */
 export async function addSeatHoldersToOpenCalls(
   appointmentId: string,
@@ -91,17 +94,21 @@ export async function addSeatHoldersToOpenCalls(
   if (meetings.length === 0) return;
 
   // Lazy: access-revocation reaches this module through the room drive.
-  const { appointmentStaffUserIds } =
+  const { appointmentStaff, restoreTeamPlaces } =
     await import("@/lib/stream/access-revocation");
-  const staff = await appointmentStaffUserIds(appointmentId);
+  const { staff, plan } = await appointmentStaff(appointmentId);
   const attendeeIds = userIds.filter((userId) => !staff.has(userId));
   if (attendeeIds.length === 0) return;
 
+  const written = new Set<string>();
   const results = await Promise.allSettled(
     meetings.map(({ streamCallId }) =>
-      withStreamCircuitBreaker(() => addViewers(streamCallId, attendeeIds)),
+      withStreamCircuitBreaker(() =>
+        addViewers(streamCallId, attendeeIds, written),
+      ),
     ),
   );
+  if (plan) await restoreTeamPlaces(plan, [...written]);
   const failures = results.filter(
     (result): result is PromiseRejectedResult =>
       result.status === "rejected" &&

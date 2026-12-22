@@ -24,7 +24,12 @@ jest.mock("../../lib/meetings/route-guard", () => ({
     safeParse: (v: string) => ({ success: true, data: v }),
   },
 }));
+const mockFence = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("../../lib/stream/access-revocation", () => ({
+  fenceRoomGrant: (...a: unknown[]) => mockFence(...a),
+}));
 jest.mock("../../lib/meetings/call-provisioning", () => ({
+  roomGrantOf: (_authorized: unknown, members: unknown) => ({ members }),
   readSlotForCaller: async () => ({ slot: { id: "slot-1" } }),
   buildRoomCallPlan: async (
     _authorized: unknown,
@@ -113,7 +118,7 @@ beforeEach(() => {
   mockCallIds.length = 0;
   clearAllStreamCaches();
   mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
-  mockGetOrCreate.mockResolvedValue({});
+  mockGetOrCreate.mockResolvedValue({ members: [] });
 });
 
 describe("POST /api/meetings/[meetingId]/reopen", () => {
@@ -159,6 +164,13 @@ describe("POST /api/meetings/[meetingId]/reopen", () => {
     );
     expect(mockGetOrCreate.mock.invocationCallOrder[0]).toBeLessThan(
       mockMeetingUpdateMany.mock.invocationCallOrder[0],
+    );
+    // Whoever the call was created with is re-checked once the Meeting names it.
+    expect(mockFence).toHaveBeenCalledWith({
+      members: [{ user_id: "user-learner", role: "call_member" }],
+    });
+    expect(mockMeetingUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mockFence.mock.invocationCallOrder[0],
     );
   });
 });

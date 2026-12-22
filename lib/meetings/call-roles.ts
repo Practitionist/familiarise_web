@@ -1,3 +1,5 @@
+import type { CollaboratorRole } from "@prisma/client";
+import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
 import type { MeetingRole } from "@/lib/meetings/access";
 import {
   CALL_MEMBER_ROLE,
@@ -27,4 +29,17 @@ export function callRoleFor(
   return isOneToMany && !standing.speakingCrew
     ? VIEWER_CALL_ROLE
     : CALL_MEMBER_ROLE;
+}
+
+/** The call role an accepted collaborator holds in the plan's webinar or class rooms. */
+export function collaboratorCallRole(role: CollaboratorRole): string {
+  const coPresenter = isPresenterRole(role);
+  return callRoleFor(
+    {
+      role: coPresenter ? "host" : "participant",
+      coPresenter,
+      speakingCrew: isSpeakingCrew(role),
+    },
+    true,
+  );
 }

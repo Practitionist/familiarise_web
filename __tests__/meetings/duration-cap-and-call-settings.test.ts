@@ -317,7 +317,7 @@ describe("provisionAppointmentMeeting", () => {
     mockUpsertUsersToStream.mockResolvedValue({
       droppedIds: ["consultee-no-consent"],
     });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
     mockVideoConfigFindUnique.mockResolvedValue(configuredQuality);
 
     const res = await provisionAppointmentMeeting({
@@ -402,7 +402,7 @@ describe("provisionAppointmentMeeting", () => {
     });
     mockParticipantFindMany.mockResolvedValue([]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
 
     const results = await Promise.all([
       provisionAppointmentMeeting({ id: "slot-1" }),
@@ -476,7 +476,7 @@ describe("provisionAppointmentMeeting", () => {
     });
     mockParticipantFindMany.mockResolvedValue([]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
 
     const res = await provisionAppointmentMeeting({ id: "slot-1" });
 
@@ -533,7 +533,7 @@ describe("provisionAppointmentMeeting", () => {
       { user: { id: "client-1", name: "Client" } },
     ]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
     mockUpdateCallMembers.mockResolvedValue({});
 
     await expect(
@@ -612,7 +612,7 @@ describe("provisionAppointmentMeeting", () => {
       { user: { id: "client-1", name: "Client" } },
     ]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
     mockUpdateCallMembers.mockResolvedValue({});
 
     const res = await provisionAppointmentMeeting({
@@ -705,7 +705,7 @@ describe("provisionAppointmentMeeting", () => {
         { user: { id: "client-1", name: "Client" } },
       ]);
       mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-      mockGetOrCreate.mockResolvedValue({});
+      mockGetOrCreate.mockResolvedValue({ members: [] });
       mockUpdateCallMembers.mockResolvedValue({});
 
       await expect(
@@ -775,7 +775,7 @@ describe("provisionAppointmentMeeting", () => {
       },
     });
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
-    mockGetOrCreate.mockResolvedValue({});
+    mockGetOrCreate.mockResolvedValue({ members: [] });
     mockVideoConfigFindUnique.mockResolvedValue(configuredQuality);
 
     await provisionAppointmentMeeting({
@@ -913,7 +913,7 @@ describe("provisionAppointmentMeeting", () => {
     });
     mockParticipantFindMany.mockResolvedValue([]);
     mockUpsertUsersToStream.mockResolvedValue({});
-    mockGetOrCreate.mockResolvedValue({ created: true });
+    mockGetOrCreate.mockResolvedValue({ created: true, members: [] });
 
     const res = await provisionAppointmentMeeting({
       id: "slot-2",

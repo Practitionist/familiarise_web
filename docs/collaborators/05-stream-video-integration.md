@@ -31,7 +31,7 @@ Notes on the table:
 - **Presenter controls.** A presenter can record and end the session, as `ROLE_INFO` tells them on the invitation. Taking the room live is the host's alone: the host-live route refuses a caller marked `coPresenter`.
 - **The role decides, and the publishing grant only repairs.** `callRoleFor` (`lib/meetings/call-roles.ts`) maps the access to the call role, and the role holds the grants. The per-user grant is written because a revoke from an earlier role (a removal, a declined stage request) outlives that role.
 - **A person who comes back under a lower role loses the old one's rights.** If Stream still shows a publishing role for someone now admitted as a `viewer`, the join revokes their publishing permissions and then writes `viewer`. A stage grant to a `viewer` survives a rejoin.
-- **Buying a seat never lowers a team member.** `addSeatHoldersToOpenCalls` skips the host and everyone on the team.
+- **Buying a seat never lowers a team member.** `addSeatHoldersToOpenCalls` skips the host and everyone on the team, and re-reads the team after its writes: someone whose place was accepted or reinstated meanwhile gets their team role back (`restoreTeamPlaces` in `lib/stream/access-revocation.ts`).
 - **A missing custom role does not lock a presenter out.** If Stream rejects `co_presenter` as unknown, the route reports it once and admits the presenter as a plain `call_member`.
 - **The join never creates the call.** If the room is not provisioned, the answer is 409 `ROOM_NOT_PROVISIONED`.
 
@@ -43,17 +43,20 @@ After the Stream writes, the route calls `fenceCollaboratorGrant(access.collabor
 - The row could not be re-read: the answer is 503 `COLLABORATION_UNVERIFIED`, and a revocation is left for the sweep to judge. A collaborator whose row cannot be confirmed is never admitted.
 - A Stream write threw part-way: the fence still runs before the error is returned, so a membership that landed is re-checked like any other grant.
 
+A room that is created or reopened names the team in its member list. Once the `Meeting` row names the call, `fenceRoomGrant` re-checks each of them the same way, so a place that ended while the call was being created is taken back out.
+
 Because the row is read on every join, nothing has to be synced into the room when an invitation is accepted. A newly accepted presenter gets the presenter role the first time they join.
 
 ## Removal while a session is running
 
-When a collaboration ends, the revocation described in [04 — Stream chat](04-stream-chat-integration.md#revocation) also clears the live rooms. `removeFromOpenRooms` in `lib/stream/collaborator-access.ts` runs beside the chat removal, inside the same time budget.
+When a collaboration ends, the revocation described in [04 — Stream chat](04-stream-chat-integration.md#revocation) also clears the live rooms. `driveCollaboratorRevocation` in `lib/stream/collaborator-access.ts` runs beside the chat removal, inside the same time budget.
 
 1. **Which rooms.** `openRooms` selects the plan's sessions that can still be joined: not deleted, on a live event, with a meeting that has not ended and an end time within the longest a call may run.
-2. **Someone with no seat on that session** is removed from the call's members, has the publishing permissions revoked, and is kicked from the room (`removeFromRoom`). Their camera, microphone and screen share stop and their client is disconnected.
+2. **Someone with no seat on that session** is removed from the call's members, has the publishing permissions revoked, and is kicked from the room (`placeInRoom`). Their camera, microphone and screen share stop and their client is disconnected.
 3. **Someone who also holds a seat on that session** stays in the room as a `viewer` with the publishing permissions revoked. They paid for the session and keep watching it as a learner.
-4. **Failures are counted, not thrown.** A room that could not be cleared is reported back as "N of M calls not left", the intent stays owed, and the `drain-vendor-revocations` job tries again.
-5. **No write starts after the deadline.** The deadline is checked before each of a room's writes. A room with a write that was not started is reported back as "N of M calls not finished within the time budget"; a write already sent that failed keeps its room under "not left".
+4. **Failures are counted, not thrown.** A room that could not be cleared is reported back as "N of M calls not updated", the intent stays owed, and the `drain-vendor-revocations` job tries again.
+5. **No write starts after the deadline.** The deadline is checked before each of a room's writes. A room with a write that was not started is reported back as "N of M calls not finished within the time budget"; a write already sent that failed keeps its room under "not updated".
+6. **The place is read again after the writes.** Someone reinstated or accepted again by then is given their team role and publishing back in the same drive. If the place cannot be read or given back, the intent stays owed and the same job gives it back.
 
 From the moment the ending commits, a rejoin is refused by `resolveMeetingAccess`, whatever Stream still holds: the accepted row is gone, and a booking participant row with the `COLLABORATOR` role admits nobody.
 

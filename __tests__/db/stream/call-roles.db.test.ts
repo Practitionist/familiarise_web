@@ -8,6 +8,7 @@ import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
 import { PATCH as patchMember } from "../../../app/api/organizations/[orgId]/members/[memberId]/route";
 import { POST as joinRoute } from "../../../app/api/meetings/[meetingId]/join/route";
+import { POST as reopenRoute } from "../../../app/api/meetings/[meetingId]/reopen/route";
 import {
   GET as stageHoldersRoute,
   POST as stageRoute,
@@ -16,6 +17,7 @@ import { addPaidSeatsToOpenCalls } from "../../../lib/meetings/seat-call-members
 import {
   redriveAccessRevocation,
   revokeCollaboratorAccess,
+  revokeEndedSeatAccess,
 } from "../../../lib/stream/access-revocation";
 import { SYSTEM_VIDEO_USER_ID } from "../../../lib/stream/system-users";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
@@ -601,4 +603,280 @@ it("a suspension Stream could not act on stays owed, and the sweep finishes it",
   ).toBeNull();
   expect(room.roles.get(speaker.userId)).toBe("viewer");
   expect(room.publishes(speaker.userId)).toBe(false);
+});
+
+/** The sweep's turn at the one collaborator revocation this person is still owed; null when none is. */
+async function sweepOwed(planId: string, userId: string) {
+  const owed = await prisma.streamRevocationOutbox.findFirst({
+    where: {
+      kind: "COLLAB_REVOKE",
+      planId,
+      userId,
+      status: { in: ["PENDING", "RETRY"] },
+    },
+  });
+  if (!owed) return null;
+  const error = await redriveAccessRevocation({
+    ...owed,
+    kind: "COLLAB_REVOKE",
+    userId,
+    planId,
+  });
+  return { error };
+}
+
+async function reopen(callId: string, hostId: string): Promise<string> {
+  await prisma.meeting.update({
+    where: { streamCallId: callId },
+    data: { endedAt: new Date(), endedReason: "CALL_ENDED" },
+  });
+  await actAs(hostId);
+  const response = await reopenRoute({} as NextRequest, {
+    params: Promise.resolve({ meetingId: callId }),
+  });
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.reopened).toBe(true);
+  return body.streamCallId;
+}
+
+describe("a team place that changes while a room write is on its way", () => {
+  it.each(["opened", "reopened"] as const)(
+    "a co-host suspended while the room is being %s holds no role in it, and a seated speaker only watches",
+    async (how) => {
+      const { appointmentId, host, org, orgTeamMember } = await orgRoom();
+      const coHost = await orgTeamMember("CO_HOST");
+      const speaker = await orgTeamMember("GUEST_SPEAKER");
+      await seatOn(appointmentId, speaker.userId);
+      const suspendBoth = async () => {
+        for (const { memberId } of [coHost, speaker]) {
+          await setStatus(org, memberId, "SUSPENDED");
+        }
+      };
+
+      let callId: string;
+      if (how === "opened") {
+        fakeRooms.during("create", suspendBoth);
+        callId = await openRoom(appointmentId, host.userId);
+      } else {
+        const closed = await openRoom(appointmentId, host.userId);
+        fakeRooms.during("create", suspendBoth);
+        callId = await reopen(closed, host.userId);
+      }
+
+      const room = fakeRooms.call(callId);
+      expect(Object.fromEntries(room.roles)).toEqual({
+        [host.userId]: "host",
+        [speaker.userId]: "viewer",
+      });
+      expect(room.publishes(speaker.userId)).toBe(false);
+    },
+  );
+
+  it("a place Stream could not take back from the new room stays owed until the sweep takes it", async () => {
+    const { appointmentId, planId, host, org, orgTeamMember } = await orgRoom();
+    const coHost = await orgTeamMember("CO_HOST");
+    fakeRooms.during("create", async () => {
+      await setStatus(org, coHost.memberId, "SUSPENDED");
+      fakeRooms.during("members", async () => {
+        throw Object.assign(new Error("gateway timeout"), { status: 504 });
+      });
+    });
+
+    const callId = await openRoom(appointmentId, host.userId);
+    const room = fakeRooms.call(callId);
+    expect(room.roles.get(coHost.userId)).toBe("co_presenter");
+
+    expect(await sweepOwed(planId, coHost.userId)).toEqual({ error: null });
+    expect(room.roles.has(coHost.userId)).toBe(false);
+  });
+
+  it("a room first saved on a later visit keeps no role its earlier create wrote for someone now suspended", async () => {
+    const { appointmentId, host, org, orgTeamMember } = await orgRoom();
+    const coHost = await orgTeamMember("CO_HOST");
+    const { id } = await prisma.appointmentOccurrence.findFirstOrThrow({
+      where: { appointmentId },
+      select: { id: true },
+    });
+    fakeRooms.seedCall(`occurrence-${id}`, [
+      { user_id: host.userId, role: "host" },
+      { user_id: coHost.userId, role: "co_presenter" },
+    ]);
+    await setStatus(org, coHost.memberId, "SUSPENDED");
+
+    const callId = await openRoom(appointmentId, host.userId);
+
+    expect(callId).toBe(`occurrence-${id}`);
+    expect(Object.fromEntries(fakeRooms.call(callId).roles)).toEqual({
+      [host.userId]: "host",
+    });
+  });
+
+  it.each([false, true])(
+    "a member reinstated and back in the room before their removal lands keeps their place (paid seat: %s)",
+    async (seated) => {
+      const { appointmentId, host, org, orgTeamMember } = await orgRoom();
+      const coHost = await orgTeamMember("CO_HOST");
+      if (seated) await seatOn(appointmentId, coHost.userId);
+      const callId = await openRoom(appointmentId, host.userId);
+      const room = fakeRooms.call(callId);
+      await join(callId, coHost.userId);
+
+      fakeRooms.during("members", async () => {
+        await setStatus(org, coHost.memberId, "ACTIVE");
+        expect(await join(callId, coHost.userId)).toBe(200);
+      });
+      await setStatus(org, coHost.memberId, "SUSPENDED");
+
+      expect(room.roles.get(coHost.userId)).toBe("co_presenter");
+      expect(room.publishes(coHost.userId)).toBe(true);
+    },
+  );
+
+  it("a place that could not be given back stays owed, also when a later suspension has settled its own order", async () => {
+    const { appointmentId, planId, host, org, orgTeamMember } = await orgRoom();
+    const coHost = await orgTeamMember("CO_HOST");
+    const callId = await openRoom(appointmentId, host.userId);
+    const room = fakeRooms.call(callId);
+    await join(callId, coHost.userId);
+
+    fakeRooms.during("members", async () => {
+      await setStatus(org, coHost.memberId, "ACTIVE");
+      await setStatus(org, coHost.memberId, "SUSPENDED");
+      expect(await sweepOwed(planId, coHost.userId)).toBeNull();
+      await setStatus(org, coHost.memberId, "ACTIVE");
+      await join(callId, coHost.userId);
+      room.permissionsDown = true;
+    });
+    await setStatus(org, coHost.memberId, "SUSPENDED");
+    room.permissionsDown = false;
+
+    expect(await sweepOwed(planId, coHost.userId)).toEqual({ error: null });
+    expect(room.roles.get(coHost.userId)).toBe("co_presenter");
+    expect(room.publishes(coHost.userId)).toBe(true);
+  });
+
+  it("the payment pre-add leaves the role of a speaker reinstated after it read the team", async () => {
+    const { appointmentId, host, org, orgTeamMember } = await orgRoom();
+    const speaker = await orgTeamMember("GUEST_SPEAKER");
+    await seatOn(appointmentId, speaker.userId);
+    await setStatus(org, speaker.memberId, "SUSPENDED");
+    const callId = await openRoom(appointmentId, host.userId);
+    const room = fakeRooms.call(callId);
+
+    fakeRooms.during("query", async () => {
+      await setStatus(org, speaker.memberId, "ACTIVE");
+      expect(await join(callId, speaker.userId)).toBe(200);
+    });
+    await addPaidSeatsToOpenCalls(appointmentId);
+
+    expect(room.roles.get(speaker.userId)).toBe("call_member");
+    expect(room.publishes(speaker.userId)).toBe(true);
+  });
+
+  it("an ended seat's removal leaves the room place of someone who joined the team meanwhile", async () => {
+    const { appointmentId, planId, host } = await seedWebinar({
+      capacity: 10,
+      startsAt: inFiveMinutes(),
+    });
+    const person = await seedDualRole();
+    await seatOn(appointmentId, person.userId);
+    const callId = await openRoom(appointmentId, host.userId);
+    const room = fakeRooms.call(callId);
+    await join(callId, person.userId);
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId, userId: person.userId },
+      data: { status: "CANCELLED" },
+    });
+
+    fakeRooms.during("members", async () => {
+      await teamMember(planId, "CO_HOST", Promise.resolve(person));
+      expect(await join(callId, person.userId)).toBe(200);
+    });
+    await revokeEndedSeatAccess(appointmentId, [person.userId]);
+
+    expect(room.roles.get(person.userId)).toBe("co_presenter");
+    expect(room.publishes(person.userId)).toBe(true);
+  });
+
+  it("a stage grant to a learner whose seat ended meanwhile is refused and leaves them no way to publish", async () => {
+    const { appointmentId, host } = await seedWebinar({
+      capacity: 10,
+      startsAt: inFiveMinutes(),
+    });
+    const buyer = await seatOn(appointmentId, await learner());
+    const callId = await openRoom(appointmentId, host.userId);
+    const room = fakeRooms.call(callId);
+    await join(callId, buyer);
+
+    const setSeat = (status: "CANCELLED" | "CONFIRMED") =>
+      prisma.appointmentParticipant.updateMany({
+        where: { appointmentId, userId: buyer },
+        data: { status },
+      });
+    fakeRooms.during("permissions", async () => {
+      await setSeat("CANCELLED");
+      await revokeEndedSeatAccess(appointmentId, [buyer]);
+    });
+    expect(await stage(callId, host.userId, buyer, "grant")).toBe(403);
+    expect(await onStage(callId, host.userId)).toEqual([]);
+
+    // Bought again, the seat admits them as a viewer like anyone else's.
+    await setSeat("CONFIRMED");
+    expect(await join(callId, buyer)).toBe(200);
+    expect(room.roles.get(buyer)).toBe("viewer");
+    expect(room.publishes(buyer)).toBe(false);
+  });
+
+  it("taking a suspended co-host off stage is refused, and undone, when they run the room again by then", async () => {
+    const { appointmentId, host, org, orgTeamMember } = await orgRoom();
+    const coHost = await orgTeamMember("CO_HOST");
+    await seatOn(appointmentId, coHost.userId);
+    await setStatus(org, coHost.memberId, "SUSPENDED");
+    const callId = await openRoom(appointmentId, host.userId);
+    const room = fakeRooms.call(callId);
+    await join(callId, coHost.userId);
+
+    fakeRooms.during("permissions", async () => {
+      await setStatus(org, coHost.memberId, "ACTIVE");
+      expect(await join(callId, coHost.userId)).toBe(200);
+    });
+    expect(await stage(callId, host.userId, coHost.userId, "revoke")).toBe(403);
+
+    expect(room.roles.get(coHost.userId)).toBe("co_presenter");
+    expect(room.publishes(coHost.userId)).toBe(true);
+  });
+
+  it("a join that moves a suspended co-host down to viewer gives way to their reinstatement", async () => {
+    const { appointmentId, host, org, orgTeamMember } = await orgRoom();
+    const coHost = await orgTeamMember("CO_HOST");
+    await seatOn(appointmentId, coHost.userId);
+    const callId = await openRoom(appointmentId, host.userId);
+    const room = fakeRooms.call(callId);
+    await join(callId, coHost.userId);
+    room.permissionsDown = true;
+    await setStatus(org, coHost.memberId, "SUSPENDED");
+    room.permissionsDown = false;
+
+    fakeRooms.during("permissions", async () => {
+      await setStatus(org, coHost.memberId, "ACTIVE");
+      expect(await join(callId, coHost.userId)).toBe(200);
+    });
+    expect(await join(callId, coHost.userId)).toBe(200);
+
+    expect(room.roles.get(coHost.userId)).toBe("co_presenter");
+    expect(room.publishes(coHost.userId)).toBe(true);
+  });
+});
+
+it("a room opens although Stream lost the calls' owner since this server last wrote it", async () => {
+  const first = await seedWebinar({ capacity: 10, startsAt: inFiveMinutes() });
+  await openRoom(first.appointmentId, first.host.userId);
+  fakeRooms.users.clear();
+
+  const second = await seedWebinar({ capacity: 10, startsAt: inFiveMinutes() });
+  const callId = await openRoom(second.appointmentId, second.host.userId);
+
+  expect(fakeRooms.call(callId).createdBy).toBe(SYSTEM_VIDEO_USER_ID);
+  expect(fakeRooms.upserts).toBe(2);
 });
