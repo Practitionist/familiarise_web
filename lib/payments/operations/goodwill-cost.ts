@@ -3,7 +3,7 @@
  * stop at what was paid, so goodwill can use up money a later refund owes. That part of it then counts as the money
  * owed (`Payment.goodwillCoveredPaise`), and the shares come to what the same refund takes without the goodwill.
  */
-import { goodwillPaise } from "@/lib/booking/plan-advances";
+import { goodwillRoomPaise } from "@/lib/booking/plan-advances";
 import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { takenOffPaise } from "@/lib/payments/dispute-taken-twice";
@@ -23,16 +23,6 @@ type GoodwillPayment = {
   refunds: (Taken["refunds"][number] & { purpose: string | null })[];
   disputes: Taken["disputes"];
 };
-
-/** Goodwill given on the payment, sent or on its way, that has not covered money owed yet; 0 on a payment without any. */
-export function goodwillRoomPaise(
-  payment: Pick<GoodwillPayment, "goodwillCoveredPaise"> & {
-    refunds: Parameters<typeof goodwillPaise>[0];
-  },
-): number {
-  const given = goodwillPaise(payment.refunds);
-  return given > 0 ? Math.max(0, given - payment.goodwillCoveredPaise) : 0;
-}
 
 /** The sale reversed on the shares so far: settled refunds but goodwill, settled losses, and the goodwill that covered money owed. */
 export function reversedOnSharesPaise(

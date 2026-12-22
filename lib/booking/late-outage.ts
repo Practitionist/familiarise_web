@@ -21,13 +21,14 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { refundPaidForPaise } from "./class-series";
-import {
-  coverWithGoodwill,
-  goodwillRoomPaise,
-} from "@/lib/payments/operations/goodwill-cost";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import { sessionShareOf } from "./entitlement";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
-import { PLAN_REFUND_SELECT, planAdvancesPaise } from "./plan-advances";
+import {
+  goodwillRoomPaise,
+  PLAN_REFUND_SELECT,
+  planAdvancesPaise,
+} from "./plan-advances";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { takenOffByName } from "./plan-refund";
 import { LIVE_SUBSCRIPTION_STATUSES } from "./transitions";

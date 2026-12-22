@@ -73,11 +73,11 @@ import {
   sessionsTotalOf,
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
-import { lockPlanPayments } from "@/lib/booking/plan-advances";
 import {
-  coverWithGoodwill,
   goodwillRoomPaise,
-} from "@/lib/payments/operations/goodwill-cost";
+  lockPlanPayments,
+} from "@/lib/booking/plan-advances";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";

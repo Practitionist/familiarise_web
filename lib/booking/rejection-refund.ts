@@ -122,15 +122,13 @@ export async function stampRejectionRefundOwed(
   // The credits rail accepts no partial amount, so a credit-funded
   // payment restores whole at a positive tier instead of through the clamp.
   // Integer basis points in BigInt, as cancellation-policy does.
+  const duePaise = Number(
+    (BigInt(paid.amountPaise) * BigInt(Math.round(refundPct * 100))) /
+      BigInt(10_000),
+  );
   const amountPaise = isFreeCreditIntent(paid.paymentIntent)
     ? null
-    : Math.min(
-        Number(
-          (BigInt(paid.amountPaise) * BigInt(Math.round(refundPct * 100))) /
-            BigInt(10_000),
-        ),
-        paid.refundablePaise,
-      );
+    : Math.min(duePaise, paid.refundablePaise);
   const owed: RefundOwedMarker | null =
     refundPct > 0 && (amountPaise === null || amountPaise > 0)
       ? { paymentId: paid.id, amountPaise, key, reason }
@@ -138,7 +136,7 @@ export async function stampRejectionRefundOwed(
   if (args.kind === "subscription") {
     await coverWithGoodwill(tx, {
       paymentId: paid.id,
-      owedPaise: Math.floor((paid.amountPaise * refundPct) / 100),
+      owedPaise: duePaise,
       // A marker without an amount sends the whole balance.
       sendsPaise: owed ? (owed.amountPaise ?? paid.refundablePaise) : 0,
       goodwillPaise: paid.goodwillPaise,

@@ -41,10 +41,10 @@ import {
   termsFromPolicyRow,
 } from "@/lib/payments/operations/cancellation-policy-store";
 import {
+  goodwillRoomPaise,
   readPlanAdvancesPaise,
   readRemovedSessionsPaise,
 } from "@/lib/booking/plan-advances";
-import { goodwillRoomPaise } from "@/lib/payments/operations/goodwill-cost";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { countedReleases } from "@/lib/booking/released-sessions";

@@ -9,10 +9,8 @@
  * any other refund. A plan paid wholly in referral credit is returned whole or
  * not at all, so one session of several goes to an operator.
  */
-import {
-  coverWithGoodwill,
-  goodwillRoomPaise,
-} from "@/lib/payments/operations/goodwill-cost";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
+import { goodwillRoomPaise } from "./plan-advances";
 import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";

@@ -133,3 +133,12 @@ export async function readRemovedSessionsPaise(
   });
   return refunds.reduce((sum, r) => sum + Number(r.amountPaise), 0);
 }
+
+/** Goodwill given on the payment, sent or on its way, that has not covered money owed yet; 0 on a payment without any. */
+export function goodwillRoomPaise(payment: {
+  goodwillCoveredPaise: number;
+  refunds: Parameters<typeof goodwillPaise>[0];
+}): number {
+  const given = goodwillPaise(payment.refunds);
+  return given > 0 ? Math.max(0, given - payment.goodwillCoveredPaise) : 0;
+}

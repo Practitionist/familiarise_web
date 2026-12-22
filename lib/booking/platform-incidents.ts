@@ -34,10 +34,7 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
-import {
-  coverWithGoodwill,
-  goodwillRoomPaise,
-} from "@/lib/payments/operations/goodwill-cost";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import { rupees } from "@/lib/payments/operations/owed-refund-failure";
 import {
   isCompletedOccurrence,
@@ -58,7 +55,7 @@ import {
   readPlanClose,
   type PlanClose,
 } from "./late-outage";
-import { lockPlanPayments } from "./plan-advances";
+import { goodwillRoomPaise, lockPlanPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
 import { sessionNumberRefunded } from "./session-number-refunds";
 import { seatReleasedAt } from "./seat-history";
