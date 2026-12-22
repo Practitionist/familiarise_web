@@ -383,3 +383,24 @@ it("a learner comes on stage in a recordable room only with a yes, and leaves it
   });
   expect(await room.record()).toMatchObject({ status: 409, waiting: 1 });
 });
+
+it("an answer from the lobby is saved even when Stream does not know the person yet", async () => {
+  const { appointmentId, planId, host } = await recordableWebinar();
+  const speaker = await teamMember(planId, "GUEST_SPEAKER");
+  const learner = await learnerOn(appointmentId);
+  const room = await openRoom(appointmentId, host.userId);
+  room.call.roles.delete(speaker);
+  room.call.refusesStrangers = true;
+
+  for (const id of [speaker, learner]) {
+    expect((await room.decide(id, "GRANTED")).status).toBe(200);
+    expect((await room.decide(id, "DECLINED")).status).toBe(200);
+  }
+  await room.decide(speaker, "GRANTED");
+  await room.join(speaker);
+  expect((await room.record()).status).toBe(200);
+  // Someone who is in the recording is never told a no worked when it did not.
+  room.call.roles.delete(speaker);
+  expect((await room.decide(speaker, "DECLINED")).status).toBe(502);
+  expect((await room.standing(speaker))?.decision).toBe("DECLINED");
+});

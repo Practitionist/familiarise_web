@@ -3,15 +3,22 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { resolveMeetingAccess } from "@/lib/meetings/access";
-import { markStageHolder } from "@/lib/meetings/stage-holders";
+import {
+  markStageHolder,
+  readStageHolders,
+} from "@/lib/meetings/stage-holders";
 import prisma from "@/lib/prisma";
 import { setPublishRights } from "@/lib/stream/publish-rights";
 import {
   getRecordingNotice,
   recordRecordingConsent,
 } from "@/lib/stream/recording-consent";
-import { consentRequestSchema } from "@/lib/stream/recording-consent-contract";
+import {
+  consentRequestSchema,
+  type RecordingNotice,
+} from "@/lib/stream/recording-consent-contract";
 import { RecordingService } from "@/lib/stream/recording-service";
+import { streamLogger } from "@/lib/stream-logger";
 import { reportSentryError } from "@/lib/observability/report";
 
 /** Only someone the room admits may read its notice or answer it. */
@@ -71,6 +78,52 @@ function notApplied(error: unknown, meetingId: string, message: string) {
 
 const STILL_RECORDED =
   "Your choice is saved, but the recording could not be changed. Please leave the call while we investigate.";
+
+/**
+ * Makes one person's voice in a webinar or class follow their answer. Returns the error only when
+ * it matters: someone answering from the lobby has no voice yet, and joining sets it.
+ */
+async function applyGroupAnswer({
+  notice,
+  userId,
+  declined,
+  isRecording,
+  streamCallId,
+}: {
+  notice: RecordingNotice;
+  userId: string;
+  declined: boolean;
+  isRecording: boolean;
+  streamCallId: string;
+}): Promise<unknown> {
+  let mustApply = isRecording;
+  if (notice.audience === "VIEWER") {
+    if (!declined) return null;
+    // An unreadable stage list counts as on stage.
+    const onStage = await readStageHolders(streamCallId).then(
+      (ids) => ids.includes(userId),
+      () => true,
+    );
+    // Without a yes and off the list, nobody could have brought them on stage.
+    if (!onStage && notice.decision !== "GRANTED") return null;
+    mustApply ||= onStage;
+  } else if (declined && !isRecording) {
+    // A speaker is silent only while a recording they refused runs.
+    return null;
+  }
+  try {
+    await setPublishRights(streamCallId, userId, !declined);
+  } catch (error) {
+    if (mustApply) return error;
+    streamLogger.warn("A recording answer changed nothing in the call", {
+      streamCallId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+  if (declined) await markStageHolder(streamCallId, userId, false);
+  return null;
+}
 
 /** POST /api/meetings/[meetingId]/recording-consent: saves the answer, then makes the live room follow it. */
 export async function POST(
@@ -137,23 +190,16 @@ export async function POST(
         });
         recordingStopped = true;
       }
-    } else if (notice.audience === "VIEWER") {
-      // A viewer is heard only on stage, and nobody stays on stage without a yes.
-      if (declined) {
-        try {
-          await setPublishRights(room.streamCallId, userId, false);
-        } catch (error) {
-          return notApplied(error, meetingId, STILL_RECORDED);
-        }
-        await markStageHolder(room.streamCallId, userId, false);
-      }
-    } else if (!declined || room.isRecording) {
-      // A speaker is silent only while a recording they refused runs.
-      try {
-        await setPublishRights(room.streamCallId, userId, !declined);
-      } catch (error) {
+    } else {
+      const failure = await applyGroupAnswer({
+        notice,
+        userId,
+        declined,
+        ...room,
+      });
+      if (failure) {
         return notApplied(
-          error,
+          failure,
           meetingId,
           declined
             ? STILL_RECORDED

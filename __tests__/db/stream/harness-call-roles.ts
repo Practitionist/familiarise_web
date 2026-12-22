@@ -20,6 +20,8 @@ class FakeCall {
   readonly overrides = new Map<string, Map<string, boolean>>();
   readonly permissionWrites: { user_id: string }[] = [];
   recording = false;
+  /** Refuses a permission write for someone who has not joined, as Stream may. */
+  refusesStrangers = false;
   constructor(readonly createdBy: string) {}
 
   publishes(userId: string): boolean {
@@ -90,6 +92,9 @@ const videoCall = (id: string) => ({
   }) => {
     assertValidUpdateUserPermissions(payload);
     const call = fakeRooms.call(id);
+    if (call.refusesStrangers && !call.roles.has(payload.user_id)) {
+      throw Object.assign(new Error("not a member"), { status: 400 });
+    }
     call.permissionWrites.push(payload);
     const held = call.overrides.get(payload.user_id) ?? new Map();
     for (const p of payload.grant_permissions ?? []) held.set(p, true);

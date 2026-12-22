@@ -749,7 +749,7 @@ Takes `{ "decision": "GRANTED" | "DECLINED" }`. It saves the answer first, then 
 | Speaker in a group         | If a recording runs, their publish rights are revoked. The recording goes on.    | Publish rights are granted again.                |
 | Viewer or learner on stage | Publish rights are revoked and they leave the stage list. The recording goes on. | Saved. A host may now bring them on stage.       |
 
-It answers 400 when the person is not asked, and 502 when Stream could not be told. The answer is saved in that case, and the message tells the person to leave the call, because they may still be recorded.
+It answers 400 when the person is not asked, and 502 when Stream could not be told and the person may be heard or recorded; a failed write for someone still in the lobby is only logged, because joining sets their rights again. The answer is saved with a 502 too, and the message tells the person to leave the call, because they may still be recorded.
 
 #### Who a recording waits for
 
