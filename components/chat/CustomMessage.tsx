@@ -77,6 +77,17 @@ function useBeforeDeadline(deadline: number | null): boolean {
   return open;
 }
 
+/** Whether `url` is one of the links in `text`, not merely the start of a longer one. */
+function hasLink(text: string, url: string): boolean {
+  return text
+    .split(/\s+/)
+    .some(
+      (word) =>
+        word.startsWith(url) &&
+        /^[.,;:!?)\]>"']*$/.test(word.slice(url.length)),
+    );
+}
+
 function windowSentence(seconds: number): string {
   const length = formatDuration(
     intervalToDuration({ start: 0, end: seconds * 1000 }),
@@ -260,7 +271,7 @@ export const CustomMessage = () => {
         text: editText,
         // A preview whose link was edited out goes with it.
         attachments: message.attachments?.filter(
-          (a) => !a.og_scrape_url || editText.includes(a.og_scrape_url),
+          (a) => !a.og_scrape_url || hasLink(editText, a.og_scrape_url),
         ),
       });
       setIsEditing(false);

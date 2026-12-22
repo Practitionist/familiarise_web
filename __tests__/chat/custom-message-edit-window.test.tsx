@@ -301,7 +301,9 @@ describe("saving an edit", () => {
 
   it.each([
     ["keeps", "See https://example.com/post now", [image, preview]],
+    ["keeps", "See https://example.com/post.", [image, preview]],
     ["drops", "Never mind", [image]],
+    ["drops", "See https://example.com/postscript", [image]],
   ])(
     "%s a link preview according to whether the text still has its link",
     async (_verb, text, expected) => {

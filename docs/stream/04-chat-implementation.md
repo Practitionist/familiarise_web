@@ -331,7 +331,7 @@ Message custom fields are written by the sender's browser, so a member could put
 
 ### Editing and deleting messages
 
-A person can change or remove their own message for 15 minutes after sending it, and never anyone else's words. The windows live on the Stream channel types (`message_edit_window` and `message_delete_window`, from `TARGET_CHAT_MESSAGE_WINDOWS`); Stream enforces them and `CustomMessage` mirrors them from the channel config, where 0 or absent means no limit.
+A person can change or remove their own message for 15 minutes after sending it, and never anyone else's words. The windows live on the Stream channel types (`message_edit_window` and `message_delete_window`, from `TARGET_CHAT_MESSAGE_WINDOWS`); Stream enforces them and `CustomMessage` mirrors them from the channel config, where 0 or absent means no limit. Stream holds these windows and the moderator's grants only once `scripts/stream/ensure.ts --apply` has run; until then nothing is limited.
 
 | Who                                                                                                  | Own messages                         | Others' messages                                         |
 | ---------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------- |
