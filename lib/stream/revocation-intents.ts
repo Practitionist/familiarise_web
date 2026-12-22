@@ -6,6 +6,7 @@
 import type { CollaboratorType, StreamRevocationKind } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { OUTBOX_OWED } from "@/lib/outbox/status";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 
 /** The revocations a mutating action owes Stream; erasure rows are written by the scrub. */
 export type AccessRevocationKind = Exclude<
@@ -18,7 +19,6 @@ export interface AccessRevocationTarget {
   userId: string;
   planId: string;
   planType?: CollaboratorType | null;
-  counterpartUserId?: string | null;
 }
 
 /**
@@ -59,7 +59,6 @@ export async function enqueueStreamRevocationRetries(
       userId: t.userId,
       planId: t.planId,
       planType: t.planType ?? null,
-      counterpartUserId: t.counterpartUserId ?? null,
       nextRetryAt,
     })),
     skipDuplicates: true,
@@ -94,5 +93,6 @@ export async function persistRefundRevocationInTx(
 ): Promise<Date> {
   const generation = intentNotBefore();
   await enqueueStreamRevocationRetries([refundTarget(intent)], generation, tx);
+  await markChatDirty(tx, [{ scope: "USER", scopeId: intent.payerUserId }]);
   return generation;
 }

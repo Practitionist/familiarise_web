@@ -38,10 +38,16 @@ const source = readFileSync(
 /** The gate's predicate, lifted from the source and pinned to it below. */
 function gatePasses(opts: {
   apply: boolean;
+  additive?: boolean;
   restore: boolean;
   deployConfirmed: boolean;
 }): boolean {
-  return !opts.apply || opts.restore || opts.deployConfirmed;
+  return (
+    !opts.apply ||
+    opts.restore ||
+    opts.additive === true ||
+    opts.deployConfirmed
+  );
 }
 
 describe("the deploy-order gate", () => {
@@ -54,6 +60,17 @@ describe("the deploy-order gate", () => {
   it("allows --apply once the deploy is asserted", () => {
     expect(
       gatePasses({ apply: true, restore: false, deployConfirmed: true }),
+    ).toBe(true);
+  });
+
+  it("never blocks an additive write, which removes no grant", () => {
+    expect(
+      gatePasses({
+        apply: true,
+        additive: true,
+        restore: false,
+        deployConfirmed: false,
+      }),
     ).toBe(true);
   });
 
@@ -79,7 +96,7 @@ describe("the deploy-order gate", () => {
 describe("the script actually implements this", () => {
   it("has the predicate, not just this test's copy", () => {
     expect(source).toContain(
-      "if (!opts.apply || opts.restore || opts.deployConfirmed) return true;",
+      "if (!opts.apply || onlyAdds(opts) || opts.deployConfirmed) return true;",
     );
   });
 

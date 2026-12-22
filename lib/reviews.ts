@@ -17,6 +17,7 @@ import {
   type ReviewEngagementFacts,
 } from "@/lib/reviews-engagement";
 import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
+import { planReviewsWhere, type ReviewPlan } from "@/lib/reviews-plan";
 import { Prisma } from "@prisma/client";
 import type {
   AppointmentsType,
@@ -254,8 +255,6 @@ export function scoreVotes(votes: number[]): PublishedScore {
 }
 
 /** The webinar or class plan a review's booking belongs to, or null for a 1:1 booking. */
-export type ReviewPlan = { kind: "webinar" | "class"; id: string };
-
 export function reviewPlan(review: ScorableReview): ReviewPlan | null {
   const webinarPlanId = review.appointment?.webinar?.webinarPlanId;
   if (webinarPlanId) return { kind: "webinar", id: webinarPlanId };
@@ -264,28 +263,6 @@ export function reviewPlan(review: ScorableReview): ReviewPlan | null {
 }
 
 const planKey = (plan: ReviewPlan) => `${plan.kind}:${plan.id}`;
-
-/** The reviews of these plans, across every run of each. */
-export function planReviewsWhere(
-  plans: ReviewPlan[],
-): Prisma.ExpertReviewWhereInput {
-  const ids = (kind: ReviewPlan["kind"]) =>
-    plans.filter((p) => p.kind === kind).map((p) => p.id);
-  const webinarPlanIds = ids("webinar");
-  const classPlanIds = ids("class");
-  return {
-    appointment: {
-      OR: [
-        ...(webinarPlanIds.length
-          ? [{ webinar: { webinarPlanId: { in: webinarPlanIds } } }]
-          : []),
-        ...(classPlanIds.length
-          ? [{ class: { classPlanId: { in: classPlanIds } } }]
-          : []),
-      ],
-    },
-  };
-}
 
 /** Each plan with its score, from its live counted reviews among `rows`. */
 function planScores(

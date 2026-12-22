@@ -95,6 +95,7 @@ const PLAN_SESSION_SELECT = {
               title: true,
               durationInMonths: true,
               expertProfileId: true,
+              organizationId: true,
               expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },

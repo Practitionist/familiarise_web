@@ -52,7 +52,10 @@ jest.mock("../../lib/support/evidence-retention", () => ({
 }));
 jest.mock("../../lib/prisma", () => {
   const db = {
-    supportCase: { findMany: jest.fn(async () => []) },
+    supportCase: {
+      findMany: jest.fn(async () => []),
+      fields: { resolvedAt: "resolvedAt" },
+    },
     dispute: { findMany: jest.fn() },
     user: { findMany: jest.fn() },
     notificationOutbox: {

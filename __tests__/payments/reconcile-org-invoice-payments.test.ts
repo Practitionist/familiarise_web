@@ -263,6 +263,7 @@ describe("reconcileOrgInvoicePayments", () => {
     expect(mockApplyCapture).toHaveBeenCalledWith(mockTx, {
       invoiceId: "a",
       gatewayPaymentId: "pay_a",
+      gatewayOrderId: "order_a",
       capturedPaise: 100_000,
       notesOrganizationId: "org-1",
     });

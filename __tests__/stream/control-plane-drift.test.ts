@@ -17,13 +17,14 @@ import {
   type ControlPlaneReader,
 } from "../../lib/stream/control-plane-drift";
 import {
-  CO_PRESENTER_GRANTS,
   desiredEventTypesByProduct,
   expectedWebhookUrl,
+  intendedDefaultCallTypeGrants,
 } from "../../lib/stream/control-plane-contract";
 import {
   CHANNEL_MODERATOR_KEPT,
   INTENDED_CHAT_USER,
+  liveDefaultCallType,
 } from "../fixtures/stream-live-grants";
 
 const APP_URL = "https://familiarisenow.com";
@@ -65,7 +66,7 @@ function compliantState() {
       reminders_interval: 1800,
       channel_configs: { messaging: { reminders: true, read_events: true } },
     },
-    roles: [{ name: "co_presenter" }],
+    roles: [{ name: "co_presenter" }, { name: "viewer" }],
     chat: {
       messaging: inUseChat(),
       team: inUseChat(),
@@ -76,12 +77,9 @@ function compliantState() {
     } as Record<string, Grants>,
     types: {
       default: {
-        grants: {
-          user: [],
-          call_member: ["join-call", "mute-users-owner", "read-call"],
-          co_presenter: [...CO_PRESENTER_GRANTS],
+        grants: intendedDefaultCallTypeGrants({
           admin: ["create-call", "end-call"],
-        } as Grants,
+        }),
         settings: { session: { inactivity_timeout_seconds: 300 } },
       },
       livestream: { grants: structuredClone(unused) },
@@ -286,13 +284,51 @@ describe("detectStreamControlPlaneDrift", () => {
     expect((await detect(state)).findings).toEqual([finding]);
   });
 
-  it("flags a missing co_presenter grant and a missing role", async () => {
-    const state = compliantState();
-    state.types.default.grants.co_presenter = CO_PRESENTER_GRANTS.slice(1);
-    state.roles = [];
-    const { findings } = await detect(state);
-    expect(findings).toContain("call_type:default:grant:co_presenter:differs");
-    expect(findings).toContain("role:co_presenter:missing");
+  it.each(["co_presenter", "viewer"])(
+    "a missing %s role is a finding, and so are its missing grants",
+    async (role) => {
+      const state = compliantState();
+      state.roles = state.roles.filter((r) => r.name !== role);
+      delete state.types.default.grants[role];
+      const { findings } = await detect(state);
+      expect(findings).toContain(`role:${role}:missing`);
+      expect(findings).toContain(`call_type:default:grant:${role}:-join-call`);
+    },
+  );
+
+  describe("while the live app still holds the grants the last apply removes", () => {
+    const beforeRemoval = () => {
+      const state = compliantState();
+      const { call_member, co_presenter } = liveDefaultCallType();
+      Object.assign(state.types.default.grants, { call_member, co_presenter });
+      return state;
+    };
+
+    it("lists them as planned and sends nothing", async () => {
+      const result = await detect(beforeRemoval());
+      expect(result).toMatchObject({ drifted: false, findings: [] });
+      expect(result.plannedRemovals).toHaveLength(8);
+      expect(result.plannedRemovals).toContain(
+        "call_type:default:grant:call_member:mute-users-owner",
+      );
+      expect(mockReportMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["an extra call_member grant", "call_member", "end-call"],
+      ["a planned grant on another role", "viewer", "transcode"],
+      ["a wider scope of a planned grant", "call_member", "mute-users"],
+    ])("still reports %s", async (_what, role, perm) => {
+      const state = beforeRemoval();
+      state.types.default.grants[role] = [
+        ...state.types.default.grants[role],
+        perm,
+      ];
+      expect((await detect(state)).findings).toEqual([
+        `call_type:default:grant:${role}:${perm}`,
+      ]);
+      expect(mockReportMessage).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("flags broad member grants, the inactivity timeout and guest creation", async () => {

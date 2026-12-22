@@ -9,6 +9,7 @@ import { AppointmentStatus, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withAppointmentLock } from "@/utils/appointmentlock";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { BookingRuleError } from "./booking-rule-error";
 import { recordExpertStrike } from "./expert-reliability";
 import { droppedNoticeCopy } from "./plan-session-notice-copy";
@@ -78,10 +79,8 @@ export async function dropSessionToPlan(args: {
           );
           const sub = occ.appointment.mentorship;
           const plan = sub.mentorshipPlan;
-          if (
-            !args.expertProfileId ||
-            plan.expertProfileId !== args.expertProfileId
-          ) {
+          // On an organisation's plan, only while its active expert.
+          if (!(await isNamedExpertOfPlan(tx, plan, args.expertProfileId))) {
             throw new SessionDropForbiddenError();
           }
           assertLivePlanSession(occ, {

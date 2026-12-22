@@ -32,6 +32,7 @@ import { publicReviewerName } from "@/lib/data/review-privacy";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { ReportReviewDialog } from "@/components/reviews/ReportReviewDialog";
 import { cn } from "@/utils/tailwind";
+import { PlanScores } from "./PlanScores";
 import { SocialShareDialog } from "./SocialShareDialog";
 
 function formatShareReviewerName(rawName: string | null | undefined): string {
@@ -536,7 +537,7 @@ function ReviewList({
   );
 }
 
-/** All · Needs reply, rating and track filters, and the published score. */
+/** All · Needs reply, rating and track filters, the published score and each own plan's score. */
 export function ReviewsInbox({
   consultantId,
 }: Readonly<{ consultantId: string }>) {
@@ -553,6 +554,7 @@ export function ReviewsInbox({
   return (
     <DashboardContent>
       {summary.data && <ScoreRow summary={summary.data} />}
+      {summary.data && <PlanScores plans={summary.data.plans} />}
       <FilterBar
         chips={{
           label: "Rating",

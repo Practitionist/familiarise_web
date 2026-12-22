@@ -103,22 +103,45 @@ export const isNegativeMoneyOutcome = (
 ): outcome is NegativeMoneyOutcome =>
   outcome !== null && NEGATIVE_SET.has(outcome);
 
+/** A miss's dates as the database holds them (`Date`) or as a page carries them (ISO strings). */
+export interface MissedSessionDates<T extends Date | string = Date> {
+  hostCancelledAt?: T | null;
+  voidedAt?: T | null;
+  outcome?: string | null;
+  outcomeConfirmedAt?: T | null;
+}
+
 /**
  * When a miss's 14-day make-up window starts: the host's cancellation, or the void. A void whose
  * negative verdict waits for a confirmation starts at that confirmation, and has not started (null) before it.
  */
-export const makeUpWindowStart = (o: {
-  hostCancelledAt?: Date | null;
-  voidedAt?: Date | null;
-  outcome?: OccurrenceOutcome | null;
-  outcomeConfirmedAt?: Date | null;
-}): Date | null => {
+export const makeUpWindowStart = <T extends Date | string = Date>(
+  o: MissedSessionDates<T>,
+): T | null => {
   if (o.hostCancelledAt) return o.hostCancelledAt;
   if (!o.voidedAt) return null;
-  return isNegativeMoneyOutcome(o.outcome ?? null)
+  return (NEGATIVE_MONEY_OUTCOMES as readonly string[]).includes(
+    o.outcome ?? "",
+  )
     ? (o.outcomeConfirmedAt ?? null)
     : o.voidedAt;
 };
+
+/** The last instant a make-up of this miss may start: 14 days after its window started, counted from `now` while a void's verdict waits. */
+export function makeUpStartDeadline(
+  source: MissedSessionDates<Date | string>,
+  now: Date,
+): Date {
+  const windowStart = makeUpWindowStart(source);
+  const from = windowStart ? new Date(windowStart).getTime() : now.getTime();
+  return new Date(from + MAKEUP_WINDOW_DAYS * 86_400_000);
+}
+
+/** The make-up door's and the picker's one deadline rule: the make-up starts on or before the deadline, whenever it ends. */
+export const makeUpStartsByDeadline = (
+  startsAt: Date,
+  deadline: Date,
+): boolean => startsAt.getTime() <= deadline.getTime();
 
 /** The database twin of {@link makeUpWindowStart} for a void: its window started before `before`. Change both together. */
 export function voidWindowStartedBefore(

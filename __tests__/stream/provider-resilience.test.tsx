@@ -69,9 +69,6 @@ jest.mock("../../actions/stream/chat/stream.action", () => ({
 jest.mock("../../actions/stream/chat/user.action", () => ({
   upsertUserToStream: jest.fn(() => Promise.resolve()),
 }));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  syncUserEventChannels: jest.fn(() => Promise.resolve({ success: true })),
-}));
 jest.mock("../../hooks/useUserData", () => ({
   useUserData: () => ({
     userDetails: mockUserData.current.userDetails,

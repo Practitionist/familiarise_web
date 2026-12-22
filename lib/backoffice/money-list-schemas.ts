@@ -80,6 +80,7 @@ export const paymentListItemSchema = z.object({
   gatewayPaymentId: z.string().nullable(),
   paymentGateway: z.nativeEnum(PaymentGateway),
   paymentStatus: z.nativeEnum(PaymentStatus),
+  /** A development mock order, read by `isDevelopmentMockPayment`. */
   isMockPayment: z.boolean(),
   createdAt: z.string(),
   buyer: personRefSchema.nullable(),

@@ -41,7 +41,10 @@ type MembershipRow = {
   status: string;
 };
 const memberships: MembershipRow[] = [];
+/** False once the account was erased while its callback was under way. */
+let accountLive = true;
 const fakePrisma = {
+  $queryRaw: async () => (accountLive ? [{ id: "user" }] : []),
   orgMembership: {
     findUnique: async ({
       where,
@@ -286,6 +289,7 @@ beforeEach(async () => {
   idpUser = IDP_USER;
   emailVerified = true;
   omitIdToken = false;
+  accountLive = true;
   memberships.length = 0;
   db = {
     user: [],
@@ -378,6 +382,17 @@ it("re-login reuses the user and account and does not duplicate the membership",
   expect(db.account).toHaveLength(1);
   expect(db.session).toHaveLength(2);
   expect(memberships).toHaveLength(1);
+});
+
+it("fails the callback, with no cookie and no membership, for an account erased while it ran", async () => {
+  accountLive = false;
+
+  const { done, jar } = await completeRoundTrip();
+
+  expect(done.status).toBe(404);
+  await expect(done.json()).resolves.toMatchObject({ code: "USER_NOT_FOUND" });
+  expect(jar.get("better-auth.session_token")).toBeUndefined();
+  expect(memberships).toHaveLength(0);
 });
 
 it("refuses to start sign-in through a provider staff have not approved", async () => {

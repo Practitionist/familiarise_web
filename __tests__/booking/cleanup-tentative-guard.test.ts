@@ -81,11 +81,9 @@ describe("#829 — cleanup release re-states the tentative + unpaid guards", () 
           appointment: expect.objectContaining({
             payments: { none: { paymentStatus: "SUCCEEDED" } },
           }),
-          // The from-set is the optimistic lock. UNVERIFIED belongs in it:
-          // auto-complete stamps a past SCHEDULED slot UNVERIFIED without
-          // excluding tentative rows, so most 24h-old holds are already
-          // there. COMPLETED stays out — a session that happened is not a
-          // stale hold.
+          // The from-set is the optimistic lock: a stale hold is released
+          // from SCHEDULED, UNVERIFIED or RESCHEDULED. COMPLETED stays out,
+          // because a session that happened is not a stale hold.
           completionStatus: { in: ["SCHEDULED", "UNVERIFIED", "RESCHEDULED"] },
         }),
         data: expect.objectContaining({ completionStatus: "CANCELLED" }),
@@ -109,6 +107,37 @@ describe("#829 — cleanup release re-states the tentative + unpaid guards", () 
     );
   });
 
+  it("reads and logs ids only, never a participant's name or email", async () => {
+    const lines: string[] = [];
+    const log = jest
+      .spyOn(console, "log")
+      .mockImplementation((...args: unknown[]) => {
+        lines.push(args.join(" "));
+      });
+    // A read that still loaded the booker would print them.
+    const booker = {
+      requestedBy: {
+        user: { name: "Priya Sharma", email: "priya@example.com" },
+      },
+    };
+    mocked.appointmentOccurrence.findMany.mockResolvedValue([
+      {
+        ...STALE_SLOT,
+        appointment: { payments: [], consultation: booker, mentorship: null },
+      },
+    ]);
+
+    await cleanupTentativeOccurrences();
+    log.mockRestore();
+
+    const printed = lines.join("\n");
+    expect(printed).toContain("slot-1");
+    expect(printed).not.toContain("Priya Sharma");
+    expect(printed).not.toContain("priya@example.com");
+    const [cohortRead] = mocked.appointmentOccurrence.findMany.mock.calls[0];
+    expect(JSON.stringify(cohortRead.include)).not.toMatch(/name|email/);
+  });
+
   it("releases nothing when the scan finds nothing", async () => {
     mocked.appointmentOccurrence.findMany.mockResolvedValue([]);
     await cleanupTentativeOccurrences();
@@ -118,7 +147,7 @@ describe("#829 — cleanup release re-states the tentative + unpaid guards", () 
   });
 });
 
-describe("a session being moved, or held by a live trial, is not a stale hold", () => {
+describe("a session being moved, held by a live trial or planned by a draft is not a stale hold", () => {
   const OPEN_MOVE_GUARD = {
     rescheduleRequests: { none: { status: { in: ["PENDING_REVIEW"] } } },
   };
@@ -148,6 +177,30 @@ describe("a session being moved, or held by a live trial, is not a stale hold", 
       expect.arrayContaining([LIVE_TRIAL_GUARD]),
     );
   });
+
+  it.each(["webinar", "class"])(
+    "leaves out the times a draft %s was saved with, in the read and the release",
+    async (kind) => {
+      const guard = {
+        OR: [
+          { [kind]: null },
+          { [kind]: { status: { notIn: ["DRAFT", "SCHEDULED"] } } },
+        ],
+      };
+      mocked.appointmentOccurrence.findMany.mockResolvedValue([STALE_SLOT]);
+      mocked.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
+        { id: "slot-1" },
+      ]);
+      await cleanupTentativeOccurrences();
+
+      const [cohortRead] = mocked.appointmentOccurrence.findMany.mock.calls[0];
+      const [release] =
+        mocked.appointmentOccurrence.updateManyAndReturn.mock.calls[0];
+      for (const { where } of [cohortRead, release]) {
+        expect(where.appointment.AND).toEqual(expect.arrayContaining([guard]));
+      }
+    },
+  );
 
   it("re-states both guards in the release compare-and-set", async () => {
     mocked.appointmentOccurrence.findMany.mockResolvedValue([STALE_SLOT]);

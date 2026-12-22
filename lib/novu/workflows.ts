@@ -194,6 +194,13 @@ export type AppointmentPayloadInput = Omit<
   "appointmentTypeCode" | "dateTimeIso"
 >;
 
+/** `paidBy` names the paying organisation to the learner; `subscribed` is a plan bought before any session, told to its expert. */
+type BookedFields = { paidBy?: string; subscribed?: boolean };
+
+export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
+
+export type AppointmentBookedInput = AppointmentPayloadInput & BookedFields;
+
 export type AppointmentPartiallyScheduledPayload = AppointmentPayload & {
   placedSessions: number;
   requiredSessions: number;
@@ -402,6 +409,8 @@ export type RefundPayload = NotificationScope & {
   amountPaise: number;
   currency: string;
   reason?: string;
+  /** What the refund covers, when its cause needs saying. */
+  note?: string;
   appointmentType?: string;
   appointmentTypeCode?: string;
   consultantName?: string;
@@ -504,7 +513,7 @@ export type TrialPayload = {
 
 export type TrialInput = Omit<TrialPayload, "dateTimeIso" | "statusCode">;
 
-export type SubscriptionPayload = {
+export type SubscriptionPayload = Partial<NotificationScope> & {
   subscriptionId?: string;
   planTitle: string;
   consultantName: string;

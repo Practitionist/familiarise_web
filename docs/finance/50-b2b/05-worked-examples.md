@@ -85,6 +85,14 @@ Continue from Example 2 with that booking as Wipro's only accrual.
 
 **What if Wipro paid only ₹10,000 by bank transfer?** The receipt posts `Dr CASH 1,000,000 / Cr ORG_RECEIVABLE 1,000,000`, the invoice stays `ISSUED` with 593,000 outstanding, and `/pay` would charge 593,000. A capture of any other amount is parked in `UNAPPLIED_RECEIPTS` for an operator.
 
+**What if the card capture lands after that transfer?** Say Wipro opened `/pay` at 11:00 on Wed 16 Dec 2026, when the order was minted for the full 1,593,000; the ₹10,000 transfer was recorded at 11:05; and the checkout still open on the old order captured ₹15,930 (1,593,000 paise) as `pay_W` at 11:10.
+
+1. **11:10, the capture is parked.** The webhook reaches `applyOrgInvoiceCapture`, which finds 1,593,000 captured against 593,000 outstanding (`AMOUNT_MISMATCH`). In one transaction it posts `unapplied:pay_W` (`Dr GATEWAY_CLEARING 1,593,000 / Cr UNAPPLIED_RECEIPTS 1,593,000`), inserts an `OPEN` `ParkedCapture` row for `pay_W` (reason `INVOICE_UNSETTLED`, 1,593,000 in INR, the invoice's order as its gateway order) and writes one `ORG_INVOICE_CAPTURE_UNAPPLIED` finding keyed `unapplied-capture:pay_W` with `invoiceReason: AMOUNT_MISMATCH` and `outstandingPaise: 593000`. No receipt is written and the invoice stays `ISSUED` with 593,000 outstanding.
+2. **11:30, the operator refunds it.** The Backlog tab of System health lists `pay_W` under "Captures no booking or invoice can take" as "Settles no organisation invoice: none found, no longer payable, or a different amount". An admin clicks "Refund to source" with a reason; Razorpay answers `rfnd_W` pending for the full ₹15,930.
+3. **When Razorpay settles the refund.** `refund.processed` for `rfnd_W` reaches `applyParkedCaptureRefund`, which records the refund, posts `unapplied-refund:rfnd_W` (`Dr UNAPPLIED_RECEIPTS 1,593,000 / Cr GATEWAY_CLEARING 1,593,000`) and closes the row `REFUNDED`, so `UNAPPLIED_RECEIPTS` holds nothing for `pay_W`. `ORG_RECEIVABLE(wipro)`, the invoice, its receipts, revenue, GST and credit notes do not move: Wipro still owes 593,000.
+
+Had Wipro's finance team refunded `pay_W` at the Razorpay dashboard instead, the refund webhook would have found the same row and applied the refund the same way. Had the capture named an invoice already `PAID` or `VOID`, the finding would carry `INVOICE_NOT_PAYABLE`, and everything else would be the same.
+
 ## Example 4: a top-up is refunded after the money was spent
 
 Suppose IIT Madras confirmed a ₹5,00,000 top-up (50,000,000 paise), spent most of it on bookings, and its wallet cache now holds exactly 1,000,000 paise (₹10,000) of that credit.

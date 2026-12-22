@@ -68,7 +68,6 @@ async function seedCompletedOrgConsultation(
       appointmentType: AppointmentsType.CONSULTATION,
       consultationId: consultation.id,
       organizationId: args.appointmentOrgId,
-      chatChannelEnsuredAt: args.startsAt,
     },
   });
 
@@ -102,7 +101,8 @@ async function seedCompletedOrgConsultation(
       paymentGateway: PaymentGateway.RAZORPAY,
       paymentStatus: PaymentStatus.SUCCEEDED,
       capturedAt: args.startsAt,
-      isMockPayment: true,
+      // A seeded card row names no real order; an org rail is a real sale.
+      isMockPayment: args.paymentMethod !== PaymentMethod.NONE,
       userId: args.learnerUserId,
       appointmentId: appointment.id,
       organizationId: args.appointmentOrgId,

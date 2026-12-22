@@ -67,9 +67,6 @@ jest.mock("@/lib/rate-limit", () => ({
   applyRateLimit: jest.fn(async () => null),
   eventMutationLimiter: {},
 }));
-jest.mock("@/actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
 jest.mock("@/utils/appointmentlock", () => ({}));
 jest.mock("@/lib/booking/approve-request", () => ({}));
 jest.mock("@/lib/booking/rejection-refund", () => ({}));

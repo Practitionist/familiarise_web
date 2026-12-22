@@ -482,6 +482,7 @@ async function inspectStoredOrder(args: {
             const result = await applyOrgInvoiceCapture(tx, {
               invoiceId,
               gatewayPaymentId: holding.paymentId,
+              gatewayOrderId: orderId,
               capturedPaise: holding.amountPaise,
               notesOrganizationId: orgId,
             });

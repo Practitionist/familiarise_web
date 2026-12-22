@@ -36,7 +36,7 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 **What to do instead.** After every `migrate deploy`, check the result and not the exit code. Run `npx tsx scripts/ci/check-db-sidecars.ts` with `DATABASE_URL` set to the same direct URL you migrated (`db-migrate.yml` sets both `DATABASE_URL` and `DIRECT_URL` to the environment's `DIRECT_URL`), which asserts that every sidecar object (each constraint, trigger and index that `prisma/sql/*.sql` declares) exists in the database, so an empty database fails it. `db-migrate.yml` runs it right after `prisma migrate status` for this reason. The rehearsal scripts have a second guard: they take their root from `git rev-parse --show-toplevel` of the directory they run in (`scripts/dev/cutover-rehearsals/lib.sh`), and `reh_assert_history` stops when `prisma/migrations/migration_lock.toml` is missing. So start a rehearsal from the checkout that holds the history you mean to test.
 
-**Where the guard lives.** `scripts/ci/check-db-sidecars.ts` in the `db-guards` job and in `db-migrate.yml`; `reh_assert_history` in the rehearsal helpers.
+**Where the guard lives.** `scripts/ci/check-db-sidecars.ts` in the `db-tests` job and in `db-migrate.yml`; `reh_assert_history` in the rehearsal helpers.
 
 ## 4. The seed confirmed a host, and Supabase pooler hosts are shared
 
@@ -71,15 +71,15 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 **Where the guard lives.** `.claude/skills/deployment/netlify/mcp-and-cli.md` and `docs/deployment/netlify.md`.
 
-## 7. CI's `.env` comes from the `ENV_FILE` secret
+## 7. CI's build reads no hosted database
 
 **What happened.** The Build job, which prerenders pages and so reads a database, took its `.env` from the `ENV_FILE` secret. After the split, that job had to read the development database, and the `DATABASE_URL` inside the secret named another one. The first fix appended the repository's `DATABASE_URL` and `DIRECT_URL` secrets after the file, so the Build job read dev. That coupled the build to the migration order: a pull request that renamed a table or added a column a prerendered page reads failed the Build job until the migration had run on dev, and that can only happen after the merge.
 
 **Why.** `dotenv` keeps the last value for a repeated key, so what is written after `ENV_FILE`'s contents overrides it, and what is written before does not. And no hosted database can hold a pull request's schema before the pull request merges.
 
-**What to do instead.** The Build job builds its own database: a throwaway `postgres:17` container, filled by `prisma migrate deploy` from the pull request's migrations, as the `checks` job does. It writes `ENV_FILE` with every `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line removed, then appends the container's two URLs. No repository database secret reaches the job. Any new job that needs a different value from `ENV_FILE` must override it the same way, after the file is written. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
+**What to do instead.** The Build job builds its own database: a throwaway `postgres:17` container, filled by `prisma migrate deploy` from the pull request's migrations, as the `db-tests` job does. It reads no secret and writes no `.env`: every value it needs is a fake one in the job's `env:` block. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
 
-**Where the guard lives.** The "Build the database from the migration history" and "Load environment" steps of the Build job in `.github/workflows/ci.yaml`.
+**Where the guard lives.** The `env:` block and the "Build the database from the migration history" step of the Build job in `.github/workflows/ci.yaml`.
 
 ## 8. GitHub settings
 
@@ -150,6 +150,7 @@ Then read each one back: the ref in every Netlify context's pooler user, `/api/h
 
 ## Deprecated & Superseded Approaches
 
+- **The build's `.env` from the `ENV_FILE` secret.** The Build job decoded the production settings while it ran pull-request code; it now uses fake values (lesson 7).
 - **"Production keeps its project".** The plan of 11 December relied on it for every production setting staying put; the project was recreated instead (lesson 13).
 - **Confirming a seed target by host.** It worked while one project served everything. After the split it cannot tell two projects apart, so it is replaced by the project ref (lesson 4).
 - **Describing environment required reviewers as available "on paid plans".** `.claude/skills/schema/references/migration-tooling-framework.md` said so. GitHub restricts them to public repositories on Free, Pro and Team. The line is corrected in the same pull request as this page.

@@ -110,7 +110,7 @@ These earlier decisions remain in force.
 The programme stays off until both actions below are done. They are owner actions and need no code change.
 
 1. Set `monthlyBudgetPaise` with `PATCH /api/admin/referrals/config`, including a reason. Each expert referral is charged `expertReferralBudgetPaise` against it at vest.
-2. Approve the launch fee schedule, called `fee-schedule-launch`, with `POST /api/admin/fee-schedules/[scheduleId]/approve`. Without an approved schedule, both rails use the marketplace rate, so an expert's own-link sale is charged the 20 % take instead of 10 %.
+2. Approve the launch fee schedule with `POST /api/admin/fee-schedules/[scheduleId]/approve`. Without an approved schedule, both rails use the marketplace rate, so an expert's own-link sale is charged the 20 % take instead of 10 %.
 
 The review-hold thresholds are set through the same `PATCH` route. While they are null the hold rules are off and only the other controls apply.
 

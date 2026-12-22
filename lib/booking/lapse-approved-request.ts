@@ -11,6 +11,7 @@ import {
 } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import {
   UNPAID_CONSULTATION,
   UNPAID_SUBSCRIPTION,
@@ -210,6 +211,7 @@ const WITHDRAW_PLAN_SELECT = {
   select: {
     title: true,
     expertProfileId: true,
+    organizationId: true,
     expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
@@ -276,8 +278,8 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
       userMessage: "This request no longer exists.",
     });
   const plan = row.consultationPlan;
-  const owns =
-    !!actor.expertProfileId && plan?.expertProfileId === actor.expertProfileId;
+  // On an organisation's plan the named expert owns the request only while its active expert.
+  const owns = await isNamedExpertOfPlan(prisma, plan, actor.expertProfileId);
   if (!owns && !actor.privileged)
     throw new Refusal({
       code: "FORBIDDEN",

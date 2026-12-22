@@ -1,10 +1,7 @@
 // MANUAL mode: the consultant's chosen times, under the same lock envelope as
 // AUTO (one consultant-wide key, then the consultee, then the slot batch).
 
-import prisma, {
-  ALLOCATION_TX_MAX_WAIT_MS,
-  ALLOCATION_TX_TIMEOUT_MS,
-} from "@/lib/prisma";
+import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
   AllocationResult,
@@ -18,7 +15,6 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  ALLOCATOR_LOCK_RETRY_CONFIG,
   lockConsulteeBooking,
   renewConsulteeBooking,
   unlockConsulteeBooking,
@@ -87,11 +83,18 @@ import {
 } from "@/lib/booking/allocation/collaborators";
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
 import { deleteExistingAppointments } from "@/lib/booking/allocation/commit/release-tentative";
+import { numberClassSessionsInTx } from "@/lib/booking/allocation/commit/number-class-sessions";
 import {
   reconnectEnrolledUsers,
   collectEventParticipantIds,
 } from "@/lib/booking/allocation/commit/reconnect-enrolled";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
+import {
+  ALLOCATION_GRANT_TTL_MS,
+  ALLOCATION_WRITE,
+  allocationDeadline,
+  allocatorLockWait,
+} from "@/lib/booking/allocation/budget";
 
 /**
  * MANUAL ALLOCATION: Validate and allocate user-selected slots
@@ -183,7 +186,13 @@ export async function manualAllocate(
     slotStrings,
   );
 
-  const lock = await lockAutoAllocate(consultantProfileId);
+  // One deadline for this run: every lock wait, the search and the write end by it.
+  const deadline = allocationDeadline(txOptions.deadline);
+  const lock = await lockAutoAllocate(
+    consultantProfileId,
+    ALLOCATION_GRANT_TTL_MS,
+    allocatorLockWait(deadline),
+  );
   // Lock order: consultant → consultee → slot batch. The consultee key (one
   // person is never booked with two experts at once) is held only from the
   // batch to the write, so the buyer's own checkout is not refused while the
@@ -321,6 +330,7 @@ export async function manualAllocate(
       existingNonTentativeSlotCount,
       isReschedule,
       topUp,
+      { config, slotsPerCall, pickedAtoms: slots.length },
     );
     if (initialAllocation && eventType === "subscription" && !isTopUp) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
@@ -401,7 +411,8 @@ export async function manualAllocate(
           topUpTotalSessions - existingConfirmedSessionCount,
         );
         const pickedSessions = assertPickedSessionCount({
-          subject: "This cycle",
+          subject:
+            eventType === "class" ? "The rest of this class" : "This cycle",
           pickedAtoms: slots.length,
           owedSessions: cycleTarget,
           slotsPerCall,
@@ -483,15 +494,15 @@ export async function manualAllocate(
     );
 
     if (!validation.isValid) {
-      throw validationRefusal(validation.errors);
+      throw validationRefusal(validation.errors, validation.conflicts);
     }
     if (txOptions.checkOnly) return { success: true, appointments: [] };
 
     if (consulteeLockUserId) {
       consulteeLock = await lockConsulteeBooking(
         consulteeLockUserId,
-        undefined,
-        ALLOCATOR_LOCK_RETRY_CONFIG,
+        ALLOCATION_GRANT_TTL_MS,
+        allocatorLockWait(deadline),
       );
     }
     // Lock order: consultant → consultee → slot batch over every busy profile.
@@ -525,8 +536,8 @@ export async function manualAllocate(
         if (lockedReplay) return lockedReplay;
         // The plan row, before any read of the team (see autoAllocate).
         await lockPlanForAllocation(tx, eventType, planId, batchProfiles);
-        // A sold webinar or class is re-timed, never re-planned.
-        if (!isTopUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
+        // A sold webinar or class takes only a top-up the request asks for.
+        if (!topUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
         // #1766 — see autoAllocate: a stale tab must not append twice.
         if (isTopUp) {
           await assertHeldSessionCountInTx(
@@ -626,6 +637,12 @@ export async function manualAllocate(
           { isReschedule, freedWindows }, // #1780 decision 9 — moves
         );
 
+        // A class is numbered in date order after every save; the numbering
+        // step itself leaves a class that ever had a learner seat alone.
+        if (eventType === "class") {
+          await numberClassSessionsInTx(tx, appointments[0]);
+        }
+
         // Reconnect enrolled users to new slots (for group events like classes)
         if (enrolledUserIds.length > 0) {
           await reconnectEnrolledUsers(
@@ -681,11 +698,10 @@ export async function manualAllocate(
         };
       },
       {
-        maxWait: ALLOCATION_TX_MAX_WAIT_MS,
-        timeout: ALLOCATION_TX_TIMEOUT_MS,
+        budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock);
+          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },

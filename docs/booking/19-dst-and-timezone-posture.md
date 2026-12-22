@@ -74,10 +74,12 @@ file other than the writers mentions `utcOffsetMinutes`.
 
 ## Zones and the consultant's choices
 
-- The settings editor edits weekly hours in the zone the rows carry, falling back
-  to the profile zone. It labels the zone ("Times are in America/New_York and
-  follow daylight saving automatically") and shows a banner when the browser's
-  zone differs from it.
+- The hours editor (one component on the Availability page and in onboarding)
+  edits weekly hours in the zone the rows carry, falling back to the profile
+  zone. It labels the zone ("Times are in America/New_York and follow daylight
+  saving automatically") and shows a banner when the browser's zone differs
+  from it. Custom dates are instants shown and typed in that same zone, and
+  that arm labels it too; see `docs/onboarding/03-availability-contract.md`.
 - When a consultant changes their profile timezone, the account page asks once:
   "Convert my weekly hours to <new zone>?". Converting calls
   `POST /api/scheduling/availability/weekly/zone`, which rewrites each row's

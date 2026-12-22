@@ -129,7 +129,10 @@ describe("Issue #1999 — Stream Video SDK Enum Contract Validation", () => {
   });
 
   describe("assertValidUpdateCallMembers", () => {
-    it("accepts registered call member roles ('call_member', 'co_presenter', 'admin', 'user')", () => {
+    it("accepts every registered call member role, 'host' and 'viewer' included", () => {
+      expect(STREAM_CALL_MEMBER_ROLES).toEqual(
+        expect.arrayContaining(["host", "viewer"]),
+      );
       for (const role of STREAM_CALL_MEMBER_ROLES) {
         expect(() =>
           assertValidUpdateCallMembers({
@@ -139,8 +142,8 @@ describe("Issue #1999 — Stream Video SDK Enum Contract Validation", () => {
       }
     });
 
-    it("rejects unregistered call roles ('host', 'moderator', 'speaker')", () => {
-      for (const invalidRole of ["host", "moderator", "speaker"]) {
+    it("rejects unregistered call roles ('moderator', 'speaker')", () => {
+      for (const invalidRole of ["moderator", "speaker"]) {
         expect(() =>
           assertValidUpdateCallMembers({
             update_members: [{ user_id: "user_1", role: invalidRole }],
@@ -203,11 +206,11 @@ describe("Issue #1999 — Stream Video SDK Enum Contract Validation", () => {
           data: {
             created_by_id: "host_1",
             settings_override: {
-              limits: { max_participants_exclude_roles: ["host"] },
+              limits: { max_participants_exclude_roles: ["speaker"] },
             },
           },
         }),
-      ).toThrow(/Invalid max_participants_exclude_roles role "host"/);
+      ).toThrow(/Invalid max_participants_exclude_roles role "speaker"/);
     });
   });
 
