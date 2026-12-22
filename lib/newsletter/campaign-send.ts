@@ -184,6 +184,7 @@ interface Run {
   signal?: AbortSignal;
   result: CampaignTickResult;
   failures: SendFailure[];
+  report: RunReport;
 }
 
 async function skip(id: string, reason: string): Promise<boolean> {
@@ -256,6 +257,7 @@ async function sendOne(
   if (run.signal?.aborted) return;
   const sent = await attempt(staged, message, CAMPAIGN_EMAIL_TYPE, {
     budgetMs: EMAIL_BUDGET_MS.CONTACT_AND_NEWSLETTER,
+    report: run.report,
   });
   if (sent.success) {
     run.result.sent += 1;
@@ -385,7 +387,9 @@ export async function runCampaignTick(
   } = {},
 ): Promise<CampaignTickResult> {
   const startedAt = opts.startedAt ?? Date.now();
+  const report = opts.report ?? createRunReport();
   const run: Run = {
+    report,
     outOfTime: () =>
       run.result.stoppedBy !== null ||
       run.result.reserved ||
@@ -409,7 +413,6 @@ export async function runCampaignTick(
     run.result.errors.push("RESEND_API_KEY not configured; no campaign sent");
     return run.result;
   }
-  const report = opts.report ?? createRunReport();
   const failures: string[] = [];
   try {
     const due = await prisma.campaign.findMany({
@@ -421,8 +424,8 @@ export async function runCampaignTick(
     // The relay's mail goes first; otherwise one read of the stop and the quota decides.
     const mayClaim = due.length > 0 && opts.heldMailLeft !== true;
     const state = mayClaim ? await readSendingState(prisma) : null;
-    const stop = stopOf(state);
     const now = new Date();
+    const stop = stopOf(state, now);
     if (stop && stopActive(stop, now)) {
       run.result.stoppedBy = stoppedByOf(stop.reason);
     } else if (state && tierHold("CAMPAIGN", usageOf(state, now), now)) {

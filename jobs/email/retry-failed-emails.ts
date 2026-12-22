@@ -88,10 +88,11 @@ import {
   confirmDispatch,
   endSendingStop,
   passSendingGate,
-  readSendingStop,
+  readSendingState,
   releaseTrial,
   retryAfterMs,
   stopActive,
+  stopOf,
   stopDeadline,
   stoppedError,
   stopSending,
@@ -208,12 +209,11 @@ export async function hasEmailRetryWork(
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
-  const stop = await readSendingStop(db);
-  // Receipts and expired sends settle without a call, so they wake the job even while sending is stopped;
-  // a stop the quota limit wrote also wakes it, so the run's usage read can find room and lift it.
-  if (stopActive(stop, now)) {
-    return stop?.fromLimit === true || hasReconcileWork(db, now);
-  }
+  const state = await readSendingState(db);
+  // A stop the quota limit wrote always wakes the job: its run judges it by the limit in force and lifts it.
+  if (state?.stopFromLimit && state.until && state.until > now) return true;
+  // Receipts and expired sends settle without a call, so they wake the job even while sending is stopped.
+  if (stopActive(stopOf(state, now), now)) return hasReconcileWork(db, now);
   if (outOfTime()) return true;
   const row = await db.emailOutbox.findFirst({
     where: retryDueWhere(now),
@@ -880,11 +880,16 @@ async function relayRows(
     const claimed: { at: Date | null } = { at: null };
     let verdict: Dispatch;
     try {
-      verdict = await confirmDispatch(prisma, trialUntil, async (tx) => {
-        const anchor = await anchorRow(tx, row, new Date(now()));
-        claimed.at = anchor?.anchoredAt ?? null;
-        return anchor !== null;
-      });
+      verdict = await confirmDispatch(
+        prisma,
+        trialUntil,
+        async (tx) => {
+          const anchor = await anchorRow(tx, row, new Date(now()));
+          claimed.at = anchor?.anchoredAt ?? null;
+          return anchor !== null;
+        },
+        { tier: mailTier(row), count: 1 },
+      );
     } catch (error) {
       // No call is made: the trial claimed for it is freed for the next sender.
       if (trialUntil) await releaseTrial(prisma, trialUntil);
@@ -907,7 +912,12 @@ async function relayRows(
     }
     const anchorSet = anchoredAt !== null;
     const sent = await sendStoredRow(emails, row);
-    await noteSendQuota(prisma, sent.headers, quotaSink(ctx));
+    await noteSendQuota(
+      prisma,
+      sent.headers,
+      "resendId" in sent ? 1 : 0,
+      quotaSink(ctx),
+    );
     if (!("resendId" in sent)) {
       if (await settleFailedRow(ctx, row, sent, anchorSet)) return;
       continue;
@@ -976,7 +986,9 @@ async function readQuota(
       nowDate,
     );
     await announceQuota(record, nowDate, quotaSink(ctx));
-    await releaseReservedMail(ctx.prisma, record, nowDate);
+    await ctx.prisma.$transaction((tx) =>
+      releaseReservedMail(tx, record, nowDate),
+    );
     return { stop: record.stop };
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);
@@ -984,6 +996,23 @@ async function readQuota(
     ctx.result.usageUnread = text;
     return null;
   }
+}
+
+/**
+ * The stop when this run has no usage read: one the quota limit wrote is
+ * judged by the limit in force now, and when it no longer holds the row is
+ * lifted and the mail it held is due again.
+ */
+async function stopWithoutRead(ctx: RunContext): Promise<StoredStop | null> {
+  const nowDate = new Date(ctx.now());
+  const state = await readSendingState(ctx.prisma);
+  if (!state?.stopFromLimit) return stopOf(state, nowDate);
+  const record = await recordQuotaUsage(ctx.prisma, { read: false }, nowDate);
+  await announceQuota(record, nowDate, quotaSink(ctx));
+  await ctx.prisma.$transaction((tx) =>
+    releaseReservedMail(tx, record, nowDate),
+  );
+  return record.stop;
 }
 
 function emptyResult(): EmailRetryRunResult {
@@ -1073,7 +1102,7 @@ export async function runEmailRetryTick(params: {
         params.signal,
       );
       const read = await readQuota(ctx, sender);
-      const stop = read ? read.stop : await readSendingStop(prisma);
+      const stop = read ? read.stop : await stopWithoutRead(ctx);
       if (stop && stopActive(stop, new Date(now()))) {
         result.stoppedBy = stoppedByOf(stop.reason);
       } else {
@@ -1429,11 +1458,14 @@ async function drainBatches(
     // The gate after the rechecks and before any anchor: a batch the stop holds was never seen by Resend.
     let trialUntil: Date | null = null;
     let anchored: { anchoredAt: Date | null } | null;
+    const { messages } = checked;
+    const tier = mailTier({ emailType: row.emailType });
     try {
       const gate = await passSendingGate(
         prisma,
         new Date(now()),
-        mailTier({ emailType: row.emailType }),
+        tier,
+        messages.length,
       );
       if (!gate.open && "stop" in gate) {
         result.stoppedBy = stoppedByOf(gate.stop.reason);
@@ -1452,17 +1484,22 @@ async function drainBatches(
       }
       trialUntil = gate.trialUntil;
       const claimed: { anchoredAt: Date | null } = { anchoredAt: null };
-      const verdict = await confirmDispatch(prisma, trialUntil, async (tx) => {
-        const anchor = await anchorBatch(
-          tx,
-          row,
-          checked.messages,
-          checked.messages !== parsed,
-          new Date(now()),
-        );
-        claimed.anchoredAt = anchor?.anchoredAt ?? null;
-        return anchor !== null;
-      });
+      const verdict = await confirmDispatch(
+        prisma,
+        trialUntil,
+        async (tx) => {
+          const anchor = await anchorBatch(
+            tx,
+            row,
+            messages,
+            messages !== parsed,
+            new Date(now()),
+          );
+          claimed.anchoredAt = anchor?.anchoredAt ?? null;
+          return anchor !== null;
+        },
+        { tier, count: messages.length },
+      );
       anchored = verdict === "go" ? claimed : null;
     } catch (error) {
       if (trialUntil) await releaseTrial(prisma, trialUntil);
@@ -1483,12 +1520,13 @@ async function drainBatches(
       });
       break;
     }
-    const { failure, headers } = await sendBatchRow(
-      sender,
-      row,
-      checked.messages,
+    const { failure, headers } = await sendBatchRow(sender, row, messages);
+    await noteSendQuota(
+      prisma,
+      headers,
+      failure ? 0 : messages.length,
+      quotaSink(ctx),
     );
-    await noteSendQuota(prisma, headers, quotaSink(ctx));
     if (!failure) {
       if (trialUntil) await endSendingStop(prisma, trialUntil);
       if (

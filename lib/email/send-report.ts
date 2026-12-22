@@ -50,10 +50,17 @@ function fingerprintOf(kind: SendFailureKind): [string, string] {
   return ["email-send-terminal", kind];
 }
 
-/** A run's alerts, sent to Sentry as one event by {@link RunReport.flush}. */
+/**
+ * The alerts of one message, one fan-out or one job run, sent to Sentry as one
+ * event by {@link RunReport.flush}.
+ */
 export interface RunReport {
   add(alert: RunAlert): void;
-  /** One alert for a list of send failures, led by the worst, with counts by kind. */
+  /**
+   * One alert for a list of send failures, led by the worst, with counts by
+   * kind: a missing key, a terminal refusal, a stop's first refusal or a failed
+   * outbox write, never a failure the relay retries.
+   */
   addFailures(
     emailType: string,
     failures: readonly SendFailure[],
@@ -111,19 +118,4 @@ export function createRunReport(): RunReport {
       });
     },
   };
-}
-
-/**
- * One Sentry event for one message or one fan-out: only a missing key, a
- * terminal refusal, a stop's first refusal or a failed outbox write, never a
- * failure the relay retries.
- */
-export function reportSendFailures(
-  emailType: string,
-  failures: readonly SendFailure[],
-  notAttempted = 0,
-): void {
-  const report = createRunReport();
-  report.addFailures(emailType, failures, notAttempted);
-  report.flush();
 }

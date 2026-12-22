@@ -27,7 +27,8 @@ import {
 import { idempotencyKeyFor } from "./idempotency";
 import { RENDER_FAILED } from "./replay-policy";
 import {
-  reportSendFailures,
+  createRunReport,
+  type RunReport,
   type SendFailure,
   type SendFailureKind,
 } from "./send-report";
@@ -130,6 +131,8 @@ export interface DeliverOptions {
   budgetMs?: number;
   /** Persist to outbox (`stage`) and return immediately so `attempt()` runs post-response. */
   deferAttempt?: boolean;
+  /** The caller's one report, which a quota line this send crosses joins. */
+  report?: Pick<RunReport, "add">;
 }
 
 // A send with no key fails loudly instead of returning silently; the row
@@ -659,6 +662,7 @@ async function beforeCall(target: SendTarget): Promise<BeforeCall> {
           });
           return count === 1;
         },
+        { tier: tierOf(target.payload, target.emailType), count: 1 },
       );
     } catch (error) {
       return { go: false, failed: error };
@@ -1035,13 +1039,14 @@ async function openGate(
  * and is dead-lettered as unconfirmed. Never throws, and never reports a
  * failed send: it returns its `failure` and the caller reports once. The quota
  * counts each answer carries are recorded; the one write that first crosses a
- * reserve line reports that, once for the whole account.
+ * reserve line reports that, once for the whole account, into `opts.report`
+ * when the caller reports once for its run.
  */
 export async function attempt(
   staged: StagedEmail | null,
   message: RenderedEmail,
   emailType: string,
-  opts: { budgetMs: number },
+  opts: { budgetMs: number; report?: Pick<RunReport, "add"> },
 ): Promise<DeliverResult> {
   // The row is already DEAD_LETTER; the refusal is the intended outcome, so
   // no send and no row write.
@@ -1119,8 +1124,8 @@ export async function attempt(
   }
   const trial = target.trial;
   const { outcome, refused: refusedRetry } = await sendWithRetry(target);
-  // Every answer may carry the quota counts; a missing header changes nothing.
-  await noteSendQuota(prisma, outcome.headers);
+  // Every answer may carry the quota counts; an accepted message counts without them.
+  await noteSendQuota(prisma, outcome.headers, outcome.ok ? 1 : 0, opts.report);
   if (refusedRetry) return refusedRetry;
   if (!outcome.ok) {
     const stopAlert =
@@ -1201,6 +1206,7 @@ async function deliverStaged(
   }
   return attempt(staged, message, emailType, {
     budgetMs: opts.budgetMs ?? EMAIL_BUDGET_MS.AUTH,
+    report: opts.report,
   });
 }
 
@@ -1218,12 +1224,17 @@ export async function deliver(
   emailType: string,
   opts: DeliverOptions = {},
 ): Promise<DeliverResult> {
-  const result = await deliverUnreported(message, emailType, opts);
+  const report = createRunReport();
+  const result = await deliverUnreported(message, emailType, {
+    ...opts,
+    report,
+  });
   const failures: SendFailure[] = [];
   if (!result.success && result.failure) failures.push(result.failure);
   if (result.stageFailed) {
     failures.push({ kind: "stage_failed", message: result.stageFailed });
   }
-  reportSendFailures(emailType, failures);
+  report.addFailures(emailType, failures);
+  report.flush();
   return result;
 }

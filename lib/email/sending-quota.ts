@@ -21,11 +21,13 @@ import {
   type QuotaWindowName,
   type TierHold,
 } from "./mail-tier";
+import { lockHeldMail } from "./queue-lock";
 import { createRunReport, type RunReport } from "./send-report";
 import {
   MONTHLY_TRIAL_INTERVAL_MS,
   RESEND_ACCOUNT,
   STOPPED_PREFIX,
+  ensureAccountRow,
   type SendingStopTx,
   type StoredStop,
 } from "./sending-stop";
@@ -68,6 +70,8 @@ export interface QuotaReading {
   monthly?: WindowReading;
   /** The usage endpoint's answer: the only source of the read limits. */
   read: boolean;
+  /** Messages Resend accepted in this answer: added to a window whose own count it did not carry. */
+  accepted?: number;
   /** The plan limits an admin set on System health, with the audit row that names who; null clears a window's. */
   plan?: { daily: number | null; monthly: number | null; opsActionId: string };
 }
@@ -176,7 +180,11 @@ function windowSql(
   const planLimit = reading.plan
     ? Prisma.sql`${reading.plan[prefix]}::int`
     : Prisma.raw(`cur."${prefix}PlanLimit"`);
-  return { ...usedSql(used, resets, win, now), readLimit, planLimit };
+  return {
+    ...usedSql(used, resets, win, reading.accepted ?? 0, now),
+    readLimit,
+    planLimit,
+  };
 }
 
 /** Whether the read limits are in force after this reading. */
@@ -192,6 +200,7 @@ function usedSql(
   used: Prisma.Sql,
   resets: Prisma.Sql,
   reading: WindowReading | undefined,
+  accepted: number,
   now: Date,
 ) {
   const newUsed = reading ? reading.used : null;
@@ -200,7 +209,9 @@ function usedSql(
     CASE WHEN ${resets} > ${now}::timestamptz THEN ${resets} END)`;
   const sameWindow = Prisma.sql`(${resets} > ${now}::timestamptz AND ${resets} = ${window})`;
   return {
-    used: Prisma.sql`CASE WHEN ${newUsed}::int IS NULL THEN ${used}
+    used: Prisma.sql`CASE
+      WHEN ${newUsed}::int IS NULL AND ${resets} <= ${now}::timestamptz THEN ${used}
+      WHEN ${newUsed}::int IS NULL THEN ${used} + ${accepted}::int
       WHEN ${sameWindow} THEN GREATEST(${used}, ${newUsed}::int)
       ELSE ${newUsed}::int END`,
     resetsAt: Prisma.sql`CASE WHEN ${newUsed}::int IS NULL THEN ${resets} ELSE ${window} END`,
@@ -209,7 +220,8 @@ function usedSql(
 
 /**
  * Records a reading in one statement on the locked row: "used" never falls
- * within a window, a read limit changes only on a usage read and a plan limit
+ * within a window, an accepted send whose answer carried no count adds itself
+ * to a known one, a read limit changes only on a usage read and a plan limit
  * only when an admin sets it, the limit in force follows, a window's first line
  * is announced by the one write that first sees it crossed, and a window used
  * up writes the stop until its reset (keeping a later deadline already set).
@@ -298,11 +310,7 @@ export async function recordQuotaUsage(
   let [row] = recordedSchema.parse(await record());
   if (!row) {
     // The account's first reading creates its row; every later one is the single statement above.
-    await db.$queryRaw`
-      INSERT INTO "EmailSendingStop" ("provider", "createdAt", "updatedAt")
-      VALUES (${RESEND_ACCOUNT}, ${now}, ${now})
-      ON CONFLICT ("provider") DO NOTHING
-      RETURNING "provider"`;
+    await ensureAccountRow(db);
     [row] = recordedSchema.parse(await record());
   }
   if (!row) throw new Error("the quota reading updated no row");
@@ -341,16 +349,11 @@ export async function recordQuotaUsage(
  * Makes mail of every tier that has room again due now, in tier order: after
  * a usage read shows a raised limit, or a window that reset early. With no
  * stop left (`record.stop`), mail a stop held is released the same way. Mail
- * held to a reset that has come is already due.
+ * held to a reset that has come is already due. Runs in a transaction: the
+ * rows are taken in the order `queue-lock.ts` states.
  */
 export async function releaseReservedMail(
-  db: {
-    emailOutbox: {
-      updateMany(
-        args: Prisma.EmailOutboxUpdateManyArgs,
-      ): Promise<Prisma.BatchPayload>;
-    };
-  },
+  tx: SendingStopTx,
   record: Pick<QuotaRecord, "usage" | "stop">,
   now: Date,
 ): Promise<number> {
@@ -359,11 +362,12 @@ export async function releaseReservedMail(
   const prefixes = stopped
     ? [RESERVED_PREFIX]
     : [RESERVED_PREFIX, STOPPED_PREFIX];
+  await lockHeldMail(tx, now);
   let released = 0;
   for (const tier of ["REQUIRED", "OPTIONAL", "CAMPAIGN"] as const) {
     if (tierHold(tier, usage, now)) continue;
     const releaseAt = tierReleaseAt(tier, now);
-    const { count } = await db.emailOutbox.updateMany({
+    const { count } = await tx.emailOutbox.updateMany({
       where: {
         status: UNSETTLED,
         nextRetryAt: { gt: releaseAt },
@@ -437,17 +441,21 @@ export async function announceQuota(
 }
 
 /**
- * Records a send response's quota headers and announces a crossing; never
- * throws, since the send it follows has already happened. Missing headers change nothing.
+ * Records what a send response says of the quota and announces a crossing;
+ * never throws, since the send it follows has already happened. `accepted` is
+ * how many messages Resend took: they count even when its answer carried no
+ * quota headers. An answer with neither changes nothing.
  */
 export async function noteSendQuota(
   db: Pick<SendingStopTx, "$queryRaw">,
   headers: Record<string, string> | null | undefined,
+  accepted: number,
   report?: Pick<RunReport, "add">,
 ): Promise<void> {
   const now = new Date();
-  const reading = quotaFromHeaders(headers, now);
-  if (!reading) return;
+  const read = quotaFromHeaders(headers, now);
+  if (!read && accepted === 0) return;
+  const reading = { ...(read ?? { read: false }), accepted };
   try {
     await announceQuota(await recordQuotaUsage(db, reading, now), now, report);
   } catch (error) {

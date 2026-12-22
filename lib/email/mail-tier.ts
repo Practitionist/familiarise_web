@@ -120,12 +120,14 @@ export interface TierHold {
  * still current, whose usage is at or past the tier's line and resets last; a
  * window whose reset is unknown counts as resetting last. `until` is never
  * before a known reset of any window that holds it. A window with no limit
- * holds nothing.
+ * holds nothing. A batch counts with its size: it is held unless all `count`
+ * messages fit below the line.
  */
 export function tierHold(
   tier: MailTier,
   usage: QuotaUsage,
   now: Date,
+  count = 1,
 ): TierHold | null {
   let hold: TierHold | null = null;
   let latestKnown: Date | null = null;
@@ -133,7 +135,7 @@ export function tierHold(
     const { used, limit, resetsAt } = usage[window];
     if (used === null || limit === null) continue;
     if (resetsAt !== null && resetsAt <= now) continue;
-    if (used * 100 < TIER_LINE_PERCENT[tier] * limit) continue;
+    if ((used + count - 1) * 100 < TIER_LINE_PERCENT[tier] * limit) continue;
     if (resetsAt !== null && (latestKnown === null || resetsAt > latestKnown)) {
       latestKnown = resetsAt;
     }

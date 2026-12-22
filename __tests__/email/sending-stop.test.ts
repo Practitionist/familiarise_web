@@ -87,11 +87,12 @@ describe("admissionHolds", () => {
     const trialUntil = gate.open ? gate.trialUntil : null;
 
     expect(trialUntil).not.toBeNull();
-    expect(await admissionHolds(store, trialUntil)).toBe(true);
-    expect(await admissionHolds(store, null)).toBe(false);
+    const mail = { tier: "REQUIRED" as const, count: 1 };
+    expect(await admissionHolds(store, trialUntil, mail)).toBe(true);
+    expect(await admissionHolds(store, null, mail)).toBe(false);
     clock.now = after + TRIAL_LEASE_MS;
-    expect(await admissionHolds(store, trialUntil)).toBe(false);
-    expect(await admissionHolds(fakeStopStore(), null)).toBe(true);
+    expect(await admissionHolds(store, trialUntil, mail)).toBe(false);
+    expect(await admissionHolds(fakeStopStore(), null, mail)).toBe(true);
   });
 });
 

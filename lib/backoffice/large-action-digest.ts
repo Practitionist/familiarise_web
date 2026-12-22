@@ -388,7 +388,8 @@ async function sendLargeActionDigest(
       firstError ??= new Error("Large-action digest could not be staged");
     }
   }
-  // `attempt()` reports nothing: the run's one report carries its failed sends, a stop's first refusal included.
+  // One report for the run: messages not rendered or staged, failed sends, and a quota line a send crossed.
+  const report = createRunReport();
   const sendFailures: SendFailure[] = [];
   for (const { row, message } of owedRows) {
     const outcome = await attempt(
@@ -397,13 +398,12 @@ async function sendLargeActionDigest(
       LARGE_ACTION_DIGEST_EMAIL_TYPE,
       {
         budgetMs: EMAIL_BUDGET_MS.JOB,
+        report,
       },
     );
     if (outcome.success) result.sent += 1;
     else if (outcome.failure) sendFailures.push(outcome.failure);
   }
-  // One report for the run: messages not rendered or staged, and failed sends.
-  const report = createRunReport();
   if (result.failed > 0) {
     const first =
       firstError ?? new Error("Large-action digest could not be rendered");

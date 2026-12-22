@@ -92,6 +92,15 @@ const NO_USAGE: Required<FakeUsage> = {
   stopFromLimit: false,
 };
 
+/** The stop columns of a row while sending runs. */
+const NO_STOP = {
+  reason: null,
+  refusal: null,
+  refusedAt: null,
+  until: null,
+  trialUntil: null,
+};
+
 export function fakeStopStore(
   initial: FakeStop | null = null,
   usage: FakeUsage = {},
@@ -115,18 +124,7 @@ export function fakeStopStore(
   const hasUsage = Object.keys(usage).length > 0;
   const emailSendingStop = {
     findUnique: jest.fn(async () =>
-      row
-        ? { ...row, ...quota }
-        : hasUsage
-          ? {
-              reason: null,
-              refusal: null,
-              refusedAt: null,
-              until: null,
-              trialUntil: null,
-              ...quota,
-            }
-          : null,
+      row ? { ...row, ...quota } : hasUsage ? { ...NO_STOP, ...quota } : null,
     ),
     updateMany: jest.fn(
       async (args: {
@@ -148,20 +146,14 @@ export function fakeStopStore(
    */
   const $queryRaw = jest.fn(
     async (sql: TemplateStringsArray, ...values: unknown[]) => {
-      // The admission read before a call: the row with its lease and deadline on the database clock.
-      if (sql.join("?").includes("FOR SHARE")) {
-        if (!row) return [];
-        const at = dbNow();
-        return [
-          {
-            until: row.until,
-            trialUntil: row.trialUntil,
-            leaseLive: row.trialUntil ? row.trialUntil.getTime() > at : null,
-            elapsed: row.until ? row.until.getTime() <= at : null,
-            fromLimit: false,
-            slotLive: null,
-          },
-        ];
+      const text = sql.join("?");
+      // The admission read around a claim: the locked row with the database clock.
+      if (text.includes("FOR SHARE")) {
+        return [{ ...NO_STOP, ...row, ...quota, now: new Date(dbNow()) }];
+      }
+      // Row locks answer nothing, and recorded counts are database arithmetic: only a refusal is played here.
+      if (!text.includes('"refusal", "refusedAt", "until", "createdAt"')) {
+        return [];
       }
       const [, reason, refusal, refusedAt, until, now] = values as [
         string,

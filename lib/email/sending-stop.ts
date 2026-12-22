@@ -14,6 +14,7 @@ import { z } from "zod";
 import { postOpsChat } from "@/lib/observability/ops-chat";
 import { UNSETTLED } from "@/lib/retry/provider-window";
 import type { StopClass } from "./classify";
+import { lockQueuedMail } from "./queue-lock";
 import {
   READ_LIMIT_CURRENT_MS,
   heldTiers,
@@ -153,9 +154,23 @@ export function readSendingState(
   return db.emailSendingStop.findUnique({ where, select: STATE_SELECT });
 }
 
-/** The stop in a state row; null while sending runs. */
-export function stopOf(state: SendingState | null): StoredStop | null {
+/**
+ * The stop in a state row at `now`; null while sending runs. A stop the quota
+ * limit wrote holds only while a window is still at the limit in force now; a
+ * refusal's stop holds until its deadline whatever the numbers say.
+ */
+export function stopOf(
+  state: SendingState | null,
+  now: Date,
+): StoredStop | null {
   if (!state?.until || !state.reason) return null;
+  if (
+    state.stopFromLimit &&
+    state.until > now &&
+    !tierHold("SIGN_IN", usageOf(state, now), now)
+  ) {
+    return null;
+  }
   return {
     reason: state.reason,
     refusal: state.refusal ?? "",
@@ -208,8 +223,9 @@ export function usageOf(state: SendingState | null, now: Date): QuotaUsage {
 
 export async function readSendingStop(
   db: SendingStopReader,
+  now: Date = new Date(),
 ): Promise<StoredStop | null> {
-  return stopOf(await readSendingState(db));
+  return stopOf(await readSendingState(db), now);
 }
 
 /** Why a run stopped sending, in the classifier's words. */
@@ -297,18 +313,20 @@ async function claimTrial(
  * Read right before every provider call. Closed while the deadline is ahead,
  * or while `tier` is past its reserve line; past the deadline, the one sender
  * whose conditional write claims the trial makes the trial send, and every
- * other sender stays closed until it ends or lapses.
+ * other sender stays closed until it ends or lapses. A batch passes with its
+ * size as `count`.
  */
 export async function passSendingGate(
   db: SendingStopStore,
   now: Date,
   tier: MailTier,
+  count = 1,
 ): Promise<SendingGate> {
   const state = await readSendingState(db);
-  const stop = stopOf(state);
+  const stop = stopOf(state, now);
   if (stop && stopActive(stop, now)) return { open: false, stop };
   // A tier past its reserve line waits for its window and claims no trial.
-  const reserve = tierHold(tier, usageOf(state, now), now);
+  const reserve = tierHold(tier, usageOf(state, now), now, count);
   if (reserve) return { open: false, reserve };
   if (!stop) return { open: true, trialUntil: null };
   const trialUntil = await claimTrial(db, now);
@@ -383,59 +401,127 @@ export async function endSendingStop(
   }
 }
 
-const admissionRowsSchema = z.array(
+/** What a send is judged by at its last check: its tier, and how many messages the call carries. */
+export interface JudgedMail {
+  tier: MailTier;
+  count: number;
+}
+
+const accountRowsSchema = z.array(
   z.object({
+    now: z.date(),
+    reason: z.enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"]).nullable(),
+    refusal: z.string().nullable(),
+    refusedAt: z.date().nullable(),
     until: z.date().nullable(),
     trialUntil: z.date().nullable(),
-    leaseLive: z.boolean().nullable(),
-    elapsed: z.boolean().nullable(),
+    dailyUsed: z.number().nullable(),
+    dailyLimit: z.number().nullable(),
+    dailyResetsAt: z.date().nullable(),
+    monthlyUsed: z.number().nullable(),
+    monthlyLimit: z.number().nullable(),
+    monthlyResetsAt: z.date().nullable(),
+    dailyReadLimit: z.number().nullable(),
+    monthlyReadLimit: z.number().nullable(),
+    dailyPlanLimit: z.number().nullable(),
+    monthlyPlanLimit: z.number().nullable(),
+    usageReadAt: z.date().nullable(),
+    stopFromLimit: z.boolean(),
   }),
 );
 
+/** Creates the account's row when it has none, so there is always a row to lock. */
+export async function ensureAccountRow(
+  db: Pick<SendingStopTx, "$queryRaw">,
+): Promise<void> {
+  await db.$queryRaw`
+    INSERT INTO "EmailSendingStop" ("provider", "updatedAt")
+    VALUES (${RESEND_ACCOUNT}, clock_timestamp())
+    ON CONFLICT ("provider") DO NOTHING
+    RETURNING "provider"`;
+}
+
+/** The account's row under a share lock, with the database clock as it reads now, not as the transaction began. */
+async function lockAccount(tx: Pick<SendingStopTx, "$queryRaw">) {
+  const read = async () =>
+    accountRowsSchema.parse(
+      await tx.$queryRaw`
+        SELECT clock_timestamp() AS "now", "reason", "refusal", "refusedAt", "until", "trialUntil",
+          "dailyUsed", "dailyLimit", "dailyResetsAt", "monthlyUsed", "monthlyLimit", "monthlyResetsAt",
+          "dailyReadLimit", "monthlyReadLimit", "dailyPlanLimit", "monthlyPlanLimit", "usageReadAt", "stopFromLimit"
+        FROM "EmailSendingStop" WHERE "provider" = ${RESEND_ACCOUNT} FOR SHARE`,
+    )[0];
+  const known = await read();
+  if (known) return known;
+  await ensureAccountRow(tx);
+  const created = await read();
+  if (!created) throw new Error("the email account's row could not be locked");
+  return created;
+}
+
 /**
  * Whether the admission a send holds still stands, on the database clock: an
- * ordinary send still meets no stop at all; a trial send still owns a live
- * lease past an elapsed deadline. Read under a share lock, so a refusal, a
- * quota stop or a new trial claim waits until the caller's transaction ends.
+ * ordinary send still meets no stop; a trial send still owns a live lease past
+ * an elapsed deadline; and all its messages still fit below their tier's line.
+ * Read under a share lock, so a refusal, a quota stop or a new trial claim
+ * waits until the caller's transaction ends.
  */
 export async function admissionHolds(
   tx: Pick<SendingStopTx, "$queryRaw">,
   trialUntil: Date | null,
+  mail: JudgedMail,
 ): Promise<boolean> {
-  const rows = admissionRowsSchema.parse(
-    await tx.$queryRaw`SELECT "until", "trialUntil", ("trialUntil" > now()) AS "leaseLive", ("until" <= now()) AS "elapsed" FROM "EmailSendingStop" WHERE "provider" = ${RESEND_ACCOUNT} FOR SHARE`,
-  );
-  const row = rows[0];
-  if (trialUntil === null) return !row || row.until === null;
+  const { now, ...state } = await lockAccount(tx);
+  // Sign-in mail has no line below the limit: only a stop closes it.
+  if (
+    mail.tier !== "SIGN_IN" &&
+    tierHold(mail.tier, usageOf(state, now), now, mail.count)
+  ) {
+    return false;
+  }
+  const stop = stopOf(state, now);
+  if (trialUntil === null) return stop === null;
   return (
-    row !== undefined &&
-    row.trialUntil?.getTime() === trialUntil.getTime() &&
-    row.leaseLive === true &&
-    row.elapsed === true
+    stop?.trialUntil?.getTime() === trialUntil.getTime() &&
+    trialUntil > now &&
+    stop.until <= now
   );
 }
 
 /** What the last step before a provider call found. */
 export type Dispatch = "go" | "closed" | "changed";
 
+/** Rolls the claim back when the admission ran out while it waited for its row. */
+class AdmissionLapsedError extends Error {}
+
 /**
  * The last step before every provider call, one transaction: the admission
  * this send holds ({@link admissionHolds}), then `claim`, the conditional
- * write on the copy of the row this send holds. `closed` (the admission is
- * gone) and `changed` (the row is not the copy) make no call. A change that
- * commits after it, once the call has started, cannot recall the email.
- * Lock order: the account row (share), then the outbox or batch row; the stop
- * writers lock only the account row and erasure only outbox rows, so no cycle.
+ * write on the copy of the row this send holds, then the admission again,
+ * since the claim may have waited for its row past a lease. `closed` (the
+ * admission is gone; nothing is written) and `changed` (the row is not the
+ * copy) make no call. A change that commits after it, once the call has
+ * started, cannot recall the email. Lock order: `queue-lock.ts`.
  */
-export function confirmDispatch<Tx extends SendingStopTx>(
+export async function confirmDispatch<Tx extends SendingStopTx>(
   db: SendingStopWriter<Tx>,
   trialUntil: Date | null,
   claim: (tx: Tx) => Promise<boolean>,
+  mail: JudgedMail,
 ): Promise<Dispatch> {
-  return db.$transaction(async (tx) => {
-    if (!(await admissionHolds(tx, trialUntil))) return "closed";
-    return (await claim(tx)) ? "go" : "changed";
-  });
+  try {
+    return await db.$transaction(async (tx) => {
+      if (!(await admissionHolds(tx, trialUntil, mail))) return "closed";
+      if (!(await claim(tx))) return "changed";
+      if (!(await admissionHolds(tx, trialUntil, mail))) {
+        throw new AdmissionLapsedError();
+      }
+      return "go";
+    });
+  } catch (error) {
+    if (error instanceof AdmissionLapsedError) return "closed";
+    throw error;
+  }
 }
 
 /** A claimed trial that made no call frees the claim for the next sender, on every such exit. Best-effort. */
@@ -559,7 +645,7 @@ export interface StopOutcome {
 /**
  * One transaction: the stop (started, or moved later), the refused row's own
  * outcome (`settle`) and the hold on the queue behind it, so a refusal is never
- * recorded without its stop. Posts the one ops-chat line when the stop starts and pages staff.
+ * recorded without its stop. Rows are taken in the order `queue-lock.ts` states. Posts the one ops-chat line when the stop starts and pages staff.
  * Null when the transaction failed: nothing was written and the row is as it was.
  */
 export async function stopSending<Tx extends SendingStopTx>(
@@ -571,6 +657,7 @@ export async function stopSending<Tx extends SendingStopTx>(
   try {
     outcome = await db.$transaction(async (tx) => {
       const { alert, stop } = await recordSendingStop(tx, refused);
+      await lockQueuedMail(tx);
       const own = await settle(tx, stop);
       const held = own + (await holdQueuedMail(tx, stop.until));
       return { stop, alert, held };
@@ -646,7 +733,7 @@ export async function readSendingStopView(
     where,
     select: VIEW_SELECT,
   });
-  const stop = stopOf(state);
+  const stop = stopOf(state, now);
   const active = stop && stopActive(stop, now) ? stop : null;
   const usage = usageOf(state, now);
   const waiting = await db.emailOutbox.count({ where: { status: UNSETTLED } });

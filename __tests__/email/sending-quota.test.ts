@@ -79,7 +79,7 @@ describe("releaseReservedMail", () => {
     );
     // 60 of 100: campaigns are still held; the rest has room.
     const released = await releaseReservedMail(
-      { emailOutbox: { updateMany } },
+      { $queryRaw: async () => [], emailOutbox: { updateMany } },
       { usage: usage(60), stop: null },
       now,
     );
@@ -118,7 +118,7 @@ describe("releaseReservedMail while a stop holds", () => {
       async (_args: Prisma.EmailOutboxUpdateManyArgs) => ({ count: 0 }),
     );
     await releaseReservedMail(
-      { emailOutbox: { updateMany } },
+      { $queryRaw: async () => [], emailOutbox: { updateMany } },
       {
         usage: usage(10),
         stop: {

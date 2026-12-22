@@ -15,9 +15,14 @@ jest.mock("resend", () => ({
   })),
 }));
 
+/** The account's row, with no stop and no limit; its reads and locks answer like the database's. */
+const mockAccount: { store: ReturnType<typeof fakeStopStore> | null } = {
+  store: null,
+};
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    $queryRaw: async () => [],
     emailOutbox: {
       create: (...args: unknown[]) => mockCreate(...args),
       update: jest.fn(),
@@ -27,10 +32,11 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...args: unknown[]) => mockFindSuppression(...args),
     },
     emailSendingStop: { findUnique: async () => null },
-    // The last check before a call: no stop row, and the anchor written.
+    // The last check before a call: no stop, and the anchor written.
     $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
-        $queryRaw: async () => [],
+        $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) =>
+          mockAccount.store?.$queryRaw(sql, ...values),
         emailOutbox: { updateMany: async () => ({ count: 1 }) },
       }),
   },
@@ -38,7 +44,7 @@ jest.mock("../../lib/prisma", () => ({
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
-import { noSendingStop } from "../fixtures/sending-stop-store";
+import { fakeStopStore, noSendingStop } from "../fixtures/sending-stop-store";
 import type { EmailOutbox, Prisma } from "@prisma/client";
 import { deliver } from "@/lib/email/deliver";
 import {
@@ -61,6 +67,7 @@ const message = {
 
 const OLD_KEY = process.env.RESEND_API_KEY;
 beforeEach(() => {
+  mockAccount.store = fakeStopStore();
   delete process.env.EMAIL_DELIVERY_MODE;
   delete process.env.EMAIL_ALLOWLIST;
   process.env.RESEND_API_KEY = "re_test";

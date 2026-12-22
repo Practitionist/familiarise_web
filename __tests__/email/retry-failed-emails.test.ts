@@ -1723,10 +1723,10 @@ describe("runEmailRetryTick — quota reserves", () => {
     });
 
     expect(resend.usage.get).toHaveBeenCalledTimes(1);
-    // Nothing was written to the quota row (the only statements are the admission reads before each call).
-    for (const [sql] of stub.stop.$queryRaw.mock.calls) {
-      expect(sql.join("?")).toContain("FOR SHARE");
-    }
+    // The first statement is the admission read before a call: the failed read recorded nothing.
+    expect(stub.stop.$queryRaw.mock.calls[0]?.[0].join("?")).toContain(
+      "FOR SHARE",
+    );
     expect(await stub.stop.emailSendingStop.findUnique()).toMatchObject({
       dailyUsed: 80,
       dailyLimit: 100,
