@@ -184,13 +184,13 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 ## CL-23a — Auto-schedule uses time shared with the co-host
 
-**Setup:** a draft four-session class of H2's, once a week, with H3 an accepted Co-Instructor. H2 publishes an early day H3 does not (host-only time), and four later weeks have at least one hour both publish.
+**Setup:** two draft four-session classes of H2's, each once a week over the same dates, with H3 an accepted Co-Instructor on both. H2 publishes an early day H3 does not (host-only time), and each of four later weeks has exactly two free hours both publish.
 
 **Steps:**
 
-1. As H2, open Manage timings → calendar view and click **Auto-schedule**.
-2. As H3, remove the shared hours of two of the weeks. On a second such draft, click **Auto-schedule**.
-3. On the second draft, pick a shared time by hand and leave the page open. As H3, remove that hour, then Save as H2 with a second, still shared, pick selected.
+1. As H2, open the first draft's Manage timings → calendar view and click **Auto-schedule**.
+2. As H3, remove the second shared hour, still free, in two of the weeks. On the second draft, click **Auto-schedule**, read the offer and dismiss it.
+3. As H3, publish those two hours again. On the second draft, pick the four free shared hours by hand and leave the page open. As H3, remove one of them, then Save as H2.
 
 **Expect:**
 
