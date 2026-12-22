@@ -82,6 +82,9 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => mockBuyer.profile),
     },
     appointmentOccurrence: {
+      findFirst: jest.fn(async () => ({
+        startsAt: new Date("2031-01-01T10:00:00.000Z"),
+      })),
       findMany: jest.fn(async () => [
         {
           startsAt: new Date("2031-01-01T10:00:00.000Z"),

@@ -240,7 +240,11 @@ session's number, so it passes. A class attempt is identified by that list:
 the page's key, `checkoutRequestFingerprint` and the open-order match in
 `findReusablePendingOrderPayment` all carry it, so a replay or a resume returns
 only an order whose seat stores the list the page shows, and any other open
-order is superseded through `releaseSupersededHolds`. Every refund and holding
+order is superseded through `releaseSupersededHolds`. That release commits before
+the sale does, so `assertNewSaleStands` (`lib/payments/checkout/new-sale.ts`)
+judges the new sale first and a refused checkout leaves the open order `PENDING`
+with its seat `HELD`. A new refusal in the commit that an earlier read could show
+is added there too. Every refund and holding
 reader reads that list; a paid class seat with none is refused with
 `SEAT_SESSIONS_UNKNOWN`, never guessed from its join time.
 

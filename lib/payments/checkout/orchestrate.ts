@@ -85,10 +85,7 @@ import {
   resolveOrgFunding,
 } from "@/lib/payments/checkout/org-funding";
 import { commitCheckout } from "@/lib/payments/checkout/commit";
-import {
-  assertSubscriptionDemandRoom,
-  resolveSubscriptionPurchase,
-} from "@/lib/payments/checkout/subscription-demand";
+import { assertNewSaleStands } from "@/lib/payments/checkout/new-sale";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -460,6 +457,16 @@ export async function handleCheckout(
             expectedClassSessions: validatedData.classSessionsShown,
           })
         : { reusable: null, supersede: [] };
+    // A refused checkout changes nothing: the new sale is judged while the orders it replaces still stand.
+    if (!reusableOrder) {
+      await assertNewSaleStands({
+        data: validatedData,
+        userId,
+        priced,
+        target: openOrderTarget,
+        replacedPaymentIds: supersededOrders.map((s) => s.id),
+      });
+    }
     if (supersededOrders.length > 0) {
       // #1463 — expiring the payment is only half of it; the hold it minted has
       // to come off the calendar in the same transaction or this buyer's next
@@ -569,22 +576,6 @@ export async function handleCheckout(
       }
     };
     await renewOrAbort(perAttemptTtl);
-
-    // A full expert is refused before any gateway order exists; the commit
-    // re-checks under the same lock. No transaction is open here.
-    if (appointmentType === "MENTORSHIP") {
-      const purchase = await resolveSubscriptionPurchase(
-        prisma,
-        validatedData,
-        priced.learnerProfileId,
-        subscriptionSchedulingPeriod,
-      );
-      await assertSubscriptionDemandRoom(
-        prisma,
-        purchase,
-        priced.learnerProfileId,
-      );
-    }
 
     // #1861 L1 — one deadline for the gateway's capture window and the
     // PENDING row, so a Serializable retry cannot push the row past the order.
