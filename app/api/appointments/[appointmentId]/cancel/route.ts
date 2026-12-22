@@ -1598,13 +1598,14 @@ export async function POST(
     );
     // The host side cancelled: the buyer and every attendee hear it whatever
     // their switches say; a staff cancel reaches every party but the actor.
-    const bookedUserIds = staffCancel
-      ? userIds.filter((id) => id !== session.user.id)
-      : isConsultantInitiated
-        ? [consulteeUserId, ...attendeeUserIds].filter(
-            (id): id is string => !!id && id !== session.user.id,
-          )
-        : [];
+    let toldAlways: (string | undefined)[] = [];
+    if (staffCancel) toldAlways = userIds;
+    else if (isConsultantInitiated) {
+      toldAlways = [consulteeUserId, ...attendeeUserIds];
+    }
+    const bookedUserIds = toldAlways.filter(
+      (id): id is string => !!id && id !== session.user.id,
+    );
     if (userIds.length > 0) {
       // A refund still pending at the gateway has started; only a settled one is on its way.
       const refundText =
