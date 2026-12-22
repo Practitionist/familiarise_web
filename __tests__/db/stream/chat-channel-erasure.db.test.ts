@@ -447,7 +447,7 @@ describe("an organisation suspending the learner while the erasure runs", () => 
     const { buyer, sponsor } = await sponsoredSeat(webinar, hostOrg.id);
     const host = webinar.host.userId;
     const dm = await chatRow(directSeed(buyer, host, hostOrg.id), null);
-    // Committed after the scrub's first read of the memberships, before its membership write.
+    // Holds the row before the scrub starts and commits while the scrub's locked read waits on it.
     const suspension = holdWrite(
       (tx) =>
         tx.orgMembership.updateMany({

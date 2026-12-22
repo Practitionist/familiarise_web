@@ -1284,8 +1284,8 @@ type ErasableMembership = {
 };
 
 /**
- * The user's live memberships, locked until the scrub commits. Lock order: the user row, then
- * these rows (by id), then the expert profile; a membership door takes its membership row and no user row.
+ * The user's live memberships, locked until the scrub commits. Lock order: the user row, then these rows (by id),
+ * then the expert profile; docs/compliance/02-dpdp-and-privacy.md names the doors that take them the other way round.
  */
 function lockErasableMemberships(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
