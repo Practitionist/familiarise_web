@@ -288,6 +288,15 @@ a losing writer matches zero rows and throws `IllegalTransitionError` (409,
 `ILLEGAL_TRANSITION`). Never swallow a zero-row result. See the booking doctrine in `../SKILL.md`
 rule 1 for the helpers and the maps.
 
+### Mail rows have one lock order
+
+Booking writes commit mail rows, and a refused send or an erasure then updates
+many of them at once. Every transaction that writes more than one mail row takes
+them in this order: the account row (`EmailSendingStop`), then `EmailOutbox` rows
+in id order, then `EmailBatchOutbox` rows in id order. `lib/email/queue-lock.ts`
+holds the locking statements; a sending stop with its bulk hold, the release of
+held mail and the erasure's mail scrub call them before their first write.
+
 ## 7. Constraints Prisma cannot express live in SQL sidecars
 
 The final backstops are not in `schema.prisma`. They live in `prisma/sql/`
