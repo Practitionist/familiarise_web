@@ -301,6 +301,9 @@ export function getMeetingOwnershipInfo(
   };
 }
 
+/** A file that has not arrived this long after its session ended is overdue: the slots stop waiting and the reconciler looks for it. */
+export const RECORDING_OVERDUE_MS = 2 * 60 * 60 * 1000;
+
 const STREAM_COPY_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Stream deletes its copy 14 days after the recording ends; webhook and sync share this. */
