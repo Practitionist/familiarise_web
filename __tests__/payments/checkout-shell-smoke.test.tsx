@@ -508,6 +508,46 @@ describe("shared plan checkout", () => {
       ),
     ).toBe(true);
   });
+
+  it("a renewal whose own first week is empty shows the blocked state", async () => {
+    const answer = global.fetch as jest.Mock;
+    const routed = answer.getMockImplementation()!;
+    answer.mockImplementation(async (input: RequestInfo | URL) =>
+      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+        ? {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              verdict: "impossible",
+              firstWeekPlaceable: 0,
+              sessionsPerWeek: 2,
+              notice: null,
+              fullyBooked: false,
+              zone: "Asia/Kolkata",
+              renewalStartsAt: "2027-01-06T18:30:00.000Z",
+            }),
+          }
+        : routed(input),
+    );
+    renderPage(
+      <SubscriptionCheckoutPage
+        params={params}
+        searchParams={search({ renewsSubscriptionId: "sub-1" })}
+      />,
+    );
+    expect(
+      await screen.findByText(
+        "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours.",
+        {},
+        { timeout: 4000 },
+      ),
+    ).toBeTruthy();
+    const pay = screen.getAllByRole("button", {
+      name: "No free time in the first week",
+    });
+    expect(pay.length).toBeGreaterThan(0);
+    expect(pay.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+  });
   it.each([
     [
       "consultation",
