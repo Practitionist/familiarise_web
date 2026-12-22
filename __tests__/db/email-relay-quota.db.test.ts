@@ -996,6 +996,7 @@ describe("an erasure that commits while a send waits at the gate", () => {
     const visitor = `visitor@erase-${randomUUID()}.test`;
     const row = await prisma.emailOutbox.create({
       data: {
+        fromAddress: "Familiarise <contact@mail.test>",
         recipient: `support-${randomUUID()}@mail.test`,
         replyTo: visitor,
         subject: "[Contact] my story",
