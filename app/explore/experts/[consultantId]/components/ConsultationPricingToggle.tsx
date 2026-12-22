@@ -42,7 +42,7 @@ import {
 import { PricingOption } from "../defaults";
 import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
-import { formatClockTime, formatDayLabel } from "@/lib/time/display";
+import { formatDayLabel } from "@/lib/time/display";
 import { canonicalZone } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
 import {
@@ -56,6 +56,7 @@ import {
   CONSULTANT_PAUSED_HINT,
   consultationCtaFor,
 } from "@/lib/booking/booking-mode";
+import { timeRange } from "@/lib/time/time-range";
 
 /** "Book this time" from a waitlist notice: the plan's dialog opens on that time. */
 const bookLinkSchema = z.object({
@@ -133,8 +134,7 @@ function ConsultationReview({
       >
         <p className="font-medium text-foreground">
           {formatDayLabel(startsAt, { zone })},{" "}
-          {formatClockTime(startsAt, { zone })} to{" "}
-          {formatClockTime(endsAt, { zone })}
+          {timeRange(startsAt, endsAt, zone, { clock: "grid" })}
         </p>
         <p title={canonicalZone(zone)}>Times in {canonicalZone(zone)}</p>
         <p>{option.duration} consultation</p>

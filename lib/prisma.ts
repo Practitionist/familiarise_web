@@ -129,10 +129,7 @@ function makeClient() {
       `buildPhase=${IS_NEXT_BUILD}`,
   );
 
-  // #696 / nav-perf Phase 3, regrouped: slow statements and N+1 suspects
-  // (one SQL text repeated within a burst) go out as ONE Sentry log per
-  // instance per five-minute window, not one line per slow query, which was
-  // most of the Sentry Logs volume. See lib/observability/prisma-query-digest.ts.
+  // Slow statements and repeated-query bursts: at most one grouped Sentry log per instance per five minutes.
   const digest = createQueryDigest({
     slowMs: SLOW_QUERY_MS,
     emit: (line, attributes) => {

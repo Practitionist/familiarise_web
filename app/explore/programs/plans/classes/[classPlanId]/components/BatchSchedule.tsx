@@ -5,14 +5,13 @@ import { Badge } from "@/components/ui/badge";
 import {
   buildScheduleModel,
   lengthLabel,
-  timeRangeLabel,
   weekRangeLabel,
   type ScheduleSession,
 } from "@/lib/appointments/session-schedule";
 import {
   canonicalZone,
   formatInViewerZone,
-  zoneDisplayLabel,
+  zoneSpanLabel,
 } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
 import { Button } from "@/components/ui/button";
@@ -26,6 +25,7 @@ import {
   type SessionInfo,
 } from "@/app/explore/programs/plans/schedule-utils";
 import type { TClassPlanDetailsData } from "../types";
+import { timeRange } from "@/lib/time/time-range";
 
 type Plan = TClassPlanDetailsData;
 type Batch = Plan["classes"][number];
@@ -92,11 +92,7 @@ function SessionRow({
         <p className="text-sm font-medium text-foreground">
           {formatInViewerZone(session.startsAt, zone, "EEE d MMM")}
           <span className="ml-2 font-normal text-muted-foreground tabular-nums">
-            {timeRangeLabel(
-              (d, pattern) => formatInViewerZone(d, zone, pattern),
-              session.startsAt,
-              session.endsAt,
-            )}
+            {timeRange(session.startsAt, session.endsAt, zone)}
           </span>
         </p>
         {details.length > 0 && (
@@ -234,6 +230,7 @@ function BatchPanel({
   const href = userId
     ? checkoutUrl
     : `/auth/signin?callbackUrl=${encodeURIComponent(checkoutUrl)}`;
+  const sessions = buildSessionsFromAppointment(batch.appointment);
   return (
     <div className="space-y-4 rounded-2xl border border-border/80 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -244,7 +241,7 @@ function BatchPanel({
               card,
               formatBuyerPriceLabel,
               (d) => formatInViewerZone(d, zone, "EEE d MMM"),
-              buildSessionsFromAppointment(batch.appointment).length,
+              sessions.length,
             )}
           </p>
           {card.phase !== "completed" && (
@@ -267,12 +264,19 @@ function BatchPanel({
           </Button>
         )}
       </div>
-      {card.startsAt && (
+      {sessions.length > 0 && (
         <p
           className="text-xs text-muted-foreground"
           title={canonicalZone(zone)}
         >
-          Times in {zoneDisplayLabel(card.startsAt, zone)}
+          Times in{" "}
+          {zoneSpanLabel(
+            sessions.flatMap((session) => [
+              session.sessionStart,
+              session.sessionEnd,
+            ]),
+            zone,
+          )}
         </p>
       )}
       <BatchSessions
