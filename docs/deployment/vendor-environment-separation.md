@@ -120,6 +120,7 @@ Verify:
 Three corrections bring the contexts to the table in section 2, and two items remain planned.
 
 - `NOVU_DEVELOPMENT_KEY` is set on `deploy-preview`, `branch-deploy` and `dev` only and is gone from production, where it was unused. `lib/novu/secret-key.ts` reads the Production key only when `NEXT_PUBLIC_SENTRY_ENVIRONMENT` is `production`.
+- The same two Novu keys are also GitHub environment secrets, read only by the Novu Sync workflow ([How the Novu templates reach Novu](../notifications/07-template-sync.md)).
 - `BETTERSTACK_API_KEY`, a management key that can edit monitors and pause heartbeats, is set on production only. Its two readers, `lib/betterstack.ts` and `lib/observability/ops-digest.ts`, run only in production jobs.
 - `ERASURE_SALT` is set on `branch-deploy` with a value of its own. That is safe because an erasure pseudonym is stored on the row when it is made and is never derived again.
 - **(Planned)** `NOVU_PRODUCTION_KEY` is removed from every laptop's `.env`, where it can only mislead.

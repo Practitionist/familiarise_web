@@ -516,6 +516,8 @@ Email and in-app notifications do not move money, but a wrong cutover silently d
 5. "Security HMAC encryption" is on for the Novu In-App integration in Production (Novu dashboard, Production, Integrations, Novu In-App), verified by behaviour: an inbox session with no `subscriberHash` or a wrong one gets 400 "Please provide a valid HMAC hash", and the correct hash gets 201.
 6. `novu-step-failure-probe` ran once and completed with 0 failed steps. It reads Production's activity feed with `NOVU_PRODUCTION_KEY`; there is no Novu webhook endpoint or `NOVU_WEBHOOK_SECRET` (decision 16 of the decision record). Until the production job fleet is resumed, only a manual run exercises it: the All jobs tab of System health, or `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://familiarisenow.com/api/cleanup/novu-step-failure-probe`. A `skipped` run with `NOVU_PRODUCTION_KEY not configured` or a `401` from Novu means the key is missing or wrong.
 
+Later releases need none of these commands: the Novu Sync workflow writes and checks Production once a reviewer approves ([How the Novu templates reach Novu](../../notifications/07-template-sync.md)). Its three GitHub environments are set up once, before its first run.
+
 **Proof:** `npm run novu:check -- --env production` exits `0`, and a test booking rings one bell for each recipient who has not opted out. Development and Production share the plan's monthly workflow runs, so keep Development testing small ([Novu billing reference](../../../.claude/skills/billing-guardrails/references/novu.md)).
 
 ### 4.3 Outbox recount and legacy-guard cleanup

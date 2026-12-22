@@ -11,9 +11,10 @@
  *
  * One workflow per FAMILY (lib/novu/templates/families.ts); the 19 legacy
  * workflows carry event ids as their workflow id and are retired first, since
- * the plan's 20-workflow cap is what forced the families. Production serves
- * familiarisenow.com, so `--env production` is a production operation — run
- * --dry-run first, and never from CI.
+ * the plan's 20-workflow cap is what forced the families. CI runs it
+ * (`.github/workflows/novu-sync.yml`): a push to `dev` writes Development, a
+ * push to `prod` writes Production once a reviewer approves. Run by hand,
+ * `--env production` is a production operation, so read `--dry-run` first.
  *
  * Every family is written always-on with read-only subscriber preferences:
  * Postgres owns preferences and the server gates each bell before triggering.

@@ -48,7 +48,7 @@ Newsletter broadcasts, announcements versus newsletter, the appointment waitlist
 1. Add the id to `NOVU_WORKFLOWS` and a typed payload in `lib/novu/workflows.ts`.
 2. Add the `notify*` function in `lib/novu/service.ts` with the matching `define*Notifier`.
 3. Add the template to `lib/novu/templates/b2c.ts` or `org.ts` and map the event in `EVENT_FAMILY`. `__tests__/notifications/novu-templates.test.ts` requires exactly one family per event and refuses a bare Liquid variable.
-4. `npm run novu:sync -- --dry-run`, then `npm run novu:sync`, then `npm run novu:check`. Novu's read API serves stale workflows for about three minutes after a sync, so a `novu:check` in that window reports false drift on random families; wait five minutes, then expect two clean runs in a row. Never build a workflow by hand in the Novu dashboard; the event is not a workflow, its family is, and the plan caps the workflows per environment (`.claude/skills/billing-guardrails/references/novu.md`).
+4. To try it, `npm run novu:sync -- --dry-run`, then `npm run novu:sync`, then `npm run novu:check` (Development). Merging syncs it from CI (`.github/workflows/novu-sync.yml`): `dev` by itself, `prod` after two approvals (read the plan, then write); setup, failure and release order are in `docs/notifications/07-template-sync.md`. Guard a new payload field (`{% if payload.x %}`, old wording otherwise) and never remove a branch or field in the release that stops sending it, because old and new code overlap. Novu's read API serves stale workflows for about three minutes after a sync, so a `novu:check` in that window reports false drift on random families; wait five minutes, then expect two clean runs in a row. Never build a workflow by hand in the Novu dashboard; the event is not a workflow, its family is, and the plan caps the workflows per environment (`.claude/skills/billing-guardrails/references/novu.md`).
 5. Update the family table in `docs/notifications/02-workflows-and-api.md`.
 
 Every family redirects to `{{payload.href}}`, and `toWire` always sets it: the booking for a lifecycle bell that carries `appointmentId` (`APPOINTMENT_ITEM_PAGES`), the request for a personal `new-booking-request` that carries `requestId`, an organisation's request as its inbox focused on the row (`orgRequestHref`), the voided class session's booking; a removed seat (`seatRemoved`) keeps its producer's link, the case page for a conduct removal; else the event's own destination, else `FALLBACK_HREF`. The item link goes through `/dashboard/go/auto/…`, so one payload is right for every recipient: an active member of the booking's organisation opens it in the organisation tree, except that a group seat's holder follows their own seat's organisation (`readGoParticipation`, `lib/dashboard/go-participation.ts`), and anyone else on their own side (`resolveGoHref`, `lib/dashboard/go.ts`); the destination page re-checks access. Never let it render empty: Novu then fails the in-app step for every recipient while the trigger reports `processed`, so the outbox row settles `SENT` and the bell is lost silently. `__tests__/notifications/novu-templates.test.ts` checks every event.
@@ -109,11 +109,11 @@ The plan, its monthly run allowance and its activity retention are stated once, 
 - Never store or read preferences in Novu: no `subscriber.data` flags, no `updateSubscriberPreferences`, no step `skip`, no native-mute UI. `npm run novu:check` fails on a leftover.
 - Never `Sentry.capture*` per row in a relay loop. Collect failures and report once per run (the 5,000-a-month quota).
 - Never use the global `prisma` inside `$transaction`.
-- Never run `npm run novu:sync -- --env production` before the release promotion that carries the change: old production code still writes subscriber preferences.
+- Never write Production before the release promotion that carries the change, and not from a laptop: the Novu Sync workflow on `prod` does it (`--env production` by hand only if GitHub Actions cannot run).
 
 ## One-time operations (Novu)
 
-None are pending. The native-mute reset, the subscriber PII scrub, the Production sync, In-App HMAC and the outbox recount were all done on 2026-11-08 (go-live skill, step 14). A new Novu environment needs `npm run novu:sync -- --env <env>`, two clean `npm run novu:check -- --env <env>` runs five minutes apart, and In-App HMAC enabled on its in-app integration. The drift check does not read that setting, so verify HMAC by behaviour: an inbox session (`POST /v1/inbox/session`) with no `subscriberHash` or a wrong one must answer 400, and the correct `computeSubscriberHash` value 201.
+None are pending. The native-mute reset, the subscriber PII scrub, the Production sync, In-App HMAC and the outbox recount were all done on 2026-11-08 (go-live skill, step 14). A new Novu environment needs a hand-started Novu Sync run (it writes and checks twice) and In-App HMAC enabled on its in-app integration. The drift check does not read that setting, so verify HMAC by behaviour: an inbox session (`POST /v1/inbox/session`) with no `subscriberHash` or a wrong one must answer 400, and the correct `computeSubscriberHash` value 201.
 
 ### Before the learner role sync
 
@@ -141,7 +141,7 @@ Before the Novu sync that follows the learner role rename, rewrite the staged do
    COMMIT;
    ```
 
-3. Run `npm run novu:sync -- --env <env>` and the two clean `npm run novu:check` runs.
+3. Then sync: the Novu Sync workflow does it on merge, so run steps 1 and 2 before approving its `prod` run (or before merging to `dev`).
 
 No other stored payload carries a platform role value that a synced template compares: `uploadedByRole` is the only role-valued key a Novu template reads (the `role` keys on the collaborator and organisation notices are collaborator and organisation roles, not `PlatformRole`, and `cancelledByRole` is the lower-case `consultant`/`consultee` label). Rows already `SENT` are never re-sent. Stored role columns (`User.role`, `AppointmentParticipant.role` and the others) keep the value `CONSULTEE` in the database, which the Prisma client maps, so they need no update.
 

@@ -516,7 +516,7 @@ graph TD
 2. **Add the payload type** in the same file.
 3. **Add the trigger function** in `lib/novu/service.ts` with the matching `define*Notifier` helper. It stages the outbox row (policy-filtered) and attempts it. A caller that already holds a transaction stages with `stageBell(tx, ...)` (`lib/novu/stage-bell.ts`) and passes the returned row to `flushNotificationsAfter` after commit.
 4. **Add the template** to `lib/novu/templates/b2c.ts` or `org.ts` (subject, Liquid body, the payload field the tap should open) and **map the event to a family** in `EVENT_FAMILY` (`lib/novu/templates/families.ts`); the unit test refuses an unmapped event or a bare Liquid variable.
-5. **Sync**: `npm run novu:sync -- --dry-run`, then `npm run novu:sync` (a production operation — see the checklist), then `npm run novu:check`. Never create a per-event workflow in the dashboard: the event is not a Novu workflow, its family is, and the plan caps the workflows per environment.
+5. **Sync**: `npm run novu:sync -- --dry-run`, then `npm run novu:sync` and `npm run novu:check` to try it in Development. CI syncs on merge to `dev` and, after approval, on the release push to `prod` ([07-template-sync.md](./07-template-sync.md)). Never create a per-event workflow in the dashboard: the event is not a Novu workflow, its family is, and the plan caps the workflows per environment.
 6. **Call the trigger function** from the route, webhook handler or job, awaited, and inside the business transaction when the change commits one (`tx` only, never the global client under `PG_POOL_MAX=1`).
 
 ## Deprecated & Superseded Approaches
