@@ -109,9 +109,9 @@ import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
 import {
-  classSessionNumbers,
+  storedSessionNumbers,
   makeUpOf,
-} from "@/lib/appointments/class-session-numbers";
+} from "@/lib/appointments/stored-session-numbers";
 import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
 import { useSubscriptionDropActions } from "./SubscriptionDropControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
@@ -425,7 +425,7 @@ export function AppointmentDetailClient({
     ? detail.appointment.occurrences
     : undefined;
   const storedNumbers = useMemo(
-    () => (classSessions ? classSessionNumbers(classSessions) : undefined),
+    () => (classSessions ? storedSessionNumbers(classSessions) : undefined),
     [classSessions],
   );
   const returnActions = useSubscriptionReturnActions({

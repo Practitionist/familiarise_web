@@ -28,7 +28,7 @@ import {
 import {
   sessionNumberLabel,
   type StoredSessionNumber,
-} from "@/lib/appointments/class-session-numbers";
+} from "@/lib/appointments/stored-session-numbers";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
 import { useDisplayZone } from "@/lib/time/use-display-zone";
 import {

@@ -3,10 +3,10 @@
 
 import { buildSessionsFromAppointment } from "@/app/explore/programs/plans/schedule-utils";
 import {
-  classSessionNumbers,
+  storedSessionNumbers,
   makeUpOf,
   sessionNumberLabel,
-} from "@/lib/appointments/class-session-numbers";
+} from "@/lib/appointments/stored-session-numbers";
 
 const HOUR = 3_600_000;
 const START = Date.parse("2030-03-04T10:00:00Z");
@@ -39,9 +39,9 @@ const makeUp = row("make-up", 2, 9);
 const third = row("third", 3, 7);
 const series = [first, cancelled, third, makeUp];
 
-describe("classSessionNumbers", () => {
+describe("storedSessionNumbers", () => {
   it("gives every row its stored number and marks only the make-up", () => {
-    expect([...classSessionNumbers(series)]).toEqual([
+    expect([...storedSessionNumbers(series)]).toEqual([
       ["first", { number: 1, makeUp: false }],
       ["cancelled", { number: 2, makeUp: false }],
       ["third", { number: 3, makeUp: false }],
@@ -54,7 +54,7 @@ describe("classSessionNumbers", () => {
       completionStatus: "VOIDED",
       voidedAt: "2030-03-05T00:00:00Z",
     });
-    const numbers = classSessionNumbers([voided, row("again", 1, 5)]);
+    const numbers = storedSessionNumbers([voided, row("again", 1, 5)]);
     expect(numbers.get("again")).toEqual({ number: 1, makeUp: true });
     expect(numbers.get("voided")).toEqual({ number: 1, makeUp: false });
   });

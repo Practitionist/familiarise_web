@@ -43,7 +43,7 @@ export function makeUpOf<T extends NumberedClassSession>(
 }
 
 /** Each class session's stored number by row id, and whether the row is a make-up. */
-export function classSessionNumbers(
+export function storedSessionNumbers(
   sessions: readonly NumberedClassSession[],
 ): Map<string, StoredSessionNumber> {
   const makeUps = new Set(

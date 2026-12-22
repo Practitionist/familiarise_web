@@ -1,4 +1,4 @@
-import { classSessionNumbers } from "@/lib/appointments/class-session-numbers";
+import { storedSessionNumbers } from "@/lib/appointments/stored-session-numbers";
 
 export type SessionStatus = "Upcoming" | "Completed" | "Happening Now";
 
@@ -39,7 +39,7 @@ export function buildSessionsFromAppointment(
   const now = new Date();
   if (!appointment) return [];
 
-  const numbers = classSessionNumbers(appointment.occurrences);
+  const numbers = storedSessionNumbers(appointment.occurrences);
   const sorted = [...appointment.occurrences]
     .filter(
       (o) =>

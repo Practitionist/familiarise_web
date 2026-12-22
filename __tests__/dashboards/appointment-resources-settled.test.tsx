@@ -22,7 +22,7 @@ import {
   type ResourcesWithheld,
 } from "@/components/appointments/detail/ResourceSnapshot";
 import { SessionSchedule } from "@/components/appointments/detail/SessionSchedule";
-import { classSessionNumbers } from "@/lib/appointments/class-session-numbers";
+import { storedSessionNumbers } from "@/lib/appointments/stored-session-numbers";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -182,7 +182,7 @@ describe("a class with a make-up: the schedule and the Recordings card", () => {
           meetingEndedReason: null,
           parked: false,
         }))}
-        storedNumbers={classSessionNumbers(sessions)}
+        storedNumbers={storedSessionNumbers(sessions)}
         cancelledNote={() => "Cancelled by the host"}
       />,
     );

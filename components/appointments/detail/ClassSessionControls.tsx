@@ -22,7 +22,7 @@ import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
-import { makeUpOf } from "@/lib/appointments/class-session-numbers";
+import { makeUpOf } from "@/lib/appointments/stored-session-numbers";
 
 import {
   SessionConfirmDialog,
