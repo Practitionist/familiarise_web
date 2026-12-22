@@ -267,6 +267,11 @@ it("orders each list a consumer reads first or truncates", async () => {
     );
   }
 
+  // A review of only spaces reaches neither list, so an empty strip is never shown.
+  rows["expertReview.findMany"] = [{ id: "r1", reviewDescription: "   " }];
+  expect(await getHomeReviews()).toEqual([]);
+  expect(await getFeaturedReviews()).toEqual([]);
+
   calls.length = 0;
   await getHomeExperts();
   const home = calls[0].args as {
