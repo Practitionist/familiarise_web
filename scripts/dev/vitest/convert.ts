@@ -412,7 +412,7 @@ function imports(file: string, input: string, types: Set<string>) {
     }
   });
   const names = [...used]
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .concat(
       [...types].sort((a, b) => a.localeCompare(b)).map((t) => `type ${t}`),
     );
@@ -475,7 +475,10 @@ function convert(file: string): boolean {
   const { text, types } = rename(file, awaited, report);
   const output = imports(file, hoist(file, text, report), types);
   // Vitest prints `%p` literally in a title; `%j` is the closest it has.
-  writeFileSync(twinName(file), output.replace(/%p\b/g, "%j"));
+  // `wx`: a test already converted carries hand edits, so it is never written over.
+  writeFileSync(twinName(file), output.replace(/%p\b/g, "%j"), {
+    flag: isTest ? "wx" : "w",
+  });
   if (isTest) rmSync(file);
   twins.set(file, twinName(file));
   reports[file] = report;

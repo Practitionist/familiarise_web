@@ -76,3 +76,4 @@ for t, path, old, new in M:
     bad += not same
     print(f"{t}: jest {len(jest[1])}/{jest[0]} vitest {len(vitest[1])}/{vitest[0]} {'SAME' if same else 'DIFFERENT OR NOT CAUGHT'}", flush=True)
 print(f"{len(M)} mutations, {bad} without a matching failure")
+sys.exit(1 if bad else 0)

@@ -134,7 +134,7 @@ export function makeSubscriptionPlan(overrides: Record<string, unknown> = {}) {
     sessionsPerWeek: 2,
     sessionDurationInHours: 1,
     durationInMonths: 1,
-    // #1766 — the entitlement a row without `sessionsTotal` falls back to.
+    // The entitlement a row without `sessionsTotal` falls back to.
     totalSessions: 8,
     ...overrides,
   };
@@ -164,7 +164,7 @@ export function makeSubscription(overrides: Record<string, unknown> = {}) {
 // ─── Appointment Mocks ──────────────────────────────────────────────────────
 
 /**
- * #1554 — one held call is ONE occurrence row spanning its 30-minute
+ * One held call is ONE occurrence row spanning its 30-minute
  * intervals, so a list of interval starts collapses into a single row from the
  * earliest start to the latest start plus one interval.
  */
@@ -203,7 +203,7 @@ export function makeMockPrisma(
       findMany: vi.fn().mockResolvedValue(appointmentData),
       findFirst: vi.fn().mockResolvedValue(null),
     },
-    // #1554 — the validator counts occurrence rows, so flatten the wrappers.
+    // The validator counts occurrence rows, so flatten the wrappers.
     appointmentOccurrence: {
       findMany: vi.fn().mockResolvedValue(
         (appointmentData as { id: string; occurrences?: object[] }[]).flatMap(

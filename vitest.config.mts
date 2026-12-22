@@ -26,10 +26,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
-    // A process per file, so nothing a suite leaves behind reaches another. A VM pool ran about
-    // twice as fast and shared `process` and the built-in modules between files.
-    pool: "forks",
-    isolate: true,
+    // A VM context per file, as Jest has. Processes are shared, so `vitest.env.ts` resets what
+    // they hold between files.
+    pool: "vmForks",
     include: ["__tests__/**/*.vt.test.{ts,tsx}"],
     // A change to one of these reruns everything under `--changed`.
     forceRerunTriggers: [
@@ -40,6 +39,7 @@ export default defineConfig({
       "**/prisma/schema.prisma",
     ],
     setupFiles: [
+      "./vitest.env.ts",
       "./jest.setup.ts",
       "./vitest.setup.ts",
       "./vitest.missing-export.ts",

@@ -74,7 +74,7 @@ export const createMockChannel = () => ({
   create: vi.fn().mockResolvedValue({}),
   query: vi.fn().mockResolvedValue({ members: {} }),
   addMembers: vi.fn().mockResolvedValue({}),
-  // #899/F-HIGH-3 — creators attempt a channel-scoped moderator grant on the
+  // Creators attempt a channel-scoped moderator grant on the
   // post-create path; present so adoption/grant assertions can inspect calls.
   assignRoles: vi.fn().mockResolvedValue({}),
   id: "test-channel",
