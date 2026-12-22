@@ -310,24 +310,39 @@ async function claimTrial(
 }
 
 /**
+ * Whether the reserve closes a send. A window whose reset is unknown can only
+ * be seen to reset by a send, so it does not close a `probe`: a trial past the
+ * stop's deadline, or the relay's one retry of a message that waited it out.
+ */
+function reserveCloses(
+  hold: TierHold | null,
+  probe: boolean,
+): hold is TierHold {
+  return hold !== null && !(probe && hold.until === null);
+}
+
+/**
  * Read right before every provider call. Closed while the deadline is ahead,
- * or while `tier` is past its reserve line; past the deadline, the one sender
- * whose conditional write claims the trial makes the trial send, and every
- * other sender stays closed until it ends or lapses. A batch passes with its
- * size as `count`.
+ * or while `tier` is past its reserve line ({@link reserveCloses}); past the
+ * deadline, the one sender whose conditional write claims the trial makes the
+ * trial send, and every other sender stays closed until it ends or lapses. A
+ * batch passes with its size as `count`.
  */
 export async function passSendingGate(
   db: SendingStopStore,
   now: Date,
   tier: MailTier,
   count = 1,
+  probe = false,
 ): Promise<SendingGate> {
   const state = await readSendingState(db);
   const stop = stopOf(state, now);
   if (stop && stopActive(stop, now)) return { open: false, stop };
   // A tier past its reserve line waits for its window and claims no trial.
   const reserve = tierHold(tier, usageOf(state, now), now, count);
-  if (reserve) return { open: false, reserve };
+  if (reserveCloses(reserve, probe || stop !== null)) {
+    return { open: false, reserve };
+  }
   if (!stop) return { open: true, trialUntil: null };
   const trialUntil = await claimTrial(db, now);
   return trialUntil ? { open: true, trialUntil } : { open: false, stop };
@@ -401,10 +416,11 @@ export async function endSendingStop(
   }
 }
 
-/** What a send is judged by at its last check: its tier, and how many messages the call carries. */
+/** What a send is judged by at its last check: its tier, how many messages the call carries, and whether its gate opened as a probe. */
 export interface JudgedMail {
   tier: MailTier;
   count: number;
+  probe?: boolean;
 }
 
 const accountRowsSchema = z.array(
@@ -475,7 +491,10 @@ export async function admissionHolds(
   // Sign-in mail has no line below the limit: only a stop closes it.
   if (
     mail.tier !== "SIGN_IN" &&
-    tierHold(mail.tier, usageOf(state, now), now, mail.count)
+    reserveCloses(
+      tierHold(mail.tier, usageOf(state, now), now, mail.count),
+      mail.probe === true || trialUntil !== null,
+    )
   ) {
     return false;
   }
