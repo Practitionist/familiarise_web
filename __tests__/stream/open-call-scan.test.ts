@@ -34,7 +34,7 @@ import {
   iterateOpenCalls,
   openCallMembersCanJoin,
   OpenCallScanTruncatedError,
-} from "../../scripts/stream/backfill-call-member-role";
+} from "../../scripts/backfill/backfill-call-member-role";
 import { CALL_MEMBER_ROLE } from "../../lib/stream/call-cid";
 
 type Client = Parameters<typeof iterateOpenCalls>[0];
