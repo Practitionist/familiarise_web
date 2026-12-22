@@ -87,7 +87,10 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
       subject: "Your session on Tue, 15 Sep 2026 at 4:30 PM IST was cancelled",
     }),
     "APPOINTMENT_CANCELLED",
-    { entityRef: "appointment:apt_1", budgetMs: 5_000 },
+    expect.objectContaining({
+      entityRef: "appointment:apt_1",
+      budgetMs: 5_000,
+    }),
   );
 });
 
