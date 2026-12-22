@@ -28,8 +28,13 @@ The repository is public on purpose. Standard GitHub-hosted runners are free in 
 - One jest worker per database. Shards never share one.
 - A shard is meant to finish in under 10 minutes. Add a shard when one gets close.
 - A pull request runs at most 8 jobs at once, 9 on a release run. The account limit is 20 on Free, 40 on Pro and 60 on Team.
-- Dependabot pull requests run the same jobs. No job outside `build` reads a secret, so their read-only, secretless token is enough. Skipping them let the required check pass with nothing tested. `build` still skips Dependabot, so a release run by it fails the required check.
+- Dependabot pull requests run the same jobs. No job reads a secret, so their read-only, secretless token is enough. Skipping them let the required check pass with nothing tested. `build` still skips Dependabot, so a release run by it fails the required check.
 - A fork pull request gets no secret and no write token. Every job is skipped and the required check fails.
+- No `ci.yaml` job reads a secret. `build` runs pull-request code, so it gets fake values from its `env:` block and a throwaway database. A prerender that needs a vendor gets a `.invalid` host that never resolves. No application guard is relaxed for the build.
+
+## Why the build uses fake values
+
+The release build used to decode `ENV_FILE`, the production settings and keys, into `.env` while it ran the pull request's code, and the logs of a public repository are public. `next build` only needs the variables that the modules it imports refuse to load without, so nothing real belongs there. The job's values name no host, so a later move away from Netlify changes nothing here.
 
 ## If the repository becomes private again
 

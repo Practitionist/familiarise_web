@@ -323,7 +323,7 @@ jobs:
           phase: wait
 
       - name: Build the database from the migration history
-        # Only ever the throwaway container above, and before `.env` exists, so these
+        # Only ever the throwaway container above: the job's URLs name nothing else.
         # are the only URLs prisma.config.ts and lib/prisma.ts see. The history sets no
         # time zone, because that is a database setting; every database must be UTC.
         env:
