@@ -38,6 +38,7 @@ const mockTx = {
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },
   orgAuditLog: { create: jest.fn() },
+  chatChannelDirtyMark: { createMany: jest.fn() },
 };
 
 const transaction = jest.fn();

@@ -106,6 +106,7 @@ function wireTxShim() {
     const tx = {
       orgMembership: mockedPrisma.orgMembership,
       orgAuditLog: mockedPrisma.orgAuditLog,
+      chatChannelDirtyMark: { createMany: jest.fn() },
       notificationOutbox: { upsert: jest.fn().mockResolvedValue(null) },
       user: {
         ...mockedPrisma.user,

@@ -266,9 +266,9 @@ describe("cleanupRoute", () => {
 
   it("answers an off-production background dispatch with the typed refusal and a CANCELLED row", async () => {
     const { POST } = cleanupRoute({
-      job: "expire-event-channels",
+      job: "stream-sync",
       run: async () => {
-        throw new BackgroundDispatchRefusedError("expire-event-channels");
+        throw new BackgroundDispatchRefusedError("stream-sync");
       },
       status: () => 202,
     });

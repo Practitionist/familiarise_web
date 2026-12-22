@@ -131,7 +131,7 @@ everywhere), and a `member.removed` webhook fires to IIT Madras with
 What **survives**: the `LedgerTransaction`/`LedgerEntry` rows for every
 booking they paid for (immutable, retained), and a `USER_ERASURE_PROCESSED`
 audit row on the org — _pseudonymized_, but kept past the user's own
-erasure as the regulatory evidence-of-erasure record. The student is
+erasure as the regulatory evidence-of-erasure record for its two-year retention. The student is
 gone; the org's books and the proof-of-compliance are not.
 
 #### Request lifecycle
@@ -284,8 +284,14 @@ The process route refuses to scrub a user while their money cannot yet be settle
   deprovisioning even when the user was IdP-managed.
 - **Audit log**: every processed erasure writes a
   `USER_ERASURE_PROCESSED` row to each affected org under the SYSTEM
-  category. The audit row stays past the user's own erasure as the
-  regulatory evidence-of-erasure record.
+  category, with the membership as `targetOrgMembershipId` and the status
+  the erasure replaced with `ERASED` as `details.previousStatus` (the chat
+  reconciler reads it: a seat the organisation sponsored counts for the erased
+  person's DM only when that status was `ACTIVE`). The row is `SYSTEM`, so
+  `prune-audit-logs` deletes it after two years; the DM it serves is due for deletion
+  within 180 days of the erasure, and a pruned row makes the seat stop
+  counting (fails closed). The audit row stays past the user's own erasure as the
+  regulatory evidence-of-erasure record for its two-year retention.
 
 #### Recovery path
 

@@ -200,7 +200,7 @@ describe("public plan payloads do not say who holds a seat", () => {
   });
 
   it("chat membership is seeded from paid seats only", () => {
-    const src = strip("lib/stream/event-channel-service.ts");
+    const src = strip("lib/stream/chat-channel/desired-state.ts");
     expect(src).not.toContain("liveParticipant");
     expect(src.match(/paidParticipant\(\)/g)?.length).toBe(2);
   });

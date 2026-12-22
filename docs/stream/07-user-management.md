@@ -150,7 +150,7 @@ membership, so there is no channel extra data to keep in sync.
 
 ### Server-only system users
 
-`system-booking-context` (`LEGACY_BOOKING_CONTEXT_USER_ID` in `lib/stream/system-users.ts`) is a Stream user with no `User` row that never gets a token. Nothing posts as it any more; it authored the retired booking cards, which `components/chat/CustomMessage.tsx` now hides, and `GET /api/stream/booking-tag` ignores it when counting a DM's members. The `system-` prefix is load-bearing: the `stream-sync` user deletion and the daily membership reconciler (`lib/stream/membership-reconciler.ts`) both leave `system-` users and the Familiarise Support user alone.
+`system-booking-context` (`LEGACY_BOOKING_CONTEXT_USER_ID` in `lib/stream/system-users.ts`) is a Stream user with no `User` row that never gets a token. Nothing posts as it any more; it authored the retired booking cards, which `components/chat/CustomMessage.tsx` now hides, and `GET /api/stream/booking-tag` ignores it when counting a DM's members. The `system-` prefix is load-bearing: the `stream-sync` user deletion and the chat reconciler (`lib/stream/chat-channel/reconcile.ts`) both leave `system-` users alone, and the reconciler removes the Familiarise Support user only once no support grant holds.
 
 ### Revoking a removed member's access
 
