@@ -78,6 +78,7 @@ import {
 import { asSeatPaymentConflict } from "@/lib/payments/checkout/seats";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
+import { assertShownTotalStillHolds } from "@/lib/payments/checkout/shown-total";
 import { revalidateInsideLock } from "@/lib/payments/checkout/revalidate";
 import {
   assertWithinInvoiceCreditLimit,
@@ -233,6 +234,20 @@ export async function handleCheckout(
       creditsApplied,
       subscriptionSchedulingPeriod,
     } = priced;
+
+    // Before any lock, order or release: a refused price mints and frees nothing. The rail
+    // cannot change under the lock, so the pre-lock funding decides whether the buyer pays.
+    assertShownTotalStillHolds({
+      amountPaise: amount,
+      currency,
+      discountDropped: priced.discountDropped,
+      shownTotalPaise: validatedData.shownTotalPaise,
+      orgSponsored:
+        !!programAssignmentId &&
+        (fundingSource === "WALLET" ||
+          fundingSource === "INVOICE" ||
+          fundingSource === "LICENSE"),
+    });
 
     // A buyer-paid supply gets a consumer tax invoice, which must carry the
     // buyer's state; org rails and a free order with no credit get none.
