@@ -97,7 +97,10 @@ export async function seedLivePlan(
 export type LivePlan = Awaited<ReturnType<typeof seedLivePlan>>;
 
 /** Repays the ₹6,000 plan wholly in the learner's referral credit: a payment with no cash. */
-export async function payInCredit(plan: LivePlan) {
+export async function payInCredit(plan: {
+  paymentId: string;
+  learner: { userId: string };
+}) {
   await prisma.$transaction(async (tx) => {
     await tx.paymentLeg.deleteMany({ where: { paymentId: plan.paymentId } });
     await tx.payment.update({

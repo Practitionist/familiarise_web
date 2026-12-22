@@ -519,11 +519,14 @@ short once a session void or not judged at the cancel is named an outage, less e
 advance live at that moment. What counts as an advance has one reader,
 `lib/booking/plan-advances.ts`, for the cancel, the plan end and a late outage: a
 refund marked `GOODWILL` never does, one with no purpose does. A plan's close
-calls `lockPlanPayments` first in its transaction (order: Redis booking lock,
+calls `lockBookingPayments` first in its transaction (order: Redis booking lock,
 payments by id, the plan, its sessions and earnings), and a hand refund's
 insert waits on that lock and restarts; neither holds one across a gateway call. Match a refund to
 a session through `refundPaidForPaise`, never by its outer key alone: a hand
-refund keeps an `ops:` key and names the session in its record. Any new
+refund keeps an `ops:` key and names the session in its record. A class
+seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`): every
+door that names a class session a `PLATFORM_OUTAGE` calls it, since a released seat
+gets no make-up. Any new
 door that ends a plan on its own terms stores its quote too. The plan-end
 settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).

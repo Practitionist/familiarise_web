@@ -34,7 +34,6 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
-import { rupees } from "@/lib/payments/operations/owed-refund-failure";
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
@@ -43,20 +42,19 @@ import {
 } from "./entitlement";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
-  INCIDENT_UNDATED_SEAT_PREFIX,
   incidentRefundKey,
 } from "./incident-keys";
-import { isDelivered, storedSessionsSold } from "./class-series";
+import { storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
 import {
   lateOutageShortfall,
   readPlanClose,
   type PlanClose,
 } from "./late-outage";
-import { lockPlanPayments } from "./plan-advances";
+import { lockBookingPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
 import { sessionNumberRefunded } from "./session-number-refunds";
-import { seatReleasedAt } from "./seat-history";
+import { releasedSeatsOwed, stampReleasedSeats } from "./released-seat-outage";
 import { onClassSessionVoided, prepareClassVoidEmail } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
@@ -413,45 +411,6 @@ function settledParentSessions(
   return sessionsPurchased || cls?.classPlan?.totalSessions || 1;
 }
 
-/**
- * One ops item for a released class seat whose release time was never
- * recorded: whether the share it was released with kept this session cannot
- * be told, so nothing is paid and a person decides. Written once per seat and session.
- */
-async function reportUndatedSeat(
-  tx: Tx,
-  occ: RetroOccurrence,
-  incidentId: string,
-  paymentId: string,
-  owed: number,
-): Promise<void> {
-  const correlationId = `${INCIDENT_UNDATED_SEAT_PREFIX}${occ.id}:${paymentId}`;
-  if (
-    owed <= 0 ||
-    (await tx.systemEvent.findFirst({
-      where: { correlationId },
-      select: { id: true },
-    }))
-  ) {
-    return;
-  }
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "BOOKING",
-    severity: "WARN",
-    message: `Incident ${incidentId} voided a session of a class seat released before release times were recorded; nothing was refunded. Refund its ${rupees(owed)} by hand only if the seat's refund at its release kept this session`,
-    context: {
-      incidentId,
-      occurrenceId: occ.id,
-      appointmentId: occ.appointmentId,
-      paymentId,
-      unitPaise: owed,
-    },
-    correlationId,
-  });
-}
-
 /** The payment still owes another door's refund, so this session's waits behind it. */
 export class OtherRefundOwedError extends Error {
   constructor(paymentId: string, incidentId: string, occurrenceId: string) {
@@ -536,18 +495,11 @@ async function stampSettledParentRefunds(
       sessionsSold: true,
     },
   });
-  const releasedAt = await seatReleasedAt(
-    tx,
-    seats
-      .filter((s) => !LIVE_PARTICIPANT_STATUSES.includes(s.status))
-      .map((s) => s.id),
-  );
   type Held = {
     payment: (typeof payments)[number];
     seat: (typeof seats)[number];
   };
   const held: Held[] = [];
-  const undated: Held[] = [];
   for (const payment of payments) {
     const seat = seats.find(
       (s) =>
@@ -574,14 +526,12 @@ async function stampSettledParentRefunds(
     ) {
       continue;
     }
-    if (LIVE_PARTICIPANT_STATUSES.includes(seat.status)) {
+    // A released class seat is priced from its release (`releasedSeatRows`).
+    if (
+      LIVE_PARTICIPANT_STATUSES.includes(seat.status) ||
+      (!occ.appointment.classId && seat.updatedAt >= occ.startsAt)
+    ) {
       held.push({ payment, seat });
-    } else if (!occ.appointment.classId) {
-      if (seat.updatedAt >= occ.startsAt) held.push({ payment, seat });
-    } else {
-      const at = releasedAt.get(seat.id);
-      if (!at) undated.push({ payment, seat });
-      else if (isDelivered(occ, at)) held.push({ payment, seat });
     }
   }
   // Every seat is checked before the first stamp, so a kept session carries no cash refund marker.
@@ -597,15 +547,6 @@ async function stampSettledParentRefunds(
       ),
       owedBalancePaise(payment.amountPaise, payment),
     );
-  for (const undatedSeat of undated) {
-    await reportUndatedSeat(
-      tx,
-      occ,
-      incidentId,
-      undatedSeat.payment.id,
-      owedOf(undatedSeat),
-    );
-  }
   const close = await closeOf(tx, occ);
   /** Money the closed plan already gave back towards this session comes off its unit. */
   const stillOwedOf = async (h: Held) => {
@@ -683,6 +624,42 @@ async function rowsForVoid(
   incidentId: string,
   now: Date,
 ): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
+  const rows = await rowsForHeldSeats(tx, occ, incidentId, now);
+  if (rows === null || !occ.appointment.classId) return rows;
+  return [...rows, ...(await releasedSeatRows(tx, occ, incidentId, now))];
+}
+
+/** What the incident owes each released class seat that had the session, stamped on `tx`: its remedy rows. */
+async function releasedSeatRows(
+  tx: Tx,
+  occ: RetroOccurrence,
+  incidentId: string,
+  now: Date,
+): Promise<Prisma.IncidentRemedyCreateManyInput[]> {
+  const owed = await releasedSeatsOwed(tx, occ);
+  const [blocked] = await stampReleasedSeats(tx, owed, {
+    key: ({ userId }) => incidentRefundKey(incidentId, occ.id, userId),
+    reason: `platform incident ${incidentId}: one session the seat had before it was released, refunded at its share of the price`,
+  });
+  if (blocked) {
+    throw new OtherRefundOwedError(blocked.paymentId, incidentId, occ.id);
+  }
+  return owed.map(({ paymentId, userId }) => ({
+    incidentId,
+    occurrenceId: occ.id,
+    userId,
+    paymentId,
+    kind: "REFUND_NOW" as const,
+    dueAt: now,
+  }));
+}
+
+async function rowsForHeldSeats(
+  tx: Tx,
+  occ: RetroOccurrence,
+  incidentId: string,
+  now: Date,
+): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
   const alreadyVoided = !VOIDABLE_FROM.has(occ.completionStatus);
   const plan = occ.appointment.mentorship;
   if (!settledParent(occ, now) || (alreadyVoided && !plan)) {
@@ -745,7 +722,9 @@ async function commitIncidentVoid(
       // Booking lock (held by the caller), then the plan's tranche lock, then its payments, then rows.
       if (scanned.appointment.mentorshipId) {
         await lockPlanTranches(tx, scanned.appointmentId);
-        await lockPlanPayments(tx, scanned.appointmentId);
+      }
+      if (scanned.appointment.mentorshipId || scanned.appointment.classId) {
+        await lockBookingPayments(tx, scanned.appointmentId);
       }
       const occ = await tx.appointmentOccurrence.findFirst({
         where: { id: scanned.id, isTentative: false },

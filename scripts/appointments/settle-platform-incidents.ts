@@ -15,7 +15,7 @@ import type { PrismaLike, Tx } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
-import { lockPlanPayments } from "@/lib/booking/plan-advances";
+import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { lockPlanTranches } from "@/lib/booking/subscription-cycle";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { queuePartialCreditReturn } from "@/lib/booking/plan-late-no-show-refund";
@@ -436,7 +436,7 @@ async function applyInTx(remedy: DueRemedy): Promise<Step> {
     return await prisma.$transaction(async (tx): Promise<Step> => {
       if (mentorshipId) {
         await lockPlanTranches(tx, remedy.occurrence.appointmentId);
-        await lockPlanPayments(tx, remedy.occurrence.appointmentId);
+        await lockBookingPayments(tx, remedy.occurrence.appointmentId);
       }
       const occ = await tx.appointmentOccurrence.findUnique({
         where: { id: remedy.occurrenceId },

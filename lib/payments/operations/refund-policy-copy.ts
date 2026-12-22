@@ -47,7 +47,7 @@ export const REFUND_POLICY_COPY = {
   classSeries:
     "Sessions already held are not refunded, and a session already under way when you leave counts as attended.",
   classOutageMakeUp:
-    "A make-up for a session that a problem on our side ruined is refunded in full if you leave before it starts, whatever the notice.",
+    "A make-up for a session that a problem on our side ruined is refunded in full if you leave before it starts, whatever the notice. If we find after you left that such a problem ruined a session you attended, that session is refunded too.",
   hostCancelEvent:
     "If the host cancels the event or the whole class, every session not yet held is refunded in full.",
   subscriptionExpertCancel: `If your expert, our team or the expert's organisation cancels a subscription, every session not yet held is refunded in full, whatever the timing. Sessions already held are not refunded.`,
