@@ -257,6 +257,31 @@ export function selectionDropped(
   };
 }
 
+/** Saved picks came back to the grid, less the sessions that are no longer pickable. */
+export const savedPicksDropped = (
+  dropped: number,
+  kept: number,
+): AllocationToast => {
+  const others =
+    kept === 1 ? "Your other pick is" : `Your other ${kept} picks are`;
+  return {
+    variant: "default",
+    title:
+      dropped === 1
+        ? "1 saved pick was dropped"
+        : `${dropped} saved picks were dropped`,
+    description: `${dropped === 1 ? "That time is" : "Those times are"} no longer free. ${kept > 0 ? `${others} back on the grid.` : "Pick other times."}`,
+  };
+};
+
+/** A click on closed time where the expert may place outside their hours, but has not asked to. */
+export const outsidePublishedHours = (): AllocationToast => ({
+  variant: "default",
+  title: "Outside your hours",
+  description:
+    'Turn on "Place outside my hours" to place a session here, for this booking only.',
+});
+
 export const slotUnavailable = (isBooked: boolean): AllocationToast => ({
   variant: "destructive",
   title: "Slot unavailable",
@@ -352,6 +377,65 @@ export const partiallyScheduled = (
     description: `${placed} of ${required} session${plural(required)} now have times. The remaining ${remaining} session${plural(remaining)} ${remaining === 1 ? "stays" : "stay"} unscheduled until more availability opens.`,
   };
 };
+
+/**
+ * An auto-schedule that placed nothing: every session it could place already
+ * has a time, or no free time fits the ones still missing.
+ */
+export const nothingScheduled = (
+  eventType: "consultation" | "subscription" | "webinar" | "class",
+  counts: { requiredSessions?: number; unplacedSessions?: number },
+): AllocationToast => {
+  const required = counts.requiredSessions ?? 0;
+  const unplaced = counts.unplacedSessions ?? 0;
+  if (unplaced > 0) {
+    const sofar =
+      eventType === "class" && required > 0
+        ? `${required - unplaced} of ${required} session${plural(required)} have times. `
+        : "";
+    return {
+      variant: "default",
+      title: "No more times fit",
+      description: `${sofar}No free time in your published hours fits the remaining ${unplaced} session${plural(unplaced)}. Open more availability or pick the times yourself.`,
+    };
+  }
+  return {
+    variant: "default",
+    title: "Already scheduled",
+    description:
+      eventType === "class" && required > 0
+        ? `All ${required} session${plural(required)} of this class already have times.`
+        : "Every session that can be scheduled now already has a time.",
+  };
+};
+
+/** The toast for an auto-schedule the server accepted. */
+export const autoScheduleOutcome = (
+  eventType: "consultation" | "subscription" | "webinar" | "class",
+  response: {
+    noChange?: boolean;
+    partial?: boolean;
+    placedSessions?: number;
+    requiredSessions?: number;
+    unplacedSessions?: number;
+  },
+): AllocationToast => {
+  if (response.noChange) return nothingScheduled(eventType, response);
+  return response.partial
+    ? partiallyScheduled(
+        response.placedSessions ?? 0,
+        response.requiredSessions ?? 0,
+      )
+    : autoScheduled();
+};
+
+/** A class's saved session is not a pick while the grid adds the missing ones. */
+export const savedClassSession = (): AllocationToast => ({
+  variant: "default",
+  title: "Already scheduled",
+  description:
+    "That time is one of this class's scheduled sessions. Pick free times for the sessions still missing; to change the scheduled ones, plan the class again from the weekly pattern.",
+});
 
 /** `title` names the action that failed; the Timings page's is the default. */
 export const allocationFailed = (

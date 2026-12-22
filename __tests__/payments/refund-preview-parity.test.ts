@@ -148,7 +148,11 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
     rescheduleRequest: { findMany: jest.fn().mockResolvedValue([]) },
     dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    orgMembership: { findUnique: jest.fn().mockResolvedValue(null) },
+    // The consultant is an active expert of the plan's host organisation.
+    orgMembership: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(1),
+    },
     systemEvent: { findFirst: jest.fn().mockResolvedValue(null) },
     referralCreditUsage: {
       aggregate: (...a: unknown[]) => mockCreditUsage(...a),
@@ -1008,12 +1012,28 @@ describe("a consultation whose voided session still waits for its verdict", () =
 });
 
 const prismaMock = jest.requireMock("../../lib/prisma").default as {
-  orgMembership: { findUnique: jest.Mock };
+  orgMembership: { findUnique: jest.Mock; count: jest.Mock };
 };
 
 describe("preview and POST share one cancel actor", () => {
   afterEach(() => {
     prismaMock.orgMembership.findUnique.mockResolvedValue(null);
+    prismaMock.orgMembership.count.mockResolvedValue(1);
+  });
+
+  it("the plan's expert, once no longer an active expert of the host organisation, is refused by both", async () => {
+    prismaMock.orgMembership.count.mockResolvedValue(0);
+    const { previewRes, cancelRes } = await quoteThenCancel({
+      name: "former expert of the host organisation",
+      kind: "consultation",
+      policy: DEFAULT_POLICY,
+      liveSlotHours: [48],
+      grossPaise: 500_000,
+      actor: "consultant",
+    });
+    expect(previewRes.status).toBe(403);
+    expect(cancelRes.status).toBe(403);
+    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
   it("a host-org operator is quoted and charged at the consultant tier", async () => {

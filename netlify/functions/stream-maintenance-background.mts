@@ -51,11 +51,6 @@ export default async function streamMaintenance(
               dryRun: new URL(req.url).searchParams.get("dry-run") === "true",
             });
           }
-          case "expire-event-channels": {
-            const { expireEventChannels } =
-              await import("../../jobs/stream/expire-event-channels");
-            return expireEventChannels();
-          }
         }
       },
       failureMessage: "Stream maintenance execution failed",

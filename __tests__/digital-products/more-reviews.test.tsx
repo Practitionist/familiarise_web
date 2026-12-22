@@ -25,7 +25,7 @@ jest.mock("@/hooks/use-toast", () => ({
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { ProductReviews } from "@/components/digital-products/reviews/ProductReviews";
-import { reviewCursorSchema } from "@/lib/data/digital-product-reviews";
+import { reviewCursorSchema } from "@/lib/data/review-cursor";
 
 const at = new Date("2026-12-01T10:00:00Z");
 const review = (id: string) => ({

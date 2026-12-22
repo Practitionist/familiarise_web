@@ -24,7 +24,7 @@ Salvaged from old `e2e-booking-agent-015` (New York expert across DST): its Phas
 
 1. As B1 (IST), with H3's page open on the week of Mon 2027-03-08, read Monday's first and last start. Repeat for the week of Mon 2027-03-15.
 2. From the page, call `GET /api/scheduling/availability-with-allocation/[H3 cid]?startDateInUtc=2027-03-08T00:00:00Z&endDateInUtc=2027-03-09T12:00:00Z&timezone=America/New_York` and the same for 2027-03-15/16. Then the 15 March read with `timezone=Asia/Kolkata`.
-3. As H3, read their own grid (Manage timings of any H3 booking, or the allocate page of a pending H3 request) for both weeks.
+3. As H3, read their own grid (the reschedule page of any H3 booking, Manage timings of an unsold H3 webinar or class, or the allocate page of a pending H3 request) for both weeks.
 
 **Expect:**
 
@@ -43,7 +43,7 @@ The `timezone` query parameter changes labels only, never instants.
 
 **Steps:**
 
-1. As H3 (New York), open their own grid for the week of Sun 2027-03-14 with **Full day** on. Count Sunday's rows and read the labels between 1:00 am and 4:00 am.
+1. As H3 (New York), open their own grid for the week of Sun 2027-03-14 and reveal **Earlier** and **Later** so the whole day is drawn. Count Sunday's rows and read the labels between 1:00 am and 4:00 am.
 2. Read the grid endpoint for Sun 2027-03-07, 2027-03-14 and 2027-03-21 (`timezone=America/New_York`).
 3. Remove the Sunday row.
 
@@ -58,7 +58,7 @@ The `timezone` query parameter changes labels only, never instants.
 
 **Steps:**
 
-1. As B2 (London), open any grid page that can reach the week of Sun 2027-03-28 (H1's expert page or B2's reschedule page for a far booking). Full day on. Count Sunday's rows.
+1. As B2 (London), open any grid page that can reach the week of Sun 2027-03-28 (H1's expert page or B2's reschedule page for a far booking). On a grid page, reveal every hidden stretch (Earlier, Later or the break) first. Count Sunday's rows.
 2. As DR (Sydney), open a grid for the week containing Sun 2027-04-04. Count Sunday's rows; read the labels from 1:30 am to 3:30 am.
 
 **Expect:**

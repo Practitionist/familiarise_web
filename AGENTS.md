@@ -41,8 +41,9 @@
 
 ## 3. Cloudtop Worktree & Dependency Hygiene
 
-1. **Single Canonical `node_modules`**:
-   - In secondary git worktrees, always symlink the main checkout's `node_modules` (`ln -s <main-checkout>/node_modules node_modules`) and remove the worktree cleanly when finished. Never run standalone `npm ci` copies across worktrees. A worktree shares `node_modules`, so `npx prisma generate` in a worktree rewrites the main checkout's generated client; regenerate from the main checkout when finished (see `.claude/skills/booking/references/verification.md` §3).
+1. **Own `node_modules` per Worktree**:
+   - Create and remove worktrees with `scripts/dev/worktree.sh add <branch> [base]` and `remove <name>`: each gets its own copy of the main checkout's `node_modules` (hard links on Linux, clones on macOS) and its own `.prisma`, so `npx prisma generate` there touches no other. Never symlink `node_modules`. A hard-linked tree must never be written in place: a branch that changes `package.json` or the lockfile deletes its `node_modules` and runs `npm ci` in that worktree.
+   - Run `tsc`, a wide `jest` run and other heavy commands through `scripts/dev/heavy.sh --mem <MB> -- <command>`, which queues them against this machine's memory; `scripts/dev/heavy.sh --machine` prints its size. The two check scripts queue their own steps.
 2. **Minimum Patched Versions**:
    - Never downgrade `next` (`>= 15.5.27`) or `sharp` (`>= 0.35.5`).
 3. **Verification Commands**:
@@ -64,8 +65,9 @@
 4. **Contiguous Numbering Discipline**:
    - Whenever a numbered file, folder, subfolder, seed phase, or index table entry (`x, x+1, x+2`) is deleted or inserted, immediately renumber all subsequent items (`x+2` -> `x+1`, etc.) and update all imports and cross-references in the same commit so numbering remains strictly contiguous with zero gaps or duplicates.
 5. **CodeRabbit CLI & PR Comment Triage**:
-   - Use the `coderabbit` CLI (`coderabbit review`; plain text is the default) for local review checks and follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging.
+   - Follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging. The `coderabbit` CLI (`coderabbit review`) is an optional local check, run only when it is already installed (`command -v coderabbit`); otherwise rely on the review CodeRabbit posts on the pull request, and never install the CLI to satisfy a checklist.
+   - Close issues from the pull request: `Closes #N` when it fixes all the issue reports, `Part of #N` when something is left. Never write "partly fixes #N": GitHub closes on it.
 6. **Email Delivery Guard**:
-   - Every send goes through `deliver()`, or for the newsletter broadcast batch through `heldRecipientDomain()`, so the pre-launch guard (`EMAIL_DELIVERY_MODE`) sees every recipient; see `docs/email/README.md`.
+   - Every send goes through `deliver()` (or its `stage()` and `attempt()` halves), and a newsletter campaign also screens each recipient with `heldRecipientDomain()` when it is queued and again when it is sent, so the pre-launch guard (`EMAIL_DELIVERY_MODE`) sees every recipient; see `docs/email/README.md`.
 7. **Saved UI Designs**:
    - Keep alternative or retired UI in `design/screens/<page>/<variant>/` (a README, source under `src/` ending in `.txt`, optional `mockup.html` and `.webp` screenshots), never as live code; archive a parked UI pull request there before closing it. Index: `design/screens/README.md`.

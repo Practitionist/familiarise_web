@@ -3,7 +3,7 @@ title: Service complaints and remedies
 type: explanation
 audience: support staff, finance operators and engineers touching case-driven refunds or holds
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-15
 ---
 
 # Service complaints and remedies
@@ -17,17 +17,14 @@ sequenceDiagram
   autonumber
   participant S as Staff (tickets.manage)
   participant C as SupportCase
-  participant R as Reviewer (another operator)
+  participant R as Reviewer (an operator; an ADMIN may review their own)
   participant Door as support.refund.review door
   participant RF as refundBookingPayment
 
   S->>C: RECOMMEND_REFUND: payment, paise, reason
   Note over C: SupportFinancialRecommendation, one open per payment
   R->>Door: REVIEW_REFUND approve or decline, expectedRefundablePaise
-  Door->>Door: step-up, maintenance gate, money budget, staff caps
-  alt above 25,000 rupees on the payment
-    Door-->>R: 202, second administrator must approve
-  end
+  Door->>Door: step-up, precheck, maintenance gate, money budget, staff caps
   Door->>C: claim decision by CAS on decidedAt
   Door->>RF: case-recommendation key, links the Refund to the recommendation
   RF-->>C: refund rail, status, movedPaise
@@ -35,9 +32,9 @@ sequenceDiagram
 
 **Recommending.** `RECOMMEND_REFUND` (`lib/support/case-actions.ts`) records a `SupportFinancialRecommendation` for one payment linked to the case: the amount in paise, a reason and whether to release the seat. A recommendation moves no money. The database allows one undecided recommendation per payment (`support_recommendation_one_open_per_payment`), and the row shape is checked by `support_recommendation_shape`.
 
-**Reviewing.** `REVIEW_REFUND` is executed through `reviewSupportRefundDoor` (`lib/support/refund-door.ts`), which requires a fresh session (step-up, within 15 minutes) and writes an `OpsActionLog` row. On approval it also requires the maintenance gate to be open (`assertMoneyDoorsOpen`), and it takes the per-staff lock and the money-operations budget. A completed review releases the lock after its `OpsActionLog` row commits, and a refusal decided before money could move (a typed 4xx) releases it at once. Any other failure keeps it for its 120-second time-to-live, so a refund of unknown outcome cannot be followed by a second one the rolling limit has not counted yet. The reviewer must not be the author when at least two administrators are active (`assertNotOwnRemedy`), the previewed refundable balance the reviewer saw must still be current (`expectedRefundablePaise`, else `PREVIEW_CHANGED`), the amount may not exceed the refundable balance, and the payment must be captured and have no live gateway chargeback. The decision is claimed by compare-and-swap on the recommendation's `decidedAt`, so two reviewers cannot both decide.
+**Reviewing.** `REVIEW_REFUND` is executed through `reviewSupportRefundDoor` (`lib/support/refund-door.ts`), which requires a fresh session (step-up, within 15 minutes) and writes an `OpsActionLog` row. On approval it also requires the maintenance gate to be open (`assertMoneyDoorsOpen`), and it takes the per-staff lock and the money-operations budget. A completed review releases the lock after its `OpsActionLog` row commits, and a refusal decided before money could move (a typed 4xx) releases it at once. Any other failure keeps it for its 120-second time-to-live, so a refund of unknown outcome cannot be followed by a second one the rolling limit has not counted yet. An administrator may review a remedy they recommended. The previewed refundable balance the reviewer saw must still be current (`expectedRefundablePaise`, else `PREVIEW_CHANGED`), the amount may not exceed the refundable balance, and the payment must be captured and have no live gateway chargeback. The decision is claimed by compare-and-swap on the recommendation's `decidedAt`, so two reviewers cannot both decide.
 
-**Limits.** Staff may execute a remedy within two bounds (`assertBoundedRefund`, `lib/support/money-policy.ts`): at most ₹5,000 (500,000 paise) refunded on one payment, counting every live refund and every approved support remedy on it from any door (`committedSupportPaiseByPayment`), and at most ₹50,000 (5,000,000 paise) per staff member over a rolling 24 hours, summed from their own ops-log rows. A remedy on a credit-funded payment (paid with referral credit, no card money) restores credit rather than sending cash, and is counted at the credit it restores, not at its cash amount: `remedyValuePaise` in `lib/support/case-actions.ts` feeds the per-payment bound, the rolling bound and the second-approver price alike. An administrator is not bound by the two staff bounds. When this remedy plus everything already refunded or committed on the payment comes to strictly more than ₹25,000 (2,500,000 paise), counted at credit value for a credit restoration (`priceCaseRefundReview`, `lib/support/case-actions.ts`), the door answers 202 and opens an `OpsActionProposal` that a different administrator must approve ([admin money doors](../70-operations/02-admin-money-doors.md)).
+**Limits.** Staff may execute a remedy within two bounds (`assertBoundedRefund`, `lib/support/money-policy.ts`): at most ₹5,000 (500,000 paise) refunded on one payment, counting every live refund and every approved support remedy on it from any door (`committedSupportPaiseByPayment`), and at most ₹30,000 (3,000,000 paise) per staff member over a rolling 24 hours, summed from their own ops-log rows, each counting what it moved or the reservation it wrote before money could move. A remedy on a credit-funded payment (paid with referral credit, no card money) restores credit rather than sending cash, and is counted at the credit it restores, not at its cash amount: `remedyValuePaise` in `lib/support/case-actions.ts` feeds the per-payment bound and the rolling bound alike. An administrator is not bound by the two staff bounds, and no amount waits for a second administrator ([admin money doors](../70-operations/02-admin-money-doors.md)).
 
 **Executing.** After the decision commits, `executeApprovedRefund` calls `refundBookingPayment` with the dedupe key `case-recommendation:<recommendationId>` and `supportRecommendationId`, so the reservation creates the `Refund` already linked to the recommendation and a retry resumes the same refund. The seat is kept unless the recommendation asked to release it. If the refund fails or never started, the decider can retry the same approval; a recommendation whose refund failed, or which has not started within 15 minutes, can be voided by an administrator through `support.recommendation.void`, but not while a refund for it is pending, sent or being retried. A webhook that binds a gateway refund to the reservation moves the recommendation to the surviving row first, so the link survives the race ([refunds](01-refunds.md#3-the-two-phase-gateway-refund)).
 
@@ -54,7 +51,7 @@ A hold is an `EarningsHold` of reason `SUPPORT_CASE` whose source is the case id
 
 ### Worked example
 
-On Friday 23 October 2026 Charlotte Brown files a case that Hannah Anderson's session of 19 October never took place; her payment was ₹1,180 (118,000 paise). Maria Brown (staff) applies a `SUPPORT_CASE` hold at 10:05 IST, freezing Hannah's 80,000-paise earning, then recommends a refund of 59,000 paise. Olivia Brown (administrator) opens the review at 10:40 IST, confirms her session within the last 15 minutes, and sees refundable 118,000. She approves. The door checks that 59,000 paise (₹590), plus nothing already refunded on the payment, is under the ₹25,000 second-approval threshold and that Olivia, an administrator, is not bound by the staff cap. The refund runs as `case-recommendation:<id>` and the cascade reverses 40,000 of Hannah's earning, 9,000 of GST and a 10,000 fee. Maria then moves the case to `RESOLVED`; the door sees no open recommendation, and since Maria has not re-authenticated within 15 minutes the first attempt is refused with `REAUTH_REQUIRED`, and after she confirms it the release posts `support.case.release-holds` and the remaining 40,000 of earning becomes payable again once no other hold remains.
+On Friday 23 October 2026 Charlotte Brown files a case that Hannah Anderson's session of 19 October never took place; her payment was ₹1,180 (118,000 paise). Maria Brown (staff) applies a `SUPPORT_CASE` hold at 10:05 IST, freezing Hannah's 80,000-paise earning, then recommends a refund of 59,000 paise. Olivia Brown (administrator) opens the review at 10:40 IST, confirms her session within the last 15 minutes, and sees refundable 118,000. She approves. The door checks that Olivia, an administrator, is not bound by the staff cap. The refund runs as `case-recommendation:<id>` and the cascade reverses 40,000 of Hannah's earning, 9,000 of GST and a 10,000 fee. Maria then moves the case to `RESOLVED`; the door sees no open recommendation, and since Maria has not re-authenticated within 15 minutes the first attempt is refused with `REAUTH_REQUIRED`, and after she confirms it the release posts `support.case.release-holds` and the remaining 40,000 of earning becomes payable again once no other hold remains.
 
 ## 3. Invariants
 
@@ -70,7 +67,7 @@ On Friday 23 October 2026 Charlotte Brown files a case that Hannah Anderson's se
 
 - `lib/support/case-actions.ts`: `RECOMMEND_REFUND`, `REVIEW_REFUND`, `VOID_RECOMMENDATION`, `APPLY_HOLD`, `RELEASE_HOLD`, `executeApprovedRefund`.
 - `lib/support/refund-door.ts`, `case-doors.ts`: the audited doors.
-- `lib/support/money-policy.ts`: staff caps, `committedSupportPaiseByPayment`, `assertNotOwnRemedy`.
+- `lib/support/money-policy.ts`: staff caps, `committedSupportPaiseByPayment`.
 - `lib/support/case-holds.ts`, `case-service.ts` (`holdReleaseRefusalTx`, `recordLifecycleHoldReleaseTx`), `problem-cascade.ts`.
 - `lib/payments/operations/refund-placeholder.ts`.
 

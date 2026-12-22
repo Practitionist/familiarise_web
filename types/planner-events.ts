@@ -159,7 +159,6 @@ export type FormData = {
   durationInMonths?: number;
   sessionsPerWeek?: number;
   emailSupport?: PlanEmailSupport;
-  certificateProvided?: boolean;
   recordingEnabled?: boolean;
   classContents?: ClassContentInput[];
   scheduledAt?: string | Date | null;
@@ -171,7 +170,6 @@ export type FormData = {
       durationInMonths: number;
       sessionsPerWeek: number;
       emailSupport: "GENERAL" | "PRIORITY" | "DEDICATED";
-      certificateProvided: boolean;
       classContents: ClassContentInput[];
     }
 );
@@ -261,7 +259,6 @@ export type WebinarFormInput = {
     price: number;
     durationInHours: number;
     maxParticipants: number;
-    certificateProvided: boolean;
     language?: string | null;
     level?: string | null;
     prerequisites?: string | null;
@@ -282,7 +279,6 @@ export type ClassFormInput = {
     durationInMonths: number;
     sessionsPerWeek: number;
     maxParticipants: number;
-    certificateProvided: boolean;
     recordingEnabled: boolean;
     emailSupport: string;
     language?: string | null;

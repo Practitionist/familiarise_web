@@ -188,6 +188,7 @@ describe("cancelAgedParkedConsultations", () => {
       expect.objectContaining({ appointmentId: "appt-1" }),
       {
         recipients: ["u-buyer", "u-expert"],
+        attendeeUserIds: ["u-buyer"],
         refundText: expect.any(String),
         refundUserIds: ["u-buyer"],
       },

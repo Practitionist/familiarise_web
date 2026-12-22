@@ -9,9 +9,8 @@
  * to book, it is 100% unbookable.
  *
  * The guard lives in `lib/scheduling/availability-contract`, which is the one
- * rule set every write path shares (the four `/api/scheduling/availability/*`
- * routes, the settings PUT and the onboarding sync), so these pins are about the
- * contract's answer rather than about one route.
+ * rule set every write path shares (the settings PUT and the onboarding sync),
+ * so these pins are about the contract's answer rather than about one route.
  */
 
 import "../booking-algorithm/setup";

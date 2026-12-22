@@ -158,7 +158,11 @@ export async function adminRefundsEvent(
     new NextRequest("https://x.test/api/admin/refunds", {
       method: "POST",
       headers: { "Idempotency-Key": `event-${randomUUID()}` },
-      body: JSON.stringify({ ...body, reason: "the class was a poor fit" }),
+      body: JSON.stringify({
+        ...body,
+        reason: "the class was a poor fit",
+        confirm: "REFUND",
+      }),
     }),
     { params: Promise.resolve({}) },
   );

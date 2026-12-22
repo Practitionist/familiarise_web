@@ -19,7 +19,9 @@ jest.mock("../../lib/auth/reauth-client", () => ({
 
 import { StaffCaseResolution } from "../../components/support/resolution/StaffCaseResolution";
 import type { CaseResolution } from "../../components/support/resolution/resolution-data";
+import { STAFF_REFUND_ROLLING_PAISE } from "../../lib/support/staff-refund-limits";
 import { supportKeys } from "../../lib/support/support-keys";
+import { formatCurrencyAmount } from "../../utils/formatting";
 
 const LONG_AGO = "2026-01-01T00:00:00.000Z";
 const recommendation: CaseResolution["recommendations"][number] = {
@@ -34,7 +36,6 @@ const recommendation: CaseResolution["recommendations"][number] = {
   voidedAt: null,
   voidedById: null,
   refund: null,
-  pendingApprovalExpiresAt: null,
 };
 const base: CaseResolution = {
   decisions: [],
@@ -115,11 +116,7 @@ function renderPanel(resolution: CaseResolution, paymentId?: string) {
   });
   render(
     <QueryClientProvider client={client}>
-      <StaffCaseResolution
-        caseId="case_1"
-        paymentId={paymentId}
-        basePath="/dashboard/admin"
-      />
+      <StaffCaseResolution caseId="case_1" paymentId={paymentId} />
     </QueryClientProvider>,
   );
   return client;
@@ -129,48 +126,6 @@ function sentBody() {
   const init = mockPost.mock.calls[0][1] as { body: string };
   return JSON.parse(init.body) as Record<string, unknown>;
 }
-
-const awaitingApproval = {
-  ...base,
-  recommendations: [
-    { ...recommendation, pendingApprovalExpiresAt: "2026-10-21T12:00:00.000Z" },
-  ],
-};
-
-it("reads the second-admin wait from the resolution, not local state", async () => {
-  const client = renderPanel(awaitingApproval);
-  const pending = await screen.findByRole("status");
-  expect(pending).toHaveTextContent("Waiting for another admin’s approval");
-  expect(
-    screen.getByRole("link", { name: "View money approvals" }),
-  ).toHaveAttribute("href", "/dashboard/admin/money/payouts?tab=approvals");
-  expect(
-    screen.queryByRole("button", { name: "Review refund" }),
-  ).not.toBeInTheDocument();
-  expect(global.fetch).not.toHaveBeenCalledWith(
-    expect.stringContaining("/ops-proposals"),
-  );
-  client.clear();
-});
-
-it("hides Review and Decline from staff while an approval is open, without the admin link", async () => {
-  const client = renderPanel({
-    ...awaitingApproval,
-    canVoidRecommendations: false,
-    refundLimitPaise: 500_000,
-  });
-  await screen.findByRole("status");
-  expect(
-    screen.queryByRole("button", { name: "Review refund" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Decline" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("link", { name: "View money approvals" }),
-  ).not.toBeInTheDocument();
-  client.clear();
-});
 
 it("shows a chargeback block from the preview and refuses to confirm", async () => {
   preview.blockedReason = "A gateway chargeback is active";
@@ -246,6 +201,58 @@ it("tells a staff reviewer how much they can still refund today, from the previe
   expect(dialog).toHaveTextContent(
     /You can refund up to ₹3,200(\.00)? more\. Your limit counts the last 24 hours\./,
   );
+  client.clear();
+});
+
+it("blocks a staff review larger than what is left of the rolling limit, and names the limit", async () => {
+  preview.roomLeftPaise = 200_000;
+  const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  const limit = formatCurrencyAmount(STAFF_REFUND_ROLLING_PAISE, "INR");
+  expect(within(dialog).getByRole("alert")).toHaveTextContent(
+    `This refund is more than the ₹2,000.00 left of your ${limit} limit for the last 24 hours. Ask an admin to send it.`,
+  );
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  expect(
+    screen.getByRole("button", { name: "Confirm refund review" }),
+  ).toBeDisabled();
+  client.clear();
+});
+
+it("asks for REFUND on a cash refund of ₹10,000 or more, says it cannot be undone, and sends the word", async () => {
+  preview = { ...preview, refundablePaise: 1_500_000, amountPaise: 1_500_000 };
+  const client = renderPanel({
+    ...base,
+    recommendations: [{ ...recommendation, amountPaise: 1_500_000 }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  expect(within(dialog).getByRole("note")).toHaveTextContent(
+    "A refund cannot be undone.",
+  );
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  const confirm = screen.getByRole("button", { name: "Confirm refund review" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mockPost).toHaveBeenCalled());
+  expect(sentBody()).toMatchObject({
+    action: "REVIEW_REFUND",
+    approve: true,
+    confirm: "REFUND",
+  });
   client.clear();
 });
 

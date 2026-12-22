@@ -389,7 +389,10 @@ describe("2. Row-scoped Idempotency-Key (<EMAIL_TYPE>/failed-email/<row.id>)", (
 
 describe("3. Stateless RFC 8058 unsubscribe header reconstruction", () => {
   it("reconstructs List-Unsubscribe + List-Unsubscribe-Post for lifecycle and newsletter emails, and returns undefined for required notices", async () => {
-    const lifecycleUrl = buildEmailUnsubscribeUrl("user_lifecycle_99");
+    const lifecycleUrl = buildEmailUnsubscribeUrl(
+      "user_lifecycle_99",
+      "APPOINTMENTS",
+    );
     const lifecycleHeaders = reconstructUnsubscribeHeaders({
       recipient: "member@example.com",
       htmlBody: `<p>Booked! <a href="${lifecycleUrl}">Unsubscribe</a></p>`,
@@ -408,6 +411,16 @@ describe("3. Stateless RFC 8058 unsubscribe header reconstruction", () => {
       textBody: null,
     });
     expect(newsletterHeaders).toEqual(listUnsubscribeHeaders(newsletterUrl));
+
+    // A link without a category no longer unsubscribes, so it gets no headers
+    const uncategorised = lifecycleUrl.replace("&c=APPOINTMENTS", "");
+    expect(
+      reconstructUnsubscribeHeaders({
+        recipient: "member@example.com",
+        htmlBody: `<a href="${uncategorised}">Unsubscribe</a>`,
+        textBody: `Unsubscribe: ${uncategorised}`,
+      }),
+    ).toBeUndefined();
 
     // Mandatory account notice (category === null) has no unsubscribe link
     const requiredNoticeHeaders = reconstructUnsubscribeHeaders({

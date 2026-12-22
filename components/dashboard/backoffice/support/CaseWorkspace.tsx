@@ -66,6 +66,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { CaseDetails } from "./CaseDetails";
 import { SupportInChatPill } from "./CaseChatPanel";
 import { CaseConversation, type ComposerMode } from "./CaseConversation";
+import { ResolveCaseDialog } from "./ResolveCaseDialog";
 import { useCaseMutations } from "./useCaseMutations";
 import { useInboxList } from "./useInboxList";
 import { useOperators } from "./useOperators";
@@ -206,12 +207,14 @@ export function CaseWorkspace({
       q.state.data && SETTLED.has(q.state.data.status) ? false : 30_000,
   });
   const data = query.data;
-  const { reply, setStatus, update } = useCaseMutations(data);
+  const { reply, setStatus, resolve, update } = useCaseMutations(data);
   const operators = useOperators(!!data?.caseId);
 
   const [mode, setMode] = useState<ComposerMode>("reply");
   const [replyDraft, setReplyDraft] = useState("");
   const [confirmClose, setConfirmClose] = useState(false);
+  // Where a resolve goes once its note is sent: the next case, or nowhere.
+  const [resolving, setResolving] = useState<"next" | "stay" | null>(null);
   const [duplicateTarget, setDuplicateTarget] = useState<string | null>(null);
   // Set while a case assigned to someone else waits for the optional handover note.
   const [reassign, setReassign] = useState<{ to: string | null } | null>(null);
@@ -220,6 +223,7 @@ export function CaseWorkspace({
     setMode("reply");
     setReplyDraft("");
     setConfirmClose(false);
+    setResolving(null);
     setDuplicateTarget(null);
     setReassign(null);
     setReassignNote("");
@@ -272,14 +276,14 @@ export function CaseWorkspace({
       insert(macro.body);
       return;
     }
+    // On an open case the reply is the resolution note, one write; on a resolved one it answers as a reply.
     try {
-      await reply.mutateAsync({ message: macro.body, note: false });
+      if (data.status === "RESOLVED")
+        await reply.mutateAsync({ message: macro.body, note: false });
+      else await resolve.mutateAsync(macro.body);
     } catch {
       insert(macro.body);
-      return;
     }
-    // The status write refetches the invalidated case first and toasts its own failure.
-    setStatus.mutate("RESOLVED");
   };
   const markDuplicate = async (reference: string) => {
     try {
@@ -293,7 +297,7 @@ export function CaseWorkspace({
     // A failed close toasts from the mutation, so staff can retry it.
     setStatus.mutate("CLOSED");
   };
-  const busy = setStatus.isPending || update.isPending;
+  const busy = setStatus.isPending || resolve.isPending || update.isPending;
   const assignee = data.assignee?.id ?? UNASSIGNED;
   const pickable = [
     ...(operators.data ?? []),
@@ -382,11 +386,7 @@ export function CaseWorkspace({
                 size="sm"
                 className="h-8"
                 disabled={busy}
-                onClick={() =>
-                  setStatus.mutate("RESOLVED", {
-                    onSuccess: () => router.push(nextHref),
-                  })
-                }
+                onClick={() => setResolving("next")}
               >
                 Resolve and next
               </Button>
@@ -653,6 +653,21 @@ export function CaseWorkspace({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <ResolveCaseDialog
+        // A note typed for one case never carries into another.
+        key={data.caseId}
+        open={resolving !== null}
+        onOpenChange={(open) => {
+          if (!open) setResolving(null);
+        }}
+        busy={busy}
+        onResolve={async (note) => {
+          const then = resolving;
+          await resolve.mutateAsync(note);
+          setResolving(null);
+          if (then === "next") router.push(nextHref);
+        }}
+      />
       <DuplicateDialog
         duplicates={duplicates}
         target={duplicateTarget}
@@ -706,7 +721,7 @@ export function CaseWorkspace({
           <CaseDetails
             data={data}
             resolving={busy}
-            onResolve={() => setStatus.mutate("RESOLVED")}
+            onResolve={() => setResolving("stay")}
           />
         </aside>
       </div>

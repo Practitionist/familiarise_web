@@ -15,8 +15,6 @@ import { Button } from "@/components/ui/button";
 import {
   ResponsiveModal,
   ResponsiveModalContent,
-  ResponsiveModalDescription,
-  ResponsiveModalFooter,
   ResponsiveModalHeader,
   ResponsiveModalTitle,
   ResponsiveModalTrigger,
@@ -34,7 +32,6 @@ import {
   InfoIcon,
   Loader2Icon,
   ShieldCheckIcon,
-  Trash2Icon,
   UserMinusIcon,
   UserPlusIcon,
   UsersIcon,
@@ -86,7 +83,6 @@ export const ChannelInfoAndManageDialog = ({
   const [open, setOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isLeavingChannel, setIsLeavingChannel] = useState(false);
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [showAddMembers, setShowAddMembers] = useState(false);
   const [removalTarget, setRemovalTarget] = useState<{
@@ -327,37 +323,9 @@ export const ChannelInfoAndManageDialog = ({
     }
   };
 
-  // Clear all messages from the channel
-  const handleClearChat = async () => {
-    if (displayInfo.hasSupport) return;
-    setIsLoading(true);
-    try {
-      await channel.truncate();
-      toast({
-        title: "Chat cleared",
-        description: "All messages have been removed",
-      });
-      setShowClearConfirm(false);
-    } catch (error) {
-      console.error("Error clearing chat:", error);
-      toast({
-        title: "Couldn't clear the chat",
-        description: "Failed to clear chat",
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Truncate wipes the thread for every member, so no user may run it on a DM or a
-  // Postgres-derived channel; it would also erase a thread Support is reviewing.
-  const canTruncateChannel =
-    !displayInfo.hasSupport &&
-    !isManagedChannel(channel.id) &&
-    viewerOwnsChannel(creatorId, client?.userID);
-  // Derived-channel membership comes only from bookings and roles.
+  // Derived-channel membership comes only from bookings and roles, so nobody adds or leaves by hand; Hide stays.
   const canAddMembers = !isManagedChannel(channel.id);
+  const canLeave = canAddMembers;
 
   // Report the other user in a 1-on-1 DM (flags in Stream + persists to DB)
   const handleReportUser = async () => {
@@ -571,29 +539,18 @@ export const ChannelInfoAndManageDialog = ({
                           </Button>
                         )}
 
-                        {canTruncateChannel && (
+                        {canLeave && (
                           <Button
-                            variant="outline"
+                            variant="destructive"
                             size="sm"
                             className="w-full flex items-center justify-center gap-2"
-                            onClick={() => setShowClearConfirm(true)}
+                            onClick={() => setShowLeaveConfirm(true)}
                             disabled={isLoading}
                           >
-                            <Trash2Icon className="h-4 w-4" />
-                            Clear Chat
+                            <UserMinusIcon className="h-4 w-4" />
+                            Leave Group
                           </Button>
                         )}
-
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          className="w-full flex items-center justify-center gap-2"
-                          onClick={() => setShowLeaveConfirm(true)}
-                          disabled={isLoading}
-                        >
-                          <UserMinusIcon className="h-4 w-4" />
-                          Leave Group
-                        </Button>
                       </>
                     ) : (
                       // Individual DM Actions
@@ -617,19 +574,6 @@ export const ChannelInfoAndManageDialog = ({
                             </>
                           )}
                         </Button>
-
-                        {canTruncateChannel && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="w-full flex items-center justify-center gap-2"
-                            onClick={() => setShowClearConfirm(true)}
-                            disabled={isLoading}
-                          >
-                            <Trash2Icon className="h-4 w-4" />
-                            Clear Chat
-                          </Button>
-                        )}
 
                         <Button
                           variant="outline"
@@ -677,16 +621,18 @@ export const ChannelInfoAndManageDialog = ({
                         )}
                       </Button>
 
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        className="w-full flex items-center justify-center gap-2"
-                        onClick={() => setShowLeaveConfirm(true)}
-                        disabled={isLoading}
-                      >
-                        <UserMinusIcon className="h-4 w-4" />
-                        Leave Channel
-                      </Button>
+                      {canLeave && (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          className="w-full flex items-center justify-center gap-2"
+                          onClick={() => setShowLeaveConfirm(true)}
+                          disabled={isLoading}
+                        >
+                          <UserMinusIcon className="h-4 w-4" />
+                          Leave Channel
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>
@@ -826,41 +772,6 @@ export const ChannelInfoAndManageDialog = ({
             <Loader2Icon className="h-8 w-8 animate-spin text-muted-foreground" />
             <p className="text-sm text-muted-foreground">Leaving channel...</p>
           </div>
-        </ResponsiveModalContent>
-      </ResponsiveModal>
-
-      {/* Clear Chat Confirmation Dialog */}
-      <ResponsiveModal
-        open={showClearConfirm}
-        onOpenChange={setShowClearConfirm}
-      >
-        <ResponsiveModalContent className="sm:max-w-[400px]">
-          <ResponsiveModalHeader>
-            <ResponsiveModalTitle>Clear chat history?</ResponsiveModalTitle>
-            <ResponsiveModalDescription>
-              This will remove all messages from this conversation. This action
-              cannot be undone.
-            </ResponsiveModalDescription>
-          </ResponsiveModalHeader>
-          <ResponsiveModalFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              onClick={() => setShowClearConfirm(false)}
-              disabled={isLoading}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleClearChat}
-              disabled={isLoading}
-            >
-              {isLoading ? (
-                <Loader2Icon className="h-4 w-4 animate-spin mr-2" />
-              ) : null}
-              Clear Chat
-            </Button>
-          </ResponsiveModalFooter>
         </ResponsiveModalContent>
       </ResponsiveModal>
 

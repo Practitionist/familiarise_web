@@ -29,7 +29,7 @@ import {
   hasAnyOrgPermission,
   type OrgSurface,
 } from "@/lib/auth/org-permissions";
-import { orgPlanEditRefusal } from "@/lib/enterprise/membership-guards";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 
 const SESSION_LOOKUP_REPORT_WINDOW_MS = 60 * 60 * 1000;
 
@@ -250,9 +250,8 @@ async function authorizeOneToOneEvent(
   const plan =
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   return (
-    (Boolean(consultantProfileId) &&
-      consultantProfileId === plan.expertProfileId) ||
     (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
+    (await isNamedExpertOfPlan(prisma, plan, consultantProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   );
 }
@@ -293,13 +292,8 @@ async function authorizeGroupEvent(
   if (!row) return false;
 
   const plan = "webinarPlan" in row ? row.webinarPlan : row.classPlan;
-  // The plan's own expert, on an organisation's plan only while its active expert.
-  const managesAsNamedExpert =
-    !!consultantProfileId &&
-    consultantProfileId === plan.expertProfileId &&
-    !(await orgPlanEditRefusal(prisma, plan, consultantProfileId));
   if (
-    managesAsNamedExpert ||
+    (await isNamedExpertOfPlan(prisma, plan, consultantProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   ) {
     return true;
@@ -628,8 +622,9 @@ async function findEventPlanOwner(
 }
 
 /**
- * Host-side actor for an event: ADMIN/STAFF, the plan's own consultant, or an
- * operator of the plan's host org; `null` for anyone else, the consultee included.
+ * Host-side actor for an event: ADMIN/STAFF, the plan's own consultant (on an
+ * organisation's plan, only while its active expert), or an operator of the
+ * plan's host org; `null` for anyone else, the consultee included.
  * `asParty` judges only the party identity, so a privileged non-party is `null`.
  */
 export async function resolveEventHostActor(
@@ -645,8 +640,7 @@ export async function resolveEventHostActor(
   const plan = await findEventPlanOwner(eventType, eventId);
   if (!plan) return null;
 
-  const consultantProfileId = session.user.expertProfileId;
-  if (consultantProfileId && consultantProfileId === plan.expertProfileId) {
+  if (await isNamedExpertOfPlan(prisma, plan, session.user.expertProfileId)) {
     return "consultant";
   }
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))

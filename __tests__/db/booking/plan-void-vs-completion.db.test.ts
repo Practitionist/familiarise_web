@@ -1,6 +1,6 @@
 /**
  * A void and a session completion on one plan serialise, on real Postgres: each
- * takes the plan's advisory lock before it reads the sessions, so the second
+ * takes the plan's advisory lock before any row lock or write, so the second
  * waits for the first to commit and reads its result. Whichever commits first,
  * every tranche whose cycle is delivered ends with a date and every tranche
  * whose cycle is not ends with none.
@@ -16,6 +16,7 @@ import {
 } from "./harness";
 
 import {
+  lockPlanTranches,
   settleSubscriptionCycle,
   redateTranchesAfterVoid,
 } from "../../../lib/booking/subscription-cycle";
@@ -107,9 +108,10 @@ async function seedPlan(shape: {
 
 type Plan = Awaited<ReturnType<typeof seedPlan>>;
 
-/** The void door's order: the session leaves delivery, then the stamps follow. */
+/** The void door's order: the plan's tranche lock, the session leaves delivery, then the stamps follow. */
 const voidDelivered = (plan: Plan) => async (tx: Tx) => {
   const now = new Date();
+  await lockPlanTranches(tx, plan.appointmentId);
   await tx.appointmentOccurrence.update({
     where: { id: plan.voided },
     data: { completionStatus: "VOIDED", voidedAt: now, completedAt: null },
@@ -122,6 +124,7 @@ const voidDelivered = (plan: Plan) => async (tx: Tx) => {
 
 const completeNext = (plan: Plan) => async (tx: Tx) => {
   const now = new Date();
+  await lockPlanTranches(tx, plan.appointmentId);
   await tx.appointmentOccurrence.update({
     where: { id: plan.completing },
     data: { completionStatus: "COMPLETED", completedAt: now },

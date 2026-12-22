@@ -38,10 +38,6 @@ jest.mock("../../../lib/novu/stage-then-attempt", () =>
 jest.mock("../../../lib/email/render", () =>
   jest.requireActual("./harness-edges").renderedEmailMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => undefined),
-}));
 
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { readBookingOps } from "../../../lib/backoffice/booking-ops-read";
@@ -63,6 +59,7 @@ const issue = (paymentId: string, idempotencyKey: string = randomUUID()) =>
         paymentId,
         idempotencyKey,
         reason: "learner asked for a refund",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },
@@ -74,7 +71,11 @@ const legacyIssue = (paymentId: string) =>
     new NextRequest("https://x.test/api/admin/refunds", {
       method: "POST",
       headers: { "Idempotency-Key": `legacy-${randomUUID()}` },
-      body: JSON.stringify({ paymentId, reason: "learner asked for a refund" }),
+      body: JSON.stringify({
+        paymentId,
+        reason: "learner asked for a refund",
+        confirm: "REFUND",
+      }),
     }),
     { params: Promise.resolve({}) },
   );

@@ -27,7 +27,6 @@ ORDER BY r."createdAt";
 | Host-cancelled class session not made up, or skip make-up (06, SW-26) | `occ:<occurrenceId>:pay:<paymentId>` |
 | Plan end (SU-78, SW-28) | `plan-end:<subscriptionId>:pay:<paymentId>` (record if the marker is `plan-end:<subscriptionId>`) |
 | Expert/learner trial cancel (TR-29, TR-32) | `trial-cancel:<trialId>:<paymentId>` |
-| Unanswered paid trial (SW-19) | `trial-unanswered:<paymentId>` |
 | Parked consultation (CO-89) | `parked-consultation:<consultationId>:<paymentId>` |
 | Consultant no-show (SW-21) | `consultant-no-show:<paymentId>` |
 | Decline of a paid request (CO-38) | `rejection:<requestId>:<paymentId>` |

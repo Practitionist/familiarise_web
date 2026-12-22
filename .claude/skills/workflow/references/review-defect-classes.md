@@ -16,7 +16,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** An `await` that can throw sits between a write and the re-check that guards it, so the re-check never runs on that path. The re-check must cover every write that completed before the exception, including writes from earlier iterations of a loop, not just the last one.
 
-**Where it bites now.** `ensureChannelsForAppointment` in `lib/payments/webhooks/ensure-channels.ts` adds each buyer to the event chat in a loop, and `createDirectMessageChannel` can throw `DmNotPermittedError` partway through. Its `finally` runs `fenceSeatGrants` over every buyer the loop had granted so far (`granted.userIds` together with the roster read), so an early throw still takes back every completed grant.
+**Where it bites now.** `addPaidSeatsToOpenCalls` in `lib/meetings/seat-call-members.ts` adds every paid seat to the appointment's open calls, and a vendor call can throw partway through. Its `finally` runs `fenceSeatGrants` over every seat it read, so an early throw still takes back every grant that completed.
 
 **How to look for it.** For each write in the diff, list every `await` between it and its re-check and ask which of them can throw (a vendor call, a typed refusal, a timeout). Then ask whether the re-check runs in a `finally`, and whether it reads an accumulated list of what was written rather than only the current item. A re-check inside the loop body, or after the loop without a `finally`, is the defect.
 

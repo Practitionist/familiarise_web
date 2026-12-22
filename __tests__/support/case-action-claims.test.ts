@@ -93,7 +93,7 @@ beforeEach(() => {
   } as never);
 });
 
-it("refuses a refund review that loses the claim race to another administrator", async () => {
+it("refuses a refund review that loses the claim race to another reviewer", async () => {
   db.supportFinancialRecommendation.findFirst.mockResolvedValueOnce({
     id: "rec-1",
     caseId: "case-1",
@@ -141,7 +141,8 @@ it("refuses the claim race loser whose serializable retry finds the approval alr
   await expect(outcome).rejects.toMatchObject({
     code: "CONFLICT",
     status: 409,
-    message: "Another administrator reviewed this recommendation.",
+    message:
+      "Someone else reviewed this recommendation first. Reload the case to see their decision.",
   });
   expect(db.supportFinancialRecommendation.updateMany).not.toHaveBeenCalled();
   expect(db.supportCaseEvent.create).not.toHaveBeenCalled();
@@ -163,7 +164,7 @@ it("refuses an opposite decision on an already decided recommendation", async ()
   expect(refundBookingPayment).not.toHaveBeenCalled();
 });
 
-it("refuses an appeal action by the operator who made the original decision", async () => {
+it("lets the operator who made the appealed decision review a refund on the appeal", async () => {
   db.supportCase.findFirst.mockResolvedValue({
     ...supportCase,
     appealOfDecisionId: "decision-1",
@@ -171,11 +172,20 @@ it("refuses an appeal action by the operator who made the original decision", as
   db.supportCaseDecision.findUnique.mockResolvedValue({
     decidedById: "admin-2",
   } as never);
+  db.supportFinancialRecommendation.findFirst.mockResolvedValueOnce({
+    id: "rec-1",
+    caseId: "case-1",
+    paymentId: "pay-1",
+    amountPaise: BigInt(100_000),
+    decidedAt: null,
+    isApproved: null,
+    refund: null,
+  } as never);
+  db.supportFinancialRecommendation.updateMany.mockResolvedValue({ count: 1 });
 
   await expect(
     performCaseAction("case-1", admin, review(false)),
-  ).rejects.toMatchObject({ code: "INDEPENDENT_REVIEW_REQUIRED", status: 403 });
-  expect(db.supportCase.updateMany).not.toHaveBeenCalled();
+  ).resolves.toMatchObject({ isApproved: false, decidedById: "admin-2" });
 });
 
 it("refuses staff an admin-only money action", async () => {

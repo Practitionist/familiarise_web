@@ -11,11 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
-import { needsTypedConfirm } from "@/lib/ui/typed-confirm";
+import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
 import type { PaymentDetail } from "@/types/payments";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useToast } from "@/hooks/use-toast";
-import { callOpsDoor, isProposed, PROPOSED_TOAST } from "./ops-door";
+import { callOpsDoor } from "./ops-door";
 import { DownloadEvidence } from "./DownloadEvidence";
 
 export type RefundDoor = "issue" | "override" | "credits";
@@ -25,27 +25,34 @@ const settledOwedAnswer = z.object({
   result: z.object({ settledOwed: z.object({ note: z.string() }) }),
 });
 
+const REFUND_WARNING =
+  "This sends money back to the buyer the way they paid. A refund cannot be undone.";
+
 const COPY: Record<
   RefundDoor,
-  { title: string; description: string; confirm: string }
+  { title: string; description: string; confirm: string; warning: string }
 > = {
   issue: {
     title: "Issue a refund",
     description:
       "Enter an amount, or tick the full refund to return everything still refundable on this payment.",
     confirm: "Refund",
+    warning: REFUND_WARNING,
   },
   override: {
     title: "Override the refund amount",
     description:
       "The cancellation quote, with every notice tier replaced by this percentage.",
     confirm: "Refund at this tier",
+    warning: REFUND_WARNING,
   },
   credits: {
     title: "Give the sessions back as credit",
     description:
       "For a class seat paid in credits. While the seat is live, only sessions the host cancelled and did not make up; once it is released, any undelivered session.",
     confirm: "Return credits",
+    warning:
+      "The sessions go back to the buyer as credit at once. This cannot be undone from here.",
   },
 };
 
@@ -128,7 +135,14 @@ export function RefundDoorDialog({
   let atStakePaise = 0;
   if (door === "issue") atStakePaise = full ? (remainder ?? 0) : (paise ?? 0);
   if (door === "override") atStakePaise = remainder ?? 0;
-  const typed = needsTypedConfirm(atStakePaise) ? "REFUND" : undefined;
+  const typed = typedWordFor(TYPED_CONFIRM_WORDS.refund, atStakePaise);
+  // The word confirms exactly what is sent: every submitted input and the amount shown.
+  const confirmFor = JSON.stringify([
+    inputs,
+    presetOccurrenceId ?? null,
+    presetTopUpRef ?? null,
+    atStakePaise,
+  ]);
 
   // A full issue-refund or an override tier is judged
   // against `remainder`; while it's unknown (still loading, or the lookup
@@ -195,20 +209,25 @@ export function RefundDoorDialog({
       tone="destructive"
       requireReason={{}}
       requireTyped={typed}
-      onConfirm={async ({ reason }) => {
+      confirmFor={confirmFor}
+      warning={copy.warning}
+      onConfirm={async ({ reason, typed: confirm }) => {
         const problem = validationError();
         if (problem) throw new Error(problem);
         const result = await callOpsDoor(
           door === "credits"
             ? "/api/admin/refunds/credits"
             : "/api/admin/refunds/issue",
-          { ...body(), idempotencyKey, reason },
+          {
+            ...body(),
+            idempotencyKey,
+            reason,
+            ...(confirm ? { confirm } : {}),
+          },
         );
         const settled = settledOwedAnswer.safeParse(result);
         toast({
-          title: isProposed(result)
-            ? PROPOSED_TOAST
-            : "Done — the refund is on its way",
+          title: "Done — the refund is on its way",
           ...(settled.success && {
             description: settled.data.result.settledOwed.note,
           }),

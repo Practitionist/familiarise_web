@@ -2,8 +2,8 @@
  * Refund to source from Stuck work, on Postgres, through the real console route with only the gateway's REST API
  * faked. One click returns what a parked capture holds and closes the row when the gateway says it is processed;
  * repeated or racing clicks make one gateway refund; a refund the bank fails reopens the row for a fresh key; a
- * dashboard refund already made is netted first; a pending one refuses the click. A capture not in INR waits for a
- * second admin, goes back in its own currency and touches no rupee entry. Postgres refuses an over-refund.
+ * dashboard refund already made is netted first; a pending one refuses the click. A capture not in INR goes back
+ * in its own currency and touches no rupee entry. Postgres refuses an over-refund.
  */
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -53,9 +53,6 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
 jest.mock("../../../lib/rate-limit", () =>
   jest.requireActual("./harness-edges").rateLimitMock(),
 );
@@ -90,7 +87,6 @@ jest.mock("../../../lib/auth-helpers", () => {
 });
 
 import { POST as refundToSource } from "../../../app/api/admin/refunds/parked-capture/route";
-import { POST as approveProposal } from "../../../app/api/admin/ops-proposals/[id]/approve/route";
 import { discoverGatewayRefunds } from "../../../lib/payments/discovery/refund-discovery";
 import { readEntityTrace } from "../../../lib/backoffice/entity-trace";
 
@@ -232,7 +228,7 @@ const click = (
   refundToSource(
     new NextRequest("https://x.test/api/admin/refunds/parked-capture", {
       method: "POST",
-      body: JSON.stringify({ gatewayPaymentId, ...body }),
+      body: JSON.stringify({ gatewayPaymentId, confirm: "REFUND", ...body }),
     }),
     { params: Promise.resolve({}) },
   );
@@ -464,27 +460,12 @@ it("while a dashboard refund is pending at the gateway the click is refused and 
   expect(requestsFor(payment.id)).toEqual([]);
 });
 
-it("a USD capture waits for a second admin, then goes back as USD 500.00 in its own minor units and touches no rupee entry", async () => {
+it("a USD capture goes back at once as USD 500.00 in its own minor units, with two ADMIN rows, and touches no rupee entry", async () => {
   const { seat, captured } = await parkedUsdCapture("EXPIRED", seatedOn);
-  const second = (await seedUser("ADMIN")).userId;
+  await seedUser("ADMIN");
 
-  const proposed = await click(seat.paymentId);
-  expect(proposed.status).toBe(202);
-  const { proposalId } = (await proposed.json()) as { proposalId: string };
-  expect(requestsFor(seat.paymentId)).toEqual([]);
-
-  mockActor.id = second;
-  const approved = await approveProposal(
-    new NextRequest(
-      `https://x.test/api/admin/ops-proposals/${proposalId}/approve`,
-      {
-        method: "POST",
-        body: JSON.stringify({ reason: "checked the USD capture" }),
-      },
-    ),
-    { params: Promise.resolve({ id: proposalId }) },
-  );
-  expect(approved.status).toBe(200);
+  const res = await click(seat.paymentId);
+  expect(res.status).toBe(200);
   const [request] = requestsFor(seat.paymentId);
   expect(request.body).toMatchObject({ amount: captured.amount });
   expect(request.body).not.toHaveProperty("currency");
@@ -716,7 +697,7 @@ it("the trace of a capture no order names, opened by its gateway payment id, sho
   const statuses = trace?.rows.map((r) => r.status) ?? [];
   expect(statuses).toEqual(
     expect.arrayContaining([
-      "Capture parked: no booking can take it",
+      "Capture parked: no booking or invoice can take it",
       "Refund to source succeeded",
       "Parked capture refunded in full",
       "Console: refund.parked-capture",

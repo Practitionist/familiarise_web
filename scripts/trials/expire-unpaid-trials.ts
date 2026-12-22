@@ -29,9 +29,16 @@ import {
 import { cancelPaymentIntent } from "@/scripts/payments/cleanup-abandoned-payments";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { softCancelTrialAppointment } from "@/lib/trials/cancellation";
-import { stageTrialLifecycleEmail } from "@/lib/email/senders/booking";
+import {
+  prepareTrialLifecycleEmail,
+  stageTrialLifecycleEmail,
+  type TrialLifecycleEmailArgs,
+} from "@/lib/email/senders/booking";
 import { notifyTrialCancelled } from "@/lib/novu/service";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import {
+  flushNotificationsAfter,
+  type StagedNotificationBundle,
+} from "@/lib/novu/stage-then-attempt";
 import { goHref } from "@/lib/dashboard/go";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import prisma from "../../lib/prisma";
@@ -135,7 +142,39 @@ async function rotateTrial(trialId: string): Promise<void> {
  * failure and rotates the row.
  */
 async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
+  const learnerUserId = trial.learnerProfile.user.id;
+  const dashboardUrl = goHref("client", "appointments");
+  const consultantName =
+    trial.mentorshipPlan.expertProfile.user.name || "Consultant";
+  const consulteeName = trial.learnerProfile.user.name || "User";
+  const startsAt = trial.appointment?.occurrences[0]?.startsAt;
+  const cancelBellInput = {
+    organizationId: trial.appointment?.organizationId ?? undefined,
+    consultantName,
+    consulteeName,
+    planTitle: trial.mentorshipPlan.title,
+    status: TrialStatus.CANCELLED,
+    dateTime: startsAt?.toISOString(),
+    dashboardUrl,
+  };
+  const emailArgs: TrialLifecycleEmailArgs = {
+    trialId: trial.id,
+    userIds: [learnerUserId],
+    attendeeUserIds: [learnerUserId],
+    kind: "TRIAL_CANCELLED",
+    planTitle: trial.mentorshipPlan.title,
+    consultantName,
+    consulteeName,
+    startsAt,
+    dashboardUrl,
+  };
+  // Rendered before the transaction; a failed render is rendered again inside it.
+  const emailPre = await prepareTrialLifecycleEmail(emailArgs).catch(
+    () => null,
+  );
+
   let gatewayCancels: GatewayCancel[] = [];
+  let notices: StagedNotificationBundle = {};
   try {
     await prisma.$transaction(async (tx) => {
       // The held time's unpaid order dies first, in the capture's lock order
@@ -152,7 +191,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
         fromIn: [TrialStatus.AWAITING_PAYMENT],
         // Repeat the cohort's predicate inside the CAS: a pay-link re-minted
         // (deadline moved) or a capture (paymentId set) since the read must
-        // match zero rows. #1775 C-12 — no money moves in this arm.
+        // match zero rows. No money moves in this arm.
         whereAnd: unpaidLapsedWhere(now),
         data: {
           // The link is dead once cancelled; leaving it would let a stale
@@ -162,6 +201,19 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
         },
         reason: "Trial pay-link lapsed without payment",
       });
+      // The learner's notice commits with the cancel: the bell always, and the
+      // email unless it cannot be rendered, which never keeps the hold alive.
+      const bells = await notifyTrialCancelled(
+        [learnerUserId],
+        cancelBellInput,
+        `trial-cancelled:${trial.id}`,
+        { tx },
+      );
+      const emails = await stageTrialLifecycleEmail(tx, emailArgs, emailPre);
+      notices = {
+        bells: bells.map((bell) => bell.staged),
+        emails: [{ rows: emails, emailType: "TRIAL_CANCELLED" }],
+      };
     });
   } catch (error) {
     // Scheduled or paid between the read and the write — the payment
@@ -170,11 +222,10 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
     throw error;
   }
 
-  // #1591 J4-P0-03 / #1583 A-P1-05 — the CAS win owns the held call: the
-  // appointment/occurrence tombstone and the participants' CANCELLED ride
-  // it, in a second transaction AFTER this one commits (PG_POOL_MAX=1). A
-  // failure here is isolated: the trial is CANCELLED already, and the repair
-  // cohort below re-tombstones it on the next run.
+  // The CAS win owns the held call: the appointment/occurrence tombstone and
+  // the participants' CANCELLED ride it, in a second transaction after this
+  // one commits. A failure here is isolated: the trial is CANCELLED already,
+  // and the repair cohort below re-tombstones it on the next run.
   if (trial.appointmentId) {
     await tombstoneHeldCall(trial.id, trial.appointmentId);
   }
@@ -191,48 +242,9 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
       );
     }
   }
-  // The same notice the interactive cancel path sends; never fatal.
+  // Delivery is attempted after the commit; the relays send whatever this leaves.
   try {
-    const dashboardUrl = goHref("client", "appointments");
-    const consultantName =
-      trial.mentorshipPlan.expertProfile.user.name || "Consultant";
-    const consulteeName = trial.learnerProfile.user.name || "User";
-    const startsAt = trial.appointment?.occurrences[0]?.startsAt;
-    const organizationId = trial.appointment?.organizationId ?? undefined;
-    const cancelBellInput = {
-      organizationId,
-      consultantName,
-      consulteeName,
-      planTitle: trial.mentorshipPlan.title,
-      status: TrialStatus.CANCELLED,
-      dateTime: startsAt?.toISOString(),
-      dashboardUrl,
-    };
-    const [, emailRows] = await Promise.all([
-      Promise.resolve(
-        notifyTrialCancelled(
-          [trial.learnerProfile.user.id],
-          cancelBellInput,
-          `trial-cancelled:${trial.id}`,
-        ),
-      ).catch(() => []),
-      stageTrialLifecycleEmail(prisma, {
-        trialId: trial.id,
-        userIds: [trial.learnerProfile.user.id],
-        kind: "TRIAL_CANCELLED",
-        planTitle: trial.mentorshipPlan.title,
-        consultantName,
-        consulteeName,
-        startsAt,
-        dashboardUrl,
-      }).catch(() => []),
-    ]);
-    await flushNotificationsAfter(
-      {
-        emails: [{ rows: emailRows, emailType: "TRIAL_CANCELLED" }],
-      },
-      "expire-unpaid-trials.lapsed",
-    );
+    await flushNotificationsAfter(notices, "expire-unpaid-trials.lapsed");
   } catch (error) {
     runFailures.add(
       "expire-unpaid-trials-notify",

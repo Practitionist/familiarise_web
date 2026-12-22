@@ -148,15 +148,14 @@ import {
   executePatchLifecycleTx,
   latestCaseDecisionTx,
 } from "../../lib/support/case-service";
-import { requiresSecondApprover } from "../../lib/backoffice/ops-proposals";
 import {
   removePlanSessions,
   restorePlanSessions,
 } from "../../lib/booking/plan-refund";
 import {
   CaseActionRequestSchema,
+  assertCaseRefundReviewable,
   performCaseAction,
-  priceCaseRefundReview,
   quoteCaseRefund,
 } from "../../lib/support/case-actions";
 
@@ -303,10 +302,10 @@ describe("bounded staff refunds", () => {
     expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("refuses staff once their ops-log refunds reach ₹50,000 in 24 hours", async () => {
+  it("refuses staff once their ops-log refunds reach ₹30,000 in 24 hours", async () => {
     mockStore.opsRows = [
-      { after: { movedPaise: 4_000_000 } },
-      { after: { movedPaise: 900_000 } },
+      { after: { movedPaise: 2_500_000 } },
+      { after: { movedPaise: 400_000 } },
       { after: { status: "FAILED", code: "GATEWAY_REFUND_FAILED" } },
     ];
     await expect(
@@ -353,19 +352,16 @@ describe("bounded staff refunds", () => {
 });
 
 describe("maker and checker", () => {
-  it("refuses the author's own approval while two admins are active", async () => {
+  it("lets an admin execute their own recommendation, with two ADMIN rows", async () => {
     mockStore.recommendations = [recommendation({ proposedById: "admin-2" })];
     mockStore.admins = 2;
     await expect(
       performCaseAction("case-1", admin, review(true)),
-    ).rejects.toMatchObject({ code: "SAME_AUTHOR" });
-    mockStore.admins = 1;
-    await expect(
-      performCaseAction("case-1", admin, review(true)),
     ).resolves.toMatchObject({ isApproved: true });
+    expect(refundBookingPayment).toHaveBeenCalledTimes(1);
   });
 
-  it("prices a split remedy cumulatively, so the second-admin threshold still applies", async () => {
+  it("judges a split remedy against the balance its earlier remedies left", async () => {
     mockStore.payment.amountPaise = 10_000_000;
     mockStore.recommendations = [
       recommendation({ amountPaise: 1_000_000 }),
@@ -376,17 +372,6 @@ describe("maker and checker", () => {
         isApproved: true,
       }),
     ];
-    const price = await priceCaseRefundReview(db as never, "case-1", admin, {
-      recommendationId: "rec-1",
-      approve: true,
-    });
-    expect(price).toBe(3_000_000);
-    expect(
-      await requiresSecondApprover(
-        { user: { count: async () => 2 } } as never,
-        price,
-      ),
-    ).toBe(true);
     await expect(
       performCaseAction(
         "case-1",
@@ -397,7 +382,7 @@ describe("maker and checker", () => {
     await performCaseAction(
       "case-1",
       admin,
-      review(true, { expectedRefundablePaise: 8_000_000 }),
+      review(true, { expectedRefundablePaise: 8_000_000, confirm: "REFUND" }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
   });
@@ -433,7 +418,7 @@ describe("refund execution correctness", () => {
     expect(db.supportFinancialRecommendation.updateMany).not.toHaveBeenCalled();
   });
 
-  it("replays a second-admin approval after a case message moved the case version", async () => {
+  it("approves a refund after a case message moved the case version", async () => {
     await expect(
       performCaseAction(
         "case-1",
@@ -488,22 +473,10 @@ describe("refund execution correctness", () => {
         note: "RETRIED",
       }),
     );
-    expect(
-      await priceCaseRefundReview(db as never, "case-1", admin, {
-        recommendationId: "rec-1",
-        approve: true,
-      }),
-    ).toBe(300_000);
 
     mockStore.recommendations[0].refund = { id: "refund-1", status: "PENDING" };
     const replayed = await performCaseAction("case-1", admin, review(true));
     expect(replayed).toMatchObject({ movedPaise: 0 });
-    expect(
-      await priceCaseRefundReview(db as never, "case-1", admin, {
-        recommendationId: "rec-1",
-        approve: true,
-      }),
-    ).toBe(0);
   });
 
   it("lets an admin void an approval whose refund failed, with a typed event", async () => {
@@ -928,7 +901,7 @@ describe("refund execution correctness", () => {
       ).blocked,
     ).toMatchObject({ code: "PRICE_FREE_PAYMENT" });
     await expect(
-      priceCaseRefundReview(db as never, "case-1", admin, {
+      assertCaseRefundReviewable(db as never, "case-1", admin, {
         recommendationId: "rec-1",
         approve: true,
       }),

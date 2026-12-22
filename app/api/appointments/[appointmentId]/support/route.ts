@@ -163,7 +163,7 @@ export async function GET(
                 ? {
                     referenceNumber: thread.referenceNumber,
                     ackDueAt: thread.ackDueAt,
-                    acknowledgedAt: thread.acknowledgedAt,
+                    firstAgentReplyAt: thread.firstAgentReplyAt,
                   }
                 : null,
           }

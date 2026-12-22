@@ -12,7 +12,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { CLEANUP_JOB_BUILDERS } from "@/lib/cron/cleanup-registry";
+import { MANUAL_RUN_WORDS } from "@/lib/backoffice/manual-run-words";
 import { backgroundJobSchema } from "@/lib/cron/dispatch-background";
+import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
 import { JOB_CATEGORIES } from "@/lib/cron/job-categories";
 import { systemJobRows } from "@/lib/cron/job-catalog";
 import { ITEM_KEYS } from "@/lib/cron/run-outcome";
@@ -80,6 +82,62 @@ describe("cleanup registry metadata", () => {
     expect(read("components/dashboard/SystemJobsPanel.tsx")).not.toMatch(
       /cleanup-registry|SYSTEM_JOBS/,
     );
+  });
+
+  it("asks REFUND, PAY or CANCEL for exactly the jobs that can refund, pay or cancel for people", () => {
+    expect(MANUAL_RUN_WORDS).toEqual({
+      "abandoned-org-top-ups": "REFUND",
+      "auto-complete-appointments": "REFUND",
+      "drain-vendor-revocations": "REFUND",
+      "expire-stale-requests": "REFUND",
+      "expire-unpaid-trials": "CANCEL",
+      "handle-stuck-payouts": "PAY",
+      "maintenance-booking-remediation": "CANCEL",
+      "process-payouts": "PAY",
+      "reconcile-disputes": "CANCEL",
+      "reconcile-orphaned-confirmations": "REFUND",
+      "reconcile-orphaned-payments": "REFUND",
+      "reconcile-payment-status": "REFUND",
+      "reconcile-refunds": "REFUND",
+      "reconcile-standalone-purchases": "REFUND",
+      "retry-auto-refunds": "REFUND",
+      "settle-cancelled-sessions": "REFUND",
+      "settle-platform-incidents": "REFUND",
+      "support-sla-sweep": "REFUND",
+      "sweep-orphaned-topup-captures": "REFUND",
+      "sweep-stuck-webhook-events": "REFUND",
+    });
+    for (const slug of Object.keys(MANUAL_RUN_WORDS)) {
+      expect(slugs).toContain(slug);
+    }
+    // A new money job is either given a word or added here as one that sends and cancels nothing.
+    const financial = systemJobRows()
+      .filter((row) => FINANCIAL_JOB_NAMES.has(row.jobName))
+      .map((row) => row.id)
+      .filter((slug) => !Object.hasOwn(MANUAL_RUN_WORDS, slug));
+    expect(financial.sort()).toEqual([
+      "abandoned-payments",
+      "advance-program-cycles",
+      "auto-renew-contracts",
+      "create-payout-batch",
+      "detect-consultant-no-shows",
+      "dunning",
+      "expire-contracts",
+      "expire-referral-credits",
+      "generate-subscription-invoices",
+      "gst-outward-register-export",
+      "heal-consumer-invoices",
+      "irp-uploader",
+      "reconcile-gateway-settlements",
+      "reconcile-org-invoice-payments",
+      "reconcile-payout-status",
+      "release-earnings",
+      "settle-invoice-accruals",
+      "sweep-abandoned-overage-charges",
+      "sync-payment-earnings",
+      "timeout-member-overages",
+      "vest-referral-credits",
+    ]);
   });
 
   describe("run item counts", () => {

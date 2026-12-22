@@ -55,7 +55,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
               ],
               { min: 1, max: 3 },
             ),
-            certificateProvided: faker.datatype.boolean(),
             topics: {
               connect: faker.helpers
                 .arrayElements(topics, { min: 1, max: 3 })
@@ -106,7 +105,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
               ],
               { min: 1, max: 3 },
             ),
-            certificateProvided: faker.datatype.boolean(),
             topics: {
               connect: faker.helpers
                 .arrayElements(topics, { min: 1, max: 3 })
@@ -157,7 +155,6 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
               ],
               { min: 1, max: 3 },
             ),
-            certificateProvided: faker.datatype.boolean(),
             topics: {
               connect: faker.helpers
                 .arrayElements(topics, { min: 1, max: 3 })

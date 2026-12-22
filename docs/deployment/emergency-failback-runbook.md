@@ -51,6 +51,8 @@ Confirm the standby SHA, certificate, auth, application health and database reac
 
 Read the current scheduler preference using an authenticated Upstash REST GET. Normalize a trailing slash before appending the command path, as described by the [REST API semantics](https://upstash.com/docs/redis/features/restapi#api-semantics). Do not print credentials or place them in a URL. The following commands are operator actions for an authorized incident, not automatic maintenance steps.
 
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in these commands must be those of the production database, `Familiarise`, taken from the Upstash console. A local `.env` names `familiarise-e2e`, so a key read or written with it changes nothing on production. Before writing, read `get/cron%3Aheartbeat%3Alast` with the same two variables: production's job runs write that key (`lib/cron/with-cron-lock.ts`), so it holds a time from no earlier than shortly before the incident. A missing or much older time means the variables name another database.
+
 ```bash
 OPS_REDIS_BASE="${UPSTASH_REDIS_REST_URL%/}"
 curl --fail-with-body --silent --show-error   "${OPS_REDIS_BASE}/get/ops%3Aactive_cron_platform"   -H "Authorization: Bearer ${UPSTASH_REDIS_REST_TOKEN}"
@@ -75,7 +77,7 @@ Use the rehearsed DNS/proxy origin change to the prebuilt Netlify production and
 
 Inspect failed, held, lockHeld and completed worker results. Repeated 409s require identifying the owner and its lease/runtime; do not delete a live lease just to make a retry run. Wait for the applicable claim expiry or use an explicitly reviewed recovery path.
 
-If webhook recovery is required, an authorized operator can invoke the canonical bounded door:
+If webhook recovery is required, an authorized operator can invoke the canonical bounded door. `CRON_SECRET` here is the `production` value from the password manager; every other context holds a different one, and production answers it with 401.
 
 ```bash
 curl --fail-with-body --silent --show-error -X POST   "https://familiarisenow.com/api/cleanup/sweep-stuck-webhook-events?limit=50"   -H "Authorization: Bearer ${CRON_SECRET}"
@@ -87,7 +89,7 @@ Record observed traffic RTO, worker recovery time, missing capabilities and any 
 
 ### 5. Clear credit-limit proposals a newer build stored
 
-Do this only when the build now serving is older than the one that stored pending proposals, for example a failback to a standby SHA that predates the active host's deploy, or a published-deploy rollback. A build from before the `…Paise` rename of `BillingAccount` reads a stored credit-limit proposal by its old key, `creditLimit`, so it ignores `creditLimitPaise`. If that build approves a proposal the newer build stored, it switches the organisation to INVOICE funding but keeps the previous credit limit, which is unlimited when that limit is null.
+A build that has the one-admin change stores no proposals, so 24 hours after it first served this check finds nothing. Do this only when the build now serving is older than the one that stored pending proposals, for example a failback to a standby SHA that predates the active host's deploy, or a published-deploy rollback. A build from before the `…Paise` rename of `BillingAccount` reads a stored credit-limit proposal by its old key, `creditLimit`, so it ignores `creditLimitPaise`. If that build approves a proposal the newer build stored, it switches the organisation to INVOICE funding but keeps the previous credit limit, which is unlimited when that limit is null.
 
 Before anyone approves anything on the older build, open the Approvals tab of Payouts in the back office and find every pending proposal on the `/api/admin/organizations/[orgId]/billing-account` door. Proposals expire after 24 hours, so only those created in the last 24 hours matter. Reject each one with a reason, then re-propose it on the build now serving. The read-only check below lists them:
 

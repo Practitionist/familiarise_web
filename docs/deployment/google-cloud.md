@@ -408,10 +408,7 @@ If you deploy a new environment (e.g. `staging.familiarisenow.com`):
    https://staging.familiarisenow.com/api/auth/callback/google
    ```
 4. Click **Save** and wait up to 5 minutes
-5. Set Netlify env vars for the new branch:
-   ```bash
-   netlify env:set BETTER_AUTH_URL "https://staging.familiarisenow.com" --context branch-deploy
-   ```
+5. Set no URL variable on Netlify for the new branch. Off production, `next.config.mjs` gives the build the deploy's own URL, and a `branch-deploy` value would be shared by every branch deploy, `dev` included.
 
 > **No new client ID or secret is needed.** One web client can serve unlimited
 > origins and redirect URIs — just keep adding them to the same `familiarise-web-client`.
@@ -464,8 +461,8 @@ to Google — which fails because that URI is not registered for the production 
 **Fix:**
 
 ```bash
+# Production only. Off production the build replaces this with the deploy's own URL (next.config.mjs).
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
 ```
 
 ---

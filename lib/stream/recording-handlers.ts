@@ -471,10 +471,7 @@ export async function stageAndSendRecordingReadyNotifications(
 
   const { appointmentType, consultantName } =
     resolveRecordingNotificationMeta(appointment);
-  const dashboardUrl = appointmentRecordingsHref(
-    appointment.organizationId,
-    appointment.id,
-  );
+  const dashboardUrl = appointmentRecordingsHref(appointment.id);
 
   // Sequential: the email claim runs in a transaction, which holds the only
   // pooled connection under PG_POOL_MAX=1.
@@ -483,6 +480,7 @@ export async function stageAndSendRecordingReadyNotifications(
       userIds,
       {
         ...notificationScope(appointment.organizationId),
+        appointmentId: appointment.id,
         appointmentType,
         consultantName,
         dashboardUrl,
@@ -844,10 +842,7 @@ async function notifyRecordingFailedChunked(
   appointment: { id: string; organizationId?: string | null },
 ): Promise<void> {
   if (userIds.length === 0) return;
-  const dashboardUrl = appointmentRecordingsHref(
-    appointment.organizationId,
-    appointment.id,
-  );
+  const dashboardUrl = appointmentRecordingsHref(appointment.id);
   const stagedBells: Array<StagedTrigger | undefined> = [];
   let failureCount = 0;
 

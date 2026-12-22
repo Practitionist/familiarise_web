@@ -31,7 +31,7 @@ import { refundOnItsWay } from "@/lib/email";
 import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
 
@@ -91,6 +91,7 @@ import {
   cancelRefundReason,
   type CancelSide,
   creditCancelRefundReason,
+  outageRefundNote,
   wholeEventCancelRefundReason,
 } from "@/lib/payments/operations/refund-cause";
 import {
@@ -120,6 +121,19 @@ import {
 } from "@/lib/stream/access-revocation";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
 import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
+import {
+  endingEarlier,
+  lockWaitUntil,
+  requestDeadline,
+  WRITE_FLOOR_MS,
+  WRITE_RUN_RESERVE_MS,
+} from "@/lib/api/request-budget";
+import { asOutOfTime } from "@/lib/booking/out-of-time";
+
+/** What the cancel's commit leaves of the request for the refund drive and the notices that follow it. */
+const AFTER_COMMIT_RESERVE_MS = WRITE_FLOOR_MS + WRITE_RUN_RESERVE_MS;
+
+const CANCEL_WRITE = "the cancel";
 
 /** Audit attribution shared by every CAS this cancel drives (#1322 A12). */
 type CancelAuditMeta = {
@@ -408,7 +422,10 @@ function cancelRefundOwed(
     paymentId,
     amountPaise: quote.refundPaise,
     key: cancelRefundKey(appointmentId, paymentId),
-    reason: cancelRefundReason(quote.refundPct, side),
+    reason: cancelRefundReason(quote.refundPct, side, {
+      sessions: quote.outage.sessions,
+      refundPaise: quote.refundPaise,
+    }),
   };
 }
 
@@ -425,10 +442,15 @@ async function settleCancelRefund(
     initiatedByUserId: string;
     refundablePaise: number;
     grossPaise: number;
+    outOfTime: () => boolean;
   },
 ): Promise<CancelRefund> {
   const credit = quote.creditRestoresInFull;
   const refundPct = credit ? 100 : quote.refundPct;
+  // Out of time: the marker stamped with the cancel is the retry sweep's to drive.
+  if (ctx.outOfTime()) {
+    return { amountRefundedPaise: 0, refundPct, status: "PENDING" };
+  }
   const outcome = await driveRefundOwed(owed, {
     initiatedByUserId: ctx.initiatedByUserId,
   });
@@ -653,6 +675,10 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ appointmentId: string }> },
 ) {
+  // One budget from the instant the request started: the cancel commits by
+  // `commitBy` or refuses with nothing changed; the rest is for what follows the commit.
+  const deadline = requestDeadline();
+  const commitBy = endingEarlier(deadline, AFTER_COMMIT_RESERVE_MS);
   // An operator (ADMIN or STAFF, the class-wide cancel door included) reads refusals with ids and next steps.
   let opsViewer = false;
   try {
@@ -923,7 +949,7 @@ export async function POST(
       staffCancel,
     );
 
-    // Transaction for critical database operations only (with increased timeout)
+    // Transaction for critical database operations only
     // #1319 — serialize lifecycle mutations per appointment (lock order:
     // appointment first, before any consultee/slot key a future change adds).
     // Whole-event cancel takes the event's checkout key first (event → appointment),
@@ -935,10 +961,13 @@ export async function POST(
             eventId,
           }
         : null;
-    // Both lock tiers of a run share one deadline, minted when the run starts.
-    const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
-    const runCancel = (captureLanded: boolean) =>
-      withEventCheckoutLock(eventCheckoutKey, (renewEventLock) =>
+    // Both lock tiers of a run share one deadline, minted when the run starts
+    // and ending in time for the write to start before `commitBy`.
+    const runCancel = async (captureLanded: boolean) => {
+      const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers(
+        lockWaitUntil(commitBy, CANCEL_WRITE),
+      );
+      return withEventCheckoutLock(eventCheckoutKey, (renewEventLock) =>
         withAppointmentLock(appointmentId, (lock) =>
           bookingTransaction(
             async (tx) => {
@@ -999,6 +1028,7 @@ export async function POST(
                       scheduledStarts: bookingCtx.scheduledStarts,
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+                      outageVoids: bookingCtx.outageVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
                       isSubscription: !!appointment.mentorship,
                       isConsultantInitiated,
@@ -1341,8 +1371,7 @@ export async function POST(
               };
             },
             {
-              maxWait: 10000, // Max time to wait for connection
-              timeout: 30000, // 30 second transaction timeout (was 5s default)
+              budget: { deadline: commitBy, stage: CANCEL_WRITE },
               beforeAttempt: async () => {
                 await renewEventLock();
                 await renewAppointmentLock(lock);
@@ -1351,6 +1380,7 @@ export async function POST(
           ),
         ),
       );
+    };
     const committed = await runCancel(false)
       .catch((err: unknown) => {
         if (err instanceof CaptureLandedError) return runCancel(true);
@@ -1367,12 +1397,18 @@ export async function POST(
             : null;
         if (replay) return { replay };
         throw err;
+      })
+      // Out of time before the commit: the door's busy answer, nothing changed.
+      .catch((err: unknown) => {
+        throw asOutOfTime(err, "cancel");
       });
     // A replayed 1:1 click runs no transaction, so its consultee's row is persisted here.
     if ("replay" in committed) {
       await revokeEndedSeatAccess(
         appointmentId,
         consulteeUserId ? [consulteeUserId] : [],
+        undefined,
+        deadline.until,
       );
       return NextResponse.json(committed.replay);
     }
@@ -1387,11 +1423,14 @@ export async function POST(
       seatRevocation,
       ...result
     } = committed;
+    // The cancel is committed. From here a spent budget fails nothing: the refund
+    // and revocation steps stop at the deadline and their sweeps finish them.
     await flushBackupInterestNotices(holdNotices);
-    await cancelGatewayOrders(gatewayCancels, {
-      op: "cancel.gateway-cancel",
-      appointmentId,
-    });
+    await cancelGatewayOrders(
+      gatewayCancels,
+      { op: "cancel.gateway-cancel", appointmentId },
+      deadline,
+    );
 
     // B1 — policy-driven refund, AFTER the cancel tx commits, under the key the
     // owed marker carries; the CAS above runs this block at most once per click.
@@ -1404,6 +1443,7 @@ export async function POST(
             initiatedByUserId: session.user.id,
             refundablePaise: paidPayment.refundablePaise,
             grossPaise: paidPayment.amountPaise,
+            outOfTime: deadline,
           })
         : quote.creditReturnNeedsReview
           ? {
@@ -1461,12 +1501,17 @@ export async function POST(
         eventId,
         eventRefundReason,
         session.user.id,
-        { plans: eventPlans },
+        { plans: eventPlans, until: deadline.until },
       );
     }
 
     // Chat and room access end with the booking; this settles the rows the cancel committed.
-    await revokeEndedSeatAccess(appointmentId, revokedUserIds, seatRevocation);
+    await revokeEndedSeatAccess(
+      appointmentId,
+      revokedUserIds,
+      seatRevocation,
+      deadline.until,
+    );
 
     // Notification metadata (for fire-and-forget notifications after transaction)
     const notificationMeta = {
@@ -1535,6 +1580,9 @@ export async function POST(
           : refund?.status === "PENDING" && refund.amountRefundedPaise > 0
             ? refundStartedText(refund.amountRefundedPaise, "INR")
             : undefined;
+      const outageNote =
+        refundText &&
+        outageRefundNote(owed?.reason, refund?.amountRefundedPaise ?? 0);
       const emailArgs = {
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
@@ -1600,18 +1648,21 @@ export async function POST(
           );
           return [];
         }),
+        // Email is required only for buyers and attendees (`attendeeUserIds`);
+        // unlike the bell, the host side's copies follow their switches.
         ...attendeeGroups.map((group) =>
           stageAppointmentCancelledEmail(prisma, {
             ...emailArgs,
             userIds: group.userIds,
+            attendeeUserIds: group.userIds,
             refundText: group.refundText,
             refundUserIds: group.refundText ? group.userIds : [],
-            requiredFor: bookedUserIds,
           }).catch(() => []),
         ),
         stageAppointmentCancelledEmail(prisma, {
           appointmentId,
           userIds: userIds.filter((id) => !attendeeUserIds.includes(id)),
+          attendeeUserIds: [consulteeUserId],
           startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
           cancelledBy:
             notificationMeta.cancelledBy === notificationMeta.consultantUserId
@@ -1620,15 +1671,14 @@ export async function POST(
                 ? notificationMeta.consulteeName || "The consultee"
                 : "Familiarise",
           reason: validatedData.reason || undefined,
-          refundText,
+          refundText: outageNote
+            ? `${refundText.replace(/\.$/, "")}. ${outageNote}`
+            : refundText,
           refundUserIds: refund
             ? [consulteeUserId].filter((id): id is string => !!id)
             : [],
-          requiredFor: bookedUserIds,
-          dashboardUrl: notificationHref(
-            appointment.organizationId,
-            "appointments",
-          ),
+          // An event's ended seats get the list link above; the parties left can open the booking.
+          dashboardUrl: appointmentItemHref(appointmentId),
         }).catch(() => []),
       ]);
       await flushNotificationsAfter(

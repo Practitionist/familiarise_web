@@ -351,7 +351,11 @@ jest.mock("../../lib/payments/webhooks/handlers", () => ({
   settleAutoRefundMarker: jest.fn(),
 }));
 
-import { refundWholeEventPayments } from "../../lib/payments/operations/event-refunds";
+import {
+  refundWholeEventPayments,
+  stampWholeEventRefundsOwed,
+} from "../../lib/payments/operations/event-refunds";
+import type { Tx } from "../../lib/prisma";
 import {
   claimOwedMarker,
   driveRefundOwed,
@@ -710,6 +714,36 @@ describe("whole-event refunds", () => {
     expect(mockRefunds[0].dedupeKey).toBe("event-cancel:web1:pay:s1");
     // A repeat sweep finds nothing left to drive.
     expect((await retryAutoRefunds({ limit: 10 })).owed.scanned).toBe(0);
+  });
+
+  it("a caller out of its request budget drives no seat inline: every stamped seat is deferred and the sweep pays each once", async () => {
+    for (let i = 1; i <= 3; i += 1) seat(`s${i}`, 1_000);
+    const plans = await mockDb.$transaction((tx) =>
+      stampWholeEventRefundsOwed(tx as Tx, {
+        kind: "webinar",
+        eventId: "web1",
+        reason: "cancelled",
+        releasedAt: new Date(),
+      }),
+    );
+
+    const summary = await refundWholeEventPayments(
+      "webinar",
+      "web1",
+      "cancelled",
+      "u1",
+      {
+        plans: plans as Awaited<ReturnType<typeof stampWholeEventRefundsOwed>>,
+        until: Date.now(),
+      },
+    );
+    expect(summary.refundsIssued).toBe(0);
+    expect(summary.deferred).toBe(3);
+    expect(summary.failures).toEqual([]);
+    expect(mockRefunds).toHaveLength(0);
+
+    expect((await retryAutoRefunds({ limit: 10 })).owed.refunded).toBe(3);
+    expect(mockRefunds).toHaveLength(3);
   });
 
   it("escalates a credit seat delivered part of a series instead of stamping it", async () => {

@@ -330,6 +330,7 @@ async function cancelOneParked(
               recipients: [consulteeUserId, consultantUserId].flatMap((id) =>
                 id ? [id] : [],
               ),
+              attendeeUserIds: consulteeUserId ? [consulteeUserId] : [],
               refundText: PARKED_REFUND_TEXT,
               refundUserIds: consulteeUserId ? [consulteeUserId] : [],
             },

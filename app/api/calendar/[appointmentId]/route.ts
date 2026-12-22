@@ -5,13 +5,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import {
-  appointmentDashboardUrl,
   calendarDetails,
   calendarSeatWhere,
   holdsCalendarSeat,
   verifyCalendarToken,
 } from "@/lib/appointments/calendar-links";
 import { buildIcs } from "@/lib/appointments/ics";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { applyRateLimit, calendarLimiter, getClientIp } from "@/lib/rate-limit";
 
@@ -102,7 +102,7 @@ export async function GET(
   const ics = buildIcs({
     title: calendar.title,
     description: calendarDetails(appointmentId),
-    url: appointmentDashboardUrl(appointmentId),
+    url: appointmentItemHref(appointmentId),
     sessions: calendar.sessions,
     // Times are UTC; naming the attendee's own zone would put their data in a forwardable file.
     zone: "UTC",

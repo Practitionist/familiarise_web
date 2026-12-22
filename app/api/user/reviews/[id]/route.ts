@@ -7,20 +7,16 @@ import {
   checkOwnership,
   forbiddenResponse,
 } from "@/lib/auth-helpers";
-import {
-  recomputeConsultantRating,
-  ModeratedReviewError,
-  resolveRatingCausePatch,
-} from "@/lib/reviews";
+import { recomputeConsultantRating } from "@/lib/reviews";
 import {
   publicReviewSelect,
   sanitisePublicReview,
 } from "@/lib/data/review-public";
 import { purgeReviewSurfaces } from "@/lib/data/public-cache";
+import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRateLimit, reviewWriteLimiter } from "@/lib/rate-limit";
-import { UpdateReviewSchema } from "@/schemas/feedbacks";
-import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
+import { malformedIdResponse } from "@/lib/api/parse";
 
 export async function GET(
   req: NextRequest,
@@ -32,7 +28,8 @@ export async function GET(
     if (malformed) return malformed;
 
     const review = await prisma.expertReview.findFirst({
-      where: { id, deletedAt: null },
+      relationLoadStrategy: "join",
+      where: { id, deletedAt: null, AND: [PUBLIC_REVIEW_WHERE] },
       select: publicReviewSelect,
     });
 
@@ -68,130 +65,6 @@ async function openReviewWrite(params: Promise<{ id: string }>) {
   if (limited) return { ok: false as const, response: limited };
 
   return { ok: true as const, session, id: (await params).id };
-}
-
-export async function PUT(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const opened = await openReviewWrite(params);
-    if (!opened.ok) return opened.response;
-    const { session, id } = opened;
-
-    const review = await prisma.expertReview.findUnique({
-      where: { id: id },
-      select: {
-        learnerProfileId: true,
-        expertProfileId: true,
-        deletedAt: true,
-      },
-    });
-
-    if (!review || review.deletedAt) {
-      return NextResponse.json({ error: "Review not found" }, { status: 404 });
-    }
-
-    if (!checkOwnership(session, review.learnerProfileId, "consultee")) {
-      return forbiddenResponse("You can only update your own reviews");
-    }
-
-    const read = await readJsonBody(req);
-    if (read.error) return read.error;
-    const parsed = UpdateReviewSchema.safeParse(read.body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Validation failed", details: parsed.error.issues },
-        { status: 400 },
-      );
-    }
-    const body = parsed.data;
-
-    const updatedReview = await withSerializableRetry(() =>
-      prisma.$transaction(
-        async (tx) => {
-          const current = await tx.expertReview.findUnique({
-            where: { id: id },
-            select: {
-              deletedAt: true,
-              rating: true,
-              reviewDescription: true,
-              repliedAt: true,
-              replyDeletedAt: true,
-            },
-          });
-          if (!current || current.deletedAt) throw new ModeratedReviewError();
-
-          const textChanged =
-            (body.rating !== undefined && body.rating !== current.rating) ||
-            (body.reviewDescription !== undefined &&
-              (body.reviewDescription ?? null) !==
-                (current.reviewDescription ?? null));
-          if (textChanged) {
-            const bumped = await tx.expertReview.update({
-              where: { id: id },
-              data: { revisionNo: { increment: 1 }, editedAt: new Date() },
-              select: { revisionNo: true },
-            });
-            await tx.expertReviewRevision.create({
-              data: {
-                reviewId: id,
-                revisionNo: bumped.revisionNo - 1,
-                rating: current.rating,
-                reviewDescription: current.reviewDescription,
-                afterPublicReply:
-                  current.repliedAt !== null && current.replyDeletedAt === null,
-              },
-            });
-          }
-
-          const updated = await tx.expertReview.update({
-            where: { id: id },
-            data: {
-              rating: body.rating,
-              reviewDescription: body.reviewDescription,
-              isAnonymous: body.isAnonymous,
-              ...resolveRatingCausePatch(
-                body.rating ?? current.rating,
-                body.ratingCause,
-              ),
-            },
-            select: publicReviewSelect,
-          });
-
-          await recomputeConsultantRating(tx, review.expertProfileId);
-
-          return updated;
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      ),
-    );
-
-    purgeReviewSurfaces(review.expertProfileId);
-
-    return NextResponse.json(sanitisePublicReview(updatedReview), {
-      status: 200,
-    });
-  } catch (error) {
-    if (error instanceof ModeratedReviewError) {
-      return NextResponse.json(
-        {
-          error:
-            "This review was removed by our moderation team and can't be edited.",
-        },
-        { status: 409 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    console.error("Error updating review:", error);
-    return NextResponse.json(
-      { error: "Internal Server Error" },
-      { status: 500 },
-    );
-  }
 }
 
 export async function DELETE(

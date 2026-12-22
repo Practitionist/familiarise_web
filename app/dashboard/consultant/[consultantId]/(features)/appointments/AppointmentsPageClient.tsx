@@ -194,16 +194,22 @@ export default function AppointmentsPageClient({
   const adapter = useConsultantAppointmentsAdapter(consultantId);
 
   const viewerUserId = useSession().data?.user?.id ?? null;
+  // Mapped at the adapter's clock tick: a row's tab, next session and
+  // schedule actions move on with the time, not only when the data changes.
+  const { now } = adapter;
   const vms = useMemo(
     () =>
-      mapConsultantAppointments({
-        appointments: appointments ?? [],
-        scheduledTrials: trialsData ?? [],
-        unscheduledClasses: classEventsData ?? [],
-        unscheduledWebinars: webinarEventsData ?? [],
-        consultantId,
-        viewerUserId,
-      }),
+      mapConsultantAppointments(
+        {
+          appointments: appointments ?? [],
+          scheduledTrials: trialsData ?? [],
+          unscheduledClasses: classEventsData ?? [],
+          unscheduledWebinars: webinarEventsData ?? [],
+          consultantId,
+          viewerUserId,
+        },
+        now,
+      ),
     [
       appointments,
       trialsData,
@@ -211,6 +217,7 @@ export default function AppointmentsPageClient({
       webinarEventsData,
       consultantId,
       viewerUserId,
+      now,
     ],
   );
 

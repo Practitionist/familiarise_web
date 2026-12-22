@@ -164,3 +164,53 @@ describe("monthSummary", () => {
     ]).toEqual([false, true, false]);
   });
 });
+
+describe("a day the event takes no more sessions on", () => {
+  const day = new Date(2026, 10, 20, 12);
+  const input = {
+    audience: "host" as const,
+    data: { "2026-11-20": atoms(9, 12) } as never,
+    zone: "UTC",
+    sessionMinutes: 60,
+    nowMs: DAY_START - 24 * HOUR,
+    leadMs: 0,
+  };
+  const hours = (options: { startMs: number }[]) =>
+    options.map((o) => (o.startMs - DAY_START) / HOUR);
+
+  it("offers a host no start that falls on it, judged in the event's own zone", () => {
+    expect(hours(optionsForDay(day, input))[0]).toBe(0);
+    // 20 November in Kolkata ends at 18:30 UTC; a later start is on the 21st there.
+    const kept = optionsForDay(day, {
+      ...input,
+      fullDays: { zone: "Asia/Kolkata", days: new Set(["2026-11-20"]) },
+    });
+    expect(hours(kept)[0]).toBe(18.5);
+    expect(hours(kept).at(-1)).toBe(23.5);
+  });
+
+  it("offers a start on the last allowed start though the session ends after it, and none later", () => {
+    // A 60-minute session may start at 10:00, the deadline, and end at 11:00.
+    const kept = optionsForDay(day, {
+      ...input,
+      latestStartMs: DAY_START + 10 * HOUR,
+    });
+    expect(hours(kept).at(-1)).toBe(10);
+    // Bounding the session's end instead hides the last hour of starts.
+    const byEnd = optionsForDay(day, {
+      ...input,
+      allowedEndMs: DAY_START + 10 * HOUR,
+    });
+    expect(hours(byEnd).at(-1)).toBe(9);
+  });
+
+  it("shows the day in the month as having no free time", () => {
+    expect(monthSummary([day], input).get("2026-11-20")).toBe(true);
+    expect(
+      monthSummary([day], {
+        ...input,
+        fullDays: { zone: "UTC", days: new Set(["2026-11-20"]) },
+      }).get("2026-11-20"),
+    ).toBe(false);
+  });
+});

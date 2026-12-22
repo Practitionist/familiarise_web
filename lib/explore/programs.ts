@@ -49,13 +49,9 @@ export interface ClassInstance {
 }
 
 type ProgramConsultantProfile = {
-  /** #1300 — the two published scores. NULL on either means SUPPRESSED, which a
-   *  card must render as nothing rather than as 0.0. Resolve with
-   *  `displayedScore` from lib/reviews, preferring GROUP on a program card. */
-  publishedRatingOneToOne?: number | null;
-  publishedRatingGroup?: number | null;
-  ratedClientsOneToOne?: number;
-  ratedEventsGroup?: number;
+  /** The host's published person score; NULL below the reviewer gate, never 0.0. */
+  publishedRating?: number | null;
+  ratedReviewerCount?: number;
   headline?: string | null;
   user?: {
     name?: string | null;
@@ -129,6 +125,32 @@ export function generateProgramImageUrl(dbImageUrl?: string | null): string {
 
 export function isClassProgram(program: Program): program is ClassPlanProgram {
   return program.type === "class";
+}
+
+/** The star a program card shows. */
+export interface ProgramScore {
+  score: number;
+  reviewers: number;
+  /** True when the plan is below the gate and this is the host's person score. */
+  instructor: boolean;
+}
+
+/** The plan's own score, else the host's person score labelled as the instructor's, else nothing. */
+export function programScore(program: Program): ProgramScore | null {
+  if (typeof program.publishedRating === "number")
+    return {
+      score: program.publishedRating,
+      reviewers: program.ratedReviewerCount,
+      instructor: false,
+    };
+  const host = program.expertProfile;
+  if (typeof host?.publishedRating === "number")
+    return {
+      score: host.publishedRating,
+      reviewers: host.ratedReviewerCount ?? 0,
+      instructor: true,
+    };
+  return null;
 }
 
 // `filterAndSortPrograms` and `getUniqueLevels` used to re-filter search/level

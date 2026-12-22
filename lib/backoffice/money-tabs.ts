@@ -30,7 +30,7 @@ const SECTIONS: Record<MoneyTabKey, Omit<MoneyTab, "key">> = {
   payments: { label: "Payments", surface: "payments.read" },
   refunds: { label: "Refunds", surface: "refunds.read" },
   disputes: { label: "Disputes", surface: "disputes.read" },
-  // Its Earnings, Organisations and Approvals tabs each check their own surface.
+  // Its Earnings and Organisations tabs each check their own surface.
   payouts: { label: "Payouts", surface: "payouts.read" },
   audit: { label: "Audit log", surface: "opsLog.read" },
 };

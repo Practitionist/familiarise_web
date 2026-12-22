@@ -25,8 +25,6 @@ jest.mock("../../lib/stream-client", () => ({
   isExpectedStreamError: () => false,
 }));
 jest.mock("../../lib/stream/event-channel-service", () => ({
-  addUserToEventChannel: jest.fn(),
-  checkEventChannelExists: jest.fn(),
   removeUserFromEventChannel: jest.fn(),
 }));
 jest.mock("../../lib/novu/service", () => ({

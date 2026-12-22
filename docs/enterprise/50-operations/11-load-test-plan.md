@@ -8,7 +8,7 @@ type: how-to
 
 # Load test plan
 
-> **Run ONLY after the database split; never against the shared database.** Production, previews and dev share one Supabase project today. A load test against it loads production's connection pooler and writes rows next to real data. The split is described in [the database split plan](../../deployment/db-split-plan.md); the dev half (`familiarise-dev`) is what this plan needs, and it is gated on the cutover to versioned migrations. Nothing on this page has been run.
+> **Run only against a target that uses `familiarise-dev`, never against production.** The database split was done on 12 December 2026 ([the database split plan](../../deployment/db-split-plan.md)). A load test still loads the development project's connection pooler and writes rows other people will see. Nothing on this page has been run.
 
 This plan sets the stages, routes, pass criteria and abort rules for the first staged load test of the whole site. It is separate from the booking race harness in [the load gate runbook](09-load-gate-runbook.md): that harness proves booking correctness under concurrency (chaos scenarios 6, 14c and 17), while this plan measures whether the database path survives user-shaped read traffic. The reasoning behind the numbers is in [the capacity ladder](08-capacity-ladder.md) and [the ticker scale-path decision](../../decisions/2026-10-31-ticker-scale-path-and-queue.md): each SQL statement costs about 95 ms between Netlify in Singapore and Supabase in Mumbai, each function instance holds one connection (`PG_POOL_MAX=1`), and Supabase Micro admits 200 pooler clients. The first ceiling is expected at roughly 300 to 500 concurrent users.
 
@@ -25,7 +25,7 @@ This plan sets the stages, routes, pass criteria and abort rules for the first s
 
 Middleware rate-limits public routes per client IP (`RATE_LIMIT_RULES` in `middleware.ts`): 60 requests a minute on consultant search and recordings browse (`searchLimiter`), 30 on `/api/scheduling/availability/*` (`availabilityLimiter`) and 120 on the availability grid (`availabilityGridLimiter`), all in `lib/rate-limit.ts`. A single k6 runner has one IP, so from the first minute it would measure the limiter's 429 answers rather than the database. The only bypass is localhost outside production (`isBypassableIp`), which does not help against a deployed target.
 
-So the run must either spread the load across several source IPs (k6 Cloud load zones, or several runners), or count 429 answers separately and leave them out of the latency criterion. The rate-limit counters live in Upstash Redis and are shared with production, so a run also writes `rl:*` keys that production reads; this is a second reason to give previews their own Redis database before the run (optional line in the split plan).
+So the run must either spread the load across several source IPs (k6 Cloud load zones, or several runners), or count 429 answers separately and leave them out of the latency criterion. The rate-limit counters live in Upstash Redis. Previews and branch deploys use their own database (`familiarise-e2e`, [vendor environment separation](../../deployment/vendor-environment-separation.md) section 3.2), so a run's `rl:*` keys never reach production's.
 
 ## Stages
 

@@ -37,6 +37,10 @@ jest.mock("@/lib/api/plans/plan-edit-guard", () => ({
   assertSubscriptionPlanFloor: jest.fn(),
   planEditRefusal: jest.fn(() => null),
 }));
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("@/utils/contentValidation", () =>
   jest.requireActual("../fixtures/content-validation-stub"),

@@ -70,21 +70,23 @@ function loadTicker(): Ticker {
 describe("cron-tick targetRequest", () => {
   const base = "https://site.test";
 
-  it("leaves release-earnings on the fifteen-second default and gives abandoned-payments 20 s", () => {
+  it("leaves release-earnings on the fifteen-second default and gives abandoned-payments 24 s", () => {
     expect(targetRequest(base, "release-earnings")).toEqual({
       url: "https://site.test/api/cleanup/release-earnings?limit=50",
       timeoutMs: 15_000,
     });
+    // The sweep starts units until 16 s, so the last one needs room to finish.
     expect(targetRequest(base, "abandoned-payments")).toEqual({
       url: "https://site.test/api/cleanup/abandoned-payments?limit=10",
-      timeoutMs: 20_000,
+      timeoutMs: 24_000,
     });
   });
 
   // Booking sweeps with per-row outbox staging or gateway refunds get the 20 s
-  // tier; the other two keep the 15 s default.
-  it("gives the outbox-staging and refund sweeps 20 s, the rest 15 s", () => {
-    expect(targetRequest(base, "appointment-reminders").timeoutMs).toBe(20_000);
+  // tier, the reminders that page until the 16 s start deadline get 24 s, and
+  // the other two keep the 15 s default.
+  it("gives the paging reminders 24 s, the refund sweeps 20 s, the rest 15 s", () => {
+    expect(targetRequest(base, "appointment-reminders").timeoutMs).toBe(24_000);
     expect(targetRequest(base, "expire-stale-requests").timeoutMs).toBe(20_000);
     expect(targetRequest(base, "reschedule-proposals").timeoutMs).toBe(20_000);
     expect(targetRequest(base, "expire-unpaid-trials").timeoutMs).toBe(15_000);
@@ -100,7 +102,7 @@ describe("cron-tick targetRequest", () => {
   it("bounds every one of the five booking sweeps with an explicit bite", () => {
     expect(targetRequest(base, "appointment-reminders")).toEqual({
       url: "https://site.test/api/cleanup/appointment-reminders?limit=25",
-      timeoutMs: 20_000,
+      timeoutMs: 24_000,
     });
     expect(targetRequest(base, "expire-stale-requests")).toEqual({
       url: "https://site.test/api/cleanup/expire-stale-requests?limit=20",

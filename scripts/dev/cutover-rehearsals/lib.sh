@@ -6,7 +6,6 @@
 REH_PG="${REH_PG:-/opt/homebrew/opt/postgresql@17/bin}"
 REH_ROOT="$(git rev-parse --show-toplevel)"
 REH_ALL=()
-REH_HEAVY_LOCK="${REH_HEAVY_LOCK:-/tmp/fw-heavy.lock}"
 export PRISMA_HIDE_UPDATE_MESSAGE=1 CHECKPOINT_DISABLE=1
 
 reh_die() { echo "rehearsal: $*" >&2; exit 1; }

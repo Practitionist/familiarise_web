@@ -17,14 +17,31 @@ import {
   type ControlPlaneReader,
 } from "../../lib/stream/control-plane-drift";
 import {
-  CO_PRESENTER_GRANTS,
   desiredEventTypesByProduct,
   expectedWebhookUrl,
+  intendedDefaultCallTypeGrants,
 } from "../../lib/stream/control-plane-contract";
+import {
+  CHANNEL_MODERATOR_KEPT,
+  INTENDED_CHAT_USER,
+  liveDefaultCallType,
+} from "../fixtures/stream-live-grants";
 
 const APP_URL = "https://familiarisenow.com";
 
 type Grants = Record<string, string[]>;
+
+const inUseChat = (): Grants => ({
+  user: [...INTENDED_CHAT_USER],
+  channel_moderator: [...CHANNEL_MODERATOR_KEPT],
+  admin: ["create-channel", "truncate-channel", "update-channel-members"],
+});
+const unusedChat = (): Grants => ({
+  user: [],
+  channel_member: [],
+  channel_moderator: [],
+  admin: ["create-channel"],
+});
 
 function compliantState() {
   const byProduct = desiredEventTypesByProduct();
@@ -37,9 +54,9 @@ function compliantState() {
     event_types: [...byProduct[product]],
   });
   const unused: Grants = {
-    user: ["read-call", "send-audio"],
-    guest: ["read-call"],
-    call_member: ["read-call"],
+    user: [],
+    guest: [],
+    call_member: [],
     admin: ["create-call", "join-call", "start-recording"],
   };
   return {
@@ -49,24 +66,27 @@ function compliantState() {
       reminders_interval: 1800,
       channel_configs: { messaging: { reminders: true, read_events: true } },
     },
-    roles: [{ name: "co_presenter" }],
-    messaging: {
-      user: ["read-channel", "remove-own-channel-membership-owner"],
-      admin: ["truncate-channel", "update-channel-members-owner"],
-    } as Grants,
+    roles: [{ name: "co_presenter" }, { name: "viewer" }],
+    chat: {
+      messaging: inUseChat(),
+      team: inUseChat(),
+      agent: unusedChat(),
+      commerce: unusedChat(),
+      gaming: unusedChat(),
+      livestream: unusedChat(),
+    } as Record<string, Grants>,
     types: {
       default: {
-        grants: {
-          user: ["read-call", "remove-call-member-owner"],
-          call_member: ["join-call", "update-call-member-owner"],
-          co_presenter: [...CO_PRESENTER_GRANTS],
+        grants: intendedDefaultCallTypeGrants({
           admin: ["create-call", "end-call"],
-        } as Grants,
+        }),
         settings: { session: { inactivity_timeout_seconds: 300 } },
       },
       livestream: { grants: structuredClone(unused) },
       audio_room: { grants: structuredClone(unused) },
       development: { grants: structuredClone(unused) },
+      audio_call: { grants: structuredClone(unused) },
+      agent: { grants: structuredClone(unused) },
     } as Record<
       string,
       {
@@ -86,7 +106,7 @@ function readerFor(
     video: {
       getCallType: async ({ name }) => state.types[name],
     },
-    getMessagingGrants: async () => state.messaging,
+    getChatTypeGrants: async (type) => state.chat[type],
   };
 }
 
@@ -157,19 +177,158 @@ describe("detectStreamControlPlaneDrift", () => {
 
   it("flags a user role still holding an owner-scoped member or history grant on messaging", async () => {
     const state = compliantState();
-    state.messaging.user.push("update-channel-members-owner");
+    state.chat.messaging.user.push("update-channel-members-owner");
     expect((await detect(state)).findings).toEqual([
       "channel_type:messaging:grant:user:update-channel-members-owner",
     ]);
   });
 
-  it("flags a missing co_presenter grant and a missing role", async () => {
+  it("flags create-channel, a creator grant and a structural moderator grant on both types in use", async () => {
     const state = compliantState();
-    state.types.default.grants.co_presenter = CO_PRESENTER_GRANTS.slice(1);
-    state.roles = [];
-    const { findings } = await detect(state);
-    expect(findings).toContain("call_type:default:grant:co_presenter:differs");
-    expect(findings).toContain("role:co_presenter:missing");
+    for (const type of ["messaging", "team"]) {
+      state.chat[type].user.push("create-channel", "truncate-channel-owner");
+      state.chat[type].channel_moderator.push("update-channel-members");
+    }
+    expect((await detect(state)).findings).toEqual(
+      ["messaging", "team"].flatMap((type) => [
+        `channel_type:${type}:grant:channel_moderator:update-channel-members`,
+        `channel_type:${type}:grant:user:create-channel`,
+        `channel_type:${type}:grant:user:truncate-channel-owner`,
+      ]),
+    );
+  });
+
+  it("flags any end-user grant on an unused chat type", async () => {
+    const state = compliantState();
+    state.chat.gaming.user.push("create-channel");
+    state.chat.livestream.channel_member.push("read-channel");
+    expect((await detect(state)).findings).toEqual([
+      "channel_type:gaming:grant:user:create-channel",
+      "channel_type:livestream:grant:channel_member:read-channel",
+    ]);
+  });
+
+  it("flags reach and billable grants on audio_call and agent", async () => {
+    const state = compliantState();
+    state.types.audio_call.grants.user.push("create-call", "start-recording");
+    state.types.agent.grants.call_member.push("join-call");
+    expect((await detect(state)).findings).toEqual([
+      "call_type:audio_call:grant:user:create-call",
+      "call_type:audio_call:grant:user:start-recording",
+      "call_type:agent:grant:call_member:join-call",
+    ]);
+  });
+
+  it("flags a creator-scoped update or member grant on default", async () => {
+    const state = compliantState();
+    state.types.default.grants.user.push("update-call-settings-owner");
+    state.types.default.grants.call_member.push(
+      "update-call-permissions-owner",
+      "remove-call-member-owner",
+    );
+    expect((await detect(state)).findings).toEqual([
+      "call_type:default:grant:call_member:remove-call-member-owner",
+      "call_type:default:grant:call_member:update-call-permissions-owner",
+      "call_type:default:grant:user:update-call-settings-owner",
+    ]);
+  });
+
+  type State = ReturnType<typeof compliantState>;
+  it.each<[string, (s: State) => void, string]>([
+    [
+      "a user who is not a member holding read-call on default",
+      (s) => s.types.default.grants.user.push("read-call"),
+      "call_type:default:grant:user:read-call",
+    ],
+    [
+      "a guest holding read-call on default",
+      (s) => (s.types.default.grants.guest = ["read-call"]),
+      "call_type:default:grant:guest:read-call",
+    ],
+    [
+      "call_member holding list-transcriptions",
+      (s) => s.types.default.grants.call_member.push("list-transcriptions"),
+      "call_type:default:grant:call_member:list-transcriptions",
+    ],
+    [
+      "update-call-member-role-owner on default",
+      (s) =>
+        s.types.default.grants.call_member.push(
+          "update-call-member-role-owner",
+        ),
+      "call_type:default:grant:call_member:update-call-member-role-owner",
+    ],
+    [
+      "a channel-owner-scoped grant on user",
+      (s) => s.chat.team.user.push("read-channel-owner"),
+      "channel_type:team:grant:user:read-channel-owner",
+    ],
+    [
+      "channel_moderator holding ban",
+      (s) => s.chat.messaging.channel_moderator.push("ban-channel-member"),
+      "channel_type:messaging:grant:channel_moderator:ban-channel-member",
+    ],
+    [
+      "channel_moderator holding slow mode",
+      (s) => s.chat.team.channel_moderator.push("update-channel-cooldown"),
+      "channel_type:team:grant:channel_moderator:update-channel-cooldown",
+    ],
+    [
+      "an unused call type with any end-user grant",
+      (s) => s.types.audio_call.grants.call_member.push("read-call"),
+      "call_type:audio_call:grant:call_member:read-call",
+    ],
+  ])("flags %s", async (_name, mutate, finding) => {
+    const state = compliantState();
+    mutate(state);
+    expect((await detect(state)).findings).toEqual([finding]);
+  });
+
+  it.each(["co_presenter", "viewer"])(
+    "a missing %s role is a finding, and so are its missing grants",
+    async (role) => {
+      const state = compliantState();
+      state.roles = state.roles.filter((r) => r.name !== role);
+      delete state.types.default.grants[role];
+      const { findings } = await detect(state);
+      expect(findings).toContain(`role:${role}:missing`);
+      expect(findings).toContain(`call_type:default:grant:${role}:-join-call`);
+    },
+  );
+
+  describe("while the live app still holds the grants the last apply removes", () => {
+    const beforeRemoval = () => {
+      const state = compliantState();
+      const { call_member, co_presenter } = liveDefaultCallType();
+      Object.assign(state.types.default.grants, { call_member, co_presenter });
+      return state;
+    };
+
+    it("lists them as planned and sends nothing", async () => {
+      const result = await detect(beforeRemoval());
+      expect(result).toMatchObject({ drifted: false, findings: [] });
+      expect(result.plannedRemovals).toHaveLength(8);
+      expect(result.plannedRemovals).toContain(
+        "call_type:default:grant:call_member:mute-users-owner",
+      );
+      expect(mockReportMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["an extra call_member grant", "call_member", "end-call"],
+      ["a planned grant on another role", "viewer", "transcode"],
+      ["a wider scope of a planned grant", "call_member", "mute-users"],
+    ])("still reports %s", async (_what, role, perm) => {
+      const state = beforeRemoval();
+      state.types.default.grants[role] = [
+        ...state.types.default.grants[role],
+        perm,
+      ];
+      expect((await detect(state)).findings).toEqual([
+        `call_type:default:grant:${role}:${perm}`,
+      ]);
+      expect(mockReportMessage).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("flags broad member grants, the inactivity timeout and guest creation", async () => {

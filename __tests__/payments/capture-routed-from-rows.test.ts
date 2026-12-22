@@ -172,6 +172,7 @@ describe("a capture whose payment carries no notes", () => {
       },
       PAY,
       50_000,
+      ORDER,
     );
     expect(handlePaymentSuccess).not.toHaveBeenCalled();
   });
@@ -197,6 +198,7 @@ describe("a capture whose payment carries no notes", () => {
       { type: "invoice_payment", invoiceId: "inv-1", organizationId: "org-1" },
       PAY,
       50_000,
+      ORDER,
     );
   });
 
