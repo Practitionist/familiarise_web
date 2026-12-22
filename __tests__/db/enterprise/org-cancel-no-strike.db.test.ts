@@ -1,9 +1,6 @@
 /**
- * Who a cancel of an organisation's booking is recorded against, on real Postgres, for
- * every kind the appointment cancel ends. A member who runs the organisation cancels for
- * it: no strike, and neither the booking page nor a notice names the plan's expert, even
- * when that member used to be the expert. The expert's own cancel is a strike in their
- * name. The learner's refund is the same either way.
+ * A cancel for the organisation is no strike and names no expert; the active expert's own
+ * is and does. The learner's refund is the same for every kind of booking.
  */
 import "../booking/harness-cancel-route";
 jest.mock("../../../lib/email/render", () =>
