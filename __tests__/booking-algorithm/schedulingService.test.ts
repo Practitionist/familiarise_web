@@ -116,7 +116,10 @@ function makeMockTx() {
       // #1554 — the roster read behind the top-up's re-seat.
       findMany: jest.fn().mockResolvedValue([]),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    bookingStatusHistory: {
+      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     appointmentOccurrence: {
       update: jest.fn(),
       updateMany: jest.fn(),

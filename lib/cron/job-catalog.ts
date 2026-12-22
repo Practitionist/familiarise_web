@@ -1,3 +1,4 @@
+import { MANUAL_RUN_WORDS } from "@/lib/backoffice/manual-run-words";
 import {
   CLEANUP_JOB_BUILDERS,
   getCleanupJobHandlers,
@@ -15,12 +16,17 @@ import {
 /** Money-list jobs that only expire unpaid orders and links; a reason is enough to run them. */
 const NO_TYPED_CONFIRM = new Set(["cleanup-abandoned-payments"]);
 
-/** A money job asks for a typed phrase: "RUN PAYOUTS" for the payout pair, else its own slug. */
+/**
+ * What Run now asks an operator to type: the word the route requires for a job that can refund, pay or
+ * cancel for people. Any other money job asks in the dialog alone: "RUN PAYOUTS" for a payout job, else its slug.
+ */
 export function runConfirmPhrase(job: {
   id: string;
   jobName: string;
   category: JobCategory;
 }): string | null {
+  const word = MANUAL_RUN_WORDS[job.id];
+  if (word) return word;
   if (
     !FINANCIAL_JOB_NAMES.has(job.jobName) ||
     NO_TYPED_CONFIRM.has(job.jobName)

@@ -355,7 +355,11 @@ describe("the success paths", () => {
     });
 
     const res = await POST(
-      refundRequest({ classId: "class_1", reason: "cancelled again" }),
+      refundRequest({
+        classId: "class_1",
+        reason: "cancelled again",
+        confirm: "REFUND",
+      }),
       ROUTE,
     );
 
@@ -380,7 +384,11 @@ describe("the whole-event refund's audit row", () => {
     });
 
     const res = await POST(
-      refundRequest({ classId: "class_1", reason: "class cancelled" }),
+      refundRequest({
+        classId: "class_1",
+        reason: "class cancelled",
+        confirm: "REFUND",
+      }),
       ROUTE,
     );
 
@@ -415,7 +423,11 @@ describe("a whole-event refund a held refund marker refuses", () => {
     );
 
     const res = await POST(
-      refundRequest({ classId: "cls_1", reason: "class cancelled" }),
+      refundRequest({
+        classId: "cls_1",
+        reason: "class cancelled",
+        confirm: "REFUND",
+      }),
       ROUTE,
     );
 

@@ -73,7 +73,7 @@ For every case that moves money, check and record each surface:
 - After 03–07 have produced their bookings. 01 → 02 → 03 → 04 → 05. Within a file, cases are ordered to share bookings.
 - **Local only (`[local]`):** Mock Pay exists only in `next dev` (`isMockPayment` is honoured only when `NODE_ENV=development`). Approval pay links and trial pay links have **no** mock path; paying them needs Razorpay test mode or an owner-run webhook replay.
 - **Webhook cases (MO-63…MO-68, MO-70, MO-71):** BLOCKED (no gateway) on a preview; locally they need test keys, the webhook secret and the owner to sign and post deliveries. MO-72 is an owner-run test-mode purchase through the browser (local, test keys); its webhook door needs a tunnel.
-- **Sweeps:** NEEDS-OWNER-RUN off production. Owner command shape: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cleanup/<slug>?limit=50`. See [12's README](../12-sweeps-background-jobs/README.md) for slugs and the shared-database caveat.
+- **Sweeps:** NEEDS-OWNER-RUN off production. Owner command shape: `curl -X POST -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cleanup/<slug>?limit=50`. See [12's README](../12-sweeps-background-jobs/README.md) for slugs, and for what a local run does to the shared dev database.
 - **QA-ONLY emulations** (MO-38, MO-49, MO-56–MO-59, MO-65, MO-66) write money columns on QA mock rows only, with owner approval, and are reverted at MO-73.
 
 ## Salvaged from `prompts/booking-algorithm-tests/`

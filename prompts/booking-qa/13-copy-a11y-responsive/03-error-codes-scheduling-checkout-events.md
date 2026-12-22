@@ -198,9 +198,9 @@
 
 ## UX-68 — `ENROLMENT_CLOSED` and `CLASS_PRICE_CHANGED`
 
-**Trigger:** CL-32 (after the cutoff); CL-31 race (a session starts during a late-join checkout).
+**Trigger:** CL-32 (after the cutoff); CL-31 race (a session starts while a late-join checkout page is open).
 
-**Expect:** "Enrolment for this batch has closed. Please choose a batch that has not started yet."; "A session of this batch started while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged."
+**Expect:** "Enrolment for this batch has closed. Please choose a batch that has not started yet."; "The sessions on offer for this batch changed while you were checking out. Please check the sessions and the price, then confirm again. You have not been charged.", after which the page shows the new sessions and price with its own notice. A session that starts in the instant between the request's pricing and its commit keeps "A session of this batch started while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged."
 
 **Probe further:** "batch" appears only here; everywhere else it's "class". **COPY** (P3).
 

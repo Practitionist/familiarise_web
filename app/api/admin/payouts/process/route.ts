@@ -1,10 +1,13 @@
 /**
  * POST /api/admin/payouts/process — disburse every APPROVED payout within a
- * request-bound run, whoever approved it. ADMIN, step-up, a reason and an ops log row.
+ * request-bound run, whoever approved it. ADMIN, step-up, a reason, the typed PAY (always: a run
+ * pays many payouts) and an ops log row.
  * A retry is safe: each payout leaves APPROVED through its own CAS claim.
  */
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
   processApprovedPayouts,
@@ -14,7 +17,7 @@ import {
 export const POST = withOpsAction(
   "payouts.manage",
   "payout.process",
-  {},
+  requiredConfirmShape(TYPED_CONFIRM_WORDS.pay),
   {
     mode: "gateway",
     target: () => ({ kind: "PayoutRun", id: "approved" }),

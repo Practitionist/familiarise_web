@@ -34,7 +34,7 @@ import {
   BACKFILL_BATCH,
   backfillChatChannelMarks,
   listUnmanagedChannels,
-} from "../../scripts/stream/backfill-chat-channel-marks";
+} from "../../scripts/backfill/backfill-chat-channel-marks";
 
 const ids = (prefix: string, n: number) =>
   Array.from({ length: n }, (_, i) => ({

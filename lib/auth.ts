@@ -59,6 +59,7 @@ import {
   refreshSessionLifetime,
   sessionMaxAgeMs,
 } from "@/lib/auth/session-lifetime";
+import { refuseErasedSession } from "@/lib/auth/refuse-erased-session";
 import { supersededSessionRevocation } from "@/lib/auth/supersede-session";
 import { breachedPasswordCheck } from "@/lib/auth/password-policy";
 import { networkPrefix, signInThrottle } from "@/lib/auth/account-throttle";
@@ -509,10 +510,11 @@ export const auth = betterAuth({
           };
         },
         after: async (session, ctx) => {
-          await recordSessionStart(
+          const live = await recordSessionStart(
             sessionSnapshot(session),
             ctx?.headers ?? ctx?.request?.headers,
           );
+          await refuseErasedSession(session, live);
         },
       },
       // Every Better Auth delete (sign-out, an expired cookie, its revoke

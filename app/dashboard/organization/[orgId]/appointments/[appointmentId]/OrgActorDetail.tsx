@@ -22,6 +22,7 @@ import {
 } from "@/lib/appointments/booking-status";
 import { orgActorStatus } from "@/lib/appointments/org-actor-status";
 import { humanizeEnum } from "@/lib/ui/tone";
+import { outageRefundLine } from "@/lib/appointments/payment-display";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   CancelRefundPreviewSchema,
@@ -150,7 +151,7 @@ function RefundQuote({ appointmentId }: Readonly<{ appointmentId: string }>) {
           quote.data.currency,
         )}
       </span>{" "}
-      ({quote.data.refundPct}%).
+      ({quote.data.refundPct}%).{outageRefundLine(quote.data)}
     </p>
   );
 }

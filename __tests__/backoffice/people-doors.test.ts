@@ -32,7 +32,12 @@ jest.mock("../../lib/auth-helpers", () => {
       role === "ADMIN" || role === "STAFF",
     requireBackofficeSurface: async (surface: "users.verify") =>
       hasBackofficePermission(mockRole.current, surface)
-        ? { session: { user: { id: "op-1", role: mockRole.current } } }
+        ? {
+            session: {
+              user: { id: "op-1", role: mockRole.current },
+              session: { createdAt: new Date() },
+            },
+          }
         : {
             error: NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
           },
@@ -391,6 +396,7 @@ describe("what the controls send is what the doors accept", () => {
           actionType: "USER_SUSPENDED",
           reason: REASON,
           suspensionDays: 7,
+          confirm: "CANCEL",
         }),
       ),
       params("reportId"),

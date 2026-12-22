@@ -24,7 +24,7 @@ import {
 } from "../../lib/stream-client";
 import { CALL_MEMBER_ROLE, STREAM_CALL_TYPE } from "../../lib/stream/call-cid";
 import { canonical } from "../../lib/stream/config-fingerprint";
-import { openCallMembersCanJoin } from "./backfill-call-member-role";
+import { openCallMembersCanJoin } from "../backfill/backfill-call-member-role";
 import {
   CUSTOM_CALL_ROLES,
   END_CALL,
@@ -126,7 +126,7 @@ async function requireMembersCanJoin(
       `\nacross ${scan.callsWithUncoveredMembers.length} call(s) do NOT hold a role that can join.` +
       formatAffectedCallsSuffix(scan.callsWithUncoveredMembers) +
       `\n\nBackfill the role first, then re-run:` +
-      `\n  npx tsx scripts/stream/backfill-call-member-role.ts --apply\n`,
+      `\n  npx tsx scripts/backfill/backfill-call-member-role.ts --apply\n`,
   );
   return false;
 }

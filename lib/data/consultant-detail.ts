@@ -7,11 +7,15 @@ import {
 } from "@/lib/api/plans/visibility";
 import { planClientsFull } from "@/lib/booking/plan-demand";
 import {
-  readExpertReviewSummary,
+  readPublicReviewSummary,
   readPublicReviewsPage,
-  type ExpertReviewSummary,
+  type PublicReviewSummary,
 } from "@/lib/data/expert-reviews";
 import { publicCertificationSelect } from "@/lib/data/consultant-public";
+import {
+  PUBLIC_REVIEW_WHERE,
+  publicExpertReviewsWhere,
+} from "@/lib/reviews-plan";
 import { isId } from "@/schemas/common/id";
 import { liveCustomWindowWhere } from "@/lib/scheduling/past-windows";
 
@@ -41,7 +45,12 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       experience: true,
       // #1554 — the visible review count, live rows only; the blended
       // `reviewCount` column is gone with the reset.
-      _count: { select: { reviews: { where: { deletedAt: null } } } },
+      // "Reviews (N)" counts what the public list shows.
+      _count: {
+        select: {
+          reviews: { where: { deletedAt: null, AND: [PUBLIC_REVIEW_WHERE] } },
+        },
+      },
       // The published score (NULL below the reviewer gate) and its distinct reviewers.
       publishedRating: true,
       ratedReviewerCount: true,
@@ -183,11 +192,17 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
 
 /** The profile's first page of reviews, newest first; later pages come from `GET /api/user/reviews`. */
 export const getConsultantReviews = cache((consultantProfileId: string) =>
-  readPublicReviewsPage(prisma, { expertProfileId: consultantProfileId }),
+  readPublicReviewsPage(
+    prisma,
+    publicExpertReviewsWhere({ expertProfileId: consultantProfileId }),
+  ),
 );
 
-/** The star breakdown, from one grouped read over every live review. */
+/** The star breakdown, from one grouped read over every review the public list may show. */
 export const getConsultantReviewSummary = cache(
-  (consultantProfileId: string): Promise<ExpertReviewSummary> =>
-    readExpertReviewSummary(prisma, consultantProfileId),
+  (consultantProfileId: string): Promise<PublicReviewSummary> =>
+    readPublicReviewSummary(
+      prisma,
+      publicExpertReviewsWhere({ expertProfileId: consultantProfileId }),
+    ),
 );

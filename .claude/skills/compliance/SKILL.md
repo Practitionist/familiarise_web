@@ -166,7 +166,13 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   `USER_ERASURE_PROCESSED` audit row names the membership
   (`targetOrgMembershipId`) and the status the erasure replaced
   (`details.previousStatus`), read from the memberships the scrub locks right
-  after the `User` row (lock order: user row, membership rows, expert profile);
+  after the `User` row (lock order: user row, membership rows, expert profile;
+  a door that creates a membership or brings back a `REMOVED` one calls
+  `lockUnerasedUserTx(tx, userId, "key")` as its transaction's first statement
+  and refuses on false, or uses `"write"` when it also updates the user row;
+  a new session is checked after its insert by `refuseErasedSession`, and
+  `claimOnboardingCompletion` matches only `erasedAt: null`, so a new writer of
+  a person's details carries one of the two guards);
   the chat reconciler reads it, and a row pruned
   after its two-year `SYSTEM` retention reads as a departure. An
   async vendor delete follows the same shape: a durable intent before the call,
@@ -229,9 +235,9 @@ an invalid officer configuration that must still allow eligible admins to stage.
 
 Retention and deadline workers preserve the original caller `startedAt` across maintenance checks, lease admission and batch slices. Check the budget after awaited selection/officer/chat work before admitting another write; timeouts leave continuation visible. Keep the existing consent-delete gate and stored retention deadlines. [Worker contracts and verification](../../../docs/jobs/compliance-retention-workers.md) also document the ticker owner and operator recovery.
 
-## Environments share one database
+## Which database each environment uses
 
-Every preview, the branch deploy and local development read and write production's rows, so treat a QA identity as a production identity: real operators keep 2FA on every deployment, only the exempt list in `lib/auth/qa-accounts.ts` skips it off production, and the seeded TOTP operators are repaired only by the owner with `scripts/auth/repair-qa-operator-2fa.ts --apply`. The vendor × environment matrix is [docs/start-here/10-environment-split.md](../../../docs/start-here/10-environment-split.md).
+Production reads `familiarise-prod`. Deploy previews, the `dev` branch deploy, local checkouts and CI share `familiarise-dev`, so another person's rows there are not yours to change, and anything in it that looks like a real person is treated as private. A preview is a public URL: real operators keep 2FA on every deployment, only the exempt list in `lib/auth/qa-accounts.ts` skips it off production, and the seeded TOTP operators are repaired only by the owner with `scripts/auth/repair-qa-operator-2fa.ts --apply`. The vendor × environment matrix is [docs/start-here/10-environment-split.md](../../../docs/start-here/10-environment-split.md).
 
 ## Retention windows
 

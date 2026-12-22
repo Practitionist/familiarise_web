@@ -228,7 +228,7 @@ const click = (
   refundToSource(
     new NextRequest("https://x.test/api/admin/refunds/parked-capture", {
       method: "POST",
-      body: JSON.stringify({ gatewayPaymentId, ...body }),
+      body: JSON.stringify({ gatewayPaymentId, confirm: "REFUND", ...body }),
     }),
     { params: Promise.resolve({}) },
   );
@@ -697,7 +697,7 @@ it("the trace of a capture no order names, opened by its gateway payment id, sho
   const statuses = trace?.rows.map((r) => r.status) ?? [];
   expect(statuses).toEqual(
     expect.arrayContaining([
-      "Capture parked: no booking can take it",
+      "Capture parked: no booking or invoice can take it",
       "Refund to source succeeded",
       "Parked capture refunded in full",
       "Console: refund.parked-capture",

@@ -33,9 +33,11 @@ jest.mock("@sentry/nextjs", () => ({
 }));
 
 import type { Tx } from "@/lib/prisma";
+import { deriveTransactionId } from "@/lib/novu/outbox";
 import {
   loadAppointmentForEmails,
   stagePaymentSuccessBells,
+  subscriptionBoughtKey,
   type PaymentWithUser,
 } from "@/lib/payments/webhooks/staged-emails";
 
@@ -70,12 +72,33 @@ const PAYMENT = {
   user: { id: "booker-1", name: "Riya", learnerProfile: null },
 } as unknown as PaymentWithUser;
 
-function confirmationTx() {
-  const upserts: Array<{
-    create: { workflowId: string; recipients: string[] };
-  }> = [];
+// A subscription bought at checkout: its placeholder booking has no session yet.
+const SUBSCRIPTION_ROW = {
+  ...APPOINTMENT_ROW,
+  occurrences: [],
+  consultation: null,
+  mentorship: {
+    mentorshipPlan: {
+      title: "Weekly coaching",
+      expertProfile: { user: { id: "host-1", name: "Arjun" } },
+    },
+  },
+};
+
+type Upsert = {
+  create: {
+    workflowId: string;
+    recipients: string[];
+    transactionId: string;
+    payload: Record<string, unknown>;
+  };
+};
+
+function confirmationTx(row: unknown = APPOINTMENT_ROW) {
+  const upserts: Upsert[] = [];
+  const read = jest.fn(async (_args: unknown) => row);
   const tx = {
-    appointment: { findUnique: async () => APPOINTMENT_ROW },
+    appointment: { findUnique: read },
     user: {
       findMany: jest.fn(async () => [
         {
@@ -93,16 +116,14 @@ function confirmationTx() {
       ]),
     },
     notificationOutbox: {
-      upsert: jest.fn(
-        async (q: { create: { workflowId: string; recipients: string[] } }) => {
-          upserts.push(q);
-          return { id: `nx-${upserts.length}`, status: "PENDING" };
-        },
-      ),
+      upsert: jest.fn(async (q: Upsert) => {
+        upserts.push(q);
+        return { id: `nx-${upserts.length}`, status: "PENDING" };
+      }),
     },
     orgMembership: {},
   } as unknown as Tx;
-  return { tx, upserts };
+  return { tx, upserts, read };
 }
 
 describe("stagePaymentSuccessBells", () => {
@@ -127,5 +148,41 @@ describe("stagePaymentSuccessBells", () => {
     ]);
     // A booker and host in one time zone share a MULTI row, attempted once.
     expect(staged.map((row) => row.id)).toEqual(["nx-1", "nx-2"]);
+  });
+
+  it("reads the booking in one joined statement", async () => {
+    const { tx, read } = confirmationTx();
+    await loadAppointmentForEmails(tx, "appt-1");
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ relationLoadStrategy: "join" }),
+    );
+  });
+
+  it("tells only the expert of a captured subscription, under the key the checkout rails use", async () => {
+    const { tx, upserts } = confirmationTx(SUBSCRIPTION_ROW);
+    const appointment = await loadAppointmentForEmails(tx, "appt-1");
+    if (!appointment) throw new Error("appointment not loaded");
+
+    await stagePaymentSuccessBells(tx, PAYMENT, appointment, "MENTORSHIP");
+
+    const booked = upserts.filter(
+      (q) => q.create.workflowId === "appointment-booked",
+    );
+    expect(booked).toHaveLength(1);
+    expect(booked[0].create.recipients).toEqual(["host-1"]);
+    expect(booked[0].create.payload).toMatchObject({
+      subscribed: true,
+      consulteeName: "Riya",
+      planTitle: "Weekly coaching",
+    });
+    // One key per payment: the commit that confirms a no-gateway rail stages this same row.
+    expect(booked[0].create.transactionId).toBe(
+      deriveTransactionId(
+        "appointment-booked",
+        ["host-1"],
+        {},
+        subscriptionBoughtKey("pay-1"),
+      ),
+    );
   });
 });

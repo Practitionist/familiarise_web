@@ -46,13 +46,16 @@ import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
 import {
   REFUND_TITLE,
   RefundProcessedEmail,
-  type RefundReturnedTo,
 } from "@/emails/payments/RefundProcessedEmail";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
-import type { FundingRail } from "@/lib/payments/funding-rail";
+import {
+  REFUND_RETURNED_TO,
+  type FundingRail,
+} from "@/lib/payments/funding-rail";
+import { outageRefundNote } from "@/lib/payments/operations/refund-cause";
 import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import type { EmailRecipient } from "../preferences";
@@ -113,21 +116,16 @@ export interface RefundProcessedEmailArgs {
   creditNoteNumber?: string;
   /** The rail that returned the money: it decides the receipt's wording. */
   rail?: FundingRail;
+  /** The refund's own reason; the receipt names the sessions a platform problem took. */
+  reason?: string | null;
 }
-
-/** Where each funding rail's refund goes, for the receipt's wording. */
-const RETURNED_TO: Record<FundingRail, RefundReturnedTo> = {
-  GATEWAY: "BANK",
-  INTERNAL: "ORGANISATION",
-  CREDITS: "CREDITS",
-};
 
 function refundProcessedSpec(
   args: RefundProcessedEmailArgs,
 ): RecipientEmailSpec {
   const amountText = money(args.amountPaise, args.currency);
   const appUrl = getAppUrl();
-  const returnedTo = RETURNED_TO[args.rail ?? "GATEWAY"];
+  const returnedTo = REFUND_RETURNED_TO[args.rail ?? "GATEWAY"];
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_PROCESSED,
     category: "PAYMENTS",
@@ -143,6 +141,7 @@ function refundProcessedSpec(
         returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
+        note: outageRefundNote(args.reason, Number(args.amountPaise)),
         refundPolicyUrl: absolute(`${appUrl}/refund`),
         dashboardUrl: absolute(goHref("client", "payments")),
         unsubscribeUrl: r.unsubscribeUrl,

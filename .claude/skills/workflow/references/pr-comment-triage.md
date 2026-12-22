@@ -97,8 +97,9 @@ the background, inspect their logs, and preserve completion evidence.
 
 ### PR review policy and quota checks
 
-The repository uses `chill`, skips drafts, and automatically reviews eligible
-PRs targeting the default branch (`dev`) once. Keep work in draft until ready
+The repository uses the `quiet` profile: major and critical findings appear inline,
+the rest in collapsed sections of the review summary, so read those too. It skips
+drafts and automatically reviews eligible PRs targeting the default branch (`dev`) once. Keep work in draft until ready
 for that initial review. Subsequent pushes do not automatically re-review.
 Stacked PRs targeting a parent branch, and staging/prod/release PRs, are reviewed
 manually with `@coderabbitai review`; `@coderabbitai full review` reassesses

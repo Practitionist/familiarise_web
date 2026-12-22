@@ -13,7 +13,7 @@ import {
   publishEveryHour,
   seedBuyer,
 } from "./harness-host";
-import { seedClassUnderWay } from "./harness-class-series";
+import { classCheckoutInput, seedClassUnderWay } from "./harness-class-series";
 import { sessionUser } from "./harness-session";
 
 jest.mock("../../../lib/payments/index", () => ({
@@ -204,14 +204,10 @@ it("a ₹0 class seat is bought on the no-gateway rail", async () => {
   const buyer = await seedBuyer();
 
   await handleCheckout(
-    {
-      appointmentType: "CLASS",
-      planId: classPlanId,
-      eventId: cls.classId,
-      paymentGateway: "RAZORPAY",
-      clientIdempotencyKey: `free-class-${randomUUID()}`,
-      consumerStateCode: "29",
-    },
+    await classCheckoutInput(
+      { classPlanId, classId: cls.classId },
+      `free-class-${randomUUID()}`,
+    ),
     buyer.userId,
   );
 

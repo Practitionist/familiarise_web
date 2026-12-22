@@ -103,6 +103,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
+import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import {
   AppointmentBusyError,
   withAppointmentLock,
@@ -364,6 +365,19 @@ describe("platform reschedule door — the shared reschedule path", () => {
         }),
       }),
     ]);
+  });
+
+  it("links both parties' email to the booking itself, an organisation's booking included", async () => {
+    useAppointment({ ...consultationAppointment(), organizationId: "org-1" });
+    expect((await post()).status).toBe(200);
+    expect(stageAppointmentRescheduledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        dashboardUrl: expect.stringMatching(
+          new RegExp(`/dashboard/go/auto/appointments/${APPT}$`),
+        ),
+      }),
+    );
   });
 
   it("releases only the named session of a subscription", async () => {

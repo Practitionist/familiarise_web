@@ -12,6 +12,8 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { CancelImpactNotice } from "@/components/dashboard/backoffice/door-impact";
+import { TypedConfirmField } from "@/components/dashboard/TypedConfirm";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
 import { Button } from "@/components/ui/button";
@@ -43,6 +45,7 @@ import {
   type RowAction,
 } from "./team-row-actions";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 
 type Role = MemberRow["role"];
@@ -79,6 +82,12 @@ export function TeamPageClient() {
   } | null>(null);
   const [reason, setReason] = useState("");
   const [days, setDays] = useState("30");
+  // The word confirms one member and length, so it clears when either changes.
+  const [typed, setTyped] = useState("");
+  const openAction = (next: typeof pending) => {
+    setPending(next);
+    setTyped("");
+  };
 
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ["team"],
@@ -120,7 +129,8 @@ export function TeamPageClient() {
   const runAction = useMutation({
     mutationFn: ({ action, row }: { action: RowAction; row: MemberRow }) => {
       const { path, method, body } = ROW_ACTIONS[action];
-      const suspension = action === "suspend" ? { suspensionDays: +days } : {};
+      const suspension =
+        action === "suspend" ? { suspensionDays: +days, confirm: typed } : {};
       return call(`/api/admin/team/members/${row.id}${path}`, {
         method,
         body: JSON.stringify({ ...body, ...suspension, reason }),
@@ -128,7 +138,7 @@ export function TeamPageClient() {
     },
     onSuccess: (_result, { action }) => {
       toast({ title: ROW_ACTIONS[action].done });
-      setPending(null);
+      openAction(null);
       setReason("");
       void refresh();
     },
@@ -263,7 +273,7 @@ export function TeamPageClient() {
 
       <Dialog
         open={pending !== null}
-        onOpenChange={(open) => !open && setPending(null)}
+        onOpenChange={(open) => !open && openAction(null)}
       >
         <DialogContent>
           {pending ? (
@@ -277,26 +287,40 @@ export function TeamPageClient() {
                 </DialogDescription>
               </DialogHeader>
               {pending.action === "suspend" ? (
-                <div className="grid gap-2">
-                  <Label htmlFor="suspend-days">Suspend for (days)</Label>
-                  <Input
-                    id="suspend-days"
-                    inputMode="numeric"
-                    value={days}
-                    onChange={(event) => setDays(event.target.value)}
-                  />
-                </div>
+                <>
+                  <CancelImpactNotice userId={pending.row.id} />
+                  <div className="grid gap-2">
+                    <Label htmlFor="suspend-days">Suspend for (days)</Label>
+                    <Input
+                      id="suspend-days"
+                      inputMode="numeric"
+                      value={days}
+                      onChange={(event) => {
+                        setDays(event.target.value);
+                        setTyped("");
+                      }}
+                    />
+                  </div>
+                </>
               ) : null}
               <ReasonField
                 id="action-reason"
                 value={reason}
                 onChange={setReason}
               />
+              {pending.action === "suspend" ? (
+                <TypedConfirmField
+                  word={TYPED_CONFIRM_WORDS.cancel}
+                  value={typed}
+                  onChange={setTyped}
+                  disabled={runAction.isPending}
+                />
+              ) : null}
               <DialogFooter>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setPending(null)}
+                  onClick={() => openAction(null)}
                 >
                   Cancel
                 </Button>
@@ -310,7 +334,8 @@ export function TeamPageClient() {
                   disabled={
                     runAction.isPending ||
                     reason.trim().length < 5 ||
-                    (pending.action === "suspend" && !daysValid)
+                    (pending.action === "suspend" &&
+                      (!daysValid || typed !== TYPED_CONFIRM_WORDS.cancel))
                   }
                   onClick={() => runAction.mutate(pending)}
                 >

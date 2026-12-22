@@ -5,7 +5,10 @@ import {
   type StagedFreezeNotices,
 } from "@/lib/booking/dispute-freeze";
 import type { Tx } from "@/lib/prisma";
-import { refundNoticeOverride } from "@/lib/payments/operations/refund-cause";
+import {
+  outageRefundNote,
+  refundNoticeOverride,
+} from "@/lib/payments/operations/refund-cause";
 import prisma from "../../../lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -193,6 +196,8 @@ export async function handleOrgPaymentSuccess(
    * notes but refuse to mark an invoice PAID.
    */
   gatewayAmountPaise?: number,
+  /** The gateway order the capture was taken on, recorded on a parked invoice capture. */
+  gatewayOrderId?: string,
 ): Promise<void> {
   // credit_purchase settles the WalletTopUp via `confirmTopUp` from
   // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
@@ -408,6 +413,7 @@ export async function handleOrgPaymentSuccess(
       applyOrgInvoiceCapture(tx, {
         invoiceId,
         gatewayPaymentId: razorpayPaymentId,
+        gatewayOrderId: gatewayOrderId ?? null,
         capturedPaise: gatewayAmountPaise,
         notesOrganizationId: organizationId ?? null,
       }),
@@ -1168,6 +1174,7 @@ export async function handleRefundCreated(
                   ...notificationScope(payment.organizationId),
                   amount,
                   currency: SETTLEMENT_CURRENCY,
+                  note: outageRefundNote(existingRefund.reason, amount),
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
                 {
@@ -1185,6 +1192,7 @@ export async function handleRefundCreated(
                 paymentId: payment.id,
                 amountPaise: amount,
                 currency: SETTLEMENT_CURRENCY,
+                reason: existingRefund.reason,
               });
             }
           }
@@ -1255,6 +1263,7 @@ export async function handleRefundCreated(
                     ...notificationScope(payment.organizationId),
                     amount,
                     currency: SETTLEMENT_CURRENCY,
+                    note: outageRefundNote(reservation.reason, amount),
                     dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                   },
                   {
@@ -1272,6 +1281,7 @@ export async function handleRefundCreated(
                   paymentId: payment.id,
                   amountPaise: amount,
                   currency: SETTLEMENT_CURRENCY,
+                  reason: reservation.reason,
                 });
               }
               return;

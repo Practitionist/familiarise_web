@@ -13,6 +13,7 @@ import {
   sanitisePublicReview,
 } from "@/lib/data/review-public";
 import { purgeReviewSurfaces } from "@/lib/data/public-cache";
+import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRateLimit, reviewWriteLimiter } from "@/lib/rate-limit";
 import { malformedIdResponse } from "@/lib/api/parse";
@@ -28,7 +29,7 @@ export async function GET(
 
     const review = await prisma.expertReview.findFirst({
       relationLoadStrategy: "join",
-      where: { id, deletedAt: null },
+      where: { id, deletedAt: null, AND: [PUBLIC_REVIEW_WHERE] },
       select: publicReviewSelect,
     });
 

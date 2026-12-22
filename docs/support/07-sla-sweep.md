@@ -24,7 +24,7 @@ There is no second scheduler, no Redis lock and no `jobs/` wrapper (AGENTS.md §
 | Result      | HTTP 200 when every row succeeded, 500 if any row errored (the body lists `errors`), 409 if a run is in flight.                                                                                                 | `lib/cron/cleanup-route.ts`                                            |
 | Errors      | Collected as strings and reported to Sentry once per run (`support-sla-sweep completed with N error(s)`).                                                                                                       | `runSupportSlaSweep()`                                                 |
 
-The job is not in the admin "run now" list (`app/api/admin/system-jobs/run/route.ts` answers 400 `Unknown job ID`). To re-run by hand, see the [runbook](12-runbooks.md#re-running-the-support-sweep).
+An admin can run it from the All jobs tab of System health, with a reason and the typed word REFUND, because a lapsed conduct removal is refunded (`POST /api/admin/system-jobs/run`). To re-run it from a terminal, see the [runbook](12-runbooks.md#re-running-the-support-sweep).
 
 ## The arms, in order
 
@@ -62,7 +62,7 @@ Each notice has its own identity, used as the bell's dedupe key and outbox `enti
 
 ### 2. Auto-close
 
-RESOLVED cases with `resolvedAt` at least 28 days old move to CLOSED with `closedAt = now`, each through its own compare-and-set and AUTO_CLOSED event. In the same transaction, `releaseAutoClosedCaseTx()` releases permitted payout holds and ends live chat-access grants. A case with an open recommendation or closed money doors stays RESOLVED, and so does an appeal with no recorded decision (`NOT_UNDECIDED_APPEAL`, in the scan and in the closing write): staff reopen and decide it. A case the customer or a presenter wrote to after it was resolved, with no staff answer since (`lastMessageAt` later than `resolvedAt` and no open customer wait), also stays RESOLVED and sits in Needs reply until staff answer it (`noFollowUpPendingWhere()`, in the scan and in the closing write; the idle probe reads the wider candidate set). No customer notice is sent. The closed timestamp starts the evidence-purge clocks; polling progress does not shorten them.
+RESOLVED cases with `resolvedAt` at least 28 days old move to CLOSED with `closedAt = now`, each through its own compare-and-set and AUTO_CLOSED event. In the same transaction, `releaseAutoClosedCaseTx()` releases permitted payout holds and ends live chat-access grants. A case with an open recommendation or closed money doors stays RESOLVED, and so does an appeal with no recorded decision (`NOT_UNDECIDED_APPEAL`, in the scan and in the closing write): staff reopen and decide it. A case the customer wrote to after it was resolved, with no staff answer since (`lastMessageAt` later than `resolvedAt` and no open customer wait), also stays RESOLVED and sits in Needs reply until staff answer it (`noFollowUpPendingWhere()`, in the scan and in the closing write; the idle probe reads the wider candidate set). No customer notice is sent. The closed timestamp starts the evidence-purge clocks; polling progress does not shorten them.
 
 The auto-close arm examines at most `limit * HELD_OPEN_SCAN_FACTOR` candidates and
 closes at most `limit` cases. It selects never-attempted cases first, then the

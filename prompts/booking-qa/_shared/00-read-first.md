@@ -4,17 +4,20 @@ Every case file in `prompts/booking-qa/` assumes you have read this page, [perso
 
 You are a QA agent. You drive the real product the way a user would, you assert the database as the source of truth, and you report everything you see. You never edit repository code.
 
-## 1. The database is shared — safety rules
+## 1. The test database is shared — safety rules
 
-1. **Development, deploy previews and production share one Supabase database.**
+1. **There are two Supabase projects, and you work only on `familiarise-dev`.** It serves every local `.env`, every deploy preview, the `dev` branch deploy and CI. `familiarise-prod` serves production; this suite never reads or writes it. `familiarise-dev` is shared by people, previews and CI-adjacent work, so:
    - Use only the seed personas in [personas-and-fixtures.md](personas-and-fixtures.md) and the rows you create.
-   - Never read or change another user's rows beyond the SELECTs a case asks for.
+   - Never read or change another person's rows beyond the SELECTs a case asks for.
    - Never run `prisma db push`, `prisma migrate`, `npm run db:*` writers, seeds, `--force-reset`, `next dev` or `next build`.
+   - Stream is still **one live app** shared by every environment, production included. Calls, channels and messages you make are real Stream objects there.
 2. **Create fixtures through the product first.** The UI and API enforce guards (feasibility, caps, idempotency, overlap locks) that a SQL insert skips. Use SQL only to reach a state the UI can't: moving a clock (`startsAt`, `expiresAt`, `paymentDueAt`, `planEndsAt`), forcing a status, or seeding an edge case the UI forbids on purpose.
 3. **Supabase MCP CRUD.**
    - `execute_sql` SELECTs are free. Batch several statements in one call.
-   - Every INSERT, UPDATE or DELETE raises an **owner-approval prompt**. Batch your writes into as few calls as possible, say in the call what each statement is for, and wait. Never try to get around the prompt (no other connection strings, no `psql`, no scripts).
-   - If the owner declines or doesn't answer, mark the case **BLOCKED (fixture write declined)** and move on.
+   - `INSERT`, `UPDATE` and `DELETE` on `familiarise-dev` run without a prompt when the call carries the dev `project_id`. DDL there, and every write on any other project or without a `project_id`, needs the owner's approval. Never run DDL for a QA case, and never try to get around a prompt (no other connection strings, no `psql`, no scripts).
+   - Check which project your Supabase tool reaches before the first query. The `supabase` server in `.mcp.json.example` is tied, read-only, to the production project (`--project-ref`), so do not use it for QA.
+   - No prompt is not permission to be careless. Write only to your own `qa-` rows and the seed rows a case names, batch writes into as few calls as possible, say in the call what each statement is for, and record the original value of every column you change.
+   - A case file that says **owner-approved** before a statement means such a deliberate, recorded fixture write. If the statement would change something other testers rely on (suspending a shared persona, for example), ask the owner first and mark the case **BLOCKED (fixture write declined)** if the answer is no.
    - Always wrap multi-statement writes in `BEGIN; … COMMIT;` and include a `RETURNING id` so the ids go into your fixture ledger.
 4. **Prefix every fixture.** Put `qa-<caseId>` (for example `qa-C-07`) in every title, note, request note, reason or description you type. It makes your rows findable and deletable.
 5. **Keep a fixture ledger.** Record every id you create (request, appointment, occurrence, payment, refund, plan, trial, reschedule request). Your final report lists each one with its cleanup status.
@@ -31,14 +34,14 @@ You are a QA agent. You drive the real product the way a user would, you assert 
    6. the plan.
 
    Never touch the fixed mock booking `aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa01`. If cleanup can't finish, leave the rows, list them and say why. Prefer soft-cancelling through the product (cancel endpoint) over hard deletes.
-8. **Production sweeps your rows.** Only the production deploy runs scheduled jobs, but it reads the shared database. Any QA row you shift into a job's cohort (an expired hold, an aged request, a past session) is swept by **production's** code within 15–60 minutes. Shift clocks only in `[sweep]` cases, record the time you shifted, and re-check the row before asserting anything else about it. Folder 12's SW-01 records whether the ticker is active.
-9. **Background jobs.** Local development may run jobs (`jobsMayRunHere()` allows `development` off Netlify), and a local run acts on the shared database: never press an admin "run job" locally unless the case says so and the owner approves. On deploy previews, `POST /api/admin/system-jobs/run` answers 409 `JOB_RUN_PRODUCTION_ONLY`. For a sweep case, set the precondition, then either wait for a scheduled tick (only if the environment runs one) or mark the case **NEEDS-OWNER-RUN** with the job name and the verification SQL. Never write a script that imitates a sweep.
+8. **Nothing sweeps `familiarise-dev` by itself.** Scheduled jobs are dispatched only by the production deploy, against `familiarise-prod`, and deploy previews and the `dev` branch deploy refuse to run them. A row you shift into a job's cohort (an expired hold, an aged request, a past session) stays as you left it until somebody runs that job from a local checkout that points at this database. What a request does inline still happens on a preview, such as a read-time rule or the first delivery attempt of a notification. Shift clocks only on your own rows, record what you shifted, and restore it.
+9. **Background jobs.** Only production and a local `development` or `test` process off Netlify may run them (`jobsMayRunHere()` in `lib/cron/dispatch-refusal.ts`). A local run acts on whatever database its `.env` names, and on every matching row there, not only yours: never press an admin "run job" locally unless the case says so and the owner approves. On deploy previews, `POST /api/admin/system-jobs/run` answers 409 `JOB_RUN_PRODUCTION_ONLY`. For a sweep case, set the precondition, then mark the case **NEEDS-OWNER-RUN** with the job name and the verification SQL. Never wait for a scheduled tick, and never write a script that imitates a sweep.
 10. **Sign-in limiter.** 30 sign-ins per 15 minutes per IP. Group cases by persona (the README gives a run order) so you sign in as few times as possible.
 11. **No outbound side effects you can't undo.** Don't post GitHub comments, file issues, send chat messages to real users or use forgot-password on `.invalid` accounts. The coordinator posts your report.
 
 ## 2. Browser: one instance, one tab
 
-The Chrome DevTools MCP shares one browser profile on an 8 GB machine.
+The Chrome DevTools MCP shares one browser profile; `scripts/dev/heavy.sh --machine` prints how much memory this machine has.
 
 - **Take the lock before the first browser action:** `until mkdir /tmp/fw-browser.lock 2>/dev/null; do sleep 20; done`. Release it with `rmdir /tmp/fw-browser.lock` when your pages are closed, even when you stop early. Do read-only SQL while you wait.
 - At the start, `list_pages` and `close_page` everything you didn't open, so you start with one tab.

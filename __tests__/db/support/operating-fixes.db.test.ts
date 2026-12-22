@@ -6,15 +6,14 @@ import {
   appendSupportCaseTurn,
   createOrReuseSupportCase,
   patchSupportCaseLifecycle,
+  readSupportCaseForViewer,
 } from "../../../lib/support/case-service";
 import { createSupportTicket } from "../../../lib/support/create-ticket";
-import {
-  isPresenterOnCase,
-  visibleCaseAccess,
-} from "../../../lib/support/case-access";
+import { visibleCaseAccess } from "../../../lib/support/case-access";
 import { readInboxPage } from "../../../lib/support/case-read";
 import { patchCaseAndNotify } from "../../../lib/support/case-patch";
 import { readOwnSupportCase } from "../../../lib/support/own-case-read";
+import { OwnTicketCaseSchema } from "../../../components/support/own-case-schema";
 import {
   EXTERNAL_EMAIL_VERIFIED,
   confirmExternalRequesterEmail,
@@ -25,12 +24,18 @@ import { overRecipientCap } from "../../../lib/email/recipient-cap";
 import { flushNotificationsAfter } from "../../../lib/novu/stage-then-attempt";
 import { parseInboxFilters } from "../../../lib/support/inbox-query";
 import { purgeExpiredSupportEvidence } from "../../../lib/support/evidence-retention";
-import { seedHost } from "../booking/harness";
+import {
+  futureAt,
+  seedConsultee,
+  seedHost,
+  seedOneToOne,
+} from "../booking/harness";
+import { slaStateOf } from "../../../lib/support/sla";
+import { formatOperatorInstant } from "../../../lib/time/operator-zone";
 import { seedWebinar } from "../booking/harness-seats";
 import {
   caseVersion,
   intakeFor,
-  lockCaseRow,
   lockReferenceCounter,
   raceBehindLock,
   seedCase,
@@ -288,7 +293,7 @@ async function seedPresenterCase() {
     activeChannel: "HUMAN",
     appointmentId: webinar.appointmentId,
   });
-  return { presenter, seat, filed, learner };
+  return { presenter, filed, learner, webinar };
 }
 
 const autoClosable = async (caseId: string) => {
@@ -375,77 +380,6 @@ describe("follow-ups stay visible", () => {
     expect(await autoClosable(filed.id)).toBe(0);
   });
 
-  it("keeps a presenter's follow-up after a staff answer in view, and refuses one whose seat has ended", async () => {
-    const staff = await seedUser("STAFF");
-    const { presenter, seat, filed } = await seedPresenterCase();
-    await resolveWithNote(filed.id, staff.userId, "The recording is attached.");
-    await appendSupportCaseTurn({
-      caseId: filed.id,
-      authorUserId: staff.userId,
-      sender: "AGENT",
-      body: "Anything else we can help with?",
-      isInternal: false,
-    });
-    const presenterSays = (body: string) =>
-      appendSupportCaseTurn({
-        caseId: filed.id,
-        authorUserId: presenter.userId,
-        sender: "AGENT",
-        actorKind: "PRESENTER",
-        body,
-        isInternal: false,
-      });
-    await presenterSays("The recording skips the last ten minutes.");
-    await resolvedLongAgo(filed.id);
-    const reference = String(filed.referenceNumber);
-    expect(await inboxHas("needs-reply", staff.userId, reference)).toBe(true);
-    expect(await autoClosable(filed.id)).toBe(0);
-
-    await prisma.collaborator.update({
-      where: { id: seat.id },
-      data: { status: "REMOVED" },
-    });
-    expect(await presenterSays("One more thing.")).toMatchObject({
-      ok: false,
-      status: 403,
-    });
-  });
-
-  it("refuses a presenter's reply when staff close the case between its read and its write", async () => {
-    const { presenter, filed } = await seedPresenterCase();
-    let reply: ReturnType<typeof appendSupportCaseTurn> | undefined;
-    await prisma.$transaction(
-      async (tx) => {
-        await tx.$queryRaw(lockCaseRow(filed.id));
-        // The reply reads the case as OPEN, then queues on the row.
-        reply = appendSupportCaseTurn({
-          caseId: filed.id,
-          authorUserId: presenter.userId,
-          sender: "AGENT",
-          actorKind: "PRESENTER",
-          body: "Written while the case was open.",
-          isInternal: false,
-        });
-        await waitForLockWaiters(1);
-        await tx.supportCase.update({
-          where: { id: filed.id },
-          data: { status: "CLOSED", closedAt: new Date() },
-        });
-      },
-      { timeout: 20_000 },
-    );
-    expect(await reply).toMatchObject({
-      ok: false,
-      status: 409,
-      code: "CONFLICT",
-    });
-    expect(
-      await prisma.supportCaseMessage.count({
-        where: { caseId: filed.id, authorUserId: presenter.userId },
-      }),
-    ).toBe(0);
-  });
-
   it("hands a resolved guided case to a person when the customer follows up, so the customer and the queue agree", async () => {
     const staff = await seedUser("STAFF");
     const filer = await seedUser();
@@ -485,28 +419,75 @@ describe("follow-ups stay visible", () => {
   });
 });
 
-describe("a co-presenter's access ends with their seat on the team", () => {
-  it("lists and opens a learner's case for a presenter, and stops at read time once the seat is removed", async () => {
-    const { presenter, seat, filed } = await seedPresenterCase();
-    const reach = async () => {
-      const access = await visibleCaseAccess({
-        userId: presenter.userId,
-        role: null,
-      });
-      return {
-        listed: await prisma.supportCase.count({
-          where: { AND: [access.where, { id: filed.id }] },
-        }),
-        opens: await isPresenterOnCase(filed, presenter.userId),
-      };
+describe("a co-presenter has no access to a case another person opened about the plan", () => {
+  /** Every door a viewer could reach a case through: the lists, the customer page, the case page and its messages. */
+  async function reachOf(userId: string, caseId: string) {
+    const access = await visibleCaseAccess({ userId, role: null });
+    const viewer = {
+      userId,
+      isStaff: false,
+      role: null,
+      canReadPayments: false,
+      canReadContact: false,
     };
-    expect(await reach()).toEqual({ listed: 1, opens: true });
+    return {
+      listed: await prisma.supportCase.count({
+        where: { AND: [access.where, { id: caseId }] },
+      }),
+      customerPage: (await readOwnSupportCase(caseId, userId)) !== null,
+      casePage: (await readSupportCaseForViewer(caseId, viewer)) !== null,
+    };
+  }
+  const NO_REACH = { listed: 0, customerPage: false, casePage: false };
 
-    await prisma.collaborator.update({
-      where: { id: seat.id },
-      data: { status: "REMOVED" },
+  it("keeps a seated co-presenter out of every door and every notice, as the plan's host already is", async () => {
+    const staff = await seedUser("STAFF");
+    const { presenter, filed, learner, webinar } = await seedPresenterCase();
+    expect(await reachOf(presenter.userId, filed.id)).toEqual(NO_REACH);
+    expect(await reachOf(webinar.host.userId, filed.id)).toEqual(NO_REACH);
+
+    // The learner writes, staff answer and resolve: none of it reaches the co-presenter.
+    await appendSupportCaseTurn({
+      caseId: filed.id,
+      authorUserId: learner.userId,
+      sender: "USER",
+      body: "The co-host talked over the whole session.",
+      isInternal: false,
     });
-    expect(await reach()).toEqual({ listed: 0, opens: false });
+    await appendSupportCaseTurn({
+      caseId: filed.id,
+      authorUserId: staff.userId,
+      sender: "AGENT",
+      body: "We are looking into it.",
+      isInternal: false,
+    });
+    await resolveWithNote(filed.id, staff.userId, "We spoke to the host.");
+    const bells = await prisma.notificationOutbox.findMany({
+      where: { entityRef: { contains: filed.id } },
+      select: { recipients: true },
+    });
+    expect(bells.length).toBeGreaterThan(0);
+    expect(bells.flatMap((bell) => bell.recipients)).not.toContain(
+      presenter.userId,
+    );
+    expect(
+      await prisma.emailOutbox.count({
+        where: { recipient: `${presenter.userId}@db-tier.example.invalid` },
+      }),
+    ).toBe(0);
+  });
+
+  it("keeps a co-presenter's own case about the plan fully theirs", async () => {
+    const { presenter, webinar } = await seedPresenterCase();
+    const own = await seedCase(presenter.userId, {
+      activeChannel: "HUMAN",
+      appointmentId: webinar.appointmentId,
+    });
+    expect(await reachOf(presenter.userId, own.id)).toEqual({
+      listed: 1,
+      customerPage: true,
+      casePage: true,
+    });
   });
 });
 
@@ -733,6 +714,100 @@ describe("staff record a complaint on someone's behalf", () => {
     ).toBe(1);
   });
 
+  it("counts every clock from the time staff say a complaint arrived, and records who entered it", async () => {
+    const staff = await seedUser("STAFF");
+    operator.id = staff.userId;
+    const complainant = await seedUser();
+    const DAY = 86_400_000;
+    const receivedAt = new Date(Date.now() - 4 * DAY);
+    receivedAt.setUTCSeconds(0, 0);
+    const early = await post({
+      ...body({ userId: complainant.userId }, `early-${complainant.userId}`),
+      receivedAt: new Date(Date.now() - 31 * DAY).toISOString(),
+    });
+    expect(early).toMatchObject({
+      status: 400,
+      body: { code: "VALIDATION_FAILED" },
+    });
+
+    const recorded = await post({
+      ...body({ userId: complainant.userId }, `late-${complainant.userId}`),
+      receivedAt: receivedAt.toISOString(),
+    });
+    expect(recorded.status).toBe(201);
+    const filed = await prisma.supportCase.findUniqueOrThrow({
+      where: { referenceNumber: recorded.body.referenceNumber },
+      include: { events: true },
+    });
+    const at = (ms: number) => new Date(receivedAt.getTime() + ms);
+    expect(filed).toMatchObject({
+      receivedAt,
+      ackDueAt: at(8 * 3_600_000),
+      resolutionDueAt: at(3 * DAY),
+      statutoryDueAt: at(7 * DAY),
+    });
+    // The receipt acknowledges it now, after its target: late, with no special case.
+    expect(filed.acknowledgedAt!.getTime()).toBeGreaterThan(
+      filed.ackDueAt!.getTime(),
+    );
+    expect(slaStateOf({ ...filed, reopenedAt: null })).toMatchObject({
+      ackBreached: false,
+      resolutionBreached: true,
+    });
+    expect(filed.events).toEqual([
+      expect.objectContaining({
+        kind: "CREATED",
+        actorId: staff.userId,
+        note: expect.stringContaining(
+          formatOperatorInstant(receivedAt, "dateTime"),
+        ),
+      }),
+    ]);
+  });
+
+  it("answers a retry with the recorded case after its arrival passes the 30-day limit, and refuses the key with the arrival left out", async () => {
+    const staff = await seedUser("STAFF");
+    operator.id = staff.userId;
+    const complainant = await seedUser();
+    const HOUR = 3_600_000;
+    const stated = {
+      ...body({ userId: complainant.userId }, `limit-${complainant.userId}`),
+      receivedAt: new Date(Date.now() - 30 * 24 * HOUR + HOUR).toISOString(),
+    };
+    const recorded = await post(stated);
+    expect(recorded.status).toBe(201);
+
+    const { receivedAt: _arrival, ...unstated } = stated;
+    expect(await post(unstated)).toMatchObject({
+      status: 409,
+      body: { code: "INTAKE_KEY_REUSED" },
+    });
+
+    jest.useFakeTimers({
+      now: Date.now() + 2 * HOUR,
+      doNotFake: [
+        "hrtime",
+        "nextTick",
+        "performance",
+        "queueMicrotask",
+        "setImmediate",
+        "clearImmediate",
+        "setInterval",
+        "clearInterval",
+        "setTimeout",
+        "clearTimeout",
+      ],
+    });
+    try {
+      expect(await post(stated)).toMatchObject({
+        status: 200,
+        body: { referenceNumber: recorded.body.referenceNumber },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   /** Staff record an outside complainant's grievance; the second post is a retry of the first. */
   async function recordOutsideComplaint() {
     const staff = await seedUser("STAFF");
@@ -864,6 +939,132 @@ describe("staff record a complaint on someone's behalf", () => {
       await Promise.all([led, followed]);
 
       expect(await emailsCarrying(email, note)).toBe(1);
+    },
+  );
+});
+
+describe("the customer's case page shows the case's refund", () => {
+  /** A learner's filed case with one approved remedy and its refund row on their paid booking. */
+  async function caseWithRefund(sent: {
+    amountPaise: number;
+    status: "PENDING" | "SUCCEEDED";
+    paymentIntent?: string;
+  }) {
+    const staff = await seedUser("STAFF");
+    const learner = await seedConsultee();
+    const { appointmentId, payment } = await seedOneToOne(
+      "consultation",
+      await seedHost(),
+      learner,
+      { startsAt: futureAt(3, 9), endsAt: futureAt(3, 10) },
+      {
+        status: "APPROVED",
+        isTentative: false,
+        payment: { status: "SUCCEEDED", expiresAt: null },
+      },
+    );
+    const filed = await seedCase(learner.userId, {
+      activeChannel: "HUMAN",
+      appointmentId,
+    });
+    if (sent.paymentIntent) {
+      await prisma.payment.update({
+        where: { id: payment!.id },
+        data: { paymentIntent: `${sent.paymentIntent}${filed.id}` },
+      });
+    }
+    const refund = await prisma.refund.create({
+      data: {
+        paymentId: payment!.id,
+        amountPaise: BigInt(sent.amountPaise),
+        status: sent.status,
+        refundId: `case_refund_${filed.id}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    const recommend = (refundId: string | null, clientActionId: string) =>
+      prisma.supportFinancialRecommendation.create({
+        data: {
+          caseId: filed.id,
+          paymentId: payment!.id,
+          proposedById: staff.userId,
+          clientActionId,
+          amountPaise: BigInt(40_000),
+          reason: "The session did not happen",
+          decidedAt: new Date(),
+          decidedById: staff.userId,
+          isApproved: true,
+          refundId,
+        },
+      });
+    await recommend(refund.id, "approved-sent");
+    // Approved but not sent yet: not on its way.
+    await recommend(null, "approved-unsent");
+    // What the customer's page receives: the reader's output through the client schema.
+    const refunds = async () => {
+      const own = await readOwnSupportCase(filed.id, learner.userId);
+      return OwnTicketCaseSchema.parse(JSON.parse(JSON.stringify(own))).refunds;
+    };
+    return { filed, refund, refunds };
+  }
+
+  it("says a sent refund is on its way, then the day it settled, and nothing for a failed one", async () => {
+    const { filed, refund, refunds } = await caseWithRefund({
+      amountPaise: 40_000,
+      status: "PENDING",
+    });
+
+    expect(await refunds()).toEqual([
+      {
+        id: refund.id,
+        amountPaise: 40_000,
+        returnedTo: "BANK",
+        state: "ON_ITS_WAY",
+        settledAt: null,
+      },
+    ]);
+
+    const settledAt = new Date(Date.now() - 3_600_000);
+    await prisma.refund.update({
+      where: { id: refund.id },
+      data: { status: "SUCCEEDED", cascadedAt: settledAt },
+    });
+    expect(await refunds()).toEqual([
+      {
+        id: refund.id,
+        amountPaise: 40_000,
+        returnedTo: "BANK",
+        state: "REFUNDED",
+        settledAt: settledAt.toISOString(),
+      },
+    ]);
+
+    await prisma.refund.update({
+      where: { id: refund.id },
+      data: { status: "FAILED", failedAt: new Date() },
+    });
+    expect(await refunds()).toEqual([]);
+    // Another account never reads it.
+    expect(
+      await readOwnSupportCase(filed.id, (await seedUser()).userId),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["ORGANISATION", "org_wallet_", 40_000],
+    ["CREDITS", "free_", 0],
+  ] as const)(
+    "says %s for a refund that reaches no bank of the learner's",
+    async (returnedTo, paymentIntent, amountPaise) => {
+      const { refunds } = await caseWithRefund({
+        amountPaise,
+        status: "SUCCEEDED",
+        paymentIntent,
+      });
+
+      expect(await refunds()).toEqual([
+        expect.objectContaining({ returnedTo, state: "REFUNDED" }),
+      ]);
     },
   );
 });

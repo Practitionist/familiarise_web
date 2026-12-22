@@ -10,7 +10,7 @@ const slotFindMany = jest.fn(async (..._args: unknown[]) => [
     startsAt: new Date(Date.now() + 60 * 60_000),
     appointment: {
       id: "appt-1",
-      organizationId: null,
+      organizationId: null as string | null,
       participants: [{ userId: "u-attendee" }],
       consultation: null,
       mentorship: null,
@@ -309,6 +309,29 @@ it("reminds paid seats only, in windows the job's cadence always reaches", async
   const [, oneHour, fifteen] = REMINDER_WINDOWS;
   expect(fifteen.minMs).toBeGreaterThan(0);
   expect(fifteen.maxMs).toBeLessThan(oneHour.minMs);
+});
+
+it("links every party's reminder to the booking itself, an organisation's included", async () => {
+  const usual = slotFindMany.getMockImplementation()!;
+  slotFindMany.mockImplementation(async (...a: unknown[]) =>
+    (await usual(...a)).map((slot) => ({
+      ...slot,
+      appointment: { ...slot.appointment, organizationId: "org-1" },
+    })),
+  );
+  try {
+    await sendAppointmentReminders();
+  } finally {
+    slotFindMany.mockImplementation(usual);
+  }
+  expect(sendAppointmentReminderEmail).toHaveBeenCalledWith(
+    expect.objectContaining({
+      dashboardUrl: expect.stringMatching(
+        /\/dashboard\/go\/auto\/appointments\/appt-1$/,
+      ),
+    }),
+    expect.anything(),
+  );
 });
 
 describe("a moved session", () => {
