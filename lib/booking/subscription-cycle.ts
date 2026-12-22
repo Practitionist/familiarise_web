@@ -1,6 +1,6 @@
 /**
  * A plan's tranche dates and cycle notice, written in the transaction of the door that changed its sessions: the outcome
- * sweep's verdict, an ops ruling of delivery and the plan completion settle the cycle; a void and a cancel re-date or stamp the tranches.
+ * sweep's verdict, an ops ruling and the plan completion settle the cycle; a void and a cancel re-date or stamp the tranches.
  */
 import type { StagedTrigger } from "@/lib/novu";
 import { stageBell, type StageBellTx } from "@/lib/novu/stage-bell";
@@ -410,14 +410,19 @@ export async function settleSubscriptionCycle(
 
   const consulteeUserId = sub.requestedBy?.userId;
   if (!consulteeUserId) return none;
-  // The 1-based plan week the last delivered session sits in: one cycle, and one renewal notice, per plan week.
-  const lastDelivered = wrapper.occurrences
-    .filter((o) => !o.deletedAt && isCompletedOccurrence(o))
+  // The 1-based plan week of the last decided session: one cycle, and one renewal notice, per plan week. A voided
+  // session counts, so its void and the void's undoing claim the same week.
+  const lastDecided = wrapper.occurrences
+    .filter(
+      (o) =>
+        !o.deletedAt &&
+        (isCompletedOccurrence(o) || o.completionStatus === "VOIDED"),
+    )
     .reduce<Date | null>((latest, o) => {
       const at = new Date(o.startsAt);
       return !latest || at > latest ? at : latest;
     }, null);
-  const cycleOrdinal = lastDelivered
+  const cycleOrdinal = lastDecided
     ? planWeekNumber(
         {
           sessionsPerWeek: terms.sessionsPerWeek,
@@ -425,7 +430,7 @@ export async function settleSubscriptionCycle(
           schedulingPeriodStartsAt: sub.schedulingPeriodStartsAt,
           schedulingTimezone: sub.schedulingTimezone,
         },
-        lastDelivered,
+        lastDecided,
       )
     : 1;
   const cycleKey = `sub:${sub.id}:cycle:${cycleOrdinal}`;
