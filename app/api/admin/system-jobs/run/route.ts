@@ -4,6 +4,7 @@
  * run context, so a manual run and a ticker run share one implementation and
  * one execution trail. No CRON_SECRET reaches the browser. Off production the
  * route refuses every job (409 `JOB_RUN_PRODUCTION_ONLY`); the database is shared.
+ * A job that can refund, pay or cancel for people needs its typed word (`MANUAL_RUN_WORDS`) first.
  * A `manualRun: "after"` job is persisted as an `AdminRunRequest` before its 202.
  */
 
@@ -16,7 +17,9 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
-import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
+import { MANUAL_RUN_WORDS } from "@/lib/backoffice/manual-run-words";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { assertTypedConfirm } from "@/lib/backoffice/typed-confirm-door";
 import { reportSentryError } from "@/lib/observability/report";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { readMaintenancePhase } from "@/lib/maintenance-cron";
@@ -38,14 +41,7 @@ import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { withRunContext } from "@/lib/cron/run-context";
 import { isWindowedTarget, latestWindowStart } from "@/lib/cron/schedule";
 import { newId } from "@/lib/ids/new-id";
-
-const runJobSchema = z.object({
-  jobId: z.string().min(1, "Missing or invalid jobId"),
-  // Every manual run carries a reason into the audit log.
-  reason: opsReasonSchema,
-  // One per click, reused by its retries; absent from an older client, so the server mints one.
-  idempotencyKey: z.string().uuid().optional(),
-});
+import { runJobSchema } from "@/schemas/backoffice/system-job-run";
 
 const bodySchema = z.record(z.string(), z.unknown()).catch({});
 
@@ -151,6 +147,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 400 },
       );
     }
+
+    const word = MANUAL_RUN_WORDS[jobId];
+    if (word) assertTypedConfirm(parsed.data.confirm, word, true);
 
     // Where jobs may run, the Postgres-backed phase is checked before a run request is persisted,
     // so a deferred payout run is refused at once; elsewhere the handler answers its 409 instead.
@@ -283,6 +282,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       headers: outcomeHeaders(res),
     });
   } catch (error) {
+    if (error instanceof OpsRefusal) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.httpStatus },
+      );
+    }
     const runtimeError =
       error instanceof Error ? error : new Error(String(error));
     Sentry.captureException(runtimeError, { tags: { subsystem: "admin" } });
