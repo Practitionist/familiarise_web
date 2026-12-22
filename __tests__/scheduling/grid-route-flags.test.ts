@@ -1278,6 +1278,68 @@ describe("host-only cell flags", () => {
     });
   });
 
+  describe("a draft class's placed session", () => {
+    /** The host's class 10:30–11:30, with one confirmed session. */
+    function classSession(
+      status: "DRAFT" | "SCHEDULED",
+      ownerProfileId = CONSULTANT_ID,
+    ) {
+      return {
+        ...hostSession(
+          "class-appt",
+          "2026-09-07T10:30:00.000Z",
+          "2026-09-07T11:30:00.000Z",
+        ),
+        appointmentType: "CLASS",
+        consultation: null,
+        class: {
+          status,
+          classPlan: { title: "Spanish B1", expertProfileId: ownerProfileId },
+        },
+      };
+    }
+    const PLAIN = { id: "class-appt", type: "CLASS", title: "Spanish B1" };
+
+    it.each([
+      ["the owning expert", OWNER],
+      ["staff", STAFF],
+    ])("is booked and marked as a draft for %s", async (_who, session) => {
+      mockedSession.mockResolvedValue(session);
+      mockedAppointments.mockResolvedValue([classSession("DRAFT")]);
+      const { cells } = await read(DETAIL_QUERY);
+
+      for (const time of ["10:30", "11:00"]) {
+        expect(at(cells, time)).toMatchObject({
+          bookingStatus: "fully-booked",
+          overlappingAppointments: [{ ...PLAIN, draft: true }],
+        });
+      }
+    });
+
+    it.each([
+      ["a published class", classSession("SCHEDULED")],
+      ["a draft the expert co-hosts", classSession("DRAFT", "another-host")],
+    ])("reads %s as booked and nothing more", async (_what, appointment) => {
+      mockedSession.mockResolvedValue(OWNER);
+      mockedAppointments.mockResolvedValue([appointment]);
+      const { cells } = await read(DETAIL_QUERY);
+
+      expect(at(cells, "10:30")?.overlappingAppointments).toEqual([PLAIN]);
+    });
+
+    it("is plain busy time to everyone else, with no sign of a draft", async () => {
+      mockedAppointments.mockResolvedValue([classSession("DRAFT")]);
+      const { body, cells } = await read(DAY_QUERY);
+
+      expect(at(cells, "10:30")).toMatchObject({
+        isAllocated: true,
+        bookingStatus: "fully-booked",
+      });
+      expect(at(cells, "10:30")).not.toHaveProperty("overlappingAppointments");
+      expect(JSON.stringify(body).toLowerCase()).not.toContain("draft");
+    });
+  });
+
   describe("every other viewer", () => {
     /** The cell a session outside the hours has always produced, key for key. */
     const PUBLIC_UNCOVERED_CELL = {
@@ -1362,7 +1424,7 @@ describe("host-only cell flags", () => {
         ),
         "utf8",
       );
-      expect(marker).toContain('const MARKER_VERSION = "av6";');
+      expect(marker).toContain('const MARKER_VERSION = "av7";');
     });
   });
 });

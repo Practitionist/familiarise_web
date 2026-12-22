@@ -910,8 +910,18 @@ export async function GET(
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },
-            webinar: { select: { webinarPlan: { select: { title: true } } } },
-            class: { select: { classPlan: { select: { title: true } } } },
+            webinar: {
+              select: {
+                status: true,
+                webinarPlan: { select: { title: true, expertProfileId: true } },
+              },
+            },
+            class: {
+              select: {
+                status: true,
+                classPlan: { select: { title: true, expertProfileId: true } },
+              },
+            },
             trial: {
               select: {
                 learnerProfile: {
@@ -931,7 +941,10 @@ export async function GET(
       rawSlotsOfAppointment = detailAppointments.flatMap(
         (appt) => appt.occurrences,
       );
-      overlapMetaIndex = buildOverlapMetaIndex(detailAppointments);
+      overlapMetaIndex = buildOverlapMetaIndex(
+        detailAppointments,
+        consultantId,
+      );
     } else {
       const [appointments] = await Promise.all([
         prisma.appointment.findMany({

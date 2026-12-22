@@ -28,6 +28,7 @@ import {
 import type { GridBlock } from "@/lib/scheduling/grid-blocks";
 import { GRID_COLS } from "@/lib/scheduling/week-grid-geometry";
 import {
+  draftEventLabel,
   fitLabel,
   type CellView,
   type OverlapDetail,
@@ -458,19 +459,30 @@ const BUSY_NOTES: Partial<Record<SlotStatusKey, string>> = {
   onHold: "On hold: this booking is not confirmed yet.",
 };
 
+/** Why the host's own draft is on the grid, and the two ways to free its time. */
+function draftNote(overlapping: OverlapDetail[]): string | null {
+  const label = draftEventLabel(overlapping);
+  return label
+    ? `${label}: not published yet, and its sessions hold your time. Move them from its Timings page, or delete the draft under Group programs.`
+    : null;
+}
+
 /**
  * A busy cell's tooltip: the booking's detail, led by the state's own note
- * when the session is outside the published hours or not confirmed yet.
+ * (outside the published hours, not confirmed yet) and the note of the host's own draft.
  */
 export function busyTooltip(
   cell: Pick<CellView, "statusKey" | "overlapping">,
 ): CellTooltip | null {
   const detail = overlapTooltip(cell.overlapping);
-  const note = BUSY_NOTES[cell.statusKey];
-  if (!note) return detail;
+  const notes = [
+    BUSY_NOTES[cell.statusKey],
+    draftNote(cell.overlapping),
+  ].filter((note): note is string => Boolean(note));
+  if (notes.length === 0) return detail;
   return {
     title: detail?.title ?? SLOT_STATUS_TOKENS[cell.statusKey].label,
-    lines: [note, ...(detail?.lines ?? [])],
+    lines: [...notes, ...(detail?.lines ?? [])],
   };
 }
 
