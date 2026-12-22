@@ -16,14 +16,14 @@ Any signed-in person may report a review they did not write: the reviewed expert
 
 The gates are enforced in the route before any side effect runs.
 
-| Action on a report                               | Who may take it                   | Refusal                                 |
-| ------------------------------------------------ | --------------------------------- | --------------------------------------- |
-| Warn, dismiss (`NO_ACTION`), exclude from rating | Staff or admin                    | none                                    |
-| `CONTENT_REMOVED` on a `REVIEW` report           | Admin only (`users.moderate`)     | 403 "requires administrator permission" |
-| `USER_BANNED`, `USER_SUSPENDED`                  | Admin only, with CANCEL typed     | 403; 400 `CONFIRM_WORD_REQUIRED`        |
-| `PROFILE_UNVERIFIED` (no screen)                 | Staff or admin, with CANCEL typed | 400 `CONFIRM_WORD_REQUIRED`             |
-| Any action on a resolved report                  | Nobody                            | 409 "already been resolved"             |
-| Reassign or re-status a resolved report          | Nobody                            | 409 "already resolved"                  |
+| Action on a report                               | Who may take it                                                      | Refusal                                                 |
+| ------------------------------------------------ | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| Warn, dismiss (`NO_ACTION`), exclude from rating | Staff or admin                                                       | none                                                    |
+| `CONTENT_REMOVED` on a `REVIEW` report           | Admin only (`users.moderate`)                                        | 403 "requires administrator permission"                 |
+| `USER_BANNED`, `USER_SUSPENDED`                  | Admin only, with CANCEL typed and a sign-in from the last 15 minutes | 403; 403 `REAUTH_REQUIRED`; 400 `CONFIRM_WORD_REQUIRED` |
+| `PROFILE_UNVERIFIED` (no screen)                 | Staff or admin, with CANCEL typed                                    | 400 `CONFIRM_WORD_REQUIRED`                             |
+| Any action on a resolved report                  | Nobody                                                               | 409 "already been resolved"                             |
+| Reassign or re-status a resolved report          | Nobody                                                               | 409 "already resolved"                                  |
 
 Removal of a review is admin-only everywhere: the direct `DELETE /api/staff/moderation/reviews/[reviewId]` already refused staff, and the report action's `CONTENT_REMOVED` path now applies the same gate, so a staff member cannot soft-delete a review by routing it through a report. Staff keep the narrower tools, which are excluding the review from the rating and escalating the report.
 

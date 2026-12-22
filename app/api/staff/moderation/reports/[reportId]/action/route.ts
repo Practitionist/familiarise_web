@@ -362,6 +362,9 @@ export const POST = withOpsAction(
     },
   },
   {
+    // The Team page's rule for the same act. A caller who may not ban is told so, not asked to sign in.
+    stepUp: ({ body, actor }) =>
+      ACCOUNT_DESTRUCTIVE.has(body.actionType) && mayModerateUsers(actor.role),
     // A ban or suspension cancels the account's bookings after commit, which can refund them, and
     // unverifying an expert ends their unpaid sales: both need CANCEL. It is asked whatever is booked
     // now, since a booking can arrive before the commit. A caller who may not ban is refused inside the door.

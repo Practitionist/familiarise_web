@@ -108,7 +108,8 @@ Two guards sit on top of the role checks for money and IAM writes.
   retries. It guards the payout, payout-account, refund and self-delete
   routes. Back-office doors opt in with `withOpsAction(..., { stepUp: true })`:
   team IAM (add staff, setup link, 2FA reset, member changes), refunds and
-  credits, payout override, and SSO approval and enforcement. BetterAuth's own
+  credits, payout override, SSO approval and enforcement, and a ban or
+  suspension from a report or User 360. BetterAuth's own
   credential and factor endpoints (`/change-password`, `/two-factor/disable`,
   passkey registration and others) are gated by `assertSensitiveAuthAction`.
 - **Identity.** `requireApiAuth({ expectUser: true })` and

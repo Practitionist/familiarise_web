@@ -1090,7 +1090,7 @@ The page holds no revenue, user or session totals: money for a day is on Home's 
 - View all users by role, 20 a page, newest first
 - Search by name/email
 - Open User 360: each section loads on its own, so one that fails shows its own error with a retry
-- Suspend or ban users from User 360 (ADMIN, with a reason and CANCEL typed; the dialog says how many upcoming bookings are cancelled, or that there are none)
+- Suspend or ban users from User 360 (ADMIN, with a reason and CANCEL typed; the dialog says how many upcoming bookings are cancelled, or that there are none; more than 15 minutes after signing in it asks you to confirm it's you, then finishes without asking for CANCEL again. The same from a report's page; a warning or a dismissal asks for neither)
 
 ### Pricing & referrals
 
