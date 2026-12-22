@@ -210,17 +210,25 @@ export default function ReviewsPolicyPage() {
 
               <Section title="9. Removal">
                 <p>
-                  Only an administrator can remove a review. When one does, the
-                  author is told in the app and by email which review was
+                  A review of an expert can be removed only by an administrator.
+                  The author is told in the app and by email which review was
                   removed and how to ask us to look again; when a report led to
-                  the removal, the notice also names the report&apos;s ground. A
-                  removed review leaves the profile and the score, and cannot be
-                  posted again.
+                  the removal, the notice also names the report&apos;s ground.
+                  The review leaves the profile and the score.
                 </p>
                 <p>
+                  A review of a digital product can be removed by an
+                  administrator or a staff member. We send no message; the
+                  author sees that it was removed on the product page and in
+                  their library. The review leaves the product page and its
+                  average.
+                </p>
+                <p>A removed review of either kind cannot be posted again.</p>
+                <p>
                   If you disagree with a decision, open a request from{" "}
-                  <Link href="/support">Support</Link> within 6 months and quote
-                  its reference. You can also use our{" "}
+                  <Link href="/support">Support</Link> within 6 months, quoting
+                  the reference in our notice or, for a product review, naming
+                  the product. You can also use our{" "}
                   <Link href="/grievance">Grievance Redressal</Link> page.
                 </p>
               </Section>
