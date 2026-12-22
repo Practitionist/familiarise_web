@@ -26,7 +26,9 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 **What to do instead.** On the next branch, run `git merge -s ours origin/<integration>`. That records the squash commit as an ancestor and keeps the branch's own files unchanged. It is safe only when the integration branch's tree equals the tree of the squashed pull request's head and that head is already in the next branch, because `-s ours` discards everything the integration branch has that the branch lacks. Check both first: `git rev-parse origin/<integration>^{tree}` and `git rev-parse <squashed-head>^{tree}` must print the same hash, and `git merge-base --is-ancestor <squashed-head> HEAD` must pass on the next branch. The second check catches a commit added to the first pull request after the next branch was cut: the trees still match, but the next branch lacks that commit, so merging it later would undo the change. If either check fails, merge normally instead. The orchestrator's script compared the two trees every time before it ran the merge.
 
-**Where the guard lives.** The tree comparison in the orchestrator's script, and `.claude/skills/workflow/references/merge-protocol.md`.
+**Since then.** `-s ours` needs the trees to match. The method now used names the parent's last head as the merge base, which keeps both sides even when the integration branch has moved on.
+
+**Where the guard lives.** The recipe in `.claude/skills/workflow/references/merge-protocol.md`.
 
 ## 3. Migrating from the wrong folder looks like success
 
