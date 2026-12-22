@@ -619,6 +619,7 @@ it("a learner back in checkout keeps the recordings of the run they part-paid fo
   };
   const held = {
     admitted: false,
+    wasConfirmed: true,
     status: "HELD" as const,
     paymentId: "second",
   };

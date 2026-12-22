@@ -10,7 +10,7 @@ import {
 import prisma from "@/lib/prisma";
 import { paidParticipant } from "@/lib/booking/participants";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
-import { notSettledElsewhereWhere } from "@/lib/payments/webhooks/auto-refund-marker";
+import { noAutoRefundMarkerWhere } from "@/lib/payments/webhooks/auto-refund-marker";
 import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
@@ -18,6 +18,7 @@ import {
 import {
   DEAD_SESSION,
   holdsRecordingSeat,
+  SEAT_CONFIRMED,
   slotHiddenFrom,
   slotSession,
 } from "@/lib/stream/recording-seat";
@@ -350,7 +351,7 @@ function entitledSeatWhere(userId: string): Prisma.AppointmentWhereInput {
             userId,
             paymentStatus: "SUCCEEDED",
             deletedAt: null,
-            ...notSettledElsewhereWhere,
+            ...noAutoRefundMarkerWhere,
           },
         },
       },
@@ -961,9 +962,10 @@ export function buildRecordingView(
 function viewerBookingSelect(userId: string) {
   return {
     ...bookingSelect,
-    // One when the room's own seat rule admits the viewer, else none.
+    // The seat: whether the room's own rule admits it, and whether a capture of the viewer's ever confirmed it.
     _count: {
       select: {
+        statusHistory: { where: { ...SEAT_CONFIRMED, actorUserId: userId } },
         participants: {
           where: { ...paidParticipant(userId), role: "LEARNER" as const },
         },
@@ -1304,7 +1306,11 @@ export async function loadRecordingViews(
     const seat = row.participants?.[0];
     const payments = row.payments ?? [];
     const holdsSeat = holdsRecordingSeat(
-      seat && { ...seat, admitted: (row._count?.participants ?? 0) > 0 },
+      seat && {
+        ...seat,
+        admitted: (row._count?.participants ?? 0) > 0,
+        wasConfirmed: (row._count?.statusHistory ?? 0) > 0,
+      },
       payments,
     );
     // A learner refunded in full loses playback; a partial refund keeps it.

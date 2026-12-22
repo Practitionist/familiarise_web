@@ -43,19 +43,26 @@ export const DIGITAL_PRODUCT_SALE_PREFIX = "Digital product sale:";
 /** A row no sweep can settle; it leaves every sweep's cohort until an operator acts. */
 export const MANUAL_RECOVERY_PREFIX = "REQUIRES_MANUAL_RECOVERY:";
 
-const SETTLED_ELSEWHERE_PREFIXES = [
+/** A capture the pipeline gives back: it funds no booking. */
+const AUTO_REFUND_PREFIXES = [
   AUTO_REFUND_PENDING_PREFIX,
   AUTO_REFUNDED_PREFIX,
   AUTO_REFUND_STUCK_PREFIX,
-  DIGITAL_PRODUCT_SALE_PREFIX,
-  MANUAL_RECOVERY_PREFIX,
 ];
 
-/** {@link notSettledElsewhereWhere} negated, for a row already read. */
-export function isSettledElsewhere(description: string | null): boolean {
-  return SETTLED_ELSEWHERE_PREFIXES.some((prefix) =>
-    description?.startsWith(prefix),
-  );
+/**
+ * What a succeeded capture's marker says: it is going back, it was left to a person (a recovery that books
+ * it keeps the marker, so only the seat tells the two apart), or nothing.
+ */
+export function captureMarker(
+  description: string | null,
+): "GOING_BACK" | "LEFT_TO_A_PERSON" | null {
+  if (AUTO_REFUND_PREFIXES.some((prefix) => description?.startsWith(prefix))) {
+    return "GOING_BACK";
+  }
+  return description?.startsWith(MANUAL_RECOVERY_PREFIX)
+    ? "LEFT_TO_A_PERSON"
+    : null;
 }
 
 /**
@@ -64,7 +71,15 @@ export function isSettledElsewhere(description: string | null): boolean {
  * seat on one opens no room.
  */
 export const notSettledElsewhereWhere: Prisma.PaymentWhereInput =
-  descriptionWithoutPrefixes(SETTLED_ELSEWHERE_PREFIXES);
+  descriptionWithoutPrefixes([
+    ...AUTO_REFUND_PREFIXES,
+    DIGITAL_PRODUCT_SALE_PREFIX,
+    MANUAL_RECOVERY_PREFIX,
+  ]);
+
+/** Captures no auto-refund marker sends back. */
+export const noAutoRefundMarkerWhere: Prisma.PaymentWhereInput =
+  descriptionWithoutPrefixes(AUTO_REFUND_PREFIXES);
 
 function descriptionWithoutPrefixes(
   prefixes: readonly string[],
@@ -97,11 +112,7 @@ const DISPUTES_KEEPING_MONEY: DisputeStatus[] = [
  * dispute that is open or lost. Partial refunds are not excluded here.
  */
 export const keptCaptureWhere: Prisma.PaymentWhereInput = {
-  ...descriptionWithoutPrefixes([
-    AUTO_REFUND_PENDING_PREFIX,
-    AUTO_REFUNDED_PREFIX,
-    AUTO_REFUND_STUCK_PREFIX,
-  ]),
+  ...noAutoRefundMarkerWhere,
   refundOwedKey: null,
   disputes: { none: { status: { notIn: DISPUTES_KEEPING_MONEY } } },
 };

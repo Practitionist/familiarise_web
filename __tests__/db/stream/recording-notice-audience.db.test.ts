@@ -8,10 +8,16 @@ jest.mock("../../../lib/email/render", () =>
 );
 
 import type { Prisma } from "@prisma/client";
-import { paidParticipant } from "../../../lib/booking/participants";
+import {
+  paidParticipant,
+  transitionParticipant,
+} from "../../../lib/booking/participants";
 import { readRecordingLibrary } from "../../../lib/data/recording-library";
 import { parseLibraryQuery } from "../../../lib/library/library-query";
-import { AUTO_REFUND_PENDING_PREFIX } from "../../../lib/payments/webhooks/auto-refund-marker";
+import {
+  AUTO_REFUND_PENDING_PREFIX,
+  MANUAL_RECOVERY_PREFIX,
+} from "../../../lib/payments/webhooks/auto-refund-marker";
 import prisma from "../../../lib/prisma";
 import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
 import { stageAndSendRecordingReadyNotifications } from "../../../lib/stream/recording-handlers";
@@ -171,6 +177,8 @@ type SeatShape = {
   seat: "HELD" | "CONFIRMED" | "CANCELLED";
   payment?: Prisma.PaymentUncheckedUpdateInput;
   refundPaise?: number;
+  /** The seat was confirmed before, as a recovery's capture confirms it. */
+  confirmedBefore?: boolean;
 };
 const PENDING_RETURN = `${AUTO_REFUND_PENDING_PREFIX} capture amount 1p`;
 
@@ -207,6 +215,24 @@ it.each<[string, SeatShape, { room: boolean; plays: boolean }]>([
     { room: false, plays: true },
   ],
   [
+    "a seat staff recovered, since left with part of its payment kept",
+    {
+      seat: "CANCELLED",
+      payment: { description: `${MANUAL_RECOVERY_PREFIX} capture unlinked` },
+      refundPaise: 10_000,
+      confirmedBefore: true,
+    },
+    { room: false, plays: true },
+  ],
+  [
+    "a released seat whose capture is still left to staff",
+    {
+      seat: "CANCELLED",
+      payment: { description: `${MANUAL_RECOVERY_PREFIX} capture unlinked` },
+    },
+    { room: false, plays: false },
+  ],
+  [
     "a seat left and refunded in full",
     { seat: "CANCELLED", refundPaise: 50_000 },
     { room: false, plays: false },
@@ -230,6 +256,17 @@ it.each<[string, SeatShape, { room: boolean; plays: boolean }]>([
       where: { id: payment.id },
       data: shape.payment ?? {},
     });
+    if (shape.confirmedBefore) {
+      await prisma.appointmentParticipant.updateMany({
+        where: { paymentId: payment.id },
+        data: { status: "HELD" },
+      });
+      await prisma.$transaction((tx) =>
+        transitionParticipant(tx, { paymentId: payment.id }, "CONFIRMED", {
+          history: { reason: "registered", actorUserId: userId },
+        }),
+      );
+    }
     await prisma.appointmentParticipant.updateMany({
       where: { paymentId: payment.id },
       data: { status: shape.seat },

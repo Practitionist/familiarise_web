@@ -14,6 +14,7 @@ import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import {
   holdsRecordingSeat,
+  SEAT_CONFIRMED,
   slotHiddenFrom,
   slotSession,
 } from "@/lib/stream/recording-seat";
@@ -276,6 +277,23 @@ export async function getEventAttendeeIds(
         ).map((seat) => seat.id)
       : [],
   );
+  // Only a seat the room does not admit is judged by its history.
+  const unadmitted = isGroup
+    ? seats.filter((s) => s.role === "LEARNER" && !admitted.has(s.id))
+    : [];
+  const confirmedBefore = new Set(
+    unadmitted.length > 0
+      ? (
+          await prisma.bookingStatusHistory.findMany({
+            where: {
+              ...SEAT_CONFIRMED,
+              entityId: { in: unadmitted.map((seat) => seat.id) },
+            },
+            select: { entityId: true },
+          })
+        ).map((row) => row.entityId)
+      : [],
+  );
   const slot =
     appointment.class && ordinal !== undefined
       ? await sessionHiddenFromLateJoiners(appointment.class.id, ordinal)
@@ -287,7 +305,14 @@ export async function getEventAttendeeIds(
     if (isFullyRefundedPurchase(own)) return false;
     if (!isGroup || seat.role !== "LEARNER") return true;
     return (
-      holdsRecordingSeat({ ...seat, admitted: admitted.has(seat.id) }, own) &&
+      holdsRecordingSeat(
+        {
+          ...seat,
+          admitted: admitted.has(seat.id),
+          wasConfirmed: confirmedBefore.has(seat.id),
+        },
+        own,
+      ) &&
       (slot === null || !slotHiddenFrom(slot, seatJoinedAt(seat, seat.payment)))
     );
   });

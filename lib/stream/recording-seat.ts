@@ -1,39 +1,56 @@
 import type {
   OccurrenceCompletionStatus,
   ParticipantStatus,
+  Prisma,
 } from "@prisma/client";
 
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import { isPaymentEntitled } from "@/lib/payments/utils/refund-balance";
-import { isSettledElsewhere } from "@/lib/payments/webhooks/auto-refund-marker";
+import { captureMarker } from "@/lib/payments/webhooks/auto-refund-marker";
 
 /** A learner's seat on a group run, as the recording rule reads it. */
 export interface RecordingSeat {
   /** The room's own rule (`paidParticipant`) admits this seat. */
   admitted: boolean;
+  /** Its history shows a confirmation (`SEAT_CONFIRMED`): some capture did book it. */
+  wasConfirmed: boolean;
   status: ParticipantStatus;
   paymentId: string | null;
 }
 
+/** The history row every confirmation of a seat writes, the recovery of a capture included. */
+export const SEAT_CONFIRMED = {
+  entity: "SEAT",
+  toStatus: "CONFIRMED",
+} satisfies Prisma.BookingStatusHistoryWhereInput;
+
+type SeatPayment = Parameters<typeof isPaymentEntitled>[0] & {
+  id: string;
+  description: string | null;
+};
+
+/** Whether a payment booked a seat and part of it is still kept. */
+function keptForSeat(payment: SeatPayment, wasConfirmed: boolean): boolean {
+  if (!isPaymentEntitled(payment)) return false;
+  const marker = captureMarker(payment.description);
+  return marker === null || (marker === "LEFT_TO_A_PERSON" && wasConfirmed);
+}
+
 /**
- * Recordings follow the same seat rule as the room. A learner whose seat was released keeps those of a run they
- * paid for and kept in part: a succeeded payment not returned in full and not settled elsewhere. The payment of a
- * live seat is the room's to judge. Playback, the library's slots and the recording notices all ask this.
+ * Recordings follow the same seat rule as the room; a learner whose seat was released keeps those of a run
+ * while part of what they paid for it is kept. The payment of a live seat is the room's to judge.
+ * Playback, the library's slots and the recording notices all ask this.
  */
 export function holdsRecordingSeat(
   seat: RecordingSeat | undefined,
-  payments: readonly (Parameters<typeof isPaymentEntitled>[0] & {
-    id: string;
-    description: string | null;
-  })[],
+  payments: readonly SeatPayment[],
 ): boolean {
   if (seat?.admitted) return true;
   const live = seat && LIVE_PARTICIPANT_STATUSES.includes(seat.status);
   return payments.some(
     (payment) =>
       !(live && payment.id === seat.paymentId) &&
-      isPaymentEntitled(payment) &&
-      !isSettledElsewhere(payment.description),
+      keptForSeat(payment, seat?.wasConfirmed ?? false),
   );
 }
 
