@@ -119,7 +119,7 @@ were minted with; Stream's `getOrCreate` does not rewrite `custom` on a call
 that already exists.
 
 Two operational prerequisites are created, and neither is executed here.
-`scripts/stream/backfill-call-member-role.ts` must be applied before
+`scripts/backfill/backfill-call-member-role.ts` must be applied before
 `ensure-call-type-grants.ts`, because every call minted before this change has
 members holding a role that will stop admitting them. The grants script now
 refuses to `--apply` until at least one member of an open call holds
