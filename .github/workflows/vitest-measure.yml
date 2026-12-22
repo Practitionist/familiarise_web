@@ -9,7 +9,7 @@ jobs:
   bench:
     name: Set-ups side by side
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -19,3 +19,11 @@ jobs:
 
       - name: Three cold runs of each, alternating
         run: python3 scripts/dev/vitest-pilot/bench.py
+
+      - name: The same files in random orders
+        if: always()
+        run: python3 scripts/dev/vitest-pilot/shuffle.py
+
+      - name: What each runner leaks between files
+        if: always()
+        run: python3 scripts/dev/vitest-pilot/leak-probe.py

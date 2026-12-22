@@ -29,10 +29,10 @@ RUNS = {
     "a-jest": ([*JEST, "--runTestsByPath", *FILES], [JEST_CACHE], {}),
     "a-vitest-vmForks": ([*VITEST, *twins(FILES)], VITE_CACHES, {}),
     "b-jest-split": ([*JEST, "-c", "jest.split.config.ts"], [JEST_CACHE], {}),
-    "b-vitest-split": ([*VITEST, *SPLIT], VITE_CACHES, {}),
+    "b-vitest-split-vmForks": ([*VITEST, *SPLIT], VITE_CACHES, {}),
+    "b-vitest-split-forks": ([*VITEST, *SPLIT], VITE_CACHES, {"POOL": "forks"}),
+    "a-vitest-forks": ([*VITEST, "--pool=forks", *twins(FILES)], VITE_CACHES, {}),
     "c-vitest-split-shared-threads": ([*VITEST, *SPLIT], VITE_CACHES, SHARED),
-    "eligible-only-shared-threads": ([*VITEST, *SPLIT, "--project", "shared"], VITE_CACHES, SHARED),
-    "eligible-only-vmForks": ([*VITEST, *twins(ELIGIBLE)], VITE_CACHES, {}),
 }
 
 

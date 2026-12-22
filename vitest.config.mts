@@ -29,7 +29,7 @@ export default defineConfig({
     // A VM context per file, as Jest has; fresh forks re-import everything and ran twice as slow.
     pool: "vmForks",
     include: ["__tests__/**/*.vt.test.{ts,tsx}"],
-    setupFiles: ["./jest.setup.ts", "./vitest.setup.ts"],
+    setupFiles: ["./vitest.env.ts", "./jest.setup.ts", "./vitest.setup.ts"],
     sequence: { hooks: "list" },
     // Jest does not shorten a value interpolated into a title.
     taskTitleValueFormatTruncate: 1000,
