@@ -262,8 +262,9 @@ Confirm:
     → verifyConfirmToken() (signature + TTL)
     → one transaction: status PENDING → SUBSCRIBED, confirmedAt = now(), the
       matching account linked, and a MARKETING_COMMS ConsentArtifact written
-      (on the account, or on a pseudonymous subject) unless one is live
-    → sendNewsletterWelcomeEmail() with the unsubscribe link
+      (on the account, or on a pseudonymous subject) unless one is live, and the
+      welcome email staged with the unsubscribe link (rendered before it opened)
+    → the staged welcome is attempted after the commit
 
 Send:
   Admin calls POST /api/admin/newsletter/broadcast

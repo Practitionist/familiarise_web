@@ -1,9 +1,22 @@
 import prisma, { type Tx } from "@/lib/prisma";
-import type { OrgRole, PaymentStatus } from "@prisma/client";
+import type {
+  AppointmentStatus,
+  OrgRole,
+  PaymentStatus,
+  ScheduledEventStatus,
+  TrialStatus,
+} from "@prisma/client";
 
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import {
+  CANCELLABLE_FROM,
+  TRIAL_ALLOWED_FROM,
+} from "@/lib/booking/transitions";
 import { isOrgFundedLegs } from "@/lib/payments/org-funded";
+
+/** The history reason on a cancel made for the plan's organisation, so it is never shown as the expert's own. */
+export const CANCELLED_FOR_ORGANISATION = "CANCELLED_FOR_ORGANISATION";
 
 /** What the funding org may do to one of its bookings as the payer. */
 export type OrgActorAction = "reschedule" | "cancel";
@@ -60,6 +73,36 @@ export function canActForOrg(
   action: OrgActorAction,
 ): boolean {
   return !!role && hasOrgPermission({ role }, ACTION_GRANT[action]);
+}
+
+/**
+ * Whether an organisation's member may cancel this booking from its page, by the cancel routes'
+ * two rules: the funding organisation on a 1:1 it paid for, or a catalog manager of the
+ * organisation that owns the plan, on any booking of the plan and whoever paid.
+ */
+export function mayCancelForOrg(
+  member: Parameters<typeof hasOrgPermission>[0] & { role: OrgRole },
+  booking: {
+    /** The 1:1 or mentorship status; null for any other kind. */
+    status: AppointmentStatus | null;
+    eventStatus: ScheduledEventStatus | null;
+    trialStatus: TrialStatus | null;
+    fundedByOrg: boolean;
+    onOrgPlan: boolean;
+  },
+): boolean {
+  const { status, eventStatus, trialStatus, fundedByOrg, onOrgPlan } = booking;
+  const openOneToOne = status !== null && CANCELLABLE_FROM.includes(status);
+  if (openOneToOne && fundedByOrg && canActForOrg(member.role, "cancel")) {
+    return true;
+  }
+  const openTrial =
+    trialStatus !== null && TRIAL_ALLOWED_FROM.CANCELLED.includes(trialStatus);
+  return (
+    onOrgPlan &&
+    (openOneToOne || openTrial || eventStatus === "SCHEDULED") &&
+    hasOrgPermission(member, "catalog.manage")
+  );
 }
 
 /**

@@ -73,7 +73,10 @@ import {
 
 import { getSession } from "@/lib/auth-server";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
-import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
+import {
+  assertExpertStandsInTx,
+  holdOrgPlanHostInTx,
+} from "@/lib/booking/expert-standing";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal } from "@/lib/errors/refusal";
@@ -604,6 +607,11 @@ export async function POST(req: NextRequest) {
             });
             // Standing, mode, cap and availability are read on this transaction, after
             // every lock, so the insert below commits against what they saw.
+            await holdOrgPlanHostInTx(
+              tx,
+              consultationPlan,
+              "This consultation",
+            );
             const standing = await assertExpertStandsInTx(
               tx,
               consultantProfileId,

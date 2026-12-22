@@ -46,6 +46,7 @@ import {
   useReportPlanLoadError,
   searchParamsKey,
 } from "./shared";
+import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
 export type CheckoutWebinarPlanData = Omit<WebinarPlan, "pricePaise"> & {
@@ -304,9 +305,12 @@ export function useWebinarCheckout(
               )}
             </CheckoutDetailRow>
             <CheckoutDetailRow label="Time">
-              {formatForViewer(nextSession.startsAt, viewer, "h:mm a")}
-              {" - "}
-              {formatForViewer(nextSession.endsAt, viewer, "h:mm a")}
+              {timeRange(
+                new Date(nextSession.startsAt),
+                new Date(nextSession.endsAt),
+                viewer.zone,
+                { named: true },
+              )}
             </CheckoutDetailRow>
           </>
         )}

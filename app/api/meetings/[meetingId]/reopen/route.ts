@@ -8,6 +8,7 @@ import {
 } from "@/lib/appointments/occurrences";
 import { isCancelledLikeStatus } from "@/lib/appointments/status";
 import { isPresenterRole } from "@/lib/collaborators/roles";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { hasStreamConsent } from "@/lib/meetings/access";
 import {
@@ -35,7 +36,12 @@ import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
 import { isId } from "@/schemas/common/id";
 
-const PLAN_OWNER_SELECT = { select: { expertProfileId: true } } as const;
+const PLAN_OWNER_SELECT = {
+  select: { expertProfileId: true, organizationId: true },
+} as const;
+const EVENT_PLAN_SELECT = {
+  select: { id: true, ...PLAN_OWNER_SELECT.select },
+} as const;
 
 const REOPEN_SELECT = {
   id: true,
@@ -64,13 +70,13 @@ const REOPEN_SELECT = {
           webinar: {
             select: {
               status: true,
-              webinarPlan: { select: { id: true, expertProfileId: true } },
+              webinarPlan: EVENT_PLAN_SELECT,
             },
           },
           class: {
             select: {
               status: true,
-              classPlan: { select: { id: true, expertProfileId: true } },
+              classPlan: EVENT_PLAN_SELECT,
             },
           },
           trial: {
@@ -86,31 +92,22 @@ const REOPEN_SELECT = {
   },
 } as const;
 
+interface ReopenPlan {
+  expertProfileId: string | null;
+  organizationId: string | null;
+}
+
 async function isAuthorizedReopenHost(
   userId: string,
   occurrenceConsultantProfileId: string | null | undefined,
   appt: {
-    consultation?: {
-      consultationPlan?: { expertProfileId?: string | null } | null;
-    } | null;
-    mentorship?: {
-      mentorshipPlan?: { expertProfileId?: string | null } | null;
-    } | null;
-    webinar?: {
-      webinarPlan?: {
-        id: string;
-        expertProfileId?: string | null;
-      } | null;
-    } | null;
-    class?: {
-      classPlan?: {
-        id: string;
-        expertProfileId?: string | null;
-      } | null;
-    } | null;
+    consultation?: { consultationPlan?: ReopenPlan | null } | null;
+    mentorship?: { mentorshipPlan?: ReopenPlan | null } | null;
+    webinar?: { webinarPlan?: (ReopenPlan & { id: string }) | null } | null;
+    class?: { classPlan?: (ReopenPlan & { id: string }) | null } | null;
     trial?: {
       expertProfileId?: string | null;
-      mentorshipPlan?: { expertProfileId?: string | null } | null;
+      mentorshipPlan?: ReopenPlan | null;
     } | null;
   },
 ): Promise<boolean> {
@@ -121,14 +118,15 @@ async function isAuthorizedReopenHost(
   const profileId = expertProfile?.id;
   if (!profileId) return false;
 
-  const planOwnerId =
-    appt.consultation?.consultationPlan?.expertProfileId ??
-    appt.mentorship?.mentorshipPlan?.expertProfileId ??
-    appt.webinar?.webinarPlan?.expertProfileId ??
-    appt.class?.classPlan?.expertProfileId ??
-    appt.trial?.expertProfileId ??
-    appt.trial?.mentorshipPlan?.expertProfileId ??
+  const plan =
+    appt.consultation?.consultationPlan ??
+    appt.mentorship?.mentorshipPlan ??
+    appt.webinar?.webinarPlan ??
+    appt.class?.classPlan ??
+    appt.trial?.mentorshipPlan ??
     null;
+  if (!(await mayHostSession(prisma, plan, profileId))) return false;
+  const planOwnerId = appt.trial?.expertProfileId ?? plan?.expertProfileId;
 
   if (
     profileId === planOwnerId ||

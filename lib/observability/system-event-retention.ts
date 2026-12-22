@@ -8,6 +8,7 @@ import {
   CLASS_END_REFUND_KEY_PREFIX,
   SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
+import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/late-outage";
 import {
   CLASS_END_UNRECORDED_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
@@ -38,6 +39,8 @@ const STATE_BEARING_EVENT_PREFIXES = [
   "double-booking-blocked:",
   "capture-unseated-seat:",
   "unapplied-capture:",
+  // What a learner's plan cancel priced; an outage found later is paid against it (`lateOutageShortfall`).
+  PLAN_CANCEL_QUOTE_PREFIX,
   // One per plan session: its no-show's effects were applied (`applyPlanNoShowTx`).
   "plan-no-show:",
 ] as const;

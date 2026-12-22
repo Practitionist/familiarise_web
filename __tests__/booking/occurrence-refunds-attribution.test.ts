@@ -33,7 +33,7 @@ const hand = (amountPaise: number, metadata: unknown): Row => ({
 });
 
 describe("occurrenceRefundsPaise", () => {
-  it("counts a refund under a session, seat or admin whole-event key, and an incident's", async () => {
+  it("counts a refund under a session, seat or admin whole-event key, and not an incident's, whose session left the plan", async () => {
     expect(
       await read([
         {
@@ -55,7 +55,7 @@ describe("occurrenceRefundsPaise", () => {
           metadata: null,
         },
       ]),
-    ).toBe(400_000);
+    ).toBe(300_000);
   });
 
   it("counts ₹6,000 an operator sent by hand to settle the admin door's owed refund", async () => {

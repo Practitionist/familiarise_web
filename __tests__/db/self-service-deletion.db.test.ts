@@ -30,6 +30,8 @@ const mockVendors = {
   down: false,
   erased: [] as string[],
   task: "completed",
+  /** What the task says of each item it deleted. */
+  taskResult: undefined as undefined | Record<string, unknown>,
   userGone: false,
   /** Stream loses the user as soon as it accepts a delete. */
   goneAfterDelete: false,
@@ -74,7 +76,11 @@ jest.mock("../../lib/stream-client", () => ({
     },
     getTask: async (taskId: string) => {
       if (mockVendors.task === "unreadable") throw new Error("Stream 503");
-      return { task_id: taskId, status: mockVendors.task };
+      return {
+        task_id: taskId,
+        status: mockVendors.task,
+        result: mockVendors.taskResult,
+      };
     },
     queryChannels: async () => [],
   }),
@@ -147,6 +153,7 @@ beforeEach(() => {
   mockVendors.down = false;
   mockVendors.erased = [];
   mockVendors.task = "completed";
+  mockVendors.taskResult = undefined;
   mockVendors.userGone = false;
   mockVendors.goneAfterDelete = false;
   mockVendors.onRevoke = null;
@@ -425,6 +432,29 @@ it("never settles Stream's step on a repeated delete Stream answers not found wh
   await drain();
   expect((await stream()).status).toBe("SENT");
   expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
+});
+
+it("keeps Stream's step owed when its task completes with an error for the person", async () => {
+  const { userId } = await seedUser();
+  mockVendors.taskResult = {
+    [userId]: { status: "error", error: "messages not deleted" },
+  };
+  await deleteOwnAccount(userId);
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+
+  expect(await streamStepOf(userId)).toMatchObject({
+    status: "RETRY",
+    payload: { failedStreamTaskId: `task-${userId}` },
+  });
+  expect(await requestOf(userId)).toMatchObject({ status: "IN_PROGRESS" });
+
+  mockVendors.taskResult = { [userId]: { status: "ok" } };
+  for (let pass = 0; pass < 2; pass++) {
+    await fourHoursLater(userId);
+    await retryModerationEnforcement();
+  }
+  expect((await streamStepOf(userId)).status).toBe("SENT");
 });
 
 /** The person's Stream erasure step as it stands. */

@@ -415,13 +415,13 @@ describe("#1743 — Subscription renewal schema and error classification", () =>
   it("accepts optional renewsSubscriptionId in checkoutSchema", () => {
     const parsed = checkoutSchema.safeParse({
       appointmentType: "MENTORSHIP",
-      planId: "plan-1",
+      planId: "0196f0a0-0000-7000-8000-000000000001",
       paymentGateway: "RAZORPAY",
-      renewsSubscriptionId: "prior-sub-123",
+      renewsSubscriptionId: "0196f0a0-0000-7000-8000-000000000002",
     });
     expect(parsed.success).toBe(true);
     expect(parsed.success ? parsed.data.renewsSubscriptionId : null).toBe(
-      "prior-sub-123",
+      "0196f0a0-0000-7000-8000-000000000002",
     );
   });
 

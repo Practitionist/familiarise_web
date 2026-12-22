@@ -1,6 +1,6 @@
 /** Shared shapes for the org catalog surface. */
 
-export type Kind = "WEBINAR" | "CLASS";
+export type Kind = "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 /** Row as the API returns it — `pricePaise` is a paise string (BigInt on the wire). */
 export interface CatalogRow {
@@ -8,7 +8,8 @@ export interface CatalogRow {
   title: string;
   pricePaise: string;
   visibility: "PUBLIC" | "ORG_ONLY" | "ORG_AND_PUBLIC";
-  maxParticipants: number;
+  /** A webinar's or class's seats; a 1:1 plan has none. */
+  maxParticipants?: number;
   expertProfileId: string | null;
   consultantName?: string | null;
   expertProfile?: {
@@ -27,6 +28,8 @@ export interface CatalogRow {
 }
 
 export interface CatalogResponse {
+  consultations: CatalogRow[];
+  mentorships: CatalogRow[];
   webinars: CatalogRow[];
   classes: CatalogRow[];
 }

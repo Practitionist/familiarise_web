@@ -154,7 +154,7 @@ function MentorshipReviewStep({
     <>
       <DialogBody className="dark p-4 sm:p-8">
         <BookingSummary
-          title={option.description || option.title}
+          title={option.title}
           price={formatBuyerPrice(option.pricePaise)}
           unit={note ? `for ${length} · ${note}` : `for ${length}`}
         >
@@ -402,7 +402,8 @@ export default function SubscriptionPricingToggle({
             <TabsTrigger
               key={option.id}
               value={option.id}
-              className="relative flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl data-[state=active]:text-zinc-900 data-[state=active]:bg-transparent data-[state=active]:shadow-none text-zinc-400 transition-colors duration-300 z-10 h-auto whitespace-nowrap"
+              title={option.title}
+              className="relative min-w-0 flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl data-[state=active]:text-zinc-900 data-[state=active]:bg-transparent data-[state=active]:shadow-none text-zinc-400 transition-colors duration-300 z-10 h-auto whitespace-nowrap"
             >
               {isActive && (
                 <motion.div
@@ -411,7 +412,7 @@ export default function SubscriptionPricingToggle({
                   transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
                 />
               )}
-              <span className="relative z-10">{option.title}</span>
+              <span className="relative z-10 truncate">{option.title}</span>
             </TabsTrigger>
           );
         })}

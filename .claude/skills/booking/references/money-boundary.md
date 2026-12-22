@@ -152,10 +152,12 @@ hours, 0% below.
 An expert, admin or host-org cancel refunds 100 % on every ladder
 (`CONSULTANT_INITIATED_PCT`); the org policy route pins it and the engine ignores
 any stored value below it. A subscription quote nets out per-session refunds
-already paid (a void, an incident) before it applies the tier
-(`alreadyRefundedPaise`). A plan session voided as `PLATFORM_OUTAGE` that the
-plan has not made up is priced at 100 % on every ladder: `outageVoids` less the
-sessions support refunded, never more than the sessions still undelivered, so it
+already paid under `occ:` keys and money-only support refunds
+(`alreadyRefundedPaise`); a session support or an incident refunded by count is in
+`sessionsRefunded` instead, never both. A plan session voided as `PLATFORM_OUTAGE` that the
+plan has not made up is priced at 100 % on every ladder: the outage voids not
+refunded by name (an incident's cash, or a support removal whose case names that
+session: `takenOffByName`), never more than the sessions still undelivered, so it
 re-prices sessions the quote already counts and cannot add one. Unplaced ones
 go first, then the placed one that really runs last (`startsAt` beside
 `noticeAt` in `scheduledStarts`), never the one with the most notice. Every caller of
@@ -240,7 +242,11 @@ session's number, so it passes. A class attempt is identified by that list:
 the page's key, `checkoutRequestFingerprint` and the open-order match in
 `findReusablePendingOrderPayment` all carry it, so a replay or a resume returns
 only an order whose seat stores the list the page shows, and any other open
-order is superseded through `releaseSupersededHolds`. Every refund and holding
+order is superseded through `releaseSupersededHolds`. That release commits before
+the sale does, so `assertNewSaleStands` (`lib/payments/checkout/new-sale.ts`)
+judges the new sale first and a refused checkout leaves the open order `PENDING`
+with its seat `HELD`. A new refusal in the commit that an earlier read could show
+is added there too. Every refund and holding
 reader reads that list; a paid class seat with none is refused with
 `SEAT_SESSIONS_UNKNOWN`, never guessed from its join time.
 
@@ -361,6 +367,13 @@ gate a concurrent writer walked through:
   beside it use the same subtraction for parity. (`revalidateConflicts` on
   `ScheduleValidationService` is the allocator's equivalent, not checkout's — do not
   cite it here.)
+- The buyer's own calendar for a webinar or class seat, under the lock and again
+  in the commit (the one that closes the race). `seatSessionsToClear`
+  (`lib/payments/checkout/seat-sessions.ts`) names the sessions: those the seat
+  is sold, plus any under way, because capture still refuses on it.
+  `findConsulteeOverlaps` asks about all of them in one read and returns the ones
+  that clash. Checkout must never accept a clash the capture
+  (`heldSeatRefusal`) refuses: the buyer would pay and be refunded.
 - The lock grant, renewed at the top of every Serializable attempt; lost
   ownership aborts the attempt.
 - As of wave 5 (#1319, B2B gap 3) the **org funding context** — the org's
@@ -494,7 +507,8 @@ refund. A payment that already owes a different key is a marker conflict: the
 remedy counts an attempt and, at `MAX_REMEDY_ATTEMPTS` (3), is dead-lettered
 with the `dead-letter:` prefix for an operator, whose Settle now on the incident
 (`replayCapped`) tries it again. The refund re-checks under the
-appointment lock that the session is still `VOIDED`, so an ops un-void wins.
+appointment lock that the session is still lost (`standsLost`), and the un-void is
+refused while a marker or a refund names the session (`assertUnvoidable`).
 
 A plan session is extended only while `planIsExtendable`
 (`lib/booking/platform-incidents.ts`) says so; the void that records the remedy
@@ -502,10 +516,18 @@ and the worker that applies it both ask it, under the appointment lock and then
 the tranche lock. On a plan past its end or closed, the session's one-session
 share is stamped under the same incident key in the transaction that records
 `REFUND_NOW`, and `refundIncidentSeat` drives only that marker (`oneSession`): a
-missing one was settled by hand, never re-stamped as the whole balance. A void
-older than the plan's close is owed nothing more, since the close returns its full share
-(`closePricedVoid`), and the
-plan-end settlement nets the incident's refund. A plan session's refund keeps the
+missing one was settled by hand, never re-stamped as the whole balance. That
+commit also takes the session off a plan still approved (`takeRefundedSessionOff`),
+so a reopened plan never offers it. A void older than the plan's close is owed
+nothing more, since a plan end or an expert-side cancel returns its full share
+(`closePricedVoid`); a learner's cancel stores its quote (`recordPlanCancelQuote`),
+and `lateOutageShortfall` (`lib/booking/late-outage.ts`) pays what that quote left
+short once a session void or not judged at the cancel is named an outage, less every
+money-only refund live at that moment. Match a refund to a session through
+`refundPaidForPaise`, never by its outer key alone: a hand refund keeps an `ops:` key
+and names the session in its record. Any new
+door that ends a plan on its own terms stores its quote too. The plan-end
+settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
 `occurrenceRefundsPaise` and `voidRefundExists` read the `incident:` prefix, so
 never add a new refund-key family without teaching those two scans.
@@ -885,6 +907,10 @@ and reverses the refunded share.
 
 ## Deprecated & Superseded Approaches
 
+- **One calendar check per class session.** Checkout once looped over every
+  non-cancelled session, held ones included, at two reads each: a late joiner was
+  refused for a session already over, and a long class could run out of time.
+  Pass the whole list to `assertConsulteeHasNoOverlappingSession`.
 - **The unbound older client.** A booking cancel without `expectedRefundPaise` was
   once accepted at the server's own quote. It is refused with
   `REFUND_QUOTE_REQUIRED` now, as a seat leave and a trial cancel are.

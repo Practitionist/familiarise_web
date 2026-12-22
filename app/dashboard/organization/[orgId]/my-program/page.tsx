@@ -47,6 +47,8 @@ const LEAVE_ERROR_COPY: Record<string, string> = {
     "You are the sole owner of this organization. Transfer ownership before leaving.",
   MEMBER_HAS_OBLIGATIONS:
     "You still have upcoming sessions or money in progress under this organization. Settle or cancel those before leaving.",
+  EXPERT_HOSTS_SESSIONS:
+    "You still host sessions on this organization's offerings. Cancel those bookings, or let the sessions finish, before leaving.",
   NOT_A_MEMBER: "You are no longer an active member of this organization.",
   ACCESS_DENIED: "Unable to verify organization access for leaving.",
   LEAVE_FAILED:

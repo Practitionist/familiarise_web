@@ -27,7 +27,7 @@ import {
   MINIMUM_BOOKING_LEAD_TIME_MS,
 } from "@/lib/payments/constants";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
   consultationSearchParamsSchema,
   type ConsultationSearchParams,
@@ -48,6 +48,7 @@ import {
   planLoadError,
   searchParamsKey,
 } from "./shared";
+import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
 type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
@@ -395,7 +396,12 @@ export function useConsultationCheckout(
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Time">
           {validatedSearchParams
-            ? `${formatInViewerZone(validatedSearchParams.startsAt, viewer.zone, "h:mm a")} - ${formatInViewerZone(validatedSearchParams.endsAt, viewer.zone, "h:mm a")} (${zoneLabel(validatedSearchParams.startsAt, viewer.zone)})`
+            ? timeRange(
+                new Date(validatedSearchParams.startsAt),
+                new Date(validatedSearchParams.endsAt),
+                viewer.zone,
+                { named: true },
+              )
             : "—"}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Duration">

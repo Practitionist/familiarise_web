@@ -205,10 +205,10 @@ import { sanitizeRazorpayNotes } from "../../lib/payments/core/razorpay";
 import { checkoutSchema, createCheckoutData } from "../../schemas/checkout";
 
 const BUYER = "buyerUserId00000000000000000001";
-const PLAN = "clw1111111111111111111111";
+const PLAN = "0196f0a0-0000-7000-8000-000000000001";
 const TRIAL = "clw2222222222222222222222";
 const OTHER_TRIAL = "clw4444444444444444444444";
-const RENEWED = "clw3333333333333333333333";
+const RENEWED = "0196f0a0-0000-7000-8000-000000000003";
 const HOUR_MS = 60 * 60 * 1000;
 const FUTURE = new Date(Date.now() + 72 * HOUR_MS);
 

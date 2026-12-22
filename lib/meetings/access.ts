@@ -9,6 +9,7 @@ import {
   NOT_COLLABORATOR_ROW,
   paidParticipant,
 } from "@/lib/booking/participants";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
 import { planWhere, type PlanRef } from "@/lib/collaborators/team";
 import { checkConsent } from "@/lib/compliance/dpdp";
@@ -338,6 +339,13 @@ export async function resolveMeetingAccess(
   });
   const isParticipant = seat !== null;
 
+  const plan =
+    appointment.consultation?.consultationPlan ??
+    appointment.mentorship?.mentorshipPlan ??
+    appointment.webinar?.webinarPlan ??
+    appointment.class?.classPlan ??
+    appointment.trial?.mentorshipPlan ??
+    null;
   const consultantProfileId =
     appointment.consultation?.consultationPlan?.expertProfileId ??
     appointment.mentorship?.mentorshipPlan?.expertProfileId ??
@@ -447,31 +455,33 @@ export async function resolveMeetingAccess(
     };
   };
 
-  if (
-    (consultantProfileId &&
-      userProfile?.expertProfileId === consultantProfileId) ||
-    (occurrenceConsultantProfileId &&
-      userProfile?.expertProfileId === occurrenceConsultantProfileId)
-  ) {
+  const callerProfileId = userProfile?.expertProfileId;
+  const mayHost =
+    !!callerProfileId && (await mayHostSession(prisma, plan, callerProfileId));
+  const deliversSession =
+    !!callerProfileId &&
+    (callerProfileId === consultantProfileId ||
+      callerProfileId === occurrenceConsultantProfileId);
+  if (deliversSession && mayHost) {
     return grant("host", "Access granted as meeting host");
   }
 
-  if (userProfile?.expertProfileId) {
+  if (callerProfileId && mayHost) {
     const webinarPlanId = appointment.webinar?.webinarPlan?.id;
     const classPlanId = appointment.class?.classPlan?.id;
-    const plan: PlanRef | null = webinarPlanId
+    const teamPlan: PlanRef | null = webinarPlanId
       ? { planType: "webinar", planId: webinarPlanId }
       : classPlanId
         ? { planType: "class", planId: classPlanId }
         : null;
 
-    if (plan) {
+    if (teamPlan) {
       const collab = await prisma.collaborator.findFirst({
         where: {
-          expertProfileId: userProfile.expertProfileId,
+          expertProfileId: callerProfileId,
           status: "ACCEPTED",
           expertProfile: { deletedAt: null },
-          ...planWhere(plan),
+          ...planWhere(teamPlan),
         },
         select: { id: true, role: true },
       });
@@ -479,17 +489,18 @@ export async function resolveMeetingAccess(
         return isPresenterRole(collab.role)
           ? grant("host", "Access granted as accepted co-presenter", {
               coPresenter: true,
-              collaboratorOf: plan,
+              collaboratorOf: teamPlan,
             })
           : grant("participant", "Access granted as accepted collaborator", {
               speakingCrew: isSpeakingCrew(collab.role),
-              collaboratorOf: plan,
+              collaboratorOf: teamPlan,
             });
       }
     }
   }
 
-  if (isParticipant) {
+  // The expert's own row on a 1:1 is no learner's seat, so it admits nobody the rule refused.
+  if (isParticipant && !deliversSession) {
     // A class or webinar seat whose own payment is under a bank dispute is
     // suspended until the verdict; the event runs on for every other seat.
     if (
@@ -514,7 +525,9 @@ export async function resolveMeetingAccess(
   return {
     hasAccess: false,
     role: null,
-    message: "You are not authorized to join this meeting",
+    message: deliversSession
+      ? "Only an active expert of the organisation that offers this session can host it."
+      : "You are not authorized to join this meeting",
     reason: "unauthorized",
     streamCallId,
     meetingId,

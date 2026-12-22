@@ -26,11 +26,11 @@ import {
   consultantUserIdOf,
   useConsulteeAppointmentsAdapter,
 } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
-import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 import { seatLapsedOrReleased } from "@/lib/appointments/status";
 import { isGroupKind } from "@/lib/appointments/kind-capabilities";
 import { IncidentRemedyBanner } from "@/components/appointments/consultee/IncidentRemedyBanner";
 import { RequestAgainButton } from "@/components/booking/RequestAgainButton";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /** Sessions worth putting in a calendar: booked (not held), live, not over. */
 function calendarSessions(vm: AppointmentVM) {
@@ -476,62 +476,58 @@ function ConsulteeNotices({
 export default function DetailPageClient({
   consulteeId,
   appointmentId,
-  viewerZone,
   operatorView,
 }: Readonly<{
   consulteeId: string;
   appointmentId: string;
-  /** Server-read viewer zone, so SSR and hydration agree. */
-  viewerZone: string;
   /** Staff viewing this learner's booking. */
   operatorView: boolean;
 }>) {
   const adapter = useConsulteeAppointmentsAdapter();
+  const { zone } = useZoneClock();
 
   return (
-    <DisplayZoneProvider zone={viewerZone}>
-      <AppointmentDetailClient
-        appointmentId={appointmentId}
-        role="consultee"
-        adapter={adapter}
-        backHref={`/dashboard/consultee/${consulteeId}/appointments`}
-        supportRequestsBase={`/dashboard/consultee/${consulteeId}/support/requests`}
-        joinWindowMs={CONSULTEE_JOIN_WINDOW_MS}
-        operatorView={operatorView}
-        renderExtraActions={(vm, { openChat }) => {
-          const hasOverflowMessageAction = adapter
-            .overflowItems(vm)
-            .some((item) => item.key === "message");
-          return (
-            <>
-              <ConsulteeExtraActions
-                vm={vm}
-                consulteeId={consulteeId}
-                appointmentId={appointmentId}
-                hasOverflowMessageAction={hasOverflowMessageAction}
-                openChat={openChat}
-              />
-            </>
-          );
-        }}
-        renderNotices={(vm) => {
-          return (
-            <>
-              <ConsulteeNotices vm={vm} appointmentId={appointmentId} />
-              <TrialContinueCard vm={vm} />
-              <IncidentRemedyBanner
-                consulteeId={consulteeId}
-                zone={viewerZone}
-                appointmentId={appointmentId}
-              />
-            </>
-          );
-        }}
-        resourceHrefs={{
-          documents: `/dashboard/consultee/${consulteeId}/appointments/${appointmentId}/documents`,
-          recordings: `/dashboard/consultee/${consulteeId}/appointments/${appointmentId}/recordings`,
-        }}
-      />
-    </DisplayZoneProvider>
+    <AppointmentDetailClient
+      appointmentId={appointmentId}
+      role="consultee"
+      adapter={adapter}
+      backHref={`/dashboard/consultee/${consulteeId}/appointments`}
+      supportRequestsBase={`/dashboard/consultee/${consulteeId}/support/requests`}
+      joinWindowMs={CONSULTEE_JOIN_WINDOW_MS}
+      operatorView={operatorView}
+      renderExtraActions={(vm, { openChat }) => {
+        const hasOverflowMessageAction = adapter
+          .overflowItems(vm)
+          .some((item) => item.key === "message");
+        return (
+          <>
+            <ConsulteeExtraActions
+              vm={vm}
+              consulteeId={consulteeId}
+              appointmentId={appointmentId}
+              hasOverflowMessageAction={hasOverflowMessageAction}
+              openChat={openChat}
+            />
+          </>
+        );
+      }}
+      renderNotices={(vm) => {
+        return (
+          <>
+            <ConsulteeNotices vm={vm} appointmentId={appointmentId} />
+            <TrialContinueCard vm={vm} />
+            <IncidentRemedyBanner
+              consulteeId={consulteeId}
+              zone={zone}
+              appointmentId={appointmentId}
+            />
+          </>
+        );
+      }}
+      resourceHrefs={{
+        documents: `/dashboard/consultee/${consulteeId}/appointments/${appointmentId}/documents`,
+        recordings: `/dashboard/consultee/${consulteeId}/appointments/${appointmentId}/recordings`,
+      }}
+    />
   );
 }
