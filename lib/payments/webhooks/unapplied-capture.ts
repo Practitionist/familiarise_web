@@ -81,6 +81,8 @@ export const UNAPPLIED_CAPTURE_STATE: Readonly<
 > = {
   NO_MATCHING_ORDER: "No order matches this capture",
   NOT_INR: "Captured in a currency other than INR",
+  INVOICE_UNSETTLED:
+    "Settles no organisation invoice: none found, no longer payable, or a different amount",
 };
 
 /**

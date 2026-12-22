@@ -223,6 +223,7 @@ async function reconcileOrgInvoicePaymentsUnlocked(
               const result = await applyOrgInvoiceCapture(tx, {
                 invoiceId: invoice.id,
                 gatewayPaymentId: holding.paymentId,
+                gatewayOrderId: invoice.providerPaymentOrderId,
                 capturedPaise: holding.amountPaise,
                 notesOrganizationId: invoice.organizationId,
               });
