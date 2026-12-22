@@ -110,6 +110,7 @@ import {
   quotaFromUsage,
   recordQuotaUsage,
   releaseReservedMail,
+  RESERVED_PREFIX,
   reservedError,
   reserveReleaseAt,
   usageResponseSchema,
@@ -516,6 +517,8 @@ interface RunContext {
   result: EmailRetryRunResult;
   /** One alert per key, added to the run's one report at its end. */
   alerts: Map<string, RunAlert>;
+  /** Set once this run tried a message held by a window whose reset is unknown; at most one a run. */
+  probed: boolean;
   /** True once no further send may start: the lease aborted, or the send window ended, which the result records. */
   noNewSend: () => boolean;
 }
@@ -902,12 +905,17 @@ async function relayRows(
     if (signal?.aborted) return;
     let trialUntil: Date | null = null;
     let reserve: TierHold | null = null;
+    const probe =
+      !ctx.probed && row.lastError?.startsWith(RESERVED_PREFIX) === true;
     try {
       const gate = await passSendingGate(
         prisma,
         new Date(now()),
         mailTier(row),
+        1,
+        probe,
       );
+      if (gate.open && probe) ctx.probed = true;
       if (!gate.open && "stop" in gate) {
         result.stoppedBy = stoppedByOf(gate.stop.reason);
         return;
@@ -942,7 +950,7 @@ async function relayRows(
           claimed.at = anchor?.anchoredAt ?? null;
           return anchor !== null;
         },
-        { tier: mailTier(row), count: 1 },
+        { tier: mailTier(row), count: 1, probe },
       );
     } catch (error) {
       // No call is made: the trial claimed for it is freed for the next sender.
@@ -1055,12 +1063,15 @@ async function readQuota(
 /**
  * The stop when this run has no usage read: one the quota limit wrote is
  * judged by the limit in force now, and when it no longer holds the row is
- * lifted and the mail it held is due again.
+ * lifted and the mail it held is due again. One that still holds is not
+ * recorded again: without a new count that would move an unknown reset's
+ * deadline on every run, and no trial would ever be made.
  */
 async function stopWithoutRead(ctx: RunContext): Promise<StoredStop | null> {
   const nowDate = new Date(ctx.now());
   const state = await readSendingState(ctx.prisma);
-  if (!state?.stopFromLimit) return stopOf(state, nowDate);
+  const stop = stopOf(state, nowDate);
+  if (stop || !state?.stopFromLimit) return stop;
   const record = await recordQuotaUsage(ctx.prisma, { read: false }, nowDate);
   await announceQuota(record, nowDate, quotaSink(ctx));
   await ctx.prisma.$transaction((tx) =>
@@ -1152,6 +1163,7 @@ export async function runEmailRetryTick(params: {
       now,
       result,
       alerts: new Map(),
+      probed: false,
       noNewSend,
     };
     const recheckFailures: RecheckFailures = { count: 0 };
