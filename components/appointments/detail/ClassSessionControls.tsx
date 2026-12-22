@@ -107,6 +107,7 @@ export function useClassSessionActions({
   expertProfileId: consultantProfileId,
   sessions,
   role,
+  liveSeats,
   unitLabel,
   onChanged,
 }: Readonly<{
@@ -117,6 +118,8 @@ export function useClassSessionActions({
   expertProfileId: string | null;
   sessions: ClassSessionRow[];
   role: "consultant" | "consultee";
+  /** Live learner seats on the class; with none there is no session cancel, the class is re-planned. */
+  liveSeats: number;
   /** The seat's per-session amount, e.g. "₹1,000"; null when unknown. */
   unitLabel: string | null;
   onChanged: () => void;
@@ -213,6 +216,7 @@ export function useClassSessionActions({
     sessions
       .filter(
         (s) =>
+          liveSeats > 0 &&
           !s.deletedAt &&
           s.completionStatus === "SCHEDULED" &&
           toDate(s.startsAt).getTime() > now,

@@ -98,6 +98,8 @@ const db = {
   rowLock: jest.fn(async (..._a: unknown[]) => 1),
   /** The missed session's own host profile, as the make-up's pre-read sees it. */
   sourceProfile: null as string | null,
+  /** Live learner seats on the class, as the cancel door counts them. */
+  liveSeats: 1,
 };
 jest.mock("../../lib/prisma", () => {
   const tx = {
@@ -147,7 +149,10 @@ jest.mock("../../lib/prisma", () => {
       // The free leave a make-up opens is read back after it is written.
       findUnique: async () => ({ retimeDeadlineAt: null }),
     },
-    appointmentParticipant: { findMany: async () => [{ userId: "u-1" }] },
+    appointmentParticipant: {
+      findMany: async () => (db.liveSeats > 0 ? [{ userId: "u-1" }] : []),
+      count: async () => db.liveSeats,
+    },
     systemEvent: { findFirst: async () => db.flagged },
     user: { findMany: async () => [] },
     emailOutbox: { create: async () => ({ id: "fe-1" }) },
@@ -205,7 +210,38 @@ beforeEach(() => {
   db.flagged = null;
   db.team = [];
   db.sourceProfile = null;
+  db.liveSeats = 1;
   hostFree.current = true;
+});
+
+describe("a class nobody holds a seat on", () => {
+  beforeEach(() => {
+    db.liveSeats = 0;
+  });
+
+  it("refuses the session cancel and points the host at Timings, writing nothing", async () => {
+    transition.mockResolvedValue(1);
+    await expect(
+      cancelClassSession(hosted, "occ-5", "u-host"),
+    ).rejects.toMatchObject({
+      code: "USE_TIMINGS",
+      httpStatus: 409,
+      message:
+        "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead.",
+    });
+    expect(transition).not.toHaveBeenCalled();
+  });
+
+  it("still places the make-up of a session cancelled earlier", async () => {
+    db.occurrenceCreate.mockResolvedValue({ id: "occ-make-up" });
+    const start = new Date(
+      Math.ceil((cancelledAt.getTime() + 5 * 86_400_000) / 1_800_000) *
+        1_800_000,
+    );
+    await expect(
+      scheduleClassMakeUp(hosted, "occ-5", start),
+    ).resolves.toMatchObject({ occurrenceId: "occ-make-up" });
+  });
 });
 
 it("refuses a session that is no longer SCHEDULED and in the future", async () => {

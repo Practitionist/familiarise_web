@@ -4,7 +4,7 @@
 **Personas:** H2 (IST) host; B2 (Europe/London), B3 (America/Los_Angeles) learners; H3 (America/New_York); ST.
 **Docs under test:** `docs/decisions/2026-09-25-class-series-money-rules.md`; `lib/booking/class-sessions.ts` (`cancelClassSession`, `scheduleClassMakeUp`, `skipClassMakeUp`); `lib/booking/misses.ts` (`MAKEUP_WINDOW_DAYS = 14`, `missedAt`); `lib/booking/class-series.ts` (`exitRightFor`: 3 host misses inside any 30 days, or total misses ≥ max(3, 15 % of N)); `components/appointments/detail/ClassSessionControls.tsx`; `scripts/appointments/settle-cancelled-sessions.ts`.
 
-The host's controls are on the class detail page, on the session's own row: **Cancel this session** on an upcoming session (confirm title "Cancel this session?", body "Learners are told; you have 14 days to schedule a make-up or each seat is refunded<unit>.", **Keep it**), then **Schedule make-up** on the cancelled session's row for as long as the make-up is owed, whether or not any session is still ahead (the host's `SingleTimePicker`, purpose make-up: 1 h lead, days after the 14-day deadline disabled and later starts not listed; picker rules in 05's WE-02). The learner sees "Make-up for the <date> session is on <date>." and **Can't make it — refund this session** ("Refund this session?", "This session<unit> comes back to you instead of the make-up. You keep your seat for the rest of the series.").
+The host's controls are on the class detail page, on the session's own row: **Cancel this session** on an upcoming session of a class with at least one live learner seat (confirm title "Cancel this session?", body "Learners are told; you have 14 days to schedule a make-up or each seat is refunded<unit>.", **Keep it**), then **Schedule make-up** on the cancelled session's row for as long as the make-up is owed, whether or not any session is still ahead (the host's `SingleTimePicker`, purpose make-up: 1 h lead, days after the 14-day deadline disabled and later starts not listed; picker rules in 05's WE-02). The learner sees "Make-up for the <date> session is on <date>." and **Can't make it — refund this session** ("Refund this session?", "This session<unit> comes back to you instead of the make-up. You keep your seat for the rest of the series.").
 
 Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{ startsAt }`, `…/skip-make-up`. Per-session refunds are keyed `occ:<occurrenceId>:pay:<paymentId>`. After every write: R-03, R-04 when money moves, R-05.
 
@@ -38,12 +38,16 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 2. Shift session 4 (owner-approved) to have started 10 minutes ago; cancel it.
 3. As B2, call the cancel door.
 4. As ST, call it.
+5. On a published class nobody has bought (`qa-CL-52`, same shape as `qa-CL-51`, no seat), as H2 open the detail page and look at an upcoming session's row; then call the cancel door for that session by hand.
 
 **Expect:**
 
 - 1 and 2 → 409 `SESSION_NOT_CANCELLABLE`, "This session can no longer be cancelled — it has started, finished or was already cancelled."
 - 3 → 403 "Only the class host can do this".
 - 4 → 403 `PLATFORM_CLASS_DOOR_REQUIRED`, "Do this from the back office so the change is audited." (the back office's "Cancel this session for the host" door is 11's).
+- 5 → the row offers no **Cancel this session** (Timings is in the Sessions card header instead); by hand, 409 `USE_TIMINGS`, "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead." DB: the session is still `SCHEDULED`, `hostCancelledAt` null, no miss recorded. A cancel that goes through is a **BUG** (P1): the row would be owed a make-up with nobody to owe it to.
+
+**Probe further:** a session of an unsold class that was cancelled before this rule still shows **Schedule make-up** and the make-up saves. A class whose learners all left (no live seat now) also loses **Cancel this session**; record what its already-cancelled sessions show.
 
 ## CL-53 — Schedule the make-up with the picker
 

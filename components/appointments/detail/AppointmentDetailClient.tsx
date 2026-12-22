@@ -415,6 +415,7 @@ export function AppointmentDetailClient({
     expertProfileId: mapped?.vm.expertProfileId ?? null,
     sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
     role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
     // A seat's unit depends on when it was bought; the copy says "one
     // session" rather than guess a list price.
     unitLabel: null,

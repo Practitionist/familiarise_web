@@ -50,6 +50,7 @@ function Harness({ sessions }: Readonly<{ sessions: ClassSessionRow[] }>) {
     classId: "class-1",
     expertProfileId: "profile-1",
     role: "consultant",
+    liveSeats: 1,
     unitLabel: null,
     onChanged: jest.fn(),
     sessions,

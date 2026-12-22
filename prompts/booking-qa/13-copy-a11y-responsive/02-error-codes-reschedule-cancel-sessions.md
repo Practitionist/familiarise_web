@@ -213,7 +213,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** CL-52 (cancel a class session that started, ended or was already cancelled).
 
-**Expect:** "This session can no longer be cancelled — it has started, finished or was already cancelled." The proposal card maps this code to "This session can no longer be rescheduled".
+**Expect:** "This session can no longer be cancelled — it has started, finished or was already cancelled." The proposal card maps this code to "This session can no longer be rescheduled". The same door on a class with no learner seat (CL-52 step 5) answers 409 `USE_TIMINGS`, "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead."
 
 **Probe further:** the card's title talks about rescheduling for a cancel refusal. Record where each version appears.
 

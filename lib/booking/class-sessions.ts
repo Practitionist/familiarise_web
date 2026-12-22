@@ -111,6 +111,7 @@ import {
 } from "./class-series";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
 import { sessionNumberRefunded } from "./session-number-refunds";
+import { liveLearnerSeat } from "./participants";
 
 // Lives with the miss predicates so light readers (Home, #1527) skip this module.
 export { MAKEUP_WINDOW_DAYS };
@@ -317,6 +318,9 @@ async function onExitRightTripped(
 /** The history reason of a host's one-session cancel; the refund sweep reads its actor. */
 export const HOST_CANCELLED_SESSION_REASON = "HOST_CANCELLED_SESSION";
 
+const UNSOLD_CLASS_HAS_NO_SESSION_CANCEL =
+  "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead.";
+
 export async function cancelClassSession(
   hosted: HostedClass,
   occurrenceId: string,
@@ -333,6 +337,16 @@ export async function cancelClassSession(
   const result = await withAppointmentLock(appointmentId, () =>
     prisma.$transaction(async (tx) => {
       const now = new Date();
+      // A session is owed to a seat: with no live learner seat the class is re-planned, as the allocator allows.
+      const liveSeats = await tx.appointmentParticipant.count({
+        where: { appointmentId, ...liveLearnerSeat() },
+      });
+      if (liveSeats === 0) {
+        throw new BookingRuleError(
+          "USE_TIMINGS",
+          UNSOLD_CLASS_HAS_NO_SESSION_CANCEL,
+        );
+      }
       const moved = await transitionOccurrenceCompletion(tx, {
         where: {
           id: occurrenceId,

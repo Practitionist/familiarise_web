@@ -94,7 +94,7 @@ const owed = session("occ-owed", 2, later(2 * DAY), {
 const ahead = session("occ-ahead", 3, later(9 * DAY), {});
 const makeUp = session("occ-make-up", 2, later(5 * DAY), {});
 
-function stored(occurrences: Row[], status = "SCHEDULED"): Row {
+function stored(occurrences: Row[], status = "SCHEDULED", sold = true): Row {
   return wrapper({
     appointmentType: "CLASS",
     classId: "cls-1",
@@ -112,16 +112,18 @@ function stored(occurrences: Row[], status = "SCHEDULED"): Row {
       },
     },
     occurrences,
-    participants: [
-      {
-        id: "seat-1",
-        userId: learner.userId,
-        role: "LEARNER",
-        status: "CONFIRMED",
-        updatedAt: later(-10 * DAY),
-        user: learner.user,
-      },
-    ],
+    participants: sold
+      ? [
+          {
+            id: "seat-1",
+            userId: learner.userId,
+            role: "LEARNER",
+            status: "CONFIRMED",
+            updatedAt: later(-10 * DAY),
+            user: learner.user,
+          },
+        ]
+      : [],
     payments: [
       {
         ...payment("paid"),
@@ -180,6 +182,17 @@ describe("a class with a session ahead, seen by its host", () => {
     expect(html).toContain(MAKE_UP);
     expect(html).toContain("occ-ahead: Cancel this session");
     expect(html).toContain(SERIES_MOVE);
+  });
+});
+
+describe("a class with no learner seat, seen by its host", () => {
+  it("offers no session cancel, and keeps the make-up of a session already cancelled", async () => {
+    const html = await page(
+      stored([delivered, owed, ahead], "SCHEDULED", false),
+      "consultant",
+    );
+    expect(html).not.toContain("Cancel this session");
+    expect(html).toContain(MAKE_UP);
   });
 });
 
