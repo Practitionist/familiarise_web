@@ -2,7 +2,7 @@
  * Digital product sale settlement.
  *
  * A capture settles its DigitalProductPurchase (PENDING, or FAILED on a late
- * retry of the same order) to SUCCEEDED with the Payment, CARD leg, earnings,
+ * retry of the same order at the price still on sale) to SUCCEEDED with the Payment, CARD leg, earnings,
  * BOOKING journal and staged receipt email in one transaction, under the product
  * row lock. A capture that cannot fulfil a purchase is staged under the
  * auto-refund marker and refunded after commit.
@@ -487,6 +487,19 @@ async function settleCapture(
       orderId,
       `NOT_SELLING capture on digital product order ${orderId}; its organisation is not active, does not host, or hosting organisations are off`,
     );
+  }
+  // A failed order is no longer the buyer's checkout: it settles only at the price on sale now.
+  if (purchase.status === "FAILED") {
+    const listed = await tx.digitalProduct.findUnique({
+      where: { id: purchase.productId },
+      select: { pricePaise: true },
+    });
+    if (listed?.pricePaise !== charge.originalAmount) {
+      return refundCapture(
+        orderId,
+        `SUPERSEDED capture on digital product order ${orderId}; priced at ${charge.originalAmount}p, the product now costs ${listed?.pricePaise ?? "nothing"}p`,
+      );
+    }
   }
   // Earnings need an owner to pay; a product without one is refunded, never granted.
   const owner = saleOwnerOf(purchase.product);

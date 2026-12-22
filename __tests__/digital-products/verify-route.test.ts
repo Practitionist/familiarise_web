@@ -5,9 +5,11 @@
 /**
  * The buyer's verify door: a PENDING purchase whose order holds only failed
  * attempts moves to FAILED by CAS, an order still unattempted stays PENDING,
- * and a FAILED purchase stays recoverable by a later capture.
+ * and a FAILED purchase stays recoverable by a later capture; a FAILED one
+ * whose capture was refused and refunded answers REFUNDED.
  */
 const mockRow = { status: "PENDING" as string };
+const mockOrderPayment = { description: null as string | null };
 const mockHolding = jest.fn();
 const mockRoute = jest.fn();
 const mockFetchOrder = jest.fn(async (id: string) => ({
@@ -38,9 +40,14 @@ jest.mock("../../lib/prisma", () => ({
         gatewayOrderId: "order_1",
         createdAt: new Date(),
       }),
-      findUnique: async () => ({ id: "dpp_1", status: mockRow.status }),
+      findUnique: async () => ({
+        id: "dpp_1",
+        status: mockRow.status,
+        gatewayOrderId: "order_1",
+      }),
       updateMany: (args: { where: { status: string } }) => mockUpdateMany(args),
     },
+    payment: { findUnique: async () => mockOrderPayment },
   },
 }));
 jest.mock("../../lib/payments/core/razorpay", () => ({
@@ -107,4 +114,14 @@ it("reads the order's notes alongside its payments, not after them", async () =>
   expect(mockRoute).toHaveBeenCalledWith(
     expect.objectContaining({ gatewayPaymentId: "pay_P" }),
   );
+});
+
+it("answers REFUNDED for a failed order whose capture was refused and refunded", async () => {
+  mockRow.status = "FAILED";
+  mockHolding.mockResolvedValue({ kind: "empty", onlyFailed: true });
+  mockOrderPayment.description =
+    "Auto-refunded: SUPERSEDED capture. Digital product NOT granted.";
+  const body = await call();
+  expect(body.data).toEqual({ id: "dpp_1", status: "REFUNDED" });
+  mockOrderPayment.description = null;
 });

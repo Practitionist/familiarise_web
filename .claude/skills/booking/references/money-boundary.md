@@ -879,7 +879,16 @@ maintenance, drives the markers, and each marker holds its payment's earnings
 (`RELEASABLE_PAYMENT` waits for `refundOwedKey: null`) until the refund settles
 and reverses the refunded share.
 
+**A class session the learner took back is not charged again.** When a seat ends,
+that session is neither delivered nor remaining: `sessionReturnsBeyondSharePaise`
+(`lib/booking/class-series.ts`) keeps its own refund off the other sessions, at
+most one unit per session number, inside the sizing every releasing door shares.
+
 ## Deprecated & Superseded Approaches
+
+- **A returned session netted against the others.** The seat's share once
+  subtracted a session's own refund even after the class held that session, so
+  the learner paid for it twice.
 
 - **`Payment.isMockPayment` as "confirmed at checkout".** Checkout once stored
   the flag for every zero-amount and org-funded sale, so the back office labelled

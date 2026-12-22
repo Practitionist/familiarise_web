@@ -24,6 +24,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import {
+  computeRefundPct,
   eventRefundWindowHours,
   PLATFORM_DEFAULT_TERMS,
   quoteClassSeatRefund,
@@ -81,6 +82,8 @@ export type SeatRefundPlan = ({ mode: "full" } | { amountPaise: number }) & {
    * nothing-delivered and credit checks agree with the price.
    */
   deliveredHeld?: number;
+  /** The price of each remaining session number the notice ladder pays under its unit. */
+  sessionPrices?: ReadonlyMap<number, number>;
 };
 
 type Seat = {
@@ -216,6 +219,34 @@ export function classSeatQuote(
   return quote.refundPaise;
 }
 
+/** The remaining session numbers {@link classSeatQuote} pays less than their unit for, with what it pays. */
+function shortNoticePrices(
+  ledger: SeatLedger,
+  joinedAt: Date,
+  now: Date,
+  movesForgive: boolean,
+): ReadonlyMap<number, number> | undefined {
+  const prices = new Map<number, number>();
+  ledger.remaining.forEach((session, i) => {
+    if (i === 0 && movesForgive && movedAfter(session.movedAt, joinedAt)) {
+      return;
+    }
+    const pct = computeRefundPct(
+      PLATFORM_DEFAULT_TERMS,
+      (session.startsAt.getTime() - now.getTime()) / HOUR_MS,
+      false,
+    );
+    if (pct < 100) {
+      const bps = BigInt(Math.round(pct * 100));
+      prices.set(
+        session.ordinal,
+        Number((ledger.unitPaise * bps) / BigInt(10_000)),
+      );
+    }
+  });
+  return prices.size > 0 ? prices : undefined;
+}
+
 /** The self-leave rule, inside the caller's transaction. Throws to refuse. */
 /** A class void whose verdict is unconfirmed may yet be held, so a paid leave or exit waits rather than price it; a free seat leaves at once. */
 async function refuseWhileVoidPending(
@@ -306,12 +337,14 @@ export async function planSelfLeave(
     select: { retimeDeadlineAt: true },
   });
   const movesForgive = !cls?.retimeDeadlineAt;
+  const sessionPrices = shortNoticePrices(ledger, joinedAt, now, movesForgive);
   // A session under way when the attendee leaves is theirs to forfeit, so it
   // counts as delivered and the ladder prices only what has not started.
   return {
     amountPaise: classSeatQuote(ledger, payment, joinedAt, now, movesForgive),
     sessions,
     deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
+    ...(sessionPrices ? { sessionPrices } : {}),
   };
 }
 

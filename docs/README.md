@@ -84,6 +84,7 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-11-07-event-seat-waitlist.md](./decisions/2026-11-07-event-seat-waitlist.md) - A notify-only list for sold-out webinars and classes: no reservation, a 12-hour re-notice cooldown, quiet hours not applied, the notice linking straight to checkout, the release paths that stage it, a best-effort email after commit, and erasure plus a 30-day purge
 - [2026-11-12-bug-hunt-booking.md](./decisions/2026-11-12-bug-hunt-booking.md) - The agreed price kept at request for 1:1s and trials, the booked session's length, published hours checked only at the request door, and a 1:1 that may cross midnight, with the options not chosen
 - [2026-11-13-access-rules-after-the-bug-hunt.md](./decisions/2026-11-13-access-rules-after-the-bug-hunt.md) - The ordinary booking routes refuse operators who are not a party (a paid request ends through the staff cancel door; no staff route ends a paid trial yet), organisation plans are edited only by an active expert member, staff read a learner's profile in the public shape and admin profile edits are step-up and audited, plus three plain fixes and two findings not built
+- [2026-12-22-a-session-taken-back-is-not-charged-again.md](./decisions/2026-12-22-a-session-taken-back-is-not-charged-again.md) - A class session whose share a learner already got back is never charged to them again when the seat ends, on every door
 - [2026-11-13-product-lifecycles.md](./decisions/2026-11-13-product-lifecycles.md) - One target lifecycle per booking product: the four state machines kept, dead stored values removed, "Requests reviewed first" enforced at checkout for 1:1s only, with the as-is product comparison, a ₹1,000 worked example and what Trains 1 and 2 still build
 - [2026-11-19-booking-audit-decisions.md](./decisions/2026-11-19-booking-audit-decisions.md) - The booking audit decisions: nothing is placed on a calendar unless a person clicks (the job's top-up pass is removed), Regular time deferred, long classes scheduled in batches, a plan cancel that prices a released session at its original start, request holds that end by the clock, the 90-day horizon for 1:1s, and what is built, planned or not built
 - [2026-11-21-refund-idempotency-key-binding.md](./decisions/2026-11-21-refund-idempotency-key-binding.md) - A refund dedupe key replays a refund only for the same payment and amount; any other reuse is a 422 `IDEMPOTENCY_KEY_REUSED`, and seat effects follow the persisted refund
@@ -375,7 +376,7 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
 - [2026-10-26-launch-sweep-observability-and-money-holds.md](./decisions/2026-10-26-launch-sweep-observability-and-money-holds.md) - ADR-01 to ADR-12: money holds, invoice healing, tax identity, auth abuse controls, the three observability layers, ticker escalation and the Sentry quota posture
 - [2026-12-07-readiness-redis-fallback-fleet-switch.md](./decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md) - `/api/health/live` for liveness, `/api/health` answers 503 when Postgres is down, jobs read the Postgres window when Redis is down, the edge closes only money and booking writes, and the audited fleet-switch control
-- [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - CI stays on GitHub-hosted runners: the cuts applied, the roughly $15 a month hard-stop budget, the launch-pace target and the runner fallback
+- [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - Superseded by [CI in parallel jobs](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md): the earlier cuts to one CI job and the spend cap, from the time the repository was private
 
 ---
 
@@ -487,6 +488,9 @@ Generic software architecture patterns and learning material (not Familiarise-sp
 
 Internal team documentation — onboarding, testing guides, and contributor resources.
 
+- [02-how-we-ship.md](./team/02-how-we-ship.md) - The principle behind reviews, merges, releases and agent roles, the merge rule, what each check has caught, and how to take it to another team
+- [2026-12-22-release-and-review-rules.md](./decisions/2026-12-22-release-and-review-rules.md) - A release is a small job on the owner's go-ahead, and outside reviews get one pass on risky new work
+- [2026-12-22-ci-parallel-on-free-public-runners.md](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md) - CI in parallel jobs on free public runners, with the whole unit suite on every pull request
 - [01-who-does-what.md](./team/01-who-does-what.md) - The operations playbook for one founder (`ADMIN`) and a few interns (`STAFF`): roles and two-factor, the daily digest and the queues on Home, the weekly payout approval and the review of System health's Backlog tab, the two-person money rules, what each alert means, maintenance and staff changes, and what interns must never do
 - [platform-testing-playbook.md](./team/platform-testing-playbook.md) - Comprehensive platform feature walkthrough and testing checklists
 
