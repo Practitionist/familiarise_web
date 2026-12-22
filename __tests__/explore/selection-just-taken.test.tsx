@@ -103,7 +103,8 @@ const mockBook = jest.fn();
 function Dialog({
   mode = "INSTANT",
   deferSelection = false,
-}: Readonly<{ mode?: BookingMode; deferSelection?: boolean }>) {
+  zone = "UTC",
+}: Readonly<{ mode?: BookingMode; deferSelection?: boolean; zone?: string }>) {
   const [selectedPlanId, setSelected] = React.useState("plan-a");
   // The page's selection lives in the URL, which Next applies in a later render.
   const setSelectedPlanId = React.useCallback(
@@ -129,7 +130,7 @@ function Dialog({
       }}
       handleConsultationBooking={mockBook}
       displayZone={{
-        zone: "UTC",
+        zone,
         usingDeviceZone: false,
         canSwitch: false,
         toggle: () => undefined,
@@ -390,6 +391,17 @@ describe("the booking dialog's steps", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(currentStep()).toMatch(/Date$/);
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("the zone line names the picked time's offset, not today's", () => {
+    // New York leaves daylight saving between today and the picked Wednesday.
+    jest.setSystemTime(new Date("2026-11-01T05:00:00.000Z"));
+    render(<Dialog zone="America/New_York" />);
+    bookNow(0);
+    const line = screen.getByTestId("zone-switch");
+    expect(line).toHaveTextContent("Times shown in EDT (UTC-04:00)");
+    fireEvent.click(time(/^5:00 am to 5:30 am, free/));
+    expect(line).toHaveTextContent("Times shown in EST (UTC-05:00)");
   });
 
   it("Review shows the plan, the time in the viewer's zone and the price, then books", () => {
