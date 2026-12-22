@@ -86,3 +86,64 @@ it("does not resolve an incident whose problem was reopened after the scan", asy
     }),
   ).toBe(0);
 });
+
+it("leaves a linked appeal with no decision open and linked, while a decided appeal and a plain incident follow the problem", async () => {
+  const staff = await seedUser("STAFF");
+  const decide = (caseId: string, key: string) =>
+    prisma.supportCaseDecision.create({
+      data: {
+        caseId,
+        decidedById: staff.userId,
+        clientActionId: key,
+        outcome: "NO_REMEDY",
+        explanation: "Reviewed",
+        appealUntil: new Date(Date.now() + 7 * 86_400_000),
+      },
+    });
+  const problem = await seedCase(staff.userId, {
+    caseKind: "PROBLEM",
+    category: "PLATFORM_OUTAGE",
+    title: "Video calls failing",
+  });
+  const incident = await seedCase((await seedUser()).userId, {
+    problemCaseId: problem.id,
+  });
+  const appealOf = async () => {
+    const original = await seedCase((await seedUser()).userId);
+    const decision = await decide(original.id, `original-${original.id}`);
+    const appeal = await seedCase((await seedUser()).userId);
+    await prisma.supportCase.update({
+      where: { id: appeal.id },
+      data: { appealOfDecisionId: decision.id, problemCaseId: problem.id },
+    });
+    return appeal;
+  };
+  const undecided = await appealOf();
+  const decided = await appealOf();
+  await decide(decided.id, `appeal-${decided.id}`);
+
+  const resolved = await patchSupportCaseLifecycle({
+    caseId: problem.id,
+    actorId: staff.userId,
+    expectedUpdatedAt: await caseVersion(problem.id),
+    status: "RESOLVED",
+    closingMessage: "The video provider fixed the outage",
+  });
+  expect(resolved.ok).toBe(true);
+
+  const errors: string[] = [];
+  await cascadeResolvedProblems({ limit: 50, now: new Date(), errors });
+
+  expect(errors).toEqual([]);
+  const after = async (id: string) =>
+    prisma.supportCase.findUniqueOrThrow({
+      where: { id },
+      select: { status: true, problemCaseId: true },
+    });
+  expect(await after(incident.id)).toMatchObject({ status: "RESOLVED" });
+  expect(await after(decided.id)).toMatchObject({ status: "RESOLVED" });
+  expect(await after(undecided.id)).toEqual({
+    status: "OPEN",
+    problemCaseId: problem.id,
+  });
+});

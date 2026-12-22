@@ -11,6 +11,8 @@ export const CaseRefundReviewSchema = z.object({
   approve: z.boolean(),
   reason: z.string().trim().min(5).max(1000),
   expectedRefundablePaise: z.number().int().nonnegative().safe().optional(),
+  /** REFUND, typed in the dialog when the cash refund is at or above the typed-confirm line. */
+  confirm: z.string().max(40).optional(),
 });
 
 /** An approval names the refundable balance the reviewer saw; a decline needs none. */

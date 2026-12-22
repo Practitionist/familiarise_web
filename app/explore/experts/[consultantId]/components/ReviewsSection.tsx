@@ -2,80 +2,67 @@
 
 import Link from "next/link";
 import { CalendarCheck, Star, MessageSquare } from "lucide-react";
+import type { PublicReviewSummary } from "@/lib/data/expert-reviews";
+import {
+  NOT_ENOUGH_RATINGS,
+  scoreCountsLabel,
+  withheldAnonymousLabel,
+} from "@/lib/reviews-display";
 import type {
-  TPublicConsultantReview,
-  TReviewTrackPresence,
-} from "@/types/review";
+  PublicReviewCard,
+  PublicReviewsSource,
+} from "@/schemas/public-reviews";
 import Review from "./Review";
+import { MoreReviews } from "./MoreReviews";
+import { ReviewReportMenu } from "./ReviewReportMenu";
+import { StarBreakdownBars } from "./StarBreakdownBars";
 import { PROFILE_SECTION_SCROLL_MARGIN } from "./ProfileAnchorTabs";
 
 interface ReviewsSectionProps {
-  reviews: TPublicConsultantReview[];
-  /** Which tracks hold any live review — from its own query, because
-   *  `reviews` is a 20-row page and a track can exist entirely outside it. */
-  reviewTracks: TReviewTrackPresence;
-  /**
-   * #705 — the published score, or null when too few sessions have been rated
-   * to publish one. Passed in rather than derived here: this list is a `take`
-   * page, so averaging it disagreed with the profile's own number for anyone
-   * with more reviews than the page size, and it counted a 200-seat webinar's
-   * attendees as 200 data points.
-   */
+  /** An expert's reviews on their profile, or a class or webinar plan's on its page. */
+  source: PublicReviewsSource;
+  /** The first page, newest first; "Show more" reads the pages after it. */
+  firstPage: { reviews: PublicReviewCard[]; nextCursor: string | null };
+  /** Read over every listed review, never derived from the page: how many hold each star rating. */
+  summary: Pick<PublicReviewSummary, "breakdown">;
+  /** Signed-in viewers may report a review; others are asked to sign in. */
+  viewerSignedIn: boolean;
+  /** Live reviews, the number the list holds; the score counts reviewers, not reviews. */
   reviewCount: number;
-  /**
-   * #1300 (ADR 29) — the two tracks, shown side by side rather than blended.
-   * NULL on either means SUPPRESSED — below its own threshold — never zero, and
-   * the two thresholds are independent, so an expert can be published on one and
-   * withheld on the other.
-   */
-  publishedRatingOneToOne: number | null;
-  publishedRatingGroup: number | null;
-  ratedClientsOneToOne: number;
-  ratedEventsGroup: number;
+  /** A plan's anonymous reviews below the gate: not in the list, its count or the breakdown. */
+  withheld?: number;
+  /** The published score, NULL below the reviewer gate, never zero. */
+  publishedRating: number | null;
+  ratedReviewerCount: number;
   /** The per-user "may you review this expert" island. Rendered here because
    *  this is where the review lives and where you read the others. */
   composer?: React.ReactNode;
 }
 
+/** Where a list with no review yet says a review comes from. */
+function emptyHint(source: PublicReviewsSource): string {
+  return "consultantId" in source
+    ? "After a session with this expert, you can review them here."
+    : "Attendees can review it from their booking.";
+}
+
 export function ReviewsSection({
-  reviews,
-  reviewTracks,
+  source,
+  firstPage,
+  summary,
+  viewerSignedIn,
   reviewCount,
-  publishedRatingOneToOne,
-  publishedRatingGroup,
-  ratedClientsOneToOne,
-  ratedEventsGroup,
+  withheld = 0,
+  publishedRating,
+  ratedReviewerCount,
   composer,
 }: ReviewsSectionProps) {
-  // A track appears when this consultant demonstrably does that kind of work.
-  //
-  // The counts alone are not that test: they count QUALIFYING data points, so a
-  // consultant who has run ten webinars that each drew two responses has
-  // `ratedEventsGroup === 0` and would have looked like somebody who never runs
-  // group sessions. `reviewTracks` is the honest signal, and it comes from the
-  // data layer rather than from `reviews`, which is one page.
-  //
-  // Still filtered rather than always rendering both: telling a consultant who
-  // has only ever done one-to-one work that they have "not enough rated group
-  // sessions yet" implies they run them.
-  const tracks = [
-    {
-      label: "one-to-one",
-      score: publishedRatingOneToOne,
-      count: ratedClientsOneToOne,
-      unit: "clients",
-      present: reviewTracks.ONE_TO_ONE,
-    },
-    {
-      label: "group sessions",
-      score: publishedRatingGroup,
-      count: ratedEventsGroup,
-      unit: "events",
-      present: reviewTracks.GROUP,
-    },
-  ].filter((t) => t.score !== null || t.count > 0 || t.present);
-  // `id="reviews"` so the appointment page can deep-link here: the review
-  // composer used to live there, and now only a link does.
+  const reviews = firstPage.reviews;
+  const rated = reviewCount + withheld;
+  const actionsFor = (reviewId: string) => (
+    <ReviewReportMenu reviewId={reviewId} signedIn={viewerSignedIn} />
+  );
+  // `id="reviews"` so a booking page, a plan page's score line and the expert's dashboard can deep-link here.
   return (
     <div
       id="reviews"
@@ -90,34 +77,25 @@ export function ReviewsSection({
             <h3 className="text-lg font-semibold text-foreground">
               Reviews ({reviewCount})
             </h3>
-            {/* Two numbers, never one blend (ADR 29): each track shows its mean
-                and count, or "not enough yet". */}
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1">
-              {tracks.length > 0
-                ? tracks.map((t) => (
-                    <div key={t.label} className="flex items-center gap-1">
-                      {t.score !== null ? (
-                        <>
-                          <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                          <span className="text-sm font-medium text-muted-foreground">
-                            {t.score.toFixed(1)} {t.label}
-                          </span>
-                          <span className="text-xs text-muted-foreground/70">
-                            · {t.count} {t.unit}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-sm text-muted-foreground">
-                          Not enough rated {t.label} yet
-                        </span>
-                      )}
-                    </div>
-                  ))
-                : reviewCount > 0 && (
-                    <span className="text-sm text-muted-foreground">
-                      Not enough rated sessions yet to show an average
-                    </span>
-                  )}
+            {/* The score counts reviewers and the list counts reviews, so both are labelled. */}
+            <div className="mt-0.5 flex flex-wrap items-center gap-1">
+              {publishedRating !== null ? (
+                <>
+                  <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+                  <span className="text-sm font-medium text-muted-foreground">
+                    {publishedRating.toFixed(1)}
+                  </span>
+                  <span className="text-xs text-muted-foreground/70">
+                    {scoreCountsLabel(ratedReviewerCount, reviewCount)}
+                  </span>
+                </>
+              ) : (
+                rated > 0 && (
+                  <span className="text-sm text-muted-foreground">
+                    {NOT_ENOUGH_RATINGS}
+                  </span>
+                )
+              )}
             </div>
           </div>
         </div>
@@ -134,24 +112,49 @@ export function ReviewsSection({
         )}
       </div>
 
+      {reviewCount > 0 && <StarBreakdownBars breakdown={summary.breakdown} />}
+
       {/* Header, the viewer's own form, the list: three flat siblings sharing
           one left edge. The island draws its own heading and the rule below it,
           because only it knows whether it rendered anything at all. */}
       {composer}
 
       <div className="space-y-3">
-        {reviews && reviews.length > 0 ? (
-          reviews.map((review) => <Review key={review.id} {...review} />)
+        {reviews.length > 0 ? (
+          <>
+            {reviews.map((review) => (
+              <Review
+                key={review.id}
+                {...review}
+                actions={actionsFor(review.id)}
+              />
+            ))}
+            {firstPage.nextCursor && (
+              <MoreReviews
+                source={source}
+                firstIds={reviews.map((r) => r.id)}
+                firstCursor={firstPage.nextCursor}
+                actionsFor={actionsFor}
+              />
+            )}
+          </>
         ) : (
-          <div className="text-center py-10">
-            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
-              <MessageSquare className="w-8 h-8 text-muted-foreground/70" />
+          withheld === 0 && (
+            <div className="text-center py-10">
+              <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
+                <MessageSquare className="w-8 h-8 text-muted-foreground/70" />
+              </div>
+              <p className="text-muted-foreground">No reviews yet</p>
+              <p className="text-sm text-muted-foreground/70 mt-1">
+                {emptyHint(source)}
+              </p>
             </div>
-            <p className="text-muted-foreground">No reviews yet</p>
-            <p className="text-sm text-muted-foreground/70 mt-1">
-              After a session with this expert, you can review them here.
-            </p>
-          </div>
+          )
+        )}
+        {withheld > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {withheldAnonymousLabel(withheld)}
+          </p>
         )}
       </div>
     </div>

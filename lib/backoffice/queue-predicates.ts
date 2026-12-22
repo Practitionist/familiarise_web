@@ -119,7 +119,6 @@ export const OVERDUE_ORG_INVOICE_WHERE: Prisma.OrganizationInvoiceWhereInput = {
 };
 
 // Sessions waiting for a decision: `needsHumanWhere(now)` in lib/booking/misses.ts.
-// Approvals: `proposalStatusWhere("PROPOSED", now)` in lib/backoffice/ops-proposals.ts.
 
 // ── Compliance ──────────────────────────────────────────────────────────
 
@@ -158,8 +157,8 @@ export const DEAD_LETTER_EMAIL_WHERE: Prisma.EmailOutboxWhereInput = {
   ],
 };
 
-/** Bell dead-letter reasons that record a deliberate skip, not a delivery failure. */
-const EXPECTED_BELL_DEAD_LETTER_PREFIXES = ["policy:"] as const;
+/** Bell dead-letter reasons that record a deliberate skip, not a delivery failure: an opt-out, or a time-bound bell past its moment. */
+const EXPECTED_BELL_DEAD_LETTER_PREFIXES = ["policy:", "expired:"] as const;
 
 export function isExpectedBellDeadLetter(
   lastError: string | null | undefined,

@@ -56,6 +56,7 @@ import {
 } from "@/lib/booking/offering-delete";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
 import { canViewPlanById } from "@/lib/data/plan-viewable";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import {
   SessionLookupFailedError,
@@ -411,6 +412,7 @@ export async function PUT(
       });
     });
 
+    await purgePlanSurfaces(existingPlan);
     // Sold subscriptions keep their frozen terms; say how many the edit spared.
     const activeClients = await activeClientCount(prisma, subscriptionPlanId);
     return NextResponse.json(
@@ -485,6 +487,7 @@ export async function PATCH(
       },
     });
 
+    await purgePlanSurfaces(existingPlan);
     return NextResponse.json(
       {
         data: {
@@ -542,6 +545,7 @@ export async function DELETE(
       );
     }
 
+    await purgePlanSurfaces(subscriptionPlan);
     return NextResponse.json(
       { data: planJson(subscriptionPlan) },
       { status: 200 },

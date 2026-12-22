@@ -59,6 +59,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 
+import { toWire } from "@/lib/novu/templates";
 import { freezeAppointments } from "@/actions/maintenance/freeze-appointments";
 
 const START = new Date("2026-12-01T09:00:00Z");
@@ -66,7 +67,11 @@ const END = new Date("2026-12-01T12:00:00Z");
 const group = (event: Record<string, unknown>) => ({
   id: "apt-1",
   organizationId: null,
-  participants: [{ userId: "u-seat" }],
+  // The host's own EXPERT row is a live participant too.
+  participants: [
+    { userId: "u-seat", role: "LEARNER" },
+    { userId: "u-host", role: "EXPERT" },
+  ],
   payments: [],
   consultation: null,
   mentorship: null,
@@ -128,14 +133,57 @@ it.each([
     expect(toTeam[2]).toEqual({
       tx,
       deferAttempt: true,
+      entityRef: "appointment:apt-1",
       dedupeKey: "maintenance-cancel:apt-1:team",
     });
     expect(mockEmail).toHaveBeenCalledTimes(1);
+    // The bell above stays required for the host; the email is required only for the seat.
     expect(mockEmail.mock.calls[0][1]).toMatchObject({
       userIds: ["u-seat", "u-host"],
+      attendeeUserIds: ["u-seat"],
+      requiredFor: ["u-seat"],
     });
   },
 );
+
+it("a frozen event links its list, because its refunded seats can no longer open it, and a 1:1 links its booking", async () => {
+  const item = expect.stringMatching(
+    /\/dashboard\/go\/auto\/appointments\/apt-1$/,
+  );
+  const list = expect.stringMatching(/\/dashboard\/go\/auto\/appointments$/);
+  const opens = () => ({
+    bell: toWire(
+      "appointment-cancelled",
+      mockNotify.mock.calls[0][1] as Record<string, unknown>,
+    ).payload.href,
+    email: (mockEmail.mock.calls[0][1] as { dashboardUrl: string })
+      .dashboardUrl,
+  });
+  appointment = group({
+    webinar: {
+      id: "w-1",
+      webinarPlanId: "wp-1",
+      webinarPlan: { title: "Systems", expertProfile: { user: host } },
+    },
+  });
+  await freezeAppointments(START, END, "apt-1");
+  expect(opens()).toEqual({ bell: list, email: list });
+  // The bell still names the booking it is about.
+  expect(mockNotify.mock.calls[0][2]).toMatchObject({
+    entityRef: "appointment:apt-1",
+  });
+
+  jest.clearAllMocks();
+  appointment = group({
+    consultation: {
+      id: "con-1",
+      consultationPlan: { title: "Call", expertProfile: { user: host } },
+      requestedBy: { user: { id: "u-seat", name: "Learner" } },
+    },
+  });
+  await freezeAppointments(START, END, "apt-1");
+  expect(opens()).toEqual({ bell: item, email: item });
+});
 
 it("a plan with no team gets no second bell", async () => {
   appointment = group({

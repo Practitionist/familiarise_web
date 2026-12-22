@@ -508,7 +508,6 @@ Each `WebinarPlan` card shows:
 - Price (or "Free" if price is 0)
 - Duration, language, level
 - Max participants
-- Certificate badge if `certificateProvided: true`
 - Recording badge if `recordingEnabled: true`
 - Learning outcomes
 - Upcoming scheduled instances: render `webinarPlan.webinars` — show the next 1–2 upcoming (status = UPCOMING or similar), with date/time formatted in the viewer's local timezone. If no upcoming instances, show "No sessions scheduled — notify me" or a similar passive CTA.

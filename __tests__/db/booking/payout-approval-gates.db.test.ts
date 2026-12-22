@@ -139,18 +139,6 @@ jest.mock("../../../lib/payments/payouts/shared-lifecycle", () => {
   };
 });
 
-/** Runs once, while approval counts the active administrators: after its first read and before its write. */
-let mockBeforeAdminCount: (() => Promise<void>) | null = null;
-jest.mock("../../../lib/backoffice/ops-proposals", () => ({
-  ...jest.requireActual("../../../lib/backoffice/ops-proposals"),
-  countActiveAdmins: async () => {
-    const hook = mockBeforeAdminCount;
-    mockBeforeAdminCount = null;
-    await hook?.();
-    return 1;
-  },
-}));
-
 import { createRunFailureReporter } from "../../../lib/observability/run-failures";
 import { debitAccountFingerprint } from "../../../lib/payments/payouts/razorpay-payouts";
 import {
@@ -226,7 +214,6 @@ afterAll(async () => {
 beforeEach(async () => {
   jest.clearAllMocks();
   mockBeforeControlsRead = null;
-  mockBeforeAdminCount = null;
   mockAtSendBoundary = null;
   mockMarkAborts = false;
   mockBeforeMark = null;
@@ -2129,18 +2116,22 @@ describe("a paused expert", () => {
     await earning(cp, 1_000);
     const pending = await mint(cp);
     expect(pending.status).toBe("PENDING");
-    // Its own creator approves it, so approval counts the administrators between its read and its write.
-    await prisma.expertPayout.update({
-      where: { id: pending.id },
-      data: { createdBy: adminId },
-    });
-    mockBeforeAdminCount = async () => {
-      await prisma.$transaction((tx) => pauseExpertPayouts(tx, cp, new Date()));
-    };
+    // The pause commits once approval's first read has returned, before its write.
+    const read = prisma.expertPayout.findUnique.bind(prisma.expertPayout);
+    const firstRead = jest
+      .spyOn(prisma.expertPayout, "findUnique")
+      .mockImplementationOnce(((args: Parameters<typeof read>[0]) =>
+        read(args).then(async (row) => {
+          await prisma.$transaction((tx) =>
+            pauseExpertPayouts(tx, cp, new Date()),
+          );
+          return row;
+        })) as unknown as typeof read);
 
     await expect(approvePayout(pending.id, adminId)).rejects.toBeInstanceOf(
       PayoutExpertPausedError,
     );
+    firstRead.mockRestore();
     expect(await payoutOf(pending.id)).toMatchObject({
       status: "PENDING",
       approvedBy: null,

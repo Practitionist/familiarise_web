@@ -3,30 +3,19 @@
  */
 
 /**
- * #1300 — the two published scores.
+ * The single published score, for an expert and for each webinar or class plan:
  *
- * The old blended score needed a denormalised bucket key to stop a 200-seat
- * webinar dominating a consultant's 1:1 practice. Two tracks make that
- * structural instead of arithmetic: a webinar cannot outweigh 1:1 work because it
- * is not in the same number. What is left to pin is what each track counts, and
- * what it refuses to publish:
- *
- *   1. 1:1 counts distinct CLIENTS. The unique on
- *      (consultantProfileId, learnerProfileId, track) means a review IS a data
- *      point, so there is nothing to collapse.
- *   2. GROUP counts qualifying EVENTS. Every attendee of one webinar folds into
- *      one point, and the event only counts once at least
- *      MIN_GROUP_RESPONSES_PER_EVENT people answered — otherwise two replies out
- *      of two hundred buy a published score.
- *   3. Neither publishes below its threshold, so one review cannot define a new
- *      consultant.
- *   4. A published score is the PLAIN MEAN of its track's points (#1566): no
- *      prior, no decay; the count printed beside it is the disclosure.
- *   5. Legacy rows carry no track and contribute to NEITHER published score —
- *      unknown provenance fails closed, rather than being presumed 1:1.
- *
- * The individual review cards still render in every case; only the score is
- * suppressed.
+ *   1. Each distinct reviewer has one vote, the unrounded mean of their counted
+ *      reviews in the pool (the expert's, or the plan's).
+ *   2. A score publishes once MIN_DISTINCT_REVIEWERS have voted; below that it
+ *      is NULL, never 0, and the count is still written.
+ *   3. Only reviews `countsTowardScore` accepts vote: a free, refunded or
+ *      staff-excluded review does not, though its author may vote by another.
+ *   4. Every paying person counts the same, 1:1 client or webinar attendee.
+ *   5. A plan's score spans all its runs; an attendee of two runs votes once.
+ *   6. The score is the plain mean of the votes, stored to 2 decimals.
+ *   7. The expert's review activity is the creation date of their newest live
+ *      counted review, NULL when none counts.
  */
 
 jest.mock("../../lib/prisma", () => ({
@@ -36,203 +25,245 @@ jest.mock("../../lib/prisma", () => ({
 
 import {
   recomputeConsultantRating,
-  MIN_RATED_CLIENTS_ONE_TO_ONE,
-  MIN_RATED_EVENTS_GROUP,
-  MIN_GROUP_RESPONSES_PER_EVENT,
+  reviewPlan,
+  reviewerVotes,
+  scoreVotes,
+  SCORING_RULES_VERSION,
+  type ScorableReview,
+  type ScoringTx,
 } from "@/lib/reviews";
-import type { ReviewTrack } from "@prisma/client";
+import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
+import { reviewers, scorable } from "../fixtures/scorable-review";
 
-type Row = {
-  rating: number;
-  track: ReviewTrack | null;
-  ratingUnitId: string | null;
-  excludedFromAggregateAt: Date | null;
-};
+const NOW = new Date("2026-12-28T00:00:00Z");
+const WEBINAR = { kind: "webinar" as const, id: "webinar-plan-1" };
 
-const NOW = new Date("2026-09-10T00:00:00Z");
+type PlanWrite = [
+  id: string,
+  score: { publishedRating: number | null; ratedReviewerCount: number },
+];
 
-/** One 1:1 review — one client, one data point. */
-const solo = (rating: number): Row => ({
-  rating,
-  track: "ONE_TO_ONE",
-  ratingUnitId: null,
-  excludedFromAggregateAt: null,
-});
+/** Narrows one bound array of the raw plan write, so a change to its bindings fails here. */
+function boundArray<T>(value: unknown, is: (item: unknown) => item is T): T[] {
+  if (!Array.isArray(value) || !value.every(is)) {
+    throw new Error(`unexpected plan write binding: ${String(value)}`);
+  }
+  return value;
+}
+const isString = (v: unknown): v is string => typeof v === "string";
+const isNumber = (v: unknown): v is number => typeof v === "number";
+const isRating = (v: unknown): v is number | null => v === null || isNumber(v);
 
-/** `n` attendees of one group event, all giving `rating`. */
-const event = (id: string, rating: number, n: number): Row[] =>
-  Array.from({ length: n }, () => ({
-    rating,
-    track: "GROUP" as ReviewTrack,
-    ratingUnitId: id,
-    excludedFromAggregateAt: null,
-  }));
-
-/** A row written before `track` existed. */
-const legacy = (rating: number): Row => ({
-  rating,
-  track: null,
-  ratingUnitId: null,
-  excludedFromAggregateAt: null,
-});
-
-type Written = {
-  publishedRatingOneToOne: number | null;
-  publishedRatingGroup: number | null;
-  ratedClientsOneToOne: number;
-  ratedEventsGroup: number;
-};
-
-async function score(rows: Row[]): Promise<Written> {
-  const update = jest.fn().mockResolvedValue({});
-  const client = {
-    expertReview: { findMany: jest.fn().mockResolvedValue(rows) },
-    expertProfile: { update },
-  };
-  await recomputeConsultantRating(client as never, "cp1", NOW);
-  return update.mock.calls[0][0].data as Written;
+/** The plan scores one raw `UPDATE … FROM unnest(ids, ratings, counts)` statement writes. */
+function rawPlanWrites(sql: { sql: string; values: unknown[] }) {
+  const ids = boundArray(sql.values[0], isString);
+  const ratings = boundArray(sql.values[1], isRating);
+  const counts = boundArray(sql.values[2], isNumber);
+  const rows: PlanWrite[] = ids.map((id, i) => [
+    id,
+    { publishedRating: ratings[i], ratedReviewerCount: counts[i] },
+  ]);
+  return { kind: sql.sql.includes('"ClassPlan"') ? "class" : "webinar", rows };
 }
 
-/** The plain mean, rounded the way the code rounds. */
-const mean = (ratings: number[]) =>
-  Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 100) / 100;
-
-describe("the two tracks are separate numbers", () => {
-  it("a 200-seat webinar cannot touch the 1:1 score at all", async () => {
-    const clients = Array.from({ length: MIN_RATED_CLIENTS_ONE_TO_ONE }, () =>
-      solo(5),
+/** Runs the recompute over one expert's rows on a transaction that counts every statement; read B answers the live rows of the touched plans. */
+async function recompute(rows: ScorableReview[]) {
+  const findMany = jest
+    .fn()
+    .mockImplementation(async (args: { where: object }) =>
+      "expertProfileId" in args.where
+        ? rows
+        : rows.filter((r) => r.deletedAt === null && reviewPlan(r) !== null),
     );
-    const withoutEvent = await score(clients);
-    const withEvent = await score([...clients, ...event("webinar:w1", 2, 200)]);
+  const profile = jest.fn().mockResolvedValue({});
+  const executeRaw = jest.fn().mockResolvedValue(0);
+  const tx: ScoringTx = {
+    expertReview: { findMany },
+    expertProfile: { update: profile },
+    $executeRaw: executeRaw,
+  };
+  await recomputeConsultantRating(tx, "expert-1", NOW);
+  const raw = executeRaw.mock.calls.map((c) => rawPlanWrites(c[0]));
+  const planWrites = (kind: "webinar" | "class") =>
+    raw.filter((w) => w.kind === kind).flatMap((w) => w.rows);
+  return {
+    reads: findMany.mock.calls.length,
+    planStatements: executeRaw.mock.calls.length,
+    person: profile.mock.calls[0][0].data,
+    webinar: planWrites("webinar"),
+    class: planWrites("class"),
+  };
+}
 
-    // The old failure mode was arithmetic — a bad event dragging the blend down.
-    // Now it is not expressible: the event lands in a different column.
-    expect(withEvent.publishedRatingOneToOne).toBe(
-      withoutEvent.publishedRatingOneToOne,
-    );
-    expect(withEvent.ratedClientsOneToOne).toBe(MIN_RATED_CLIENTS_ONE_TO_ONE);
-    expect(withEvent.ratedEventsGroup).toBe(1);
+describe("one vote per distinct reviewer", () => {
+  it("a reviewer with a 5, a 3 and a 4 votes 4.0", () => {
+    expect(
+      reviewerVotes([
+        { learnerProfileId: "a", rating: 5 },
+        { learnerProfileId: "a", rating: 3 },
+        { learnerProfileId: "a", rating: 4 },
+      ]),
+    ).toEqual([4]);
   });
 
-  it("folds every attendee of one event into a single data point", async () => {
-    const w = await score(event("webinar:w1", 4, 200));
-    expect(w.ratedEventsGroup).toBe(1);
-    expect(w.publishedRatingGroup).toBeNull(); // one event, below the gate
+  it("4 distinct reviewers publish NULL with their count, and 5 publish", () => {
+    expect(scoreVotes([5, 5, 5, 5])).toEqual({ published: null, count: 4 });
+    expect(MIN_DISTINCT_REVIEWERS).toBe(5);
+    expect(scoreVotes([5, 5, 5, 5, 4])).toEqual({ published: 4.8, count: 5 });
   });
 
-  it("counts each class RUN separately, not classes as a category", async () => {
-    // A CLASS mints one Appointment per enrolment, so grouping by session TYPE
-    // would collapse a consultant's whole teaching history into one point.
-    const rows = Array.from({ length: MIN_RATED_EVENTS_GROUP }, (_, i) =>
-      event(`class:c${i}`, 5, MIN_GROUP_RESPONSES_PER_EVENT),
-    ).flat();
-    const s = await score(rows);
-    expect(s.ratedEventsGroup).toBe(MIN_RATED_EVENTS_GROUP);
-    expect(s.publishedRatingGroup).toBe(5);
+  it("rounds the stored score to 2 decimals", () => {
+    expect(scoreVotes([5, 4, 4, 4, 4, 4]).published).toBe(4.17);
   });
 
-  it("ignores an event nobody answered enough of", async () => {
-    // Two replies out of two hundred is not evidence about the consultant, and
-    // without this floor it would be a published score.
-    const thin = await score(
-      event("webinar:w1", 5, MIN_GROUP_RESPONSES_PER_EVENT - 1),
-    );
-    expect(thin.ratedEventsGroup).toBe(0);
-    expect(thin.publishedRatingGroup).toBeNull();
-  });
-});
-
-describe("suppression below the threshold", () => {
-  it("publishes nothing on either track below its gate", async () => {
-    const s = await score([
-      ...Array.from({ length: MIN_RATED_CLIENTS_ONE_TO_ONE - 1 }, () =>
-        solo(5),
-      ),
-      ...event("webinar:w1", 5, MIN_GROUP_RESPONSES_PER_EVENT),
+  it("the person score gives the three-review reviewer one vote beside four others", async () => {
+    const out = await recompute([
+      ...reviewers("other", 4, 5),
+      scorable("a", 5),
+      scorable("a", 3, { plan: WEBINAR }),
+      scorable("a", 4, { plan: WEBINAR }),
     ]);
-    expect(s.publishedRatingOneToOne).toBeNull();
-    expect(s.publishedRatingGroup).toBeNull();
-    // ...but the counts are honest, so the profile can say "not enough yet".
-    expect(s.ratedClientsOneToOne).toBe(MIN_RATED_CLIENTS_ONE_TO_ONE - 1);
-    expect(s.ratedEventsGroup).toBe(1);
-  });
-
-  it("publishes exactly at the threshold", async () => {
-    const s = await score(
-      Array.from({ length: MIN_RATED_CLIENTS_ONE_TO_ONE }, () => solo(5)),
-    );
-    expect(s.publishedRatingOneToOne).toBe(5);
-  });
-
-  it("leaves a consultant with no reviews unpublished rather than at zero", async () => {
-    // A 0.0 is a claim about someone nobody has rated. An absent score is the
-    // truth, and it is what the profile copy is written against.
-    const s = await score([]);
-    expect(s.publishedRatingOneToOne).toBeNull();
-    expect(s.publishedRatingGroup).toBeNull();
-    expect(s.ratedClientsOneToOne).toBe(0);
+    expect(out.person).toEqual({
+      publishedRating: 4.8,
+      ratedReviewerCount: 5,
+      lastCountedReviewAt: new Date("2026-12-01T00:00:00Z"),
+      ratingAggregatedAt: NOW,
+      scoringRulesVersion: SCORING_RULES_VERSION,
+    });
   });
 });
 
-describe("the plain mean (#1566)", () => {
-  it("publishes exactly what a client would get averaging the cards by hand", async () => {
-    // No prior, no decay: a consultant with five straight fives reads 5.0, not
-    // 4.65. The count shown beside the score is what keeps thin samples honest.
-    const s = await score([5, 4, 5, 3, 4].map(solo));
-    expect(s.publishedRatingOneToOne).toBe(mean([5, 4, 5, 3, 4]));
-    expect(s.ratedClientsOneToOne).toBe(5);
-  });
-
-  it("averages the group track over event means, one vote per event", async () => {
-    // A 200-seat webinar at 3 and a five-person class at 5 are two points, so the
-    // track reads 4.0 — the room size buys no extra weight.
-    const rows = [
-      ...event("webinar:w1", 3, 200),
-      ...Array.from({ length: MIN_RATED_EVENTS_GROUP - 1 }, (_, i) =>
-        event(`class:c${i}`, 5, MIN_GROUP_RESPONSES_PER_EVENT),
-      ).flat(),
-    ];
-    const s = await score(rows);
-    expect(s.ratedEventsGroup).toBe(MIN_RATED_EVENTS_GROUP);
-    expect(s.publishedRatingGroup).toBe(
-      mean([3, ...Array(MIN_RATED_EVENTS_GROUP - 1).fill(5)]),
-    );
-  });
-});
-
-describe("ratings protection", () => {
-  it("keeps an excluded review out of the score", async () => {
-    // The row still renders on the profile ("Reviews (N)" counts live rows
-    // directly, #1554); it only leaves the arithmetic. Five clients plus one
-    // excluded 1-star: the score is the five.
-    const five = [5, 5, 5, 5, 5].map(solo);
-    const excluded = { ...solo(1), excludedFromAggregateAt: NOW };
-    const written = await score([...five, excluded]);
-    expect(written.ratedClientsOneToOne).toBe(5);
-    expect(written.publishedRatingOneToOne).toBe(5);
-  });
-});
-
-describe("rows written before the track existed", () => {
-  it("contribute to neither published score", async () => {
-    // Nothing on a legacy row says which product the session was: the 59 rows
-    // that predate this carry a NULL appointmentId too. Presuming 1:1 would
-    // silently admit webinar reviews into the 1:1 score.
-    const s = await score(Array.from({ length: 10 }, () => legacy(1)));
-    expect(s.publishedRatingOneToOne).toBeNull();
-    expect(s.publishedRatingGroup).toBeNull();
-    expect(s.ratedClientsOneToOne).toBe(0);
-    expect(s.ratedEventsGroup).toBe(0);
-  });
-
-  it("writes only the two-track columns (#1554 dropped the blended ones)", async () => {
-    const s = await score(Array.from({ length: 5 }, () => legacy(4)));
-    expect(Object.keys(s).sort()).toEqual([
-      "publishedRatingGroup",
-      "publishedRatingOneToOne",
-      "ratedClientsOneToOne",
-      "ratedEventsGroup",
-      "ratingAggregatedAt",
+describe("only counted reviews vote", () => {
+  it("a free or refunded review is not a voter unless the same person has a counted one", async () => {
+    const out = await recompute([
+      ...reviewers("paid", 4, 5),
+      scorable("free", 1, { paidPaise: 0 }),
+      scorable("refunded-only", 1, { refunded: true }),
+      scorable("mixed", 1, { refunded: true }),
+      scorable("mixed", 3),
     ]);
+    expect(out.person).toMatchObject({
+      publishedRating: 4.6,
+      ratedReviewerCount: 5,
+    });
+  });
+
+  it("a staff-excluded review is not counted", async () => {
+    const out = await recompute([
+      ...reviewers("paid", 4, 5),
+      scorable("excluded", 1, { excluded: true }),
+    ]);
+    expect(out.person).toMatchObject({
+      publishedRating: null,
+      ratedReviewerCount: 4,
+    });
+  });
+});
+
+describe("every paying person counts the same", () => {
+  it("a 120-attendee webinar and 5 clients give the plain per-person mean", async () => {
+    const out = await recompute([
+      ...reviewers("client", 4, 5),
+      scorable("client-4", 4),
+      ...reviewers("attendee", 120, 4, { plan: WEBINAR }),
+    ]);
+    // (4 × 5 + 4 + 120 × 4) / 125 = 504 / 125 = 4.032
+    expect(out.person).toMatchObject({
+      publishedRating: 4.03,
+      ratedReviewerCount: 125,
+    });
+    expect(out.webinar).toEqual([
+      [WEBINAR.id, { publishedRating: 4, ratedReviewerCount: 120 }],
+    ]);
+  });
+});
+
+describe("the plan score", () => {
+  it("spans the plan's runs and counts a two-run attendee once", async () => {
+    const out = await recompute([
+      scorable("twice", 2, { plan: WEBINAR }),
+      scorable("twice", 4, { plan: WEBINAR }),
+      ...reviewers("once", 4, 5, { plan: WEBINAR }),
+    ]);
+    expect(out.webinar).toEqual([
+      [WEBINAR.id, { publishedRating: 4.6, ratedReviewerCount: 5 }],
+    ]);
+  });
+
+  it("a plan whose only review was withdrawn is still written, back to NULL and 0", async () => {
+    const out = await recompute([
+      ...reviewers("client", 5, 4),
+      scorable("gone", 5, {
+        plan: { kind: "class", id: "class-plan-1" },
+        removed: true,
+      }),
+    ]);
+    expect(out.class).toEqual([
+      ["class-plan-1", { publishedRating: null, ratedReviewerCount: 0 }],
+    ]);
+    expect(out.person).toMatchObject({
+      publishedRating: 4,
+      ratedReviewerCount: 5,
+    });
+  });
+
+  it("reads the plans' reviews only when the expert's reviews touch a plan", async () => {
+    expect((await recompute(reviewers("client", 5, 4))).reads).toBe(1);
+    expect(
+      (await recompute(reviewers("attendee", 1, 4, { plan: WEBINAR }))).reads,
+    ).toBe(2);
+  });
+});
+
+describe("the statement count", () => {
+  it("writes the scores of six reviewed plans in at most one statement per plan kind", async () => {
+    const plans = [1, 2, 3].flatMap((i) => [
+      { kind: "webinar" as const, id: `webinar-plan-${i}` },
+      { kind: "class" as const, id: `class-plan-${i}` },
+    ]);
+    const out = await recompute(
+      plans.flatMap((plan) => reviewers(plan.id, 5, 4, { plan })),
+    );
+    expect(out.planStatements).toBeLessThanOrEqual(2);
+    expect(out.webinar).toHaveLength(3);
+    expect(out.class).toEqual(
+      [1, 2, 3].map((i) => [
+        `class-plan-${i}`,
+        { publishedRating: 4, ratedReviewerCount: 5 },
+      ]),
+    );
+  });
+});
+
+describe("the expert's review activity", () => {
+  const day = (d: number) => new Date(Date.UTC(2026, 11, d));
+
+  it("is the creation date of the newest counted review; a removed, excluded, refunded or free review is not counted", async () => {
+    const out = await recompute([
+      scorable("a", 5, { createdAt: day(2) }),
+      scorable("b", 4, { createdAt: day(5), plan: WEBINAR }),
+      scorable("c", 5, { createdAt: day(9), removed: true }),
+      scorable("d", 1, { createdAt: day(10), excluded: true }),
+      scorable("e", 1, { createdAt: day(11), refunded: true }),
+      scorable("f", 1, { createdAt: day(12), paidPaise: 0 }),
+    ]);
+    expect(out.person.lastCountedReviewAt).toEqual(day(5));
+  });
+
+  it("is NULL when no review counts", async () => {
+    const out = await recompute([
+      scorable("a", 5, { createdAt: day(3), refunded: true }),
+    ]);
+    expect(out.person.lastCountedReviewAt).toBeNull();
+  });
+
+  it("does not move when the newest review is edited", async () => {
+    const written = scorable("a", 5, { createdAt: day(4) });
+    const before = await recompute([written]);
+    const after = await recompute([{ ...written, rating: 2 }]);
+    expect(after.person.lastCountedReviewAt).toEqual(
+      before.person.lastCountedReviewAt,
+    );
+    expect(after.person.lastCountedReviewAt).toEqual(day(4));
   });
 });

@@ -1,4 +1,12 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
+import tailwindcssAnimate from "tailwindcss-animate";
+
+import {
+  SLOT_DARK_SCOPE,
+  slotCssVariables,
+  slotTailwindColors,
+} from "./lib/scheduling/slot-palette";
 
 const config: Config = {
   darkMode: ["class"],
@@ -118,6 +126,7 @@ const config: Config = {
           border: "hsl(var(--sidebar-border))",
           ring: "hsl(var(--sidebar-ring))",
         },
+        slot: slotTailwindColors(),
       },
       fontSize: {
         // Fluid type scale — additive keys (text-fluid-*); defaults untouched
@@ -179,6 +188,15 @@ const config: Config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    tailwindcssAnimate,
+    // The scheduling grid's colours, light and dark, from the one palette module.
+    plugin(({ addBase }) => {
+      addBase({
+        ":root": slotCssVariables("light"),
+        [SLOT_DARK_SCOPE]: slotCssVariables("dark"),
+      });
+    }),
+  ],
 };
 export default config;

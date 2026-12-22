@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { useOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
@@ -212,10 +213,10 @@ const COLUMNS: ResponsiveColumn<IncidentListRow>[] = [
   },
 ];
 
-/** The row's Settle now button, offered until the incident is settled. */
+/** The row's Settle now button, offered until the incident is settled and while a remedy that gave up can be tried again. */
 function settleAction(onSettle: (incident: IncidentListRow) => void) {
   return (i: IncidentListRow) =>
-    i.settledAt ? null : (
+    i.settledAt && i.remedies.failed === 0 ? null : (
       <Button variant="outline" size="sm" onClick={() => onSettle(i)}>
         Settle now
       </Button>
@@ -376,15 +377,17 @@ export function IncidentsTab({
         open={declaring}
         onOpenChange={(o) => !o && setDeclaring(false)}
         title="Declare a platform incident"
-        description="Every session overlapping this window is voided and its learners are made whole. This cannot be undone."
+        description="Only sessions that overlap the window are touched; if none do, nothing is refunded."
         confirmLabel="Declare"
         pending={declare.isPending}
         canConfirm={windowReady}
-        onConfirm={(reason) =>
+        requireTyped={TYPED_CONFIRM_WORDS.refund}
+        warning="Within about an hour every session that overlaps this window is voided and each affected booking gets its remedy, refunds included. This cannot be undone."
+        onConfirm={(reason, typed) =>
           declared &&
           declare.mutate({
             url: "/api/admin/incidents",
-            body: { ...declared, reason },
+            body: { ...declared, reason, confirm: typed },
           })
         }
       />
@@ -392,14 +395,16 @@ export function IncidentsTab({
         open={settling !== null}
         onOpenChange={(o) => !o && setSettling(null)}
         title="Settle this incident now"
-        description="If it is already being settled, nothing starts twice."
+        description="Remedies that need a person are tried again. If it is already being settled, nothing starts twice."
         confirmLabel="Settle"
         pending={settle.isPending}
-        onConfirm={(reason) =>
+        requireTyped={TYPED_CONFIRM_WORDS.refund}
+        warning="Every session that overlaps the window is voided and each affected booking's remedy is sent, refunds included. This cannot be undone."
+        onConfirm={(reason, typed) =>
           settling &&
           settle.mutate({
             url: `/api/admin/incidents/${settling.id}/settle`,
-            body: { reason },
+            body: { reason, confirm: typed },
           })
         }
       />

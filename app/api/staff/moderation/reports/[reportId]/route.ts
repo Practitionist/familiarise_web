@@ -19,6 +19,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   readExclusionDropsBelowGate,
+  readReporterRelation,
   readReviewReportContext,
 } from "@/lib/moderation/review-context";
 import * as Sentry from "@sentry/nextjs";
@@ -89,6 +90,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             replyDeletedAt: true,
             replyRemovedBy: true,
             editedAt: true,
+            expertProfileId: true,
             expertProfile: {
               select: { user: { select: { name: true } } },
             },
@@ -123,12 +125,20 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Report not found" }, { status: 404 });
     }
 
-    const [bookingContext, exclusionDropsBelowGate] = await Promise.all([
-      report.review?.appointmentId
-        ? readReviewReportContext(report.review.appointmentId)
-        : null,
-      report.review ? readExclusionDropsBelowGate(report.review.id) : false,
-    ]);
+    const [bookingContext, exclusionDropsBelowGate, reporterRelation] =
+      await Promise.all([
+        report.review?.appointmentId
+          ? readReviewReportContext(report.review.appointmentId)
+          : null,
+        report.review ? readExclusionDropsBelowGate(report.review.id) : false,
+        report.review && report.reportedById
+          ? readReporterRelation(
+              prisma,
+              report.reportedById,
+              report.review.expertProfileId,
+            )
+          : null,
+      ]);
 
     const role = z.nativeEnum(PlatformRole).safeParse(auth.session.user.role);
     const body: ModerationReportDetailInput = {
@@ -136,6 +146,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         ...report,
         bookingContext,
         exclusionDropsBelowGate,
+        reporterRelation,
       },
       // Removing a review, suspending and banning are refused without this grant.
       capabilities: {

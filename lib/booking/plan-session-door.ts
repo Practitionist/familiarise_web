@@ -85,6 +85,8 @@ export function planSessionDoor<S extends z.ZodTypeAny>(door: {
       {
         scope: `booking.${door.op}:${appointmentId}:${occurrenceId}`,
         userId: session.user.id,
+        // A second run finds the session no longer scheduled and refuses.
+        rerunSafe: true,
       },
       async (raw) => {
         const parsed = door.schema.safeParse(raw ?? {});

@@ -5,11 +5,11 @@ import {
   publicReviewSelect,
   sanitisePublicReviews,
 } from "@/lib/data/review-public";
+import { PERSON_SCORE_ORDER } from "@/lib/reviews-display";
 import {
-  displayedScore,
-  displayedScoreCount,
-  PERSON_SCORE_ORDER,
-} from "@/lib/reviews-display";
+  PUBLIC_REVIEW_WHERE,
+  publicExpertReviewsWhere,
+} from "@/lib/reviews-plan";
 import { toPlain } from "@/lib/data/serialize";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
@@ -33,15 +33,14 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
  * on-demand purges at the write sites, not from a short interval.
  */
 
-// The "v3" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
+// The "v5" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
 export const getHomeExperts = unstable_cache(
   async () => {
     const consultants = await prisma.expertProfile.findMany({
       relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       where: { verificationStatus: "VERIFIED", deletedAt: null },
-      // Chosen by the same score the card shows — the raw mean picked ten by a
-      // number the card then hid.
+      // Chosen by the same score the card shows.
       orderBy: [...PERSON_SCORE_ORDER],
       take: 10,
       select: {
@@ -58,7 +57,7 @@ export const getHomeExperts = unstable_cache(
         subDomains: { select: { id: true, name: true } },
         tags: { select: { id: true, name: true } },
         reviews: {
-          where: { deletedAt: null },
+          where: publicExpertReviewsWhere({ deletedAt: null }),
           select: { rating: true },
           orderBy: { createdAt: "desc" },
           take: 10,
@@ -88,24 +87,34 @@ export const getHomeExperts = unstable_cache(
     // price is already number at the JS boundary (#780 result extension);
     // toPlain strips the extension's inspect symbol so the rows can cross
     // the RSC boundary.
-    //
-    // #1300 — `rating` on a card means THE PUBLISHED 1:1 SCORE, no fallback
-    // (#1566). NULL stays NULL: the card renders "not enough yet", never 0.0.
+    // `rating` is the published score; NULL stays NULL, never 0.0.
     return toPlain(
-      consultants.map((c) => {
-        const { score, track } = displayedScore(c);
-        return {
-          ...c,
-          rating: score,
-          reviewCount: displayedScoreCount(c, track),
-        };
-      }),
+      consultants.map((c) => ({
+        ...c,
+        rating: c.publishedRating,
+        reviewCount: c.ratedReviewerCount,
+      })),
     );
   },
-  ["home-experts", "v3"],
-  { revalidate: 3600, tags: ["experts", "home"] },
+  ["home-experts", "v5"],
+  // "reviews": the star sample leaves out organisation-only plans, so a plan write refreshes it.
+  { revalidate: 3600, tags: ["experts", "home", "reviews"] },
 );
 
+/** A review with words of its own: a quote is never shown for one that has none. */
+const WITH_TEXT = [
+  { reviewDescription: { not: null } },
+  { reviewDescription: { not: "" } },
+];
+
+/** Drops a review whose text is only spaces, which the query cannot tell from words. */
+function quotable<T extends { reviewDescription: string | null }>(
+  reviews: T[],
+): T[] {
+  return reviews.filter((r) => r.reviewDescription?.trim());
+}
+
+/** Selected reviews for the landing page: 4 stars and up with text, newest first; every review is on the expert's profile. */
 export const getHomeReviews = unstable_cache(
   async () => {
     const reviews = await prisma.expertReview.findMany({
@@ -116,21 +125,22 @@ export const getHomeReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
+        AND: [...WITH_TEXT, PUBLIC_REVIEW_WHERE],
       },
       take: 20,
       // #1300 — the allowlist, not a bare `include`: these rows are cached for an
       // hour and serialised into the landing page's RSC payload for every
       // anonymous visitor, which is the widest audience any review read has.
       select: publicReviewSelect,
-      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
-    return toPlain(sanitisePublicReviews(reviews));
+    return toPlain(sanitisePublicReviews(quotable(reviews)));
   },
-  ["home-reviews"],
+  ["home-reviews", "v6"],
   { revalidate: 3600, tags: ["reviews", "home"] },
 );
 
-/** The top-rated public reviews that have text, for the auth side panel. */
+/** Selected reviews for the auth side panel: 4 stars and up with text, newest first. */
 export const getFeaturedReviews = unstable_cache(
   async () => {
     const reviews = await prisma.expertReview.findMany({
@@ -139,18 +149,15 @@ export const getFeaturedReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
-        AND: [
-          { reviewDescription: { not: null } },
-          { reviewDescription: { not: "" } },
-        ],
+        AND: [...WITH_TEXT, PUBLIC_REVIEW_WHERE],
       },
       take: 5,
       select: publicReviewSelect,
-      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
-    return toPlain(sanitisePublicReviews(reviews));
+    return toPlain(sanitisePublicReviews(quotable(reviews)));
   },
-  ["featured-reviews"],
+  ["featured-reviews", "v4"],
   { revalidate: 3600, tags: ["reviews"] },
 );
 
@@ -182,20 +189,15 @@ export const getHomeStats = unstable_cache(
           prisma.expertProfile.count({
             where: { verificationStatus: "VERIFIED", deletedAt: null },
           }),
-        // The PUBLISHED 1:1 score, never the raw `rating` mean (0 on every
-        // unreviewed profile). Weighted by rated clients in the shared
-        // `deriveDirectoryRating`, which /explore/experts calls too (#1485).
+        // The published scores, weighted by reviewers in the shared `deriveDirectoryRating`.
         () =>
           prisma.expertProfile.findMany({
             where: {
               verificationStatus: "VERIFIED",
               deletedAt: null,
-              publishedRatingOneToOne: { not: null },
+              publishedRating: { not: null },
             },
-            select: {
-              publishedRatingOneToOne: true,
-              ratedClientsOneToOne: true,
-            },
+            select: { publishedRating: true, ratedReviewerCount: true },
           }),
         // Meetings actually held. The unit is the SLOT: an Appointment carries
         // no status of its own and a subscription spans many meetings.
@@ -223,8 +225,8 @@ export const getHomeStats = unstable_cache(
       totalConsultants,
       ...deriveDirectoryRating(
         ratedProfiles.map((p) => ({
-          publishedRating: p.publishedRatingOneToOne,
-          reviewCount: p.ratedClientsOneToOne,
+          publishedRating: p.publishedRating,
+          reviewCount: p.ratedReviewerCount,
         })),
       ),
       completedSessions,

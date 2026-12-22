@@ -133,10 +133,9 @@ it("ops voiding a held session as expert absent opens the exit right: each seate
   });
   expect(mockFlush).toHaveBeenCalledTimes(1);
   expect(mockFlush.mock.calls[0][0]).toMatchObject({
-    exitEmailArgs: {
-      appointmentId: cls.appointmentId,
-      userIds: expect.arrayContaining(learnerIds),
-    },
+    emails: expect.arrayContaining([
+      expect.objectContaining({ emailType: "CLASS_SESSION_EXIT_AVAILABLE" }),
+    ]),
   });
   expect(await Promise.all(sessionAtSend)).toEqual([
     { completionStatus: "VOIDED", outcome: "HOST_ABSENT" },

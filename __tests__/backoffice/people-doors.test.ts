@@ -32,7 +32,12 @@ jest.mock("../../lib/auth-helpers", () => {
       role === "ADMIN" || role === "STAFF",
     requireBackofficeSurface: async (surface: "users.verify") =>
       hasBackofficePermission(mockRole.current, surface)
-        ? { session: { user: { id: "op-1", role: mockRole.current } } }
+        ? {
+            session: {
+              user: { id: "op-1", role: mockRole.current },
+              session: { createdAt: new Date() },
+            },
+          }
         : {
             error: NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
           },
@@ -96,12 +101,14 @@ jest.mock("../../lib/data/public-cache", () => ({
 jest.mock("../../lib/reviews", () => ({
   recomputeConsultantRating: jest.fn(),
 }));
+jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: async () => null }));
 jest.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: jest.fn(),
 }));
 const mockRestore = jest.fn();
 const mockStageEmail = jest.fn(async (..._args: unknown[]) => [] as unknown[]);
 jest.mock("../../lib/moderation/side-effects", () => ({
+  moderationStatementOfReasons: () => "Statement of reasons",
   prepareModerationNotices: async () => ({}),
   applyTransactionalEffects: async () => ({}),
   applyBestEffortEffects: async () => ({}),
@@ -180,6 +187,8 @@ beforeEach(() => {
     expertProfileId: "cp-1",
     deletedAt: null,
     removedBy: null,
+    learnerProfile: { userId: "u-4" },
+    expertProfile: { user: { name: "Asha Rao" } },
   });
   mockDb.expertReview.updateMany.mockResolvedValue({ count: 1 });
 });
@@ -387,6 +396,7 @@ describe("what the controls send is what the doors accept", () => {
           actionType: "USER_SUSPENDED",
           reason: REASON,
           suspensionDays: 7,
+          confirm: "CANCEL",
         }),
       ),
       params("reportId"),
@@ -423,6 +433,27 @@ describe("what the controls send is what the doors accept", () => {
       params("reviewId"),
     );
     expect(res.status).toBe(200);
+  });
+
+  it("removing a review from its report's page, and refusing another review's report", async () => {
+    const reviewId = "0193a8b2-0000-7000-8000-0000000000c1";
+    const reportId = "0193a8b2-0000-7000-8000-0000000000d4";
+    mockDb.moderationReport.findUnique.mockResolvedValue({
+      type: "REVIEW",
+      reviewId,
+      reason: "OFF_TOPIC",
+    });
+    const sent = (id: string) =>
+      reviewDelete(
+        req("DELETE", reviewRemovalBody(REASON, reportId)),
+        params("reviewId", id),
+      );
+    expect((await sent(reviewId)).status).toBe(200);
+    const refused = await sent("0193a8b2-0000-7000-8000-0000000000e5");
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({
+      code: "REPORT_NOT_FOR_REVIEW",
+    });
   });
 
   it("a verification decision with applicant feedback", async () => {

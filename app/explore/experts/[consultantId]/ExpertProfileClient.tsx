@@ -4,9 +4,9 @@ import { useToast } from "@/components/ui/use-toast";
 import type { ConsultantDetailData } from "./types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
 import type {
-  TPublicConsultantReview,
-  TReviewTrackPresence,
-} from "@/types/review";
+  PublicReviewSummary,
+  PublicReviewsPage,
+} from "@/lib/data/expert-reviews";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -46,8 +46,8 @@ import { cn } from "@/utils/tailwind";
 interface ExpertProfileClientProps {
   consultantDetails: ConsultantDetailData;
   userDetails: ConsultantDetailData["user"];
-  reviews: TPublicConsultantReview[];
-  reviewTracks: TReviewTrackPresence;
+  reviews: PublicReviewsPage;
+  reviewSummary: Pick<PublicReviewSummary, "breakdown">;
   digitalProducts: PublicProductCard[];
 }
 
@@ -55,7 +55,7 @@ export function ExpertProfileClient({
   consultantDetails,
   userDetails,
   reviews,
-  reviewTracks,
+  reviewSummary,
   digitalProducts,
 }: ExpertProfileClientProps) {
   const searchParams = useSearchParams();
@@ -385,6 +385,7 @@ export function ExpertProfileClient({
                   <ClassesAndWebinars
                     classPlans={consultantDetails.classPlans}
                     webinarPlans={consultantDetails.webinarPlans}
+                    host={consultantDetails}
                   />
                 </div>
               )}
@@ -410,15 +411,13 @@ export function ExpertProfileClient({
             transition={{ duration: 0.5, delay: 0.3 }}
           >
             <ReviewsSection
-              reviews={reviews}
-              reviewTracks={reviewTracks}
+              source={{ consultantId: consultantDetails.id }}
+              firstPage={reviews}
+              summary={reviewSummary}
+              viewerSignedIn={Boolean(session?.user)}
               reviewCount={consultantDetails._count.reviews}
-              publishedRatingOneToOne={
-                consultantDetails.publishedRatingOneToOne
-              }
-              publishedRatingGroup={consultantDetails.publishedRatingGroup}
-              ratedClientsOneToOne={consultantDetails.ratedClientsOneToOne}
-              ratedEventsGroup={consultantDetails.ratedEventsGroup}
+              publishedRating={consultantDetails.publishedRating}
+              ratedReviewerCount={consultantDetails.ratedReviewerCount}
               // #1300 — a review is about the CONSULTANT, so it is written on
               // their profile. It was only ever writable from the appointment
               // detail page, which contradicted the model. A client island

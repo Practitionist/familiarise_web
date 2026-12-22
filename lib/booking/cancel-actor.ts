@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { resolveOrgActor, type OrgActor } from "@/lib/booking/org-actor";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 
 type CancelActorPlan = {
   expertProfileId: string | null;
@@ -104,8 +105,12 @@ export async function resolveCancelActor(
     user.id,
     plan?.organizationId ?? null,
   );
-  const isPlanConsultant =
-    !!user.expertProfileId && user.expertProfileId === hostProfileId;
+  // On an organisation's plan the named expert is a party only while its active expert.
+  const isPlanConsultant = await isNamedExpertOfPlan(
+    prisma,
+    plan,
+    user.expertProfileId,
+  );
   // Attendees of a class or webinar leave through the roster route; this door
   // is the organiser's whole-event cancel.
   const isLearner =

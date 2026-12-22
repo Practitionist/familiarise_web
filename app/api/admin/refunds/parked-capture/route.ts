@@ -1,21 +1,26 @@
 import prisma from "@/lib/prisma";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
+import {
+  TYPED_CONFIRM_WORDS,
+  needsTypedConfirmIn,
+} from "@/lib/ui/typed-confirm";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
-  findParkedCapture,
   parkedCaptureRefundBody,
   refundParkedCaptureToSource,
 } from "@/lib/payments/operations/parked-capture-refund";
-import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 
 /**
  * Refund to source: returns what a parked capture still holds to the card or UPI it came from, at normal speed.
- * A capture not in INR cannot be priced in rupees, so it counts as above the second-approver threshold.
  */
 export const POST = withOpsAction(
   "refunds.manage",
   "refund.parked-capture",
-  parkedCaptureRefundBody,
+  { ...parkedCaptureRefundBody, ...typedConfirmShape },
   {
     mode: "gateway",
     target: ({ body }) => ({
@@ -38,19 +43,18 @@ export const POST = withOpsAction(
   },
   {
     stepUp: true,
-    secondApprover: {
-      route: "/api/admin/refunds/parked-capture",
-      target: ({ body }) => ({
-        kind: "ParkedCapture",
-        id: body.gatewayPaymentId,
-      }),
-      amountPaise: async (body) => {
-        const capture = await findParkedCapture(prisma, body.gatewayPaymentId);
-        // A refusal or a capture already refunded moves nothing.
-        if (!capture || capture.status === "REFUNDED") return 0;
-        if (capture.currency !== BOOKING_CAPTURE_CURRENCY) return Infinity;
-        return capture.amountMinor - capture.refundedMinor;
-      },
+    // A capture at or above the typed-confirm line, or in another currency, carries REFUND.
+    precheck: async ({ body }) => {
+      const capture = await prisma.parkedCapture.findUnique({
+        where: { gatewayPaymentId: body.gatewayPaymentId },
+        select: { amountMinor: true, currency: true },
+      });
+      assertTypedConfirm(
+        body.confirm,
+        TYPED_CONFIRM_WORDS.refund,
+        capture !== null &&
+          needsTypedConfirmIn(capture.amountMinor, capture.currency),
+      );
     },
   },
 );

@@ -17,7 +17,7 @@ import type { StagedTrigger } from "@/lib/novu/outbox";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
@@ -142,7 +142,7 @@ export async function retimeWebinar(args: {
     ...(await acceptedCohostProfileIds("WEBINAR", plan.id)),
   ];
 
-  const dashboardUrl = notificationHref(pre.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(appointmentId);
   // Both lock tiers share one deadline, minted when the door starts acquiring.
   const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
   const result = await withEventCheckoutLock(
@@ -239,6 +239,7 @@ export async function retimeWebinar(args: {
               );
               const movedNotice = {
                 ...notificationScope(pre.organizationId),
+                appointmentId,
                 outcome: "MOVED" as const,
                 oldDateTime: session.startsAt.toISOString(),
                 newDateTime: startsAt.toISOString(),

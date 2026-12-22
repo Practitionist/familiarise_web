@@ -83,6 +83,18 @@ type PlanResponse = {
   data: CheckoutWebinarPlanData;
 };
 
+/** The "Includes" lines: what the host listed, then facts the plan's own fields state. */
+export function webinarIncludes(
+  plan:
+    | Pick<CheckoutWebinarPlanData, "whatsIncluded" | "recordingEnabled">
+    | null
+    | undefined,
+): string[] {
+  return planIncludes(plan?.whatsIncluded, [
+    plan?.recordingEnabled && "Recording access",
+  ]);
+}
+
 /** Seats left moves as others buy: a short stale window, and a re-read on focus. */
 export const WEBINAR_SEATS_FRESHNESS = {
   staleTime: 15_000,
@@ -329,10 +341,7 @@ export function useWebinarCheckout(
     basePricePaise: planDetails?.pricePaise || 0,
     pricingTitle: "Webinar Pricing",
     feeLabel: "Registration Fee",
-    includes: planIncludes(planDetails?.whatsIncluded, [
-      planDetails?.recordingEnabled && "Recording access",
-      planDetails?.certificateProvided && "Certificate of attendance",
-    ]),
+    includes: webinarIncludes(planDetails),
     renderFooter: (ctx) => (
       <>
         {/* The host's free-cancellation window. */}

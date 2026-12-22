@@ -3,7 +3,7 @@ title: Mobile wire-change ledger
 type: reference
 audience: the mobile team updating its schema copy and the JSON it reads or serves; engineers adding a wire change
 status: live
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-17
 ---
 
 # Mobile wire-change ledger
@@ -868,6 +868,44 @@ One enum value is removed and keys are added. The rules are in `docs/finance/40-
 | Novu `payout-failed` and `payout-clawback` payloads                                                                           | res | absent                    | `message`: the approved sentence the bell shows; `payout-clawback` also takes `eventKind` `REPAID` and `WRITTEN_OFF`, and its `payoutId` is absent on those two                                                                                         |
 | `GET /api/admin/experts/[expertProfileId]/debt`; `POST .../debt/repayments`, `POST .../debt/write-offs`                       | new | absent                    | New routes                                                                                                                                                                                                                                              |
 | Database: `ExpertPayout`                                                                                                      | db  | absent                    | `failureCode`, `failureSource`, `failureClass` (`PayoutFailureClass`: `BAD_ACCOUNT`, `TRANSIENT`, `OTHER`), `failedAt`, `attempt` (default 1), `retryOfPayoutId`; `LedgerAccountKind` `EXPERT_DEBT_WRITE_OFF` and `LedgerTransactionKind` `EXPERT_DEBT` |
+
+### 6.27 The per-row availability routes only read (`chore/availability-row-routes-read-only`)
+
+Nothing is renamed. The verbs that wrote one availability row at a time are removed, with the custom list read that nothing called. An expert's hours are edited by sending the whole schedule to `PUT /api/user/consultants/[id]` with `availability` and the `availabilityDigest` the owner's `GET` returned. That save is the only one that refuses a stale copy (409 `AVAILABILITY_CHANGED`), compares the schedule type before replacing rows and reports the bookings left outside the new hours, so a client that edits availability must use it rather than a per-row call. The rules are in `docs/onboarding/03-availability-contract.md`.
+
+| Route or reader                                                   | Dir | Old                             | New                                                                                                      |
+| ----------------------------------------------------------------- | --- | ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `POST /api/scheduling/availability/weekly`                        | req | creates one weekly row          | 405; the route keeps `GET ?expertProfileId=`                                                             |
+| `PUT`, `PATCH`, `DELETE /api/scheduling/availability/weekly/[id]` | req | edits or deletes one weekly row | 405; the route keeps `GET`                                                                               |
+| `PUT`, `PATCH`, `DELETE /api/scheduling/availability/custom/[id]` | req | edits or deletes one custom row | 405; the route keeps `GET`                                                                               |
+| `GET`, `POST /api/scheduling/availability/custom`                 | req | lists or creates custom rows    | 404: the route is gone; `GET /api/user/consultants/[id]` returns the rows as `availabilityWindowsCustom` |
+| `POST /api/scheduling/availability/weekly/zone`                   | req | unchanged                       | unchanged                                                                                                |
+
+The `?expertProfileId=` row of section 5.4 part 3 still holds for `GET /api/scheduling/availability/weekly`; its `availability/custom` entry and the `PATCH /api/scheduling/availability/{weekly,custom}/[id]` entry of the request-body row name routes this section removes.
+
+### 6.28 A class checkout names the sessions its page showed (`fix/class-checkout-bound-to-sessions-shown`)
+
+Nothing is renamed. A class checkout body gains one required key, and the class seat is sold exactly the session numbers it lists. A client that sells class seats reads the batch's sessions on sale (the `soldOrdinals` of `classEnrolmentFrom` in `lib/booking/class-enrolment.ts`), shows them, and sends the numbers it showed. On 409 `CLASS_PRICE_CHANGED` nothing was written: the client reads the plan again, shows the new sessions and price, and lets the buyer confirm. The rule is in `docs/finance/10-money-in/01-checkout-and-pricing.md`, section 6.
+
+| Route or reader                                                                                    | Dir | Old                                                                  | New                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------- | --- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/checkout` with `appointmentType: "CLASS"`                                               | req | (absent)                                                             | `classSessionsShown`: the class session numbers the page showed, integers from 1, ascending, each once, at most 1,000. Required for a class; 400 without it                                                                             |
+| `POST /api/checkout/own-open-order`, `POST /api/payments/discounts/validate` (`checkout`), a class | req | (absent)                                                             | the same key, because both parse the checkout body                                                                                                                                                                                      |
+| `POST /api/checkout` on a class, 409 `CLASS_PRICE_CHANGED`                                         | res | only when the count priced in the request moved before its commit    | also when the sessions on sale at commit are not the set in `classSessionsShown`, at any count; that `error` text says the sessions on offer changed. The code is unchanged                                                             |
+| `POST /api/checkout` on a class, under a `clientIdempotencyKey` already used                       | req | replayed the first attempt's order whatever sessions the page showed | replayed only for the same `classSessionsShown` (as a set); another list is a new attempt under a server-minted key, and the buyer's open order is resumed only when its seat stores that list, otherwise expired and its seat released |
+
+### 6.29 A draft class or webinar holds its host's time (`fix/draft-class-holds-time`)
+
+Nothing is renamed and nothing is removed. The grid read counts one more kind of busy time, a detail viewer's booking entry gains one optional key, and the read takes one more optional query parameter.
+
+| Route or reader                                                               | Dir | Old                                                                | New                                                                                                                                                                           |
+| ----------------------------------------------------------------------------- | --- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/scheduling/availability-with-allocation/[consultantId]`, every cell | res | a draft webinar's or class's sessions left their cells `available` | the confirmed sessions of a draft make their cells `fully-booked` (`isAllocated: true`) for the host and each accepted co-host, for every viewer; no key says why             |
+| the same route, `overlappingAppointments[]` (owning expert and staff only)    | res | `id`, `type`, `title`, `with`                                      | optional `draft: true` when the booking is the expert's own webinar or class still in `DRAFT`; absent otherwise. A client that ignores it shows the booking's title as before |
+| the same route, `ETag`                                                        | res | marker version `av6`                                               | `av7`: a tag issued before this change misses once                                                                                                                            |
+| the same route, query                                                         | req | `purpose=reschedule` was the only way to free an event's own time  | optional `replan=1` with `classId`: for the class's owning host its own sessions read as free, at the lead time the request's `purpose` names. Ignored for everyone else      |
+
+A client that validates slot picks against this read needs no change: the server already refused these times at save.
 
 ## 7. Pending: not on `dev` yet
 

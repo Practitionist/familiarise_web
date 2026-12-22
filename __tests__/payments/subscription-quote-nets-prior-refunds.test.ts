@@ -11,6 +11,7 @@ jest.mock("@/lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: jest.fn(),
 }));
 
+import { unmoved } from "../fixtures/scheduled-starts";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import type { Tx } from "@/lib/prisma";
@@ -176,7 +177,7 @@ describe("a credit-funded subscription cancelled after delivery", () => {
       ...base,
       sessionsTotal: 12,
       sessionsCompleted: 10,
-      scheduledStarts: [soon, soon + 1_800_000],
+      scheduledStarts: unmoved(soon, soon + 1_800_000),
     });
     expect(quote.creditReturnNeedsReview).toBe(false);
   });

@@ -355,7 +355,11 @@ describe("the success paths", () => {
     });
 
     const res = await POST(
-      refundRequest({ classId: "class_1", reason: "cancelled again" }),
+      refundRequest({
+        classId: "class_1",
+        reason: "cancelled again",
+        confirm: "REFUND",
+      }),
       ROUTE,
     );
 
@@ -365,6 +369,38 @@ describe("the success paths", () => {
       alreadyRefunded: true,
       refunded: 0,
     });
+  });
+});
+
+describe("the whole-event refund's audit row", () => {
+  it("records the money the refunds moved, for the large-action digest", async () => {
+    refundWholeEventPayments.mockResolvedValue({
+      refundsIssued: 2,
+      refundedPaise: 1_500_000,
+      childRefundIds: ["r1", "r2"],
+      failures: [],
+      skippedAlreadyRefunded: 0,
+      alreadyRefunded: false,
+    });
+
+    const res = await POST(
+      refundRequest({
+        classId: "class_1",
+        reason: "class cancelled",
+        confirm: "REFUND",
+      }),
+      ROUTE,
+    );
+
+    expect(res.status).toBe(200);
+    expect(opsLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "refund.event",
+          after: expect.objectContaining({ refundedPaise: 1_500_000 }),
+        }),
+      }),
+    );
   });
 });
 
@@ -387,7 +423,11 @@ describe("a whole-event refund a held refund marker refuses", () => {
     );
 
     const res = await POST(
-      refundRequest({ classId: "cls_1", reason: "class cancelled" }),
+      refundRequest({
+        classId: "cls_1",
+        reason: "class cancelled",
+        confirm: "REFUND",
+      }),
       ROUTE,
     );
 

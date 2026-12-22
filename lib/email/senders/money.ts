@@ -43,10 +43,19 @@ import ReferralBonusEmail, {
   type ReferralBonusEmailKind,
 } from "@/emails/payments/ReferralBonusEmail";
 import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
-import { RefundProcessedEmail } from "@/emails/payments/RefundProcessedEmail";
+import {
+  REFUND_TITLE,
+  RefundProcessedEmail,
+} from "@/emails/payments/RefundProcessedEmail";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
+import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
+import {
+  REFUND_RETURNED_TO,
+  type FundingRail,
+} from "@/lib/payments/funding-rail";
+import { outageRefundNote } from "@/lib/payments/operations/refund-cause";
 import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import type { EmailRecipient } from "../preferences";
@@ -105,8 +114,10 @@ export interface RefundProcessedEmailArgs {
   currency: string;
   planTitle?: string;
   creditNoteNumber?: string;
-  /** The other party's cancel caused this refund, so the notice is required. */
-  required?: boolean;
+  /** The rail that returned the money: it decides the receipt's wording. */
+  rail?: FundingRail;
+  /** The refund's own reason; the receipt names the sessions a platform problem took. */
+  reason?: string | null;
 }
 
 function refundProcessedSpec(
@@ -114,20 +125,23 @@ function refundProcessedSpec(
 ): RecipientEmailSpec {
   const amountText = money(args.amountPaise, args.currency);
   const appUrl = getAppUrl();
+  const returnedTo = REFUND_RETURNED_TO[args.rail ?? "GATEWAY"];
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_PROCESSED,
     category: "PAYMENTS",
-    ...(args.required ? { requiredFor: [args.userId] } : {}),
+    requiredFor: serviceMailRequiredFor([args.userId]),
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
     traceRenderFailure: true,
-    subject: () => `Your refund of ${amountText} is on its way`,
+    subject: () => REFUND_TITLE[returnedTo](amountText),
     render: (r: EmailRecipient): ReactElement =>
       RefundProcessedEmail({
         recipientName: greet(r),
         amountText,
+        returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
+        note: outageRefundNote(args.reason, Number(args.amountPaise)),
         refundPolicyUrl: absolute(`${appUrl}/refund`),
         dashboardUrl: absolute(goHref("client", "payments")),
         unsubscribeUrl: r.unsubscribeUrl,
@@ -252,6 +266,7 @@ function refundFailedSpec(args: RefundFailedEmailArgs): RecipientEmailSpec {
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_FAILED,
     category: "PAYMENTS",
+    requiredFor: serviceMailRequiredFor([args.userId]),
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
     traceRenderFailure: true,

@@ -409,7 +409,6 @@ export class ScheduleValidationService {
     slots: Date[];
     excludeAppointmentIds?: string[];
     options?: {
-      overrideAvailabilityWindow?: boolean;
       excludeOccurrenceIds?: string[];
       ownAppointmentIds?: string[];
     };
@@ -426,13 +425,12 @@ export class ScheduleValidationService {
     const { collaborators, ownAppointmentIds } =
       await this.loadEventCollaborators(eventType, eventId);
 
-    if (!options?.overrideAvailabilityWindow) {
-      const scheduleResult = this.validateCollaboratorSchedules(
-        slots,
-        collaborators,
-      );
-      if (scheduleResult) return scheduleResult;
-    }
+    // The host's override waives the host's own hours, never a co-host's.
+    const scheduleResult = this.validateCollaboratorSchedules(
+      slots,
+      collaborators,
+    );
+    if (scheduleResult) return scheduleResult;
 
     // Exclude the event's own appointment(s) from the co-host check (same
     // rule as assertCollaboratorsFree) while preserving excludeOccurrenceIds

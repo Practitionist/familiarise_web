@@ -34,7 +34,7 @@ Recurring events are multi-session programs that span days, weeks, or months. Th
 | Capacity         | Always 1 consultee                  | `maxParticipants` (configurable)                         |
 | Trial            | Yes (30 or 60 min)                  | No                                                       |
 | Collaborators    | No                                  | Yes (co-instructors, TAs, guest lecturers)               |
-| Certificates     | No                                  | Optional                                                 |
+| Certificates     | No                                  | Not offered (none is issued)                             |
 | Recording        | No                                  | Optional (Stream S3 or Supabase permanent)               |
 
 Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Allocation -> Sessions -> Payout**.
@@ -92,7 +92,6 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | `maxParticipants`              | Int     | Capacity limit for enrollment                                     |
 | `sessionsPerWeek`              | Int     | Sessions per week (replaces `sessionsPerWeek`)                    |
 | `recordingEnabled`             | Boolean | Whether sessions are recorded                                     |
-| `certificateProvided`          | Boolean | Whether completers get a certificate                              |
 | `classContents[]`              | Array   | Ordered curriculum items (title, description, hoursAllotted)      |
 | `collaborators`                | Via UI  | Co-instructors invited through CollaboratorsTab                   |
 | `lateJoinUntilSession`         | Int?    | Last session a learner may still join before it starts (#1819)    |
@@ -242,10 +241,27 @@ Database: Appointment + AppointmentOccurrence records created
   - At checkout the buyer is told when the expert's hours, counting today's bookings, have room for fewer sessions a week than the plan promises. Checkout refuses only when the first week holds nothing.
 - **Class.** The host schedules from a weekly pattern (`ClassPatternScheduler`, `lib/booking/class-pattern.ts`): "Mon and Thu at 18:00 from 1 Dec" becomes the N sessions on the host's wall clock. Saving goes through the manual mode above.
   - The auto search for a class spaces sessions first, then places one a day, and only then stacks two on a day. A class has no weekly limit: the host may run it faster than the plan's sessions a week, and only the per-day cap of two limits it (owner decision, 2026-11-12). Subscriptions keep their plan-week rules.
-  - After a seat sells, the class moves only as a series (`retimeClassSeries`, "Move upcoming sessions") or session by session through cancel and make-up. The allocator refuses a re-plan with 409 `USE_RETIME`, and the refusal names the button. A series move re-reads the class inside its transaction and refuses with 409 `RETIME_NOT_ALLOWED` when the class or its movable sessions changed since the host planned the move. Only the host sees these controls; co-instructors do not.
+  - **A class may be scheduled in parts until it is sold.** The plan's total is T and K sessions hold a confirmed time. With K = 0 a save is the first plan. The grid does not send a short hand pick: Save stays off until the whole count is picked. When the server can place only some of an exact pick (or of an auto-schedule), it answers `SLOT_SHORTAGE` with the counts, and the "Only N of M sessions fit" confirm resends the same request with `allowPartial`. A hand pick of fewer than T with `allowPartial` is accepted as a server rule; no screen sends one yet. With K > 0 the server reads the save's shape (`classSaveAdds` in `lib/booking/allocation/counts.ts`), and no screen sends a flag:
+
+    | The save                                                               | What the server does                                                                                                                                                                                        |
+    | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | Auto-schedule                                                          | Adds. It searches for the T − K sessions still missing around the scheduled ones and frees nothing. With nothing missing it answers 200 with `noChange`, and the grid says the sessions already have times. |
+    | A hand pick of at most T − K sessions                                  | Adds. The scheduled sessions keep their ids and times. Fewer than T − K needs `allowPartial`.                                                                                                               |
+    | A hand pick of the whole plan (T, less delivered or imminent sessions) | Re-plans: the replaceable sessions are freed and the picks written, on the same booking row. This is what the weekly-pattern form sends.                                                                    |
+    | Any other count                                                        | 400 `VALIDATION_ERROR`: "This class has K of its T sessions scheduled. Pick up to T − K more to add to them, or pick all T to plan the class again."                                                        |
+
+    The two accepted shapes never overlap while a scheduled session can still be replaced. Two saves on one class never interleave: the event, booking and expert locks are taken before the class is read, so a second tab waits (or answers 409 `EVENT_CHECKOUT_BUSY` or `LOCK_CONTENTION` when it cannot) and is then judged against what the first one saved. It gets a 400 when its count no longer fits or its times are now the class's own, or it adds again when both still hold. The in-transaction re-count (`assertHeldSessionCountInTx`, 409 `RESCHEDULE_STATE_CHANGED`) is the backstop behind those locks. An add is not replayed on a repeated `Idempotency-Key`: the key is stamped only on a booking row that has none, so it replays the first plan and a whole re-plan. A repeated add is a new request: by hand it is refused with a 400 for the same two reasons, and auto-schedule places whatever is still missing or answers `noChange`. A class cannot be sold before it is whole: checkout answers 409 `CLASS_NOT_SCHEDULED` while a session number has no row (`classEnrolmentFrom` in `lib/booking/class-enrolment.ts`).
+
+  - **Session numbers follow the dates.** After every save on a class that has never had a learner seat, its sessions are numbered 1 to K in start order in the same transaction (`numberClassSessionsInTx` in `lib/booking/allocation/commit/number-class-sessions.ts`), so a session added between two saved ones takes the number its date gives it and the later ones move up. The number is what materials, curriculum titles, recordings and the checkout label read, so "Session 2" is the second session by date for all of them. A session that has started or been delivered keeps its number. Nothing is renumbered while a cancelled, voided or released row holds a number, or once a seat has existed (a seat stores the numbers it was sold): those classes keep the numbers they have, and an added session takes the next one. The rule is the numbering step's own, whatever the request carries.
+  - The grid follows the same count (`classProgress` in `lib/appointments/class-progress.ts`). While some sessions are scheduled and some are missing, the tray reads "25 of 36 scheduled · pick 11 more", the grid takes picks only for the missing ones, and a scheduled session cannot be picked over. A whole class is planned again from all its sessions, on the grid or the weekly-pattern form. The host's list row reads "25 of 36 scheduled" and the details header "25 of 36 sessions scheduled" only while the class can still take sessions: unsold, DRAFT or SCHEDULED, and inside its dates (`classTakesSessions`). A sold, completed, cancelled or ended class counts the sessions it has, so a session cancelled and refunded never reads as one "to go" and a later edit of the plan's total does not change a finished batch.
+  - A class's stored dates start at its first scheduled session (`followClassSessions` in `lib/booking/allocation/event-data.ts`), so a session can be added only on or after it; the tray says so while the grid is adding.
+  - Before a seat sells there is no per-session cancel or make-up: the class is re-planned with Timings, and the session cancel door answers 409 `USE_TIMINGS`.
+  - After a seat sells, the class moves only as a series (`retimeClassSeries`, "Move upcoming sessions") or session by session through cancel and make-up. The allocator refuses a re-plan with 409 `USE_RETIME`, and the refusal names the button; the add described above is refused the same way, and only a request that itself carries `topUp` appends sessions to a sold class. A series move re-reads the class inside its transaction and refuses with 409 `RETIME_NOT_ALLOWED` when the class or its movable sessions changed since the host planned the move. Only the host sees these controls; co-instructors do not.
   - A class start off the UTC half-hour grid, under an hour ahead, or one that cannot place every session is refused at creation with 400 `EVENT_TIME_INVALID`.
 
 Worked example. Priya publishes a class of 12 sessions, 2 a week, 60 minutes, from her IST calendar. She picks "Tue and Fri at 19:00, from Tue 1 Dec". The scheduler lists 1, 4, 8, 11, 15… Dec at 19:00 IST (13:30 UTC), and flags 11 Dec as Busy because a 1:1 is booked at 19:00 that day. She moves Fridays to 19:30, the list is clean, and "Schedule 12 sessions" saves 24 half-hour atoms through the allocator.
+
+Had her December been full, the grid's auto-schedule would have offered "Only 8 of 12 sessions fit" and saved 8. Opening four more evenings a week later and pressing auto-schedule again adds sessions 9 to 12 to the same booking: the 8 saved dates, their session ids and the booking's link do not change.
 
 Three weeks in, with 8 seats sold, she needs evenings back. "Move upcoming sessions" asks for one new time for each of the 6 sessions still 24 hours or more away. She picks "Sat at 10:00", and the 6 sessions move in place. Learners are told and may leave with a full refund until `retimeDeadlineAt`. Nobody's sessions are cancelled, so no miss is recorded.
 
@@ -255,7 +271,7 @@ Three weeks in, with 8 seats sold, she needs evenings back. "Move upcoming sessi
 
 **For a subscription** the allocator places one cycle at a time (#1766). With `sessionsPerWeek=2`, `sessionDurationInHours=1` and a frozen `sessionsTotal=8`:
 
-1. `nextBatch` comes from `subscriptionEntitlement` -- 2 sessions for a fresh plan, 0 once those two are placed, 2 again once they are delivered.
+1. `nextBatch` comes from `subscriptionEntitlement` -- 2 sessions for a fresh plan week, the next week's 2 once those two are placed, and 0 once this plan week and the next are both full. Delivery never gates it; the expert reaches the allocate page from "Schedule remaining sessions" on the booking page or the appointments list whenever it is above 0 (`sessionsToPlace`).
 2. `slotsPerSession = ceil(sessionDurationInHours / 0.5) = ceil(1 / 0.5) = 2` slots
 3. `requiredSlots = nextBatch x slotsPerSession = 2 x 2 = 4` thirty-minute slots for this run
 
@@ -528,7 +544,7 @@ The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recor
 | **Collaborators**     | Not supported                                            | `Collaborator[]` (`collaboratorType: CLASS`) with `revenueShareBps` shares                                |
 | **Trial**             | Yes (`Trial` model)                                      | No                                                                                                        |
 | **Recording**         | No                                                       | Optional                                                                                                  |
-| **Certificate**       | No                                                       | Optional                                                                                                  |
+| **Certificate**       | No                                                       | Not offered (none is issued)                                                                              |
 | **Capacity**          | No (1:1)                                                 | Yes (per-instance `maxParticipants`; full means sold out)                                                 |
 | **Curriculum model**  | `SubscriptionContent` (session-by-session)               | `ClassContent` (ordered, with `hoursAllotted`)                                                            |
 | **Scheduling field**  | `sessionsPerWeek`                                        | `sessionsPerWeek`                                                                                         |
@@ -553,3 +569,12 @@ The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recor
 | Earnings lifecycle                       | `docs/finance/40-payouts/02-earnings-lifecycle.md`  |
 | Collaborator revenue sharing             | `docs/collaborators/03-revenue-sharing.md`          |
 | Cron jobs overview                       | `docs/booking/13-cron-jobs-and-background-tasks.md` |
+
+---
+
+## Deprecated & Superseded Approaches
+
+- **A class's second save re-planned it.** Only a request carrying `topUp` added to a partly scheduled class, and no screen sent it for a class, so "Schedule 26 now" on 25 saved sessions replaced them (new session ids, and a saved date could be dropped). The server now derives the add from the save's shape.
+- **Session numbers in save order.** An added session took the next number whatever its date, and a re-plan handed freed numbers back in the old rows' order, so materials and recordings could sit under a different session than the schedule showed. An unsold class is now numbered in date order after every save.
+- **Class counts over the sessions that exist.** The host's row read "0/25 sessions" and the tray "36 to go" for 25 of 36 scheduled; both now count against the plan's total.
+- **Certificate toggle (removed from the offer).** `ClassPlan` and `WebinarPlan` still carry a `certificateProvided` column, but no code issues a certificate, so nothing offers or shows one: the plan editors have no toggle, checkout, the explore cards and the pricing page say nothing about one, and the plan write routes parse any sent value to `false` (`certificateNotOffered` in `schemas/plans.ts`). A stored `true` is shown on no screen, and the webinar and class plan lists (`/api/plans/webinars`, `/api/plans/classes`) and the organisation catalog leave the column out of their JSON; other responses that return a whole plan row, such as a booking with its plan nested, still carry it as stored, so an API reader must not treat it as a promise. Do not add a reader or a toggle back until a certificate generator exists.

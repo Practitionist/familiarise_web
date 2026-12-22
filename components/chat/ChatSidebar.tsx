@@ -16,7 +16,6 @@ import { ChannelItem } from "./ChannelItem";
 import { ChannelSearch } from "./ChannelSearch";
 import { NewMessageDialog } from "./NewMessageDialog";
 import { CreateChannelDialog } from "./CreateChannelDialog";
-import { InitializeUserChannelsButton } from "./InitializeUserChannelsButton";
 import { DebugDialog } from "./DebugDialog";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -1355,11 +1354,6 @@ export const ChatSidebar = () => {
       {/* Footer Section — Debug tools, localhost only */}
       {showLocalDebugTools && (
         <div className="mt-auto space-y-2 border-t border-border p-4">
-          <InitializeUserChannelsButton
-            userId={client?.userID || ""}
-            className="w-full"
-            onSuccess={handleRefresh}
-          />
           <DebugDialog
             userId={client?.userID || ""}
             variant="ghost"

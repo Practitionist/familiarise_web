@@ -28,9 +28,6 @@ jest.mock("../../../lib/novu/stage-then-attempt", () =>
 jest.mock("../../../lib/email/render", () =>
   jest.requireActual("./harness-edges").renderedEmailMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
 
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { CheckoutDeadlineError } from "../../../lib/payments/checkout/request-deadline";

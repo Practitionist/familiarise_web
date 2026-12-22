@@ -5,25 +5,19 @@ import { ScheduleType } from "@prisma/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "components/ui/use-toast";
 import { ToastAction } from "components/ui/toast";
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { TConsultantProfile } from "types/consultant";
 import { useTimezone } from "@/hooks/useTimezone";
 import {
   availabilitySaveBlocker,
-  validateTimeSlot,
   validateAllSlotsDetailed,
 } from "@/utils/scheduling-engine/interval-validation";
+import { formatSlotsForApi } from "@/utils/schedule/formatting";
 import {
-  formatSlotsForApi,
-  gridSnapNotice,
-  normaliseSlotToSchedulingGrid,
-} from "@/utils/schedule/formatting";
+  customWindowsToSlots,
+  weeklyRowsToSlots,
+} from "@/utils/schedule/editor-slots";
+import { useAvailabilityEditor } from "@/hooks/scheduling/use-availability-editor";
 import { reportSentryError } from "@/lib/observability/report";
 import {
   isExpectedRefusal,
@@ -33,11 +27,10 @@ import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import type { SlotsType } from "@/utils/schedule/types";
 import {
   consultantSettingsQueryKey,
-  getInitialCustomSlots,
+  customWindowRefusalMessage,
   getInitialFormData,
-  getInitialWeeklySlots,
   settingsSavePayload,
-  weeklyScheduleZone,
+  scheduleTimeZone,
   type HoursOnTheWire,
   type SettingsSaveBody,
   type Domain,
@@ -110,13 +103,17 @@ export function useConsultantSettingsForm(
 ) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  // Custom rows are instants shown in the browser zone; weekly rows are
-  // wall-clock hours edited in the zone they are kept in.
   const { timezone, isLoading: timezoneLoading } = useTimezone();
   const profileTimezone = consultant.user?.timezone || null;
-  const weeklyTimezone = weeklyScheduleZone(
-    consultant,
-    profileTimezone ?? timezone ?? "UTC",
+  /** The one zone a profile's hours are shown and typed in (UTC until the device's is known). */
+  const zoneOf = useCallback(
+    (profile: TConsultantProfile) =>
+      scheduleTimeZone(profile, profile.user?.timezone || timezone || "UTC"),
+    [timezone],
+  );
+  // Installed with the rows, so the zone they were read in is the zone they are saved in.
+  const [scheduleTimezone, setScheduleTimezone] = useState(() =>
+    zoneOf(consultant),
   );
   const [isSaving, setIsSaving] = useState(false);
   const [pendingSave, setPendingSave] = useState<{
@@ -127,12 +124,12 @@ export function useConsultantSettingsForm(
   } | null>(null);
   const [isContentLoading, setIsContentLoading] = useState(content);
   const [contentError, setContentError] = useState(false);
-  const [weeklySlots, setWeeklySlots] = useState<SlotsType>({});
-  const [customSlots, setCustomSlots] = useState<SlotsType>({});
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [scheduleType, setScheduleType] = useState<ScheduleType>(
+  const editor = useAvailabilityEditor(
     consultant.scheduleType,
+    scheduleTimezone,
   );
+  const { scheduleType, weeklySlots, customSlots, activeSlots } = editor;
+  const { install, hasEdits, changeScheduleType } = editor;
   const [formData, setFormData] = useState<FormData>(
     getInitialFormData(consultant),
   );
@@ -152,16 +149,19 @@ export function useConsultantSettingsForm(
   >(null);
   useEffect(() => () => dismissReloadFailed?.(), [dismissReloadFailed]);
 
-  // Set by every hours edit, cleared when a whole profile's hours are installed.
-  const hoursEdited = useRef(false);
-
-  /** Puts one profile's rows, schedule type and digest in the form together. */
+  /** Puts one profile's rows, their zone, schedule type and digest in the form together. */
   const installHours = useCallback(
-    (profile: TConsultantProfile, zone: string) => {
-      hoursEdited.current = false;
-      setWeeklySlots(getInitialWeeklySlots(profile));
-      setCustomSlots(getInitialCustomSlots(profile, zone));
-      setScheduleType(profile.scheduleType);
+    (profile: TConsultantProfile) => {
+      const zone = zoneOf(profile);
+      setScheduleTimezone(zone);
+      install({
+        scheduleType: profile.scheduleType,
+        weeklySlots: weeklyRowsToSlots(profile?.availabilityWindowsWeekly),
+        customSlots: customWindowsToSlots(
+          profile?.availabilityWindowsCustom,
+          zone,
+        ),
+      });
       setFormData((prev) =>
         prev.scheduleType === profile.scheduleType
           ? prev
@@ -169,15 +169,15 @@ export function useConsultantSettingsForm(
       );
       setAvailabilityDigest(profile.availabilityDigest);
     },
-    [],
+    [install, zoneOf],
   );
 
   // An untouched form takes a refetched profile's hours whole; an edited one
   // keeps its draft and the digest it was made from until it is reloaded or reset.
   useEffect(() => {
-    if (timezoneLoading || !timezone || hoursEdited.current) return;
-    installHours(consultant, timezone);
-  }, [consultant, timezone, timezoneLoading, installHours]);
+    if (timezoneLoading || !timezone || hasEdits()) return;
+    installHours(consultant);
+  }, [consultant, timezone, timezoneLoading, installHours, hasEdits]);
 
   useEffect(() => {
     if (!scheduleSwitch) return;
@@ -315,187 +315,55 @@ export function useConsultantSettingsForm(
         });
         return;
       }
-      hoursEdited.current = true;
+      changeScheduleType(scheduleTypeValue);
       React.startTransition(() => {
-        setScheduleType(scheduleTypeValue);
         setFormData((prev) => ({ ...prev, scheduleType: scheduleTypeValue }));
-        // Clear the inactive type's slots so they can't leak into the payload.
-        if (scheduleTypeValue === ScheduleType.WEEKLY) {
-          setCustomSlots({});
-        } else {
-          setWeeklySlots({});
-        }
       });
     },
-    [canSwitchSchedule, scheduleType, scheduleSwitchBlockedReason, toast],
-  );
-
-  const handleAddSlot = useCallback(
-    (day: string) => {
-      hoursEdited.current = true;
-      React.startTransition(() => {
-        const updateSlots = (prev: SlotsType) => ({
-          ...prev,
-          [day]: [
-            ...(prev[day] || []),
-            { startTime: "", endTime: "", isValid: false },
-          ],
-        });
-        if (scheduleType === ScheduleType.WEEKLY) {
-          setWeeklySlots(updateSlots);
-        } else {
-          setCustomSlots(updateSlots);
-        }
-      });
-    },
-    [scheduleType],
-  );
-
-  const handleUpdateSlot = useCallback(
-    (
-      day: string,
-      index: number,
-      field: "startTime" | "endTime",
-      value: string,
-    ) => {
-      hoursEdited.current = true;
-      React.startTransition(() => {
-        const currentSlots =
-          scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots;
-        const setSlots =
-          scheduleType === ScheduleType.WEEKLY
-            ? setWeeklySlots
-            : setCustomSlots;
-        // Snap BEFORE validating, so the row that gets validated is the row that
-        // will be published. The picker steps by 15 minutes but publication is
-        // on the 30-minute grid, and whether a 15-minute value is already on it
-        // depends on the consultant's offset — 09:00 is 03:30Z in IST and
-        // 03:15Z in Kathmandu. Normalising here rather than only at the save
-        // means the input itself shows the published time the moment it is
-        // picked, instead of the consultant watching it change under a refetch.
-        // Both boundaries move by the same delta, so the duration they typed is
-        // preserved exactly.
-        const typedSlot = {
-          ...currentSlots[day][index],
-          [field]: value,
-          isOvernightUTC: undefined,
-        };
-        const snappedSlot = normaliseSlotToSchedulingGrid(
-          typedSlot,
-          scheduleType === ScheduleType.WEEKLY
-            ? weeklyTimezone
-            : timezone || "UTC",
-        );
-        const editedSlot = {
-          ...snappedSlot,
-          snapNotice: gridSnapNotice(typedSlot, snappedSlot),
-        };
-        const validationResult = validateTimeSlot(
-          editedSlot,
-          currentSlots[day]?.filter((_, i) => i !== index) || [],
-        );
-        setSlots((prev) => ({
-          ...prev,
-          [day]: [
-            ...(prev[day] || []).slice(0, index),
-            validationResult,
-            ...(prev[day] || []).slice(index + 1),
-          ],
-        }));
-      });
-    },
-    [scheduleType, weeklySlots, customSlots, timezone, weeklyTimezone],
-  );
-
-  const handleDeleteSlot = useCallback(
-    (day: string, index: number) => {
-      hoursEdited.current = true;
-      React.startTransition(() => {
-        const deleteSlot = (prev: SlotsType) => {
-          const updatedSlots = {
-            ...prev,
-            [day]: prev[day].filter((_, i) => i !== index),
-          };
-          if (updatedSlots[day].length === 0) delete updatedSlots[day];
-          return updatedSlots;
-        };
-        if (scheduleType === ScheduleType.WEEKLY) {
-          setWeeklySlots(deleteSlot);
-        } else {
-          setCustomSlots(deleteSlot);
-        }
-      });
-    },
-    [scheduleType],
-  );
-
-  const handlePrevMonth = useCallback(() => {
-    setCurrentDate(
-      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1),
-    );
-  }, []);
-
-  const handleNextMonth = useCallback(() => {
-    setCurrentDate(
-      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1),
-    );
-  }, []);
-
-  const handleToggleCustomDate = useCallback(
-    (dateString: string, isSelected: boolean) => {
-      hoursEdited.current = true;
-      React.startTransition(() => {
-        setCustomSlots((prev) => {
-          const next = { ...prev };
-          if (isSelected) {
-            delete next[dateString];
-          } else {
-            next[dateString] = [{ startTime: "", endTime: "", isValid: false }];
-          }
-          return next;
-        });
-      });
-    },
-    [],
+    [
+      canSwitchSchedule,
+      scheduleType,
+      scheduleSwitchBlockedReason,
+      toast,
+      changeScheduleType,
+    ],
   );
 
   const reset = useCallback(() => {
     React.startTransition(() => {
       setFormData(getInitialFormData(consultant));
-      installHours(consultant, timezone || "UTC");
+      installHours(consultant);
     });
-  }, [consultant, timezone, installHours]);
+  }, [consultant, installHours]);
 
   /** Why the form cannot be sent as it stands, or null. */
   const submitRefusal = (): string | null => {
     if (hours && hoursReloadFailed) return HOURS_RELOAD_FAILED_MESSAGE;
     if (hours) {
-      const refusal = slotsRefusal(
-        scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots,
-      );
+      const refusal = slotsRefusal(activeSlots);
       if (refusal) return refusal;
     }
     return formData.domainId ? null : "Please select a domain before saving.";
   };
 
-  /** The hours on screen, with the digest of the schedule they were loaded from. */
+  /** The selected schedule type's hours, with the digest of the schedule they were loaded from. */
   const hoursOnTheWire = (): HoursOnTheWire => ({
     digest: availabilityDigest ?? "",
     scheduleType,
     ...(scheduleType === ScheduleType.WEEKLY
       ? {
-          weeklyTimezone,
+          weeklyTimezone: scheduleTimezone,
           availabilityWindowsWeekly: formatSlotsForApi(
             weeklySlots,
             true,
-            weeklyTimezone,
+            scheduleTimezone,
           ),
         }
       : {
           availabilityWindowsCustom: formatSlotsForApi(
             customSlots,
             false,
-            timezone || "UTC",
+            scheduleTimezone,
           ),
         }),
   });
@@ -540,15 +408,17 @@ export function useConsultantSettingsForm(
     }
 
     setIsSaving(true);
+    let sent: SettingsSaveBody | undefined;
     try {
       if (hours) {
-        await previewThenSave(settingsSavePayload(formData, hoursOnTheWire()));
+        sent = settingsSavePayload(formData, hoursOnTheWire());
+        await previewThenSave(sent);
       } else {
         await save(settingsSavePayload(formData));
       }
     } catch (error) {
       if (isHoursChanged(error)) await reloadLatestHours();
-      else reportSaveFailure(error);
+      else reportSaveFailure(error, sent);
     } finally {
       setIsSaving(false);
     }
@@ -572,7 +442,7 @@ export function useConsultantSettingsForm(
       );
     } catch (error) {
       if (isHoursChanged(error)) return await retryLatestHours();
-      throw new Error(reportSaveFailure(error));
+      throw new Error(reportSaveFailure(error, payload));
     } finally {
       setIsSaving(false);
     }
@@ -590,7 +460,7 @@ export function useConsultantSettingsForm(
     } catch {
       return false;
     }
-    installHours(updatedConsultant, timezone || "UTC");
+    installHours(updatedConsultant);
     setFormData(getInitialFormData(updatedConsultant));
     queryClient.setQueryData(
       consultantSettingsQueryKey(consultant.id),
@@ -684,7 +554,8 @@ export function useConsultantSettingsForm(
     });
   };
 
-  const reportSaveFailure = (error: unknown) => {
+  /** `sent` is the body the refused save carried, so a refused window can be named. */
+  const reportSaveFailure = (error: unknown, sent?: SettingsSaveBody) => {
     // formatSlotsForApi throws rather than degrading, so a slot-formatting
     // regression lands here instead of shipping a short payload.
     if (!isExpectedRefusal(error)) {
@@ -696,7 +567,11 @@ export function useConsultantSettingsForm(
     }
     console.error("Error updating settings:", error);
     const description = isExpectedRefusal(error)
-      ? userMessageFrom(error)
+      ? (customWindowRefusalMessage(
+          error,
+          sent?.availability?.availabilityWindowsCustom,
+          scheduleTimezone,
+        ) ?? userMessageFrom(error))
       : "Failed to update settings. Please try again.";
     toast({
       title: "Couldn't save your settings",
@@ -708,9 +583,7 @@ export function useConsultantSettingsForm(
 
   const saveBlockedReason = hoursReloadFailed
     ? HOURS_RELOAD_FAILED_MESSAGE
-    : availabilitySaveBlocker(
-        scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots,
-      );
+    : availabilitySaveBlocker(activeSlots);
 
   return {
     saveBlockedReason,
@@ -721,7 +594,7 @@ export function useConsultantSettingsForm(
     timezoneLoading,
     browserTimezone: timezone,
     profileTimezone,
-    weeklyTimezone,
+    scheduleTimezone,
     isSaving,
     isContentLoading,
     contentError,
@@ -736,18 +609,20 @@ export function useConsultantSettingsForm(
     scheduleSwitchBlockedReason,
     weeklySlots,
     customSlots,
-    currentDate,
+    customTodayKey: editor.customTodayKey,
+    calendarMonth: editor.calendarMonth,
     handleInputChange,
     handleDomainChange,
     handleSubDomainChange,
     handleTagChange,
     handleScheduleTypeChange,
-    handleAddSlot,
-    handleUpdateSlot,
-    handleDeleteSlot,
-    handlePrevMonth,
-    handleNextMonth,
-    handleToggleCustomDate,
+    handleAddSlot: editor.handleAddSlot,
+    handleUpdateSlot: editor.handleUpdateSlot,
+    handleDeleteSlot: editor.handleDeleteSlot,
+    handleCopyDay: editor.handleCopyDay,
+    handlePrevMonth: editor.handlePrevMonth,
+    handleNextMonth: editor.handleNextMonth,
+    handleToggleCustomDate: editor.handleToggleCustomDate,
     handleSubmit,
     // While the latest hours failed to load, the form's own reset is the retry.
     reset: hoursReloadFailed ? () => void reloadLatestHours() : reset,

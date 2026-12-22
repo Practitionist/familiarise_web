@@ -37,7 +37,7 @@ import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isLiveSession } from "@/lib/booking/misses";
 import {
   noticeReason,
-  refundNoticeKind,
+  outageRefundNote,
   refundNoticeOverride,
 } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
@@ -164,6 +164,7 @@ type StagedRefundNotice = {
 function refundReceiptArgs(
   payment: { id: string; userId: string },
   amountPaise: number,
+  rail: FundingRail,
   reason: string | null | undefined,
 ) {
   return {
@@ -171,7 +172,8 @@ function refundReceiptArgs(
     paymentId: payment.id,
     amountPaise,
     currency: SETTLEMENT_CURRENCY,
-    required: refundNoticeKind(reason) !== null,
+    rail,
+    reason,
   };
 }
 
@@ -183,6 +185,7 @@ async function stageRefundNotice(
     organizationId: string | null;
   },
   amountPaise: number,
+  rail: FundingRail,
   reason: string | null | undefined,
   receipt?: PreparedSpecEmails | null,
 ): Promise<StagedRefundNotice> {
@@ -192,6 +195,7 @@ async function stageRefundNotice(
       ...notificationScope(payment.organizationId),
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
+      note: outageRefundNote(reason, amountPaise),
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
     },
@@ -203,7 +207,7 @@ async function stageRefundNotice(
   );
   const emails = await stageRefundProcessedEmail(
     tx,
-    refundReceiptArgs(payment, amountPaise, reason),
+    refundReceiptArgs(payment, amountPaise, rail, reason),
     receipt,
   );
   return { bell: bell?.staged ?? null, emails };
@@ -591,6 +595,7 @@ async function refundFreeCreditPayment(
           tx,
           payment,
           restoredPaise,
+          "CREDITS",
           noticeReason(settledOwed, input.reason),
         );
         return {
@@ -826,6 +831,7 @@ export async function restoreSessionCredits(input: {
             tx,
             payment,
             restoredPaise,
+            "CREDITS",
             noticeReason(settledOwed, input.reason),
           );
           return {
@@ -1453,7 +1459,12 @@ async function refundInternalFundedPayment(
     input.amountPaise === undefined
       ? null
       : await prepareRefundProcessedEmail(
-          refundReceiptArgs(payment, input.amountPaise, input.reason),
+          refundReceiptArgs(
+            payment,
+            input.amountPaise,
+            "INTERNAL",
+            input.reason,
+          ),
         ).catch(() => null);
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
@@ -1576,6 +1587,7 @@ async function refundInternalFundedPayment(
           tx,
           payment,
           requested,
+          "INTERNAL",
           noticeReason(settledOwed, input.reason),
           receipt,
         );

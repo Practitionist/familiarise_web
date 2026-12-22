@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -21,7 +21,9 @@ import { useToast } from "@/hooks/use-toast";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
-import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
+import { makeUpStartDeadline, MAKEUP_WINDOW_DAYS } from "@/lib/booking/misses";
+import { makeUpOf } from "@/lib/appointments/stored-session-numbers";
+import { fullClassDays } from "@/lib/booking/class-day-counts";
 
 import {
   SessionConfirmDialog,
@@ -45,10 +47,9 @@ export interface ClassSessionRow {
   outcomeConfirmedAt?: NullableDate;
   seatsSettledAt?: NullableDate;
   deletedAt?: NullableDate;
+  isTentative?: boolean | null;
 }
 
-const MAKEUP_WINDOW_DAYS = 14;
-const DAY_MS = 86_400_000;
 const toDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
 
 async function post(url: string, body?: unknown) {
@@ -63,17 +64,6 @@ async function post(url: string, body?: unknown) {
 }
 
 const missedAt = (s: ClassSessionRow) => s.hostCancelledAt ?? s.voidedAt;
-
-const NEEDS_CONFIRMATION: readonly string[] = NEGATIVE_MONEY_OUTCOMES;
-
-/** The client twin of `makeUpWindowStart` (lib/booking/misses.ts): null while a void's verdict waits for its confirmation. */
-const makeUpWindowStart = (s: ClassSessionRow): NullableDate => {
-  if (s.hostCancelledAt) return s.hostCancelledAt;
-  if (!s.voidedAt) return null;
-  return s.outcome && NEEDS_CONFIRMATION.includes(s.outcome)
-    ? (s.outcomeConfirmedAt ?? null)
-    : s.voidedAt;
-};
 
 /** A make-up keeps its source's length; 60 minutes when the read lacks an end. */
 function sessionMinutesOf(s: ClassSessionRow): number {
@@ -90,18 +80,7 @@ function sessionMinutesOf(s: ClassSessionRow): number {
 function pairs(sessions: ClassSessionRow[]) {
   return sessions
     .filter((s) => missedAt(s) && !s.seatsSettledAt)
-    .map((source) => ({
-      source,
-      makeUp: sessions.find(
-        (s) =>
-          s.ordinal === source.ordinal &&
-          s.id !== source.id &&
-          !s.deletedAt &&
-          s.completionStatus !== "CANCELLED" &&
-          s.completionStatus !== "RESCHEDULED" &&
-          s.completionStatus !== "VOIDED",
-      ),
-    }));
+    .map((source) => ({ source, makeUp: makeUpOf(sessions, source) }));
 }
 
 /**
@@ -117,6 +96,9 @@ export function useClassSessionActions({
   expertProfileId: consultantProfileId,
   sessions,
   role,
+  liveSeats,
+  schedulingZone,
+  seatPriceFree,
   unitLabel,
   onChanged,
 }: Readonly<{
@@ -127,6 +109,12 @@ export function useClassSessionActions({
   expertProfileId: string | null;
   sessions: ClassSessionRow[];
   role: "consultant" | "consultee";
+  /** Live learner seats on the class; with none there is no session cancel, the class is re-planned. */
+  liveSeats: number;
+  /** The class's scheduling zone, which its two-sessions-a-day cap is counted in. */
+  schedulingZone: string | null;
+  /** The learner's own seat was free (no charge, no credit spent): a skipped make-up has nothing to refund. */
+  seatPriceFree: boolean;
   /** The seat's per-session amount, e.g. "₹1,000"; null when unknown. */
   unitLabel: string | null;
   onChanged: () => void;
@@ -142,6 +130,17 @@ export function useClassSessionActions({
   >({});
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const [makeUpFor, setMakeUpFor] = useState<string | null>(null);
+  // The days the class already meets twice: the make-up door refuses a third session.
+  const fullDays = useMemo(
+    () =>
+      schedulingZone
+        ? {
+            zone: schedulingZone,
+            days: fullClassDays(sessions, schedulingZone),
+          }
+        : undefined,
+    [sessions, schedulingZone],
+  );
   const base = `/api/appointments/${appointmentId}/occurrences`;
   const done = (title: string) => () => {
     toast({ title });
@@ -197,21 +196,23 @@ export function useClassSessionActions({
                   Make-up for the {when(source.startsAt)} session is on{" "}
                   {row && when(row.startsAt)}.
                 </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={skip.isPending}
-                  onClick={() =>
-                    setPending({
-                      title: "Refund this session?",
-                      body: `This session${skipUnit} comes back to you instead of the make-up. You keep your seat for the rest of the series.`,
-                      confirmLabel: "Can't make it — refund this session",
-                      onConfirm: () => skip.mutate(source.id),
-                    })
-                  }
-                >
-                  Can&apos;t make it — refund this session
-                </Button>
+                {!seatPriceFree && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={skip.isPending}
+                    onClick={() =>
+                      setPending({
+                        title: "Refund this session?",
+                        body: `This session${skipUnit} comes back to you instead of the make-up. You keep your seat for the rest of the series.`,
+                        confirmLabel: "Can't make it — refund this session",
+                        onConfirm: () => skip.mutate(source.id),
+                      })
+                    }
+                  >
+                    Can&apos;t make it — refund this session
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -223,6 +224,7 @@ export function useClassSessionActions({
     sessions
       .filter(
         (s) =>
+          liveSeats > 0 &&
           !s.deletedAt &&
           s.completionStatus === "SCHEDULED" &&
           toDate(s.startsAt).getTime() > now,
@@ -261,14 +263,8 @@ export function useClassSessionActions({
   };
 
   const source = makeUpFor ? owed.get(makeUpFor) : undefined;
-  const windowStart = source ? makeUpWindowStart(source) : null;
-  // Before a void's confirmation the window has not started: 14 days from now, as the server counts it.
-  const by = source
-    ? new Date(
-        (windowStart ? toDate(windowStart).getTime() : now) +
-          MAKEUP_WINDOW_DAYS * DAY_MS,
-      )
-    : null;
+  // The server's deadline: the make-up starts by it, and may end after it.
+  const by = source ? makeUpStartDeadline(source, new Date(now)) : null;
   const picked = source ? (makeUpAt[source.id] ?? null) : null;
   const makeUpDialog = (
     <Dialog
@@ -295,7 +291,8 @@ export function useClassSessionActions({
                 sessionMinutes={sessionMinutesOf(source)}
                 purpose="makeup"
                 event={classId ? { classId } : undefined}
-                allowedEnd={by}
+                latestStart={by}
+                fullDays={fullDays}
                 value={picked}
                 onChange={(next) =>
                   setMakeUpAt((m) => ({ ...m, [source.id]: next }))

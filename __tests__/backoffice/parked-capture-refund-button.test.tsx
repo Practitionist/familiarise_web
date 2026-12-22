@@ -88,3 +88,36 @@ it.each([
     expect(mockToast).toHaveBeenCalledWith(toast);
   },
 );
+
+it("asks for the row's typed word, says a refund cannot be undone, and sends the word", async () => {
+  mockFetchWithReauth.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    json: async () => ({ result: {} }),
+  });
+  render(
+    <ParkedCaptureRefundButton
+      action={{ ...action("first_attempt"), confirmWord: "REFUND" }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Refund to source" }));
+  expect(screen.getByRole("note").textContent).toMatch(
+    /A refund cannot be undone/,
+  );
+  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+    target: { value: "no booking behind this capture" },
+  });
+  const confirm = screen.getByRole("button", { name: "Refund ₹500.00" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalled());
+  const init = mockFetchWithReauth.mock.calls.at(-1)?.[1] as { body: string };
+  expect(JSON.parse(init.body)).toEqual({
+    gatewayPaymentId: "pay_Button00000001",
+    reason: "no booking behind this capture",
+    confirm: "REFUND",
+  });
+});

@@ -65,6 +65,7 @@ import {
   type BulkCancelSummary,
 } from "./cancel-user-engagements";
 import { formatReportReference } from "./report-reference";
+import { reviewSubject } from "./review-subject";
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
 import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedEmailBundleEntry } from "@/lib/novu/stage-then-attempt";
@@ -79,6 +80,8 @@ export interface ModerationReportRef {
   reportedById?: string;
   targetUserId: string;
   reviewId: string | null;
+  /** The reviewed expert's name on a REVIEW report, so the author's notice can say which review. */
+  reviewOf?: string | null;
   feedbackId?: string | null;
   streamMessageId?: string | null;
   streamChannelCid?: string | null;
@@ -238,6 +241,9 @@ function targetNoticeArgs(
   return {
     userId: input.report.targetUserId,
     kind: removed ? "CONTENT_REMOVED" : "MODERATION_WARNING",
+    ...(removed && input.report.type === "REVIEW"
+      ? { contentLabel: reviewSubject(input.report.reviewOf) }
+      : {}),
     reason: statementReasonFor(input),
     supportUrl: "/support",
   };
@@ -327,6 +333,7 @@ export async function applyTransactionalEffects(
       workflowId: NOVU_WORKFLOWS.CONTENT_REMOVED_NOTICE,
       recipients: [input.report.targetUserId],
       payload: {
+        ...(targetArgs?.contentLabel ? { what: targetArgs.contentLabel } : {}),
         reason: statementReason,
         supportUrl: "/support",
       },

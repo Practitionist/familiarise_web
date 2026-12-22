@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useProvidedZone, useZonedFormat } from "@/lib/time/zoned-format";
@@ -48,6 +48,7 @@ import type {
   AppointmentChatTarget,
   OverflowItem,
 } from "@/lib/appointments/adapter";
+import { hostClassCountLine } from "@/lib/appointments/class-progress";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
   presentationNames,
@@ -99,6 +100,7 @@ import {
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
+import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -106,6 +108,10 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import {
+  storedSessionNumbers,
+  makeUpOf,
+} from "@/lib/appointments/stored-session-numbers";
 import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
 import { useSubscriptionDropActions } from "./SubscriptionDropControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
@@ -140,7 +146,13 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 const PARTICIPANTS_PREVIEW = 5;
 
 /** Overflow actions that change when sessions happen; they sit with the sessions. */
-const SCHEDULE_KEYS = new Set(["reschedule", "new-time", "retime", "timings"]);
+const SCHEDULE_KEYS = new Set([
+  "reschedule",
+  "new-time",
+  "place-remaining",
+  "retime",
+  "timings",
+]);
 
 // #1675 — booking states from which the booking is a sold, scheduled thing:
 // the progress bar and "Cancel booking" appear from here on; a request has
@@ -395,6 +407,15 @@ export function AppointmentDetailClient({
       queryKey: ["appointment-detail", appointmentId],
     });
   };
+  // The viewer's own paid order, newest first: a seat bought again has an older, refunded one.
+  const ownSeatOrder = detail?.appointment.payments
+    .filter(
+      (p) => p.userId === session?.user?.id && p.paymentStatus === "SUCCEEDED",
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    )[0];
   // Per-session actions live on the session rows; the hooks run before the
   // loading and error returns below, so they take the read as it stands.
   const classActions = useClassSessionActions({
@@ -403,11 +424,22 @@ export function AppointmentDetailClient({
     expertProfileId: mapped?.vm.expertProfileId ?? null,
     sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
     role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
+    schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
+    seatPriceFree: ownSeatOrder?.priceFree === true,
     // A seat's unit depends on when it was bought; the copy says "one
     // session" rather than guess a list price.
     unitLabel: null,
     onChanged: refreshDetail,
   });
+  // A class names each session by its stored number; other kinds are numbered by date.
+  const classSessions = detail?.appointment.class
+    ? detail.appointment.occurrences
+    : undefined;
+  const storedNumbers = useMemo(
+    () => (classSessions ? storedSessionNumbers(classSessions) : undefined),
+    [classSessions],
+  );
   const returnActions = useSubscriptionReturnActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
@@ -487,11 +519,10 @@ export function AppointmentDetailClient({
 
   const { vm } = mapped;
   // Class host controls are for the plan's host and whoever acts on that
-  // host's dashboard; the routes refuse co-hosts and co-instructors. A
-  // cancelled or finished class has nothing left to move or make up.
+  // host's dashboard; the routes refuse co-hosts and co-instructors. A class
+  // with no session ahead still owes the make-up of a session its host cancelled.
   const classControls =
     vm.bucket !== "cancelled" &&
-    vm.bucket !== "past" &&
     (role === "consultee" ||
       !consultantId ||
       vm.expertProfileId === consultantId);
@@ -574,9 +605,15 @@ export function AppointmentDetailClient({
   const usesSessionProgress =
     (vm.kind === "MENTORSHIP" || vm.kind === "CLASS") &&
     !!presentation.sessionProgress;
-  const groupCountLine = usesSessionProgress
-    ? presentation.sessionProgress
-    : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+  const hostClassGroup =
+    vm.kind === "CLASS" && vm.group?.scheduled !== undefined
+      ? { ...vm.group, scheduled: vm.group.scheduled }
+      : null;
+  const groupCountLine = hostClassGroup
+    ? hostClassCountLine(hostClassGroup)
+    : usesSessionProgress
+      ? presentation.sessionProgress
+      : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
   const headerFacts = [
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,
@@ -729,6 +766,8 @@ export function AppointmentDetailClient({
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
+  // The banner's "Schedule the next N" already leads to the allocate page.
+  if (nextAction.kind === "ALLOCATE") coveredKeys.add("place-remaining");
   const placed = overflow.filter((item) => !coveredKeys.has(item.key));
   const chatItems = placed.filter((item) => item.chat && !item.destructive);
   const scheduleItems = placed.filter(
@@ -737,21 +776,39 @@ export function AppointmentDetailClient({
   const manageItems = placed.filter(
     (item) => !chatItems.includes(item) && !scheduleItems.includes(item),
   );
-  const renderActionButton = (item: OverflowItem) => (
-    <Button
-      key={item.key}
-      variant="outline"
-      size="sm"
-      disabled={item.disabled}
-      onClick={clickOf(item)}
-      className={cn(
-        item.destructive &&
-          "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
-      )}
-    >
-      {item.label}
-    </Button>
-  );
+  // An action that leads to another page is a real link, as in the list's row
+  // menu and sheet; one that opens a dialog or the chat sheet stays a button.
+  const renderActionButton = (item: OverflowItem) => {
+    const className = cn(
+      item.destructive &&
+        "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
+    );
+    if (item.href && !item.chat && !item.disabled) {
+      return (
+        <Button
+          key={item.key}
+          variant="outline"
+          size="sm"
+          asChild
+          className={className}
+        >
+          <Link href={item.href}>{item.label}</Link>
+        </Button>
+      );
+    }
+    return (
+      <Button
+        key={item.key}
+        variant="outline"
+        size="sm"
+        disabled={item.disabled}
+        onClick={clickOf(item)}
+        className={className}
+      >
+        {item.label}
+      </Button>
+    );
+  };
   const scheduleActions =
     scheduleItems.length > 0 ? (
       <div className="flex flex-wrap items-center gap-2">
@@ -842,13 +899,7 @@ export function AppointmentDetailClient({
     const row = classRows.find((r) => r.id === session.occurrenceId);
     if (!row?.hostCancelledAt || row.deletedAt) return null;
     if (row.seatsSettledAt) return "Cancelled by the host · refunded instead";
-    const makeUp = classRows.find(
-      (r) =>
-        r.ordinal === row.ordinal &&
-        r.id !== row.id &&
-        !isDeadOccurrence(r) &&
-        r.completionStatus !== "VOIDED",
-    );
+    const makeUp = makeUpOf(classRows, row);
     return makeUp
       ? `Cancelled by the host · make-up ${format(new Date(makeUp.startsAt), "EEE d MMM, h:mm a")}`
       : "Cancelled by the host · make-up owed";
@@ -859,11 +910,15 @@ export function AppointmentDetailClient({
     detail.appointment.mentorship?.mentorshipPlan?.sessionsPerWeek ??
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
-  // Move every session 24 h or more away to a new weekly pattern.
+  // Move every session 24 h or more away to a new weekly pattern: a sold class
+  // with one to move. An unsold class is re-planned with Timings.
   const seriesMove =
     role === "consultant" &&
     classControls &&
+    vm.bucket !== "past" &&
     vm.kind === "CLASS" &&
+    (vm.raw.liveSeats ?? 0) > 0 &&
+    rescheduleReleasable(detail.appointment.occurrences, now) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton
@@ -979,6 +1034,7 @@ export function AppointmentDetailClient({
           sessionsPerWeek={sessionsPerWeek}
           footnote={returnActions.footnote ?? dropActions.footnote}
           cancelledNote={classCancelledNote}
+          storedNumbers={storedNumbers}
           renderSessionFiles={
             isGroup && !resourcesWithheld
               ? (session) => (

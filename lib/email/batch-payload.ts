@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** The stored newsletter batch, as `app/api/admin/newsletter/broadcast` writes it. */
+/** A stored newsletter batch, as the relay replays it; campaigns send one `EmailOutbox` row per recipient instead. */
 export const batchMessagesSchema = z
   .array(
     z

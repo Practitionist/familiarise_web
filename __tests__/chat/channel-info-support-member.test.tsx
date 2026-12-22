@@ -28,10 +28,6 @@ jest.mock("../../actions/stream/chat/member.action", () => ({
   addMemberToChannel: jest.fn(),
 }));
 const removeUserFromEventChannel = jest.fn();
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  removeUserFromEventChannel: (...args: unknown[]) =>
-    removeUserFromEventChannel(...args),
-}));
 jest.mock("../../components/ui/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
@@ -187,4 +183,34 @@ describe("DM with support present", () => {
       screen.queryByRole("button", { name: /Clear Chat/ }),
     ).not.toBeInTheDocument();
   });
+});
+
+describe("Clear Chat", () => {
+  // No end-user role holds a truncate grant on `messaging` or `team`, so the control could never succeed.
+  it.each([
+    ["1:1", [{ id: "them", name: "Them" }]],
+    [
+      "group",
+      [
+        { id: "them", name: "Them" },
+        { id: "other", name: "Other" },
+      ],
+    ],
+  ])(
+    "is not offered to the creator of an unmanaged %s conversation",
+    (_label, others) => {
+      viewerId = "me";
+      const channel = fakeChannel(
+        "messaging",
+        "legacy-me-them",
+        [{ id: "me", name: "Me" }, ...others],
+        "me",
+      );
+      render(<ChannelInfoAndManageDialog channel={channel} />);
+      openDialog();
+      expect(
+        screen.queryByRole("button", { name: /Clear Chat/ }),
+      ).not.toBeInTheDocument();
+    },
+  );
 });

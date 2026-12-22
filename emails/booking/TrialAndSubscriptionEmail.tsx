@@ -56,7 +56,7 @@ function renderNextCycleSummary(
     typeof remainingSessions === "number"
       ? ` (${remainingSessions} remaining)`
       : "";
-  return ` — ${consultantName ?? "your consultant"} will schedule your next ${batchText}${remainingSuffix}`;
+  return `: ${consultantName ?? "your consultant"} can now schedule your next ${batchText}${remainingSuffix}`;
 }
 
 function renderTrialAndSubscriptionBody(args: {
@@ -143,7 +143,8 @@ function renderTrialAndSubscriptionBody(args: {
     case "SUBSCRIPTION_RENEWED":
       return (
         <Text style={paragraph}>
-          Your latest sessions of <strong>{planTitle}</strong> are complete
+          {/* True whether or not the last session is verified yet: it names what can be booked, never what was delivered. */}
+          <strong>{planTitle}</strong> is ready for its next sessions
           {typeof nextBatch === "number"
             ? renderNextCycleSummary(
                 consultantName,
