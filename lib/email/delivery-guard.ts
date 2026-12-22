@@ -1,7 +1,7 @@
 import { normaliseEmail } from "./suppression";
 
 // Until launch, mail goes only to our own domain and EMAIL_ALLOWLIST: the
-// shared database holds seeded users whose faker addresses are real inboxes.
+// dev database holds seeded users whose faker addresses are real inboxes.
 
 import { HELD_PRE_LAUNCH } from "./held";
 

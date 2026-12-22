@@ -59,7 +59,7 @@ flowchart LR
   end
   APP["Next.js App Router<br/>AWS Lambda — 60s hard cap<br/>~26–38s edge cap for a non-streaming Route Handler response"]
   TICK["netlify/functions/cron-tick.mts<br/>every 5 min → POST /api/cleanup/[job]"]
-  DB[("Supabase Postgres — ONE project serves dev AND prod<br/>DATABASE_URL, PG_POOL_MAX=1")]
+  DB[("Supabase Postgres — familiarise-prod for production,<br/>familiarise-dev for every other context<br/>DATABASE_URL, PG_POOL_MAX=1")]
   REDIS[("Upstash Redis<br/>UPSTASH_REDIS_REST_URL — locks, circuit breaker")]
   RZP[("Razorpay<br/>RAZORPAY_KEY_ID / RAZORPAY_SECRET")]
   STREAM[("Stream — chat + video<br/>STREAM_API_KEY / STREAM_API_SECRET")]
@@ -164,7 +164,7 @@ The `.env.sample` file is the canonical reference for what vars are needed. It i
 
 ### Variables that must differ by context
 
-Two variables decide what a non-production deploy may do to the database it shares with production. Check both in the Netlify UI after any context change.
+A non-production deploy reads `familiarise-dev`, and two variables decide what it may do there and elsewhere. Check both in the Netlify UI after any context change.
 
 - **`NEXT_PUBLIC_SENTRY_ENVIRONMENT`** is `production` in the production context only. It must stay `preview` on deploy-preview and branch-deploy. Only a `production` deploy runs background jobs and writes production-only shared state (the maintenance window, the discount-code pause and the `cron:heartbeat:last` key); every other deploy refuses jobs with 409 `JOB_RUN_PRODUCTION_ONLY` and skips those writes (`lib/cron/dispatch-refusal.ts`, `lib/production-state.ts`). Netlify's `deploy_context` is a Sentry tag only, so `branch-deploy` and `deploy-preview` both record `preview`.
 - **`CRON_SECRET`** has a separate value per context (set 2026-10-30), so a preview's secret cannot call production's cleanup routes.
@@ -1229,7 +1229,7 @@ Unlike Vercel Fluid Compute or an always-on Node server (which share one process
 3. **Avoid Unbounded `Promise.all` Query Fan-Out (`#1117`, `#1540`):**
    With a pool of 1, firing `await Promise.all([q1, q2, ..., q12])` on the same Lambda instance executes all 12 queries **serially** over the single connection (12 × 65 ms Singapore-to-Mumbai RTT = ~780 ms). Combine independent reads into a single SQL query / Prisma `include` or cap concurrency.
 4. **Sequence Additive Schema Migrations Before Branch Builds (`#1724`):**
-   Because one Supabase database serves `dev` and `prod` and static/ISR routes prerender against the live database during `next build`, any PR that adds a new Prisma column (`ConsultantProfile.bookingMode`) will fail its Netlify deploy preview build with `P2022: The column does not exist` unless the additive `ALTER TABLE ... ADD COLUMN` migration is applied to the database first.
+   Static and ISR routes prerender against the database during `next build`, and `familiarise-dev` receives a pull request's migration only after the merge. A deploy preview of a PR that adds a column a prerendered page reads can therefore fail with `P2022: The column does not exist`. Do not apply the migration by hand to make the preview build; check the screen on a database built from the branch ([check a schema pull request locally](../prisma/10-check-a-schema-pr-locally.md), [preview database options](./preview-database-options.md)).
 
 ---
 

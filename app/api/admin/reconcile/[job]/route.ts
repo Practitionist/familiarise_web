@@ -30,7 +30,7 @@ export const POST = withOpsAction(
       if (!jobsMayRunHere()) {
         throw new OpsRefusal(
           "JOB_RUN_PRODUCTION_ONLY",
-          "Reconcile jobs run only on the production deploy; this deploy shares its database.",
+          "Reconcile jobs run only on the production deploy.",
         );
       }
       await assertMoneyEffectMayRun("reconcile-console");

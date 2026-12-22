@@ -3,7 +3,7 @@
  * cleanup job. It runs the registry's own handler in-process, inside an admin
  * run context, so a manual run and a ticker run share one implementation and
  * one execution trail. No CRON_SECRET reaches the browser. Off production the
- * route refuses every job (409 `JOB_RUN_PRODUCTION_ONLY`); the database is shared.
+ * route refuses every job (409 `JOB_RUN_PRODUCTION_ONLY`).
  * A `manualRun: "after"` job is persisted as an `AdminRunRequest` before its 202.
  */
 

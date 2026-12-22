@@ -1,6 +1,6 @@
 # 08-e · Money: refunds owed, gateway failures and webhook disorder
 
-**Needs:** local `next dev`; Razorpay **test mode** keys and the webhook secret for the gateway cases (owner). Owner-approved SQL for every QA-ONLY emulation. Background jobs are NEEDS-OWNER-RUN off production (see 12's README for the protocol and the shared-database caveat).
+**Needs:** local `next dev`; Razorpay **test mode** keys and the webhook secret for the gateway cases (owner). Owner-approved SQL for every QA-ONLY emulation. Background jobs are NEEDS-OWNER-RUN off production (see 12's README for the protocol and which database a local run acts on).
 **Personas:** B1, B2, B3, H1, H2, AD, ST.
 **Docs under test:** `lib/payments/operations/refund-owed.ts`, `scripts/payments/retry-auto-refunds.ts`, `scripts/refunds/reconcile-pending-refunds.ts`, `lib/payments/webhooks/{handlers,auto-refund-marker}.ts`, `.claude/skills/finance/references/verification.md` ("Replaying a webhook").
 
