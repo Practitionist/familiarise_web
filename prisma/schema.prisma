@@ -3015,6 +3015,10 @@ enum GatewaySettlementMatchKind {
   DISPUTE
   TOPUP
   INVOICE
+  /// matchedId is a ParkedCapture row: a capture held with no order to apply it to.
+  PARKED_CAPTURE
+  /// matchedId is a ParkedCaptureRefund row.
+  PARKED_CAPTURE_REFUND
   NONE
 }
 

@@ -5,9 +5,9 @@
 /**
  * The daily settlement recon: a payment line with no booked fee gets one from
  * the line, a mismatched refund is reported once, a top-up or org-invoice refund
- * matches its journal, the walk catches up day by day from its checkpoint, and a
- * settlement is booked only when its stored lines add up to the settlement
- * entity's amount.
+ * matches its journal, a parked capture's lines match its parked rows, the walk
+ * catches up day by day from its checkpoint, and a settlement is booked only
+ * when its stored lines add up to the settlement entity's amount.
  */
 
 type Line = {
@@ -124,6 +124,34 @@ const mockTopUps = [
   },
 ];
 const mockInvoices = [{ id: "inv1", providerPaymentId: "pay_i" }];
+const mockParkedCaptures = [
+  {
+    id: "pc1",
+    gatewayPaymentId: "pay_park",
+    currency: "INR",
+    amountMinor: 30_000,
+  },
+  {
+    id: "pc2",
+    gatewayPaymentId: "pay_parkusd",
+    currency: "USD",
+    amountMinor: 1_000,
+  },
+];
+const mockParkedRefunds = [
+  {
+    id: "pcr1",
+    gatewayRefundId: "rfnd_park",
+    amountMinor: 30_000,
+    parkedCapture: { currency: "INR" },
+  },
+  {
+    id: "pcr2",
+    gatewayRefundId: "rfnd_parkw",
+    amountMinor: 10_000,
+    parkedCapture: { currency: "INR" },
+  },
+];
 type PayIdWhere = { where: { providerPaymentId: { in: string[] } } };
 function mockByPayId<T extends { providerPaymentId: string }>(
   rows: T[],
@@ -282,6 +310,22 @@ jest.mock("../../lib/prisma", () => ({
       ),
     },
     dispute: { findMany: jest.fn(async () => []) },
+    parkedCapture: {
+      findMany: jest.fn(
+        async ({ where }: { where: { gatewayPaymentId: { in: string[] } } }) =>
+          mockParkedCaptures.filter((c) =>
+            where.gatewayPaymentId.in.includes(c.gatewayPaymentId),
+          ),
+      ),
+    },
+    parkedCaptureRefund: {
+      findMany: jest.fn(
+        async ({ where }: { where: { gatewayRefundId: { in: string[] } } }) =>
+          mockParkedRefunds.filter((r) =>
+            where.gatewayRefundId.in.includes(r.gatewayRefundId),
+          ),
+      ),
+    },
     ledgerTransaction: {
       findUnique: jest.fn(
         async ({ where }: { where: { idempotencyKey: string } }) => {
@@ -750,6 +794,77 @@ it("matches top-up and org-invoice refunds by their journal, keeping a missed on
     UNMATCHED: 0,
   });
   expect(mockReport).not.toHaveBeenCalled();
+});
+
+it("matches a parked capture's payment line and its refund lines to the parked rows, keeping a wrong amount visible", async () => {
+  const now = new Date("2027-02-20T02:30:00Z");
+  const base = {
+    settlement_id: "setl_park",
+    settled_at: settledOn("2027-02-19"),
+    fee: 0,
+  };
+  const payment = (entity_id: string, amount: number) => ({
+    ...base,
+    entity_id,
+    type: "payment",
+    amount,
+    credit: amount,
+  });
+  const refund = (entity_id: string, amount: number) => ({
+    ...base,
+    entity_id,
+    payment_id: "pay_park",
+    type: "refund",
+    amount,
+    debit: amount,
+  });
+  mockPagesByDay.set("2027-2-19", [
+    [
+      payment("pay_park", 30_000),
+      payment("pay_parkusd", 1_000),
+      refund("rfnd_park", 30_000),
+      refund("rfnd_parkw", 12_000),
+      refund("rfnd_parku", 500),
+    ],
+  ]);
+
+  const result = await runReconcileGatewaySettlements(Date.now(), now);
+
+  const stored = (id: string) => {
+    const l = mockLines.find((x) => x.entityId === id);
+    return l && [l.matchedKind, l.matchedId, l.status, l.note];
+  };
+  expect(stored("pay_park")).toEqual([
+    "PARKED_CAPTURE",
+    "pc1",
+    "MATCHED",
+    null,
+  ]);
+  expect(stored("pay_parkusd")).toEqual([
+    "PARKED_CAPTURE",
+    "pc2",
+    "AMOUNT_MISMATCH",
+    "gateway 1000 vs ours unbooked",
+  ]);
+  expect(stored("rfnd_park")).toEqual([
+    "PARKED_CAPTURE_REFUND",
+    "pcr1",
+    "MATCHED",
+    null,
+  ]);
+  expect(stored("rfnd_parkw")).toEqual([
+    "PARKED_CAPTURE_REFUND",
+    "pcr2",
+    "AMOUNT_MISMATCH",
+    "gateway 12000 vs ours 10000",
+  ]);
+  expect(stored("rfnd_parku")).toEqual(["NONE", null, "UNMATCHED", null]);
+  expect(result.byStatus).toEqual({
+    MATCHED: 2,
+    AMOUNT_MISMATCH: 2,
+    FEE_MISMATCH: 0,
+    UNMATCHED: 1,
+  });
 });
 
 it("never matches a zero or negative refund line, even against a booked journal", async () => {

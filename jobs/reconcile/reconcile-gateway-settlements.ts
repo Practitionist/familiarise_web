@@ -315,6 +315,10 @@ interface PageLookups {
   /** Σ DEBIT of each `topup-refund:` / `invoice-refund:` journal, by key. */
   refundJournals: Map<string, number>;
   disputes: Map<string, { id: string; amountPaise: number }>;
+  /** Parked captures by `pay_` id; the amount is null when the capture is not in INR. */
+  parkedCaptures: Map<string, { id: string; amountPaise: number | null }>;
+  /** Refunds of parked captures by `rfnd_` id, in the same terms. */
+  parkedRefunds: Map<string, { id: string; amountPaise: number | null }>;
   bookedFees: Map<string, number>;
 }
 
@@ -373,6 +377,10 @@ async function cashMovementByKey(keys: string[]): Promise<Map<string, number>> {
   return out;
 }
 
+/** A parked amount in paise, or null when its capture is not in INR and so cannot be compared with a line. */
+const inrMinor = (currency: string, amountMinor: number): number | null =>
+  currency === SETTLEMENT_CURRENCY ? amountMinor : null;
+
 const topUpRefundKey = (refundId: string) => `topup-refund:${refundId}`;
 const invoiceRefundKey = (refundId: string) => `invoice-refund:${refundId}`;
 
@@ -413,6 +421,24 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
   const disputes = await prisma.dispute.findMany({
     where: { disputeId: { in: disputeIds } },
     select: { id: true, disputeId: true, amountPaise: true },
+  });
+  const parkedCaptures = await prisma.parkedCapture.findMany({
+    where: { gatewayPaymentId: { in: paymentIds } },
+    select: {
+      id: true,
+      gatewayPaymentId: true,
+      currency: true,
+      amountMinor: true,
+    },
+  });
+  const parkedRefunds = await prisma.parkedCaptureRefund.findMany({
+    where: { gatewayRefundId: { in: refundIds } },
+    select: {
+      id: true,
+      gatewayRefundId: true,
+      amountMinor: true,
+      parkedCapture: { select: { currency: true } },
+    },
   });
   const invoicePaid = await debitTotalsByKey(
     invoices.map((i) => `invoicepaid:${i.id}`),
@@ -486,6 +512,21 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
         { id: d.id, amountPaise: d.amountPaise },
       ]),
     ),
+    parkedCaptures: new Map(
+      parkedCaptures.map((c) => [
+        c.gatewayPaymentId,
+        { id: c.id, amountPaise: inrMinor(c.currency, c.amountMinor) },
+      ]),
+    ),
+    parkedRefunds: new Map(
+      parkedRefunds.map((r) => [
+        r.gatewayRefundId,
+        {
+          id: r.id,
+          amountPaise: inrMinor(r.parkedCapture.currency, r.amountMinor),
+        },
+      ]),
+    ),
     bookedFees: new Map(
       paymentIds.flatMap((id) => {
         const booked = fees.get(gatewayFeeKey(id));
@@ -538,12 +579,30 @@ function matchLine(row: ReconRow, lookups: PageLookups): LineMatch {
         invoice.bookedPaise,
       );
     }
+    const parked = lookups.parkedCaptures.get(row.entity_id);
+    if (parked) {
+      return amountCheck(
+        "PARKED_CAPTURE",
+        parked.id,
+        row.amount,
+        parked.amountPaise,
+      );
+    }
     return unmatched;
   }
   if (row.type === "refund") {
     const refund = lookups.refunds.get(row.entity_id);
     if (refund) {
       return amountCheck("REFUND", refund.id, row.amount, refund.amountPaise);
+    }
+    const parkedRefund = lookups.parkedRefunds.get(row.entity_id);
+    if (parkedRefund) {
+      return amountCheck(
+        "PARKED_CAPTURE_REFUND",
+        parkedRefund.id,
+        row.amount,
+        parkedRefund.amountPaise,
+      );
     }
     // Top-up and org-invoice refunds have no `Refund` row; their journal is the record.
     if (!row.payment_id) return unmatched;
