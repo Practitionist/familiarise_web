@@ -18,6 +18,7 @@
 import { reportSentryError } from "@/lib/observability/report";
 import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
+import { keysetWhere, type KeysetCursor } from "@/lib/csv/keyset-export";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import {
@@ -2366,6 +2367,82 @@ export async function getConsultantEarningsSummary(
   };
 }
 
+/** What the expert's lists and export read of one earning. */
+const CONSULTANT_EARNING_INCLUDE = {
+  payment: {
+    select: {
+      id: true,
+      amountPaise: true,
+      originalAmountPaise: true,
+      createdAt: true,
+      // The sponsor (legs are the funding truth; the instrument tells a
+      // legless free row from a gateway one) and the plan title the row is named by.
+      paymentMethod: true,
+      organizationId: true,
+      organization: { select: { name: true } },
+      legs: { select: { source: true } },
+      attributionSource: true,
+      platformFeeBps: true,
+      appointment: {
+        select: {
+          id: true,
+          appointmentType: true,
+          consultation: {
+            select: { consultationPlan: { select: { title: true } } },
+          },
+          mentorship: {
+            select: { mentorshipPlan: { select: { title: true } } },
+          },
+          trial: {
+            select: { mentorshipPlan: { select: { title: true } } },
+          },
+          webinar: {
+            select: { webinarPlan: { select: { title: true } } },
+          },
+          class: { select: { classPlan: { select: { title: true } } } },
+        },
+      },
+    },
+  },
+  payout: {
+    select: {
+      id: true,
+      status: true,
+      processedAt: true,
+    },
+  },
+  holds: { where: { releasedAt: null }, select: { reason: true } },
+} satisfies Prisma.ExpertEarningsInclude;
+
+/** The id breaks a tie on createdAt, so a (createdAt, id) cursor never skips or repeats a row. */
+const NEWEST_FIRST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+
+/**
+ * One keyset page of an expert's earnings, newest first, in the row shape
+ * `getConsultantEarnings` returns. It counts nothing, so any page costs the same.
+ */
+export async function getConsultantEarningsAfter(
+  where: Prisma.ExpertEarningsWhereInput & { expertProfileId: string },
+  cursor: KeysetCursor | null,
+  take: number,
+) {
+  const rows = await prisma.expertEarnings.findMany({
+    where: keysetWhere(where, cursor),
+    include: CONSULTANT_EARNING_INCLUDE,
+    orderBy: NEWEST_FIRST,
+    // One row past the page tells a full last page from one with more behind it.
+    take: take + 1,
+    relationLoadStrategy: "join",
+  });
+  const page = rows.slice(0, take);
+  const last = page.at(-1);
+  const nextCursor: KeysetCursor | null =
+    rows.length > take && last
+      ? { createdAt: last.createdAt, id: last.id }
+      : null;
+  return { rows: page, nextCursor };
+}
+
 /**
  * Get consultant earnings with pagination and filters.
  *
@@ -2394,52 +2471,8 @@ export async function getConsultantEarnings(
         ...(status ? { status } : {}),
         ...orgFilter,
       },
-      include: {
-        payment: {
-          select: {
-            id: true,
-            amountPaise: true,
-            originalAmountPaise: true,
-            createdAt: true,
-            // The sponsor (legs are the funding truth; the instrument tells a
-            // legless free row from a gateway one) and the plan title the row is named by.
-            paymentMethod: true,
-            organizationId: true,
-            organization: { select: { name: true } },
-            legs: { select: { source: true } },
-            attributionSource: true,
-            platformFeeBps: true,
-            appointment: {
-              select: {
-                id: true,
-                appointmentType: true,
-                consultation: {
-                  select: { consultationPlan: { select: { title: true } } },
-                },
-                mentorship: {
-                  select: { mentorshipPlan: { select: { title: true } } },
-                },
-                trial: {
-                  select: { mentorshipPlan: { select: { title: true } } },
-                },
-                webinar: {
-                  select: { webinarPlan: { select: { title: true } } },
-                },
-                class: { select: { classPlan: { select: { title: true } } } },
-              },
-            },
-          },
-        },
-        payout: {
-          select: {
-            id: true,
-            status: true,
-            processedAt: true,
-          },
-        },
-        holds: { where: { releasedAt: null }, select: { reason: true } },
-      },
-      orderBy: { createdAt: "desc" },
+      include: CONSULTANT_EARNING_INCLUDE,
+      orderBy: NEWEST_FIRST,
       take: limit,
       skip: offset,
       relationLoadStrategy: "join",

@@ -34,6 +34,12 @@ export function escapeCsvField(v: string | number | null | undefined): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+/** The last row a newest-first read returned; the next page starts after it. */
+export interface KeysetCursor {
+  createdAt: Date;
+  id: string;
+}
+
 export interface KeysetCsvOptions<TRow> {
   /** Column count — notice rows pad to this width for strict parsers. */
   columnCount: number;
@@ -46,11 +52,11 @@ export interface KeysetCsvOptions<TRow> {
    * back (table exhausted) — the stream emits that final page THEN closes.
    */
   fetchPage: (
-    cursor: { createdAt: Date; id: string } | null,
+    cursor: KeysetCursor | null,
     take: number,
   ) => Promise<{
     rows: TRow[];
-    nextCursor: { createdAt: Date; id: string } | null;
+    nextCursor: KeysetCursor | null;
   }>;
   /** Convert one row to ordered CSV cells (pre-escaping). */
   rowToCells: (row: TRow) => Array<string | number | null | undefined>;
@@ -76,7 +82,7 @@ export function keysetCsvStream<TRow>(
       ].join(",") + "\n",
     );
 
-  let cursor: { createdAt: Date; id: string } | null = null;
+  let cursor: KeysetCursor | null = null;
   let iterations = 0;
   let headerSent = false;
   let truncated = false;
@@ -139,10 +145,7 @@ export function keysetCsvStream<TRow>(
 }
 
 /** Convenience for callers building Prisma where-clauses from the cursor. */
-export function keysetWhere<Base>(
-  base: Base,
-  cursor: { createdAt: Date; id: string } | null,
-) {
+export function keysetWhere<Base>(base: Base, cursor: KeysetCursor | null) {
   if (!cursor) return base;
   return {
     AND: [

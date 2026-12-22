@@ -9,17 +9,7 @@ import {
   CSV_EXPORT_ROW_CAP,
   CSV_EXPORT_TRUNCATED_HEADER,
 } from "@/lib/backoffice/csv-export";
-
-const FILENAME = /filename="([^"]+)"/;
-
-function saveFile(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
-}
+import { downloadCsv } from "@/lib/csv/download-csv";
 
 /**
  * Downloads a list as CSV from the list's own endpoint. `filters` is the query
@@ -38,12 +28,7 @@ export function ExportCsvButton({
     try {
       const params = new URLSearchParams(filters);
       params.set("format", "csv");
-      const response = await fetch(`${endpoint}?${params}`);
-      if (!response.ok) throw new Error(`Export answered ${response.status}`);
-      const filename = FILENAME.exec(
-        response.headers.get("Content-Disposition") ?? "",
-      )?.[1];
-      saveFile(await response.blob(), filename ?? "export.csv");
+      const response = await downloadCsv(`${endpoint}?${params}`);
       if (response.headers.get(CSV_EXPORT_TRUNCATED_HEADER) === "1") {
         toast({
           title: `Exported the first ${CSV_EXPORT_ROW_CAP.toLocaleString("en-IN")} rows. Narrow the filters to export the rest.`,
