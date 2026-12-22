@@ -69,6 +69,16 @@ const entries = (dir: "queue" | "run") =>
     ? fs.readdirSync(path.join(state, dir))
     : [];
 
+/** The holder has written its command's pid, so it no longer touches the lock or its reservation. */
+const commandRecorded = () => {
+  const [ticket] = entries("run");
+  if (!ticket) return false;
+  const [, command] = fs
+    .readFileSync(path.join(state, "run", ticket), "utf8")
+    .split(" ");
+  return /^\d+$/.test(command ?? "");
+};
+
 async function until(condition: () => boolean) {
   const deadline = Date.now() + 10_000;
   while (!condition()) {
@@ -119,9 +129,10 @@ describe("heavy.sh", () => {
 
   it("frees the place of a holder and of a waiter that were killed", async () => {
     const holder = job(6000, "holder", "sleep 30");
-    await until(() => entries("run").length === 1);
+    await until(commandRecorded);
     const waiter = job(6000, "waiter", "sleep 30");
-    await until(() => entries("queue").length === 1);
+    // Killed while it sleeps: a kill inside the lock leaves the lock for a minute.
+    await until(() => waiter.output().includes("waiting"));
     process.kill(-waiter.child.pid!, "SIGKILL");
     process.kill(-holder.child.pid!, "SIGKILL");
 
@@ -131,7 +142,7 @@ describe("heavy.sh", () => {
 
   it("keeps the reservation of a command whose wrapper was killed", async () => {
     const holder = job(6000, "holder", traced("holder"));
-    await until(() => fs.existsSync(trace));
+    await until(() => fs.existsSync(trace) && commandRecorded());
     holder.child.kill("SIGKILL");
 
     expect(await job(6000, "next", traced("next")).done).toBe(0);

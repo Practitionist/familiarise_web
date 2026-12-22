@@ -9,7 +9,7 @@ last-reviewed: 2026-11-04
 
 # Support runbooks
 
-Each runbook follows the same shape: the symptom, how to confirm it, the impact, the fix, how to verify the fix, and what prevents it. The SQL is read-only. Never write to the shared database by hand: every fix below goes through an audited door or the sweep, so the ops log and case timeline stay true (AGENTS.md §2.3).
+Each runbook follows the same shape: the symptom, how to confirm it, the impact, the fix, how to verify the fix, and what prevents it. The SQL is read-only. Never write to production's database by hand: every fix below goes through an audited door or the sweep, so the ops log and case timeline stay true (AGENTS.md §2.3).
 
 ## Stuck or failed support refund
 

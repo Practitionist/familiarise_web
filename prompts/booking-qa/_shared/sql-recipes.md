@@ -2,7 +2,7 @@
 
 Prisma maps models to quoted PascalCase tables and camelCase columns, so always quote: `"Appointment"."consultationId"`. Money columns are **paise** (`BigInt`); divide by 100 in your prose. Times are UTC (`timestamptz`). Replace `:placeholders` with literal values.
 
-Reads are free. Writes raise the owner-approval prompt: batch them, wrap them in `BEGIN; … COMMIT;`, and add `RETURNING` so ids go into your ledger.
+Reads are free. Data writes on `familiarise-dev` run without a prompt ([00-read-first.md](00-read-first.md) §1): still touch only your own QA rows, batch writes, wrap them in `BEGIN; … COMMIT;`, and add `RETURNING` so ids go into your ledger.
 
 ## R-01 Persona ids (run first)
 

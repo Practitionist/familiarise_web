@@ -13,7 +13,7 @@ All seed accounts come from the roster `docs/team/mock-credentials.md` at the re
 ## Preconditions
 
 - The preview answers `GET {PREVIEW_URL}/api/health`.
-- The Supabase MCP is connected to the same database the preview uses (the preview shares the production database).
+- The Supabase MCP is connected to the same database the preview uses (a preview uses `familiarise-dev`).
 - You can read the pull-request head with `git show origin/{BRANCH}:<path>`.
 
 ## Case table

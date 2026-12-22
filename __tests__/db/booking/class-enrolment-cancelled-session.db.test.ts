@@ -56,11 +56,13 @@ import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import {
   cancelClassSession,
+  HOST_CANCELLED_SESSION_REASON,
   readHostedClass,
   scheduleClassMakeUp,
 } from "../../../lib/booking/class-sessions";
 import { retimeClassSeries } from "../../../lib/booking/class-retime";
 import { seatLedger } from "../../../lib/booking/class-series";
+import { transitionOccurrenceCompletion } from "../../../lib/booking/transitions";
 
 refundOnRowsEachTest();
 afterEach(() => jest.useRealTimers());
@@ -92,11 +94,30 @@ async function verifiedClass(delivered: number) {
   return { ...cls, classPlanId, host, hosted };
 }
 
+type VerifiedClass = Awaited<ReturnType<typeof verifiedClass>>;
+
+/**
+ * Hand-set: a host's cancel of one session on a class with no learner seat, as
+ * the cancel door wrote it; the door itself refuses such a class.
+ */
+const cancelledWithNoSeat = (cls: VerifiedClass, occurrenceId: string) =>
+  prisma.$transaction((tx) =>
+    transitionOccurrenceCompletion(tx, {
+      where: { id: occurrenceId, appointmentId: cls.appointmentId },
+      to: "CANCELLED",
+      fromIn: ["SCHEDULED"],
+      data: { hostCancelledAt: new Date() },
+      reason: HOST_CANCELLED_SESSION_REASON,
+      actorUserId: cls.host.userId,
+    }),
+  );
+
 /** The ₹8,000 class with sessions 1–2 held and session 5 cancelled by the host; `lapsed` runs its make-up window out into refunds. */
 async function classWithSession5Cancelled(opts: { lapsed: boolean }) {
-  const { host, hosted, ...cls } = await verifiedClass(2);
+  const verified = await verifiedClass(2);
+  const { host: _host, hosted: _hosted, ...cls } = verified;
   const session5 = cls.occurrenceIds[4];
-  await cancelClassSession(hosted, session5, host.userId);
+  await cancelledWithNoSeat(verified, session5);
   if (opts.lapsed) {
     // Hand-set: the cancel is dated 15 days back, so the sweep settles it.
     await prisma.appointmentOccurrence.update({
@@ -630,8 +651,7 @@ describe("the sessions a seat stores at purchase", () => {
 /** How session 5 is missed, and how its make-up window is aged out so the sweep settles it. */
 const SESSION_5_MISSES = {
   "cancelled by the host": {
-    miss: (cls: Awaited<ReturnType<typeof verifiedClass>>, id: string) =>
-      cancelClassSession(cls.hosted, id, cls.host.userId),
+    miss: (cls: VerifiedClass, id: string) => cancelledWithNoSeat(cls, id),
     lapse: (id: string) =>
       prisma.appointmentOccurrence.update({
         where: { id },
@@ -729,7 +749,7 @@ describe("a sold session missed twice, its first miss settled between checkout a
   async function classWithSession5MissedTwice() {
     const cls = await verifiedClass(0);
     const session5 = cls.occurrenceIds[4];
-    await cancelClassSession(cls.hosted, session5, cls.host.userId);
+    await cancelledWithNoSeat(cls, session5);
     await scheduleClassMakeUp(cls.hosted, session5, futureAt(1, 3));
     const makeUp = await prisma.appointmentOccurrence.findFirstOrThrow({
       where: {
@@ -739,7 +759,7 @@ describe("a sold session missed twice, its first miss settled between checkout a
       },
       select: { id: true },
     });
-    await cancelClassSession(cls.hosted, makeUp.id, cls.host.userId);
+    await cancelledWithNoSeat(cls, makeUp.id);
     return { ...cls, session5, makeUp: makeUp.id };
   }
   /** Ages the host's cancel of `occurrenceId` past its window and runs the sweep for it. */

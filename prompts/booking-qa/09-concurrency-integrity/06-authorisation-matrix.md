@@ -116,7 +116,7 @@ For OS, prove two exclusions with SQL: CO-14's booking (B4 paid personally on H1
 
 ## CC-64 — Admin-only and production-only doors
 
-**Why it matters:** job runs and maintenance flip shared state; they must refuse off production and for the wrong role.
+**Why it matters:** job runs and maintenance move money and take the site down; they must refuse off production and for the wrong role.
 
 **Steps:** as ST and as AD on a preview: open `/dashboard/staff/system-jobs` (or `/dashboard/admin/system-jobs`) and press **Run** on `abandoned-payments`; `POST /api/admin/maintenance` `{ "phase": "DEGRADED", "reason": "qa-CC-64" }`; open Money tabs ST lacks.
 

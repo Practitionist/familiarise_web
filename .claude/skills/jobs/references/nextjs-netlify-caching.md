@@ -60,7 +60,7 @@ A route that renders `○` in the build route table executes its Server Componen
 
 The build must reach Supabase. CI decodes a real `.env` before building, so it does. Issue #932 records a build that crashed on a cold cross-region pooler connect, so this is a demonstrated failure mode rather than a theoretical one.
 
-Every Netlify context — deploy preview, branch deploy and production — shares one Supabase database. Build-time reads therefore touch production data from preview builds. This is a real consequence of choosing prerendering and belongs in any PR description that introduces it.
+Deploy previews and the branch deploy read `familiarise-dev`; production reads `familiarise-prod`. A prerender therefore bakes in the rows of whichever database its build context names, so a preview's static page shows development data and only the production build shows production's. This is a real consequence of choosing prerendering and belongs in any PR description that introduces it.
 
 Worst of all, a swallowed error at build time gets frozen into the output. This codebase's `fallbackOnTransientDbError` used to return empty on a transient failure, and the empty result was baked into static HTML. The ISR cache turned out to be the same hazard as build output, so since #1123 the helper rethrows unless a call site opts in with `perRequest` — see "Fail-open and a cacheable response" below.
 
@@ -257,7 +257,7 @@ Renaming a large file makes SonarCloud count every line as new code, which then 
 
 The same trap fires without any rename. Several files on `dev` are already Prettier-dirty, so running `prettier --write` on one while editing it reformats hundreds of untouched lines and hands all of them to Sonar as new code. On #1116 this reformatted roughly 200 lines of `Navbar.tsx` that the change never touched. Revert the formatting churn and re-apply only the semantic edits; Prettier is `continue-on-error` in CI, so an unformatted file is not a failure, whereas a diff full of reformatting is a quality-gate risk.
 
-Never run `prisma db push` as part of a rendering change. There is deferred, unrelated schema drift that a push would apply to a database shared with production.
+Never run `prisma db push` as part of a rendering change, or any change: a schema change is a migration folder (`AGENTS.md` §2.3).
 
 ## Sources
 
