@@ -16,7 +16,7 @@
 
 ## Database race tier
 
-- Files: `__tests__/db/support/*.db.test.ts` (decision race, intake scope, problem cascade, refund claim, turn replay, privacy complaints, operating rules: receipt acknowledgement, resolve note, follow-ups, presenter access, staged purge, staff-recorded complaints). Config: `jest.db.config.ts`; guard: `__tests__/db/guard.ts`.
+- Files: `__tests__/db/support/*.db.test.ts` (decision race, intake scope, problem cascade, refund claim, turn replay, privacy complaints, operating rules: receipt acknowledgement, resolve note, follow-ups, no co-presenter access, staged purge, staff-recorded complaints). Config: `jest.db.config.ts`; guard: `__tests__/db/guard.ts`.
 - Runs in CI, or locally per booking verification §11 (`.claude/skills/booking/references/verification.md`). The CI database job (`.github/workflows/ci.yaml`) does: Postgres 17, `prisma migrate deploy` of the whole history, `scripts/ci/check-db-sidecars.ts`, the history gate, then `jest -c jest.db.config.ts`.
 - The guard refuses unless `CI=true` and `DATABASE_URL` is a local `/ci` database. Do not bypass it; never point it at a hosted project.
 - Add a `.db.test.ts` when a rule depends on a sidecar object or on real concurrency; mocked tests cannot prove either.
