@@ -756,6 +756,11 @@ describe("quota reserves", () => {
       "reserved:optional: daily quota 95 of 100 used",
     );
 
+    // The call's last check reads the database clock, so the reset is in its past too.
+    await prisma.emailSendingStop.update({
+      where: { provider: "resend" },
+      data: { dailyResetsAt: new Date(Date.now() - MINUTE) },
+    });
     const after = await runEmailRetryTick({
       prisma: store,
       resend: sender(send),
