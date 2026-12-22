@@ -23,13 +23,6 @@ const updateBucket = vi.fn().mockResolvedValue({ error: null });
 const createBucket = vi.fn();
 const list = vi.fn().mockResolvedValue({ data: [], error: null });
 
-vi.mock("../../lib/supabase-storage-core", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../lib/supabase-storage-core")
-  >("../../lib/supabase-storage-core");
-  return actual;
-});
-
 describe("ensureBucketExists option reconciliation", () => {
   const BUCKET = "documents";
   let ensureBucketExists: (

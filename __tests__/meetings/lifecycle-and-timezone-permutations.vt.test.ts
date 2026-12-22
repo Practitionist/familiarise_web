@@ -18,7 +18,9 @@ vi.mock("../../lib/auth", () => ({
 }));
 
 vi.mock("../../lib/auth-client", () => ({
-  useSession: vi.fn(() => ({ data: null, isPending: false })),
+  useSession: vi.fn(function () {
+    return { data: null, isPending: false };
+  }),
 }));
 
 vi.mock("next/headers", () => ({
@@ -34,14 +36,16 @@ vi.mock("../../lib/stream-client", () => ({
     }
   },
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
-  getStreamVideoClient: vi.fn(() => ({
-    video: {
-      call: () => ({
-        end: (...a: unknown[]) => mockEnd(...a),
-        getOrCreate: vi.fn().mockResolvedValue({}),
-      }),
-    },
-  })),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      video: {
+        call: () => ({
+          end: (...a: unknown[]) => mockEnd(...a),
+          getOrCreate: vi.fn().mockResolvedValue({}),
+        }),
+      },
+    };
+  }),
 }));
 
 vi.mock("../../lib/prisma", () => {

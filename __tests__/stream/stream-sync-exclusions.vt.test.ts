@@ -2,10 +2,14 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 const mockQueryUsers = vi.hoisted(() => vi.fn());
 const mockDeleteUsers = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({})),
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
 );
 const mockPartialUpdateUsers = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({})),
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
 );
 const mockFindMany = vi.hoisted(() =>
   vi.fn(
@@ -79,11 +83,13 @@ it("bounds a principal scan to five pages and resumes the remaining tail", async
   const users = Array.from({ length: 601 }, (_, i) => ({
     id: `system-u${String(i).padStart(3, "0")}`,
   }));
-  mockQueryUsers.mockImplementation(async (filter, _sort, opts) => ({
-    users: users
-      .filter((user) => !filter.id || user.id > filter.id.$gt)
-      .slice(0, opts.limit),
-  }));
+  mockQueryUsers.mockImplementation(async function (filter, _sort, opts) {
+    return {
+      users: users
+        .filter((user) => !filter.id || user.id > filter.id.$gt)
+        .slice(0, opts.limit),
+    };
+  });
   const first = await performStreamUserSync();
   expect(first).toMatchObject({
     totalStreamUsersProcessed: 500,

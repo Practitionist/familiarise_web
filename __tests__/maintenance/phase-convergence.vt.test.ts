@@ -226,7 +226,7 @@ vi.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: vi.fn(),
 }));
 
-async function loadEdge(): Edge {
+async function loadEdge(): Promise<Edge> {
   let mod: Edge | undefined;
   vi.resetModules();
   await (async () => {
@@ -237,7 +237,7 @@ async function loadEdge(): Edge {
 }
 
 /** One Node instance: its own module memory, sharing only Postgres and Redis. */
-async function loadNode(): { cron: Cron; maintenance: Maintenance } {
+async function loadNode(): Promise<{ cron: Cron; maintenance: Maintenance }> {
   let cron: Cron | undefined;
   let maintenance: Maintenance | undefined;
   vi.resetModules();
@@ -317,9 +317,9 @@ async function phasesAt(
 }
 
 it("an OFFLINE publish reaches every instance within one cache period", async () => {
-  const edges = [loadEdge(), loadEdge()];
-  const nodes = [loadNode(), loadNode()];
-  const writer = loadNode();
+  const edges = [await loadEdge(), await loadEdge()];
+  const nodes = [await loadNode(), await loadNode()];
+  const writer = await loadNode();
 
   // Each instance read OFF just before the publish: the worst case for its cache.
   await phasesAt(T0 - 9_000, [edges[1]], [nodes[1]]);
@@ -340,9 +340,9 @@ it("an OFFLINE publish reaches every instance within one cache period", async ()
 });
 
 it("lifting maintenance converges within the same period", async () => {
-  const edges = [loadEdge(), loadEdge()];
-  const nodes = [loadNode(), loadNode()];
-  const writer = loadNode();
+  const edges = [await loadEdge(), await loadEdge()];
+  const nodes = [await loadNode(), await loadNode()];
+  const writer = await loadNode();
   await writer.maintenance.setMaintenanceState("OFFLINE", {
     actor,
     reason: "Database upgrade",
@@ -370,9 +370,9 @@ it("lifting maintenance converges within the same period", async () => {
 });
 
 it("a Redis outage when the operator publishes refuses the transition, so window and mirror never disagree", async () => {
-  const edges = [loadEdge(), loadEdge()];
-  const nodes = [loadNode(), loadNode()];
-  const writer = loadNode();
+  const edges = [await loadEdge(), await loadEdge()];
+  const nodes = [await loadNode(), await loadNode()];
+  const writer = await loadNode();
   await phasesAt(T0 - 1, edges, nodes);
 
   nowMs = T0;
@@ -409,8 +409,8 @@ it("a Redis outage when the operator publishes refuses the transition, so window
 });
 
 it("a mirror write that fails after the commit keeps money and booking writes closed at the edge until a confirmed publish, with edge traffic alone", async () => {
-  const edges = [loadEdge(), loadEdge()];
-  const writer = loadNode();
+  const edges = [await loadEdge(), await loadEdge()];
+  const writer = await loadNode();
   await phasesAt(T0 - 1, edges, []);
 
   nowMs = T0;
@@ -443,7 +443,7 @@ it("a mirror write that fails after the commit keeps money and booking writes cl
 });
 
 it("revisions strictly increase when the clock repeats or goes backward", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   for (const second of [T0, T0 - 5_000]) {
     nowMs = T0;
     await writer.maintenance.setMaintenanceState("DEGRADED", {
@@ -466,8 +466,8 @@ it("revisions strictly increase when the clock repeats or goes backward", async 
 });
 
 it("publishes phase and configuration together, and the edge reads them in one command", async () => {
-  const edge = loadEdge();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const writer = await loadNode();
 
   await writer.maintenance.setMaintenanceState("DEGRADED", {
     actor,
@@ -488,8 +488,8 @@ it("publishes phase and configuration together, and the edge reads them in one c
 });
 
 it("a mirror write aborted at its deadline that lands late cannot replace a newer publish", async () => {
-  const edge = loadEdge();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const writer = await loadNode();
   let release: () => void = () => undefined;
   mockHold.gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -518,7 +518,7 @@ it("a mirror write aborted at its deadline that lands late cannot replace a newe
 });
 
 it("a failed mirror write never reports the bypass secret", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   // Upstash echoes the failed command, config and its bypass secret included.
   mockWriteError.value = Object.assign(
     new Error("ERR, command was: bypass-secret-123"),
@@ -537,9 +537,9 @@ it("a failed mirror write never reports the bypass secret", async () => {
 });
 
 it("a Node read restores a mirror key that went missing, at the same revision", async () => {
-  const edge = loadEdge();
-  const node = loadNode();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const node = await loadNode();
+  const writer = await loadNode();
   await writer.maintenance.setMaintenanceState("OFFLINE", {
     actor,
     reason: "Database upgrade",
@@ -552,8 +552,8 @@ it("a Node read restores a mirror key that went missing, at the same revision", 
 });
 
 it("a transition after audit retention removed every revisioned row still publishes above the mirror's revision", async () => {
-  const edge = loadEdge();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const writer = await loadNode();
   // The audit rows that carried revisions 1-7 aged out; Redis still holds what revision 7 published.
   mockStore.set("maintenance:revision", "7");
   mockStore.set("maintenance:intent", "7");
@@ -569,7 +569,7 @@ it("a transition after audit retention removed every revisioned row still publis
 });
 
 it("a publish Redis refuses as older than its stored revision fails the transition, which stays committed", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   // Something raised the stored revision between the commit and the publish.
   mockOnPublish.value = () => {
     mockStore.set("maintenance:revision", "99");
@@ -585,7 +585,7 @@ it("a publish Redis refuses as older than its stored revision fails the transiti
 });
 
 it("the money gate answers from the snapshot its mirror repair published, not an older window read", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   let gate: typeof GateModule | undefined;
   vi.resetModules();
   await (async () => {
@@ -613,8 +613,8 @@ it("the money gate answers from the snapshot its mirror repair published, not an
 });
 
 it("ending a window Postgres already shows ended republishes OFF above the revision and intent Redis holds", async () => {
-  const edge = loadEdge();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const writer = await loadNode();
   // A restore dropped the OFFLINE window and its audit rows; Redis still holds what they published,
   // and an intent from a transition whose commit then failed.
   mockStore.set(PHASE_KEY, "OFFLINE");
@@ -631,7 +631,7 @@ it("ending a window Postgres already shows ended republishes OFF above the revis
 });
 
 it("a repair that publishes after a newer transition recorded its intent does not let the money gate through", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   let gate: typeof GateModule | undefined;
   vi.resetModules();
   await (async () => {

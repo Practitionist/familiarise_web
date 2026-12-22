@@ -27,36 +27,30 @@ let mockRows: Row[];
 // The committing user's share lock reads no row once erasure has stamped them.
 let mockCommitterErased = vi.hoisted(() => false);
 const mockRemove = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({
-    data: [],
-    error: null,
-  })),
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      data: [],
+      error: null,
+    };
+  }),
 );
 const mockUpdateMany = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({ count: 1 })),
+  vi.fn(async function (..._args: unknown[]) {
+    return { count: 1 };
+  }),
 );
 const mockCopy = vi.hoisted(() =>
-  vi.fn(
-    async (
-      ..._args: unknown[]
-    ): Promise<{
-      data: { path: string } | null;
-      error: { status: number; statusCode: string } | null;
-    }> => ({ data: { path: "claimed" }, error: null }),
-  ),
+  vi.fn(async function (..._args: unknown[]) {
+    return { data: { path: "claimed" }, error: null };
+  }),
 );
 const mockDeleteAsset = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => true),
 );
 const mockInfo = vi.hoisted(() =>
-  vi.fn(
-    async (
-      ..._args: unknown[]
-    ): Promise<{
-      data: { size: number } | null;
-      error: { status: number; statusCode: string } | null;
-    }> => ({ data: { size: 100 }, error: null }),
-  ),
+  vi.fn(async function (..._args: unknown[]) {
+    return { data: { size: 100 }, error: null };
+  }),
 );
 
 const row = (id: string, storagePath: string): Row => ({
@@ -78,7 +72,11 @@ const byPath = vi.hoisted(
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: vi.fn(async () => ({ erasedAt: null })) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { erasedAt: null };
+      }),
+    },
     planMaterial: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = byId(where.id);
@@ -118,7 +116,9 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/auth-server", () => ({
-  getSession: vi.fn(async () => ({ user: { id: "expert" } })),
+  getSession: vi.fn(async function () {
+    return { user: { id: "expert" } };
+  }),
 }));
 vi.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: vi.fn(async () => {
@@ -184,10 +184,12 @@ afterEach(() => {
 });
 
 it("finds no staged object for another material's key and never touches its object", async () => {
-  mockCopy.mockImplementationOnce(async () => ({
-    data: null,
-    error: { status: 404, statusCode: "404" },
-  }));
+  mockCopy.mockImplementationOnce(async function () {
+    return {
+      data: null,
+      error: { status: 404, statusCode: "404" },
+    };
+  });
   const response = await replaceB(PATH_A);
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({ code: "STORAGE_MISSING" });

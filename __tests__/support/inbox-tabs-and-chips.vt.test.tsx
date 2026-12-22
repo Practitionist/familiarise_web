@@ -62,10 +62,12 @@ const mockFetch = vi.fn();
 
 function renderInbox(url: string, counts: Partial<typeof ZERO>) {
   window.history.replaceState(null, "", url);
-  mockFetch.mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({ counts: { ...ZERO, ...counts } }),
-  }));
+  mockFetch.mockImplementation(async function () {
+    return {
+      ok: true,
+      json: async () => ({ counts: { ...ZERO, ...counts } }),
+    };
+  });
   render(
     <QueryClientProvider
       client={

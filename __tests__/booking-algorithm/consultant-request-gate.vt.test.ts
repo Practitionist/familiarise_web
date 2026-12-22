@@ -28,7 +28,9 @@ vi.mock("../../lib/booking/allocation/host-time-locks", () => ({
   lockHostTimeInTx: vi.fn(async () => undefined),
 }));
 vi.mock("../../lib/auth-server", () => ({
-  getSession: vi.fn(async () => ({ user: { id: "user_consultee" } })),
+  getSession: vi.fn(async function () {
+    return { user: { id: "user_consultee" } };
+  }),
 }));
 vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
@@ -39,19 +41,25 @@ vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
   ensureConsulteeProfile: vi.fn(async () => undefined),
 }));
 const mockLockSlotBooking = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({
-    key: "slot",
-  })),
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      key: "slot",
+    };
+  }),
 );
 const mockLockRequestCap = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({
-    key: "request-cap",
-  })),
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      key: "request-cap",
+    };
+  }),
 );
 const mockLockConsulteeBooking = vi.hoisted(() =>
-  vi.fn(async (..._args: unknown[]) => ({
-    key: "consultee",
-  })),
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      key: "consultee",
+    };
+  }),
 );
 const mockRenewRequestCap = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => undefined),
@@ -77,12 +85,14 @@ vi.mock("../../utils/appointmentlock", () => ({
   },
 }));
 const mockCheckSlotAvailability = vi.hoisted(() =>
-  vi.fn(async () => ({
-    isValid: true,
-    errors: [] as string[],
-    warnings: [] as string[],
-    conflicts: [] as { otherParty: { userId: string } | null }[],
-  })),
+  vi.fn(async function () {
+    return {
+      isValid: true,
+      errors: [] as string[],
+      warnings: [] as string[],
+      conflicts: [] as { otherParty: { userId: string } | null }[],
+    };
+  }),
 );
 vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
   ScheduleValidationService: class {
@@ -136,9 +146,12 @@ vi.mock("../../lib/novu/outbox", () => ({ deriveTransactionId: vi.fn() }));
 vi.mock("../../lib/novu/resolve-href", () => ({ scopedHref: () => "/x" }));
 vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 1 },
-  sendNewBookingRequestEmail: vi.fn(async () => ({ success: true })),
+  sendNewBookingRequestEmail: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
 vi.mock("../../lib/booking/transitions", () => ({
+  RESCHEDULE_OPEN_STATUSES: undefined,
   appendCreationHistory: vi.fn(async () => undefined),
 }));
 vi.mock("../../lib/booking/participants", () => ({

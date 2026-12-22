@@ -41,6 +41,9 @@ vi.mock("../../utils/appointmentlock", async () => ({
       "../fixtures/lock-mocks.vt",
     )
   ).lockDoubles(),
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
+  byCodeUnit: undefined,
+  slotBatchKeys: undefined,
   lockAutoAllocate: vi.fn().mockResolvedValue({ key: "auto" }),
   unlockAutoAllocate: vi.fn().mockResolvedValue(undefined),
   lockConsulteeBooking: vi.fn().mockResolvedValue({ key: "consultee" }),
@@ -112,14 +115,16 @@ vi.mock("../../lib/booking/allocation/notify", () => ({
   stageAllocationNotices: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ScheduleValidationService: vi.fn().mockImplementation(() => ({
-    validate: async () => ({ isValid: true, errors: [], warnings: [] }),
-    revalidateConflicts: async () => ({
-      isValid: true,
-      errors: [],
-      warnings: [],
-    }),
-  })),
+  ScheduleValidationService: vi.fn().mockImplementation(function () {
+    return {
+      validate: async () => ({ isValid: true, errors: [], warnings: [] }),
+      revalidateConflicts: async () => ({
+        isValid: true,
+        errors: [],
+        warnings: [],
+      }),
+    };
+  }),
 }));
 
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";

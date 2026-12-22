@@ -44,6 +44,9 @@ vi.mock("../../utils/appointmentlock", async () => ({
       "../fixtures/lock-mocks.vt",
     )
   ).lockDoubles(),
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
+  byCodeUnit: undefined,
+  slotBatchKeys: undefined,
   // allocate() takes a webinar's or class's checkout key, then an existing booking's appointment lock.
   withEventCheckoutLock: (
     _key: unknown,
@@ -75,10 +78,12 @@ vi.mock(
     ...(await vi.importActual<
       typeof import("../../utils/scheduling-engine/ScheduleValidationService")
     >("../../utils/scheduling-engine/ScheduleValidationService")),
-    ScheduleValidationService: vi.fn().mockImplementation(() => ({
-      validate: mockValidateFn,
-      revalidateConflicts: mockRevalidateConflictsFn,
-    })),
+    ScheduleValidationService: vi.fn().mockImplementation(function () {
+      return {
+        validate: mockValidateFn,
+        revalidateConflicts: mockRevalidateConflictsFn,
+      };
+    }),
   }),
 );
 

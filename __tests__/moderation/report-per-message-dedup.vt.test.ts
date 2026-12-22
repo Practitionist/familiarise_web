@@ -65,7 +65,11 @@ vi.mock("../../lib/prisma", () => ({
         mockFindFirst(arg),
       create: (...args: unknown[]) => mockCreate(...args),
     },
-    user: { findUnique: vi.fn(async () => ({ id: "target" })) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { id: "target" };
+      }),
+    },
     expertReview: {
       findFirst: (...args: unknown[]) => mockReview(...args),
     },
@@ -97,14 +101,16 @@ beforeEach(() => {
   vi.clearAllMocks();
   rows.length = 0;
   mockSession.mockResolvedValue({ user: { id: "reporter" } });
-  mockGetMessage.mockImplementation(async (id: string) => ({
-    message: {
-      id,
-      cid: "messaging:canonical",
-      text: "canonical text",
-      user: { id: "target" },
-    },
-  }));
+  mockGetMessage.mockImplementation(async function (id: string) {
+    return {
+      message: {
+        id,
+        cid: "messaging:canonical",
+        text: "canonical text",
+        user: { id: "target" },
+      },
+    };
+  });
   mockQueryChannels.mockResolvedValue([{ data: {} }]);
   mockReview.mockResolvedValue({
     reviewDescription: "Review snapshot",

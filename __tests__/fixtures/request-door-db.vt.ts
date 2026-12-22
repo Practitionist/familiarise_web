@@ -44,24 +44,30 @@ export function requestDoorDb(
   });
   const db: Record<string, unknown> = {
     learnerProfile: {
-      findUnique: vi.fn(async () => ({ id: "cs_1", user: {} })),
+      findUnique: vi.fn(async function () {
+        return { id: "cs_1", user: {} };
+      }),
     },
     expertProfile: {
-      findUnique: vi.fn(async () => ({
-        bookingMode: profileOf().bookingMode,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          bookingMode: profileOf().bookingMode,
+        };
+      }),
     },
     consultationPlan: {
-      findFirst: vi.fn(async () => ({
-        id: "plan_1",
-        title: "Plan",
-        expertProfileId: profileOf().id,
-        visibility: "PUBLIC",
-        organizationId: null,
-        archivedAt: null,
-        // A snapshot: what the route read before its locks.
-        expertProfile: { ...profileOf() },
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "plan_1",
+          title: "Plan",
+          expertProfileId: profileOf().id,
+          visibility: "PUBLIC",
+          organizationId: null,
+          archivedAt: null,
+          // A snapshot: what the route read before its locks.
+          expertProfile: { ...profileOf() },
+        };
+      }),
     },
     consultation: {
       count: (...a: unknown[]) => counts.consultation(...a),

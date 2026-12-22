@@ -104,6 +104,10 @@ export const createMockRoleMapper = () => ({
 
 /** A transaction's `streamRevocationOutbox` delegate, for the seat intents a cancel or leave writes in its commit. */
 export const createMockRevocationRetryTable = () => ({
-  updateMany: vi.fn(async () => ({ count: 0 })),
-  createMany: vi.fn(async () => ({ count: 1 })),
+  updateMany: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  createMany: vi.fn(async function () {
+    return { count: 1 };
+  }),
 });

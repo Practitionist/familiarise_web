@@ -18,6 +18,17 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   getClientIp: () => "203.0.113.1",
   isBypassableIp: () => false,
+  ssoDomainCheckLimiter: undefined,
+  orgWalletTopUpLimiter: undefined,
+  availabilityGridLimiter: undefined,
+  availabilityLimiter: undefined,
+  newsletterLimiter: undefined,
+  eligibilityLimiter: undefined,
+  searchLimiter: undefined,
+  streamApiLimiter: undefined,
+  streamJoinLimiter: undefined,
+  sessionMgmtLimiter: undefined,
+  inviteAcceptIpLimiter: undefined,
 }));
 
 const captureThrottled = vi.hoisted(() => vi.fn());

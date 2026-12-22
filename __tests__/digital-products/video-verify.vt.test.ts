@@ -65,7 +65,9 @@ const mockR2 = vi.hoisted(() => ({
       return out;
     },
   ),
-  deleteR2Object: vi.fn(async () => ({ success: true })),
+  deleteR2Object: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
 vi.mock("../../lib/storage/r2-client", () => {
   class R2PreconditionFailedError extends Error {}
@@ -75,12 +77,16 @@ vi.mock("../../lib/storage/r2-client", () => {
     getR2ObjectRange: (o: Parameters<typeof mockR2.getR2ObjectRange>[0]) =>
       mockR2.getR2ObjectRange(o),
     deleteR2Object: () => mockR2.deleteR2Object(),
-    listR2Keys: vi.fn(async () => ({
-      keys: [],
-      truncated: false,
-      objects: [],
-    })),
-    abortR2MultipartUpload: vi.fn(async () => ({ success: true })),
+    listR2Keys: vi.fn(async function () {
+      return {
+        keys: [],
+        truncated: false,
+        objects: [],
+      };
+    }),
+    abortR2MultipartUpload: vi.fn(async function () {
+      return { success: true };
+    }),
   };
 });
 

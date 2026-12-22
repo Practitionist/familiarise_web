@@ -155,6 +155,23 @@ function rename(file: string, input: string, report: Report) {
         return;
       }
     }
+    // Vitest runs `new mock()` with the implementation itself, and an arrow cannot be constructed.
+    if (
+      ts.isArrowFunction(node) &&
+      ts.isCallExpression(node.parent) &&
+      /(^(vi|jest)\.fn|\.mockImplementation(Once)?)$/.test(node.parent.expression.getText(source)) &&
+      ts.isParenthesizedExpression(node.body) &&
+      ts.isObjectLiteralExpression(node.body.expression)
+    ) {
+      const params = node.parameters.map((p) => p.getText(source)).join(", ");
+      edits.push({
+        start: node.getStart(source),
+        end: node.body.expression.getStart(source),
+        text: `${ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) ? "async " : ""}function (${params}) { return `,
+      });
+      edits.push({ start: node.body.expression.end, end: node.end, text: "; }" });
+      count("constructible-mock");
+    }
     if (
       ts.isPropertyAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&

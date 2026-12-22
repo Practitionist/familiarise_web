@@ -4,6 +4,7 @@ const mockCaptureException = vi.hoisted(() => vi.fn());
 const mockCaptureMessage = vi.hoisted(() => vi.fn());
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   __esModule: true,
   captureException: (...args: unknown[]) => mockCaptureException(...args),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
@@ -66,7 +67,9 @@ vi.mock("../../lib/support/case-access", () => ({
 }));
 vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifySupportTicketUpdate: vi.fn(async () => ({ staged: { id: "bell" } })),
+  notifySupportTicketUpdate: vi.fn(async function () {
+    return { staged: { id: "bell" } };
+  }),
 }));
 vi.mock("../../lib/novu/stage-bell", () => ({
   __esModule: true,

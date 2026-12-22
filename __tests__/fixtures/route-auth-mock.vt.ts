@@ -8,7 +8,9 @@ import { NextResponse } from "next/server";
 export function routeAuthMock(current: () => unknown): object {
   return {
     __esModule: true,
-    requireApiAuth: vi.fn(async () => ({ session: { user: current() } })),
+    requireApiAuth: vi.fn(async function () {
+      return { session: { user: current() } };
+    }),
     isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
     forbiddenResponse: (error: string) =>
       NextResponse.json({ error }, { status: 403 }),

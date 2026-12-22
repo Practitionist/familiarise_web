@@ -81,7 +81,9 @@ describe("org analytics", () => {
     ),
     groupBy: vi.fn(async () => []),
     count: vi.fn(async () => 0),
-    aggregate: vi.fn(async () => ({ _sum: {}, _count: { _all: 0 } })),
+    aggregate: vi.fn(async function () {
+      return { _sum: {}, _count: { _all: 0 } };
+    }),
   });
 
   it("buckets utilisation by IST month from 00:00 IST on the first month's 1st", async () => {
@@ -99,7 +101,9 @@ describe("org analytics", () => {
     vi.resetModules();
     vi.doMock("../../lib/prisma", () => ({ __esModule: true, default: db }));
     vi.doMock("../../lib/enterprise/org-activation-signals", () => ({
-      resolveActivationSignals: vi.fn(async () => ({})),
+      resolveActivationSignals: vi.fn(async function () {
+        return {};
+      }),
     }));
     const { getOrgAnalytics } = await import("@/lib/data/org-analytics");
 

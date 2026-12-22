@@ -8,10 +8,12 @@ const mockUpdateChannelType = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: vi.fn(() => true),
-  getStreamChatClient: vi.fn(() => ({
-    getChannelType: mockGetChannelType,
-    updateChannelType: mockUpdateChannelType,
-  })),
+  getStreamChatClient: vi.fn(function () {
+    return {
+      getChannelType: mockGetChannelType,
+      updateChannelType: mockUpdateChannelType,
+    };
+  }),
 }));
 
 import {
@@ -41,9 +43,11 @@ const intended = (): Grants => ({
 /** A Stream fake that stores what each role was last written as, per type. */
 function statefulStream(initial: Record<string, Grants>) {
   const stored = structuredClone(initial);
-  mockGetChannelType.mockImplementation(async (type: string) => ({
-    grants: structuredClone(stored[type]),
-  }));
+  mockGetChannelType.mockImplementation(async function (type: string) {
+    return {
+      grants: structuredClone(stored[type]),
+    };
+  });
   mockUpdateChannelType.mockImplementation(
     async (type: string, { grants }: { grants: Grants }) => {
       Object.assign(stored[type], grants);
