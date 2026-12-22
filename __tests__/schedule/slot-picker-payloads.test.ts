@@ -31,6 +31,7 @@ import prisma from "../../lib/prisma";
 import { readAppointmentDetail } from "../../lib/data/appointment-detail";
 import { readAllocationRequest } from "../../lib/data/allocation-request";
 import { readManageTimingsTarget } from "../../lib/data/manage-timings-target";
+import { buildManageTimingsSubject } from "../../lib/scheduling/manage-timings-subject";
 import { checkoutSchema, createCheckoutData } from "../../schemas/checkout";
 
 const ALLOWED_SLOT_KEYS = [
@@ -344,4 +345,30 @@ describe("readAllocationRequest subscription entitlement", () => {
     // Half-open: the window ends at the midnight after the seventh day.
     expect(request?.allowedEnd?.toISOString()).toBe("2026-03-09T00:00:00.000Z");
   });
+});
+
+it("plans a class in the class's own zone, scheduled or not", async () => {
+  const cls = {
+    id: "class-1",
+    schedulingTimezone: "America/New_York",
+    classPlan: { title: "Cohort", expertProfileId: "consultant-1" },
+  };
+  jest.mocked(prisma.class.findUnique).mockResolvedValueOnce(cls as never);
+  jest.mocked(readAppointmentDetail).mockResolvedValueOnce({
+    appointment: {
+      appointmentType: "CLASS",
+      class: cls,
+      occurrences: [],
+      participants: [],
+    },
+  } as never);
+  for (const id of ["unscheduled-class-class-1", "appt-1"]) {
+    const target = await readManageTimingsTarget(id);
+    if (target?.door !== "timings") throw new Error("no timings target");
+    const { subject } = buildManageTimingsSubject(
+      "consultant-1",
+      target.appointment,
+    );
+    expect(subject.schedulingTimezone).toBe("America/New_York");
+  }
 });

@@ -304,11 +304,55 @@ describe("slot status tokens", () => {
   // source scan for the retired hardcoded classes.
 });
 
+describe("the price hint names the lowest price the server takes", () => {
+  const priceOf = (manifest: OfferingManifest) =>
+    manifest.sections
+      .flatMap((section) => section.fields)
+      .find((field) => field.name === "price");
+  const lead = (manifest: OfferingManifest, values: Record<string, unknown>) =>
+    priceOf(manifest)?.leadFor?.(values);
+  const FREE = "Use ₹0 for a free offering.";
+
+  it.each([
+    [1, "₹999"],
+    [0.5, "₹499"],
+    [2, "₹1,998"],
+  ])("a %d-hour consultation", (durationInHours, min) => {
+    expect(lead(CONSULTATION_MANIFEST, { durationInHours })).toBe(
+      `The lowest price at this length is ${min}.`,
+    );
+  });
+
+  it("a mentorship of up to four weeks, and none for a longer one", () => {
+    const plan = { sessionDurationInHours: 1, sessionsPerWeek: 1 };
+    expect(lead(SUBSCRIPTION_MANIFEST, { ...plan, durationInWeeks: 4 })).toBe(
+      "The lowest price at this length is ₹2,997.",
+    );
+    expect(lead(SUBSCRIPTION_MANIFEST, { ...plan, durationInWeeks: 5 })).toBe(
+      FREE,
+    );
+    expect(
+      lead(SUBSCRIPTION_MANIFEST, { ...plan, durationInWeeks: null }),
+    ).toBe(FREE);
+  });
+
+  it("says nothing about a price until the length is filled in", () => {
+    expect(lead(CONSULTATION_MANIFEST, { durationInHours: "" })).toBe("");
+  });
+
+  it("a webinar and a class may be free", () => {
+    for (const manifest of [WEBINAR_MANIFEST, CLASS_MANIFEST]) {
+      expect(priceOf(manifest)?.description).toBe(FREE);
+      expect(priceOf(manifest)?.leadFor).toBeUndefined();
+    }
+  });
+});
+
 it("the subscription price hint is true for a new expert's longer hold", () => {
   const price = SUBSCRIPTION_MANIFEST.sections
     .flatMap((section) => section.fields)
     .find((field) => field.name === "price");
   expect(price?.description).toBe(
-    "Use ₹0 for a free offering. You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
+    "You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
   );
 });
