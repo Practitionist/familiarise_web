@@ -527,13 +527,17 @@ export const DISPUTE_LOST_KEY_PREFIX = "dispute-lost:";
 /** The admin whole-event refund's key prefix; each seat's key is `admin-event-refund:<eventId>:pay:<paymentId>`. */
 export const ADMIN_EVENT_REFUND_KEY_PREFIX = "admin-event-refund:";
 
-/** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right, class-end settlement, a seat a lost payment dispute ended, and the admin whole-event refund, which pays every session not yet delivered. */
+/** A released seat's share an operator refunded from the row that left it to a person; each key is `seat-share:<row event id>:pay:<paymentId>`. */
+export const SEAT_SHARE_REFUND_KEY_PREFIX = "seat-share:";
+
+/** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right, class-end settlement, a seat a lost payment dispute ended, the admin whole-event refund, which pays every session not yet delivered, and a released seat's share refunded from its row. */
 const SEAT_REFUND_KEY_PREFIXES = [
   "seat-leave:",
   "seat-exit:",
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
 ] as const;
 
 /** Per-payment refund keys end in `:pay:<paymentId>`; an incident key names no payment. */

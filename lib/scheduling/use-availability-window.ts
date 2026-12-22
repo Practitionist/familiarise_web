@@ -24,6 +24,10 @@ export type AvailabilityDaySlots = (TIntervalTiming & {
   bookingStatus: "available" | "partially-booked" | "fully-booked";
   /** Starts later than a 1:1 booking may be placed. */
   beyondHorizon?: boolean;
+  /** An accepted co-host has not published it. */
+  outsideCoHostHours?: boolean;
+  /** Time the host has not published, sent only to say a co-host has closed it. */
+  hostClosed?: boolean;
 })[];
 
 export type AvailabilityWindowData = Record<string, AvailabilityDaySlots>;
@@ -186,14 +190,15 @@ export interface AvailabilityEvent {
   replanning?: boolean;
 }
 
+/** The event's part of a grid read, asking also for co-hosts' closed time beyond the host's hours. */
 function eventQueryOf(event: AvailabilityEvent | undefined): string {
   const moving = event?.moving ? "&purpose=reschedule" : "";
   if (event?.classId) {
     const replanning = !event.moving && event.replanning ? "&replan=1" : "";
-    return `&classId=${encodeURIComponent(event.classId)}${moving}${replanning}`;
+    return `&classId=${encodeURIComponent(event.classId)}${moving}${replanning}&coHostClosed=1`;
   }
   if (event?.webinarId) {
-    return `&webinarId=${encodeURIComponent(event.webinarId)}${moving}`;
+    return `&webinarId=${encodeURIComponent(event.webinarId)}${moving}&coHostClosed=1`;
   }
   return "";
 }

@@ -500,8 +500,8 @@ export const COLUMNS: Record<string, Columns> = {
     "A one-to-one recording is erased file and all; any other is not theirs",
   ),
   ChatChannel: othersRecord(
-    "streamChannelId lastError",
-    "A vendor channel id and the reconciler's last vendor error; the chat itself is read-only once a side is erased",
+    "streamChannelId purgeTaskId lastError",
+    "A vendor channel id, the vendor task deleting it and the reconciler's last vendor error; the chat itself is read-only once a side is erased",
   ),
   BookingStatusHistory: othersRecord(
     "fromStatus toStatus reason",

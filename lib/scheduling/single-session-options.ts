@@ -3,7 +3,8 @@
  *
  * A host places an event: every half-hour start is classified, and starts
  * outside published hours stay pickable because an event may run outside
- * usual hours. A buyer books inside the expert's published hours only: the
+ * usual hours. A start a co-host has not published is never pickable: the
+ * writers refuse it whatever the host waives. A buyer books inside the expert's published hours only: the
  * free windows are exactly the ones `windowsForDay` and `isBookableWindow`
  * offer, a window the door said someone else holds is contended, and a
  * window over a booking is taken; both are listed behind a disclosure, each
@@ -21,6 +22,7 @@ import {
   windowsForDay,
   type GridAtomInput,
 } from "@/lib/scheduling/booking-windows";
+import { outsideCoHostHoursLabel } from "@/lib/scheduling/interval-status-tokens";
 import type { AvailabilityWindowData } from "@/lib/scheduling/use-availability-window";
 import { calendarDateKey, dayRangeBounds } from "@/lib/time/grid-zone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
@@ -28,7 +30,12 @@ import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCa
 const ATOM_MS = 30 * 60_000;
 
 export type SingleSessionState =
-  "free" | "taken" | "contended" | "outside-hours" | "too-soon";
+  | "free"
+  | "taken"
+  | "contended"
+  | "outside-hours"
+  | "outside-cohost-hours"
+  | "too-soon";
 
 /** The published availability row a buyer's window was cut from; checkout and the request door name it. */
 export interface AvailabilityWindowRef {
@@ -42,6 +49,8 @@ export interface SingleSessionOption {
   state: SingleSessionState;
   /** Whether the option can be chosen at all. */
   selectable: boolean;
+  /** Set when the host has not published it either, on a start a co-host closed. */
+  outsideHostHours?: boolean;
   /** Set on a buyer's free option. */
   window?: AvailabilityWindowRef;
 }
@@ -52,6 +61,7 @@ export const SINGLE_SESSION_STATE_LABEL: Record<SingleSessionState, string> = {
   taken: "Booked",
   contended: "Taken",
   "outside-hours": "Outside your hours",
+  "outside-cohost-hours": outsideCoHostHoursLabel([]),
   "too-soon": "Too soon",
 };
 
@@ -80,14 +90,21 @@ export function singleTimeLeadMs(
     : leadMsFor(purpose, { settled });
 }
 
-/** Each published half-hour atom keyed by its start, with whether it is already booked. */
+/** What the grid answer says of one half-hour. */
+interface HostAtom {
+  published: boolean;
+  booked: boolean;
+  coHostClosed: boolean;
+}
+
+/** Each half-hour the grid answer names, keyed by its start. */
 export function atomIndex(
   data:
     | AvailabilityWindowData
     | Readonly<Record<string, readonly GridAtomInput[]>>
     | undefined,
-): Map<number, boolean> {
-  const atoms = new Map<number, boolean>();
+): Map<number, HostAtom> {
+  const atoms = new Map<number, HostAtom>();
   if (!data) return atoms;
   for (const day of Object.values(data)) {
     for (const cell of day) {
@@ -96,8 +113,14 @@ export function atomIndex(
       if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
       const booked = (cell.bookingStatus ?? "available") !== "available";
       for (let t = start; t < end; t += ATOM_MS) {
-        // A booked flag on any cell covering the atom wins.
-        atoms.set(t, (atoms.get(t) ?? false) || booked);
+        const seen = atoms.get(t);
+        // A flag on any cell covering the atom wins.
+        atoms.set(t, {
+          published: seen?.published === true || cell.hostClosed !== true,
+          booked: seen?.booked === true || booked,
+          coHostClosed:
+            seen?.coHostClosed === true || cell.outsideCoHostHours === true,
+        });
       }
     }
   }
@@ -105,18 +128,18 @@ export function atomIndex(
 }
 
 function coverOf(
-  atoms: ReadonlyMap<number, boolean>,
+  atoms: ReadonlyMap<number, HostAtom>,
   startMs: number,
   endMs: number,
-): { published: boolean; booked: boolean } {
-  let published = true;
-  let booked = false;
+): HostAtom {
+  const cover = { published: true, booked: false, coHostClosed: false };
   for (let t = startMs; t < endMs; t += ATOM_MS) {
     const atom = atoms.get(t);
-    if (atom === undefined) published = false;
-    else if (atom) booked = true;
+    if (!atom?.published) cover.published = false;
+    if (atom?.booked) cover.booked = true;
+    if (atom?.coHostClosed) cover.coHostClosed = true;
   }
-  return { published, booked };
+  return cover;
 }
 
 const withinAllowed = (
@@ -134,7 +157,7 @@ const withinAllowed = (
  * session that ends after midnight is one session on the day it starts.
  */
 export function singleSessionOptions(input: {
-  atoms: ReadonlyMap<number, boolean>;
+  atoms: ReadonlyMap<number, HostAtom>;
   dayStartMs: number;
   dayEndMs: number;
   sessionMinutes: number;
@@ -153,18 +176,22 @@ export function singleSessionOptions(input: {
       continue;
     }
     let state: SingleSessionState;
+    let outsideHostHours = false;
     if (startMs < input.notBeforeMs) {
       state = "too-soon";
     } else {
-      const { published, booked } = coverOf(input.atoms, startMs, endMs);
-      if (booked) state = "taken";
-      else state = published ? "free" : "outside-hours";
+      const cover = coverOf(input.atoms, startMs, endMs);
+      outsideHostHours = cover.coHostClosed && !cover.published;
+      if (cover.booked) state = "taken";
+      else if (cover.coHostClosed) state = "outside-cohost-hours";
+      else state = cover.published ? "free" : "outside-hours";
     }
     options.push({
       startMs,
       endMs,
       state,
       selectable: state === "free" || state === "outside-hours",
+      ...(outsideHostHours ? { outsideHostHours } : {}),
     });
   }
   return options;
@@ -271,7 +298,7 @@ const nextCalendarDay = (day: Date) =>
 export function optionsForDay(
   day: Date,
   input: DayOptionsInput,
-  hostAtoms?: ReadonlyMap<number, boolean>,
+  hostAtoms?: ReadonlyMap<number, HostAtom>,
 ): SingleSessionOption[] {
   const { fullDays, latestStartMs } = input;
   const options = everyOptionOfDay(day, input, hostAtoms).filter(
@@ -292,7 +319,7 @@ export function optionsForDay(
 function everyOptionOfDay(
   day: Date,
   input: DayOptionsInput,
-  hostAtoms?: ReadonlyMap<number, boolean>,
+  hostAtoms?: ReadonlyMap<number, HostAtom>,
 ): SingleSessionOption[] {
   const { start, end } = dayRangeBounds(day, day, input.zone);
   if (input.audience === "host") {

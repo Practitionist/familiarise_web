@@ -301,15 +301,6 @@ export const notEnoughConsecutive = (
 
 // --- selection progress ---
 
-export const sessionAdded = (
-  completed: number,
-  total: number,
-): AllocationToast => ({
-  variant: "default",
-  title: "Session added",
-  description: `${completed} of ${total} session${plural(total)} selected — ${total - completed} more to go.`,
-});
-
 export const keepGoing = (
   remainingInCall: number,
   sessionNumber: number,

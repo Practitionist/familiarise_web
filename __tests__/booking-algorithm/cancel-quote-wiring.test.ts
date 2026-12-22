@@ -66,10 +66,10 @@ describe("R18 — the quote gives up rather than spinning forever", () => {
     expect(dialog).toContain("AbortSignal.timeout(8_000)");
   });
 
-  it("says the quote failed but the policy still applies", () => {
+  it("says the quote failed and offers to load it again", () => {
     expect(dialog).toContain("isPreviewError");
-    expect(dialog).toContain("couldn't load the refund estimate");
-    expect(dialog).toContain("cancellation policy still applies");
+    expect(dialog).toContain("load the refund just now");
+    expect(dialog).toContain("refetchPreview()");
   });
 
   it("does not retry, so the deadline is the whole budget", () => {

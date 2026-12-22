@@ -37,7 +37,6 @@ import {
   completeSessionFirst,
   consecutiveRequired,
   invalidSelection,
-  sessionAdded,
   keepGoing,
   timingsSaved,
   autoScheduleOutcome,
@@ -923,7 +922,6 @@ export function useEventSlotAllocation(
       // Subscription: per-day consecutiveness and progress feedback
       if (eventType === "subscription" && options.sessionDurationInHours) {
         const slotsPerCall = slotLimits.slotsPerSession;
-        const maxTotalCalls = slotLimits.totalSessions;
 
         const targetDayKey = sessionDayOf(newSelection, slot);
 
@@ -966,9 +964,8 @@ export function useEventSlotAllocation(
         const completedCalls = Math.floor(newSelection.length / slotsPerCall);
         const currentCallProgress = newSelection.length % slotsPerCall;
 
-        if (currentCallProgress === 0 && newSelection.length > 0) {
-          progress = sessionAdded(completedCalls, maxTotalCalls);
-        } else {
+        // A whole session needs no toast: the tray counts it, and one would cover Save.
+        if (currentCallProgress > 0) {
           progress = keepGoing(
             slotsPerCall - currentCallProgress,
             completedCalls + 1,
