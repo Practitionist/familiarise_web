@@ -9,7 +9,9 @@ import {
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
 import { isPresenterRole } from "@/lib/collaborators/roles";
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
+import { holdsRecordingSeat } from "@/lib/stream/recording-seat";
 import type { CollaboratorRole } from "@prisma/client";
 
 /**
@@ -178,9 +180,19 @@ export function generateRecordingTitle(
   return `${title} - ${dateStr}`;
 }
 
+/** Whether a class keeps the sessions before a seat joined from that seat. */
+async function hidesPastSessions(classId: string): Promise<boolean> {
+  const run = await prisma.class.findUnique({
+    where: { id: classId },
+    select: { classPlan: { select: { lateJoinersGetPastRecordings: true } } },
+  });
+  return run?.classPlan.lateJoinersGetPastRecordings === false;
+}
+
 /**
- * Every live seat holder of the meeting's booking not refunded out of it in
- * full: the event's roster for a webinar or class, the two sides for a 1:1.
+ * The live seat holders of the meeting's booking who may play its recordings: the two sides of a 1:1,
+ * or a run's hosts and the learners playback admits by seat, payment and refund. With `sessionStartsAt`,
+ * a class that hides past sessions from late joiners leaves out the seats that joined after it.
  */
 export async function getEventAttendeeIds(
   appointment:
@@ -191,6 +203,7 @@ export async function getEventAttendeeIds(
       }
     | null
     | undefined,
+  sessionStartsAt?: Date,
 ): Promise<string[]> {
   if (!appointment) return [];
 
@@ -202,11 +215,18 @@ export async function getEventAttendeeIds(
 
   const seats = await prisma.appointmentParticipant.findMany({
     where: { ...scope, ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-    select: { userId: true, appointmentId: true },
+    select: {
+      userId: true,
+      appointmentId: true,
+      role: true,
+      status: true,
+      createdAt: true,
+      holdStartedAt: true,
+      payment: { select: { createdAt: true } },
+    },
   });
   if (seats.length === 0) return [];
 
-  // A seat whose holder was refunded out of its booking in full no longer plays its recordings.
   const userIds = Array.from(new Set(seats.map((seat) => seat.userId)));
   const payments = await prisma.payment.findMany({
     where: {
@@ -223,15 +243,25 @@ export async function getEventAttendeeIds(
       refunds: { select: { amountPaise: true, status: true, metadata: true } },
     },
   });
-  const entitled = seats.filter(
-    (seat) =>
-      !isFullyRefundedPurchase(
-        payments.filter(
-          (p) =>
-            p.userId === seat.userId && p.appointmentId === seat.appointmentId,
-        ),
-      ),
-  );
+  const isGroup = Boolean(appointment.webinar ?? appointment.class);
+  const hiddenFromJoinersAfter =
+    sessionStartsAt &&
+    appointment.class &&
+    (await hidesPastSessions(appointment.class.id))
+      ? sessionStartsAt
+      : null;
+  const entitled = seats.filter((seat) => {
+    const own = payments.filter(
+      (p) => p.userId === seat.userId && p.appointmentId === seat.appointmentId,
+    );
+    if (isFullyRefundedPurchase(own)) return false;
+    if (!isGroup || seat.role !== "LEARNER") return true;
+    return (
+      holdsRecordingSeat(seat.status, own) &&
+      (hiddenFromJoinersAfter === null ||
+        seatJoinedAt(seat, seat.payment) <= hiddenFromJoinersAfter)
+    );
+  });
   return Array.from(new Set(entitled.map((seat) => seat.userId)));
 }
 

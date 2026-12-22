@@ -8,14 +8,12 @@ import {
 } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import {
-  isFullyRefundedPurchase,
-  isPaymentEntitled,
-} from "@/lib/payments/utils/refund-balance";
+import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
 } from "@/lib/stream/recording-retention";
+import { ENTITLED_SEAT, holdsRecordingSeat } from "@/lib/stream/recording-seat";
 
 /**
  * The one rule for which recordings a viewer sees on a booking and may play:
@@ -38,7 +36,6 @@ const IN_FLIGHT: ReadonlySet<RecordingStatus> = new Set([
 ]);
 const DEAD_SESSION = new Set(["CANCELLED", "RESCHEDULED"]);
 const ENDED_SESSION = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
-const ENTITLED_SEAT = ["CONFIRMED", "ATTENDED"] as const;
 
 export type SlotState =
   | "recorded"
@@ -1309,9 +1306,7 @@ export async function loadRecordingViews(
   const drafts = rows.flatMap((row) => {
     const seat = row.participants?.[0];
     const payments = row.payments ?? [];
-    const holdsSeat =
-      ENTITLED_SEAT.some((status) => status === seat?.status) ||
-      payments.some(isPaymentEntitled);
+    const holdsSeat = holdsRecordingSeat(seat?.status, payments);
     // A learner refunded in full loses playback; a partial refund keeps it.
     const paymentRevoked = isFullyRefundedPurchase(payments);
     const booking: BookingRow = {

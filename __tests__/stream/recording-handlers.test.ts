@@ -15,9 +15,16 @@ jest.mock("../../lib/novu/service", () => ({
   notificationScope: jest.fn().mockReturnValue({}),
 }));
 
+const mockPrismaTx = {
+  idempotencyRecord: {
+    createManyAndReturn: async ({ data }: { data: { userId: string }[] }) =>
+      data.map(({ userId }) => ({ userId })),
+  },
+};
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    $transaction: (run: (tx: unknown) => Promise<unknown>) => run(mockPrismaTx),
     meeting: {
       count: jest.fn(),
       findUnique: jest.fn(),
@@ -93,6 +100,7 @@ import {
 import { RecordingService } from "../../lib/stream/recording-service";
 import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
 
+const SESSION_START = new Date("2026-10-03T10:00:00.000Z");
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
 const mockMeetingFindUnique = prisma.meeting.findUnique as jest.Mock;
@@ -132,6 +140,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     mockRecordingFindUnique.mockResolvedValue({
       status: "READY",
       removedAt: null,
+      meeting: { occurrence: { startsAt: SESSION_START } },
     });
   });
 
@@ -411,7 +420,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         consultantName: "Dr. Rao",
       }),
       "recording.ready:rec-existing-ready",
-      { deferAttempt: true, entityRef: "recording:rec-existing-ready" },
+      { tx: mockPrismaTx, entityRef: "recording:rec-existing-ready" },
     );
     expect(mockNotifyRecordingAvailable.mock.calls[0][1]).not.toHaveProperty(
       "recordingUrl",
@@ -783,7 +792,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       ["attendee-existing"],
       expect.any(Object),
       "recording.ready:rec-already-persisted",
-      { deferAttempt: true, entityRef: "recording:rec-already-persisted" },
+      { tx: mockPrismaTx, entityRef: "recording:rec-already-persisted" },
     );
   });
 
@@ -864,7 +873,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       ["attendee-1"],
       expect.any(Object),
       "recording.ready:rec-seg-2",
-      { deferAttempt: true, entityRef: "recording:rec-seg-2" },
+      { tx: mockPrismaTx, entityRef: "recording:rec-seg-2" },
     );
   });
 

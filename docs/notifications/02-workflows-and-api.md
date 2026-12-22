@@ -249,11 +249,11 @@ An announcement reaches inboxes only when the admin ticks "Also post to every us
 
 ### Disputes, Recordings
 
-| Workflow ID           | Trigger Function                               | Recipients   | Payload Type       |
-| --------------------- | ---------------------------------------------- | ------------ | ------------------ |
-| `dispute-created`     | `notifyDisputeCreated(userIds[], payload)`     | Both parties | `DisputePayload`   |
-| `dispute-resolved`    | `notifyDisputeResolved(userIds[], payload)`    | Both parties | `DisputePayload`   |
-| `recording-available` | `notifyRecordingAvailable(userIds[], payload)` | Both parties | `RecordingPayload` |
+| Workflow ID           | Trigger Function                               | Recipients                | Payload Type       |
+| --------------------- | ---------------------------------------------- | ------------------------- | ------------------ |
+| `dispute-created`     | `notifyDisputeCreated(userIds[], payload)`     | Both parties              | `DisputePayload`   |
+| `dispute-resolved`    | `notifyDisputeResolved(userIds[], payload)`    | Both parties              | `DisputePayload`   |
+| `recording-available` | `notifyRecordingAvailable(userIds[], payload)` | The seats playback admits | `RecordingPayload` |
 
 **DisputePayload**: `disputeId?`, `amount` (formatted), `amountPaise`, `currency`, `reason?`, `status?`, `consultantName?`, `consulteeName?`, `dashboardUrl`. Callers pass `DisputeInput`.
 
