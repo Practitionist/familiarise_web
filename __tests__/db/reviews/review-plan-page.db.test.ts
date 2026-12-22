@@ -271,7 +271,11 @@ async function oneToOnePlanReview(
   tx: Tx,
   hostId: string,
   kind: OneToOneKind,
-  plan: { visibility: "PUBLIC" | "ORG_ONLY"; archivedAt?: Date },
+  plan: {
+    visibility: "PUBLIC" | "ORG_ONLY" | "ORG_AND_PUBLIC";
+    archivedAt?: Date;
+    organizationId?: string;
+  },
   rating: number,
 ): Promise<string> {
   const who = await learner(tx);
@@ -421,6 +425,54 @@ describe("an organisation-only plan's reviews on the expert's public readers", (
     expect(out.memberPage.firstPage.reviews.map((r) => r.id)).toEqual([
       out.ids.orgOnly,
     ]);
+  });
+});
+
+describe("an organisation's consultation plan turned organisation-only", () => {
+  it("takes its review off the expert's public list and leaves the published score as it was", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const hostId = await expert(tx);
+      for (let i = 0; i < 4; i++)
+        await oneToOne(tx, hostId, 5, { amountPaise: PRICE });
+      const reviewId = await oneToOnePlanReview(
+        tx,
+        hostId,
+        "consultation",
+        { visibility: "ORG_AND_PUBLIC", organizationId: randomUUID() },
+        1,
+      );
+      const read = async () => {
+        await recomputeConsultantRating(tx, hostId, NOW);
+        const list = await readPublicReviewsPage(
+          tx,
+          publicExpertReviewsWhere({ expertProfileId: hostId }),
+        );
+        return {
+          listed: list.reviews.some((r) => r.id === reviewId),
+          total: list.reviews.length,
+          score: await tx.expertProfile.findUniqueOrThrow({
+            where: { id: hostId },
+            select: { publishedRating: true, ratedReviewerCount: true },
+          }),
+        };
+      };
+      const before = await read();
+      await tx.consultationPlan.updateMany({
+        where: { expertProfileId: hostId },
+        data: { visibility: "ORG_ONLY" },
+      });
+      return { before, after: await read() };
+    });
+    expect(out.before).toMatchObject({
+      listed: true,
+      total: 5,
+      score: { publishedRating: 4.2, ratedReviewerCount: 5 },
+    });
+    expect(out.after).toEqual({
+      listed: false,
+      total: 4,
+      score: out.before.score,
+    });
   });
 });
 
