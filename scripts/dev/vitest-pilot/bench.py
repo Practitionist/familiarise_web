@@ -1,4 +1,4 @@
-# Times the pilot files under Jest and Vitest, cold, alternating, on one machine (Linux only).
+# Times one set of files under several Jest and Vitest set-ups, cold, alternating, on one machine (Linux only).
 # Usage: python3 scripts/dev/vitest-pilot/bench.py   (from the repository root)
 import os
 import shutil
@@ -6,16 +6,33 @@ import subprocess
 import tempfile
 import time
 
-FILES = open("scripts/dev/vitest-pilot/files.txt").read().split()
-TWINS = [f.replace(".test.", ".vt.test.") for f in FILES]
+def paths(name):
+    return open(f"scripts/dev/vitest-pilot/{name}.txt").read().split()
+
+
+def twins(files):
+    return [f.replace(".test.", ".vt.test.") for f in files]
+
+
+FILES = paths("all")
+ELIGIBLE = paths("eligible")
 CORES = os.cpu_count()
 # Jest's own default, which is what the CI jobs run with.
 WORKERS = max(CORES - 1, 1)
 JEST_CACHE = tempfile.mkdtemp()
 VITE_CACHES = ["node_modules/.vite", "node_modules/.vite-temp", "node_modules/.vitest-cache", ".vitest"]
+JEST = ["node_modules/.bin/jest", "--coverage=false", f"--maxWorkers={WORKERS}", f"--cacheDirectory={JEST_CACHE}"]
+VITEST = ["node_modules/.bin/vitest", "run", f"--maxWorkers={WORKERS}"]
+SPLIT = ["-c", "vitest.split.config.mts"]
+SHARED = {"ELIGIBLE": "scripts/dev/vitest-pilot/eligible.txt"}
 RUNS = {
-    "jest": (["node_modules/.bin/jest", "--coverage=false", f"--maxWorkers={WORKERS}", f"--cacheDirectory={JEST_CACHE}", "--runTestsByPath", *FILES], [JEST_CACHE]),
-    "vitest": (["node_modules/.bin/vitest", "run", f"--maxWorkers={WORKERS}", *TWINS], VITE_CACHES),
+    "a-jest": ([*JEST, "--runTestsByPath", *FILES], [JEST_CACHE], {}),
+    "a-vitest-vmForks": ([*VITEST, *twins(FILES)], VITE_CACHES, {}),
+    "b-jest-split": ([*JEST, "-c", "jest.split.config.ts"], [JEST_CACHE], {}),
+    "b-vitest-split": ([*VITEST, *SPLIT], VITE_CACHES, {}),
+    "c-vitest-split-shared-threads": ([*VITEST, *SPLIT], VITE_CACHES, SHARED),
+    "eligible-only-shared-threads": ([*VITEST, *SPLIT, "--project", "shared"], VITE_CACHES, SHARED),
+    "eligible-only-vmForks": ([*VITEST, *twins(ELIGIBLE)], VITE_CACHES, {}),
 }
 
 
@@ -45,12 +62,12 @@ def pss_kb(pid):
 
 print(f"cores={CORES} workers={WORKERS} files={len(FILES)}", flush=True)
 for number in (1, 2, 3):
-    for name, (command, caches) in RUNS.items():
+    for name, (command, caches, extra) in RUNS.items():
         for cache in caches:
             shutil.rmtree(cache, ignore_errors=True)
         with tempfile.TemporaryFile("w+") as log:
             started = time.time()
-            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "NO_COLOR": "1", **extra})
             peak = 0
             while process.poll() is None:
                 peak = max(peak, sum(pss_kb(p) for p in tree(process.pid)))

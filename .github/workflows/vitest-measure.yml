@@ -1,0 +1,21 @@
+# Temporary measurement on a GitHub runner; this branch is never merged.
+name: Vitest measure
+permissions:
+  contents: read
+on:
+  push:
+    branches: [claude/vitest-measure]
+jobs:
+  bench:
+    name: Set-ups side by side
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-app
+
+      - name: Three cold runs of each, alternating
+        run: python3 scripts/dev/vitest-pilot/bench.py
