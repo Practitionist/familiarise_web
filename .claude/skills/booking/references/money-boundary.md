@@ -367,6 +367,13 @@ gate a concurrent writer walked through:
   beside it use the same subtraction for parity. (`revalidateConflicts` on
   `ScheduleValidationService` is the allocator's equivalent, not checkout's — do not
   cite it here.)
+- The buyer's own calendar for a webinar or class seat, under the lock and again
+  in the commit (the one that closes the race). `seatSessionsToClear`
+  (`lib/payments/checkout/seat-sessions.ts`) names the sessions: those the seat
+  is sold, plus any under way, because capture still refuses on it.
+  `findConsulteeOverlaps` asks about all of them in one read and returns the ones
+  that clash. Checkout must never accept a clash the capture
+  (`heldSeatRefusal`) refuses: the buyer would pay and be refunded.
 - The lock grant, renewed at the top of every Serializable attempt; lost
   ownership aborts the attempt.
 - As of wave 5 (#1319, B2B gap 3) the **org funding context** — the org's
@@ -904,6 +911,10 @@ and reverses the refunded share.
 
 ## Deprecated & Superseded Approaches
 
+- **One calendar check per class session.** Checkout once looped over every
+  non-cancelled session, held ones included, at two reads each: a late joiner was
+  refused for a session already over, and a long class could run out of time.
+  Pass the whole list to `assertConsulteeHasNoOverlappingSession`.
 - **The unbound older client.** A booking cancel without `expectedRefundPaise` was
   once accepted at the server's own quote. It is refused with
   `REFUND_QUOTE_REQUIRED` now, as a seat leave and a trial cancel are.
