@@ -16,6 +16,7 @@ import {
   CollaboratorUnavailableError,
   ConsultantScheduleConflictError,
 } from "@/lib/collaborators/availability";
+import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { PickedTimesBookedError } from "@/utils/scheduling-engine/errors";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
@@ -128,6 +129,57 @@ describe("the auto search", () => {
 
   it("takes the hour a tentative draft session sits on", async () => {
     expect(await search([editorDraft()])).toEqual(hour(SESSION.startsAt));
+  });
+});
+
+describe("a draft adding to its own saved sessions, nothing of its own left out", () => {
+  const halfHours = (startsAt: Date) => [
+    startsAt,
+    new Date(startsAt.getTime() + 30 * 60 * 1000),
+  ];
+  const picked = (appointments: Row[], atoms: Date[]) =>
+    new ScheduleValidationService(readerDb(appointments)).revalidateConflicts(
+      atoms,
+      HOST.userId,
+      [],
+      undefined,
+      [],
+      HOST.profileId,
+    );
+
+  it("takes a hand pick beside its sessions and refuses one on top of them", async () => {
+    const draft = [placedDraft()];
+    expect((await picked(draft, halfHours(SESSION.endsAt))).isValid).toBe(true);
+    expect((await picked(draft, SESSION_ATOMS)).isValid).toBe(false);
+  });
+
+  it("auto-schedules the next session on a free time, never on a saved one", async () => {
+    const draft = placedDraft();
+    const placed = await findAvailableSlots(
+      readerDb([draft]),
+      {
+        userId: HOST.userId,
+        scheduleType: "CUSTOM",
+        availabilityWindowsWeekly: [],
+        availabilityWindowsCustom: [
+          {
+            id: "custom-1",
+            startsAt: SESSION.startsAt,
+            endsAt: new Date(SESSION.endsAt.getTime() + 60 * 60 * 1000),
+          },
+        ],
+        hasCustomRows: true,
+      },
+      2,
+      2,
+      "class",
+      { sessionDurationInHours: 1, sessionsPerWeek: 2, totalSessions: 2 },
+      [],
+      [draft] as unknown as AppointmentWithSlots[],
+      undefined,
+      HOST.profileId,
+    );
+    expect(placed).toEqual(halfHours(SESSION.endsAt));
   });
 });
 
