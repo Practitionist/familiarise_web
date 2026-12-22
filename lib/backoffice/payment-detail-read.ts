@@ -9,6 +9,7 @@ import {
   DISCOUNT_CODE_SUMMARY_SELECT,
   FUNDING_LEG_SUMMARY_SELECT,
 } from "@/lib/data/payments-select";
+import { isDevelopmentMockPayment } from "@/lib/payments/operations/mock";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 
@@ -89,6 +90,7 @@ export async function readPaymentDetail(paymentId: string) {
   const { appointment, earnings, ...payment } = row;
   return {
     ...withSettlementCurrency(payment),
+    isMockPayment: isDevelopmentMockPayment(payment),
     refunds: payment.refunds.map(withSettlementCurrency),
     disputes: payment.disputes.map(withSettlementCurrency),
     appointment: appointment && {

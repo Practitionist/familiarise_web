@@ -84,7 +84,7 @@ ${
 }
 <p class="sub">Record these numbers on issue #874 using the table in
 docs/enterprise/50-operations/09-load-gate-runbook.md, then run the cleanup
-script. The target shares the production database.</p>
+script. The run wrote real rows to the target's database.</p>
 </body></html>`;
 }
 

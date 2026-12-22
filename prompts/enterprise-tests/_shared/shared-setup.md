@@ -89,7 +89,7 @@ approved psql session); the QA agent must not run it. Use the prefix
 `test-2026-{YYYYMMDD}-{slug}` so cleanup is one line.
 
 ```sql
--- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
+-- operator-run in the Supabase SQL editor; project familiarise-dev
 INSERT INTO "Organization"
     (id, slug, name, status, "canSponsor", "canHost", "createdAt", "updatedAt")
   VALUES (
@@ -314,7 +314,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `HrisEmployeeMap` | `"HrisEmployeeMap"` | |
 | `PaymentLeg` | `"PaymentLeg"` | Stackable funding |
 
-**Supabase Project ID:** `pzmbxqdgibfkhjwzeprf`
+**Supabase project:** `familiarise-dev` (take its id from `list_projects`; ids are not written in the repository). The `supabase` server in `.mcp.json.example` is tied, read-only, to the production project, so do not use it for this suite.
 
 ---
 
@@ -329,7 +329,7 @@ curl -sf http://localhost:3000/api/health | jq .
 ```ts
 // 2. Supabase reachable via MCP
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<familiarise-dev-project-id>",
   query: "SELECT count(*) FROM \"organizations\";"
 })
 // Expected: count >= 4 (seed cohort)
@@ -344,7 +344,7 @@ npx prisma migrate status
 ```ts
 // 4. Round-3 schema present
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<familiarise-dev-project-id>",
   query: "SELECT column_name FROM information_schema.columns
           WHERE (table_name = 'Organization' AND column_name IN ('invoiceNumberPrefix', 'escalationContactEmail'))
              OR (table_name = 'OrganizationMsmeInfo' AND column_name = 'msmeStatus');"

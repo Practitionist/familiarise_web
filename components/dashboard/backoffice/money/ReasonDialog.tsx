@@ -35,6 +35,7 @@ export function ReasonDialog({
   canConfirm = true,
   onConfirm,
   requireTyped,
+  confirmFor,
   warning,
   children,
 }: Readonly<{
@@ -51,12 +52,19 @@ export function ReasonDialog({
   onConfirm: (reason: string, typed?: string) => void;
   /** Confirm stays off until the operator types exactly this. */
   requireTyped?: string;
+  /** What the typed word confirms; when it changes, the typed word is cleared. */
+  confirmFor?: string;
   /** What the action does and whether it can be undone, shown as a destructive banner. */
   warning?: ReactNode;
   children?: ReactNode;
 }>) {
   const [reason, setReason] = useState("");
   const [typed, setTyped] = useState("");
+  const [typedFor, setTypedFor] = useState(confirmFor);
+  if (typedFor !== confirmFor) {
+    setTypedFor(confirmFor);
+    setTyped("");
+  }
   // A parent closing the dialog (success, Cancel) must not leave this
   // reason or word for the next door.
   useEffect(() => {

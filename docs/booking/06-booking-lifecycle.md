@@ -414,7 +414,7 @@ If found, it marks that trial as `CONVERTED` and links it to the new subscriptio
 
 #### Source References
 
-- `handleSubscriptionCheckout()`: `lib/payments/checkout/handlers/subscription.ts`, which also holds the duplicate-subscription refusal and the placeholder appointment creation
+- `handleSubscriptionCheckout()`: `lib/payments/checkout/handlers/subscription.ts`, which also holds the placeholder appointment creation; the duplicate-subscription refusal is `assertPlanNotHeldWithSessionsLeft` in `lib/payments/checkout/subscription-demand.ts`
 - Trial conversion: `linkCompletedTrialToSubscription()` in `lib/payments/checkout/handlers/subscription.ts`
 - `confirmApprovalStatus()` subscription branch: `lib/payments/webhooks/handlers.ts`
 - Slot allocation: `lib/booking/allocation/`

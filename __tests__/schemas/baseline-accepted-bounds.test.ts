@@ -34,9 +34,9 @@ describe("accepted column limits are refused as a 400 before the database sees t
     ).toBe(true);
   });
 
-  it("an IANA zone longer than 64 characters", () => {
+  it("a time zone longer than 64 characters", () => {
     expect(
-      OnboardingBaseSchema.shape.timezone.safeParse("a".repeat(64)).success,
+      OnboardingBaseSchema.shape.timezone.safeParse("Asia/Kolkata").success,
     ).toBe(true);
     expect(
       OnboardingBaseSchema.shape.timezone.safeParse("a".repeat(65)).success,

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
+import type { HostedSession } from "@/lib/enterprise/removal-obligations";
 import { removeMember } from "@/lib/enterprise/member-removal";
 
 export async function POST(
@@ -14,7 +15,11 @@ export async function POST(
   const respondError = (
     message: string,
     status: number,
-    extra?: { code?: string; counts?: Record<string, number> },
+    extra?: {
+      code?: string;
+      counts?: Record<string, number>;
+      sessions?: readonly HostedSession[];
+    },
   ) => {
     if (acceptsHtml) {
       const target = new URL(
@@ -86,6 +91,7 @@ export async function POST(
       return respondError(err.message, err.httpStatus, {
         code: err.code,
         ...(err.counts && { counts: err.counts }),
+        ...(err.sessions && { sessions: err.sessions }),
       });
     }
     if (err instanceof Error && "httpStatus" in err) {

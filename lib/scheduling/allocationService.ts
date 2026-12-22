@@ -19,6 +19,8 @@ export interface OverlappingAppointmentMeta {
   type: string;
   title: string;
   with?: string;
+  /** The host's own webinar or class that is not published yet. */
+  draft?: boolean;
 }
 
 /** Shape of a raw availability slot returned from the availability-with-allocation API */

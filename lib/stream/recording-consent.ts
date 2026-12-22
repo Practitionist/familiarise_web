@@ -6,25 +6,8 @@ import {
   type AppointmentWithOwnership,
 } from "@/lib/stream/recording-utils";
 
-/**
- * #1134 P1-7 — recording consent.
- *
- * The consultee used to discover a session was being recorded from a passive
- * `REC hh:mm` pill that appeared once recording was already running. No pre-join
- * notice, no way to refuse, no record that anyone had been told.
- *
- * Two regimes, because one rule cannot be honest for both:
- *
- *   1:1   (consultation / subscription / trial) — a genuine opt-out. Declining
- *         does not cost you the session you paid for; it blocks recording. If a
- *         refusal has no effect it is not consent, and a 1:1 here is a career or
- *         health conversation.
- *
- *   GROUP (webinar / class) — notice and acknowledgement. The recording IS the
- *         product: attendees buy the replay, and it was disclosed at purchase.
- *         One attendee cannot veto what 199 others paid for, so declining means
- *         not attending, with a route to a refund.
- */
+// A 1:1 decline blocks recording and costs the learner nothing; a webinar or class
+// recording is part of the purchase, so attendees acknowledge it and cannot veto it.
 
 /** Bump when the notice wording changes materially. Stamped on every decision. */
 export const RECORDING_NOTICE_VERSION = 1;
@@ -121,55 +104,8 @@ export interface RecordingBlock {
   reason?: string;
 }
 
-/**
- * The gate `POST /api/stream/recordings/start` consults.
- *
- * Only 1:1 sessions can be blocked — a group session's recording is the product
- * and its attendees acknowledged rather than consented, so there is nothing to
- * veto.
- *
- * The reason string is deliberately anonymous. Telling a consultant WHICH
- * participant refused would make refusing socially costly, which is the same as
- * not offering the choice.
- */
-/**
- * SCOPE — enforcement is START-TIME ONLY, deliberately, and the contract should
- * not be read as stronger than that.
- *
- * This is the pre-claim half of what ought to be two-part enforcement. It is
- * consulted by `POST /api/stream/recordings/start` before the recording claim,
- * so a session with any DECLINED decision can never BEGIN recording. It does
- * nothing about a decision that changes after a recording is already live.
- *
- * That gap is reachable rather than theoretical. `recordRecordingConsent`
- * upserts, so a participant who granted in the lobby can switch to DECLINED at
- * any point, and a participant who joins late can decline while a recording the
- * host started earlier keeps running. In the OPT_OUT regime that means a refusal
- * has no effect for the remainder of the session, which is not what "opt out"
- * promises.
- *
- * Closing it means the decline path reading `Meeting.isRecording` and, if
- * a recording is live, stopping it through the same route the stop endpoint uses
- * and clearing `isRecording` / `recordingStartedAt` / `recordingStartedBy`. That
- * is a product decision, not a refactor: it hands any participant the ability to
- * terminate a host's in-progress recording mid-call, and the failure mode of
- * getting it wrong is a consultant losing a session they believed was recorded.
- * It is tracked rather than guessed at.
- *
- * SECOND, LOUDER SCOPE LIMIT — this gate guards an HTTP ROUTE, not Stream.
- *
- * `POST /api/stream/recordings/start` is the only caller, and a participant who
- * can reach the Stream SDK directly does not go through it. On the LIVE call
- * type, `call_member` — the role a 1:1 learner is granted at join — still
- * holds `start-recording` and `stop-recording`, so `call.startRecording()` from
- * devtools walks straight past this 409.
- *
- * #1136 ships `scripts/stream/ensure-call-type-grants.ts`, which strips both
- * permissions from `user`, `guest` AND `call_member`. That script is an OPERATOR
- * ACTION and merging #1136 does not run it. Until someone runs it with `--apply`
- * against the shared Stream app, this consent feature is advisory. Verify with
- * the dry run before believing otherwise; it prints the live grants.
- */
+// Read before a start; a decline during a live recording is stopped by the consent route.
+// The reason names nobody, and no participant's call role may record (`CALL_ROLE_GRANTS`).
 export async function getRecordingBlock(
   meetingId: string,
   appointment: AppointmentWithOwnership | null | undefined,

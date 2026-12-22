@@ -2,22 +2,16 @@
 // entitlement, plus the placeholder wrapper the payment hangs on.
 
 import { recordParticipants } from "@/lib/booking/participants";
-import {
-  appendCreationHistory,
-  LIVE_SUBSCRIPTION_STATUSES,
-} from "@/lib/booking/transitions";
+import { appendCreationHistory } from "@/lib/booking/transitions";
 import { convertCompletedTrial } from "@/lib/trials/conversion";
 import { assertExpertTakesDirectCheckout } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
-import {
-  soldTermsOf,
-  subscriptionEntitlement,
-} from "@/lib/booking/entitlement";
 import { AppointmentsType, Prisma, AppointmentStatus } from "@prisma/client";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import type { SubscriptionCheckoutResult } from "@/lib/payments/checkout/schema";
 import {
+  assertPlanNotHeldWithSessionsLeft,
   assertSubscriptionDemandRoom,
   resolveSubscriptionPurchase,
 } from "@/lib/payments/checkout/subscription-demand";
@@ -53,71 +47,9 @@ export async function handleSubscriptionCheckout(
     data.schedulingPeriodStartsAt || data.renewsSubscriptionId,
   );
 
-  // #1766 — the double-buy guard follows the entitlement, not the window: a
-  // live row with sessions left blocks; a spent one is a renewal-as-repurchase.
-  // #1743 — exclude the priorSubscription being explicitly renewed.
-  const liveRows = await tx.mentorship.findMany({
-    where: {
-      mentorshipPlanId: plan.id,
-      requestedById: learnerProfileId,
-      deletedAt: null,
-      status: { in: LIVE_SUBSCRIPTION_STATUSES },
-      ...(priorSubscription ? { id: { not: priorSubscription.id } } : {}),
-    },
-    select: {
-      sessionsTotal: true,
-      sessionsPerWeek: true,
-      sessionsRefunded: true,
-      schedulingPeriodStartsAt: true,
-      schedulingTimezone: true,
-      planEndsAt: true,
-      mentorshipPlan: {
-        select: {
-          totalSessions: true,
-          sessionsPerWeek: true,
-          durationInMonths: true,
-        },
-      },
-      appointment: {
-        select: {
-          occurrences: {
-            select: {
-              startsAt: true,
-              endsAt: true,
-              completionStatus: true,
-              isTentative: true,
-              deletedAt: true,
-            },
-          },
-        },
-      },
-    },
-  });
-  const sessionsLeft = liveRows.reduce(
-    (max, row) =>
-      Math.max(
-        max,
-        subscriptionEntitlement({
-          ...soldTermsOf(row),
-          occurrences: row.appointment?.occurrences ?? [],
-          schedulingPeriodStartsAt: row.schedulingPeriodStartsAt,
-          schedulingTimezone: row.schedulingTimezone,
-          planEndsAt: row.planEndsAt,
-        }).remaining,
-      ),
-    0,
-  );
-  if (sessionsLeft > 0) {
-    throw Object.assign(
-      new Error(
-        `You already have this plan with ${sessionsLeft} session${sessionsLeft === 1 ? "" : "s"} left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.`,
-      ),
-      { httpStatus: 409, code: "SUBSCRIPTION_ALREADY_ACTIVE" },
-    );
-  }
-
-  // Authoritative: orchestrate pre-checks before the gateway mint, and this
-  // re-check under the same lock sees any sale committed since.
+  // Authoritative: orchestrate pre-checks both before the gateway mint, and
+  // these re-checks under the same lock see any sale committed since.
+  await assertPlanNotHeldWithSessionsLeft(tx, purchase, learnerProfileId);
   await assertSubscriptionDemandRoom(tx, purchase, learnerProfileId);
 
   // Create subscription - consultant will allocate slots via Requests tab

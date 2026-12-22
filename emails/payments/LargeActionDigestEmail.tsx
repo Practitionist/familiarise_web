@@ -19,7 +19,7 @@ export interface LargeActionLine {
   operator: string;
   target: string;
   reason: string;
-  /** A gateway door's failure or unrecorded outcome, in words; null otherwise. */
+  /** A gateway door's failure, unrecorded outcome or pending money, in words; null otherwise. */
   outcome: string | null;
 }
 

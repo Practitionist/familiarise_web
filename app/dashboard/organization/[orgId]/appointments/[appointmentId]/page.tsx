@@ -4,11 +4,13 @@ import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { canActForOrg, isOrgFundedByOrg } from "@/lib/booking/org-actor";
 import {
-  CANCELLABLE_FROM,
-  RESCHEDULABLE_FROM,
-} from "@/lib/booking/transitions";
+  canActForOrg,
+  isOrgFundedByOrg,
+  mayCancelForOrg,
+} from "@/lib/booking/org-actor";
+import { onOrgPlanWhere } from "@/lib/enterprise/hosted-sessions";
+import { RESCHEDULABLE_FROM } from "@/lib/booking/transitions";
 import {
   appointmentViewerSides,
   readAppointmentDetail,
@@ -24,7 +26,7 @@ import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 import DetailPageClient from "./DetailPageClient";
 import { DelivererDetailClient } from "./DelivererDetailClient";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
-import { DisplayZoneProvider } from "@/lib/time/zoned-format";
+import { SwitchableZoneProvider } from "@/lib/time/zoned-format";
 import { OrgActorDetail, type OrgActorDetailProps } from "./OrgActorDetail";
 import { orgActorStatusFacts } from "@/lib/appointments/org-actor-status";
 
@@ -103,8 +105,8 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
  *      now get the consultant detail, kept inside the org dashboard.
  *   3. Operators — `operations.read` sees the ADR 20 metadata the Everyone list
  *      shows; the funding org's payer-side actors may also cancel or ask to
- *      reschedule a 1:1 booking from it (Q11, split by `canActForOrg`), as the API
- *      allows via `isOrgAdminOfAppointment`.
+ *      reschedule a 1:1 booking from it (`canActForOrg`), and the organisation
+ *      that owns the plan cancels any booking on it (`catalog.manage`).
  *
  * Both ids come from the URL and neither constrains the other, so the page
  * first proves membership, then that the appointment is THIS org's, and only
@@ -166,28 +168,28 @@ export default async function OrgAppointmentDetailPage({
       appointment.participants.some((seat) => seat.userId === userId));
   if (owns) {
     return (
-      <DisplayZoneProvider zone={viewerZone.zone}>
+      <SwitchableZoneProvider zone={viewerZone.zone}>
         <DetailPageClient
           orgId={orgId}
           appointmentId={appointmentId}
           consulteeId={profile.id}
           readOnly={suspended}
         />
-      </DisplayZoneProvider>
+      </SwitchableZoneProvider>
     );
   }
 
   // 2. The caller delivers it (plan consultant or accepted collaborator).
   if (expertProfile && appointmentViewerSides(userId, detail).asConsultant) {
     return (
-      <DisplayZoneProvider zone={viewerZone.zone}>
+      <SwitchableZoneProvider zone={viewerZone.zone}>
         <DelivererDetailClient
           orgId={orgId}
           appointmentId={appointmentId}
           consultantId={expertProfile.id}
           readOnly={suspended}
         />
-      </DisplayZoneProvider>
+      </SwitchableZoneProvider>
     );
   }
 
@@ -211,6 +213,10 @@ export default async function OrgAppointmentDetailPage({
 
   const booking = appointment.consultation ?? appointment.mentorship;
   const status = booking?.status ?? null;
+  const onOrgPlan =
+    (await prisma.appointment.count({
+      where: { id: appointmentId, ...onOrgPlanWhere(orgId) },
+    })) > 0;
   const fundedByOrg =
     booking !== null
       ? await isOrgFundedByOrg(
@@ -234,12 +240,12 @@ export default async function OrgAppointmentDetailPage({
       orgName={access.org.name}
       appointmentId={appointmentId}
       meta={toMetadata(appointment)}
-      canCancel={
-        mayCancel &&
-        status !== null &&
-        fundedByOrg &&
-        CANCELLABLE_FROM.includes(status)
-      }
+      canCancel={mayCancelForOrg(access.member, {
+        status,
+        eventStatus: (appointment.webinar ?? appointment.class)?.status ?? null,
+        fundedByOrg,
+        onOrgPlan,
+      })}
       canReschedule={
         mayReschedule &&
         status !== null &&

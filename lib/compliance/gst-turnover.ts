@@ -11,6 +11,7 @@ import type { Db } from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { istFinancialYearStart } from "@/lib/compliance/ist-period";
+import { NOT_DEVELOPMENT_MOCK_WHERE } from "@/lib/payments/operations/mock";
 
 /** CGST s.22 aggregate-turnover threshold for a services supplier: ₹20,00,000. */
 export const GST_REGISTRATION_THRESHOLD_PAISE = 200_000_000;
@@ -26,21 +27,21 @@ export interface GstTurnoverCheck {
 }
 
 /**
- * Succeeded sales in the current financial year: by capture time, else creation
- * time for rails confirmed at checkout. A re-mint resets capturedAt. Checkout flags
- * its no-instrument sales (wallet, invoice, credits) as mock too; a flagged gateway
- * row is a development mock. A licensed seat is billed by its licence invoice, so
- * its booking payment, which keeps the list price, is not a sale here.
+ * Succeeded sales in the current financial year, except development mocks: by
+ * capture time, else creation time for rails confirmed at checkout. A re-mint
+ * resets capturedAt. A licensed seat is billed by its licence invoice, so its
+ * booking payment, which keeps the list price, is not a sale here.
  */
 export function financialYearPaymentWhere(financialYearStart: Date) {
   return {
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
     AND: [
+      NOT_DEVELOPMENT_MOCK_WHERE,
       {
         OR: [
-          { isMockPayment: false },
-          { paymentMethod: "NONE", legs: { none: { source: "LICENSE" } } },
+          { paymentMethod: { not: "NONE" } },
+          { legs: { none: { source: "LICENSE" } } },
         ],
       },
     ],

@@ -16,7 +16,13 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
 import prisma from "@/lib/prisma";
+import type { Tx } from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import { findWindowOutsideCohostHours } from "@/lib/collaborators/availability";
+import {
+  atomIndex,
+  singleSessionOptions,
+} from "@/lib/scheduling/single-session-options";
 
 const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
@@ -436,6 +442,42 @@ describe("an event's own sessions on a move", () => {
     for (const and of busyWheres()) expect(and).not.toContainEqual(notMoving);
     expect(other.headers.get("ETag")).not.toBe(own.headers.get("ETag"));
   });
+
+  it("frees them for a host planning the class again, at the booking lead time", async () => {
+    (prisma.class.findFirst as jest.Mock).mockResolvedValue({
+      appointment: { id: "appt-class" },
+      classPlan: { collaborators: [] },
+    });
+    const query = `${DAY_QUERY}&classId=class-1&replan=1`;
+    const ownSessions = { id: { not: "appt-class" } };
+    const busyWheres = () =>
+      mockedAppointments.mock.calls.map(
+        ([args]: [{ where: { AND: unknown[] } }]) => args.where.AND,
+      );
+
+    mockedSession.mockResolvedValue({
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
+    });
+    const own = await GET(request(query), { params });
+    expect(own.status).toBe(200);
+    expect(busyWheres().length).toBeGreaterThan(0);
+    for (const and of busyWheres()) expect(and).toContainEqual(ownSessions);
+    // Planning again is not a move: the cells keep the booking lead, not 24 hours.
+    const plain = await GET(request(`${DAY_QUERY}&classId=class-1`), {
+      params,
+    });
+    expect((await own.json()).leadMs).toBe((await plain.json()).leadMs);
+
+    mockedAppointments.mockClear();
+    mockedSession.mockResolvedValue({
+      user: { id: "user-other", expertProfileId: "consultant-2" },
+    });
+    const other = await GET(request(query), { params });
+    expect(other.status).toBe(200);
+    for (const and of busyWheres()) {
+      expect(and).not.toContainEqual(ownSessions);
+    }
+  });
 });
 
 describe("a co-host's published hours", () => {
@@ -497,6 +539,51 @@ describe("a co-host's published hours", () => {
       "09:00",
       "09:30",
     ]);
+  });
+
+  it("agrees with the move's own check on every start of the day, inside the host's hours or not", async () => {
+    const res = await GET(request(`${query}&coHostClosed=1`), { params });
+    const { data } = (await res.json()) as {
+      data: Parameters<typeof atomIndex>[0];
+    };
+    const dayStartMs = Date.parse("2026-09-07T00:00:00.000Z");
+    const options = singleSessionOptions({
+      atoms: atomIndex(data),
+      dayStartMs,
+      dayEndMs: dayStartMs + 23 * 60 * 60 * 1000,
+      sessionMinutes: 60,
+      notBeforeMs: dayStartMs,
+    });
+    const { classPlan } = await (prisma.class.findFirst as jest.Mock)();
+    const [{ expertProfile: coHost }] = classPlan.collaborators;
+    const db = {
+      collaborator: { findMany: async () => classPlan.collaborators },
+      expertProfile: { findUnique: async () => coHost },
+      availabilityWindowCustom: {
+        findMany: async () => coHost.availabilityWindowsCustom,
+      },
+    } as unknown as Tx;
+    const refused = await Promise.all(
+      options.map(async (o) =>
+        Boolean(
+          await findWindowOutsideCohostHours(db, {
+            planType: "CLASS",
+            planId: "plan-1",
+            windows: [
+              { startsAt: new Date(o.startMs), endsAt: new Date(o.endMs) },
+            ],
+          }),
+        ),
+      ),
+    );
+    expect(options.map((o) => !o.selectable)).toEqual(refused);
+    // 10:00, 10:30 and 11:00 are the only hours the co-host publishes whole.
+    expect(options.filter((o) => o.selectable)).toHaveLength(3);
+  });
+
+  it("sends a co-host's closed time beyond the host's hours only when asked", async () => {
+    const plain = await cellsOf(await GET(request(query), { params }));
+    expect(plain.some((c) => "hostClosed" in c)).toBe(false);
   });
 
   it("names the co-host only for a viewer who already sees names", async () => {
@@ -1278,6 +1365,68 @@ describe("host-only cell flags", () => {
     });
   });
 
+  describe("a draft class's placed session", () => {
+    /** The host's class 10:30–11:30, with one confirmed session. */
+    function classSession(
+      status: "DRAFT" | "SCHEDULED",
+      ownerProfileId = CONSULTANT_ID,
+    ) {
+      return {
+        ...hostSession(
+          "class-appt",
+          "2026-09-07T10:30:00.000Z",
+          "2026-09-07T11:30:00.000Z",
+        ),
+        appointmentType: "CLASS",
+        consultation: null,
+        class: {
+          status,
+          classPlan: { title: "Spanish B1", expertProfileId: ownerProfileId },
+        },
+      };
+    }
+    const PLAIN = { id: "class-appt", type: "CLASS", title: "Spanish B1" };
+
+    it.each([
+      ["the owning expert", OWNER],
+      ["staff", STAFF],
+    ])("is booked and marked as a draft for %s", async (_who, session) => {
+      mockedSession.mockResolvedValue(session);
+      mockedAppointments.mockResolvedValue([classSession("DRAFT")]);
+      const { cells } = await read(DETAIL_QUERY);
+
+      for (const time of ["10:30", "11:00"]) {
+        expect(at(cells, time)).toMatchObject({
+          bookingStatus: "fully-booked",
+          overlappingAppointments: [{ ...PLAIN, draft: true }],
+        });
+      }
+    });
+
+    it.each([
+      ["a published class", classSession("SCHEDULED")],
+      ["a draft the expert co-hosts", classSession("DRAFT", "another-host")],
+    ])("reads %s as booked and nothing more", async (_what, appointment) => {
+      mockedSession.mockResolvedValue(OWNER);
+      mockedAppointments.mockResolvedValue([appointment]);
+      const { cells } = await read(DETAIL_QUERY);
+
+      expect(at(cells, "10:30")?.overlappingAppointments).toEqual([PLAIN]);
+    });
+
+    it("is plain busy time to everyone else, with no sign of a draft", async () => {
+      mockedAppointments.mockResolvedValue([classSession("DRAFT")]);
+      const { body, cells } = await read(DAY_QUERY);
+
+      expect(at(cells, "10:30")).toMatchObject({
+        isAllocated: true,
+        bookingStatus: "fully-booked",
+      });
+      expect(at(cells, "10:30")).not.toHaveProperty("overlappingAppointments");
+      expect(JSON.stringify(body).toLowerCase()).not.toContain("draft");
+    });
+  });
+
   describe("every other viewer", () => {
     /** The cell a session outside the hours has always produced, key for key. */
     const PUBLIC_UNCOVERED_CELL = {
@@ -1362,7 +1511,7 @@ describe("host-only cell flags", () => {
         ),
         "utf8",
       );
-      expect(marker).toContain('const MARKER_VERSION = "av6";');
+      expect(marker).toContain('const MARKER_VERSION = "av7";');
     });
   });
 });

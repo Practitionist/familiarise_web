@@ -17,6 +17,9 @@ export const fakes = {
   configured: jest.fn(() => true),
   queryChannels: jest.fn(),
   deleteChannels: jest.fn(),
+  getTask: jest.fn(),
+  /** The one raw endpoint the job posts to: Stream's list of soft-deleted channels. */
+  post: jest.fn(),
   systemMessage: jest.fn(async (..._a: unknown[]) => true),
   standing: jest.fn(async (..._a: unknown[]) => true),
   sentry: jest.fn(),
@@ -31,10 +34,8 @@ export const fakes = {
   staff: jest.fn(async () => [] as { id: string }[]),
   upsert: jest.fn(async (..._a: unknown[]) => ({ droppedIds: [] as string[] })),
   channels: new Map<string, FakeChannel>(),
-  /** The row the lock reads: `SELECT revision, purgedAt … FOR UPDATE`. */
-  lock: jest.fn(async (..._a: unknown[]) => [
-    { revision: 3, purgedAt: null as Date | null },
-  ]),
+  /** The row the lock reads `FOR UPDATE`: revision 3 and the delete the run last saved. */
+  lock: jest.fn(async (_sql: unknown, id?: unknown) => [lockedRow(id)]),
   /** A DM's two `User` rows a reopen or create shares; both unerased by default. */
   pair: jest.fn(async (..._a: unknown[]) => [
     { erasedAt: null as Date | null },
@@ -44,6 +45,24 @@ export const fakes = {
   /** Events the open route looks up, by id; an id not here is a live, scheduled event. */
   events: new Map<string, { status: string; deletedAt: Date | null }>(),
 };
+
+/** The locked row as the run's own writes left it. */
+export function lockedRow(id: unknown, revision = 3) {
+  const read = worldRows.find((r) => r.id === id);
+  const row = {
+    revision,
+    purgedAt: (read?.purgedAt ?? null) as Date | null,
+    purgeStartedAt: (read?.purgeStartedAt ?? null) as Date | null,
+    purgeTaskId: (read?.purgeTaskId ?? null) as string | null,
+  };
+  for (const [{ where, data }] of fakes.rows.updateMany.mock.calls) {
+    if (where.id !== id) continue;
+    for (const key of ["purgedAt", "purgeStartedAt", "purgeTaskId"] as const) {
+      if (key in data) Object.assign(row, { [key]: data[key] });
+    }
+  }
+  return row;
+}
 
 export type FakeChannel = ReturnType<typeof fakeChannel>;
 
@@ -102,6 +121,8 @@ export function record(id: string, extra: Record<string, unknown> = {}) {
     frozenAt: null,
     frozenReason: null,
     purgedAt: null,
+    purgeStartedAt: null,
+    purgeTaskId: null,
     streamCreatedAt: new Date(NOW - DAY),
     createdAt: new Date(NOW - DAY),
     ...extra,
@@ -130,12 +151,15 @@ export function desired(
   };
 }
 
+let worldRows: ReturnType<typeof record>[] = [];
+
 /** Rows the job reads, the state each should reach, and the channels Stream holds. */
 export function world(
   rows: ReturnType<typeof record>[],
   states: Record<string, DesiredChatChannelState>,
   found: FakeChannel[],
 ) {
+  worldRows = rows;
   fakes.channels.clear();
   for (const c of found) fakes.channels.set(c.cid, c);
   fakes.rows.findMany.mockResolvedValue(rows);
@@ -151,8 +175,11 @@ export function resetFakes() {
   jest.clearAllMocks();
   fakes.breakerReporters.length = 0;
   fakes.queryChannels.mockReset();
+  fakes.deleteChannels.mockReset().mockResolvedValue({ task_id: "task-1" });
+  fakes.getTask.mockReset();
+  fakes.post.mockReset().mockResolvedValue({ channels: [] });
   fakes.events.clear();
-  fakes.lock.mockImplementation(async () => [{ revision: 3, purgedAt: null }]);
+  fakes.lock.mockImplementation(async (_sql, id) => [lockedRow(id)]);
   fakes.pair.mockImplementation(async () => [
     { erasedAt: null },
     { erasedAt: null },
@@ -209,6 +236,9 @@ export const streamClientModule = {
   getStreamChatClient: () => ({
     queryChannels: (...a: unknown[]) => fakes.queryChannels(...a),
     deleteChannels: (...a: unknown[]) => fakes.deleteChannels(...a),
+    getTask: (...a: unknown[]) => fakes.getTask(...a),
+    post: (...a: unknown[]) => fakes.post(...a),
+    baseURL: "https://stream.test",
     channel: (type: string, id: string) =>
       fakes.channels.get(`${type}:${id}`) ?? fakeChannel(`${type}:${id}`, {}),
   }),

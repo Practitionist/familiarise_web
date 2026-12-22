@@ -46,6 +46,13 @@ function paiseAt(side: Json, key: string): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** The object at `key` of one side of an ops-log row, else null. */
+function sideAt(side: Json, key: string): Json {
+  return side && typeof side === "object" && !Array.isArray(side)
+    ? (side[key] ?? null)
+    : null;
+}
+
 function difference(minuend: number | null, subtrahend: number | null) {
   return minuend === null || subtrahend === null ? null : minuend - subtrahend;
 }
@@ -58,7 +65,22 @@ interface MoneyDoor {
   /** A refund over the STAFF per-payment limit is listed even under the large-action threshold. */
   refund?: true;
   amount: (row: LogSides) => number | null;
+  /** How much of `amount` had not reached the payer when the row was written; absent where the row does not say. */
+  pending?: (row: LogSides) => number | null;
 }
+
+/**
+ * A whole-event refund sends some seats at once and owes the rest to the refund sweep, so its amount is what the
+ * action committed. A row without `committedPaise` shows only what it sent.
+ */
+const eventRefundDoor = (summaryOf: (row: LogSides) => Json) =>
+  ({
+    refund: true,
+    amount: (row) =>
+      paiseAt(summaryOf(row), "committedPaise") ??
+      paiseAt(summaryOf(row), "refundedPaise"),
+    pending: (row) => paiseAt(summaryOf(row), "committedPendingPaise"),
+  }) satisfies Omit<MoneyDoor, "label">;
 
 /** Each money door's action, and where its ops-log row records the money it moved or committed. */
 const MONEY_DOORS: Record<string, MoneyDoor> = {
@@ -72,6 +94,15 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     refund: true,
     amount: afterKey("amountRefundedPaise"),
   },
+  "refund.unrecorded-share": {
+    label: "Refund left to a person",
+    refund: true,
+    amount: afterKey("amountRefundedPaise"),
+    pending: (row) =>
+      sideAt(row.after, "status") === "PENDING"
+        ? paiseAt(row.after, "amountRefundedPaise")
+        : null,
+  },
   "support.refund.review": {
     label: "Support refund",
     refund: true,
@@ -84,40 +115,32 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
   },
   "class.cancel-series": {
     label: "Class series cancelled",
-    refund: true,
-    amount: (row) => {
-      const after = row.after;
-      return after && typeof after === "object" && !Array.isArray(after)
-        ? paiseAt(after.eventRefund ?? null, "refundedPaise")
-        : null;
-    },
+    ...eventRefundDoor((row) => sideAt(row.after, "eventRefund")),
   },
   "refund.event": {
     label: "Whole class or webinar refunded",
-    refund: true,
-    amount: afterKey("refundedPaise"),
+    ...eventRefundDoor((row) => row.after),
   },
   "refund.parked-capture": {
     label: "Parked capture refunded to source",
     refund: true,
     // The digest counts INR only; a capture in another currency is in the audit log.
-    amount: (row) => {
-      const after = row.after;
-      const inr =
-        after && typeof after === "object" && !Array.isArray(after)
-          ? after.currency === "INR"
-          : false;
-      return inr ? paiseAt(after, "amountMinor") : null;
-    },
+    amount: (row) =>
+      sideAt(row.after, "currency") === "INR"
+        ? paiseAt(row.after, "amountMinor")
+        : null,
   },
   "wallet.refund_remaining": {
     label: "Wallet balance refunded",
     refund: true,
+    // The balance moves only once Razorpay settles a refund, so it stands in only for a row without `committedPaise`.
     amount: (row) =>
+      paiseAt(row.after, "committedPaise") ??
       difference(
         paiseAt(row.after, "startingBalancePaise"),
         paiseAt(row.after, "balanceAfterPaise"),
       ),
+    pending: afterKey("committedPendingPaise"),
   },
   "payout.approve": {
     label: "Consultant payout approved",
@@ -234,12 +257,19 @@ export function previousIstDay(now: Date): {
   return { key: istDateKey(start), start, end };
 }
 
-/** What a gateway door recorded, in words; nothing for a success or a door that records none. */
-function outcomeOf(after: Json): string | null {
-  if (!after || typeof after !== "object" || Array.isArray(after)) return null;
-  if (after.status === "FAILED") return "failed";
-  if (after.status === "REQUESTED") return "outcome not recorded";
-  return null;
+/** What a gateway door recorded, in words; nothing for a success with nothing pending or a door that records none. */
+function outcomeOf(
+  row: { action: string } & LogSides,
+  paise: number,
+): string | null {
+  const status = sideAt(row.after, "status");
+  if (status === "FAILED") return "failed";
+  if (status === "REQUESTED") return "outcome not recorded";
+  const pending = MONEY_DOORS[row.action].pending?.(row) ?? 0;
+  if (pending <= 0) return null;
+  return pending >= paise
+    ? "still pending"
+    : `${formatCurrencyAmount(pending, "INR")} of it still pending`;
 }
 
 /** The day's large money actions from the ops log, oldest first. */
@@ -279,7 +309,7 @@ export async function readLargeActions(day: {
         operator: `${row.actor?.name ?? "A removed operator"}, ${row.actorRole.toLowerCase()}`,
         target: `${row.targetKind} ${row.targetId}`,
         reason: row.reason.slice(0, 200),
-        outcome: outcomeOf(row.after),
+        outcome: outcomeOf(row, paise),
       },
     ];
   });

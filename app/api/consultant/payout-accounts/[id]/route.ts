@@ -26,7 +26,9 @@ import {
   applyAwaitedAnswerIfReady,
   awaitAccountValidation,
   consultantPayoutFreezeUrl,
-  emailPayoutAccountChanged,
+  prepareAccountChangedNotice,
+  sendAccountChangedNotice,
+  stageAccountChangedNotice,
   lockExpertPayoutDefault,
   recordAccountValidation,
 } from "@/lib/payments/payouts/payout-account-change";
@@ -246,14 +248,18 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
     // Handle setting as default (use transaction for atomicity)
     if (body.isDefault === true && !account.isDefault) {
-      const stamp = await prisma.$transaction(async (tx) => {
+      const notice = await prepareAccountChangedNotice(
+        [session.user.id],
+        consultantPayoutFreezeUrl(),
+      );
+      const emails = await prisma.$transaction(async (tx) => {
         await lockExpertPayoutDefault(tx, expertProfile.id);
         // A concurrent switch to this same account already committed: nothing to change.
         const current = await tx.payoutAccount.findUnique({
           where: { id },
           select: { isDefault: true },
         });
-        if (current?.isDefault) return {};
+        if (current?.isDefault) return [];
         const next = await consultantDefaultSwitchStamp(
           tx,
           expertProfile.id,
@@ -273,14 +279,11 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
           where: { id },
           data: { isDefault: true, ...next },
         });
-        return next;
+        return next.payoutsAllowedFromAt
+          ? stageAccountChangedNotice(tx, notice)
+          : [];
       });
-      if (stamp.payoutsAllowedFromAt) {
-        await emailPayoutAccountChanged(
-          [session.user.id],
-          consultantPayoutFreezeUrl(),
-        );
-      }
+      await sendAccountChangedNotice(emails);
     }
 
     return NextResponse.json({
@@ -346,7 +349,11 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     }
 
     // Delete the account and reassign default if needed (use transaction for atomicity)
-    const stamp = await prisma.$transaction(async (tx) => {
+    const notice = await prepareAccountChangedNotice(
+      [session.user.id],
+      consultantPayoutFreezeUrl(),
+    );
+    const emails = await prisma.$transaction(async (tx) => {
       await lockExpertPayoutDefault(tx, expertProfile.id);
       // Re-read under the lock: a concurrent switch may have moved the default.
       const deleting = await tx.payoutAccount.findUnique({
@@ -382,14 +389,11 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
           data: { isDefault: true, ...next },
         });
       }
-      return next;
+      return next.payoutsAllowedFromAt
+        ? stageAccountChangedNotice(tx, notice)
+        : [];
     });
-    if (stamp.payoutsAllowedFromAt) {
-      await emailPayoutAccountChanged(
-        [session.user.id],
-        consultantPayoutFreezeUrl(),
-      );
-    }
+    await sendAccountChangedNotice(emails);
 
     return NextResponse.json({ success: true });
   } catch (error) {

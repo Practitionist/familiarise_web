@@ -9,6 +9,7 @@ import { NextRequest } from "next/server";
 
 import prisma from "../../lib/prisma";
 import { seedHost } from "./booking/harness";
+import { renderFault, stageFault } from "./booking/harness-edges";
 
 const mockSession = { user: { id: "" } };
 jest.mock("../../lib/auth-server", () => ({
@@ -31,10 +32,12 @@ jest.mock("../../lib/redis", () => ({
   releaseLock: async () => undefined,
 }));
 
-const mockNotice = jest.fn(async (_args: unknown) => undefined);
-jest.mock("../../lib/email/senders/security", () => ({
-  sendSecurityNoticeEmail: (args: unknown) => mockNotice(args),
-}));
+jest.mock("../../lib/email/render", () =>
+  jest.requireActual("./booking/harness-edges").markupEmailMock(),
+);
+jest.mock("../../lib/email/deliver", () =>
+  jest.requireActual("./booking/harness-edges").stageFaultMock(),
+);
 
 // RazorpayX answers identical details with the fund account it already has.
 const mockFundAccounts = new Map<string, string>();
@@ -129,12 +132,33 @@ function expectCoolingOff(at: Date | null | undefined) {
   expect(left).toBeLessThanOrEqual(PAYOUT_ACCOUNT_COOLING_OFF_MS);
 }
 
-const noticesTo = (userId: string) =>
-  mockNotice.mock.calls.filter(
-    ([args]) => (args as { userId: string }).userId === userId,
-  );
+/** The change notices staged for `userId`, those already read by {@link forgetNotices} left out. */
+async function noticesTo(userId: string) {
+  const rows = await prisma.emailOutbox.findMany({
+    where: { emailType: "SECURITY_EVENT", deliveryUserId: userId },
+    select: { id: true, status: true },
+  });
+  return rows.filter((row) => !readNotices.has(row.id));
+}
+const readNotices = new Set<string>();
+async function forgetNotices(userId: string) {
+  for (const { id } of await noticesTo(userId)) readNotices.add(id);
+}
 
-beforeEach(() => jest.clearAllMocks());
+/** Runs `change` with the notice failing to write or to render. */
+async function withNoticeFault<T>(
+  fault: "write" | "render",
+  change: () => Promise<T>,
+): Promise<T> {
+  if (fault === "write") stageFault.emailType = "SECURITY_EVENT";
+  else renderFault.on = true;
+  try {
+    return await change();
+  } finally {
+    stageFault.emailType = null;
+    renderFault.on = false;
+  }
+}
 
 describe("an expert's payout account", () => {
   let expertProfileId = "";
@@ -148,7 +172,7 @@ describe("an expert's payout account", () => {
     expect((await addExpertAccount(bank(ACCOUNT))).status).toBe(200);
     const [only] = await accountsOf(expertProfileId);
     expect(only).toMatchObject({ isDefault: true, payoutsAllowedFromAt: null });
-    expect(noticesTo(userId)).toHaveLength(1);
+    expect(await noticesTo(userId)).toHaveLength(1);
   });
 
   it.each([
@@ -156,12 +180,12 @@ describe("an expert's payout account", () => {
     ["a UPI id", upi("asha@okbank")],
   ])("a second one, %s, waits and tells the owner", async (_name, body) => {
     await addExpertAccount(bank(ACCOUNT));
-    mockNotice.mockClear();
+    await forgetNotices(userId);
     expect((await addExpertAccount(body)).status).toBe(200);
     const [, second] = await accountsOf(expertProfileId);
     expect(second.isDefault).toBe(false);
     expectCoolingOff(second.payoutsAllowedFromAt);
-    expect(noticesTo(userId)).toHaveLength(1);
+    expect(await noticesTo(userId)).toHaveLength(1);
   });
 
   it.each([
@@ -169,7 +193,7 @@ describe("an expert's payout account", () => {
     ["UPI", upi("asha@okbank")],
   ])("the same %s details again wait on the one row", async (_name, body) => {
     const first = await addExpertAccount(body);
-    mockNotice.mockClear();
+    await forgetNotices(userId);
     const again = await addExpertAccount(body);
     expect(again.status).toBe(200);
     expect(again.body.account.id).toBe(first.body.account.id);
@@ -177,7 +201,7 @@ describe("an expert's payout account", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].isDefault).toBe(true);
     expectCoolingOff(rows[0].payoutsAllowedFromAt);
-    expect(noticesTo(userId)).toHaveLength(1);
+    expect(await noticesTo(userId)).toHaveLength(1);
   });
 
   it("two first accounts at once leave one default, and the other waits", async () => {
@@ -194,7 +218,7 @@ describe("an expert's payout account", () => {
   it("a reverse penny drop answers for the account that paid, not one that looks like it", async () => {
     await addExpertAccount(bank(ACCOUNT));
     const [first] = await accountsOf(expertProfileId);
-    mockNotice.mockClear();
+    await forgetNotices(userId);
 
     const outcome = await settle(expertProfileId, LOOKALIKE);
 
@@ -207,13 +231,13 @@ describe("an expert's payout account", () => {
     expect(rows[1].id).not.toBe(first.id);
     expect(rows[1].razorpayFundAccId).not.toBe(first.razorpayFundAccId);
     expectCoolingOff(rows[1].payoutsAllowedFromAt);
-    expect(noticesTo(userId)).toHaveLength(1);
+    expect(await noticesTo(userId)).toHaveLength(1);
   });
 
   it("a reverse penny drop of an account already saved waits on that row, once", async () => {
     await addExpertAccount(bank(ACCOUNT));
     const [saved] = await accountsOf(expertProfileId);
-    mockNotice.mockClear();
+    await forgetNotices(userId);
     const validationId = provenBy(expertProfileId, ACCOUNT);
 
     const outcome = await settleReversePennyDrop(expertProfileId, validationId);
@@ -234,7 +258,7 @@ describe("an expert's payout account", () => {
     await settleReversePennyDrop(expertProfileId, validationId);
     const [after] = await accountsOf(expertProfileId);
     expect(after.payoutsAllowedFromAt).toEqual(row.payoutsAllowedFromAt);
-    expect(noticesTo(userId)).toHaveLength(1);
+    expect(await noticesTo(userId)).toHaveLength(1);
   });
 
   it("a reverse penny drop replaces an unverified default and waits", async () => {
@@ -245,6 +269,28 @@ describe("an expert's payout account", () => {
     const rows = await accountsOf(expertProfileId);
     expect(rows.map((r) => r.isDefault)).toEqual([false, true]);
     expectCoolingOff(rows[1].payoutsAllowedFromAt);
+  });
+
+  it("an account whose notice cannot be written is not saved, and the retry saves both", async () => {
+    const refused = await withNoticeFault("write", () =>
+      addExpertAccount(bank(ACCOUNT)),
+    );
+    expect(refused.status).toBe(500);
+    expect(await accountsOf(expertProfileId)).toEqual([]);
+    expect(await noticesTo(userId)).toEqual([]);
+
+    expect((await addExpertAccount(bank(ACCOUNT))).status).toBe(200);
+    expect(await accountsOf(expertProfileId)).toHaveLength(1);
+    expect(await noticesTo(userId)).toHaveLength(1);
+  });
+
+  it("a notice that cannot be rendered never stops the account, and leaves its trace", async () => {
+    const saved = await withNoticeFault("render", () =>
+      addExpertAccount(bank(ACCOUNT)),
+    );
+    expect(saved.status).toBe(200);
+    expect(await accountsOf(expertProfileId)).toHaveLength(1);
+    expect(await noticesTo(userId)).toMatchObject([{ status: "DEAD_LETTER" }]);
   });
 
   it("a frozen payee's new account is frozen too", async () => {
@@ -284,8 +330,8 @@ describe("an organisation's payout account", () => {
     mockMember.id = member.id;
   });
 
-  async function submit(accountNumber: string) {
-    const res = await PUT(
+  const put = (accountNumber: string) =>
+    PUT(
       new NextRequest("http://localhost/api", {
         method: "PUT",
         body: JSON.stringify({
@@ -297,7 +343,8 @@ describe("an organisation's payout account", () => {
       }),
       { params: Promise.resolve({ orgId }) },
     );
-    expect(res.status).toBe(200);
+  async function submit(accountNumber: string) {
+    expect((await put(accountNumber)).status).toBe(200);
     return prisma.organizationPayoutAccount.findUniqueOrThrow({
       where: { organizationId: orgId },
     });
@@ -307,7 +354,7 @@ describe("an organisation's payout account", () => {
     const row = await submit(ACCOUNT);
     expect(row.payoutsAllowedFromAt).toBeNull();
     expect(row.status).toBe("VERIFIED");
-    expect(noticesTo(ownerId)).toHaveLength(1);
+    expect(await noticesTo(ownerId)).toHaveLength(1);
   });
 
   it.each([
@@ -315,14 +362,27 @@ describe("an organisation's payout account", () => {
     ["the same account", ACCOUNT],
   ])("%s waits and tells the owner", async (_name, next) => {
     const before = await submit(ACCOUNT);
-    mockNotice.mockClear();
+    await forgetNotices(ownerId);
     const after = await submit(next);
     expectCoolingOff(after.payoutsAllowedFromAt);
     expect(after.version).toBeGreaterThan(before.version);
     expect(after.razorpayFundAccountId).toBe(
       mockFundAccounts.get(`cont_${orgId}:${next}`),
     );
-    expect(noticesTo(ownerId)).toHaveLength(1);
+    expect(await noticesTo(ownerId)).toHaveLength(1);
+  });
+
+  it("an account whose notice cannot be written is not changed", async () => {
+    const before = await submit(ACCOUNT);
+    await forgetNotices(ownerId);
+    await expect(
+      withNoticeFault("write", () => put(LOOKALIKE)),
+    ).rejects.toThrow("outbox write failed");
+    const after = await prisma.organizationPayoutAccount.findUniqueOrThrow({
+      where: { organizationId: orgId },
+    });
+    expect(after.version).toBe(before.version);
+    expect(await noticesTo(ownerId)).toEqual([]);
   });
 
   it("two first accounts at once: the one that stands waits", async () => {

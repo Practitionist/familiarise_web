@@ -26,12 +26,17 @@ import { NextRequest, NextResponse } from "next/server";
 import type { z } from "zod";
 import { type AppointmentStatus, CancellationReason } from "@prisma/client";
 import { notifyAppointmentCancelled } from "@/lib/novu";
+import type { TriggerOptions } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { refundOnItsWay } from "@/lib/email";
 import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
+import {
+  appointmentItemHref,
+  bookingNoticeLink,
+  notificationHref,
+} from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
 
@@ -205,21 +210,30 @@ type CancelRefund = {
   rail?: FundingRail;
 };
 
-/** The click carried a quote the server no longer agrees with; nothing was committed. */
-class RefundQuoteChangedError extends Error {
+/** The click named no refund, or one the server no longer agrees with; nothing was committed. */
+class CancelRefundQuoteError extends Error {
   readonly httpStatus = 409 as const;
-  readonly code = "REFUND_QUOTE_CHANGED" as const;
   constructor(
+    readonly code: "REFUND_QUOTE_REQUIRED" | "REFUND_QUOTE_CHANGED",
     readonly quote: BookingRefundQuote,
     paymentLanded = false,
   ) {
-    super(
-      paymentLanded
-        ? "Your payment just went through. Review the refund before you cancel."
-        : "The refund for this booking has changed since you saw it. Check the new amount and confirm again.",
-    );
-    this.name = "RefundQuoteChangedError";
+    super(cancelQuoteMessage(code, paymentLanded));
+    this.name = "CancelRefundQuoteError";
   }
+}
+
+function cancelQuoteMessage(
+  code: CancelRefundQuoteError["code"],
+  paymentLanded: boolean,
+): string {
+  if (code === "REFUND_QUOTE_REQUIRED") {
+    return "Check the refund for this booking, then confirm again.";
+  }
+  if (paymentLanded) {
+    return "Your payment just went through. Review the refund before you cancel.";
+  }
+  return "The refund for this booking has changed since you saw it. Check the new amount and confirm again.";
 }
 
 /**
@@ -267,23 +281,26 @@ class VoidSettledElsewhereError extends Error {
 /**
  * The refund charged is the refund the dialog showed. A click made on an
  * unpaid screen (or under a capture that landed mid-cancel) never cancels a
- * paid booking; an absent figure is an N-1 client and stays unbound.
+ * paid booking, and one that names no figure cancels only a price-free one.
  */
 function assertQuoteMatchesClick(
   quote: BookingRefundQuote,
   body: CancelBody,
   clickSawUnpaid: boolean,
+  priceFree: boolean,
 ) {
-  if (clickSawUnpaid) throw new RefundQuoteChangedError(quote, true);
+  if (clickSawUnpaid) {
+    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote, true);
+  }
   if (body.expectedRefundPaise === undefined) {
-    console.info("[cancel] no expectedRefundPaise on the click; quote unbound");
-    return;
+    if (priceFree) return;
+    throw new CancelRefundQuoteError("REFUND_QUOTE_REQUIRED", quote);
   }
   const creditMismatch =
     body.expectedCreditRestoresInFull !== undefined &&
     body.expectedCreditRestoresInFull !== quote.creditRestoresInFull;
   if (body.expectedRefundPaise !== quote.refundPaise || creditMismatch) {
-    throw new RefundQuoteChangedError(quote);
+    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote);
   }
 }
 
@@ -1049,11 +1066,12 @@ export async function POST(
                 (await creditStillUsedPaise(tx, paidPayment.id)) <= 0
                   ? { ...quoted, creditReturnNeedsReview: false }
                   : quoted;
-              if (quote)
+              if (quote && paidPayment)
                 assertQuoteMatchesClick(
                   quote,
                   validatedData,
                   captureLanded || validatedData.expectedPaid === false,
+                  isPriceFreePayment(paidPayment),
                 );
 
               // An unpaid booking's live payment dies with it: a capture landing
@@ -1392,7 +1410,7 @@ export async function POST(
         // caller (its requote differs once the first click refunded): answer
         // with what that click committed. Otherwise the original 409 stands.
         const replay =
-          isNotCancellable(err) || err instanceof RefundQuoteChangedError
+          isNotCancellable(err) || err instanceof CancelRefundQuoteError
             ? await safeReplayCommittedCancel(appointment, session.user.id)
             : null;
         if (replay) return { replay };
@@ -1583,15 +1601,42 @@ export async function POST(
       const outageNote =
         refundText &&
         outageRefundNote(owed?.reason, refund?.amountRefundedPaise ?? 0);
+      const listUrl = notificationHref(
+        appointment.organizationId,
+        "appointments",
+      );
+      const bellPayload = {
+        ...notificationScope(appointment.organizationId),
+        appointmentType: notificationMeta.appointmentType,
+        consultantName: notificationMeta.consultantName || "Consultant",
+        consulteeName: notificationMeta.consulteeName || "Consultee",
+        planTitle: planTitleOrSessionLabel(
+          notificationMeta.planTitle,
+          notificationMeta.appointmentType,
+        ),
+        dateTime: notificationMeta.dateTime,
+        reason: validatedData.reason || undefined,
+        cancelledBy: hostCancelled
+          ? ("consultant" as const)
+          : notificationMeta.cancelledBy === consulteeUserId
+            ? ("consultee" as const)
+            : ("system" as const),
+      };
+      const requiredBell: TriggerOptions | undefined =
+        bookedUserIds.length > 0
+          ? {
+              required: {
+                kind: staffCancel ? "CANCELLED_BY_STAFF" : "CANCELLED_BY_HOST",
+                recipients: bookedUserIds,
+              },
+            }
+          : undefined;
       const emailArgs = {
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
         cancelledBy: cancellerName(notificationMeta, consulteeUserId),
         reason: validatedData.reason || undefined,
-        dashboardUrl: notificationHref(
-          appointment.organizationId,
-          "appointments",
-        ),
+        dashboardUrl: listUrl,
       };
       const attendeeGroups =
         attendees && eventRefund
@@ -1607,47 +1652,42 @@ export async function POST(
             )
           : [];
       const [bellResults, ...stagedEmailBatches] = await Promise.all([
-        notifyAppointmentCancelled(
-          userIds,
-          {
-            ...notificationScope(appointment.organizationId),
-            appointmentId,
-            appointmentType: notificationMeta.appointmentType,
-            consultantName: notificationMeta.consultantName || "Consultant",
-            consulteeName: notificationMeta.consulteeName || "Consultee",
-            planTitle: planTitleOrSessionLabel(
-              notificationMeta.planTitle,
-              notificationMeta.appointmentType,
-            ),
-            dateTime: notificationMeta.dateTime,
-            dashboardUrl: notificationHref(
-              appointment.organizationId,
-              "appointments",
-            ),
-            reason: validatedData.reason || undefined,
-            cancelledBy: hostCancelled
-              ? "consultant"
-              : notificationMeta.cancelledBy === consulteeUserId
-                ? "consultee"
-                : "system",
-          },
-          bookedUserIds.length > 0
-            ? {
-                required: {
-                  kind: staffCancel
-                    ? "CANCELLED_BY_STAFF"
-                    : "CANCELLED_BY_HOST",
-                  recipients: bookedUserIds,
+        // One bell per link, matching the emails: an event's attendees lost the booking with their seats.
+        Promise.all(
+          [
+            {
+              recipients: userIds.filter((id) => !attendeeUserIds.includes(id)),
+              openable: appointmentId,
+            },
+            {
+              recipients: userIds.filter((id) => attendeeUserIds.includes(id)),
+              openable: null,
+            },
+          ]
+            .filter((group) => group.recipients.length > 0)
+            .map((group) =>
+              notifyAppointmentCancelled(
+                group.recipients,
+                {
+                  ...bellPayload,
+                  ...bookingNoticeLink(group.openable, listUrl),
                 },
-              }
-            : undefined,
-        ).catch((err) => {
-          console.error(
-            "Failed to send appointment cancellation notification:",
-            err,
-          );
-          return [];
-        }),
+                // A list-link bell still names its booking on the outbox row.
+                group.openable
+                  ? requiredBell
+                  : {
+                      ...requiredBell,
+                      entityRef: `appointment:${appointmentId}`,
+                    },
+              ).catch((err) => {
+                console.error(
+                  "Failed to send appointment cancellation notification:",
+                  err,
+                );
+                return [];
+              }),
+            ),
+        ).then((results) => results.flat()),
         // Email is required only for buyers and attendees (`attendeeUserIds`);
         // unlike the bell, the host side's copies follow their switches.
         ...attendeeGroups.map((group) =>
@@ -1707,7 +1747,7 @@ export async function POST(
         { status: error.httpStatus },
       );
     }
-    if (error instanceof RefundQuoteChangedError) {
+    if (error instanceof CancelRefundQuoteError) {
       return NextResponse.json(
         {
           error: error.message,

@@ -108,6 +108,11 @@ import {
 const MAX_BATCH = 50;
 const MAX_ATTEMPTS = 5;
 const MAX_BATCH_ROWS = 5;
+/**
+ * No relay send starts this long after the relay began; the rest stays due.
+ * The campaign step after it starts sends until 12 s.
+ */
+const RELAY_SEND_START_BUDGET_MS = 8_000;
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -287,6 +292,8 @@ export async function runEmailRetryTick(params: {
       return result;
     }
     const { emails } = sender;
+    const sendBy = now() + RELAY_SEND_START_BUDGET_MS;
+    const noNewSend = () => params.signal?.aborted === true || now() > sendBy;
 
     const nowDate = new Date(now());
     const dueRows = await prisma.emailOutbox.findMany({
@@ -356,7 +363,7 @@ export async function runEmailRetryTick(params: {
       }
 
       if (index > 0) await sleep(SEND_GAP_MS);
-      if (params.signal?.aborted) break;
+      if (noNewSend()) break;
 
       let refusal: string | null;
       try {
@@ -485,6 +492,7 @@ export async function runEmailRetryTick(params: {
       alerts,
       recheckFailures,
       signal: params.signal,
+      noNewSend,
     });
     if (recheckFailures.count > 0) {
       result.errors.push(
@@ -567,6 +575,7 @@ async function drainBatches(ctx: {
   alerts: Map<string, DeadLetterAlert>;
   recheckFailures: RecheckFailures;
   signal?: AbortSignal;
+  noNewSend: () => boolean;
 }): Promise<void> {
   const { prisma, sender, now, result, alerts, recheckFailures } = ctx;
   const nowDate = new Date(now());
@@ -631,7 +640,7 @@ async function drainBatches(ctx: {
     }
 
     if (index > 0) await sleep(SEND_GAP_MS);
-    if (ctx.signal?.aborted) break;
+    if (ctx.noNewSend()) break;
 
     let refusal: string | null = null;
     try {

@@ -57,8 +57,10 @@ import { seatLedger } from "@/lib/booking/class-series";
 import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
 import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
 import {
+  PAID_SEAT_PAYMENT_WHERE,
   seatJoinedAt,
-  seatSessionClaim,
+  missedSessionClaim,
+  seatsOfPayments,
   sessionRefundSpent,
 } from "@/lib/booking/seat-session";
 import {
@@ -101,7 +103,10 @@ import { reportSentryError } from "@/lib/observability/report";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  isFreeCreditIntent,
+  REFUND_RETURNED_TO,
+} from "@/lib/payments/funding-rail";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -366,17 +371,8 @@ export async function settleCancelledSessionForOne(
 /** The paid seat orders a missed session's unit is owed to. */
 const paidSeatPaymentWhere = (session: CancelledSession) =>
   ({
+    ...PAID_SEAT_PAYMENT_WHERE,
     appointmentId: session.appointmentId,
-    paymentStatus: "SUCCEEDED",
-    deletedAt: null,
-    // Paid in money, or a list price paid in referral credit.
-    OR: [
-      { amountPaise: { gt: 0 } },
-      {
-        paymentIntent: { startsWith: "free_" },
-        originalAmountPaise: { gt: 0 },
-      },
-    ],
   }) satisfies Prisma.PaymentWhereInput;
 
 /**
@@ -439,28 +435,20 @@ async function settleSeat(
   session: CancelledSession,
   payment: SweptPayment,
 ): Promise<boolean | null> {
-  const seat = await prisma.appointmentParticipant.findFirst({
-    where: {
-      appointmentId: session.appointmentId,
-      userId: payment.userId,
-      status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
-      // #1834 — a seat funded by another order (a re-bought seat reuses its
-      // row) is not this payment's; a legacy seat with no link keeps the match.
-      OR: [{ paymentId: payment.id }, { paymentId: null }],
-    },
-    select: {
-      id: true,
-      status: true,
-      createdAt: true,
-      holdStartedAt: true,
-      sessionsSold: true,
-    },
-  });
+  // Read again per payment: a seat released since the payments were read is owed nothing here.
+  const seat = (
+    await seatsOfPayments(prisma, session.appointmentId, [payment])
+  ).get(payment.id);
   if (!seat) return false;
   const joinedAt = seatJoinedAt(seat, payment);
-  const isClass = !!session.appointment.class;
-  // A paid class seat with no stored list is left unpaid and reported once per run, never guessed.
-  if (isClass && seat.sessionsSold.length === 0) {
+  const claim = missedSessionClaim(
+    { ...session, isClass: !!session.appointment.class },
+    seat,
+    payment,
+  );
+  if (claim === "none") return false;
+  // Left unpaid and reported once per run.
+  if (claim === "unknown") {
     runFailures.add(
       "settle-cancelled-sessions.seat-sessions-unknown",
       new Error("A paid class seat stores no sessions sold"),
@@ -473,15 +461,12 @@ async function settleSeat(
     );
     return null;
   }
-  const claim = seatSessionClaim({ ...session, isClass }, seat, payment);
-  if (claim === "none") return false;
-  // Credits restore whole or not at all, so a credit seat's missed session is a partial return for a person.
-  if (isFreeCreditIntent(payment.paymentIntent)) {
+  if (claim === "credit") {
     await queueCreditSeatSession(session, payment, { ...seat, joinedAt });
     return false;
   }
   if (claim === "human") {
-    // #1834 owner decision — a paid seat still HELD is a human's call, never
+    // A paid seat still HELD is a human's call, never
     // skipped silently nor auto-refunded; the session settles for the rest.
     await escalateHeldPaidSeat(session, payment, seat.id, {
       unitPaise: await seatUnitPaise(
@@ -741,6 +726,7 @@ async function refundAndTell(
     );
     const dashboardUrl = goHref("client", "appointments");
     // A refund still settling at the gateway has started; only a settled one is on its way.
+    const returnedTo = REFUND_RETURNED_TO[refund.rail];
     const pending = refund.status === "PENDING";
     // A refund the host caused reaches the seat whatever their switches say.
     const hostCaused = refundNoticeKind(args.reason) !== null;
@@ -754,6 +740,7 @@ async function refundAndTell(
           // The seat holder is always a consultee.
           dashboardUrl,
           ...(pending ? { refundStarted: true } : {}),
+          returnedTo,
         },
         dedupeKey: args.dedupeKey,
         ...(hostCaused ? { required: "CLASS_SESSION_REFUNDED" as const } : {}),
@@ -769,6 +756,7 @@ async function refundAndTell(
           refund.amountRefundedPaise,
           SETTLEMENT_CURRENCY,
           pending,
+          refund.rail,
         ),
         refundUserIds: [payment.userId],
         ...(hostCaused ? { requiredFor: [payment.userId] } : {}),

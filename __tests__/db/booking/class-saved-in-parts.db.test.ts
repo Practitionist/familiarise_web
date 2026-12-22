@@ -9,9 +9,13 @@
  *  - a count that is neither is refused, and a class with a live seat refuses
  *    the add, with nothing written;
  *  - an unpaid request answered by hand with a different time keeps its row
- *    and its held seats; a free one is confirmed, seats included.
+ *    and its held seats; a free one is confirmed, seats included;
+ *  - a draft's saved sessions hold the host's time: a mentorship's
+ *    auto-schedule places around them, and the grid a reschedule picks from
+ *    reads them as booked.
  */
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -20,9 +24,10 @@ import {
   seedConsultee,
   seedHost,
   seedOneToOne,
+  seedPaidSubscription,
   type SeededHost,
 } from "./harness";
-import { halfHourStarts, publishEveryHour } from "./harness-host";
+import { halfHourStarts, publishEveryHour, publishOnly } from "./harness-host";
 import { seedSeatBuyer } from "./harness-seats";
 
 jest.mock("../../../lib/novu", () => {
@@ -33,6 +38,13 @@ jest.mock("../../../lib/novu", () => {
   );
 });
 
+// The grid is read as the public reads it: nobody is signed in.
+jest.mock("../../../lib/auth-server", () => ({
+  __esModule: true,
+  getSession: async () => null,
+}));
+
+import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
 import { allocate } from "../../../lib/booking/allocation";
 import { byCodeUnit } from "../../../lib/scheduling/code-unit-order";
 
@@ -442,5 +454,85 @@ describe("a re-plan keeps the booking row", () => {
         select: { status: true },
       }),
     ).toEqual({ status: "APPROVED_PENDING_PAYMENT" });
+  });
+});
+
+describe("a draft class's saved sessions hold the host's time", () => {
+  /** A draft class of `host` with one session saved at 09:00 UTC three days ahead. */
+  async function draftWithOneSaved(host: SeededHost) {
+    const classId = await seedDraftClass(host);
+    const held = futureAt(3, 9);
+    expect(
+      await save(classId, halfHourStarts(held), { allowPartial: true }),
+    ).toMatchObject({ success: true, placedSessions: 1 });
+    return { held, nextHour: new Date(held.getTime() + HOUR_MS) };
+  }
+
+  it("auto-schedule for a mentorship places around the draft's session, never on it", async () => {
+    const host = await seedHost();
+    const { held, nextHour } = await draftWithOneSaved(host);
+    // The draft's hour and the hour after it are all the host publishes.
+    await publishOnly(host, {
+      startsAt: held,
+      endsAt: new Date(nextHour.getTime() + HOUR_MS),
+    });
+    const sub = await seedPaidSubscription(
+      host,
+      await seedConsultee(),
+      futureAt(3, 0),
+      { sessionsPerWeek: 1, totalSessions: 4 },
+    );
+
+    const result = await allocate({
+      eventType: "subscription",
+      eventId: sub.mentorshipId,
+      mode: "auto",
+      allowPartial: true,
+    });
+
+    expect(result).toMatchObject({ success: true });
+    const placed = await prisma.appointmentOccurrence.findMany({
+      where: { appointmentId: sub.appointmentId, deletedAt: null },
+      select: { startsAt: true },
+    });
+    expect(placed.map((row) => row.startsAt.toISOString())).toEqual([
+      nextHour.toISOString(),
+    ]);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
+  });
+
+  it("the grid a reschedule picks from reads the draft's session as booked, with no sign of a draft", async () => {
+    const host = await seedHost();
+    await publishEveryHour(host);
+    const { held, nextHour } = await draftWithOneSaved(host);
+    const query = new URLSearchParams({
+      startDateInUtc: futureAt(3, 0).toISOString(),
+      endDateInUtc: futureAt(4, 0).toISOString(),
+      timezone: "UTC",
+      purpose: "reschedule",
+    });
+
+    const res = await readGrid(
+      new NextRequest(
+        `https://x.test/api/scheduling/availability-with-allocation/${host.expertProfileId}?${query}`,
+      ),
+      { params: Promise.resolve({ consultantId: host.expertProfileId }) },
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: Record<string, { startsAt: string; bookingStatus: string }[]>;
+    };
+    const statusAt = new Map(
+      Object.values(body.data)
+        .flat()
+        .map((cell) => [cell.startsAt, cell.bookingStatus]),
+    );
+    expect(halfHourStarts(held).map((start) => statusAt.get(start))).toEqual([
+      "fully-booked",
+      "fully-booked",
+    ]);
+    expect(statusAt.get(nextHour.toISOString())).toBe("available");
+    expect(JSON.stringify(body).toLowerCase()).not.toContain("draft");
   });
 });

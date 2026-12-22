@@ -35,12 +35,22 @@ const picks: CalendarInterval[] = [0, 1].map((i) => ({
 
 let api: UseEventSlotAllocationReturn | null = null;
 
-function Probe({ allowOverride }: Readonly<{ allowOverride?: boolean }>) {
+function Probe({
+  allowOverride,
+  mentorship,
+}: Readonly<{ allowOverride?: boolean; mentorship?: boolean }>) {
   const value = useEventSlotAllocation({
-    eventType: "consultation",
-    eventId: "consultation-1",
+    eventType: mentorship ? "subscription" : "consultation",
+    eventId: "event-1",
     consultantId: "consultant-1",
-    durationInHours: 1,
+    ...(mentorship
+      ? {
+          sessionDurationInHours: 1,
+          sessionsPerWeek: 2,
+          startDate: new Date(Date.UTC(2030, 5, 9)),
+          endDate: new Date(Date.UTC(2030, 5, 23)),
+        }
+      : { durationInHours: 1 }),
     allowOverride,
   });
   useEffect(() => {
@@ -111,4 +121,15 @@ describe("the override in a hand-placed save", () => {
   it("is sent when the host asked for it", async () => {
     expect((await save({}, { allowOverride: true })).override).toBe(true);
   });
+});
+
+it("says nothing over the page when a whole session is picked; the tray counts it", async () => {
+  render(<Probe mentorship />);
+  // Toasts are queued on a timer, so the check waits for one.
+  await act(async () => {
+    api?.toggleSlot(picks[0], picks);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+  expect(api?.selectedSlots).toHaveLength(2);
+  expect(mockToast).not.toHaveBeenCalled();
 });

@@ -281,7 +281,12 @@ describe("a session parked for ops holds its booking's status", () => {
     // A plan waiting for its next placement keeps its prompt first.
     expect(
       bookingStatus(
-        { ...plan, planWait: "NEXT_CYCLE" as const, nextBatch: 2 },
+        {
+          ...plan,
+          planWait: "NEXT_CYCLE" as const,
+          weekHeld: true,
+          nextBatch: 2,
+        },
         "EXPERT",
       ).line,
     ).toBe(

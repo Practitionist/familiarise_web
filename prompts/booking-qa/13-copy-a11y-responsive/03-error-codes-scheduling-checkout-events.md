@@ -50,6 +50,8 @@
 
 **Expect:** 409 with a sentence naming the clash (whose calendar, which time).
 
+A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_HOURS`, "<name>'s published hours don't cover <day, time>. Pick another time." (CL-48b, CL-57b, WE-51b). A closed time described as a clash, or a clash as closed hours, is **FALSE-INFO** (P2).
+
 **Probe further:** the writer report (04–06) found co-host clashes described as "your calendar" and a webinar-create 409 with no code. Record each door's sentence and whether it names the co-host.
 
 ## UX-50 — `ALREADY_ALLOCATED` (409)
@@ -184,9 +186,7 @@
 
 **Trigger:** SU-29.
 
-**Expect:** "You already have this plan with N sessions left — schedule those first." (with "session" when N = 1).
-
-**Probe further:** the buyer can't schedule; the expert does. "schedule those first" asks the buyer to do something they can't. **FALSE-INFO** (P2).
+**Expect:** "You already have this plan with N sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled." (with "session" when N = 1), on the checkout page before Pay as well as in the refusal.
 
 ## UX-67 — Seats: `EVENT_FULL`, `EVENT_SOLD_OUT`, `ALREADY_REGISTERED`, `SEAT_REBUY_UNSUPPORTED`
 

@@ -1090,7 +1090,7 @@ The page holds no revenue, user or session totals: money for a day is on Home's 
 - View all users by role, 20 a page, newest first
 - Search by name/email
 - Open User 360: each section loads on its own, so one that fails shows its own error with a retry
-- Suspend or ban users from User 360 (ADMIN, with a reason)
+- Suspend or ban users from User 360 (ADMIN, with a reason and CANCEL typed; the dialog says how many upcoming bookings are cancelled, or that there are none; more than 15 minutes after signing in it asks you to confirm it's you, then finishes without asking for CANCEL again. The same from a report's page; a warning or a dismissal asks for neither)
 
 ### Pricing & referrals
 
@@ -1344,7 +1344,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Enable maintenance mode
 - [ ] Disable maintenance mode
 - [ ] Verify bypass secret works during maintenance
-- [ ] Run a system job manually (System health, All jobs tab); Process payouts keeps Run now off until you type PAY, Settle platform incidents until you type REFUND, and "Run check now" on Reconcile pending refunds until you type REFUND
+- [ ] Run a system job manually (System health, All jobs tab); Process payouts keeps Run now off until you type PAY, Settle platform incidents until you type REFUND (both also ask you to sign in again after 15 minutes), and "Run check now" on Reconcile pending refunds until you type REFUND
 - [ ] View system job execution history (a job's row on the All jobs tab)
 - [ ] View TDS records
 - [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
@@ -1354,7 +1354,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] More than 15 minutes after signing in, Cancel whole series on a class: after you type CANCEL the app asks you to sign in again, then cancels without asking for the word a second time
 - [ ] Approve a consultant payout you created yourself; at ₹10,000 or more the dialog shows a red banner and keeps Approve off until you type APPROVE, and nothing on the page mentions a second admin
 - [ ] Check each typed word holds its confirm off until typed: REFUND on a refund or support refund approval of ₹10,000 or more and on a large parked capture's "Refund to source", CANCEL on Cancel booking and Cancel whole series, OFFLINE on Start offline mode, APPROVE on a fee schedule; each dialog's banner says what happens and whether it can be undone
-- [ ] On a class series page, "Refund missed session" asks for REFUND and "Cancel for host" asks for CANCEL whatever the amount; on System health › Incidents, "Settle now" asks for REFUND; "Expire and refund" on an unbooked plan asks for no word (one learner)
+- [ ] On a class series page, "Refund missed session" asks for REFUND and "Cancel for host" asks for CANCEL whatever the amount; on System health › Incidents, "Declare" and "Settle now" ask for REFUND; Set outcome on a class or webinar session asks for REFUND for an outcome that voids it and says how many paid seats are refunded and how many are left for a person; "Expire and refund" on an unbooked plan asks for no word (one learner)
 - [ ] On the Organisations tab of Payouts, check the line on which payouts need your approval names the amount and the days, and that the Approve dialog says only who approved it for the organisation, or created it as a member, cannot approve it; co-approve a payout you started from the back office after typing APPROVE
 - [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
 - [ ] On the Fee schedule tab of Pricing & referrals, propose a schedule as a percentage with an IST effective-from time, then approve it yourself at once by typing APPROVE (any ADMIN may, its author included); check the worked example against a real ₹1,000 booking

@@ -158,6 +158,32 @@ it("stages one row when the last live occurrence completes with 8 left", async (
   );
 });
 
+it.each([
+  [null, { organizationId: null, scope: "personal" }],
+  ["org-1", { organizationId: "org-1", scope: "org", orgName: "Acme" }],
+])(
+  "files the bell under the plan's tab (organisation %s)",
+  async (id, scope) => {
+    const { tx, upsert } = makeTx([
+      "COMPLETED",
+      "COMPLETED",
+      "COMPLETED",
+      "COMPLETED",
+    ]);
+    tx.appointment.findUnique.mockResolvedValue({
+      ...wrapperWith(["COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED"]),
+      organizationId: id,
+      organization: id ? { name: "Acme" } : null,
+    });
+
+    await settle(tx);
+
+    expect(upsert.mock.calls[0][0].create.payload).toEqual(
+      expect.objectContaining(scope),
+    );
+  },
+);
+
 it("stages the subscriber's required email on the settling transaction, and no one else's", async () => {
   const { tx } = makeTx(["COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED"]);
 

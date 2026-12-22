@@ -60,7 +60,7 @@ guard paths; it is NOT trying to enumerate every error code.
 | `mcp__chrome-devtools__list_console_messages`                                                              | Inspect what the page logged                                                           |
 | `mcp__chrome-devtools__take_screenshot`                                                                    | Visual checkpoint                                                                      |
 | `mcp__chrome-devtools__new_page` / `select_page` / `list_pages`                                            | Multi-tab journeys (e.g. invitation accept)                                            |
-| `mcp__supabase__execute_sql`                                                                               | Read-only queries (project `pzmbxqdgibfkhjwzeprf`); direct SQL writes are operator-run |
+| `mcp__supabase__execute_sql`                                                                               | Read-only queries (the `familiarise-dev` project); direct SQL writes are operator-run |
 | `mcp__supabase__list_tables`                                                                               | Schema discovery (rare; only if a column name surprises us)                            |
 | `mcp__supabase__get_logs`                                                                                  | Inspect Supabase logs when a query unexpectedly errors                                 |
 
@@ -99,7 +99,7 @@ proceed and waits for the user to pick one:
   expected behavior and waits for `done`
 
 Both flavors end at the same observable state, verified via Supabase
-MCP `execute_sql` against `pzmbxqdgibfkhjwzeprf`.
+MCP `execute_sql` against `familiarise-dev`.
 
 ### 3. Bug-fix in flight
 
@@ -212,7 +212,7 @@ npx prisma generate
 npx prisma validate
 
 # 4. Seed cohort present (don't reseed; just confirm)
-# Run via Supabase MCP execute_sql against pzmbxqdgibfkhjwzeprf:
+# Run via Supabase MCP execute_sql against familiarise-dev:
 #   SELECT slug FROM "Organization"
 #   WHERE slug IN ('wipro', 'iit-madras', 'learnpro-academy')
 #   ORDER BY slug;
@@ -266,7 +266,7 @@ When we create the tour orgs, we'll mirror these shapes with
 >
 > - `auto` — I'll run the SQL via `mcp__supabase__execute_sql` and
 >   render the result as a table.
-> - `manual` — Open the Supabase project (`pzmbxqdgibfkhjwzeprf`) in
+> - `manual` — Open the Supabase project (`familiarise-dev`) in
 >   your browser, run the SQL below in the SQL editor, paste the
 >   result back. Type `done` when ready.
 

@@ -1,0 +1,82 @@
+/**
+ * The organisation's appointment page offers Cancel for every booking on its
+ * own plans, including one the learner paid for, to an operator who manages the
+ * catalog; the same page of an organisation the plan is not on offers nothing.
+ */
+import type { ReactElement } from "react";
+import { futureAt } from "../booking/harness";
+import { seedWebinar } from "../booking/harness-seats";
+import { orgOperator } from "../booking/harness-edges";
+import prisma from "../../../lib/prisma";
+import {
+  seedBookedOneToOne,
+  seedOrgWithExpert,
+  type SeededOrg,
+} from "./harness-org";
+
+jest.mock("react", () => ({
+  ...jest.requireActual("react"),
+  cache: <T>(fn: T) => fn,
+}));
+jest.mock("../../../lib/auth-helpers", () =>
+  jest.requireActual("../booking/harness-edges").authHelpersMock(),
+);
+jest.mock("../../../lib/time/viewer-zone-server", () => ({
+  getViewerZone: async () => ({ zone: "Asia/Kolkata" }),
+}));
+for (const client of [
+  "DetailPageClient",
+  "DelivererDetailClient",
+  "OrgActorDetail",
+]) {
+  jest.doMock(
+    `../../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/${client}`,
+    () => ({ __esModule: true, default: () => null, [client]: () => null }),
+  );
+}
+
+async function pageProps(org: SeededOrg, appointmentId: string, role: string) {
+  orgOperator.current = {
+    member: {
+      id: org.ownerMembershipId,
+      role,
+      status: "ACTIVE",
+      persona: null,
+    },
+    org: { name: "Host org" },
+    session: { user: { id: org.ownerUserId, role: "USER" } },
+  };
+  const { default: Page } =
+    await import("../../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/page");
+  const element = (await Page({
+    params: Promise.resolve({ orgId: org.orgId, appointmentId }),
+  })) as ReactElement<{ canCancel: boolean }>;
+  return element.props;
+}
+
+it("offers Cancel on a consultation its learner paid for, to a catalog manager only", async () => {
+  const org = await seedOrgWithExpert();
+  const { appointmentId } = await seedBookedOneToOne(org.host, org.orgId, {
+    startsAt: futureAt(5, 9),
+  });
+
+  expect(await pageProps(org, appointmentId, "OWNER")).toMatchObject({
+    canCancel: true,
+  });
+  expect(await pageProps(org, appointmentId, "SUPPORT")).toMatchObject({
+    canCancel: false,
+  });
+});
+
+it("offers Cancel on a published webinar of the organisation", async () => {
+  const webinar = await seedWebinar();
+  const org = await seedOrgWithExpert(webinar.host);
+  await prisma.webinarPlan.update({
+    where: { id: webinar.planId },
+    data: { organizationId: org.orgId },
+  });
+
+  expect(await pageProps(org, webinar.appointmentId, "OWNER")).toMatchObject({
+    canCancel: true,
+  });
+});

@@ -140,8 +140,12 @@ import {
 } from "./ResourceSnapshot";
 import { cn } from "@/utils/tailwind";
 import { SeatTrailNote } from "./SeatTrailNote";
-import { useAppointmentDetailQuery } from "./use-appointment-detail-query";
+import {
+  detailAccessLost,
+  useAppointmentDetailQuery,
+} from "./use-appointment-detail-query";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { timeRangeParts, clockTime } from "@/lib/time/time-range";
 
 const PARTICIPANTS_PREVIEW = 5;
 
@@ -363,6 +367,8 @@ export function AppointmentDetailClient({
   const {
     data: detail,
     isLoading,
+    isFetching,
+    isRefetchError,
     error,
     refetch,
   } = useAppointmentDetailQuery(appointmentId, role, session?.user?.id ?? null);
@@ -399,7 +405,7 @@ export function AppointmentDetailClient({
   const sessionFeedback = useSessionFeedback(appointmentId);
   useSetBreadcrumbLabel(mapped?.vm.title);
   const viewerZone = useProvidedZone();
-  // The provided zone, else the browser's once hydrated: what every printed hold time reads in.
+  // The page's zone, else the browser's once hydrated: every range and hold time reads in it.
   const { zone: clockZone } = useZoneClock();
   const now = useNowTick();
   const refreshDetail = () => {
@@ -500,7 +506,8 @@ export function AppointmentDetailClient({
     return <AppointmentDetailSkeleton />;
   }
 
-  if (error || !detail || !mapped) {
+  // A failed refresh keeps the last read on screen; only an access answer replaces it.
+  if (!detail || !mapped || detailAccessLost(error)) {
     return (
       <EmptyState
         icon={CalendarX}
@@ -561,7 +568,7 @@ export function AppointmentDetailClient({
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
     role === "consultant" ? "EXPERT" : "LEARNER",
-    // Every deadline and time on the page reads in the viewer's profile zone.
+    // Every deadline and time on the page reads in the one zone it shows.
     {
       joinWindowMs,
       viewerZone: clockZone,
@@ -847,6 +854,10 @@ export function AppointmentDetailClient({
       formatInViewerZone(vm.nextAt, viewerZone, "xxx")
       ? `${formatInViewerZone(vm.nextAt, counterpartZone, "EEE h:mm a")} for ${vm.counterpart.name.split(" ")[0]} (${zoneLabel(vm.nextAt, counterpartZone)})`
       : null;
+  const nextHours =
+    vm.nextAt && anchorSession?.endsAt
+      ? timeRangeParts(vm.nextAt, anchorSession.endsAt, clockZone)
+      : null;
   // The next session's Join lives in the Next up panel the whole time: live
   // once the join window opens, and until then a disabled button that says
   // when it opens, so nobody hunts for it at the last minute.
@@ -1055,7 +1066,9 @@ export function AppointmentDetailClient({
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No sessions scheduled yet.
+          {vm.bucket === "cancelled" || vm.bucket === "past"
+            ? "This booking has ended, so it has no sessions."
+            : "No sessions scheduled yet."}
         </p>
       )}
     </Section>
@@ -1388,6 +1401,24 @@ export function AppointmentDetailClient({
           </Link>
         </Button>
 
+        {isRefetchError && (
+          <p
+            role="alert"
+            className="flex flex-wrap items-center gap-2 text-sm text-amber-700"
+          >
+            Couldn&apos;t refresh this appointment; showing what was last
+            loaded.
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              Retry
+            </Button>
+          </p>
+        )}
+
         {/* The one banner: shown whenever this viewer must act. */}
         <NeedsYouCallout
           embedded
@@ -1513,11 +1544,11 @@ export function AppointmentDetailClient({
                   {heroCaption}
                 </p>
                 <p className="mt-0.5 text-base font-semibold text-foreground tabular-nums">
-                  {format(vm.nextAt, "h:mm a")}
-                  {anchorSession?.endsAt && (
+                  {nextHours?.from ?? clockTime(vm.nextAt, clockZone)}
+                  {nextHours && (
                     <span className="font-normal text-muted-foreground">
                       {" – "}
-                      {format(anchorSession.endsAt, "h:mm a")}
+                      {nextHours.to}
                     </span>
                   )}
                 </p>
@@ -1561,7 +1592,7 @@ export function AppointmentDetailClient({
                     id="join-opens-at"
                     className="text-[11px] text-muted-foreground"
                   >
-                    Opens at {format(joinOpensAt, "h:mm a")}
+                    Opens at {clockTime(joinOpensAt, clockZone)}
                   </span>
                 </div>
               ) : null}

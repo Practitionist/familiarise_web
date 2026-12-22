@@ -57,7 +57,7 @@ The labels and the "can" lines the screens and emails show come from `ROLE_INFO`
 
 What enforces each column:
 
-- **The room.** `resolveMeetingAccess` (`lib/meetings/access.ts`) reads the caller's accepted row for the session's plan and grants a presenter the `host` meeting role and crew the `participant` role. The join route (`app/api/meetings/[meetingId]/join/route.ts`) then writes the call role shown; `viewer` holds no publishing grant. The details are in [05 — Stream video](05-stream-video-integration.md).
+- **The room.** `resolveMeetingAccess` (`lib/meetings/access.ts`) reads the caller's accepted row for the session's plan and grants a presenter the `host` meeting role and crew the `participant` role. On an organisation's plan it admits nobody that organisation has suspended (`mayHostSession`). The join route (`app/api/meetings/[meetingId]/join/route.ts`) then writes the call role shown; `viewer` holds no publishing grant. The details are in [05 — Stream video](05-stream-video-integration.md).
 - **Brought on stage.** The stage route (`app/api/meetings/[meetingId]/stage/route.ts`) accepts a member of the plan's current team as its target, so a host can give support crew the floor the way they would an attendee.
 - **Session chat.** Every accepted collaborator is a member of each of the plan's event channels. Presenters and the moderator role also receive Stream's `channel_moderator` role there (`MODERATOR_COLLABORATOR_ROLES` in `lib/stream/event-channel-service.ts`).
 - **Team chat.** The plan's `collab-` channel holds the host and every accepted collaborator. See [04 — Stream chat](04-stream-chat-integration.md).

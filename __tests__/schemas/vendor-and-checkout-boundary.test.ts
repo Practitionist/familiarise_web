@@ -103,8 +103,8 @@ const call = { call_cid: "default:1", created_at: "2026-12-11T10:00:00Z" };
 
 const checkout = (over: object = {}) => ({
   appointmentType: "WEBINAR",
-  planId: "plan_1",
-  eventId: "event_1",
+  planId: "0196f0a0-0000-7000-8000-000000000001",
+  eventId: "0196f0a0-0000-7000-8000-000000000002",
   consumerStateCode: "27",
   clientIdempotencyKey: "key-12345678",
   ...over,
@@ -359,9 +359,9 @@ const REFUSED: Row[] = [
     checkout({ eventId: undefined }),
   ],
   [
-    "a checkout with an empty plan id",
+    "a checkout whose plan id is not an id",
     checkoutSchema,
-    checkout({ planId: "" }),
+    checkout({ planId: "plan_1" }),
   ],
   [
     "a seat checkout with its own time",

@@ -28,7 +28,7 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  * Bump when the response SHAPE changes (new field, different bucketing). Every
  * previously issued ETag then misses and the next poll repaints.
  */
-const MARKER_VERSION = "av6";
+const MARKER_VERSION = "av7";
 
 export interface AvailabilityGridMarker {
   /** Null when no such consultant — the caller must fall through to its 404. */
@@ -328,6 +328,8 @@ export interface AvailabilityGridEtagKey {
   excludedAppointmentId?: string | null;
   /** {@link horizonBucket} when the window reaches past the booking horizon. */
   horizonBucket?: number | null;
+  /** The answer also carries co-hosts' closed time beyond the host's hours. */
+  coHostClosed?: boolean;
 }
 
 const THIRTY_MIN_MS = 30 * 60 * 1000;
@@ -412,6 +414,7 @@ export function availabilityGridEtag(
     iso(marker.participantsUpdatedAt ?? null),
     // Appended only when set, so every other request keeps its tag.
     ...(key.excludedAppointmentId ? [`x:${key.excludedAppointmentId}`] : []),
+    ...(key.coHostClosed ? ["c:1"] : []),
     ...(typeof key.horizonBucket === "number"
       ? [`h:${key.horizonBucket}`]
       : []),

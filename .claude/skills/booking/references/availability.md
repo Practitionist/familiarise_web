@@ -223,7 +223,7 @@ live hold's `expiresAt` (`nextHoldExpiry`), so a hold that lapses by the clock
 changes the tag; the lead time and its bucket (`leadMs`, `leadTimeBucket`), so a
 cell that enters the lead time, or a grid drawn for another purpose, changes it;
 and, when the overlay is asked for, the subscription quota fold. The change
-marker (`MARKER_VERSION` `av6`) also reads the newest seat row
+marker (`MARKER_VERSION` `av7`) also reads the newest seat row
 (`AppointmentParticipant.updatedAt`) of the consultant and the consultee on the
 window's appointments, because a free seat given up or taken back writes no
 other row, and the horizon bucket (`horizonBucket`) when the window reaches past
@@ -248,9 +248,13 @@ a request awaiting an answer, an unpaid trial) or any row of an
 confirmed row of a booking being moved are not holds, and a half-hour that the
 learner being booked for or a co-host also occupies stays "Booked": their rows
 are busy time and nothing more, so the route never reads whether they are
-holds. For every other viewer
+holds. The same viewer's `overlappingAppointments` entry carries `draft: true`
+when the booking is a webinar or class still in `DRAFT` whose plan the grid's
+expert owns (`isOwnDraftEvent` in `lib/booking/overlap-meta.ts`); a draft the
+expert only co-hosts is an ordinary entry. For every other viewer
 (the public, a learner, an organisation operator, who gets the busy/free grid
-without detail) the body carries neither key, pinned in
+without detail) the body carries none of these keys, so a draft is busy time
+and nothing more, pinned in
 `__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
 body moves `MARKER_VERSION`, so a cached body of the older shape is never
 revalidated into place. A free cell outside an accepted co-host's published hours is flagged
@@ -260,7 +264,18 @@ refuses a webinar or class time a co-host has not published
 (`[COLLABORATOR_SCHEDULE]`). The host's `override` does not lift that refusal:
 it waives the host's own published hours and no one else's
 (`validateCollaboratorSchedulesAndConflicts` in
-`utils/scheduling-engine/ScheduleValidationService.ts`). A cell that
+`utils/scheduling-engine/ScheduleValidationService.ts`). The class series
+move, the make-up and the webinar move refuse the same time with 409
+`COHOST_OUTSIDE_HOURS`, naming the co-host and the time
+(`verifyCohostsFreeForMove` in `lib/booking/class-sessions.ts`, over
+`findWindowOutsideCohostHours` in `lib/collaborators/availability.ts`): the
+hours are read inside the write transaction, after the locks, once per co-host
+for the whole move. A busy co-host stays 409 `SCHEDULE_CONFLICT`. The
+single-time picker and the class pattern form send `coHostClosed=1` with the
+event, so the grid answer also carries co-hosts' closed time beyond the host's
+own hours (`hostClosed` runs); `atomIndex` in
+`lib/scheduling/single-session-options.ts` turns it into the
+`outside-cohost-hours` state, which is never selectable. A cell that
 starts later than `MAX_BOOKING_HORIZON_DAYS` (90, `lib/booking/lead-time.ts`)
 is flagged `beyondHorizon` ("Too far ahead", not selectable) for a 1:1 session,
 request or trial, placed or moved; a subscription's plan weeks, a webinar and a
@@ -297,7 +312,8 @@ not host-cancelled, not `CANCELLED`. `RESCHEDULED` rows still occupy.
 `utils/scheduling-engine/occupancyPolicy.ts` answers "what blocks this slot".
 `OCCUPIED_REQUEST_STATUSES` is `PENDING`, `APPROVED`, `APPROVED_PENDING_PAYMENT`
 and `SCHEDULED`; `OCCUPIED_EVENT_STATUSES` is `SCHEDULED` (a published event stays
-`SCHEDULED` until it completes);
+`SCHEDULED` until it completes), and a `DRAFT` webinar or class occupies through
+its placed sessions (below);
 trials occupy at `SCHEDULED` and `AWAITING_PAYMENT`, because a paid trial holds
 the learner's picked time from the request until it is paid or the
 expire-unpaid-trials sweep releases it (no dead-hold arm frees it earlier, so a
@@ -311,6 +327,32 @@ session, a co-host seat or the expert's own booking as a client
 asks both questions the grid and allocator once asked separately: busy if
 connected to a live slot **or** if the appointment runs under one of their
 plans.
+
+**A draft's placed sessions hold time.** `buildOccupiedAppointmentFilter` has a
+second arm for a webinar and a class: status `DRAFT` with at least one session
+that is confirmed (`isTentative: false`) and passes `OCCUPYING_OCCURRENCE_WHERE`.
+Those are the rows the allocator writes for a draft and the rows
+`occurrence_no_confirmed_overlap` already arbitrates, so every reader of the
+shared definition sees what the database enforces: the grid, the pre-save
+check, the auto search, checkout and capture, the trial and reschedule pickers,
+the co-host checks and the reconcile's double-booking scan. An accepted
+co-host is busy too, through `buildCohostCommitmentFilter`, which rides the same
+status scoping. A draft whose sessions are all tentative (the editor writes them
+so when a draft is saved with a start date, unchecked, and publishing re-checks
+them) holds nothing. The arm qualifies the appointment, not each row: a draft
+holding both confirmed and tentative live sessions would have both counted by
+the readers that then list its sessions with `OCCUPYING_OCCURRENCE_WHERE`; no
+writer produces that mix (the allocator's first save over an editor-saved draft
+is a re-plan that deletes the tentative rows). The draft never blocks itself:
+a re-plan and a publish leave out the event's own appointment
+(`excludeAppointmentIds`), and an add leaves nothing out, so its own saved
+sessions are busy to its next pick, as they must be. The weekly pattern form's
+preview follows the save it leads to: planning a class that already has
+sessions again, it reads the grid with `replan=1`, which leaves the class's own
+appointment out for its owning host without changing the lead time
+(`__tests__/scheduling/class-pattern-scheduler-replan.test.tsx`).
+`__tests__/booking-algorithm/draft-event-occupancy.test.ts` pins the predicate
+and `draft-event-readers.test.ts` each reader on its own query.
 
 A hold that is no longer live must stop blocking, and the rule lives in two
 places asserted to agree by `hold-expiry-predicate.test.ts`:
@@ -562,6 +604,14 @@ precedence order:
 | `outsideCoHostHours` | Outside a co-host's hours    | not available | people glyph; names the co-host |
 | `available`          | Open                         | open          | solid border, no glyph          |
 
+A booked cell over the host's own draft keeps the `fullyBooked` state and
+colours and is named "Draft class" (or "Draft webinar"): `draftEventLabel` in
+`lib/scheduling/week-grid-model.ts` feeds the cell's accessible name
+(`stateLabelOf`) and the block's label (`blockLabel`), and `busyTooltip` leads
+with the two ways to free the time, the draft's Timings page and Delete under
+Group programs. It is a label, not a state, so the legend still counts it as
+"Booked".
+
 "Just taken" outranks "Picked": a pick that the latest poll proves gone paints
 "Just taken" for exactly one committed render, then is deselected and announced
 (`useJustTaken` in `lib/scheduling/use-just-taken.ts`). "Needs attention" and
@@ -707,6 +757,10 @@ stores the selected type only, and the unselected type's note says so.
   grid's "Only N of M sessions fit" dialog placed nothing for a class and
   pointed to Availability. An unsold class is now added to, so it gets the
   mentorship's offer.
+- **Moves that checked a co-host's busy time only.** The class series move, the
+  make-up and the webinar move accepted a time a co-host had not published, and
+  their pickers showed it as "Open" or "Outside your hours". Both now follow
+  the allocator's rule.
 - **An override that also waived co-hosts' published hours.** `override` used
   to skip the co-hosts' published-hours check along with the host's, so a host
   could place a webinar or class session at a time a co-host had not published.
@@ -732,6 +786,12 @@ stores the selected type only, and the unselected type's note says so.
   horizontal rules, cross-hatch, wide stripe), past was faded with opacity, and
   the labels read Free, Selected, Partly booked, Outside period and Unavailable.
   Replaced by the family palette in `slot-palette.ts` and the labels in §7.
+- **A draft's placed sessions held time only in the database.** A webinar or
+  class counted as busy only when `SCHEDULED`, while the allocator confirms a
+  draft's sessions, so the grid painted their times Open, the auto search
+  picked them and the save was refused by the overlap constraint as "just
+  booked", on every retry; a co-host of the draft saw nothing at all. A draft
+  now occupies through its confirmed sessions (§5).
 - **Every hold painted "Booked", and one grid for every viewer.** A hold and an
   uncovered session read as an ordinary booking, and a learner saw each
   not-pickable reason as its own state. See the host-only flags (§4) and the
