@@ -5,6 +5,10 @@
 // Invariant: the landing stats, the explore metadata and the expert page keep
 // one read in flight on a one-connection pool, with unchanged results.
 
+jest.mock("react", () => ({
+  ...jest.requireActual("react"),
+  cache: <T>(fn: T) => fn,
+}));
 jest.mock("next/cache", () => ({
   unstable_cache: <F>(fn: F) => fn,
 }));

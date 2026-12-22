@@ -1,3 +1,4 @@
+import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
@@ -51,7 +52,9 @@ export async function generateMetadata({
   params,
 }: Readonly<{ params: Params }>): Promise<Metadata> {
   const { consultantId } = await params;
-  const consultant = await getConsultantDetail(consultantId).catch(() => null);
+  const consultant = await timePageReads(() =>
+    getConsultantDetail(consultantId),
+  ).catch(() => null);
   if (!consultant?.user) return { robots: { index: false } };
   return expertProfileMetadata(consultant);
 }
@@ -72,12 +75,14 @@ export default async function ExpertProfile({
   // fall back on and its visitor gets the error boundary. Only a *revalidation*
   // of an already-cached profile keeps serving the last good copy.
   const [consultant, reviews, reviewSummary, digitalProducts] =
-    await runBounded([
-      () => getConsultantDetail(consultantId),
-      () => getConsultantReviews(consultantId),
-      () => getConsultantReviewSummary(consultantId),
-      () => getConsultantDigitalProducts(consultantId),
-    ] as const);
+    await timePageReads(() =>
+      runBounded([
+        () => getConsultantDetail(consultantId),
+        () => getConsultantReviews(consultantId),
+        () => getConsultantReviewSummary(consultantId),
+        () => getConsultantDigitalProducts(consultantId),
+      ] as const),
+    );
 
   if (!consultant || !consultant.user) {
     notFound();
@@ -85,6 +90,7 @@ export default async function ExpertProfile({
 
   return (
     <Suspense fallback={<ConsultantSkeletonLoader />}>
+      <PageTiming />
       <JsonLd data={expertProfileJsonLd(consultant, BASE_URL)} />
       <ExpertProfileClient
         consultantDetails={consultant}

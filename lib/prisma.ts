@@ -9,6 +9,7 @@ import { utcPoolConfig } from "./db/utc-session";
 import { moneyResultExtensions } from "./prisma-extensions";
 import { ssoSecretDecryptExtension } from "./prisma-sso-secret-extension";
 import { createQueryDigest } from "./observability/prisma-query-digest";
+import { recordDbOperation } from "./observability/server-timing";
 
 // A saturated Supavisor (txn pooler :6543) made pg hang 5–9.6s on connect
 // (EAUTHTIMEOUT), surfacing to users as "the edge function timed out". The two
@@ -159,7 +160,9 @@ function makeClient() {
     query: {
       $allModels: {
         $allOperations({ operation, args, query }) {
-          return query(withQueryLoadDefault(operation, args));
+          return recordDbOperation(() =>
+            query(withQueryLoadDefault(operation, args)),
+          );
         },
       },
     },

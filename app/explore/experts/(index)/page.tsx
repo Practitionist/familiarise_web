@@ -9,6 +9,7 @@ import {
   getCuratedExperts,
 } from "@/lib/data/explore-experts";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
+import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
 import {
   buildExpertHeroStats,
   type ExpertStatKey,
@@ -114,15 +115,18 @@ export default async function ExploreExperts() {
   // so that empty page would be cached and served to everyone until the window
   // expired; retry once and otherwise throw, which caches nothing (#1119).
   const [metadata, featuredExperts, trendingExperts, newestExperts] =
-    await Promise.all([
-      withBuildTimeRetry(getExpertsMetadata),
-      withBuildTimeRetry(() => getCuratedExperts("rating", 5)),
-      withBuildTimeRetry(() => getCuratedExperts("trending", 8)),
-      withBuildTimeRetry(() => getCuratedExperts("newest", 8)),
-    ]);
+    await timePageReads(() =>
+      Promise.all([
+        withBuildTimeRetry(getExpertsMetadata),
+        withBuildTimeRetry(() => getCuratedExperts("rating", 5)),
+        withBuildTimeRetry(() => getCuratedExperts("trending", 8)),
+        withBuildTimeRetry(() => getCuratedExperts("newest", 8)),
+      ]),
+    );
 
   return (
     <main className="min-h-screen bg-background">
+      <PageTiming />
       <HeroSection stats={buildExpertHeroStats(metadata.consultantMetadata)} />
 
       <FeaturedExperts experts={featuredExperts} isLoading={false} />

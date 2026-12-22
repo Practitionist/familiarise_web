@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { withServerTiming } from "@/lib/observability/server-timing";
 import { NextRequest, NextResponse } from "next/server";
 import { CollaboratorStatus, Prisma } from "@prisma/client";
 import {
@@ -20,6 +21,10 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 
 export async function GET(request: NextRequest) {
+  return withServerTiming(() => listClassPlans(request));
+}
+
+async function listClassPlans(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const includeClasses = searchParams.get("include")?.includes("classes");

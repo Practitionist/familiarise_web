@@ -1,0 +1,77 @@
+/**
+ * @jest-environment node
+ */
+import {
+  formatServerTiming,
+  recordDbOperation,
+  runServerWork,
+  startServerWork,
+  withServerTiming,
+} from "@/lib/observability/server-timing";
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+describe("server timing", () => {
+  it("calls only the first measured work on an instance cold", () => {
+    expect(startServerWork().coldInstance).toBe(true);
+    expect(startServerWork().coldInstance).toBe(false);
+  });
+
+  it("counts overlapping operations once in wall time, and sequential ones in full", async () => {
+    const overlapping = startServerWork();
+    await runServerWork(overlapping, () =>
+      Promise.all([
+        recordDbOperation(() => wait(60)),
+        recordDbOperation(() => wait(60)),
+      ]),
+    );
+    const sequential = startServerWork();
+    await runServerWork(sequential, async () => {
+      await recordDbOperation(() => wait(60));
+      await recordDbOperation(() => wait(60));
+    });
+
+    expect(overlapping.dbOperations).toBe(2);
+    expect(sequential.dbOperations).toBe(2);
+    expect(overlapping.dbBusyMs).toBeLessThan(sequential.dbBusyMs);
+    expect(sequential.dbBusyMs).toBeGreaterThanOrEqual(110);
+  });
+
+  it("closes the span of a failed operation and passes its error on", async () => {
+    const work = startServerWork();
+    await expect(
+      runServerWork(work, () =>
+        recordDbOperation(() => Promise.reject(new Error("down"))),
+      ),
+    ).rejects.toThrow("down");
+    expect(work.dbInFlight).toBe(0);
+  });
+
+  it("keeps two concurrent requests apart", async () => {
+    const handler = (operations: number) =>
+      withServerTiming(async () => {
+        for (let i = 0; i < operations; i++) {
+          await recordDbOperation(() => wait(1));
+        }
+        return new Response("ok");
+      });
+    const [one, three] = await Promise.all([handler(1), handler(3)]);
+    expect(one.headers.get("Server-Timing")).toContain('desc="1 operations"');
+    expect(three.headers.get("Server-Timing")).toContain('desc="3 operations"');
+  });
+
+  it("adds to a Server-Timing the handler already set", async () => {
+    const response = await withServerTiming(
+      async () =>
+        new Response("ok", { headers: { "Server-Timing": "x;dur=1" } }),
+    );
+    expect(response.headers.get("Server-Timing")).toMatch(
+      /^x;dur=1, app-instance;desc=(cold|warm), app-uptime;dur=\d+, app-db;/,
+    );
+  });
+
+  it("runs an operation untouched outside a measured request", async () => {
+    await expect(recordDbOperation(async () => 7)).resolves.toBe(7);
+    expect(formatServerTiming(startServerWork())).toContain('"0 operations"');
+  });
+});

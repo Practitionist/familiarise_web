@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getOptionalSession } from "@/lib/auth-server";
+import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
 import { reportSentryError } from "@/lib/observability/report";
 import { getClassPlanDetail } from "@/lib/data/plan-details";
 import { planTeamForViewer } from "@/lib/api/plans/public-team";
@@ -29,12 +30,12 @@ export async function generateMetadata({
 }>): Promise<Metadata> {
   const { classPlanId } = await params;
   const [plan, session] = await Promise.all([
-    getClassPlanDetail(classPlanId).catch(() => null),
+    timePageReads(() => getClassPlanDetail(classPlanId)).catch(() => null),
     getOptionalSession().catch(() => null),
   ]);
   // The page's own gate: a draft, archived or ORG_ONLY plan must not leak its
   // title through the tab or a link preview.
-  if (!plan || !(await canViewPlanDetail(plan, session))) {
+  if (!plan || !(await timePageReads(() => canViewPlanDetail(plan, session)))) {
     return hiddenPlanMetadata();
   }
   return eventPlanMetadata(plan, "class");
@@ -49,7 +50,7 @@ export default async function ClassDetailsPage({
   // The plan read is keyed on the URL id and the session read on the cookie —
   // independent, so they run concurrently; the gate reuses the session.
   const [classPlan, session] = await Promise.all([
-    getClassPlanDetail(classPlanId),
+    timePageReads(() => getClassPlanDetail(classPlanId)),
     getOptionalSession().catch((error) => {
       reportSentryError(error, { subsystem: "plans", expected: true });
       return null;
@@ -63,7 +64,7 @@ export default async function ClassDetailsPage({
   // #726 — a detail page is reachable by id, so it needs the same
   // gate the list surfaces get: ORG_ONLY stays inside the owning org, and an
   // archived plan is not a live page.
-  if (!(await canViewPlanDetail(classPlan, session))) {
+  if (!(await timePageReads(() => canViewPlanDetail(classPlan, session)))) {
     notFound();
   }
 
@@ -76,15 +77,17 @@ export default async function ClassDetailsPage({
     c.appointment ? [c.appointment.id] : [],
   );
   const [enrolledAppointmentIds, waitingAppointmentIds, collaborators] =
-    await Promise.all([
-      viewerSeatAppointmentIds(viewerUserId, batchAppointmentIds),
-      viewerWaitlistAppointmentIds(viewerUserId, batchAppointmentIds),
-      planTeamForViewer(
-        classPlan.collaborators,
-        { planType: "class", planId: classPlanId },
-        session,
-      ),
-    ]);
+    await timePageReads(() =>
+      Promise.all([
+        viewerSeatAppointmentIds(viewerUserId, batchAppointmentIds),
+        viewerWaitlistAppointmentIds(viewerUserId, batchAppointmentIds),
+        planTeamForViewer(
+          classPlan.collaborators,
+          { planType: "class", planId: classPlanId },
+          session,
+        ),
+      ]),
+    );
 
   const planWithDefaults = {
     ...classPlan,
@@ -95,6 +98,7 @@ export default async function ClassDetailsPage({
 
   return (
     <>
+      <PageTiming />
       <PlanBreadcrumb plan={classPlan} />
       <ClassDetails
         plan={planWithDefaults}

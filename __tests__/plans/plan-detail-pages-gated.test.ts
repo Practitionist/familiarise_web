@@ -11,6 +11,10 @@ import { Children, type ReactNode } from "react";
 
 const notFoundError = new Error("NEXT_NOT_FOUND");
 
+jest.mock("react", () => ({
+  ...jest.requireActual("react"),
+  cache: <T>(fn: T) => fn,
+}));
 jest.mock("next/navigation", () => ({
   notFound: jest.fn(() => {
     throw notFoundError;

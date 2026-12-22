@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
+import { withServerTiming } from "@/lib/observability/server-timing";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import {
@@ -20,6 +21,10 @@ import {
 } from "../shared/plan-filters";
 
 export async function GET(request: NextRequest) {
+  return withServerTiming(() => listWebinarPlans(request));
+}
+
+async function listWebinarPlans(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
 

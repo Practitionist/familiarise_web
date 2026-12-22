@@ -13,6 +13,7 @@ import { sortPlanLevels } from "@/lib/labels/plan-labels";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { getOptionalSession } from "@/lib/auth-server";
+import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
 import ProgramsInteractiveContent from "../ProgramsInteractiveContent";
 
 // #664 — the viewer's ACTIVE org memberships, as { orgId: orgName }. Viewer-
@@ -69,49 +70,54 @@ export default async function ExplorePrograms() {
     viewerOrgs,
     levels,
     languages,
-  ] = await Promise.all([
-    getCuratedPrograms("all", "trending", 8).catch(
-      emptyOnTransientDbError("trending programs", { perRequest: true }),
-    ),
-    getCuratedPrograms("all", "newest", 8).catch(
-      emptyOnTransientDbError("newest programs", { perRequest: true }),
-    ),
-    getTopicsWithCount("all").catch(
-      emptyOnTransientDbError("topics", { perRequest: true }),
-    ),
-    // #1490 — `null` now means "show no numbers", not "show the marketing
-    // numbers": there are no placeholder figures left to fall back to. Routed
-    // through the helper rather than a local catch so a real defect surfaces.
-    getProgramCounts().catch(
-      fallbackOnTransientDbError("program stats", null, { perRequest: true }),
-    ),
-    getViewerOrgs().catch(
-      fallbackOnTransientDbError<Record<string, string>>(
-        "viewer orgs",
-        {},
-        {
-          perRequest: true,
-        },
+  ] = await timePageReads(() =>
+    Promise.all([
+      getCuratedPrograms("all", "trending", 8).catch(
+        emptyOnTransientDbError("trending programs", { perRequest: true }),
       ),
-    ),
-    getCachedProgramLevels().catch(
-      emptyOnTransientDbError("program levels", { perRequest: true }),
-    ),
-    getCachedProgramLanguages().catch(
-      emptyOnTransientDbError("program languages", { perRequest: true }),
-    ),
-  ]);
+      getCuratedPrograms("all", "newest", 8).catch(
+        emptyOnTransientDbError("newest programs", { perRequest: true }),
+      ),
+      getTopicsWithCount("all").catch(
+        emptyOnTransientDbError("topics", { perRequest: true }),
+      ),
+      // #1490 — `null` now means "show no numbers", not "show the marketing
+      // numbers": there are no placeholder figures left to fall back to. Routed
+      // through the helper rather than a local catch so a real defect surfaces.
+      getProgramCounts().catch(
+        fallbackOnTransientDbError("program stats", null, { perRequest: true }),
+      ),
+      getViewerOrgs().catch(
+        fallbackOnTransientDbError<Record<string, string>>(
+          "viewer orgs",
+          {},
+          {
+            perRequest: true,
+          },
+        ),
+      ),
+      getCachedProgramLevels().catch(
+        emptyOnTransientDbError("program levels", { perRequest: true }),
+      ),
+      getCachedProgramLanguages().catch(
+        emptyOnTransientDbError("program languages", { perRequest: true }),
+      ),
+    ]),
+  );
 
   return (
-    <ProgramsInteractiveContent
-      initialTrending={trendingPrograms}
-      initialNewest={newestPrograms}
-      initialTopics={topicsWithCount}
-      initialStats={stats}
-      viewerOrgs={viewerOrgs}
-      availableLevels={levels}
-      availableLanguages={languages}
-    />
+    <>
+      <PageTiming />
+      <ProgramsInteractiveContent
+        initialTrending={trendingPrograms}
+        initialNewest={newestPrograms}
+        initialTopics={topicsWithCount}
+        initialStats={stats}
+        viewerOrgs={viewerOrgs}
+        availableLevels={levels}
+        availableLanguages={languages}
+      />
+    </>
   );
 }
 

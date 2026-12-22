@@ -1,6 +1,7 @@
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
+import { withServerTiming } from "@/lib/observability/server-timing";
 import {
   AppointmentSlot,
   BOOKING_STATUS,
@@ -239,9 +240,15 @@ async function isOrgAdminOfConsultant(
   return !!membership;
 }
 
-export async function GET(
+type RouteContext = { params: Promise<{ consultantId: string }> };
+
+export async function GET(req: NextRequest, context: RouteContext) {
+  return withServerTiming(() => readAvailabilityGrid(req, context));
+}
+
+async function readAvailabilityGrid(
   req: NextRequest,
-  { params }: { params: Promise<{ consultantId: string }> },
+  { params }: RouteContext,
 ) {
   try {
     const { consultantId } = await params;
