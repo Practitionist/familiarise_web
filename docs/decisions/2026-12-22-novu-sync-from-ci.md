@@ -19,7 +19,7 @@ A push to `dev` syncs Development without asking. A push to `prod` syncs Product
 - **Two approvals: one to read the real plan, one to write.** It shows the whole plan before the write, but asks twice at every release and needs a third environment holding the Production key. A control that costs two clicks each time is skipped sooner or later. The one step that cannot be undone, a retirement, is stopped by name instead.
 - **A plan job with the Production key and no approval.** Rejected: Novu's secret key can write, so no unapproved job gets it.
 - **Novu's `novuhq/actions-novu-sync` action.** It syncs workflows defined with Novu Framework from a public bridge endpoint. These workflows are written through Novu's API, so the repository's own script stays.
-- **`on.push.paths` to choose when to run.** Rejected: GitHub matches paths against only the first files of a large diff, and a release is large. A step compares the commits instead.
+- **`on.push.paths` to choose when to run.** Rejected: When a diff has more than 3,000 files, GitHub matches paths against the first 3,000 only and may not start the run ([workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons)). A release can be that large. A step compares the commits instead.
 
 ## Source
 
