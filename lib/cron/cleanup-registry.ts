@@ -2871,6 +2871,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           drifted: r.drifted,
           findings: r.findings.length,
+          plannedRemovals: r.plannedRemovals.length,
           unverified: r.unverified.length,
         }),
         // Drift is already reported once to Sentry by the detector; 207 only marks the run.
