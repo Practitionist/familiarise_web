@@ -933,11 +933,11 @@ describe("credential send retry", () => {
       staged?.idempotencyKey,
       staged?.idempotencyKey,
     ]);
-    expect(mockUpdate).toHaveBeenCalledTimes(1);
-    expect(mockUpdate.mock.calls[0][0].data).toMatchObject({
-      status: "SENT",
-      resendId: "re-ok",
-    });
+    // The refused first try leaves no mark; the retry sets its own.
+    expect(mockUpdate.mock.calls.map(([args]) => args.data)).toEqual([
+      { firstAttemptAt: null },
+      expect.objectContaining({ status: "SENT", resendId: "re-ok" }),
+    ]);
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
 
