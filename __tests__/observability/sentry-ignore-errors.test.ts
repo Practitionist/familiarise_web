@@ -3,7 +3,7 @@
  */
 
 // Invariant: framework control flow and visitor or bot noise never opens a Sentry
-// issue; a near miss, and an error our own code reports, still reaches transport.
+// issue; a near miss, and an error our own code captures, still reaches transport.
 
 import type { ErrorEvent } from "@sentry/nextjs";
 
@@ -70,8 +70,19 @@ it("still sends an unrelated error", async () => {
 const formless =
   'Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".';
 
-async function capture(error: Error, tags?: Record<string, string>) {
-  Sentry.captureException(error, { tags });
+async function capture(error: Error) {
+  Sentry.captureException(error);
+  await Sentry.flush(2000);
+  return messages();
+}
+
+/** What `instrumentation.ts` does with an error Next could not handle. */
+async function uncaughtInRequest(error: Error) {
+  Sentry.captureRequestError(
+    error,
+    { path: "/explore", method: "POST", headers: {} },
+    { routerKind: "App Router", routePath: "/explore", routeType: "action" },
+  );
   await Sentry.flush(2000);
   return messages();
 }
@@ -89,8 +100,7 @@ it.each([
       name: "UnrecognizedActionError",
     },
   ),
-  new TypeError(formless),
-])("drops the deploy-skew or bot error %p", async (error) => {
+])("drops the deploy-skew error %p", async (error) => {
   expect(await capture(error)).toEqual([]);
 });
 
@@ -107,24 +117,40 @@ it.each([
   expect(await capture(error)).toEqual([error.message]);
 });
 
-it("still sends the form error when our own code reports it", async () => {
-  expect(
-    await capture(new TypeError(formless), { subsystem: "payments" }),
-  ).toEqual([formless]);
+it("drops a form-less POST that Next could not handle", async () => {
+  expect(await uncaughtInRequest(new TypeError(formless))).toEqual([]);
+});
+
+it("still sends another TypeError that Next could not handle", async () => {
+  const error = new TypeError("form.get is not a function");
+
+  expect(await uncaughtInRequest(error)).toEqual([error.message]);
+});
+
+it("still sends the form-less refusal when our own code captures it", async () => {
+  expect(await capture(new TypeError(formless))).toEqual([formless]);
 });
 
 describe("a browser's dropped request", () => {
-  const thrown = (value: string, type = "TypeError") => ({
-    exception: { values: [{ type, value }] },
+  const onerror = "auto.browser.global_handlers.onerror";
+  const rejection = "auto.browser.global_handlers.onunhandledrejection";
+  const thrown = (
+    value: string,
+    { type = "TypeError", handler = rejection, handled = false } = {},
+  ) => ({
+    exception: {
+      values: [{ type, value, mechanism: { type: handler, handled } }],
+    },
   });
   const host = "familiarise.test";
 
-  it.each(["Failed to fetch", `Failed to fetch (${host})`])(
-    "is noise when uncaught: %s",
-    (value) => {
-      expect(isUnreportedRequestNoise(thrown(value), host)).toBe(true);
-    },
-  );
+  it.each([
+    thrown("Failed to fetch"),
+    thrown(`Failed to fetch (${host})`),
+    thrown("Failed to fetch", { handler: onerror }),
+  ])("is noise when a global handler caught it: %j", (event) => {
+    expect(isUnreportedRequestNoise(event, host)).toBe(true);
+  });
 
   it.each([
     [
@@ -132,10 +158,24 @@ describe("a browser's dropped request", () => {
       thrown("Failed to fetch (api.vendor.test)"),
     ],
     ["a longer message", thrown("Failed to fetch meeting recording info")],
-    ["a plain Error", thrown("Failed to fetch", "Error")],
+    ["a plain Error", thrown("Failed to fetch", { type: "Error" })],
     [
-      "one our code reports",
-      { ...thrown("Failed to fetch"), tags: { subsystem: "client" } },
+      "one our code captured",
+      thrown("Failed to fetch", { handler: "generic", handled: true }),
+    ],
+    [
+      "one another integration caught",
+      thrown("Failed to fetch", {
+        handler: "auto.browser.apierrors.setTimeout",
+      }),
+    ],
+    [
+      "one with no mechanism",
+      {
+        exception: {
+          values: [{ type: "TypeError", value: "Failed to fetch" }],
+        },
+      },
     ],
   ])("is kept: %s", (_name, event) => {
     expect(isUnreportedRequestNoise(event, host)).toBe(false);
