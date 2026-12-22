@@ -4,8 +4,7 @@ import { afterAll } from "vitest";
 
 declare global {
   var __vitest_mocker__:
-    | { createError(message: string, codeFrame?: string): Error }
-    | undefined;
+    { createError(message: string, codeFrame?: string): Error } | undefined;
   var missingMockExports: Set<string>;
 }
 
