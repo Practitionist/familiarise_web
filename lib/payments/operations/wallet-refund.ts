@@ -362,6 +362,17 @@ type WalkState = {
   refunds: WalletRefundLine[];
 };
 
+/** Razorpay's answers that a refund under this key came from another request, which counts it. */
+const SENT_BY_ANOTHER_REQUEST: ReadonlySet<string> = new Set([
+  "REFUND_IN_FLIGHT",
+  "REFUND_IDEMPOTENCY_KEY_REUSED",
+]);
+
+/** Whether the failed call may still have sent this run's own refund. */
+const mayHaveSent = (error: unknown) =>
+  !isDefinitiveRefundRefusal(error) &&
+  !(error instanceof RefundError && SENT_BY_ANOTHER_REQUEST.has(error.code));
+
 /** Counts a refund this run sent, before it is booked: a booking that fails does not bring the money back. */
 function commit(state: WalkState, amountPaise: number, pending: boolean) {
   state.committedPaise += amountPaise;
@@ -422,7 +433,7 @@ async function issueNewRefunds(
     try {
       line = await issueTopUpRefund(l.topUp, amountPaise, state.reason);
     } catch (error) {
-      if (!isDefinitiveRefundRefusal(error)) commit(state, amountPaise, true);
+      if (mayHaveSent(error)) commit(state, amountPaise, true);
       return stoppedAt(l.topUp, error);
     }
     const pending = line.status === "PENDING";

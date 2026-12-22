@@ -79,11 +79,7 @@ const eventRefundDoor = (summaryOf: (row: LogSides) => Json) =>
     amount: (row) =>
       paiseAt(summaryOf(row), "committedPaise") ??
       paiseAt(summaryOf(row), "refundedPaise"),
-    pending: (row) =>
-      difference(
-        paiseAt(summaryOf(row), "committedPaise"),
-        paiseAt(summaryOf(row), "refundedPaise"),
-      ),
+    pending: (row) => paiseAt(summaryOf(row), "committedPendingPaise"),
   }) satisfies Omit<MoneyDoor, "label">;
 
 /** Each money door's action, and where its ops-log row records the money it moved or committed. */
@@ -102,6 +98,10 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     label: "Refund left to a person",
     refund: true,
     amount: afterKey("amountRefundedPaise"),
+    pending: (row) =>
+      sideAt(row.after, "status") === "PENDING"
+        ? paiseAt(row.after, "amountRefundedPaise")
+        : null,
   },
   "support.refund.review": {
     label: "Support refund",

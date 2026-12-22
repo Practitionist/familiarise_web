@@ -267,16 +267,38 @@ it.each([
     /₹20,000\.00.{1,5}Wallet balance refunded<\/strong><br/,
   ],
   [
-    "a whole class whose later seats the refund sweep still sends",
+    "a whole class Razorpay accepted as pending",
     "refund.event",
-    { ...eventRefundAfter, committedPaise: 4_000_000 },
-    /₹40,000\.00.{1,5}Whole class or webinar refunded<\/strong>, ₹25,000\.00 of it still pending/,
+    {
+      ...eventRefundAfter,
+      committedPaise: 1_500_000,
+      committedPendingPaise: 1_500_000,
+    },
+    /₹15,000\.00.{1,5}Whole class or webinar refunded<\/strong>, still pending/,
   ],
   [
     "a cancelled series whose later seats the refund sweep still sends",
     "class.cancel-series",
-    { eventRefund: { refundedPaise: 1_500_000, committedPaise: 4_000_000 } },
+    {
+      eventRefund: {
+        refundedPaise: 1_500_000,
+        committedPaise: 4_000_000,
+        committedPendingPaise: 2_500_000,
+      },
+    },
     /₹40,000\.00.{1,5}Class series cancelled<\/strong>, ₹25,000\.00 of it still pending/,
+  ],
+  [
+    "a share left to a person that Razorpay accepted as pending",
+    "refund.unrecorded-share",
+    { amountRefundedPaise: 1_500_000, rail: "GATEWAY", status: "PENDING" },
+    /₹15,000\.00.{1,5}Refund left to a person<\/strong>, still pending/,
+  ],
+  [
+    "a share left to a person that settled",
+    "refund.unrecorded-share",
+    { amountRefundedPaise: 1_500_000, rail: "GATEWAY", status: "SUCCEEDED" },
+    /₹15,000\.00.{1,5}Refund left to a person<\/strong><br/,
   ],
 ])("says what is still pending: %s", async (_label, action, after, line) => {
   mockOps.push(op(action, { after }));

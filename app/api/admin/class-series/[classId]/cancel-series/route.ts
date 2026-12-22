@@ -68,6 +68,7 @@ function summarize(v: unknown): Record<string, number> | null {
     refundsIssued: n("refundsIssued"),
     refundedPaise: n("refundedPaise"),
     committedPaise: n("committedPaise"),
+    committedPendingPaise: n("committedPendingPaise"),
     failures: Array.isArray(r.failures) ? r.failures.length : 0,
   };
 }

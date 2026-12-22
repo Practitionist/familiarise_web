@@ -342,6 +342,19 @@ describe("what refund-remaining records for the large-action digest", () => {
     expect(listedPaise).toBe(3_000_000);
   });
 
+  it.each(["REFUND_IN_FLIGHT", "REFUND_IDEMPOTENCY_KEY_REUSED"])(
+    "counts nothing when Razorpay answers %s: another request sent the refund",
+    async (code) => {
+      answer = new RefundError("conflict", code, "RAZORPAY");
+      const { after, listedPaise } = await press();
+      expect(after).toMatchObject({
+        stoppedOn: { topUpId: "t1", code },
+        committedPaise: 0,
+      });
+      expect(listedPaise).toBeNull();
+    },
+  );
+
   it("counts a refund whose answer was lost as pending, and one Razorpay refused not at all", async () => {
     answer = new RefundError("timed out", "UNKNOWN_ERROR", "RAZORPAY");
     expect((await press()).after).toMatchObject({
