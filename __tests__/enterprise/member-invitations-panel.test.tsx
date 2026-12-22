@@ -137,7 +137,10 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
   });
 
   it("offers an expired invitation again with a new link, and says after sending that the old one is dead", async () => {
-    const lapsed = { status: "EXPIRED", expiresAt: "2026-12-01T00:00:00.000Z" };
+    const lapsed: Partial<InvitationRow> = {
+      status: "EXPIRED",
+      expiresAt: "2026-12-01T00:00:00.000Z",
+    };
     fetchMock.mockImplementation(async (url: string) =>
       url.endsWith("/resend")
         ? json({

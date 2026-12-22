@@ -26,12 +26,14 @@ import {
 } from "@/lib/enterprise/governance";
 import {
   INVITE_TTL_MS,
+  InvitationAlreadyIssuedError,
   InvitationEmailLimitError,
   issueInvitation,
   type IssueInvitationInput,
 } from "@/lib/enterprise/invitations";
 import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
+import type { InvitationEmailDelivery } from "@/schemas/organizations";
 
 /** An entry (its invitation, then its email) starts only in this first part of a request. */
 export const SEND_WINDOW_MS = 20_000;
@@ -43,8 +45,17 @@ export type IssueOutcome =
       kind: "issued";
       invitationId: string;
       staged: StagedSend | null;
+      /** The email carries a link of its own; false when it repeats the one sent before. */
+      newLink: boolean;
+      expiresAt: Date;
       emailLimit: { freesAt: Date | null } | null;
       bells: StagedTrigger[];
+    }
+  /** Another request issued it for the same intent: its email's state, and nothing new. */
+  | {
+      kind: "already";
+      invitationId: string;
+      delivery: InvitationEmailDelivery;
     }
   | { kind: "failed"; error: string; code?: string; status?: number }
   /** A re-send refused by the daily limit: nothing was written. */
@@ -54,7 +65,9 @@ export interface SentEntry {
   key: string;
   ok: boolean;
   invitationId?: string;
-  delivery?: "sent" | "not_sent" | "daily_limit";
+  newLink?: boolean;
+  expiresAt?: Date;
+  delivery?: InvitationEmailDelivery;
   error?: string;
   code?: string;
   status?: number;
@@ -62,7 +75,7 @@ export interface SentEntry {
 
 export interface WindowAnswer {
   entries: SentEntry[];
-  /** Started but not finished when the answer went; it finishes after the response. */
+  /** Started but not finished when the answer went: its result is not known yet, and it finishes after the response. */
   inFlight: string[];
   /** Never started: post them again. */
   notReached: string[];
@@ -84,10 +97,16 @@ export async function issueOne(
       kind: "issued",
       invitationId: issued.invitation.id,
       staged: issued.stagedEmail,
+      newLink: issued.newLink,
+      expiresAt: issued.invitation.expiresAt,
       emailLimit: issued.emailLimit,
       bells: issued.stagedBells,
     };
   } catch (err) {
+    if (err instanceof InvitationAlreadyIssuedError) {
+      const { invitationId, delivery } = err;
+      return { kind: "already", invitationId, delivery };
+    }
     if (err instanceof InvitationEmailLimitError) {
       return { kind: "limit", freesAt: err.freesAt };
     }
@@ -139,8 +158,18 @@ async function finishEntry(
       status: outcome.status,
     };
   }
+  if (outcome.kind === "already") {
+    const { invitationId, delivery } = outcome;
+    return { key, ok: true, invitationId, delivery };
+  }
   state.bells.push(...outcome.bells);
-  const issued = { key, ok: true, invitationId: outcome.invitationId };
+  const issued = {
+    key,
+    ok: true,
+    invitationId: outcome.invitationId,
+    newLink: outcome.newLink,
+    expiresAt: outcome.expiresAt,
+  };
   if (outcome.emailLimit) {
     state.dailyLimit = outcome.emailLimit;
     return { ...issued, delivery: "daily_limit" };
@@ -275,7 +304,7 @@ export interface Reissuer {
   member: { id: string; role: OrgRole };
 }
 
-/** A pending invitation sent again by `by`: its stored email, role and persona as the transaction finds them, a new expiry, the same link. */
+/** An invitation sent again by `by`: its stored email, role and persona as the transaction finds them, and a new expiry; `issueInvitation` keeps or replaces its link. */
 export function reissueInput(
   by: Reissuer,
   invitation: {

@@ -4,8 +4,9 @@
  * Sends each entry a MEMBER invitation with the LEARNER persona through
  * `issueInvitation`, the helper "Add people" uses; joining is invite and
  * accept only. Each entry runs in its own Serializable transaction, then its
- * email is sent, for at most the send window of the request; the answer lists
- * the entries it did not reach, which the dialog posts again.
+ * email is sent, for at most the send window of the request. The answer lists
+ * the entries it did not reach and one whose result is not known yet; the
+ * dialog posts both again under the same `importId`, which issues each once.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -78,6 +79,7 @@ export async function POST(
     },
     origin: new URL(req.url).origin,
     emailLimit: "record",
+    importId: parsed.data.importId,
   };
 
   const answer = await issueAndSendWithinWindow({

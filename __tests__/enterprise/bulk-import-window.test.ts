@@ -39,6 +39,7 @@ import { POST } from "@/app/api/organizations/[orgId]/members/bulk-import/route"
 import { BulkImportResponseSchema } from "@/schemas/organizations";
 
 const ENTRY_MS = 1_500;
+const IMPORT_ID = "6f1c2b9a-8e4d-4f30-92ab-45cd6f1c2b9a";
 const entries = Array.from({ length: 200 }, (_, i) => ({
   email: `learner${i}@acme.test`,
   name: `Learner ${i}`,
@@ -106,7 +107,10 @@ describe("bulk import within the edge limit", () => {
     let requests = 0;
     while (remaining.length > 0) {
       requests += 1;
-      const { status, body } = await post({ entries: remaining });
+      const { status, body } = await post({
+        importId: IMPORT_ID,
+        entries: remaining,
+      });
       expect(status).toBe(200);
       expect(body.inFlight).toEqual([]);
       const left = new Set(body.notReached);
@@ -122,7 +126,7 @@ describe("bulk import within the edge limit", () => {
   });
 
   it("answers after the first window with the rest listed as not reached, none of them issued", async () => {
-    const { body } = await post({ entries });
+    const { body } = await post({ importId: IMPORT_ID, entries });
 
     const reached = body.results.map((r) => r.email);
     expect(body.invited).toBe(reached.length);
@@ -141,7 +145,7 @@ describe("bulk import within the edge limit", () => {
       .mockResolvedValueOnce({ sent: false, stoppedBy: "sending is stopped" });
     mockReadStop.mockResolvedValue({ reason: "DAILY_QUOTA", until });
 
-    const { body } = await post({ entries });
+    const { body } = await post({ importId: IMPORT_ID, entries });
 
     expect(body.results.map((r) => r.delivery)).toEqual([
       "sent",
@@ -157,7 +161,7 @@ describe("bulk import within the edge limit", () => {
   });
 
   it("issues each import entry with the record rule for the daily limit", async () => {
-    await post({ entries: entries.slice(0, 1) });
+    await post({ importId: IMPORT_ID, entries: entries.slice(0, 1) });
 
     expect(mockIssue.mock.calls[0][1]).toMatchObject({
       role: "MEMBER",

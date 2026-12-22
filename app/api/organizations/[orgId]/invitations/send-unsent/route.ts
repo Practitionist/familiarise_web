@@ -2,8 +2,9 @@
  * POST /api/organizations/[orgId]/invitations/send-unsent
  *
  * "Send all unsent": sends again every pending invitation of this organisation
- * whose newest email did not go out, the same link with a new expiry, for at
- * most the send window of the request; `remaining` counts the unsent ones it
+ * whose newest email did not go out, by the rule of "Send again" (an expired
+ * one gets a new link, `newLinks`), for at most the send window of the
+ * request. One that another request has sent meanwhile is left alone; `remaining` counts the unsent ones it
  * did not reach. The one tried longest ago goes first (never tried, then the
  * oldest), so emails that keep failing hold no other back. A MAINTAINER's request leaves the roles
  * only an OWNER may grant to an OWNER (`ownerOnly`).
@@ -65,6 +66,7 @@ export async function POST(
   );
   const done: SendUnsentInvitationsResponse = {
     reissued: 0,
+    newLinks: 0,
     sent: 0,
     notSent: 0,
     ownerOnly: unsent.length - mine.length,
@@ -80,17 +82,26 @@ export async function POST(
   const answer = await issueAndSendWithinWindow({
     items: mine,
     keyOf: (i) => i.id,
-    issue: (i) => issueOne(reissueInput(access, i, origin, startedAt)),
+    issue: (i) =>
+      issueOne({
+        ...reissueInput(access, i, origin, startedAt),
+        onlyIfUnsent: true,
+      }),
     startedAt,
     op: "org.invitation.send-unsent",
   });
   const reissued = answer.entries.filter((e) => e.ok).length;
   const sent = answer.entries.filter((e) => e.delivery === "sent").length;
+  const onTheirWay = answer.entries.filter(
+    (e) => e.delivery === "sending",
+  ).length;
   return NextResponse.json({
     ...done,
     reissued,
+    newLinks: answer.entries.filter((e) => e.newLink).length,
     sent,
-    notSent: reissued - sent,
+    // One still on its way is neither; the list shows its outcome.
+    notSent: reissued - sent - onTheirWay,
     remaining: answer.notReached.length,
     sendingStop: answer.sendingStop,
     dailyLimit: answer.dailyLimit,

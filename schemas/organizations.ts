@@ -329,13 +329,6 @@ export type InvitationEmailDelivery = z.infer<
   typeof InvitationEmailDeliverySchema
 >;
 
-/** One send's outcome as the request that made it knows it. */
-export const InvitationEmailOutcomeSchema = z.enum([
-  "sent",
-  "not_sent",
-  "daily_limit",
-]);
-
 /** The account's sending stop, when invitation email is paused until `until`. */
 export const SendingStopNoticeSchema = z.object({
   reason: z.enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"]),
@@ -374,13 +367,18 @@ export const InvitationsListResponseSchema = z.object({
   sendingStop: SendingStopNoticeSchema.nullable(),
 });
 
-/** POST /invitations/[invitationId]/resend. `sending` when the answer went before the send finished. */
+/**
+ * POST /invitations/[invitationId]/resend. `sending` when the answer went
+ * before the send finished. `newLink`: the invitation had expired, so a new one
+ * with its own link replaced it; null when that is not known yet.
+ */
 export const ResendInvitationResponseSchema = z.object({
   invitation: z.object({
     id: z.string(),
     status: InvitationStatusSchema,
     expiresAt: z.string(),
   }),
+  newLink: z.boolean().nullable(),
   delivery: InvitationEmailDeliverySchema,
   sendingStop: SendingStopNoticeSchema.nullable(),
 });
@@ -388,6 +386,8 @@ export const ResendInvitationResponseSchema = z.object({
 /** POST /invitations/send-unsent. `remaining` > 0: unsent invitations this request did not reach. */
 export const SendUnsentInvitationsResponseSchema = z.object({
   reissued: z.number().int(),
+  /** Of these, the expired ones that got a new link. */
+  newLinks: z.number().int(),
   sent: z.number().int(),
   notSent: z.number().int(),
   ownerOnly: z.number().int(),
@@ -408,12 +408,14 @@ export const BulkImportEntrySchema = z.object({
 export const BULK_IMPORT_MAX_ENTRIES = 200;
 export const BulkImportRequestSchema = z.object({
   entries: z.array(BulkImportEntrySchema).min(1).max(BULK_IMPORT_MAX_ENTRIES),
+  /** One per import, the same on every request of it: an entry posted again is issued once. */
+  importId: z.string().uuid(),
 });
 
 /**
- * The import's answer: what this request did and the entries it did not
- * reach (`notReached`, post them again) or answered before finishing
- * (`inFlight`, already under way; never post them again).
+ * The import's answer: what this request did, the entries it did not reach
+ * (`notReached`) and one whose result it does not know yet (`inFlight`). Post
+ * both again under the same `importId`.
  */
 export const BulkImportResponseSchema = z.object({
   invited: z.number().int(),
@@ -423,7 +425,7 @@ export const BulkImportResponseSchema = z.object({
       email: z.string(),
       ok: z.boolean(),
       invitationId: z.string().optional(),
-      delivery: InvitationEmailOutcomeSchema.optional(),
+      delivery: InvitationEmailDeliverySchema.optional(),
       error: z.string().optional(),
     }),
   ),

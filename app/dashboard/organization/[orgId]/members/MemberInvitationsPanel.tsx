@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Copy, Send } from "lucide-react";
 import type { OrgRole } from "@prisma/client";
+import type { z } from "zod";
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
@@ -101,7 +102,7 @@ async function sendAgain(orgId: string, invitationId: string) {
 
 /** Posts send-unsent until each invitation unsent at the start had one try, a request makes no progress, or sending or the daily limit stops it. */
 async function sendAllUnsent(orgId: string) {
-  let total = { reissued: 0, sent: 0, notSent: 0, ownerOnly: 0 };
+  let total = { reissued: 0, newLinks: 0, sent: 0, notSent: 0, ownerOnly: 0 };
   let last: SendUnsentInvitationsResponse;
   let unsentAtStart: number | null = null;
   do {
@@ -114,6 +115,7 @@ async function sendAllUnsent(orgId: string) {
     unsentAtStart ??= last.reissued + last.remaining;
     total = {
       reissued: total.reissued + last.reissued,
+      newLinks: total.newLinks + last.newLinks,
       sent: total.sent + last.sent,
       notSent: total.notSent + last.notSent,
       ownerOnly: last.ownerOnly,
@@ -132,6 +134,7 @@ const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString() : "later";
 
 function sendAllSummary({
+  newLinks,
   sent,
   notSent,
   ownerOnly,
@@ -139,6 +142,11 @@ function sendAllSummary({
 }: Awaited<ReturnType<typeof sendAllUnsent>>): string {
   const parts = [`${sent} sent`];
   if (notSent > 0) parts.push(`${notSent} not sent`);
+  if (newLinks > 0) {
+    parts.push(
+      `${newLinks} had expired and got a new link (the old ones stay dead)`,
+    );
+  }
   if (ownerOnly > 0) parts.push(`${ownerOnly} need an Owner to send`);
   if (last.dailyLimit) {
     parts.push(`daily limit reached until ${when(last.dailyLimit.freesAt)}`);
@@ -162,6 +170,22 @@ async function revokeInvitation(orgId: string, invitationId: string) {
 
 const isPending = (inv: InvitationRow, delivery: InvitationEmailDelivery) =>
   inv.status === "PENDING" && inv.emailDelivery === delivery;
+
+const hasExpired = (inv: InvitationRow) =>
+  inv.status === "EXPIRED" ||
+  (inv.status === "PENDING" && Date.parse(inv.expiresAt) <= Date.now());
+
+/** What "Send again" did to the link, for the person who clicked it. */
+function linkOutcome(
+  email: string,
+  { newLink, invitation }: z.infer<typeof ResendInvitationResponseSchema>,
+): string {
+  const until = new Date(invitation.expiresAt).toLocaleDateString();
+  if (newLink === null) return `${email}: the list shows the new expiry soon.`;
+  return newLink
+    ? `The invitation had expired, so ${email} gets a new link, valid until ${until}. The old link no longer works.`
+    : `${email} keeps the same link, now valid until ${until}.`;
+}
 
 /** The organisation's invitation emails today, and the account's sending pause. */
 function EmailNotices({
@@ -225,7 +249,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
           res.delivery === "sent"
             ? "Invitation sent again"
             : "Invitation renewed; email not sent",
-        description: `${inv.email} keeps the same link, now valid until ${new Date(res.invitation.expiresAt).toLocaleDateString()}.`,
+        description: linkOutcome(inv.email, res),
       });
     },
     onError: (err: Error) =>
@@ -259,6 +283,16 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
   });
 
   if (!allowed) return null;
+
+  const openOrJoined = new Set(
+    (data?.invitations ?? [])
+      .filter((i) => i.status === "PENDING" || i.status === "ACCEPTED")
+      .map((i) => i.email),
+  );
+  // An expired one can be sent again unless its person was invited anew since.
+  const maySendAgain = (inv: InvitationRow) =>
+    inv.status === "PENDING" ||
+    (inv.status === "EXPIRED" && !openOrJoined.has(inv.email));
 
   const copyInviteLink = (token: string) => {
     const url = `${window.location.origin}/organizations/invite/${token}`;
@@ -309,20 +343,26 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
 
   const renderRowActions = (inv: InvitationRow) => (
     <div className="flex items-center gap-1">
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Copy invite link"
-        onClick={() => copyInviteLink(inv.token)}
-      >
-        <Copy className="h-4 w-4" />
-      </Button>
-      {inv.status === "PENDING" && (
+      {!hasExpired(inv) && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Copy invite link"
+          onClick={() => copyInviteLink(inv.token)}
+        >
+          <Copy className="h-4 w-4" />
+        </Button>
+      )}
+      {maySendAgain(inv) && (
         <Button
           variant="ghost"
           size="icon"
           aria-label={`Send again to ${inv.email}`}
-          title="Send again: the same link, valid for 14 more days"
+          title={
+            hasExpired(inv)
+              ? "Send again: a new link, valid for 14 days; the expired one stays dead"
+              : "Send again: the same link, valid for 14 more days"
+          }
           disabled={resendMutation.isPending}
           onClick={() => resendMutation.mutate(inv)}
         >

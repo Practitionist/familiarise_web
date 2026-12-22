@@ -46,7 +46,7 @@ const byWhere = (where: Where) =>
   store.invitations.find((i) =>
     Object.entries(where).every(([k, v]) => {
       const value = i[k as keyof Inv];
-      return typeof v === "object" && "in" in v
+      return typeof v === "object" && v !== null && "in" in v
         ? (v.in as unknown[]).includes(value)
         : value === v;
     }),

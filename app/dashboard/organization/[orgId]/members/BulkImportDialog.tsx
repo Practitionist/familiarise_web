@@ -29,7 +29,7 @@ interface Entry {
   name: string;
 }
 
-/** What every request of one import did, added up. */
+/** What every request of one import did, added up; an entry counts once its result is known. */
 interface Progress {
   invited: number;
   failures: { email: string; error?: string }[];
@@ -69,12 +69,13 @@ const when = (iso: string | null) =>
 
 async function postImport(
   orgId: string,
+  importId: string,
   entries: Entry[],
 ): Promise<BulkImportResponse> {
   const res = await fetch(`/api/organizations/${orgId}/members/bulk-import`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ entries }),
+    body: JSON.stringify({ importId, entries }),
   });
   const body = await res.json().catch(() => null);
   if (!res.ok) {
@@ -142,9 +143,10 @@ function ImportSummary({ progress }: Readonly<{ progress: Progress }>) {
 /**
  * Invitations › Bulk import: learners through `POST …/members/bulk-import`,
  * up to 200 at a time. Each request answers within the edge limit with the
- * people it did not reach, and the open dialog posts them again until none
- * are left, sending stops, or a request fails. Whoever is not reached stays
- * in the box. OWNER or MAINTAINER on the server.
+ * people it did not reach or whose result it does not know yet, and the open
+ * dialog posts them again until none are left, sending stops, or a request
+ * fails. They stay in the box until then. Every request of one import names
+ * it, so nobody is emailed twice. OWNER or MAINTAINER on the server.
  */
 export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
   const [open, setOpen] = useState(false);
@@ -157,21 +159,23 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
   } | null>(null);
   const [leftover, setLeftover] = useState(0);
   const closedRef = useRef(false);
+  const importIdRef = useRef<string | null>(null);
   const queryClient = useQueryClient();
   const entries = parseBulkEntries(text);
 
   const run = async () => {
     closedRef.current = false;
+    const importId = (importIdRef.current ??= crypto.randomUUID());
     let pending = entries;
     let sum = progress ?? EMPTY;
     setError(null);
     setRunning({ total: pending.length, done: 0 });
     try {
       while (pending.length > 0) {
-        const answer = await postImport(orgId, pending);
+        const answer = await postImport(orgId, importId, pending);
         sum = addAnswer(sum, answer);
         setProgress(sum);
-        const left = new Set(answer.notReached);
+        const left = new Set([...answer.inFlight, ...answer.notReached]);
         const reached = pending.length - left.size;
         pending = pending.filter((e) => left.has(e.email));
         setRunning((r) => r && { ...r, done: r.done + reached });
@@ -180,6 +184,8 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed.");
     } finally {
+      // Everyone's result is known: the next import is a new one.
+      if (pending.length === 0) importIdRef.current = null;
       setRunning(null);
       setLeftover(pending.length);
       setText(asLines(pending));
@@ -194,8 +200,9 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
     setOpen(next);
     if (next) return;
     closedRef.current = true;
-    // Whoever was not reached stays in the box for the next import.
+    // Whoever has no result yet stays in the box, under the same import.
     if (running || leftover > 0) return;
+    importIdRef.current = null;
     setText("");
     setProgress(null);
     setError(null);
@@ -241,7 +248,7 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
               />
               <p className="text-xs text-muted-foreground">
                 {leftover > 0
-                  ? `${people(leftover)} not reached yet; Import continues with them.`
+                  ? `${people(leftover)} not reached yet or still being emailed; Import continues with them.`
                   : `${people(entries.length)} ready to import.`}
               </p>
               <FieldError

@@ -1,16 +1,20 @@
 /**
  * POST /api/organizations/[orgId]/invitations/[invitationId]/resend
  *
- * "Send again": re-issues a pending invitation of this organisation with its
- * stored email, role and persona, the same link and a new expiry, and sends
- * its email before answering. Refused while sending is stopped and at the
+ * "Send again": re-issues an invitation of this organisation with its stored
+ * email, role and persona and a new expiry, and sends its email before
+ * answering. It keeps its link while it has not expired; an expired one is
+ * replaced and gets a new link (`newLink`). Refused while sending is stopped and at the
  * organisation's daily invitation email limit, with nothing written.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { INVITE_TTL_MS } from "@/lib/enterprise/invitations";
+import {
+  INVITATION_EMAIL_LIMIT_MESSAGE,
+  INVITE_TTL_MS,
+} from "@/lib/enterprise/invitations";
 import {
   issueAndSendWithinWindow,
   issueOne,
@@ -53,10 +57,10 @@ export async function POST(
       { status: 404 },
     );
   }
-  if (invitation.status !== "PENDING") {
+  if (invitation.status !== "PENDING" && invitation.status !== "EXPIRED") {
     return NextResponse.json(
       {
-        error: "Invitation not pending (may already be accepted or canceled)",
+        error: "This invitation was accepted or canceled.",
         code: "INVITATION_NOT_PENDING",
       },
       { status: 409 },
@@ -81,8 +85,7 @@ export async function POST(
   if (!entry && answer.dailyLimit) {
     return NextResponse.json(
       {
-        error:
-          "This organization has sent its invitation emails for today. Copy the invite link, or send again later.",
+        error: INVITATION_EMAIL_LIMIT_MESSAGE,
         code: "INVITE_EMAIL_DAILY_LIMIT",
         freesAt: answer.dailyLimit.freesAt,
       },
@@ -97,10 +100,14 @@ export async function POST(
   }
   const body: z.infer<typeof ResendInvitationResponseSchema> = {
     invitation: {
-      id: invitation.id,
+      id: entry?.invitationId ?? invitation.id,
       status: "PENDING",
-      expiresAt: new Date(startedAt + INVITE_TTL_MS).toISOString(),
+      expiresAt: (
+        entry?.expiresAt ?? new Date(startedAt + INVITE_TTL_MS)
+      ).toISOString(),
     },
+    // Not known when the answer went before the invitation was issued.
+    newLink: entry?.newLink ?? null,
     // Answered before the send finished: the list shows the outcome.
     delivery: entry?.delivery ?? "sending",
     sendingStop: answer.sendingStop,

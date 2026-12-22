@@ -48,6 +48,8 @@ const issued = (key: string): IssueOutcome => ({
   kind: "issued",
   invitationId: `inv-${key}`,
   staged: staged(key),
+  newLink: true,
+  expiresAt: new Date("2027-01-05T00:00:00Z"),
   emailLimit: null,
   bells: [],
 });
