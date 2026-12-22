@@ -2,6 +2,8 @@
 export function supportScrubModels() {
   const none = () => jest.fn(async () => ({ count: 0 }));
   return {
+    // The scrub's locked read of the person's memberships: none unless a test says otherwise.
+    $queryRaw: jest.fn(async (..._a: unknown[]) => [] as unknown[]),
     moderationReport: { updateMany: none() },
     moderationAction: { updateMany: none() },
     supportCase: { updateMany: none() },

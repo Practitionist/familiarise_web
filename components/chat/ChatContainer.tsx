@@ -132,7 +132,12 @@ const ComposerArea = ({
 }) => {
   const { channel } = useChannelStateContext();
   if (channel?.data?.frozen) {
-    return <FrozenChannelNotice channelType={channel.type} />;
+    return (
+      <FrozenChannelNotice
+        channelType={channel.type}
+        reason={channel.data.frozen_reason}
+      />
+    );
   }
   return (
     <div className="w-full shrink-0">

@@ -478,9 +478,9 @@ async function runNoShowClaim(
   actorUserId: string | null,
   now: Date,
 ): Promise<() => Promise<void>> {
-  let held: Awaited<ReturnType<typeof claimNoShowTx>>["held"];
+  let claimed: Awaited<ReturnType<typeof claimNoShowTx>>;
   try {
-    ({ held } = await claimNoShowTx(tx, claim, { now, actorUserId }));
+    claimed = await claimNoShowTx(tx, claim, { now, actorUserId });
   } catch (error) {
     if (error instanceof IllegalTransitionError) {
       throw new OpsRefusal("SESSION_MOVED", "This session changed; reload.");
@@ -492,7 +492,12 @@ async function runNoShowClaim(
   return async () => {
     const failures = createRunFailureReporter("admin");
     try {
-      await settleClaimedNoShow(claim, held, { errors: [], failures });
+      await settleClaimedNoShow(
+        claim,
+        claimed.held,
+        { errors: [], failures },
+        claimed.seatRevocation,
+      );
     } finally {
       failures.flush();
     }

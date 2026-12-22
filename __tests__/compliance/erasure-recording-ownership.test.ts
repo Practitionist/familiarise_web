@@ -82,6 +82,8 @@ jest.mock("../../lib/prisma", () => {
       updateManyAndReturn: async () => [],
     },
     meetingPresence: { updateMany: async () => ({ count: 0 }) },
+    // A repeated scrub marks the person's chats again.
+    chatChannelDirtyMark: { createMany: async () => ({ count: 1 }) },
   };
   // A completion is one transaction on the same double.
   const $transaction = (fn: (tx: typeof db) => unknown) => fn(db);

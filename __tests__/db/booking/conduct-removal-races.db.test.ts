@@ -187,7 +187,6 @@ const redriveBlock = (
       userId,
       planId: appointmentId,
       planType: null,
-      counterpartUserId: null,
       createdAt: new Date(),
     },
     deadlineMs ? { deadlineMs } : {},

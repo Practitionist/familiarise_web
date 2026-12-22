@@ -332,11 +332,3 @@ export function pausingTransitionsMock(): object {
     },
   };
 }
-
-/** Chat channels, made after the response, report ensured without calling Stream. */
-export function channelsEnsuredMock(): object {
-  return {
-    __esModule: true,
-    ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-  };
-}
