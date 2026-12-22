@@ -68,7 +68,6 @@ async function seedCompletedOrgConsultation(
       appointmentType: AppointmentsType.CONSULTATION,
       consultationId: consultation.id,
       organizationId: args.appointmentOrgId,
-      chatChannelEnsuredAt: args.startsAt,
     },
   });
 

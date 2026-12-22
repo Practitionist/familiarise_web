@@ -302,10 +302,10 @@ describe("bounded staff refunds", () => {
     expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("refuses staff once their ops-log refunds reach ₹50,000 in 24 hours", async () => {
+  it("refuses staff once their ops-log refunds reach ₹30,000 in 24 hours", async () => {
     mockStore.opsRows = [
-      { after: { movedPaise: 4_000_000 } },
-      { after: { movedPaise: 900_000 } },
+      { after: { movedPaise: 2_500_000 } },
+      { after: { movedPaise: 400_000 } },
       { after: { status: "FAILED", code: "GATEWAY_REFUND_FAILED" } },
     ];
     await expect(
@@ -382,7 +382,7 @@ describe("maker and checker", () => {
     await performCaseAction(
       "case-1",
       admin,
-      review(true, { expectedRefundablePaise: 8_000_000 }),
+      review(true, { expectedRefundablePaise: 8_000_000, confirm: "REFUND" }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
   });

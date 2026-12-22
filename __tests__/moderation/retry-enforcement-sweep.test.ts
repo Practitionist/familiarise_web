@@ -34,9 +34,8 @@ jest.mock("../../lib/observability/standing-finding", () => ({
     mockReportStandingFinding(args, report),
 }));
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("../../lib/prisma", () => {
+  const db = {
     moderationAction: {
       findMany: jest.fn(async () => []),
       update: jest.fn(async () => ({})),
@@ -57,13 +56,24 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(async () => ({ count: 1 })),
       count: jest.fn(async () => 0),
     },
+    // No completion notice is left to scrub.
+    emailOutbox: {
+      findFirst: jest.fn(async () => null),
+      findMany: jest.fn(async () => []),
+    },
     erasureRequest: {
       findMany: jest.fn(async () => []),
+      findUnique: jest.fn(async () => ({ noticeEmail: null })),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     $disconnect: jest.fn(async () => undefined),
-  },
-}));
+  };
+  // A completion is one transaction on the same double.
+  const $transaction = jest.fn(async (fn: (tx: typeof db) => unknown) =>
+    fn(db),
+  );
+  return { __esModule: true, default: { ...db, $transaction } };
+});
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
@@ -182,10 +192,15 @@ const completes = (id: string) => ({
   where: {
     id,
     status: "IN_PROGRESS",
+    noticeEmail: null,
     streamRevocationRetries: { none: { status: { in: OWED } } },
     vendorErasureRetries: { none: { status: { in: OWED } } },
   },
-  data: { status: "COMPLETED", completedAt: expect.any(Date) },
+  data: {
+    status: "COMPLETED",
+    completedAt: expect.any(Date),
+    noticeEmail: null,
+  },
 });
 
 beforeEach(() => {
@@ -253,7 +268,6 @@ describe("retryModerationEnforcement", () => {
         kind: "SEAT_ACCESS_REVOKE",
         erasureRequestId: null,
         userId: "u9",
-        counterpartUserId: null,
         planType: "WEBINAR",
         planId: "wp-9",
         attempts: 0,
@@ -505,7 +519,6 @@ describe("retryModerationEnforcement", () => {
         erasureRequestId: null,
         erasureRequest: null,
         userId: "client-1",
-        counterpartUserId: "host-1",
         planType: null,
         planId: "dm-client-1-host-1",
         attempts: 0,
@@ -562,7 +575,6 @@ describe("retryModerationEnforcement", () => {
       erasureRequestId: null,
       erasureRequest: null,
       userId: "attendee-1",
-      counterpartUserId: null,
       planType: null,
       planId: "appt-1",
       attempts: 0,
@@ -615,7 +627,6 @@ describe("retryModerationEnforcement", () => {
       erasureRequestId: null,
       erasureRequest: null,
       userId: "payer-1",
-      counterpartUserId: null,
       planType: null,
       planId: "refund-1",
       attempts: 0,
@@ -656,7 +667,6 @@ describe("retryModerationEnforcement", () => {
         erasureRequestId: null,
         erasureRequest: null,
         userId: "attendee-1",
-        counterpartUserId: null,
         planType: null,
         planId: "appt-1",
         attempts: 2,
@@ -940,7 +950,6 @@ describe("retryModerationEnforcement", () => {
       id: "retry-1",
       kind: "ERASURE_REVOKE",
       userId: null,
-      counterpartUserId: null,
       erasureRequestId: "er-1",
       planType: "CLASS",
       planId: "cp-9",
@@ -999,7 +1008,6 @@ describe("retryModerationEnforcement", () => {
         erasureRequestId: null,
         erasureRequest: null,
         userId: "client-1",
-        counterpartUserId: "host-1",
         planType: null,
         planId: "dm-client-1-host-1",
         attempts: 5,
@@ -1040,7 +1048,6 @@ describe("retryModerationEnforcement", () => {
         erasureRequestId: null,
         erasureRequest: null,
         userId: "attendee-1",
-        counterpartUserId: null,
         planType: null,
         planId: "appt-1",
         attempts: 6,
@@ -1120,7 +1127,6 @@ describe("retryModerationEnforcement", () => {
         erasureRequestId: null,
         erasureRequest: null,
         userId: "attendee-1",
-        counterpartUserId: null,
         planType: null,
         planId: "appt-1",
         attempts: 0,
@@ -1166,7 +1172,6 @@ describe("retryModerationEnforcement", () => {
         id: "retry-ok",
         kind: "ERASURE_REVOKE",
         userId: null,
-        counterpartUserId: null,
         erasureRequestId: "er-1",
         planType: "CLASS",
         planId: "cp-1",
@@ -1195,6 +1200,7 @@ it.each([
       streamRevocationOutbox: none,
       vendorErasureOutbox: none,
       erasureRequest: { findFirst: async () => settled },
+      emailOutbox: none,
     };
 
     await expect(
@@ -1284,7 +1290,6 @@ describe("a vendor erasure pass that outlasts the run", () => {
             kind: "COLLAB_REVOKE",
             erasureRequestId: null,
             userId: "u9",
-            counterpartUserId: null,
             planType: "WEBINAR",
             planId: "wp-9",
             attempts: 0,
@@ -1311,7 +1316,6 @@ describe("a vendor erasure pass that outlasts the run", () => {
     kind: "SEAT_ACCESS_REVOKE",
     erasureRequestId: null,
     userId: "u9",
-    counterpartUserId: null,
     planType: "WEBINAR",
     planId: "wp-9",
     attempts: 0,

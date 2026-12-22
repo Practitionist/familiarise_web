@@ -21,17 +21,16 @@ import { DEFAULT_FROM_ADDRESS } from "@/lib/email/config";
 import {
   canCorrespondOnCase,
   caseCorrespondentIds,
-  casePresenterIds,
-  caseThreadPartyIds,
-  isPresenterOnCase,
   projectCaseForViewer,
 } from "./case-access";
+import { isPresenterAuthoredMessage } from "./case-message-actor";
 import {
-  PRESENTER_MESSAGE_METADATA,
-  isPresenterAuthoredMessage,
-} from "./case-message-actor";
-import { REOPEN_WINDOW_MS, supportDeadline } from "./deadline-policy";
+  REOPEN_WINDOW_MS,
+  isGrievanceCategory,
+  supportDeadline,
+} from "./deadline-policy";
 import { stageExternalRequesterEmail } from "./external-requester";
+import { stageSupportTicketUpdateEmail } from "@/lib/email/senders/people";
 import { allocateTicketReference } from "./reference";
 import {
   activeHolds,
@@ -55,6 +54,7 @@ import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { learnerCaseEventValues } from "./case-event-copy";
 import {
   openWaitSeconds,
+  receiptAcknowledgement,
   reopenedClockPatch,
   slaDeadlinesFor,
   tightenDeadlinesForPriorityRaise,
@@ -110,7 +110,6 @@ function projectStaffCase(
         !["PAYMENT", "REFUND", "INVOICE"].includes(subject.subjectType),
     ),
     filedByOrganizationNotice: false as const,
-    viewerIsPresenter: false as const,
   };
 }
 
@@ -168,6 +167,15 @@ export function refineCreateSupportCaseInput<
       code: z.ZodIssueCode.custom,
       path: ["category"],
       message: "Either category or flowKey must be provided.",
+    });
+  }
+  // A statutory complaint is its own case on its deadline, so only createGrievanceCaseTx files one.
+  if (isGrievanceCategory(data.category ?? null)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["category"],
+      message:
+        "A grievance or privacy complaint is filed through its own form.",
     });
   }
   if (
@@ -230,8 +238,6 @@ export const AppendSupportCaseTurnSchema = z.object({
   caseId: z.string().min(1).max(64),
   authorUserId: z.string().min(1).max(64).nullable().optional(),
   sender: SupportMessageSenderSchema,
-  /** A presenter replies as a provider without staff powers or state changes. */
-  actorKind: z.enum(["PRESENTER"]).optional(),
   body: z.string().trim().min(1).max(10_000),
   isInternal: z.boolean().default(false),
   clientTurnId: z.string().trim().min(1).max(128).nullable().optional(),
@@ -259,6 +265,12 @@ export const PatchSupportCaseSchema = z.object({
 });
 
 export type PatchSupportCaseInput = z.infer<typeof PatchSupportCaseSchema>;
+
+/** The PATCH body staff send; the route adds the case and the actor. */
+export const PatchSupportCaseBodySchema = PatchSupportCaseSchema.omit({
+  caseId: true,
+  actorId: true,
+});
 
 export const SubmitSupportCaseCsatSchema = z.object({
   caseId: z.string().min(1).max(64),
@@ -448,6 +460,9 @@ async function appendOpenScopeTurn(
         receivedAt: now,
         ...slaDeadlinesFor(priority, now),
         ...supportDeadline(input.category, now),
+        ...(refreshed.acknowledgedAt
+          ? {}
+          : receiptAcknowledgement(input.initialSender, now)),
       },
     });
     if (!moved.count)
@@ -601,7 +616,11 @@ async function executeCreateOrReuseCaseTx(
       ownershipScope: input.ownershipScope ?? "PERSONAL",
       scopeKey: caseScopeKey(input),
       ...(input.activeChannel === "HUMAN"
-        ? { ...supportDeadline(input.category, now), receivedAt: now }
+        ? {
+            ...supportDeadline(input.category, now),
+            receivedAt: now,
+            ...receiptAcknowledgement(input.initialSender, now),
+          }
         : {}),
       title: input.title,
       description: input.description,
@@ -718,7 +737,7 @@ export async function stageSupportCaseIntakeTx(
       },
     });
     if (initialSender !== "SYSTEM") {
-      const threadPartyIds = await caseThreadPartyIds(created, tx);
+      const threadPartyIds = await caseCorrespondentIds(created, tx);
       await stageBell(tx, {
         workflowId: NOVU_WORKFLOWS.SUPPORT_TICKET_UPDATE,
         recipients: threadPartyIds,
@@ -738,24 +757,29 @@ export async function stageSupportCaseIntakeTx(
       });
       const recipients = await tx.user.findMany({
         where: { id: { in: threadPartyIds } },
-        select: { email: true },
+        select: { id: true, email: true },
       });
+      // The receipt names the case and links to it; what was written stays behind sign-in.
+      const summary =
+        created.ownershipScope === "PERSONAL"
+          ? "Your support case is open. Sign in to read it and our replies."
+          : "An organization support case was received.";
+      const text = `Reference: ${created.referenceNumber}\n\n${summary}\n\n${href}`;
+      const html = text
+        .replace(
+          /[&<>"']/g,
+          (character) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[character] ?? character,
+        )
+        .replace(/\n/g, "<br>");
       // Keep outbox writes sequential on the transaction’s single connection.
       for (const recipient of recipients) {
-        const text = `Reference: ${created.referenceNumber}\n\n${created.ownershipScope === "PERSONAL" ? created.description : "An organization support case was received."}\n\n${href}`;
-        const html = text
-          .replace(
-            /[&<>"']/g,
-            (character) =>
-              ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#39;",
-              })[character] ?? character,
-          )
-          .replace(/\n/g, "<br>");
         await stageEmail(
           {
             from: DEFAULT_FROM_ADDRESS,
@@ -763,6 +787,8 @@ export async function stageSupportCaseIntakeTx(
             subject: `Support case — ${created.referenceNumber}`,
             html,
             text,
+            // Bound to the account, so a send after an address change is refused.
+            deliveryPolicy: { userId: recipient.id, category: null },
           },
           "SUPPORT_TICKET_RECEIVED",
           { tx, entityRef: `case-created:${created.id}` },
@@ -867,9 +893,7 @@ async function replayClientTurnIfExists(
     where: {
       caseId: input.caseId,
       seq: { gte: existingTurn.seq },
-      ...(input.sender !== "AGENT" || input.actorKind === "PRESENTER"
-        ? { isInternal: false }
-        : {}),
+      ...(input.sender !== "AGENT" ? { isInternal: false } : {}),
     },
     orderBy: { seq: "asc" },
     take: 200,
@@ -881,6 +905,18 @@ async function replayClientTurnIfExists(
   };
 }
 
+/** A customer writing on a resolved guided case hands it to a person, so staff see what the customer is told is pending. */
+function followUpHandoff(
+  existingCase: Pick<SupportCase, "status" | "activeChannel">,
+  input: Pick<AppendSupportCaseTurnInput, "sender">,
+): boolean {
+  return (
+    input.sender === "USER" &&
+    existingCase.status === "RESOLVED" &&
+    existingCase.activeChannel !== "HUMAN"
+  );
+}
+
 async function advanceUserTurnState(
   tx: Tx,
   existingCase: NonNullable<
@@ -888,14 +924,15 @@ async function advanceUserTurnState(
   >,
   input: AppendSupportCaseTurnInput,
   reopening: boolean,
+  handoff: boolean,
   now: Date,
 ): Promise<boolean> {
   // A reply is a follow-up; only an explicit reopen moves a resolved case.
   const nextStatus = existingCase.assignedToId ? "IN_PROGRESS" : "OPEN";
   const moved = await tx.supportCase.updateMany({
     where: {
-      id: input.caseId,
-      status: existingCase.status,
+      ...observedCaseWhere(existingCase),
+      activeChannel: existingCase.activeChannel,
       awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       pausedSeconds: existingCase.pausedSeconds,
       // A reopen dates its new deadline from the priority it read.
@@ -913,6 +950,17 @@ async function advanceUserTurnState(
       ...userRepliedPatch(existingCase, now),
       ...(reopening
         ? reopenedClockPatch(existingCase, existingCase.priority, now)
+        : {}),
+      ...(handoff
+        ? {
+            activeChannel: "HUMAN",
+            receivedAt: now,
+            ...slaDeadlinesFor(existingCase.priority, now),
+            ...supportDeadline(existingCase.category, now),
+            ...(existingCase.acknowledgedAt
+              ? {}
+              : receiptAcknowledgement("USER", now)),
+          }
         : {}),
     },
   });
@@ -955,8 +1003,7 @@ async function advanceAgentPublicTurnState(
 
   const moved = await tx.supportCase.updateMany({
     where: {
-      id: input.caseId,
-      status: existingCase.status,
+      ...observedCaseWhere(existingCase),
       updatedAt: existingCase.updatedAt,
       awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       ...(expectedDate
@@ -988,29 +1035,41 @@ async function applyTurnStateUpdate(
   >,
   input: AppendSupportCaseTurnInput,
   reopening: boolean,
+  handoff: boolean,
   now: Date,
 ): Promise<boolean> {
-  if (input.actorKind === "PRESENTER") {
-    await tx.supportCase.updateMany({
-      where: { id: input.caseId },
-      data: { messageSeq: { increment: 1 }, lastMessageAt: now },
-    });
-    return true;
-  }
   if (input.sender === "USER") {
-    return advanceUserTurnState(tx, existingCase, input, reopening, now);
+    return advanceUserTurnState(
+      tx,
+      existingCase,
+      input,
+      reopening,
+      handoff,
+      now,
+    );
   }
   if (input.sender === "AGENT" && !input.isInternal) {
     return advanceAgentPublicTurnState(tx, existingCase, input, now);
   }
-  await tx.supportCase.updateMany({
-    where: { id: input.caseId },
+  // An internal note may land on any live case; a public line needs the status it read.
+  const moved = await tx.supportCase.updateMany({
+    where: input.isInternal
+      ? { id: input.caseId, deletedAt: null }
+      : observedCaseWhere(existingCase),
     data: {
       messageSeq: { increment: 1 },
       ...(input.isInternal ? {} : { lastMessageAt: now }),
     },
   });
-  return true;
+  return moved.count > 0;
+}
+
+/** A turn's write holds only while the case is live and still in the status the turn read. */
+function observedCaseWhere(existingCase: {
+  id: string;
+  status: SupportCaseStatus;
+}): Prisma.SupportCaseWhereInput {
+  return { id: existingCase.id, status: existingCase.status, deletedAt: null };
 }
 
 interface CaseTurnFanout {
@@ -1024,22 +1083,12 @@ async function caseTurnFanoutTx(
   existingCase: SupportCase,
   input: AppendSupportCaseTurnInput,
 ): Promise<CaseTurnFanout> {
-  const presenters = await casePresenterIds(existingCase, tx);
   const assignee = existingCase.assignedToId ? [existingCase.assignedToId] : [];
-  if (input.actorKind === "PRESENTER") {
-    const correspondents = await caseCorrespondentIds(existingCase, tx);
-    return {
-      bell: [...new Set([...correspondents, ...presenters, ...assignee])],
-      // The assignee watches the queue but is not a customer correspondent.
-      email: correspondents,
-      emailSubject: `New presenter reply — ${existingCase.referenceNumber}`,
-    };
-  }
   if (input.sender === "AGENT") {
     const correspondents = await caseCorrespondentIds(existingCase, tx);
     return {
-      bell: [...new Set([...correspondents, ...presenters, ...assignee])],
-      email: [...new Set([...correspondents, ...presenters])],
+      bell: [...new Set([...correspondents, ...assignee])],
+      email: correspondents,
       emailSubject: `Support response — ${existingCase.referenceNumber}`,
     };
   }
@@ -1052,8 +1101,8 @@ async function caseTurnFanoutTx(
         })
       ).map((operator) => operator.id);
   return {
-    bell: [...new Set([...staffIds, ...presenters])],
-    email: presenters,
+    bell: staffIds,
+    email: [],
     emailSubject: `Support response — ${existingCase.referenceNumber}`,
   };
 }
@@ -1111,11 +1160,7 @@ async function stageCaseTurnNotificationsTx(
 ): Promise<void> {
   if (input.isInternal || (input.sender !== "USER" && input.sender !== "AGENT"))
     return;
-  if (
-    input.sender === "AGENT" &&
-    input.actorKind !== "PRESENTER" &&
-    existingCase.externalRequesterEmail
-  ) {
+  if (input.sender === "AGENT" && existingCase.externalRequesterEmail) {
     await stageExternalRequesterEmail(
       {
         caseId: existingCase.id,
@@ -1246,31 +1291,12 @@ async function reopenRefusalTx(
   return null;
 }
 
-async function presenterTurnRefusalTx(
-  tx: Tx,
-  existingCase: SupportCase,
-  input: AppendSupportCaseTurnInput,
-) {
-  if (input.actorKind !== "PRESENTER") return null;
-  if (
-    input.sender !== "AGENT" ||
-    input.isInternal ||
-    !input.authorUserId ||
-    !(await isPresenterOnCase(existingCase, input.authorUserId, tx))
-  )
-    return {
-      ok: false as const,
-      status: 403 as const,
-      code: "FORBIDDEN" as const,
-      error: "Only an accepted presenter on this booking may reply.",
-    };
-  return null;
-}
-
+/** `handsOff`: the customer's own message, which hands a resolved guided case to a person; intake reuse decides its own hand-off. */
 async function executeAppendTurnTx(
   tx: Tx,
   input: AppendSupportCaseTurnInput,
   now: Date,
+  handsOff = false,
 ) {
   const replayed = await replayClientTurnIfExists(tx, input);
   if (replayed) return replayed;
@@ -1278,7 +1304,7 @@ async function executeAppendTurnTx(
   const existingCase = await tx.supportCase.findUnique({
     where: { id: input.caseId },
   });
-  if (!existingCase) {
+  if (!existingCase || existingCase.deletedAt) {
     return {
       ok: false as const,
       status: 404 as const,
@@ -1296,13 +1322,6 @@ async function executeAppendTurnTx(
     };
   }
 
-  const presenterRefused = await presenterTurnRefusalTx(
-    tx,
-    existingCase,
-    input,
-  );
-  if (presenterRefused) return presenterRefused;
-
   const reopening =
     input.sender === "USER" &&
     input.reopen === true &&
@@ -1312,11 +1331,13 @@ async function executeAppendTurnTx(
     if (refused) return refused;
   }
 
+  const handoff = handsOff && followUpHandoff(existingCase, input);
   const applied = await applyTurnStateUpdate(
     tx,
     existingCase,
     input,
     reopening,
+    handoff,
     now,
   );
   if (!applied) return appendTurnConflictTx(tx, existingCase, input);
@@ -1335,20 +1356,40 @@ async function executeAppendTurnTx(
       isInternal: input.isInternal,
       clientTurnId: input.clientTurnId ?? null,
       authorUserId: input.authorUserId ?? null,
-      metadata:
-        input.actorKind === "PRESENTER"
-          ? PRESENTER_MESSAGE_METADATA
-          : undefined,
       createdAt: now,
     },
   });
 
   await stageCaseTurnNotificationsTx(tx, existingCase, input, created.id);
+  if (handoff) await recordFollowUpHandoffTx(tx, existingCase, input, now);
   return {
     ok: true as const,
     replayed: false,
     messages: [created],
   };
+}
+
+/** The hand-off's audit row and its intake notices: the staff bell and the customer's receipt. */
+async function recordFollowUpHandoffTx(
+  tx: Tx,
+  existingCase: SupportCase,
+  input: AppendSupportCaseTurnInput,
+  now: Date,
+): Promise<void> {
+  await tx.supportCaseEvent.create({
+    data: {
+      caseId: existingCase.id,
+      actorId: input.authorUserId ?? null,
+      kind: "CHANNEL_CHANGED",
+      fromValue: existingCase.activeChannel,
+      toValue: "HUMAN",
+      createdAt: now,
+    },
+  });
+  const handed = await tx.supportCase.findUniqueOrThrow({
+    where: { id: existingCase.id },
+  });
+  await stageSupportCaseIntakeTx(tx, handed, "USER");
 }
 
 /** Append a message turn idempotently via clientTurnId and advance SLA/status via CAS. */
@@ -1360,7 +1401,7 @@ export async function appendSupportCaseTurn(
 
   try {
     return await prisma.$transaction(
-      (tx) => executeAppendTurnTx(tx, input, now),
+      (tx) => executeAppendTurnTx(tx, input, now, true),
       {
         maxWait: ALLOCATION_TX_MAX_WAIT_MS,
         timeout: ALLOCATION_TX_TIMEOUT_MS,
@@ -1593,19 +1634,48 @@ export async function stageCaseResolutionCsatPromptTx(
   await stageBell(tx, bellArgs);
 }
 
+/** The note a staff move into RESOLVED posts to the customer, or null for any other write. */
+function resolutionNoteOf(
+  input: PatchSupportCaseInput,
+  existing: { status: SupportCaseStatus },
+): string | null {
+  if (input.status !== "RESOLVED" || existing.status === "RESOLVED")
+    return null;
+  return input.closingMessage?.trim() || null;
+}
+
+/** A public resolution note is a staff reply: it stamps the first reply and the acknowledgement if still empty. */
+function resolutionNotePatch(
+  existing: { acknowledgedAt: Date | null; firstAgentReplyAt: Date | null },
+  resolutionNote: string | null,
+  now: Date,
+): Prisma.SupportCaseUpdateManyMutationInput {
+  if (!resolutionNote) return {};
+  return {
+    lastMessageAt: now,
+    acknowledgedAt: existing.acknowledgedAt ?? now,
+    firstAgentReplyAt: existing.firstAgentReplyAt ?? now,
+  };
+}
+
 function buildLifecycleUpdateData(
   existing: NonNullable<Awaited<ReturnType<Tx["supportCase"]["findUnique"]>>>,
   input: PatchSupportCaseInput,
   noteTrimmed: string | null,
   now: Date,
 ): Prisma.SupportCaseUpdateManyMutationInput {
+  const resolutionNote = resolutionNoteOf(input, existing);
+  const newMessages = (noteTrimmed ? 1 : 0) + (resolutionNote ? 1 : 0);
   const tightened =
     input.priority && input.priority !== existing.priority
       ? tightenDeadlinesForPriorityRaise(existing, input.priority, now)
       : {};
+  // Lifecycle stamps move only on a real transition; repeating the current status keeps them.
+  const moved =
+    input.status && input.status !== existing.status ? input.status : undefined;
   return {
     ...(input.status ? { status: input.status } : {}),
-    ...buildStatusDatesPatch(input.status, existing, now),
+    ...buildStatusDatesPatch(moved, existing, now),
     ...(input.priority ? { priority: input.priority } : {}),
     ...tightened,
     ...(input.assignedToId !== undefined
@@ -1617,8 +1687,9 @@ function buildLifecycleUpdateData(
     ...(legalHoldChanges(input, existing)
       ? { legalHoldAt: input.legalHold ? now : null }
       : {}),
-    ...(noteTrimmed ? { messageSeq: { increment: 1 } } : {}),
-    ...(input.status && input.status !== "RESOLVED" && input.status !== "CLOSED"
+    ...(newMessages ? { messageSeq: { increment: newMessages } } : {}),
+    ...resolutionNotePatch(existing, resolutionNote, now),
+    ...(moved && moved !== "RESOLVED" && moved !== "CLOSED"
       ? reopenedClockPatch(existing, input.priority ?? existing.priority, now)
       : {}),
   };
@@ -1827,6 +1898,8 @@ export async function executePatchLifecycleTx(
   if (transitionFailure) return transitionFailure;
   const appealFailure = await undecidedAppealRefusalTx(tx, input, existing);
   if (appealFailure) return appealFailure;
+  const noteFailure = await resolutionNoteRefusalTx(tx, input, existing);
+  if (noteFailure) return noteFailure;
   const holdFailure = await holdReleaseRefusalTx(tx, input, existing, grant);
   if (holdFailure) return holdFailure;
 
@@ -1850,23 +1923,10 @@ export async function executePatchLifecycleTx(
     };
   }
 
-  if (noteTrimmed) {
-    const afterSeq = await tx.supportCase.findUniqueOrThrow({
-      where: { id: input.caseId },
-      select: { messageSeq: true },
-    });
-    await tx.supportCaseMessage.create({
-      data: {
-        caseId: input.caseId,
-        seq: afterSeq.messageSeq,
-        sender: "AGENT",
-        body: noteTrimmed,
-        isInternal: true,
-        authorUserId: input.actorId,
-        createdAt: now,
-      },
-    });
-  }
+  const resolutionNote = resolutionNoteOf(input, existing);
+  await writePatchMessagesTx(tx, input, noteTrimmed, resolutionNote, now);
+  if (resolutionNote)
+    await stageResolutionNoticesTx(tx, existing, resolutionNote, now);
 
   await recordLifecycleAuditEvents(tx, input, existing, noteTrimmed, now);
   if (
@@ -1908,7 +1968,105 @@ export async function executePatchLifecycleTx(
     ok: true as const,
     previousStatus: existing.status,
     supportCase: refreshed,
+    // The resolve's own notices are staged; the after-commit status notice is not sent too.
+    resolutionNoticed: resolutionNote !== null,
   };
+}
+
+const RESOLVED_WITH_REPLY = "Resolved, with a reply from our team";
+
+/**
+ * One notice per complainant for a resolve that carries a note, staged on `tx`:
+ * an outside complainant's email carries the note (once their address is
+ * confirmed); an account gets a bell and the short status email, never the note.
+ */
+async function stageResolutionNoticesTx(
+  tx: Tx,
+  existing: SupportCase,
+  note: string,
+  now: Date,
+): Promise<void> {
+  const entityRef = `case-status:${existing.id}:RESOLVED:${now.getTime()}`;
+  if (existing.externalRequesterEmail) {
+    await stageExternalRequesterEmail(
+      {
+        caseId: existing.id,
+        reference: existing.referenceNumber,
+        to: existing.externalRequesterEmail,
+        subject: `Support update — ${existing.referenceNumber}`,
+        text: `${note}\n\nReference: ${existing.referenceNumber}. Status: resolved.`,
+        emailType: "SUPPORT_TICKET_UPDATE",
+        entityRef,
+      },
+      tx,
+    );
+    return;
+  }
+  const recipients = await caseCorrespondentIds(existing, tx);
+  const dashboardUrl = supportRequestHref(
+    caseKeyOf({ kind: "case", id: existing.id }),
+    existing.organizationId,
+  );
+  await stageBell(tx, {
+    workflowId: NOVU_WORKFLOWS.SUPPORT_TICKET_UPDATE,
+    recipients,
+    dedupeKey: entityRef,
+    entityRef,
+    payload: {
+      ticketId: existing.id,
+      reference: existing.referenceNumber,
+      ticketTitle: existing.title,
+      status: RESOLVED_WITH_REPLY,
+      statusCode: "RESOLVED",
+      dashboardUrl,
+      ...notificationScope(existing.organizationId),
+    },
+  });
+  // Keep outbox writes sequential on the transaction's single connection.
+  for (const recipientId of recipients)
+    await stageSupportTicketUpdateEmail(tx, {
+      ticketId: existing.id,
+      ownerUserId: recipientId,
+      reference: existing.referenceNumber,
+      title:
+        existing.ownershipScope === "PERSONAL"
+          ? existing.title
+          : "Organization support case",
+      statusCode: "RESOLVED",
+      statusLabel: RESOLVED_WITH_REPLY,
+      ticketUrl: dashboardUrl,
+    });
+}
+
+/** The patch's internal note, then the customer's resolution note, on the seqs its write reserved. */
+async function writePatchMessagesTx(
+  tx: Tx,
+  input: PatchSupportCaseInput,
+  noteTrimmed: string | null,
+  resolutionNote: string | null,
+  now: Date,
+): Promise<void> {
+  const messages = [
+    ...(noteTrimmed ? [{ body: noteTrimmed, isInternal: true }] : []),
+    ...(resolutionNote ? [{ body: resolutionNote, isInternal: false }] : []),
+  ];
+  if (messages.length === 0) return;
+  const afterSeq = await tx.supportCase.findUniqueOrThrow({
+    where: { id: input.caseId },
+    select: { messageSeq: true },
+  });
+  for (const [index, message] of messages.entries()) {
+    await tx.supportCaseMessage.create({
+      data: {
+        caseId: input.caseId,
+        seq: afterSeq.messageSeq - messages.length + 1 + index,
+        sender: "AGENT",
+        ...message,
+        authorUserId: input.actorId,
+        createdAt: now,
+      },
+    });
+  }
 }
 
 /** The status a lifecycle write expects: the one it moves from, any but CLOSED for a plain edit, none for a legal-hold toggle. */
@@ -1954,6 +2112,28 @@ async function undecidedAppealRefusalTx(
     code: "APPEAL_DECISION_REQUIRED" as const,
     error:
       "An appeal ends with its decision. Record the decision, which resolves the appeal.",
+  };
+}
+
+/** A staff resolve needs a note the customer reads: its closing message, or the decision in force. */
+async function resolutionNoteRefusalTx(
+  tx: Tx,
+  input: PatchSupportCaseInput,
+  existing: Pick<SupportCase, "id" | "status">,
+) {
+  if (
+    input.status !== "RESOLVED" ||
+    existing.status === "RESOLVED" ||
+    resolutionNoteOf(input, existing) ||
+    (await latestCaseDecisionTx(tx, existing.id))
+  )
+    return null;
+  return {
+    ok: false as const,
+    status: 400 as const,
+    code: "RESOLUTION_NOTE_REQUIRED" as const,
+    error:
+      "Write the resolution note the customer will read, then resolve the case.",
   };
 }
 
@@ -2035,14 +2215,11 @@ export async function readSupportCaseForViewer(
       userId: viewer.userId,
       role: viewer.role ?? "USER",
     }));
-  const isPresenter =
-    !canCorrespond && (await isPresenterOnCase(supportCase, viewer.userId));
-  const canRead = canCorrespond || isPresenter;
-  if (!canRead && !isRequester) return null;
+  if (!canCorrespond && !isRequester) return null;
 
   // The member a case was filed about gets the summary whatever its scope;
   // only then does an org-owned case refuse everyone without read rights.
-  const view = projectCaseForViewer(supportCase, viewer.userId, canRead);
+  const view = projectCaseForViewer(supportCase, viewer.userId, canCorrespond);
   if (view.summaryOnly)
     return {
       ...view.summary,
@@ -2050,9 +2227,8 @@ export async function readSupportCaseForViewer(
       messages: [],
       events: [],
       subjects: [],
-      viewerIsPresenter: false as const,
     };
-  if (supportCase.ownershipScope !== "PERSONAL" && !canRead) return null;
+  if (supportCase.ownershipScope !== "PERSONAL" && !canCorrespond) return null;
 
   if (viewer.isStaff) {
     return projectStaffCase(supportCase, viewer);
@@ -2096,7 +2272,7 @@ export async function readSupportCaseForViewer(
       viewer.userId === supportCase.submitterUserId
         ? supportCase.callbackPhone
         : null,
-    callbackWindow: isPresenter ? null : supportCase.callbackWindow,
+    callbackWindow: supportCase.callbackWindow,
     ackDueAt: supportCase.ackDueAt,
     acknowledgedAt: supportCase.acknowledgedAt,
     resolutionDueAt: supportCase.resolutionDueAt,
@@ -2104,23 +2280,17 @@ export async function readSupportCaseForViewer(
     closedAt: supportCase.closedAt,
     firstAgentReplyAt: supportCase.firstAgentReplyAt,
     lastMessageAt: supportCase.lastMessageAt,
-    csatRating: isPresenter ? null : supportCase.csatRating,
-    csatAt: isPresenter ? null : supportCase.csatAt,
+    csatRating: supportCase.csatRating,
+    csatAt: supportCase.csatAt,
     receivedAt: supportCase.receivedAt,
     createdAt: supportCase.createdAt,
     updatedAt: supportCase.updatedAt,
-    subjects: supportCase.subjects
-      .filter(
-        (subject) =>
-          !isPresenter ||
-          !["PAYMENT", "REFUND", "INVOICE"].includes(subject.subjectType),
-      )
-      .map((subject) => ({
-        id: subject.id,
-        subjectType: subject.subjectType,
-        subjectId: subject.subjectId,
-        isPrimary: subject.isPrimary,
-      })),
+    subjects: supportCase.subjects.map((subject) => ({
+      id: subject.id,
+      subjectType: subject.subjectType,
+      subjectId: subject.subjectId,
+      isPrimary: subject.isPrimary,
+    })),
     messages: publicMessages,
     events: supportCase.events
       .filter((e) =>
@@ -2137,7 +2307,6 @@ export async function readSupportCaseForViewer(
         note: null,
       })),
     filedByOrganizationNotice: false as const,
-    viewerIsPresenter: isPresenter,
   };
 }
 
@@ -2307,7 +2476,7 @@ export async function supportMonthlyComplianceReport(
           TWENTY_FOUR_HOURS_MS,
       ),
       resolvedWithinDeadline: Boolean(row.resolvedAt && row.resolvedAt <= due),
-      grievance: row.category === "GRIEVANCE",
+      grievance: isGrievanceCategory(row.category),
       appealed: Boolean(
         row.appealOfDecisionId || row.appealOfModerationActionId,
       ),

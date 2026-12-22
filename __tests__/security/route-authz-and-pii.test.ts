@@ -112,10 +112,14 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     const src = read("app/api/user/reviews/route.ts")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
-    // middleware.ts marks this route public and the response is CDN-cached,
-    // so a leak here is world-readable and persisted at the edge.
-    expect(src).toContain("publicCacheHeaders(");
-    expect(src).toContain("select: publicReviewSelect");
+    // middleware.ts marks this route public, so a leak here is world-readable;
+    // no shared cache may keep a copy of it.
+    expect(src).not.toContain("publicCacheHeaders(");
+    // The list reads through the shared page reader, which projects the allowlist.
+    expect(src).toContain("readPublicReviewsPage(");
+    expect(read("lib/data/expert-reviews.ts")).toContain(
+      "select: publicReviewSelect",
+    );
     // The write paths too: `include` returns every scalar on the row.
     expect(src).not.toMatch(/\binclude\s*(?::|,)/);
   });
@@ -196,7 +200,7 @@ describe("public plan payloads do not say who holds a seat", () => {
   });
 
   it("chat membership is seeded from paid seats only", () => {
-    const src = strip("lib/stream/event-channel-service.ts");
+    const src = strip("lib/stream/chat-channel/desired-state.ts");
     expect(src).not.toContain("liveParticipant");
     expect(src.match(/paidParticipant\(\)/g)?.length).toBe(2);
   });

@@ -94,8 +94,11 @@ export const refundDoor = jest.requireMock(
   "../../../lib/payments/operations/booking-refund",
 ) as { refundBookingPayment: jest.Mock };
 
-/** The back-office admin an Ops door suite acts as; a suite seeds the user and sets `id`. */
-export const opsAdmin = { id: "" };
+/** The back-office operator an Ops door suite acts as; a suite seeds the user and sets `id` (and `role` for STAFF). */
+export const opsAdmin: { id: string; role: "ADMIN" | "STAFF" } = {
+  id: "",
+  role: "ADMIN",
+};
 
 /** Back-office auth answers `opsAdmin`, freshly signed in, so step-up passes. */
 export function opsAdminAuthMock(): object {
@@ -103,7 +106,7 @@ export function opsAdminAuthMock(): object {
     ...jest.requireActual("../../../lib/auth-helpers"),
     requireBackofficeSurface: async () => ({
       session: {
-        user: { id: opsAdmin.id, role: "ADMIN" },
+        user: { id: opsAdmin.id, role: opsAdmin.role },
         session: { createdAt: new Date() },
       },
     }),
@@ -135,11 +138,56 @@ export function consentGrantedMock(): object {
   return { __esModule: true, checkConsent: jest.fn(async () => true) };
 }
 
+/** While on, every email's template throws, as a broken template would. */
+export const renderFault = { on: false };
+
+const failIfRenderFault = () => {
+  if (renderFault.on) throw new Error("template threw");
+};
+
 /** Emails render to a fixed body, so staging never loads the templates. */
 export function renderedEmailMock(): object {
   return {
     __esModule: true,
-    renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
+    renderEmail: async () => {
+      failIfRenderFault();
+      return { html: "<p>rendered</p>", text: "rendered" };
+    },
+  };
+}
+
+/** While set, the outbox write of this email type throws, as a dropped connection would. */
+export const stageFault = { emailType: null as string | null };
+
+const writeFault = (emailType: string) =>
+  emailType === stageFault.emailType
+    ? Promise.reject(new Error(`outbox write failed: ${emailType}`))
+    : null;
+
+/** `lib/email/deliver` whose outbox writes, one at a time or in bulk, throw for `stageFault.emailType`. */
+export function stageFaultMock(): object {
+  const actual: typeof import("../../../lib/email/deliver") =
+    jest.requireActual("../../../lib/email/deliver");
+  return {
+    ...actual,
+    stage: (...args: Parameters<typeof actual.stage>) =>
+      writeFault(args[1]) ?? actual.stage(...args),
+    stageScreened: (...args: Parameters<typeof actual.stageScreened>) =>
+      writeFault(args[2]) ?? actual.stageScreened(...args),
+  };
+}
+
+/** Emails render to their real markup without React Email's ESM renderer, so a suite can read the copy it stages. */
+export function markupEmailMock(): object {
+  const { renderToStaticMarkup } =
+    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+  return {
+    __esModule: true,
+    renderEmail: async (element: import("react").ReactElement) => {
+      failIfRenderFault();
+      const html = renderToStaticMarkup(element);
+      return { html, text: html };
+    },
   };
 }
 
@@ -248,10 +296,39 @@ export function cronLockPassThroughMock(): object {
   };
 }
 
-/** Chat channels, made after the response, report ensured without calling Stream. */
-export function channelsEnsuredMock(): object {
+/** A one-shot pause of the next occurrence write to `to`, inside its transaction. */
+interface WritePause {
+  to: string | null;
+  pause: null | (() => Promise<void>);
+}
+
+/** Pauses `before` an occurrence write runs and `after` it lands. */
+export const occurrenceWritePauses: { before: WritePause; after: WritePause } =
+  {
+    before: { to: null, pause: null },
+    after: { to: null, pause: null },
+  };
+
+async function runPause(slot: WritePause, to: string): Promise<void> {
+  const { pause } = slot;
+  if (!pause || slot.to !== to) return;
+  slot.pause = null;
+  await pause();
+}
+
+/** `lib/booking/transitions` whose occurrence writes honour {@link occurrenceWritePauses}. */
+export function pausingTransitionsMock(): object {
+  const actual: typeof import("../../../lib/booking/transitions") =
+    jest.requireActual("../../../lib/booking/transitions");
   return {
-    __esModule: true,
-    ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
+    ...actual,
+    transitionOccurrenceCompletion: async (
+      ...args: Parameters<typeof actual.transitionOccurrenceCompletion>
+    ) => {
+      await runPause(occurrenceWritePauses.before, args[1].to);
+      const moved = await actual.transitionOccurrenceCompletion(...args);
+      await runPause(occurrenceWritePauses.after, args[1].to);
+      return moved;
+    },
   };
 }

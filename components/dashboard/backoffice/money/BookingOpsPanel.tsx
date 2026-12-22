@@ -262,6 +262,7 @@ export function BookingOpsPanel({
         <SetOutcomeDialog
           key={target.id}
           occurrenceId={target.id}
+          isGroupSession={v.type === "CLASS" || v.type === "WEBINAR"}
           initial={target.outcome ?? "INCONCLUSIVE"}
           invalidate={[["booking-ops"], ["sessions-needs-human"]]}
           onClose={() => setTarget(null)}

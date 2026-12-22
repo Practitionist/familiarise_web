@@ -32,7 +32,7 @@ These were decided by the owner (see the 2026-10-09 run and the tracking issues 
 2. Confirm the preview is built from `{HEAD_SHA}` and the health route answers.
 3. Fetch the refs you will compare: `git fetch origin dev {BRANCH}`. A stale `origin/dev` misattributes diffs, so fetch before every classification.
 4. Create `{AUDIT_DIR}` (gitignored) with a `shots/` subfolder.
-5. Warn the owner that the preview shares the production database and that the lanes write tagged fixtures into it.
+5. Tell the owner that the preview uses `familiarise-dev`, which people, other previews and CI also use, and that the lanes write tagged fixtures into it.
 
 ## 3. Lane sequence
 

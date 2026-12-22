@@ -110,6 +110,10 @@ const checkout = (over: object = {}) => ({
   ...over,
 });
 
+/** A class seat checkout naming the session numbers its page showed. */
+const classSeat = (classSessionsShown?: unknown) =>
+  checkout({ appointmentType: "CLASS", classSessionsShown });
+
 type Row = [name: string, schema: z.ZodTypeAny, payload: unknown];
 
 const ACCEPTED: Row[] = [
@@ -233,6 +237,11 @@ const ACCEPTED: Row[] = [
   ],
   ["a checkout with an unknown key", checkoutSchema, checkout({ extra: 1 })],
   [
+    "a class checkout naming the sessions shown",
+    checkoutSchema,
+    classSeat([2, 4]),
+  ],
+  [
     "checkout metadata",
     paymentMetadataSchema,
     { appointmentId: "a", appointmentType: "CLASS", planId: "p" },
@@ -350,9 +359,25 @@ const REFUSED: Row[] = [
     checkout({ eventId: undefined }),
   ],
   [
+    "a checkout with an empty plan id",
+    checkoutSchema,
+    checkout({ planId: "" }),
+  ],
+  [
     "a seat checkout with its own time",
     checkoutSchema,
     checkout({ startsAt: "2030-01-01T10:00:00Z" }),
+  ],
+  ["a class checkout naming no sessions", checkoutSchema, classSeat()],
+  ["a class checkout with an empty list", checkoutSchema, classSeat([])],
+  ["a class session named twice", checkoutSchema, classSeat([2, 2, 4])],
+  ["class sessions out of order", checkoutSchema, classSeat([4, 2])],
+  ["a class session number of zero", checkoutSchema, classSeat([0, 1])],
+  ["a fractional class session number", checkoutSchema, classSeat([1.5])],
+  [
+    "more class sessions than a class can hold",
+    checkoutSchema,
+    classSeat(Array.from({ length: 1001 }, (_, i) => i + 1)),
   ],
   [
     "a time with an offset",

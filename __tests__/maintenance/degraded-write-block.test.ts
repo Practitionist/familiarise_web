@@ -44,12 +44,9 @@ const BLOCKED = [
   "/api/appointments/appt_1/documents/consultant",
   "/api/appointments/appt_1/feedback",
 
-  // Slots: approval-rail bookings and every availability write.
+  // Slots: approval-rail bookings and the weekly zone conversion.
   "/api/scheduling/request-for-approval",
-  "/api/scheduling/availability/weekly",
-  "/api/scheduling/availability/weekly/avail_1",
-  "/api/scheduling/availability/custom",
-  "/api/scheduling/availability/custom/avail_1",
+  "/api/scheduling/availability/weekly/zone",
   "/api/scheduling/availability/consultant_1",
 
   // Org money rails, none of which were reachable by the old list.

@@ -34,6 +34,7 @@ jest.mock("../../lib/stream/support-boundary", () => ({
 jest.mock("../../lib/support/case-access", () => ({
   canCorrespondOnCase: jest.fn(async () => true),
   caseCorrespondentIds: jest.fn(async () => []),
+  caseThreadPartyIds: jest.fn(async () => []),
 }));
 
 import type { Tx } from "../../lib/prisma";
@@ -79,6 +80,7 @@ function fakeTx(
       findUniqueOrThrow: jest.fn(async () => ({ ...existing, events: [] })),
     },
     supportCaseEvent: { create: jest.fn(async () => ({})) },
+    supportCaseMessage: { create: jest.fn(async () => ({})) },
     supportFinancialRecommendation: {
       findFirst: jest.fn(async () => openRecommendation),
     },
@@ -90,6 +92,8 @@ const patch = (status: "RESOLVED" | "CLOSED" | "ESCALATED") => ({
   actorId: "staff-1",
   expectedUpdatedAt: updatedAt.toISOString(),
   status,
+  // A staff resolve carries the note the customer reads.
+  ...(status === "RESOLVED" ? { closingMessage: "Settled as agreed." } : {}),
 });
 
 beforeEach(() => {
@@ -195,6 +199,7 @@ it("ends live chat grants in the same transaction and leaves and unlocks the cha
       actorId: "staff-1",
       expectedUpdatedAt: updatedAt.toISOString(),
       status: "RESOLVED",
+      closingMessage: "Settled as agreed.",
     },
     now,
     fresh,

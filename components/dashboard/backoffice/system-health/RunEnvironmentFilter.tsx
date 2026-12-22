@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { MetricsEnvironment } from "@/lib/backoffice/job-run-metrics";
 import { cn } from "@/utils/tailwind";
 
-/** Links that reload System health on another deploy's runs; the database is shared, the run rows are not. */
+/** Links that reload System health on the runs stamped with another environment in this database. */
 export function RunEnvironmentFilter({
   environment,
   environments,

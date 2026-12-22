@@ -25,6 +25,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
 import { CSV_EXPORT_ROW_CAP } from "./csv-export";
 import { refusalCode, refusalResponse } from "./ops-refusal";
+import { OpsRefusal } from "./ops-refusal-error";
 import { opsReasonSchema } from "./ops-reason";
 import { newId } from "@/lib/ids/new-id";
 
@@ -178,8 +179,11 @@ type OpsRouteHandler = (
 ) => Promise<NextResponse>;
 
 interface OpsActionOptions<B> {
-  /** IAM and money doors also need a session re-authenticated within 15 minutes. */
-  stepUp?: boolean;
+  /**
+   * IAM and money doors also need a session re-authenticated within 15 minutes. A door only some of whose
+   * bodies need it decides from the parsed body, still before the precheck and any audit row.
+   */
+  stepUp?: boolean | ((ctx: { body: B; actor: OpsActor }) => boolean);
   /**
    * Prices the request after the precheck, before any audit row; the run reads it as
    * `ctx.priced` and sends no more. A refusal it throws is the answer.
@@ -304,7 +308,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
   const handler: OpsRouteHandler = async (req, route) => {
     const auth = await requireBackofficeSurface(surface, { expectUser: true });
     if (auth.error) return auth.error;
-    if (options.stepUp) {
+    if (options.stepUp === true) {
       const stale = requireFreshSession(auth.session);
       if (stale) return stale;
     }
@@ -327,6 +331,10 @@ export function withOpsAction<S extends z.ZodRawShape>(
         ((await route?.params) as Record<string, string> | undefined) ?? {},
       opsActionId: newId(),
     };
+    if (typeof options.stepUp === "function" && options.stepUp(ctx)) {
+      const stale = requireFreshSession(auth.session);
+      if (stale) return stale;
+    }
     const action = actionFor(ctx.body);
     try {
       await options.precheck?.(ctx);
@@ -388,7 +396,11 @@ async function runGatewayDoor<B>(
     await settle(
       row(
         { target, response: {} },
-        { status: "FAILED", code: refusalCode(err) },
+        {
+          status: "FAILED",
+          code: refusalCode(err),
+          ...(err instanceof OpsRefusal ? err.auditAfter : undefined),
+        },
       ),
     ).catch((logErr: unknown) =>
       reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),

@@ -1,13 +1,9 @@
 import type { TimePickerSubject } from "@/components/scheduling/time-picker-policy";
 import type { OccurrenceLike } from "@/lib/appointments/view-model";
 import { getClassPlanDefaults, type ClassPlanType } from "@/utils/classPlans";
-import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
-import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
-import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 
 /**
- * Turns one of the four offering types into what the "manage timings" page
- * needs — ported from the dialog this route replaced (EventTimingsCalendar).
+ * Turns a webinar or class into what the "manage timings" page needs.
  *
  * Structural, not a Prisma payload type: the same fields come from a real
  * Appointment (already has some slots) or a bare Class/Webinar row (nothing
@@ -15,8 +11,7 @@ import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
  * ever reads what both can supply.
  */
 
-export type ManageTimingsAppointmentType =
-  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
+export type ManageTimingsAppointmentType = "WEBINAR" | "CLASS";
 
 export interface ManageTimingsAppointmentLike {
   appointmentType: ManageTimingsAppointmentType;
@@ -26,31 +21,6 @@ export interface ManageTimingsAppointmentLike {
    * the answer there.
    */
   slots?: OccurrenceLike[];
-  consultation?: {
-    id?: string | null;
-    consultationPlan?: {
-      durationInHours?: number | null;
-      title?: string | null;
-    } | null;
-  } | null;
-  mentorship?: {
-    id?: string | null;
-    schedulingPeriodStartsAt?: string | Date | null;
-    schedulingTimezone?: string | null;
-    planEndsAt?: string | Date | null;
-    /** Terms frozen at purchase; null reads the plan. */
-    sessionsPerWeek?: number | null;
-    sessionMinutes?: number | null;
-    sessionsTotal?: number | null;
-    sessionsRefunded?: number;
-    mentorshipPlan?: {
-      sessionsPerWeek?: number | null;
-      durationInMonths?: number | null;
-      sessionDurationInHours?: number | null;
-      totalSessions?: number | null;
-      title?: string | null;
-    } | null;
-  } | null;
   webinar?: {
     id?: string | null;
     webinarPlan?: {
@@ -73,12 +43,11 @@ export interface ManageTimingsAppointmentLike {
 }
 
 interface EventDetails {
-  eventType: "consultation" | "subscription" | "webinar" | "class";
+  eventType: "webinar" | "class";
   eventId: string;
   sessionsPerWeek?: number;
   durationInMonths: number;
   durationInHours: number;
-  sessionDurationInHours?: number;
   totalSessions?: number;
   title: string;
   planType?: ClassPlanType;
@@ -88,43 +57,6 @@ function getEventDetails(
   appointment: ManageTimingsAppointmentLike,
 ): EventDetails {
   switch (appointment.appointmentType) {
-    case "CONSULTATION": {
-      // The booked session's length; the plan's only with no session row.
-      const booked = bookedSessionMinutes(appointment.slots ?? []);
-      return {
-        eventType: "consultation",
-        eventId: appointment.consultation?.id || "",
-        sessionsPerWeek: 1,
-        durationInMonths: 1,
-        durationInHours:
-          booked === null
-            ? appointment.consultation?.consultationPlan?.durationInHours || 1
-            : booked / 60,
-        title:
-          appointment.consultation?.consultationPlan?.title || "Consultation",
-      };
-    }
-    case "MENTORSHIP": {
-      const sub = appointment.mentorship;
-      // The sold terms: frozen at purchase, else the plan's.
-      const sessionHours = sub?.sessionMinutes
-        ? sub.sessionMinutes / 60
-        : sub?.mentorshipPlan?.sessionDurationInHours || 1;
-      const sold =
-        sub?.sessionsTotal ?? sub?.mentorshipPlan?.totalSessions ?? null;
-      return {
-        eventType: "subscription",
-        eventId: sub?.id || "",
-        sessionsPerWeek:
-          sub?.sessionsPerWeek || sub?.mentorshipPlan?.sessionsPerWeek || 1,
-        durationInMonths: sub?.mentorshipPlan?.durationInMonths || 1,
-        durationInHours: sessionHours,
-        sessionDurationInHours: sessionHours,
-        totalSessions:
-          sold === null ? undefined : sold - (sub?.sessionsRefunded ?? 0),
-        title: sub?.mentorshipPlan?.title || "Subscription",
-      };
-    }
     case "WEBINAR":
       return {
         eventType: "webinar",
@@ -159,27 +91,11 @@ function getEventDetails(
   }
 }
 
-/** Only the recurring types carry a scheduling period to clamp to; a
- * subscription's runs to its plan end. */
+/** Only a class carries a scheduling period to clamp to. */
 function getSchedulingPeriod(appointment: ManageTimingsAppointmentLike): {
   start?: Date;
   end?: Date;
 } {
-  if (appointment.appointmentType === "MENTORSHIP") {
-    const sub = appointment.mentorship;
-    if (!sub?.schedulingPeriodStartsAt) return {};
-    return {
-      start: new Date(sub.schedulingPeriodStartsAt),
-      end: subscriptionPlanEnd({
-        planEndsAt: sub.planEndsAt ?? null,
-        schedulingPeriodStartsAt: sub.schedulingPeriodStartsAt,
-        schedulingTimezone: resolveSchedulingTimezone(sub.schedulingTimezone),
-        mentorshipPlan: {
-          durationInMonths: sub.mentorshipPlan?.durationInMonths ?? 1,
-        },
-      }),
-    };
-  }
   const event =
     appointment.appointmentType === "CLASS" ? appointment.class : null;
   return {
@@ -211,16 +127,6 @@ function getDescription(
   groupTotalSessions?: number,
 ): string {
   switch (appointment.appointmentType) {
-    case "CONSULTATION":
-      return "Select consecutive time slots for your consultation.";
-    case "MENTORSHIP": {
-      const baseText = `Schedule ${eventDetails.sessionsPerWeek} session${eventDetails.sessionsPerWeek !== 1 ? "s" : ""} per week for ${eventDetails.durationInMonths} month${eventDetails.durationInMonths !== 1 ? "s" : ""}. Each session is ${eventDetails.sessionDurationInHours || 1} hour${(eventDetails.sessionDurationInHours || 1) > 1 ? "s" : ""}.`;
-      return appendProgressText(
-        baseText,
-        completedSessions,
-        groupTotalSessions,
-      );
-    }
     case "WEBINAR":
       return "Select consecutive time slots for your webinar session.";
     case "CLASS": {
@@ -289,12 +195,10 @@ export function buildManageTimingsSubject(
       sessionsPerWeek: eventDetails.sessionsPerWeek,
       // One duration field, two meanings — see time-picker-subject.ts.
       durationInHours:
-        eventDetails.eventType === "webinar" ||
-        eventDetails.eventType === "consultation"
+        eventDetails.eventType === "webinar"
           ? eventDetails.durationInHours
           : undefined,
       sessionDurationInHours:
-        eventDetails.eventType === "subscription" ||
         eventDetails.eventType === "class"
           ? eventDetails.durationInHours
           : undefined,

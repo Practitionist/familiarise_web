@@ -35,7 +35,7 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function renderPage(cases: unknown[]) {
+function renderPage(cases: unknown[], legacyGrievances = 0) {
   mockFetch.mockReset();
   mockFetch.mockImplementation(async (url: string) => ({
     ok: true,
@@ -51,6 +51,7 @@ function renderPage(cases: unknown[]) {
               grievances: 2,
               appealed: 1,
               cases,
+              legacyGrievances,
             },
           }
         : { data: [], total: 0, page: 1, pageSize: 20 },
@@ -105,8 +106,18 @@ it("opens from ?tab=grievances on this India-time month with the four figures", 
   ).toBeInTheDocument();
 });
 
-it("has nothing to download for a month with no cases", async () => {
+it("has nothing to download for a month with no cases, and no old-form line when none is left", async () => {
   renderPage([]);
   await screen.findByText("Received");
   expect(screen.getByRole("button", { name: /Download CSV/ })).toBeDisabled();
+  expect(screen.queryByText(/from the old form/)).toBeNull();
+});
+
+it("tells staff how many complaints from the old form are outside the queue", async () => {
+  renderPage([], 2);
+  expect(
+    await screen.findByText(
+      "2 complaints from the old form, not in the queue.",
+    ),
+  ).toBeInTheDocument();
 });

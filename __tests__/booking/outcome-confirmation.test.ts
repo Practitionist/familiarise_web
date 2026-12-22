@@ -32,11 +32,8 @@ jest.mock("../../lib/booking/class-sessions", () => ({
   onClassSessionVoided: jest.fn(),
   // No make-up was offered for these sessions.
   cancelUnstartedMakeUp: jest.fn(async () => ({ cancelled: false, bells: [] })),
-  onClassVoidConfirmed: jest.fn(async () => ({
-    bells: [],
-    cancelEmailArgs: null,
-    exitEmailArgs: null,
-  })),
+  onClassVoidConfirmed: jest.fn(async () => ({ bells: [], emails: [] })),
+  prepareClassVoidEmail: jest.fn(async () => null),
 }));
 const mockStandingFinding = jest.fn(async (_finding: unknown) => true);
 jest.mock("../../lib/observability/standing-finding", () => ({
@@ -1118,6 +1115,7 @@ describe("a host-attributed class void", () => {
       appointmentId: "apt-closed",
       occurrenceId: "closed",
       confirmedAt: NOW,
+      seatEmail: null,
     });
   });
 
@@ -1145,7 +1143,7 @@ describe("a host-attributed class void", () => {
         spent = true;
         throw new Error("the series lock timed out");
       }
-      return { bells: [], cancelEmailArgs: null, exitEmailArgs: null };
+      return { bells: [], emails: [] };
     });
 
     const first = await confirmClosedOutcomes(NOW, () => spent);

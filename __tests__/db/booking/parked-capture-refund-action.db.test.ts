@@ -53,9 +53,6 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
 jest.mock("../../../lib/rate-limit", () =>
   jest.requireActual("./harness-edges").rateLimitMock(),
 );
@@ -231,7 +228,7 @@ const click = (
   refundToSource(
     new NextRequest("https://x.test/api/admin/refunds/parked-capture", {
       method: "POST",
-      body: JSON.stringify({ gatewayPaymentId, ...body }),
+      body: JSON.stringify({ gatewayPaymentId, confirm: "REFUND", ...body }),
     }),
     { params: Promise.resolve({}) },
   );
@@ -700,7 +697,7 @@ it("the trace of a capture no order names, opened by its gateway payment id, sho
   const statuses = trace?.rows.map((r) => r.status) ?? [];
   expect(statuses).toEqual(
     expect.arrayContaining([
-      "Capture parked: no booking can take it",
+      "Capture parked: no booking or invoice can take it",
       "Refund to source succeeded",
       "Parked capture refunded in full",
       "Console: refund.parked-capture",

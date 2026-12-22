@@ -153,7 +153,15 @@ An expert, admin or host-org cancel refunds 100 % on every ladder
 (`CONSULTANT_INITIATED_PCT`); the org policy route pins it and the engine ignores
 any stored value below it. A subscription quote nets out per-session refunds
 already paid (a void, an incident) before it applies the tier
-(`alreadyRefundedPaise`). The public `/refund` page renders its tiers from these
+(`alreadyRefundedPaise`). A plan session voided as `PLATFORM_OUTAGE` that the
+plan has not made up is priced at 100 % on every ladder: `outageVoids` less the
+sessions support refunded, never more than the sessions still undelivered, so it
+re-prices sessions the quote already counts and cannot add one. Unplaced ones
+go first, then the placed one that really runs last (`startsAt` beside
+`noticeAt` in `scheduledStarts`), never the one with the most notice. Every caller of
+the quote on a plan passes it; the preview returns it as `outageSessions`, and
+the refund's reason carries the count and the whole amount that the email, bell
+and receipt read back (`outageRefundNote`), silent on a payment of less. The public `/refund` page renders its tiers from these
 same constants, so the policy text cannot drift from the engine.
 
 A quote that restates the rule is a rule that can drift from the charge. If you
@@ -224,9 +232,17 @@ a class seat neither reads nor stamps it. What a class seat is sold, live
 sessions ahead plus misses still owed a make-up whatever their time, is
 `classSessionsSold` in `lib/booking/class-enrolment.ts`, shared by the quote
 and the checkout, and the checkout stores the numbers on the seat
-(`AppointmentParticipant.sessionsSold`). Every refund and holding reader reads
-that list; a paid class seat with none is refused with `SEAT_SESSIONS_UNKNOWN`,
-never guessed from its join time.
+(`AppointmentParticipant.sessionsSold`). The checkout page names the session
+numbers it showed (`classSessionsShown`, required for a class), and
+`handleClassCheckout` sells exactly that set inside the commit transaction or
+answers 409 `CLASS_PRICE_CHANGED` with nothing written; a make-up keeps its
+session's number, so it passes. A class attempt is identified by that list:
+the page's key, `checkoutRequestFingerprint` and the open-order match in
+`findReusablePendingOrderPayment` all carry it, so a replay or a resume returns
+only an order whose seat stores the list the page shows, and any other open
+order is superseded through `releaseSupersededHolds`. Every refund and holding
+reader reads that list; a paid class seat with none is refused with
+`SEAT_SESSIONS_UNKNOWN`, never guessed from its join time.
 
 ## 5. Refunds travel on three rails, and the rail is named before the click
 
@@ -476,8 +492,21 @@ or webinar remedy calls `refundIncidentSeat`
 (`amountPaise: null`), cancels a paid trial in that same commit, then drives the
 refund. A payment that already owes a different key is a marker conflict: the
 remedy counts an attempt and, at `MAX_REMEDY_ATTEMPTS` (3), is dead-lettered
-with the `dead-letter:` prefix for an operator. The refund re-checks under the
+with the `dead-letter:` prefix for an operator, whose Settle now on the incident
+(`replayCapped`) tries it again. The refund re-checks under the
 appointment lock that the session is still `VOIDED`, so an ops un-void wins.
+
+A plan session is extended only while `planIsExtendable`
+(`lib/booking/platform-incidents.ts`) says so; the void that records the remedy
+and the worker that applies it both ask it, under the appointment lock and then
+the tranche lock. On a plan past its end or closed, the session's one-session
+share is stamped under the same incident key in the transaction that records
+`REFUND_NOW`, and `refundIncidentSeat` drives only that marker (`oneSession`): a
+missing one was settled by hand, never re-stamped as the whole balance. A void
+older than the plan's close is owed nothing more, since the close returns its full share
+(`closePricedVoid`), and the
+plan-end settlement nets the incident's refund. A plan session's refund keeps the
+seat while money is left (`keepSeatIfPartial`).
 `occurrenceRefundsPaise` and `voidRefundExists` read the `incident:` prefix, so
 never add a new refund-key family without teaching those two scans.
 `occurrenceRefundsPaise` also reads the per-seat `seat-leave:`, `seat-exit:` and
@@ -723,7 +752,9 @@ before the stamp's statement holds it; one committed after is fixed by `session.
 A weak, disputed or reported verdict stays for ops, who confirm it with
 `session.confirm-outcome` (`confirmSessionOutcome`, which leaves `outcomeAt` alone)
 or decide it with `session.set-outcome` (a negative outcome is stamped at once, any
-other clears the stamp). Never let a reader treat a null stamp as confirmed.
+other clears the stamp). On a class or webinar both doors need `confirm: "REFUND"` for an
+outcome that voids the session (`assertGroupVoidConfirmed` in `lib/backoffice/group-void.ts`).
+Never let a reader treat a null stamp as confirmed.
 
 The consultant no-show is the second reader. `detect-consultant-no-shows` only
 proposes (every judged session `UNVERIFIED` with its verdict, unconfirmed, which

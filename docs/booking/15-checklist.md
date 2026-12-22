@@ -23,11 +23,10 @@
 - [ ] `validateWeeklySlotTimeOrder()` called on all weekly slot creation/update paths (including bulk save + onboarding)
 - [ ] Bulk save route checks intra-set overlap via `slotsOverlap()` before writing
 - [ ] Bulk save route rejects overlapping custom slot submissions, not only weekly
-- [ ] Onboarding persistence (`onboarding-server.ts`) enforces the same weekly/custom validation as the availability CRUD routes
+- [ ] Onboarding persistence (`onboarding-server.ts`) enforces the same weekly/custom validation as the settings PUT (`lib/scheduling/availability-contract.ts`)
 - [ ] Same-day: `startTimeUtc < endTimeUtc` enforced
 - [ ] Overnight: `endDay` is the next day after `startDay`, and `startTimeUtc > endTimeUtc`
 - [ ] Minutes range validated: 0-1439 (inclusive), `Number.isInteger()` check
-- [ ] `typeof` check before `Number.isInteger()` on PATCH paths (partial updates)
 - [ ] Custom slot date ordering: `startsAt < endsAt`
 - [ ] `Date.parse()` validation on ISO string inputs (reject malformed dates with 400)
 - [ ] Duration validation: reject zero, negative, or unreasonably large values
@@ -37,16 +36,7 @@
 ## 3. Overnight / Cross-Midnight Handling
 
 - [ ] Weekly slot creation allows overnight (`startDay !== endDay`)
-- [ ] `buildWeeklyOverlapWhere()` same-day branch covers 3 shapes:
-  - Same-day time overlap
-  - Previous-day overnight carry-over into our day
-  - Overnight slots starting on our day
-- [ ] `buildWeeklyOverlapWhere()` overnight branch covers 5 shapes:
-  - Same-day slots on startDay after our start
-  - Same-day slots on endDay before our end
-  - Other overnight slots starting on the same day
-  - Other overnight slots ending on the same endDay
-  - Existing overnight carry-over into our startDay
+- [ ] `slotsOverlap()` compares two weekly rows on the local week timeline, so an overnight row that wraps past Saturday still overlaps a Sunday row
 - [ ] `weeklyRowIntervalsInRange()` handles same-day, overnight, spring-forward (skip) and fall-back (first occurrence)
 - [ ] Checkout coverage uses `createWeeklyCoverage()` (not a same-day-only guard)
 - [ ] `isWithinAvailability()` (`lib/booking/allocation/search/window-walk.ts`) delegates to `createWeeklyCoverage()`
@@ -56,7 +46,7 @@
 
 ## 4. Overlap & Conflict Detection
 
-- [ ] Weekly overlap query (`buildWeeklyOverlapWhere`) uses all clauses per Section 3
+- [ ] Weekly overlap is checked pairwise over the submitted set (`slotsOverlap` through `validateWeeklyWindows`); no route writes one row against the stored rows
 - [ ] Custom overlap uses the proper range predicate (`startsAt < end AND endsAt > start`)
 - [ ] Conflict detection (`validateNoConflicts`) is scoped to the consultant via the M2M `user.some.id`
 - [ ] `removeBookedSlots()` is scoped to the consultant's `userId` (not a global query)
@@ -116,7 +106,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 - [ ] Calendar renders overnight slots correctly (split across two days if needed)
 - [ ] Main UI save paths (onboarding + settings) create single overnight weekly records (not split at midnight)
 - [ ] Frontend validator (`isValidTimeRange`, `validateTimeSlot` in `utils/scheduling-engine/interval-validation.ts`) accepts overnight slots
-- [ ] Timezone handling uses `minuteUtcToDate()` for weekly slot display
+- [ ] The hours editor reads weekly rows from their local columns (`weeklyRowsToSlots`) and names the zone of each arm
 - [ ] Slot selection UI prevents selecting past slots
 - [ ] The availability grid polls every 60 seconds while its tab is visible (`lib/scheduling/availabilityPolling.ts`) so a slot someone else just booked stops reading as free; the post-allocation refetch requests `cache: "no-store"` so the consultant sees the slots they just booked
 - [ ] Loading states shown during slot fetch operations
@@ -184,7 +174,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 3. **Auto-allocate ordering:** With Mon 09:00 and Tue 08:00 slots, auto-allocate picks Monday first
 4. **Unscheduled classes:** Dashboard shows only unscheduled classes in "Set Schedule" section
 5. **Overnight overlap:** Create Mon 22:00->Tue 02:00, then try Tue 01:00->Wed 03:00 -> overlap rejected
-6. **Auth on writes:** Unauthenticated POST to `/api/scheduling/availability/weekly` -> 401
+6. **Auth on writes:** Unauthenticated POST to `/api/scheduling/availability/weekly/zone` -> 401; POST to `/api/scheduling/availability/weekly` -> 405 (the route only reads)
 7. **Lock contention:** Two concurrent auto-allocations for same consultant -> one gets 409
 8. **Unallocated overnight:** Mon 22:00->Tue 02:00 with Tue 01:00 booking is excluded from the grid served by `/api/scheduling/availability-with-allocation/[consultantId]`
 9. **Midnight boundary:** 22:00→00:00 weekly availability saves with `endTimeUtc=0` on the next day (not `1439` on the same day); 23:30→00:00 slot is bookable
@@ -198,7 +188,8 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 
 | Area                          | Files                                                                                                                                                                     |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Availability CRUD             | `app/api/scheduling/availability/weekly/route.ts`, `weekly/[id]/route.ts`, `custom/route.ts`, `custom/[id]/route.ts`                                                      |
+| Availability writes           | `app/api/user/consultants/[id]/route.ts` (the page's whole-schedule save), `utils/onboarding-server.ts`, `app/api/scheduling/availability/weekly/zone/route.ts`           |
+| Availability row reads        | `app/api/scheduling/availability/weekly/route.ts`, `weekly/[id]/route.ts`, `custom/[id]/route.ts` (GET only)                                                              |
 | Public availability           | `app/api/scheduling/availability-with-allocation/[consultantId]/route.ts` (the only public grid since the bespoke `availability/[consultantId]` route was deleted)        |
 | Checkout                      | `lib/payments/checkout/`, `schemas/checkout.ts`                                                                                                                           |
 | Status transitions (CAS)      | `lib/booking/transitions.ts`                                                                                                                                              |
@@ -215,6 +206,6 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 | Frontend selection/validation | `lib/scheduling/intervalSelectionValidation.ts`, `lib/scheduling/allocationAlgorithms.ts` (manual/requested pre-submission only), `lib/scheduling/availabilityPolling.ts` |
 | Stream cleanup                | `actions/stream/chat/event-channel.action.ts`                                                                                                                             |
 | Appointments page             | `app/dashboard/consultant/[consultantId]/(features)/appointments/page.tsx`                                                                                                |
-| Onboarding                    | `app/form/onboarding/components/ConsultantPreferredScheduleForm.tsx`                                                                                                      |
+| Onboarding                    | `app/form/onboarding/components/ConsultantAvailabilityStep.tsx`                                                                                                           |
 
 See `docs/booking/README.md` for the full source map and `docs/booking/00-architecture-decisions.md` / `docs/booking/05-troubleshooting-and-changelog.md` for the history behind these rules.

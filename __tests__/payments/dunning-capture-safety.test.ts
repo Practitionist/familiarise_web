@@ -97,6 +97,7 @@ it("recovers a lost capture through canonical settlement before suspension", asy
   expect(mockApplyCapture).toHaveBeenCalledWith(mockTx, {
     invoiceId: "inv-1",
     gatewayPaymentId: "pay_1",
+    gatewayOrderId: "order_1",
     capturedPaise: 100_000,
     notesOrganizationId: "org-1",
   });

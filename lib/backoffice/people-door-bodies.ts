@@ -10,6 +10,8 @@ export function moderationActionBody(input: {
   actionType: ModerationActionType;
   reason: string;
   suspensionDays?: number;
+  /** The word as typed, for an action that cancels bookings. */
+  confirm?: string;
 }) {
   return {
     actionType: input.actionType,
@@ -18,6 +20,7 @@ export function moderationActionBody(input: {
     ...(input.actionType === "USER_SUSPENDED" && input.suspensionDays
       ? { suspensionDays: input.suspensionDays }
       : {}),
+    ...(input.confirm ? { confirm: input.confirm } : {}),
   };
 }
 
@@ -50,8 +53,11 @@ export function verificationReviewBody(input: {
   };
 }
 
-/** Taking a public review down. */
-export const reviewRemovalBody = (reason: string) => ({ reason });
+/** Taking a public review down from a report's page; the report's ground goes into the author's notice. */
+export const reviewRemovalBody = (reason: string, reportId?: string) => ({
+  reason,
+  ...(reportId ? { reportId } : {}),
+});
 
 /** A newsletter send: a test goes to the sender and needs no reason, a warm-up goes to the most recent N. */
 export function broadcastSendBody(input: {

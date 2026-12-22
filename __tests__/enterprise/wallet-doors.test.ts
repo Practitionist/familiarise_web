@@ -146,10 +146,18 @@ describe("unfreeze", () => {
 });
 
 describe("refund-remaining", () => {
+  it("refuses a refund without the typed REFUND before freezing or refunding: it can refund several top-ups", async () => {
+    const res = await call(refundRemaining);
+
+    expect(res.status).toBe(400);
+    expect(freezeWalletSpend).not.toHaveBeenCalled();
+    expect(listRazorpayRefunds).not.toHaveBeenCalled();
+  });
+
   it("refuses a drifted wallet with 409 WALLET_DRIFTED before freezing or refunding", async () => {
     jest.mocked(walletDriftFindings).mockResolvedValue(drift);
 
-    const res = await call(refundRemaining);
+    const res = await call(refundRemaining, { confirm: "REFUND" });
 
     expect(res).toMatchObject({
       status: 409,
@@ -188,7 +196,7 @@ describe("refund-remaining", () => {
       .mockResolvedValue({ transactionId: "txn", created: true });
     jest.mocked(unfreezeWalletSpend).mockResolvedValue(true);
 
-    const res = await call(refundRemaining);
+    const res = await call(refundRemaining, { confirm: "REFUND" });
 
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({

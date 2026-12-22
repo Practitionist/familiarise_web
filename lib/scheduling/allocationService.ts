@@ -19,6 +19,8 @@ export interface OverlappingAppointmentMeta {
   type: string;
   title: string;
   with?: string;
+  /** The host's own webinar or class that is not published yet. */
+  draft?: boolean;
 }
 
 /** Shape of a raw availability slot returned from the availability-with-allocation API */
@@ -79,6 +81,9 @@ interface RawAvailabilityApiSlot {
   outsideCoHostHours?: boolean;
   outsideCoHostHoursOf?: string[];
   beyondHorizon?: boolean;
+  /** Both set only when the calendar asked for, and may see, booking details. */
+  outsidePublishedHours?: boolean;
+  onHold?: boolean;
   dayOfWeek?: string;
   localStartTime?: string;
   localEndTime?: string;
@@ -136,6 +141,8 @@ export interface AllocationResponse {
   requiredSessions?: number;
   unplacedSessions?: number;
   placeableSessions?: number;
+  /** An auto-schedule that placed nothing: the plan is whole, or nothing more fits. */
+  noChange?: boolean;
   /** The approval is waiting on a pay order. */
   awaitingPayment?: boolean;
   /** When the pay-link minted by this call stops being payable. */
@@ -283,6 +290,7 @@ export class AllocationService {
         requiredSessions?: number;
         unplacedSessions?: number;
         placeableSessions?: number;
+        noChange?: boolean;
         awaitingPayment?: boolean;
         payExpiresAt?: string | null;
       } = {};
@@ -329,6 +337,7 @@ export class AllocationService {
         placedSessions: data.placedSessions,
         requiredSessions: data.requiredSessions,
         unplacedSessions: data.unplacedSessions,
+        noChange: data.noChange === true,
         awaitingPayment: data.awaitingPayment === true,
         payExpiresAt: payExpiresAtOf(data.payExpiresAt),
       };

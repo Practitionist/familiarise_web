@@ -1,18 +1,14 @@
 /**
- * The one rule set for a consultant's published availability, shared by every
- * write path — the onboarding wizard's sync, the per-row
- * `/api/scheduling/availability/*` routes, and the settings PUT. Three
- * independent copies had drifted: only onboarding enforced the 30 min–12 h
- * window bound, and nothing server-side refused an empty set for the chosen
- * schedule type. See docs/onboarding/03-availability-contract.md.
+ * The one rule set for an expert's published availability. The onboarding
+ * wizard's sync and the settings PUT validate a whole schedule through it, and
+ * the zone conversion applies its ZONE rule. See
+ * docs/onboarding/03-availability-contract.md.
  *
  * Pure. Returns a typed refusal (or throws one via the `assert*` twins) so a
  * route can map the code to a status and the UI to copy.
  */
 
 import type { DayOfWeek } from "@prisma/client";
-import { z } from "zod";
-import { DAYS_OF_WEEK } from "@/utils/dateTimeUtils";
 import {
   slotsOverlap,
   validateWeeklySlotTimeOrder,
@@ -217,21 +213,15 @@ export function validateWeeklyWindow(
   );
 }
 
-/**
- * Validate a consultant's whole weekly set. Empty is refused unless the caller
- * says otherwise (a per-row route validates one row, not the set).
- */
+/** Validate a consultant's whole weekly set; an empty set is refused. */
 export function validateWeeklyWindows(
   rows: readonly WeeklyWindowWithLocal[],
-  opts: { allowEmpty?: boolean } = {},
 ): AvailabilityRefusal | null {
   if (rows.length === 0) {
-    return opts.allowEmpty
-      ? null
-      : {
-          code: "EMPTY",
-          message: "Add at least one weekly availability window",
-        };
+    return {
+      code: "EMPTY",
+      message: "Add at least one weekly availability window",
+    };
   }
   for (let i = 0; i < rows.length; i++) {
     const refusal = validateWeeklyWindow(rows[i], i);
@@ -302,12 +292,10 @@ export function validateCustomWindow(
 /** Validate a consultant's whole custom set; same empty rule as weekly. */
 export function validateCustomWindows(
   rows: readonly CustomWindowInput[],
-  opts: { allowEmpty?: boolean; now?: Date } = {},
+  opts: { now?: Date } = {},
 ): AvailabilityRefusal | null {
   if (rows.length === 0) {
-    return opts.allowEmpty
-      ? null
-      : { code: "EMPTY", message: "Add at least one availability window" };
+    return { code: "EMPTY", message: "Add at least one availability window" };
   }
   const now = opts.now ?? new Date();
   for (let i = 0; i < rows.length; i++) {
@@ -333,41 +321,15 @@ export function validateCustomWindows(
 
 export function assertWeeklyWindows(
   rows: readonly WeeklyWindowWithLocal[],
-  opts?: { allowEmpty?: boolean },
 ): void {
-  const refusal = validateWeeklyWindows(rows, opts);
+  const refusal = validateWeeklyWindows(rows);
   if (refusal) throw new AvailabilityContractError(refusal);
 }
 
 export function assertCustomWindows(
   rows: readonly CustomWindowInput[],
-  opts?: { allowEmpty?: boolean; now?: Date },
+  opts?: { now?: Date },
 ): void {
   const refusal = validateCustomWindows(rows, opts);
   if (refusal) throw new AvailabilityContractError(refusal);
-}
-
-/** A PATCH day: omitted when absent or blank, else one of the day keys. */
-const patchDaySchema = z.preprocess(
-  (v) => (v === "" || v === null ? undefined : v),
-  z.enum(DAYS_OF_WEEK).optional(),
-);
-type PatchDay = z.infer<typeof patchDaySchema>;
-
-/** A weekly PATCH's days, parsed, or the 400 sentence naming the bad field. */
-export function parsePatchDays(
-  startDay: unknown,
-  endDay: unknown,
-):
-  | { ok: true; startDay: PatchDay; endDay: PatchDay }
-  | { ok: false; error: string } {
-  const start = patchDaySchema.safeParse(startDay);
-  if (!start.success) {
-    return { ok: false, error: "Invalid day of week for start time" };
-  }
-  const end = patchDaySchema.safeParse(endDay);
-  if (!end.success) {
-    return { ok: false, error: "Invalid day of week for end time" };
-  }
-  return { ok: true, startDay: start.data, endDay: end.data };
 }

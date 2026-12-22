@@ -135,7 +135,9 @@ Every completion path ends in the same transition: `claimOnboardingCompletion`
 onboardingCompleted != true`, stamps `termsAcceptedAt` / `privacyAcceptedAt`
 with the server clock, and `recordOnboardingConsent` writes one
 `ConsentArtifact` per sign-up purpose (plus `MARKETING_COMMS` when ticked) at
-`TERMS_VERSION`. The browser only ever sends `termsAccepted: true` and
+`TERMS_VERSION`. The claim also needs `erasedAt` null: an account erased while
+the form was open is refused with `USER_NOT_FOUND` and stays scrubbed; adding an
+expert profile checks the same under the user-row lock. The browser only ever sends `termsAccepted: true` and
 `privacyAccepted: true`.
 
 ```mermaid
@@ -161,7 +163,7 @@ onboarded LEARNER or invited operator never loops back into the wizard.
 | ---- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0    | `PersonalInfoAndRoleForm`                | Name, email, phone, DOB (18+), role=CONSULTANT, gender, city, country, bio, linkedinUrl                                                                                                                                                                                                              |
 | 1    | `ConsultantProfessionalStep`             | **Tab "Expertise":** field of expertise (`domain`), specialties (`subDomains`), skills (`tags`), description, headline, experience. **Tab "Experience & credentials (optional)":** work experiences, education, certifications, achievements, with a "Skip for now" exit. Field-level autosave (2 s) |
-| 2    | `ConsultantPreferredScheduleForm`        | The one place the schedule type is chosen (Weekly / Custom), then weekly windows (day + UTC minutes) or custom windows (datetime range)                                                                                                                                                              |
+| 2    | `ConsultantAvailabilityStep`             | The one place the schedule type is chosen (Weekly / Custom), then weekly windows (day + UTC minutes) or custom windows (datetime range)                                                                                                                                                              |
 | 3    | `ConsultantAgreementAndVerificationStep` | LinkedIn URL (optional), verification documents (optional, up to `MAX_VERIFICATION_DOCUMENTS` = 5), notes, terms + privacy, optional marketing. Field-level autosave (2 s)                                                                                                                           |
 | 4    | `ConsultantReviewForm`                   | Read-only review of all data → Submit                                                                                                                                                                                                                                                                |
 
@@ -325,22 +327,24 @@ Two-tab layout:
 - **CertificationsSection**: name, issuingOrganization, issueDate, expiryDate, credentialId, credentialUrl. The certificate file is attached later, from Settings › Experience, once the certification is saved (the wizard's modal says so); see [Certificate files and profile media](#certificate-files-and-profile-media).
 - **AchievementsSection**: title, achievementType (AchievementType enum), description, url
 
-### 3.4 Step 2 Consultant: `ConsultantPreferredScheduleForm`
+### 3.4 Step 2 Consultant: `ConsultantAvailabilityStep`
 
-The Weekly / Custom toggle at the top of this step is the only place the schedule type is chosen (it used to be asked on the Professional step as well, with the later answer silently winning), and only the active type's grid renders — the earlier layout showed both side by side with the inactive one dimmed (#494 §2.2).
+The step mounts the hours editor the Availability page uses (`AvailabilityEditor` with `useAvailabilityEditor`), around the wizard's own persistence; see [the availability contract](03-availability-contract.md#the-hours-editor) for the editor, the schedule's zone and what the wizard keeps. The Weekly / Custom radios at the top are the only place the schedule type is chosen, and only the selected type's editor renders; the other keeps what was typed under it and shows a note that only the selected type is saved.
 
 **WEEKLY mode:**
 
-- Day-by-day grid (7 days)
-- Time inputs per day (start/end, 15-minute steps)
-- Timezone display and conversion
-- Overlap validation between windows
+- Seven days, each with named start and end inputs (15-minute steps), a named delete button per row and "Add Slot"
+- "Copy these hours to other days" on a day whose hours are valid
+- A zone line naming the schedule's zone: the account's when it has one, else the device's
+- Overlap validation between windows, and the half-hour snap notice
 
 **CUSTOM mode:**
 
-- Calendar month view (click to select dates)
+- Calendar month view (click to select dates; a day that is over cannot be added)
 - Time inputs per selected date
-- Date range validation
+- A zone line naming the same zone; dates, times, "today" and the calendar month are all in it
+
+Continue is disabled until the active type has at least one window and none is marked wrong. Hours reach the wizard, and so its draft, on Continue.
 
 **Slot schemas:**
 
@@ -653,7 +657,8 @@ Step 2: ASSERT USER EXISTS
 
 Step 3: TRANSACTION (maxWait: 15s, timeout: 45s)
   ├─ claimOnboardingCompletion() FIRST — CAS on onboardingCompleted, sets the
-  │   user columns, role and server-stamped consent; count 0 → claim lost
+  │   user columns, role and server-stamped consent; count 0 → claim lost,
+  │   or USER_NOT_FOUND when the account was erased meanwhile
   ├─ upsertProfileByRole() → creates/updates role-specific profile
   │   ├─ CONSULTANT: upsertConsultantProfile(userId, data, tx, timezone)
   │   │   ├─ expertProfile.upsert (with domain connect, subDomains, tags)
@@ -702,7 +707,7 @@ Step 5: RETURN
 
 `syncAvailabilitySlots(expertProfileId, scheduleType, profileData, tx, timezone?)`
 
-Both arms delete every row of both tables and recreate the chosen arm inside the onboarding transaction. Validation is no longer inline: the rows go through `assertWeeklyWindows` / `assertCustomWindows` from `lib/scheduling/availability-contract.ts`, the rule set the settings PUT and the per-row routes share (30 minutes to 12 hours, time order, pairwise overlap, no already-ended custom window, and at least one window for the chosen type). The wire schema (`ConsultantProfileCreateObjectSchema`) refuses the empty set before the transaction starts, so a direct caller cannot onboard an unbookable consultant. Adjacent entries are folded into one row on save (#1320) and weekly rows carry the frozen `utcOffsetMinutes` plus the dual-written local columns (#872). The full rule table and where each path enforces it live in [03-availability-contract.md](03-availability-contract.md).
+Both arms delete every row of both tables and recreate the chosen arm inside the onboarding transaction. Validation is no longer inline: the rows go through `assertWeeklyWindows` / `assertCustomWindows` from `lib/scheduling/availability-contract.ts`, the rule set the settings PUT shares (30 minutes to 12 hours, time order, pairwise overlap, no already-ended custom window, and at least one window for the chosen type). The wire schema (`ConsultantProfileCreateObjectSchema`) refuses the empty set before the transaction starts, so a direct caller cannot onboard an unbookable consultant. Adjacent entries are folded into one row on save (#1320) and weekly rows carry the frozen `utcOffsetMinutes` plus the dual-written local columns (#872). The full rule table and where each path enforces it live in [03-availability-contract.md](03-availability-contract.md).
 
 **Time storage:** Weekly slots use `Int SmallInt` (0–1439 = minutes since midnight UTC). Custom slots use `DateTime` (Timestamptz).
 
@@ -1096,7 +1101,7 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
 14. **EXPERT invites stay strict, and the wizard's add mode is the way through.** Accepting an EXPERT invitation requires an existing `ConsultantProfile` (`NOT_A_CONSULTANT` otherwise). A brand-new user passes the gate first, so they are onboarded by the time accept refuses. An onboarded learner or org operator opens `/form/onboarding?add=EXPERT` (the invite page links there): `requireNotOnboarded` admits the session and the server page enables add mode when `canAddConsultantIdentity` holds, the wizard runs the consultant steps with step 0 pre-filled and the role fixed, and `addConsultantIdentity` links the new profile without nulling any other link — a `LEARNER` becomes a `CONSULTANT`, an `ORG_OPERATOR` keeps its role. The full matrix is in [02-identity-and-org-permutations.md](02-identity-and-org-permutations.md).
 15. **One gate for invitees and SSO members.** Invite accept and SSO JIT both finish onboarding at `/onboarding/gate` (DOB 18+ and consent), never in the B2C wizard. Accept itself writes no onboarding state.
 
-16. **Availability has one contract, and shrinking it is reported, not refused.** Every availability write (onboarding, settings PUT, per-row routes) validates through `lib/scheduling/availability-contract.ts`; the WEEKLY↔CUSTOM switch stays a hard block while anything is booked (now including trials and open reschedule requests, checked again inside the transaction with a CAS on `scheduleType`); narrowing hours within a type succeeds and the response carries `uncoveredUpcoming` for the settings toast. `profileCompletionPercentage` is computed (`lib/profiles/profile-completion.ts`, #698 OB-1) rather than seeded. Details in [03-availability-contract.md](03-availability-contract.md).
+16. **Availability has one contract, and shrinking it is reported, not refused.** Every write of a schedule (onboarding, settings PUT) validates through `lib/scheduling/availability-contract.ts`; the WEEKLY↔CUSTOM switch stays a hard block while anything is booked (now including trials and open reschedule requests, checked again inside the transaction with a CAS on `scheduleType`); narrowing hours within a type succeeds and the response carries `uncoveredUpcoming` for the settings toast. `profileCompletionPercentage` is computed (`lib/profiles/profile-completion.ts`, #698 OB-1) rather than seeded. Details in [03-availability-contract.md](03-availability-contract.md).
 
 17. **The Home checklist is derived beside the completion score, not from it.** `profileCompletionPercentage` is a stored 0 to 100 score (weights in `PROFILE_COMPLETION_WEIGHTS`: description 15, headline 10, experience 5, domain detail 10, availability 15, plan 15, work experience 10, image 5, verified 15). The expert Home checklist (`deriveConsultantChecklist`, `lib/dashboard/consultant-checklist.ts`) has five steps and stores nothing. Its profile step is `calculateProfileCompletion` with availability, plan and verification forced off, which must reach the remaining 55 points, so those three components are not counted twice. Its offering step counts only published plans and digital products, while the score's plan component does not require publication, so an expert can show a score of 100 and still see the offering step open. The checklist hides itself when all five steps are done.
 
@@ -1153,7 +1158,7 @@ whole design.
 | `app/form/onboarding/components/PersonalInfoAndRoleForm.tsx`                | Step 0 — all roles                               |
 | `app/form/onboarding/components/ConsultantProfileForm.tsx`                  | Step 1 Tab 1 — expertise & domain                |
 | `app/form/onboarding/components/ConsultantProfessionalStep.tsx`             | Step 1 — two-tab wrapper                         |
-| `app/form/onboarding/components/ConsultantPreferredScheduleForm.tsx`        | Step 2 — schedule                                |
+| `app/form/onboarding/components/ConsultantAvailabilityStep.tsx`             | Step 2 — schedule                                |
 | `app/form/onboarding/components/ConsultantAgreementAndVerificationStep.tsx` | Step 3 — verification (deferrable) + terms       |
 | `app/form/onboarding/components/ConsultantReviewForm.tsx`                   | Step 4 — review                                  |
 | `app/form/onboarding/components/ConsulteeAgreementForm.tsx`                 | Step 1 — terms + submit (final consultee screen) |

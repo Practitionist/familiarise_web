@@ -3,9 +3,8 @@
  */
 
 /**
- * A dispute's page: the header first, the owner only when a second admin
- * exists, the evidence as a list of what was sent, one deadline, and the links
- * out to Razorpay and the trace.
+ * A dispute's page: the header first, the owner, the evidence as a list of
+ * what was sent, one deadline, and the links out to Razorpay and the trace.
  */
 
 import * as React from "react";
@@ -90,11 +89,7 @@ function detail(overrides: Record<string, unknown> = {}) {
 
 const originalFetch = global.fetch;
 let calls: { url: string; init?: RequestInit }[] = [];
-function renderDispute(
-  body: unknown,
-  props: { showOwner?: boolean } = {},
-  patchStatus = 200,
-) {
+function renderDispute(body: unknown, patchStatus = 200) {
   calls = [];
   global.fetch = jest.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -115,7 +110,7 @@ function renderDispute(
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <DisputeDetailPage disputeId="d1" {...props} />
+      <DisputeDetailPage disputeId="d1" />
     </QueryClientProvider>,
   );
 }
@@ -159,21 +154,8 @@ describe("the header", () => {
     );
   });
 
-  it("shows no owner while there is one admin", async () => {
-    renderDispute(
-      detail({ assignedTo: { id: "admin-1", name: "Meera Iyer" } }),
-    );
-    await screen.findByRole("heading", { level: 1 });
-    const text = document.body.textContent ?? "";
-    expect(text).not.toContain("Owner");
-    expect(text).not.toContain("Meera Iyer");
-    expect(text).not.toMatch(/chargeback owner/i);
-    expect(screen.queryByRole("button", { name: "Assign to me" })).toBeNull();
-    expect(screen.queryByRole("textbox")).toBeNull();
-  });
-
-  it("names the owner in the header once a second admin exists, and claims with a reason through the same request", async () => {
-    renderDispute(detail(), { showOwner: true });
+  it("names the owner in the header, whatever ADMIN rows exist, and claims with a reason through the same request", async () => {
+    renderDispute(detail());
     const title = await screen.findByRole("heading", { level: 1 });
     const head = within(title.closest("header") as HTMLElement);
     expect(head.getByText("Owner: Unassigned")).toBeInTheDocument();
@@ -210,7 +192,6 @@ describe("the header", () => {
         assignedToUserId: "admin-2",
         assignedTo: { id: "admin-2", name: "Meera Iyer" },
       }),
-      { showOwner: true },
     );
     expect(await screen.findByText("Owner: Meera Iyer")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Assign to me" })).toBeNull();

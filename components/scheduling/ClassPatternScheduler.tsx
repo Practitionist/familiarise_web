@@ -155,7 +155,12 @@ export function ClassPatternScheduler({
     startUtc: previewStart,
     endUtc: previewEnd,
     timezone: zone,
-    event: { classId, moving: mode === "retime" },
+    // A new plan replaces the class's saved sessions, so their times stay open to it.
+    event: {
+      classId,
+      moving: mode === "retime",
+      replanning: mode === "schedule" && hasSessions,
+    },
     keepPrevious: true,
     enabled: starts.length > 0,
   });

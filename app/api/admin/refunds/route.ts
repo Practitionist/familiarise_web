@@ -1,3 +1,8 @@
+import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
@@ -412,6 +417,7 @@ const refundDoor = withOpsAction(
     amountPaise: z.number().int().positive().optional(),
     /** The held top-up (its event key) this single-payment refund pays. */
     paysTopUp: z.string().min(1).optional(),
+    ...typedConfirmShape,
   },
   {
     mode: "gateway",
@@ -476,6 +482,7 @@ const refundDoor = withOpsAction(
         target: refundTarget(body),
         after: {
           refundsIssued: summary.refundsIssued,
+          refundedPaise: summary.refundedPaise,
           alreadyRefunded,
           nothingToRefund,
         },
@@ -485,6 +492,7 @@ const refundDoor = withOpsAction(
   },
   {
     stepUp: true,
+    // REFUND is typed for a single payment priced at or above the typed-confirm line, and always for a whole event.
     price: async (body, { actor }) => {
       if (body.paymentId) {
         // A refund the door would refuse is refused before it is priced.
@@ -495,8 +503,16 @@ const refundDoor = withOpsAction(
         );
         // A matching replay moves no money: the door answers the stored refund.
         if (replay) return { amountPaise: 0, replay: true };
-        return body.amountPaise ?? refundablePaymentPaise(body.paymentId);
+        const priced =
+          body.amountPaise ?? (await refundablePaymentPaise(body.paymentId));
+        assertTypedConfirm(
+          body.confirm,
+          TYPED_CONFIRM_WORDS.refund,
+          needsTypedConfirm(priced),
+        );
+        return priced;
       }
+      assertTypedConfirm(body.confirm, TYPED_CONFIRM_WORDS.refund, true);
       if (body.classId) return eventRefundPaise("class", body.classId);
       if (body.webinarId) return eventRefundPaise("webinar", body.webinarId);
       return 0;

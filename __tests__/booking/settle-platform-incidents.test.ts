@@ -52,6 +52,8 @@ jest.mock("../../lib/prisma", () => {
   });
   const client: Record<string, unknown> = {
     __state: state,
+    // The plan's advisory lock.
+    $executeRaw: jest.fn(),
     platformIncident: {
       findMany: jest.fn(async () => [
         {

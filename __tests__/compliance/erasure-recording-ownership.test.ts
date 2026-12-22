@@ -21,12 +21,15 @@ jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
 }));
+// The kept-records legs have their own database suite.
+jest.mock("../../lib/compliance/erasure/kept-records", () =>
+  jest.requireActual("../fixtures/kept-records-stub"),
+);
 jest.mock("../../lib/compliance/erasure/own-words", () => ({
   clearBookingWords: jest.fn(async () => []),
 }));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("../../lib/prisma", () => {
+  const db = {
     user: {
       findUnique: async () => ({
         id: "erased-user",
@@ -78,8 +81,14 @@ jest.mock("../../lib/prisma", () => ({
       findMany: async () => [],
       updateManyAndReturn: async () => [],
     },
-  },
-}));
+    meetingPresence: { updateMany: async () => ({ count: 0 }) },
+    // A repeated scrub marks the person's chats again.
+    chatChannelDirtyMark: { createMany: async () => ({ count: 1 }) },
+  };
+  // A completion is one transaction on the same double.
+  const $transaction = (fn: (tx: typeof db) => unknown) => fn(db);
+  return { __esModule: true, default: { ...db, $transaction } };
+});
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({

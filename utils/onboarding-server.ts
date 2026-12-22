@@ -17,6 +17,7 @@ import { attemptBellsAfterResponse } from "@/lib/verification/notify-admins";
 import { submitVerificationRequest as submitVerificationRequestCore } from "@/lib/verification/submit-request";
 import { recomputeProfileCompletion } from "@/lib/profiles/profile-completion";
 import { refuseBackofficePersona } from "@/lib/profiles/backoffice-persona";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { deleteRemovedCertificateFiles } from "@/lib/profiles/certificate-file";
 import {
   assertCustomWindows,
@@ -357,7 +358,9 @@ export async function addConsultantIdentity(
       async (tx) => {
         // The user-row lock serialises two tabs adding at once; the loser then
         // sees the winner's committed profile and is refused.
-        await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+        if (!(await lockUnerasedUserTx(tx, userId, "write"))) {
+          throw new OnboardingRefusedError("USER_NOT_FOUND", "User not found");
+        }
         const already = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },

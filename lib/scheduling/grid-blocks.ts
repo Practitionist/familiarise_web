@@ -4,14 +4,22 @@
  * instead of a pill per half-hour. Pure, so the overlay, its tests and any
  * reader agree on where a run starts and ends.
  */
-import type { SlotStatusKey } from "@/lib/scheduling/interval-status-tokens";
-import type { CellView } from "@/lib/scheduling/week-grid-model";
+import {
+  isOccupiedStatusKey,
+  type SlotStatusKey,
+} from "@/lib/scheduling/interval-status-tokens";
+import {
+  draftEventLabel,
+  type CellView,
+} from "@/lib/scheduling/week-grid-model";
 import { formatClockTime } from "@/lib/time/display";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 
 /** The states drawn as blocks; every other state stays a per-cell fill. */
 export const BLOCK_STATES: ReadonlySet<SlotStatusKey> = new Set<SlotStatusKey>([
   "fullyBooked",
+  "needsAttention",
+  "onHold",
   "partiallyBooked",
   "thisEvent",
   "selected",
@@ -43,7 +51,7 @@ export interface GridBlock {
   statusKey: SlotStatusKey;
   /** Every atom of the run is one the client asked for. */
   isRequested: boolean;
-  /** The overlapping booking's title when the route sent one, else the state's label. */
+  /** "Draft class" for the host's own draft, else the overlapping booking's title when the route sent one, else the state's label. */
   label: string;
   /** "10:00 am–11:30 am" in the grid's zone. */
   timeLabel: string;
@@ -55,11 +63,17 @@ function ownerOf(cell: BlockCell): string {
 }
 
 function blockLabel(cell: BlockCell): string {
-  const title =
-    cell.statusKey === "fullyBooked" || cell.statusKey === "partiallyBooked"
-      ? cell.overlapping[0]?.title
-      : undefined;
-  return title || cell.stateLabel;
+  if (!isOccupiedStatusKey(cell.statusKey)) {
+    return (
+      (cell.statusKey === "partiallyBooked" && cell.overlapping[0]?.title) ||
+      cell.stateLabel
+    );
+  }
+  return (
+    draftEventLabel(cell.overlapping) ||
+    cell.overlapping[0]?.title ||
+    cell.stateLabel
+  );
 }
 
 /**
@@ -73,6 +87,8 @@ function blockLabel(cell: BlockCell): string {
 export function buildGridBlocks(
   matrix: readonly (readonly (BlockCell | null)[])[],
   zone: string,
+  /** The look a state paints as; a look outside `BLOCK_STATES` draws no block. */
+  paintKeyOf: (key: SlotStatusKey) => SlotStatusKey = (key) => key,
 ): GridBlock[] {
   const blocks: GridBlock[] = [];
   const days = matrix.reduce((most, line) => Math.max(most, line.length), 0);
@@ -83,6 +99,7 @@ export function buildGridBlocks(
       fromRow: number;
       toRow: number;
       dayKey: string;
+      paintKey: SlotStatusKey;
     } | null = null;
     const close = () => {
       if (!open) return;
@@ -93,7 +110,7 @@ export function buildGridBlocks(
         toRow: open.toRow,
         startMs: open.first.startMs,
         endMs: open.last.endMs,
-        statusKey: open.first.statusKey,
+        statusKey: open.paintKey,
         isRequested: open.first.isRequested,
         label: blockLabel(open.first),
         timeLabel: `${formatClockTime(new Date(open.first.startMs), { zone })}–${formatClockTime(new Date(open.last.endMs), { zone })}`,
@@ -103,7 +120,8 @@ export function buildGridBlocks(
     matrix.forEach((line, row) => {
       const cell = line[dayIndex];
       if (!cell) return;
-      if (!BLOCK_STATES.has(cell.statusKey)) {
+      const paintKey = paintKeyOf(cell.statusKey);
+      if (!BLOCK_STATES.has(paintKey)) {
         close();
         return;
       }
@@ -113,7 +131,7 @@ export function buildGridBlocks(
       );
       if (
         open &&
-        open.last.statusKey === cell.statusKey &&
+        open.paintKey === paintKey &&
         open.last.isRequested === cell.isRequested &&
         ownerOf(open.last) === ownerOf(cell) &&
         open.last.endMs === cell.startMs &&
@@ -124,7 +142,14 @@ export function buildGridBlocks(
         return;
       }
       close();
-      open = { first: cell, last: cell, fromRow: row, toRow: row + 1, dayKey };
+      open = {
+        first: cell,
+        last: cell,
+        fromRow: row,
+        toRow: row + 1,
+        dayKey,
+        paintKey,
+      };
     });
     close();
   }

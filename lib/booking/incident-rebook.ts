@@ -24,7 +24,7 @@ import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import type { OpenIncidentRemedySchema } from "@/schemas/appointments";
@@ -416,7 +416,7 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
   const userIds = [...new Set([booking.expert.id, ctx.userId])];
   // The move confirmed itself: the party who did not rebook hears it whatever their switches say.
   const others = userIds.filter((id) => id !== ctx.userId);
-  const dashboardUrl = notificationHref(organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(appointmentId);
   const variant = rescheduleNotificationVariant({
     releasedAt: remedy.occurrence.startsAt,
     proposedAt: ctx.startsAt,

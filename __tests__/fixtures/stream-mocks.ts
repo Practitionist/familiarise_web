@@ -90,14 +90,6 @@ export const createMockLogger = () => ({
   error: jest.fn(),
 });
 
-// Stream cache mock for channels
-export const createMockChannelCache = () => ({
-  markChannelExists: jest.fn(),
-  isChannelCached: jest.fn(),
-  getMembershipCached: jest.fn(),
-  markMembership: jest.fn(),
-});
-
 // Stream cache mock for users
 export const createMockUserCache = () => ({
   markUserSynced: jest.fn(),

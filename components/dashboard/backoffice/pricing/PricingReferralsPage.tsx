@@ -23,13 +23,10 @@ import { TrialPricingTab } from "./TrialPricingTab";
 
 const TAB_KEYS = ["tab"] as const;
 
-function TabBody({
-  tab,
-  secondAdminActive,
-}: Readonly<{ tab: PricingReferralTab; secondAdminActive: boolean }>) {
+function TabBody({ tab }: Readonly<{ tab: PricingReferralTab }>) {
   switch (tab) {
     case "fees":
-      return <FeeScheduleTab secondAdminActive={secondAdminActive} />;
+      return <FeeScheduleTab />;
     case "trial-pricing":
       return <TrialPricingTab />;
     case "discount-codes":
@@ -50,12 +47,7 @@ function TabBody({
  * referral programme, one tab each in the URL (`?tab=`). A viewer is shown the
  * tabs they hold and lands on the first of them.
  */
-export function PricingReferralsPage({
-  secondAdminActive,
-}: Readonly<{
-  /** Whether two or more admins are active, read by the server page. */
-  secondAdminActive: boolean;
-}>) {
+export function PricingReferralsPage() {
   const pathname = usePathname();
   const { can } = useBackofficeCapability();
   const { filters } = useListParams({ filterKeys: TAB_KEYS });
@@ -80,7 +72,7 @@ export function PricingReferralsPage({
           ))}
         </TabsList>
         <TabsContent value={tab} className="space-y-4">
-          <TabBody tab={tab} secondAdminActive={secondAdminActive} />
+          <TabBody tab={tab} />
         </TabsContent>
       </Tabs>
     </div>

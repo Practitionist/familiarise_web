@@ -1,4 +1,5 @@
 import { getAppUrl } from "@/lib/url";
+import { goHref } from "@/lib/dashboard/go";
 
 /**
  * Where a notification should land.
@@ -38,6 +39,13 @@ function libraryAwarePath(surface: Surface): string {
     : surface;
 }
 
+/** The buyer's own bookings: `auto` would open a buyer who is also an expert on their hosted side. */
+export function buyerBookingsHref(organizationId: string | null): string {
+  return organizationId
+    ? notificationHref(organizationId, "appointments")
+    : `${getAppUrl()}${goHref("client", "appointments")}`;
+}
+
 /**
  * Multi-recipient safe. `organizationId` null means B2C.
  */
@@ -54,16 +62,8 @@ export function notificationHref(
   return `${base}/dashboard/organization/${organizationId}/${libraryAwarePath(surface)}`;
 }
 
-/**
- * One booking's recordings, multi-recipient safe. B2C goes through the go
- * resolver's participation read, so a host lands on their hosted side and an
- * attendee on theirs; org-hosted stays on the org Library.
- */
-export function appointmentRecordingsHref(
-  organizationId: string | null | undefined,
-  appointmentId: string,
-): string {
-  if (organizationId) return notificationHref(organizationId, "recordings");
+/** One booking's recordings, multi-recipient safe: each viewer opens them on their own side, an organisation member in its tree. */
+export function appointmentRecordingsHref(appointmentId: string): string {
   return appointmentItemHref(appointmentId, "/recordings");
 }
 
@@ -77,6 +77,20 @@ export function appointmentItemHref(
   page: "" | "/recordings" = "",
 ): string {
   return `${getAppUrl()}/dashboard/go/auto/appointments/${encodeURIComponent(appointmentId)}${page}`;
+}
+
+/**
+ * The link fields of a booking notice, for its bell and its email alike. `openable` is the
+ * booking when every recipient can still open it, and null when one cannot: a request with
+ * no booking, or a seat that has ended or is being refunded. `list` is then the link.
+ */
+export function bookingNoticeLink(
+  openable: string | null,
+  list: string,
+): { appointmentId?: string; dashboardUrl: string } {
+  return openable
+    ? { appointmentId: openable, dashboardUrl: appointmentItemHref(openable) }
+    : { dashboardUrl: list };
 }
 
 /** One booking request in the expert's inbox; the expert side only. */

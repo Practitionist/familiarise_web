@@ -478,11 +478,11 @@ async function releaseUnpaidSeats(
     },
     select: {
       id: true,
+      organizationId: true,
       user: { select: { id: true, name: true } },
       appointment: {
         select: {
           id: true,
-          organizationId: true,
           occurrences: FIRST_SESSION,
           webinar: { select: { webinarPlan: PLAN } },
           class: { select: { classPlan: PLAN } },
@@ -519,7 +519,8 @@ async function releaseUnpaidSeats(
         seat.appointment.webinar ? "WEBINAR" : "CLASS",
         seat.id,
         { user: seat.user },
-        seat.appointment,
+        // The seat's own organisation, never the event's, says where its holder's bookings are.
+        { ...seat.appointment, organizationId: seat.organizationId },
         plan,
         orders.orderExisted,
       ),
