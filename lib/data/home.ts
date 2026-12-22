@@ -6,6 +6,10 @@ import {
   sanitisePublicReviews,
 } from "@/lib/data/review-public";
 import { PERSON_SCORE_ORDER } from "@/lib/reviews-display";
+import {
+  PUBLIC_REVIEW_WHERE,
+  publicExpertReviewsWhere,
+} from "@/lib/reviews-plan";
 import { toPlain } from "@/lib/data/serialize";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
@@ -29,7 +33,7 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
  * on-demand purges at the write sites, not from a short interval.
  */
 
-// The "v4" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
+// The "v5" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
 export const getHomeExperts = unstable_cache(
   async () => {
     const consultants = await prisma.expertProfile.findMany({
@@ -53,7 +57,7 @@ export const getHomeExperts = unstable_cache(
         subDomains: { select: { id: true, name: true } },
         tags: { select: { id: true, name: true } },
         reviews: {
-          where: { deletedAt: null },
+          where: publicExpertReviewsWhere({ deletedAt: null }),
           select: { rating: true },
           orderBy: { createdAt: "desc" },
           take: 10,
@@ -92,17 +96,16 @@ export const getHomeExperts = unstable_cache(
       })),
     );
   },
-  ["home-experts", "v4"],
-  { revalidate: 3600, tags: ["experts", "home"] },
+  ["home-experts", "v5"],
+  // "reviews": the star sample leaves out organisation-only plans, so a plan write refreshes it.
+  { revalidate: 3600, tags: ["experts", "home", "reviews"] },
 );
 
 /** A review with words of its own: a quote is never shown for one that has none. */
-const WITH_TEXT = {
-  AND: [
-    { reviewDescription: { not: null } },
-    { reviewDescription: { not: "" } },
-  ],
-};
+const WITH_TEXT = [
+  { reviewDescription: { not: null } },
+  { reviewDescription: { not: "" } },
+];
 
 /** Drops a review whose text is only spaces, which the query cannot tell from words. */
 function quotable<T extends { reviewDescription: string | null }>(
@@ -122,7 +125,7 @@ export const getHomeReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
-        ...WITH_TEXT,
+        AND: [...WITH_TEXT, PUBLIC_REVIEW_WHERE],
       },
       take: 20,
       // #1300 — the allowlist, not a bare `include`: these rows are cached for an
@@ -133,7 +136,7 @@ export const getHomeReviews = unstable_cache(
     });
     return toPlain(sanitisePublicReviews(quotable(reviews)));
   },
-  ["home-reviews", "v5"],
+  ["home-reviews", "v6"],
   { revalidate: 3600, tags: ["reviews", "home"] },
 );
 
@@ -146,7 +149,7 @@ export const getFeaturedReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
-        ...WITH_TEXT,
+        AND: [...WITH_TEXT, PUBLIC_REVIEW_WHERE],
       },
       take: 5,
       select: publicReviewSelect,
@@ -154,7 +157,7 @@ export const getFeaturedReviews = unstable_cache(
     });
     return toPlain(sanitisePublicReviews(quotable(reviews)));
   },
-  ["featured-reviews", "v3"],
+  ["featured-reviews", "v4"],
   { revalidate: 3600, tags: ["reviews"] },
 );
 

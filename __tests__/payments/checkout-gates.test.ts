@@ -296,6 +296,7 @@ describe("checkout names the appointments it meters", () => {
         appointmentType: "CLASS",
         eventId: "class-1",
         organizationId: "org-1",
+        classSessionsShown: [1, 2],
       }),
       "buyer",
     );

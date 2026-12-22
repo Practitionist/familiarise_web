@@ -65,6 +65,10 @@ jest.mock("../../lib/booking/feasibility", () => ({
     warnings: [],
   })),
 }));
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/data/plan-details", () => ({}));
 jest.mock("../../lib/topics", () => ({

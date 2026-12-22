@@ -219,9 +219,17 @@ a class seat neither reads nor stamps it. What a class seat is sold, live
 sessions ahead plus misses still owed a make-up whatever their time, is
 `classSessionsSold` in `lib/booking/class-enrolment.ts`, shared by the quote
 and the checkout, and the checkout stores the numbers on the seat
-(`AppointmentParticipant.sessionsSold`). Every refund and holding reader reads
-that list; a paid class seat with none is refused with `SEAT_SESSIONS_UNKNOWN`,
-never guessed from its join time.
+(`AppointmentParticipant.sessionsSold`). The checkout page names the session
+numbers it showed (`classSessionsShown`, required for a class), and
+`handleClassCheckout` sells exactly that set inside the commit transaction or
+answers 409 `CLASS_PRICE_CHANGED` with nothing written; a make-up keeps its
+session's number, so it passes. A class attempt is identified by that list:
+the page's key, `checkoutRequestFingerprint` and the open-order match in
+`findReusablePendingOrderPayment` all carry it, so a replay or a resume returns
+only an order whose seat stores the list the page shows, and any other open
+order is superseded through `releaseSupersededHolds`. Every refund and holding
+reader reads that list; a paid class seat with none is refused with
+`SEAT_SESSIONS_UNKNOWN`, never guessed from its join time.
 
 ## 5. Refunds travel on three rails, and the rail is named before the click
 

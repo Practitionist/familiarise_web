@@ -61,6 +61,38 @@ describe("checkout request fingerprint", () => {
   });
 });
 
+const classSeat = {
+  appointmentType: "CLASS" as const,
+  planId: "plan-1",
+  eventId: "class-1",
+  paymentGateway: "RAZORPAY" as const,
+  classSessionsShown: [2, 4],
+};
+
+describe("a class attempt is identified by the sessions its page showed", () => {
+  it("moves with the list, as a set of numbers", () => {
+    const fp = checkoutRequestFingerprint(classSeat);
+    expect(
+      checkoutRequestFingerprint({ ...classSeat, classSessionsShown: [3, 4] }),
+    ).not.toBe(fp);
+    expect(
+      checkoutRequestFingerprint({ ...classSeat, classSessionsShown: [4] }),
+    ).not.toBe(fp);
+    expect(
+      checkoutRequestFingerprint({
+        ...classSeat,
+        classSessionsShown: [4, 2, 2],
+      }),
+    ).toBe(fp);
+  });
+
+  it("leaves every other checkout's fingerprint as it was", () => {
+    expect(checkoutRequestFingerprint(base)).toBe(
+      "25f5aa43255182bc012b651a2364b72b47c2d62fa750aa53d27e503f2be8b0da",
+    );
+  });
+});
+
 describe("replayByIdempotencyKey × fingerprint", () => {
   const stored = {
     paymentIntent: "order_1",
@@ -98,6 +130,49 @@ describe("replayByIdempotencyKey × fingerprint", () => {
       orderId: "order_1",
     });
   });
+
+  it("treats the same key under another class session list as a new attempt, never a replay", async () => {
+    findFirst.mockResolvedValueOnce({
+      ...stored,
+      requestFingerprint: checkoutRequestFingerprint(classSeat),
+    });
+    const result = await replayByIdempotencyKey(
+      "user-1",
+      "key-1",
+      checkoutRequestFingerprint({ ...classSeat, classSessionsShown: [3, 4] }),
+    );
+    expect(result).toBe("fingerprint-mismatch");
+  });
+
+  // Only the payment is read: what the class has on sale now plays no part.
+  it.each([
+    ["an open order", {}, { reused: true, orderId: "order_1" }],
+    [
+      "a confirmed seat",
+      {
+        paymentStatus: "SUCCEEDED",
+        description: null,
+        refundOwedKey: null,
+        refunds: [],
+        appointment: { deletedAt: null, participants: [{ id: "seat-1" }] },
+      },
+      { reused: true, outcome: "booked", appointmentId: "apt-1" },
+    ],
+  ])(
+    "answers a class retry under the same key and list with %s as first sold",
+    async (_what, row, answer) => {
+      const fp = checkoutRequestFingerprint(classSeat);
+      findFirst.mockResolvedValueOnce({
+        ...stored,
+        ...row,
+        requestFingerprint: fp,
+      });
+      const result = await replayByIdempotencyKey("user-1", "key-1", fp);
+      expect(
+        result && result !== "fingerprint-mismatch" && (await result.json()),
+      ).toMatchObject(answer);
+    },
+  );
 
   it("hands a lapsed hold back with its past deadline, which the client refuses to open", async () => {
     const fp = checkoutRequestFingerprint(base);
