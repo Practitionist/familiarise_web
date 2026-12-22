@@ -428,7 +428,7 @@ starts inside it. Do not change `WINDOW_START` between a run and its cleanup.
 The storm, the integrity check and the cleanup are three separate k6 processes,
 so each of them would derive its own "04:00 UTC tomorrow" if left to. A run that
 crossed midnight UTC would then book into one day's window and clean the next
-one, leaving production rows behind. The workflow resolves the window once,
+one, leaving rows behind. The workflow resolves the window once,
 before k6 is even installed, and passes that instant to all three steps. A
 standalone run must set `WINDOW_START` explicitly for the same reason.
 
@@ -456,7 +456,7 @@ undone by cancelling the appointment, which is what the first pass does.
 Cleanup is slow on purpose. The event-mutation limiter is ten per minute per
 user, so the script pauses six and a half seconds between cancels for each
 credential. A loop that does not pause measures the limiter and leaves
-production rows behind.
+rows behind.
 
 ## Recording the result on #874
 
