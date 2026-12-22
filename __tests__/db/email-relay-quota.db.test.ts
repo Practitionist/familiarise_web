@@ -1517,6 +1517,102 @@ describe("a stop the quota limit wrote", () => {
   });
 });
 
+// Production's sending-only key: the month's used count comes from send headers, its reset from nowhere.
+describe("a month whose reset is unknown", () => {
+  const HOUR = 60 * MINUTE;
+  const reached = async (used: number) => {
+    await recordQuotaUsage(
+      prisma,
+      {
+        read: false,
+        monthly: { used },
+        plan: { daily: null, monthly: 200, opsActionId: randomUUID() },
+      },
+      NOW,
+    );
+  };
+  /** One relay run at `at` whose usage read is refused; every accepted send answers with the month's count. */
+  const relay = (
+    store: FailedEmailStore,
+    at: number,
+    monthlyCount: number | null = null,
+  ) => {
+    const send = jest.fn().mockImplementation(async () => ({
+      ...accepted(),
+      headers:
+        monthlyCount === null
+          ? null
+          : { "x-resend-monthly-quota": String(monthlyCount) },
+    }));
+    const run = runEmailRetryTick({
+      prisma: store,
+      resend: {
+        ...sender(send),
+        usage: {
+          get: async () => {
+            throw new Error("restricted_api_key");
+          },
+        },
+      },
+      now: () => at,
+    });
+    return run.then((result) => ({ result, calls: send.mock.calls.length }));
+  };
+
+  it("ends the stop written at 100% an hour later, whatever runs meanwhile, and the next message is the trial", async () => {
+    await reached(200);
+    const until = new Date(NOW.getTime() + HOUR);
+    expect(await readSendingStop(prisma, NOW)).toMatchObject({ until });
+    const domain = `month-${randomUUID()}.test`;
+    const ids = await seed(domain, [orgBooking(), coPresenter()]);
+    const { store } = scoped(domain);
+
+    for (const minutes of [15, 30, 45]) {
+      const { calls } = await relay(store, NOW.getTime() + minutes * MINUTE);
+      expect(calls).toBe(0);
+      expect(await readSendingStop(prisma, NOW)).toMatchObject({ until });
+    }
+
+    // The call's last check reads the database clock, so the hour is moved into its past.
+    await prisma.emailSendingStop.update({
+      where: { provider: "resend" },
+      data: { until: new Date(Date.now() - MINUTE) },
+    });
+    const { calls } = await relay(store, NOW.getTime() + HOUR + MINUTE, 3);
+
+    expect(calls).toBe(2);
+    expect(await readSendingStop(prisma)).toBeNull();
+    expect((await read(ids.orgbooking)).status).toBe("SENT");
+  });
+
+  it("tries one held message a run once it has waited an hour, and lets the rest go when its answer shows room", async () => {
+    await reached(195);
+    const domain = `month-${randomUUID()}.test`;
+    await seed(domain, [
+      orgBooking(),
+      coPresenter(),
+      { ...orgBooking(), name: "third" },
+    ]);
+    const { store } = scoped(domain);
+
+    expect(await relay(store, NOW.getTime())).toMatchObject({
+      calls: 0,
+      result: { reserved: 3 },
+    });
+    const later = NOW.getTime() + HOUR + MINUTE;
+    // Still past the line: one try, and the others wait another hour.
+    expect(await relay(store, later, 196)).toMatchObject({
+      calls: 1,
+      result: { sent: 1, reserved: 2 },
+    });
+    // The month has turned: the try's answer lets the other message go in the same run.
+    expect(await relay(store, later + HOUR + MINUTE, 3)).toMatchObject({
+      calls: 2,
+      result: { sent: 2, reserved: 0 },
+    });
+  });
+});
+
 describe("what a send counts against the quota", () => {
   it("counts an accepted send whose answer carries no quota headers, so the next one is held at its line", async () => {
     await freePlan(94);
