@@ -30,13 +30,13 @@ const QuerySchema = z.object({
   renewsSubscriptionId: z.string().uuid().optional(),
 });
 
-/** The start checkout will store for this renewal, by checkout's own rules; null when the viewer cannot renew it. */
+/** The start checkout will store for this renewal and the subscription it renews, by checkout's own rules; null when the viewer cannot renew it. */
 async function renewalStartFor(
   userId: string,
   planId: string,
   query: z.infer<typeof QuerySchema>,
   now: Date,
-): Promise<string | null> {
+): Promise<{ startsAt: string; subscriptionId: string } | null> {
   if (!query.renewsSubscriptionId) return null;
   const learner = await prisma.learnerProfile.findUnique({
     where: { userId },
@@ -57,7 +57,14 @@ async function renewalStartFor(
   });
   if (source?.renewal && isLiveRenewal(source.renewal)) return null;
   try {
-    return resolvePlanStart(query.startsAt, priorPlanEnd, now).toISOString();
+    return {
+      startsAt: resolvePlanStart(
+        query.startsAt,
+        priorPlanEnd,
+        now,
+      ).toISOString(),
+      subscriptionId: query.renewsSubscriptionId,
+    };
   } catch (error) {
     if (error instanceof BookingRuleError) return null;
     throw error;
@@ -123,9 +130,19 @@ export async function GET(
     }
 
     const now = Date.now();
-    const startsAtMs = query.data.startsAt
+    const renewal = await renewalStartFor(
+      session.user.id,
+      subscriptionPlanId,
+      query.data,
+      new Date(now),
+    );
+    // A renewal is judged from its own start, with the plan it renews left out of the demand, as checkout judges it.
+    const requestedStartMs = query.data.startsAt
       ? Date.parse(query.data.startsAt)
       : now;
+    const startsAtMs = renewal
+      ? Date.parse(renewal.startsAt)
+      : requestedStartMs;
     const zone = resolveSchedulingTimezone(plan.expertProfile?.user?.timezone);
     const ownOpenSubscriptionIds = await ownOpenSubscriptionIdsForCheckout(
       session.user.id,
@@ -149,15 +166,12 @@ export async function GET(
       countBookings: true,
       // The checkout gate's count, so the notice and the refusal agree: checkout
       // resumes or releases the buyer's own open order before it counts demand.
-      planDemand: { excludeSubscriptionIds: ownOpenSubscriptionIds },
+      planDemand: {
+        excludeSubscriptionIds: renewal
+          ? [...ownOpenSubscriptionIds, renewal.subscriptionId]
+          : ownOpenSubscriptionIds,
+      },
     });
-
-    const renewalStartsAt = await renewalStartFor(
-      session.user.id,
-      subscriptionPlanId,
-      query.data,
-      new Date(now),
-    );
 
     return NextResponse.json(
       {
@@ -173,7 +187,7 @@ export async function GET(
         ),
         // The zone checkout cuts the first cycle in, so the buyer sees the same dates.
         zone,
-        renewalStartsAt,
+        renewalStartsAt: renewal?.startsAt ?? null,
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

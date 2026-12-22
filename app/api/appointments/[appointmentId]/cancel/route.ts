@@ -205,21 +205,30 @@ type CancelRefund = {
   rail?: FundingRail;
 };
 
-/** The click carried a quote the server no longer agrees with; nothing was committed. */
-class RefundQuoteChangedError extends Error {
+/** The click named no refund, or one the server no longer agrees with; nothing was committed. */
+class CancelRefundQuoteError extends Error {
   readonly httpStatus = 409 as const;
-  readonly code = "REFUND_QUOTE_CHANGED" as const;
   constructor(
+    readonly code: "REFUND_QUOTE_REQUIRED" | "REFUND_QUOTE_CHANGED",
     readonly quote: BookingRefundQuote,
     paymentLanded = false,
   ) {
-    super(
-      paymentLanded
-        ? "Your payment just went through. Review the refund before you cancel."
-        : "The refund for this booking has changed since you saw it. Check the new amount and confirm again.",
-    );
-    this.name = "RefundQuoteChangedError";
+    super(cancelQuoteMessage(code, paymentLanded));
+    this.name = "CancelRefundQuoteError";
   }
+}
+
+function cancelQuoteMessage(
+  code: CancelRefundQuoteError["code"],
+  paymentLanded: boolean,
+): string {
+  if (code === "REFUND_QUOTE_REQUIRED") {
+    return "Check the refund for this booking, then confirm again.";
+  }
+  if (paymentLanded) {
+    return "Your payment just went through. Review the refund before you cancel.";
+  }
+  return "The refund for this booking has changed since you saw it. Check the new amount and confirm again.";
 }
 
 /**
@@ -267,23 +276,26 @@ class VoidSettledElsewhereError extends Error {
 /**
  * The refund charged is the refund the dialog showed. A click made on an
  * unpaid screen (or under a capture that landed mid-cancel) never cancels a
- * paid booking; an absent figure is an N-1 client and stays unbound.
+ * paid booking, and one that names no figure cancels only a price-free one.
  */
 function assertQuoteMatchesClick(
   quote: BookingRefundQuote,
   body: CancelBody,
   clickSawUnpaid: boolean,
+  priceFree: boolean,
 ) {
-  if (clickSawUnpaid) throw new RefundQuoteChangedError(quote, true);
+  if (clickSawUnpaid) {
+    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote, true);
+  }
   if (body.expectedRefundPaise === undefined) {
-    console.info("[cancel] no expectedRefundPaise on the click; quote unbound");
-    return;
+    if (priceFree) return;
+    throw new CancelRefundQuoteError("REFUND_QUOTE_REQUIRED", quote);
   }
   const creditMismatch =
     body.expectedCreditRestoresInFull !== undefined &&
     body.expectedCreditRestoresInFull !== quote.creditRestoresInFull;
   if (body.expectedRefundPaise !== quote.refundPaise || creditMismatch) {
-    throw new RefundQuoteChangedError(quote);
+    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote);
   }
 }
 
@@ -1049,11 +1061,12 @@ export async function POST(
                 (await creditStillUsedPaise(tx, paidPayment.id)) <= 0
                   ? { ...quoted, creditReturnNeedsReview: false }
                   : quoted;
-              if (quote)
+              if (quote && paidPayment)
                 assertQuoteMatchesClick(
                   quote,
                   validatedData,
                   captureLanded || validatedData.expectedPaid === false,
+                  isPriceFreePayment(paidPayment),
                 );
 
               // An unpaid booking's live payment dies with it: a capture landing
@@ -1392,7 +1405,7 @@ export async function POST(
         // caller (its requote differs once the first click refunded): answer
         // with what that click committed. Otherwise the original 409 stands.
         const replay =
-          isNotCancellable(err) || err instanceof RefundQuoteChangedError
+          isNotCancellable(err) || err instanceof CancelRefundQuoteError
             ? await safeReplayCommittedCancel(appointment, session.user.id)
             : null;
         if (replay) return { replay };
@@ -1707,7 +1720,7 @@ export async function POST(
         { status: error.httpStatus },
       );
     }
-    if (error instanceof RefundQuoteChangedError) {
+    if (error instanceof CancelRefundQuoteError) {
       return NextResponse.json(
         {
           error: error.message,

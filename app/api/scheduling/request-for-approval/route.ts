@@ -429,9 +429,6 @@ export async function POST(req: NextRequest) {
 
     // The named row is not looked up: an Availability save gives every row a
     // new id, and the picked time is checked against the published hours below.
-    const requestNotes =
-      `Request for approval - Slot: ${startTime.toISOString()} to ${endTime.toISOString()}. ` +
-      `Availability slot: ${availabilityWindowWeeklyId ? `Weekly ID: ${availabilityWindowWeeklyId}` : `Custom ID: ${availabilityWindowCustomId}`}`;
 
     // DISTRIBUTED LOCKS: serialize on the LEARNER first, then the slot
     // atoms. Order matters: direct checkout takes consultee → slot atoms
@@ -718,7 +715,6 @@ export async function POST(req: NextRequest) {
                 consultationPlanId: consultationPlanId,
                 requestedById: learnerProfile.id,
                 status: AppointmentStatus.PENDING,
-                requestNotes: requestNotes,
                 requestIdempotencyKey: idempotencyKey,
                 requestFingerprint: idempotencyKey
                   ? requestFingerprintOf(asked)

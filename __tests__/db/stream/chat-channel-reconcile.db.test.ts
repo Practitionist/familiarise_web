@@ -68,6 +68,8 @@ function record(
     frozenAt: null,
     frozenReason: null,
     purgedAt: null,
+    purgeStartedAt: null,
+    purgeTaskId: null,
     streamCreatedAt: null,
     createdAt: new Date(),
     ...extra,
