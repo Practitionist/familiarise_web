@@ -90,11 +90,20 @@ describe("heavy.sh", () => {
   });
 
   it("starts jobs in order, so a small one never passes a large one", async () => {
-    const first = job(4000, "first", traced("first"));
+    // The first job holds its place until both others are queued behind it.
+    const go = path.join(tmp, "go");
+    const first = job(
+      4000,
+      "first",
+      `echo start-first >>${trace}; while [ ! -e ${go} ]; do sleep 0.1; done; echo end-first >>${trace}`,
+    );
     await until(() => entries("run").length === 1);
     const large = job(4000, "large", traced("large"));
     await until(() => entries("queue").length === 1);
     const small = job(100, "small", traced("small"));
+    await until(() => entries("queue").length === 2);
+    await until(() => small.output().includes("waiting"));
+    fs.writeFileSync(go, "");
 
     await Promise.all([first.done, large.done, small.done]);
 
