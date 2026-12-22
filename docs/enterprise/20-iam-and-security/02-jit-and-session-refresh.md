@@ -63,7 +63,7 @@ sequenceDiagram
   JIT->>DB: OrgMembership exists for (userId, provider.organizationId)?
   Note over JIT,DB: yes → no-op (REMOVED / SUSPENDED rows are left alone)
   JIT->>DB: org status gate (SUSPENDED / DEACTIVATED refused)
-  JIT->>DB: Serializable tx — seat cap (PENDING_VERIFICATION) +<br/>applyMembershipPersonaEffects + OrgMembership.create
+  JIT->>DB: Serializable tx — lock the User row (refused if erased),<br/>seat cap (PENDING_VERIFICATION) +<br/>applyMembershipPersonaEffects + OrgMembership.create
   Note over JIT,DB: P2002 = a concurrent login already joined;<br/>any other error fails the callback
   BA-->>S: session cookie + redirect ✅
 ```
@@ -103,6 +103,11 @@ error propagates out of `provisionUser`, so the plugin fails the callback
 before the cookie is set: the user is never signed in without the membership
 the IdP promised, the transaction leaves no partial profile or membership
 behind, and the next login retries.
+
+An account erased while its own callback runs is refused the same way: the
+transaction's first statement locks the `User` row (`lockUnerasedUserTx`), waits
+for an erasure under way, and throws `USER_NOT_FOUND`, so the callback answers
+404 with no cookie and no membership.
 
 ---
 

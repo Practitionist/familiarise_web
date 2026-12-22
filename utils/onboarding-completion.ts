@@ -16,7 +16,8 @@ import { isAdult } from "@/lib/compliance/age";
 /**
  * The one terminal onboarding transition, shared by the wizard, the gate and
  * org creation. CAS on `onboardingCompleted`, so it must be the first write in
- * its transaction: it takes the user-row lock and serialises racing submits.
+ * its transaction: it takes the user-row lock and serialises racing submits
+ * (org creation takes that lock just before, to refuse an erased account).
  * Returns false when another request already completed onboarding.
  * The date of birth is the age declaration: `adultConfirmedAt` is stamped only
  * when it passes the 18+ check.

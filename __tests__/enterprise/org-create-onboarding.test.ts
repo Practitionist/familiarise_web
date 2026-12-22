@@ -29,6 +29,8 @@ jest.mock("../../lib/compliance/dpdp", () => ({
 
 const calls: string[] = [];
 const tx = {
+  // The account lock at the top of the transaction: one row while the account is live.
+  $queryRaw: jest.fn(async () => [{ id: "user-1" }]),
   user: {
     updateMany: jest.fn(async (args: { data: Record<string, unknown> }) => {
       calls.push("orgWorkspaceProfileId" in args.data ? "link" : "claim");
