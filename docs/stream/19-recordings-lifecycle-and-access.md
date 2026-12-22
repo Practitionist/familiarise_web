@@ -232,7 +232,9 @@ flowchart TD
   P -- yes --> SH[shared: the pinned run's parts, held or not]
   P -- no --> E{Own session ended?}
   E -- no --> UP[upcoming]
-  E -- yes --> C{Learner, plan allows catch-up, another run's same ordinal ended with a playable recording?}
+  E -- yes --> W{Room recorded, no row yet, under two hours since it closed?}
+  W -- yes --> PR[preparing]
+  W -- no --> C{Learner, plan allows catch-up, another run's same ordinal ended with a playable recording?}
   C -- yes --> CU[catch_up: the most recently ended such run]
   C -- no --> OWN[not_recorded, declined, removed, expired or cancelled]
 ```
@@ -245,7 +247,8 @@ The rule lives in `lib/stream/recording-slots.ts` as one pure core and one batch
 
 - **Pure core.** `recordingViewerOf` decides the viewer's role (hosts and 1:1 learners are matched by profile id), `sharedOrdinals` and `pickSharedSources` choose which sessions the pinned run fills, `catchUpOrdinals` and `pickCatchUpSources` which need a catch-up and from which run, and `buildRecordingView` turns the loaded rows into slots. None of them touch the database.
 - **Batched loader.** `loadRecordingViews` reads identity, bookings with their sessions, late-join floors, pinned-run sessions, catch-up candidates and retention labels once per request for any number of bookings.
-- **Shared by every caller.** The library, the per-appointment recordings route and page, and playback access (`crossRunPlaybackAccess`, `viewerPlaybackAccess`) all call the same core, so the list and playback cannot disagree. Each slot is in exactly one state: `recorded`, `shared`, `catch_up`, `upcoming`, `not_recorded`, `declined`, `removed`, `expired`, `before_you_joined` or `cancelled`. A slot that is `not_recorded`, `declined`, `removed` or `expired` also carries a `missingReason`, and a `catch_up` or `shared` slot keeps the reason its own session has nothing to play (none when it has not been held).
+- **Being prepared.** Stream sends the file some time after the session ends. Until then the learner, the host and an organisation's member read "Being prepared" on the session's row and on the booking's recordings card. The state is derived and never stored (`fileAwaited` in `lib/stream/recording-slots.ts`): the room started a recording (`Meeting.recordingStartedAt`), it has no `Recording` row, and less than two hours have passed since the room closed (`endedAt`, else the booked end with any extension, `resolveRoomEndsAt`). An extended room that is still open is not over, so no state of an ended session shows during the extension. It ends by itself: the ready event makes the row "recorded"; a failed event writes a `FAILED` row, so it reads "Not recorded" at once; a declined 1:1 reads "declined recording"; a 1:1 with an erased party reads "Not recorded", because a file that still arrives is discarded; and at two hours it reads "Not recorded". The limit is `RECORDING_OVERDUE_MS` (`lib/stream/recording-utils.ts`), the same age at which `reconcile-orphaned-recordings` starts to look for a missing file; Stream publishes no figure. If that daily pass finds the file later, the row becomes recorded. No catch-up is offered while a file is awaited, since the session was recorded; a pinned source still fills the slot. Example: a webinar room closes at 19:00. At 19:05 attendees read "Being prepared", at 19:12 the file arrives and they can watch. Had it never come, the row would read "Not recorded" from 21:00.
+- **Shared by every caller.** The library, the per-appointment recordings route and page, and playback access (`crossRunPlaybackAccess`, `viewerPlaybackAccess`) all call the same core, so the list and playback cannot disagree. Each slot is in exactly one state: `recorded`, `shared`, `catch_up`, `upcoming`, `preparing`, `not_recorded`, `declined`, `removed`, `expired`, `before_you_joined` or `cancelled`. A slot that is `not_recorded`, `declined`, `removed` or `expired` also carries a `missingReason`, and a `catch_up` or `shared` slot keeps the reason its own session has nothing to play (none when it has not been held).
 
 ### Who may rename or delete
 
@@ -375,6 +378,7 @@ SESSION          RECORDING                              LENGTH
 | Removed           | "Removed by <expert name> on <date>", "Removed by <organisation name> on <date>" for `ORG_ACTION`, or "Removed by Familiarise support on <date>" for `SUPPORT_ACTION`; several removers are listed by name with no date ("Removed by LearnPro Academy and Angela Anderson") |
 | Cancelled         | "Cancelled" (every session of that ordinal was cancelled or moved and nothing was recorded); the row is muted                                                                                                                                                               |
 | Declined          | "Not recorded · <name> declined recording" (1:1 only)                                                                                                                                                                                                                       |
+| Being prepared    | "Being prepared" (the room recorded, its file has not arrived)                                                                                                                                                                                                              |
 | Not recorded      | "Not recorded"                                                                                                                                                                                                                                                              |
 | Upcoming          | "Upcoming"                                                                                                                                                                                                                                                                  |
 | Before you joined | "Before you joined"                                                                                                                                                                                                                                                         |
@@ -552,7 +556,7 @@ Recordings live in the private R2 bucket and are served by per-request presigned
 
 ## Deprecated & Superseded Approaches
 
-- **A "Being prepared" row between the stop and the ready event.** The slot state `processing` and the timeline state `preparing` were read from `RECORDING` or `PROCESSING` rows that nothing creates. An ended session with no row reads "Not recorded" until Stream's ready event.
+- **A "Being prepared" row read from a recording status.** The slot state `processing` was read from `RECORDING` or `PROCESSING` rows that nothing creates. Superseded by the `preparing` state, derived from the room.
 - **`resolveRecordingViewer` and `readRecordingSlots`.** They resolved the viewer and read slots once per booking, so a learner page issued hundreds of serial statements and hit the platform timeout. Superseded by the pure core plus `loadRecordingViews`; delete any remaining caller.
 
 - **Plan-wide class access.** A viewer with an entitled seat on any batch could play every batch of a class plan (`lib/stream/recording-attendee-scope.ts`, applied in the playback route), and the webinar arm let one share flag widen access to every run. Superseded by the slot-aware catch-up rule; delete the plan-wide arm.
