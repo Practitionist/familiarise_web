@@ -49,6 +49,7 @@ import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-polic
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import { isPriceFreePayment } from "@/lib/payments/funding-rail";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
+import { lockPlanPayments } from "@/lib/booking/plan-advances";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { reportSentryError } from "@/lib/observability/report";
 import {
@@ -480,6 +481,7 @@ async function quoteModerationRefund(
   engagementId: string,
   appointmentId: string,
 ) {
+  if (kind === "subscription") await lockPlanPayments(tx, appointmentId);
   const bookingCtx = await resolveBookingRefundContext(
     kind === "consultation"
       ? { appointmentId, consultationId: engagementId }

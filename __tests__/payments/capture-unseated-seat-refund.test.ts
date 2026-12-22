@@ -68,7 +68,13 @@ const classUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
 const historyCreate = jest.fn().mockResolvedValue({});
 const participantCreateMany = jest.fn().mockResolvedValue({ count: 1 });
 const occurrenceFindMany = jest.fn().mockResolvedValue([]);
-const buyerConflictFindFirst = jest.fn().mockResolvedValue(null);
+/** The buyer's other bookings over the seat's sessions; none by default. */
+const buyerConflicts = jest.fn().mockResolvedValue([]);
+const BUSY_THROUGHOUT = [
+  {
+    occurrences: [{ startsAt: new Date(0), endsAt: new Date("2100-01-01") }],
+  },
+];
 const bookingUtilizationFindUnique = jest.fn().mockResolvedValue(null);
 const reverseCreditsForPayment = jest.fn();
 const notifyPaymentFailed = jest.fn();
@@ -87,7 +93,7 @@ const txStub = {
   },
   appointment: {
     findUnique: appointmentFindUnique,
-    findFirst: buyerConflictFindFirst,
+    findMany: buyerConflicts,
     update: jest.fn(),
   },
   expertProfile: {
@@ -393,7 +399,7 @@ beforeEach(() => {
   });
   // An event still on sale: its sessions are ahead and the buyer is free.
   occurrenceFindMany.mockResolvedValue([session(24, 1), session(48, 2)]);
-  buyerConflictFindFirst.mockResolvedValue(null);
+  buyerConflicts.mockResolvedValue([]);
   buyerRowRead.mockResolvedValue([{ erasedAt: null }]);
   appointmentFindUnique.mockResolvedValue(liveWebinarAppointment());
   paymentFindUnique.mockResolvedValue(pendingSeatPayment());
@@ -671,11 +677,11 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
   });
 
   it("a buyer with another live booking at that time is refunded, not double-booked", async () => {
-    buyerConflictFindFirst.mockResolvedValue({ id: "appt-other" });
+    buyerConflicts.mockResolvedValue(BUSY_THROUGHOUT);
     expect(await confirm()).toEqual(released);
     expect(participantUpdateMany).toHaveBeenCalledWith(cancelledHeldSeat);
     // The buyer's own seat on this event is not a conflict with itself.
-    expect(buyerConflictFindFirst).toHaveBeenCalledWith(
+    expect(buyerConflicts).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           AND: expect.arrayContaining([{ NOT: { id: { in: [APPOINTMENT] } } }]),
@@ -690,7 +696,7 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
     const buyerIs = (who: typeof HOST, draftSession: Row = {}) => {
       txStub.expertProfile.findUnique.mockResolvedValue({ id: who.profileId });
       occurrenceFindMany.mockResolvedValue([seatSession]);
-      buyerConflictFindFirst.mockImplementation(
+      buyerConflicts.mockImplementation(
         occupancyDb(
           [
             eventAppointment({
@@ -705,7 +711,7 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
             }),
           ],
           [],
-        ).appointment.findFirst,
+        ).appointment.findMany,
       );
     };
     afterEach(() => txStub.expertProfile.findUnique.mockResolvedValue(null));
@@ -909,7 +915,7 @@ describe("a capture the gateway took while the seat's hold was live", () => {
 
   it("still refunds in full when the buyer has another live booking at that time", async () => {
     paidBeforeTheStart();
-    buyerConflictFindFirst.mockResolvedValue({ id: "appt-other" });
+    buyerConflicts.mockResolvedValue(BUSY_THROUGHOUT);
 
     expect(await confirmPaidInsideHold()).toEqual(released);
     expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);

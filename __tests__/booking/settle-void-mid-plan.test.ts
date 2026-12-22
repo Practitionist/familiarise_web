@@ -247,6 +247,8 @@ jest.mock("../../lib/prisma", () => {
       findFirst: async () => null,
       create: (...a: unknown[]) => systemEventCreate(...a),
     },
+    // The payment lock a plan's close takes before it reads the refunds.
+    $queryRaw: async () => [],
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   };
   return { __esModule: true, default: db };
