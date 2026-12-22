@@ -1,5 +1,6 @@
-// A subscription purchase's resolved terms and the two demand bounds on it,
-// shared by the pre-mint check and the authoritative check in the commit.
+// A subscription purchase's resolved terms and the bounds on it (the buyer's
+// own live plan, the expert's demand), shared by the pre-mint check and the
+// authoritative check in the commit.
 
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
@@ -7,8 +8,11 @@ import { NOT_PLACEABLE_MESSAGE } from "@/schemas/plan-feasibility";
 import {
   firstCycleWindow,
   purchaseTermsOf,
+  soldTermsOf,
+  subscriptionEntitlement,
   subscriptionPlanEnd,
 } from "@/lib/booking/entitlement";
+import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import {
   assessExpertFeasibility,
@@ -88,6 +92,79 @@ export async function resolveSubscriptionPurchase(
     endDate,
     terms,
   };
+}
+
+/**
+ * Refuses a buyer whose live subscription to this plan still has sessions to
+ * schedule (409 `SUBSCRIPTION_ALREADY_ACTIVE`); a spent one, or the one being
+ * renewed, lets the plan be bought again.
+ */
+export async function assertPlanNotHeldWithSessionsLeft(
+  db: Tx,
+  purchase: SubscriptionPurchase,
+  learnerProfileId: string,
+): Promise<void> {
+  const { plan, priorSubscription } = purchase;
+  const liveRows = await db.mentorship.findMany({
+    where: {
+      mentorshipPlanId: plan.id,
+      requestedById: learnerProfileId,
+      deletedAt: null,
+      status: { in: LIVE_SUBSCRIPTION_STATUSES },
+      ...(priorSubscription ? { id: { not: priorSubscription.id } } : {}),
+    },
+    relationLoadStrategy: "join",
+    select: {
+      sessionsTotal: true,
+      sessionsPerWeek: true,
+      sessionsRefunded: true,
+      schedulingPeriodStartsAt: true,
+      schedulingTimezone: true,
+      planEndsAt: true,
+      mentorshipPlan: {
+        select: {
+          totalSessions: true,
+          sessionsPerWeek: true,
+          durationInMonths: true,
+        },
+      },
+      appointment: {
+        select: {
+          occurrences: {
+            select: {
+              startsAt: true,
+              endsAt: true,
+              completionStatus: true,
+              isTentative: true,
+              deletedAt: true,
+            },
+          },
+        },
+      },
+    },
+  });
+  const sessionsLeft = liveRows.reduce(
+    (max, row) =>
+      Math.max(
+        max,
+        subscriptionEntitlement({
+          ...soldTermsOf(row),
+          occurrences: row.appointment?.occurrences ?? [],
+          schedulingPeriodStartsAt: row.schedulingPeriodStartsAt,
+          schedulingTimezone: row.schedulingTimezone,
+          planEndsAt: row.planEndsAt,
+        }).remaining,
+      ),
+    0,
+  );
+  if (sessionsLeft > 0) {
+    throw Object.assign(
+      new Error(
+        `You already have this plan with ${sessionsLeft} session${sessionsLeft === 1 ? "" : "s"} left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.`,
+      ),
+      { httpStatus: 409, code: "SUBSCRIPTION_ALREADY_ACTIVE" },
+    );
+  }
 }
 
 /**

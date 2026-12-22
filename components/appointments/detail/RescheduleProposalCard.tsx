@@ -51,7 +51,7 @@ import {
  * description, which is still an answer.
  */
 const PROPOSAL_REFUSAL_TITLE: Record<string, string> = {
-  RESCHEDULE_ALREADY_OPEN: "You already have a reschedule open",
+  RESCHEDULE_ALREADY_OPEN: "This booking already has an open reschedule",
   PROPOSAL_COUNT_MISMATCH: "The proposed times changed",
   PROPOSAL_WINDOW_CLOSED: "The answer window has closed",
   RESCHEDULE_WINDOW: "Too close to the meeting to reschedule",

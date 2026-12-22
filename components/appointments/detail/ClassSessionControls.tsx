@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import {
   type SingleTimeValue,
 } from "@/components/scheduling/SingleTimePicker";
 import { useToast } from "@/hooks/use-toast";
+import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
@@ -124,6 +125,7 @@ export function useClassSessionActions({
   dialog: ReactNode;
 } {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const viewer = useViewerZone();
   const [makeUpAt, setMakeUpAt] = useState<
     Record<string, SingleTimeValue | null>
@@ -158,7 +160,14 @@ export function useClassSessionActions({
     mutationFn: (args: { id: string; startsAt: string }) =>
       post(`${base}/${args.id}/make-up`, { startsAt: args.startsAt }),
     onSuccess: done("Make-up scheduled"),
-    onError: failed("Couldn't book the make-up"),
+    onError: (error: Error) => {
+      failed("Couldn't book the make-up")(error);
+      // The picker was read before whatever the server refused.
+      void invalidateAvailability(
+        queryClient,
+        consultantProfileId ?? undefined,
+      );
+    },
   });
   const skip = useMutation({
     mutationFn: (id: string) => post(`${base}/${id}/skip-make-up`),

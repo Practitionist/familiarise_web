@@ -30,9 +30,11 @@ export interface EventAppointmentOptions {
   sessions?: Row[];
   /** Profiles holding an ACCEPTED co-host seat on the plan. */
   cohostProfileIds?: string[];
+  /** Who owns the plan and hosts its sessions; `HOST` unless said. */
+  host?: { profileId: string; userId: string };
 }
 
-/** The appointment of `HOST`'s event, each occurrence pointing back at it as Prisma's relation filter reads it. */
+/** The appointment of the host's event, each occurrence pointing back at it as Prisma's relation filter reads it. */
 export function eventAppointment(options: EventAppointmentOptions = {}): Row {
   const {
     id = "event-appointment",
@@ -41,10 +43,11 @@ export function eventAppointment(options: EventAppointmentOptions = {}): Row {
     title = "Spanish B1",
     sessions = [{}],
     cohostProfileIds = [],
+    host = HOST,
   } = options;
   const plan = {
     title,
-    expertProfileId: HOST.profileId,
+    expertProfileId: host.profileId,
     collaborators: cohostProfileIds.map((expertProfileId) => ({
       expertProfileId,
       status: "ACCEPTED",
@@ -65,7 +68,7 @@ export function eventAppointment(options: EventAppointmentOptions = {}): Row {
       kind === "class" ? { id: `${id}-event`, status, classPlan: plan } : null,
     participants: [
       {
-        userId: HOST.userId,
+        userId: host.userId,
         role: "EXPERT",
         status: "CONFIRMED",
         payment: null,
@@ -79,7 +82,7 @@ export function eventAppointment(options: EventAppointmentOptions = {}): Row {
     id: `${id}-session-${index + 1}`,
     appointmentId: id,
     appointment,
-    expertProfileId: HOST.profileId,
+    expertProfileId: host.profileId,
     ...SESSION,
     isTentative: false,
     deletedAt: null,
