@@ -173,7 +173,7 @@ describe("access", () => {
   });
 
   it.each(["constructor", "__proto__"])(
-    "treats %p as plain text, not a date",
+    "treats %j as plain text, not a date",
     async (q) => {
       expect((await search({ q })).status).toBe(200);
       const where =
