@@ -79,6 +79,20 @@ export function appointmentItemHref(
   return `${getAppUrl()}/dashboard/go/auto/appointments/${encodeURIComponent(appointmentId)}${page}`;
 }
 
+/**
+ * The link fields of a booking notice, for its bell and its email alike. `openable` is the
+ * booking when every recipient can still open it, and null when one cannot: a request with
+ * no booking, or a seat that has ended or is being refunded. `list` is then the link.
+ */
+export function bookingNoticeLink(
+  openable: string | null,
+  list: string,
+): { appointmentId?: string; dashboardUrl: string } {
+  return openable
+    ? { appointmentId: openable, dashboardUrl: appointmentItemHref(openable) }
+    : { dashboardUrl: list };
+}
+
 /** One booking request in the expert's inbox; the expert side only. */
 export function requestItemHref(requestId: string): string {
   return `${getAppUrl()}/dashboard/go/auto/requests/${encodeURIComponent(requestId)}`;

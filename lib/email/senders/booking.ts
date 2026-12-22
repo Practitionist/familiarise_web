@@ -223,12 +223,32 @@ interface CancelledEmailFields {
   dashboardUrl: string;
 }
 
-/** A cancelled booking names its appointment; a declined request names itself, as it may hold none yet. */
+/** A cancelled booking names its appointment, an ended request whichever row it was, and a declined request itself. */
 export type AppointmentCancelledEmailArgs = CancelledEmailFields &
   (
-    | { appointmentId: string; declinedRequestId?: undefined }
-    | { declinedRequestId: string; appointmentId?: undefined }
+    | {
+        appointmentId: string;
+        entityRef?: undefined;
+        declinedRequestId?: undefined;
+      }
+    | {
+        entityRef: string;
+        appointmentId?: undefined;
+        declinedRequestId?: undefined;
+      }
+    | {
+        declinedRequestId: string;
+        appointmentId?: undefined;
+        entityRef?: undefined;
+      }
   );
+
+function cancelledEntityRef(args: AppointmentCancelledEmailArgs): string {
+  if (args.declinedRequestId !== undefined) {
+    return `request:${args.declinedRequestId}`;
+  }
+  return args.entityRef ?? `appointment:${args.appointmentId}`;
+}
 
 function cancelledSubject(
   args: AppointmentCancelledEmailArgs,
@@ -259,10 +279,7 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
       emailType: "APPOINTMENT_CANCELLED",
       category: "APPOINTMENTS",
       ...serviceSpec(args.attendeeUserIds, args.requiredFor),
-      entityRef:
-        args.declinedRequestId === undefined
-          ? `appointment:${args.appointmentId}`
-          : `request:${args.declinedRequestId}`,
+      entityRef: cancelledEntityRef(args),
       subject: (r) => cancelledSubject(args, r.zone),
       render: (r) =>
         React.createElement(AppointmentCancelledEmail, {

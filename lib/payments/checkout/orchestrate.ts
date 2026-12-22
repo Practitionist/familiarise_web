@@ -883,8 +883,9 @@ export async function handleCheckout(
       } else if (isMockPayment) {
         message = "Mock payment completed and appointment created successfully";
       } else if (isOrgSponsoredPayment) {
-        message =
-          "Payment completed via organization funding. Appointment booked successfully.";
+        message = result.overageBell
+          ? "Your booking is confirmed. It went over your programme's limit, so an extra amount is due from you. We have sent you a link to pay it."
+          : "Payment completed via organization funding. Appointment booked successfully.";
         if (referralCreditsDropped) {
           message += ` ${REFERRAL_CREDITS_DROPPED_NOTICE}`;
         }

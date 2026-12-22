@@ -7,7 +7,7 @@ import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { appointmentItemHref } from "@/lib/novu/resolve-href";
+import { bookingNoticeLink, notificationHref } from "@/lib/novu/resolve-href";
 import {
   heldInsteadOf,
   stampRefundsOwed,
@@ -49,7 +49,8 @@ type NotificationPayload = {
 };
 
 function buildCancellationNotification(params: {
-  appointmentId: string;
+  /** The booking every recipient can still open; null for an event, whose refunded seats cannot. */
+  openAppointmentId: string | null;
   appointmentType: string;
   /** ADR 23 — routes the notification to the dashboard owning the session. */
   organizationId: string | null;
@@ -73,14 +74,16 @@ function buildCancellationNotification(params: {
     userIds,
     attendeeIds: params.learnerIds,
     data: {
-      appointmentId: params.appointmentId,
+      ...bookingNoticeLink(
+        params.openAppointmentId,
+        notificationHref(params.organizationId, "appointments"),
+      ),
       appointmentType: params.appointmentType,
       consultantName: params.consultantUser?.name || "Consultant",
       consulteeName: params.consulteeName || "Participants",
       planTitle: params.planTitle,
       dateTime: params.dateTime,
       ...notificationScope(params.organizationId),
-      dashboardUrl: appointmentItemHref(params.appointmentId),
       reason: "Scheduled platform maintenance",
       cancelledBy: "system",
     },
@@ -288,7 +291,7 @@ async function freezeConsultation(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CONSULTATION",
       consultantUser: consultation.consultationPlan?.expertProfile?.user,
@@ -329,7 +332,7 @@ async function freezeSubscription(
 
   const effects = withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "MENTORSHIP",
       consultantUser: subscription.mentorshipPlan?.expertProfile?.user,
@@ -379,7 +382,7 @@ async function freezeWebinar(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "WEBINAR",
       consultantUser: webinar.webinarPlan?.expertProfile?.user,
@@ -411,7 +414,7 @@ async function freezeClass(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CLASS",
       consultantUser: classEvent.classPlan?.expertProfile?.user,
@@ -447,7 +450,7 @@ async function freezeTrial(
 
   const effects = withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "TRIAL",
       consultantUser: trial.expertProfile?.user,
@@ -571,6 +574,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
   await closeFrozenSlots(tx, ctx);
   for (const trialId of effects.trialsToTombstone)
     await softCancelTrialAppointmentInTx(tx, trialId);
+  const entityRef = `appointment:${ctx.appointment.id}`;
   for (const {
     userIds,
     attendeeIds,
@@ -581,6 +585,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
     await notifyAppointmentCancelled(userIds, data, {
       tx,
       deferAttempt: true,
+      entityRef,
       dedupeKey: `maintenance-cancel:${ctx.appointment.id}`,
       required: { kind: "CANCELLED_BY_STAFF", recipients: userIds },
     });
@@ -588,6 +593,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
       await notifyAppointmentCancelled(teamIds, data, {
         tx,
         deferAttempt: true,
+        entityRef,
         dedupeKey: `maintenance-cancel:${ctx.appointment.id}:team`,
       });
     }
@@ -600,7 +606,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
       startsAt: data.dateTime ? new Date(data.dateTime) : undefined,
       cancelledBy: "Familiarise",
       reason: data.reason,
-      dashboardUrl: appointmentItemHref(ctx.appointment.id),
+      dashboardUrl: data.dashboardUrl,
     });
   }
   // Leaving a proposal open reserves openForAppointmentId forever and lets
