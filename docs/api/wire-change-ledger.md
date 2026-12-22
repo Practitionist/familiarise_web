@@ -3,7 +3,7 @@ title: Mobile wire-change ledger
 type: reference
 audience: the mobile team updating its schema copy and the JSON it reads or serves; engineers adding a wire change
 status: live
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 
 # Mobile wire-change ledger
@@ -906,6 +906,17 @@ Nothing is renamed and nothing is removed. The grid read counts one more kind of
 | the same route, query                                                         | req | `purpose=reschedule` was the only way to free an event's own time  | optional `replan=1` with `classId`: for the class's owning host its own sessions read as free, at the lead time the request's `purpose` names. Ignored for everyone else      |
 
 A client that validates slot picks against this read needs no change: the server already refused these times at save.
+
+### 6.30 The whole earnings history (`feat/2440-full-earnings-history`)
+
+Nothing is renamed. One key and two read-only routes are added; both routes answer the signed-in expert's own personal earnings only.
+
+| Route or reader                              | Dir | Old       | New                                                                                                                                                |
+| -------------------------------------------- | --- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/consultant/earnings`               | res | absent    | `rowCounts`: `{ AVAILABLE, PENDING, PAID_OUT, REFUNDED }`, every earning in scope by bucket, past the rows returned                                |
+| `GET /api/consultant/earnings/history` (new) | qry | new route | `bucket` (`AVAILABLE`, `PENDING` or `REFUNDED`), `createdAt` and `id` of the last row held, `limit` (1 to 100, default 100)                        |
+| the same route                               | res | new route | `{ rows, nextCursor }`: rows as in `earnings[]` of the route above, `nextCursor` `{ createdAt, id }` or null at the end; `Cache-Control: no-store` |
+| `GET /api/consultant/earnings/export` (new)  | qry | new route | `fy`, such as `2026-27`; absent for every year. The answer is a CSV file, limited to 10 a minute                                                   |
 
 ## 7. Pending: not on `dev` yet
 

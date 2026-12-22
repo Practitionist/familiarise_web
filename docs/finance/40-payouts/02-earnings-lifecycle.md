@@ -3,7 +3,7 @@ title: Earnings lifecycle
 type: reference
 audience: engineers changing earnings, holds, refunds or payouts
 status: live
-last-reviewed: 2026-11-25
+last-reviewed: 2026-12-22
 ---
 
 # Earnings lifecycle
@@ -145,6 +145,12 @@ Priya pays ₹5,000 (500,000 paise) before GST on Monday 2026-10-05 at 15:00 IST
 
 The Earnings page never shows these enum names. `deriveEarningPresentation` (`lib/dashboard/earnings-state.ts`) maps the statuses onto three tiles plus a Refunded segment: Available is READY and BATCHED, Pending is PENDING, HELD and PENDING_TRUST, Paid out is PAID. While live payouts are off, a READY or BATCHED row reads "Reserved for you until payouts begin". The schedule splits a paid or refunded earning's reversal into "Refunded" and "Taken back" by its `ExpertEarningsReversal` rows when they are complete, as above.
 
+**The list.** The page reads the newest 200 personal earnings (`EARNINGS_FETCH_CAP`; personal means the payment names no organisation) together with the number of earnings in each bucket (`rowCounts`), so the counts and "Page 3 of 28" are true from the first paint. When the expert pages past those rows, `useOlderEarnings` fetches the bucket's older ones from `GET /api/consultant/earnings/history`, 100 at a time. That route pages by `(createdAt, id)`, not by an offset, so an earning minted meanwhile never shifts a page. An account with 200 earnings or fewer makes no extra request. A staff member viewing the page has no such route, because it answers only the signed-in expert's own earnings: they see the 200 rows and a line that says so.
+
+**The export.** "Export earnings and TDS" offers this financial year, last financial year and all years, to the owner only. `GET /api/consultant/earnings/export?fy=2026-27` streams the CSV 500 earnings at a time, newest first, with the expert's TDS records after the last earning; without `fy` it covers every year. An earning belongs to the year its `createdAt` falls in, counted from 00:00 IST on 1 April: one created at 23:59 IST on 31 March 2026 is in the 2025-26 file, and one created a minute later is in 2026-27. A TDS record belongs to its own `financialYear`. The file holds the same personal earnings as the list, so an organisation's bookings are not in it. A read that fails midway ends the file with an `EXPORT ERROR` line.
+
+**Own link and repeat learners.** The Analytics tab's two shares and its repeat-learner rate are one SQL aggregate over the whole account (`readAttributionAndRepeatStats`). Refunded earnings are left out, each earning counts its share less what was refunded and never below zero, and a payment with several earnings counts as one booking.
+
 ## Rules and their enforcers
 
 | Rule                                                                                                                                                       | Enforcer                                                                                                               | Test                                                                                                                                                                    | Repair                                                                                                                              |
@@ -172,6 +178,7 @@ The Earnings page never shows these enum names. `deriveEarningPresentation` (`li
 
 ## Where in code
 
+- `lib/data/consultant-earnings-history.ts`, `lib/dashboard/earnings-csv.ts` — the older pages of the list, and the export's columns.
 - `lib/payments/payouts/earnings-service.ts` — `createEarningsFromPayment`, the split and the trust park.
 - `lib/payments/payouts/earnings-hold.ts` — `computeHoldUntil`, `withNewExpertHold`, `stampConsultantHolds`.
 - `lib/payments/payouts/earnings-holds.ts` — `placeEarningsHolds`, `releaseEarningsHolds`, `HOLDABLE_EARNING_STATUSES`.
@@ -189,6 +196,7 @@ The Earnings page never shows these enum names. `deriveEarningPresentation` (`li
 
 ## Deprecated & Superseded Approaches
 
+- **An earnings list and CSV that stopped at 200 rows.** The browser counted the buckets and built the CSV from the newest 200 rows, with a NOTE line saying the file was cut, and the attribution figures read the newest 1,000. The counts, the older rows, the file and the figures now come from the server and cover the whole account.
 - **A losing door's refund tracked only by a log line.** A door that lost the owed-marker stamp and proceeded recorded a WARN event nobody read, and the payment's earnings released once the first marker cleared. It now places an `OPERATOR` hold and lists the top-up for ops.
 - **Holding a delivered tranche until the whole plan was delivered.** The undelivered-session test was applied to the payment, so a dated tranche waited for every scheduled session of the plan. It is now applied per earning row, and a tranche skips it.
 - **Batching every READY earning.** The batch used to take any READY row, so an earning whose payment had a refund owed or a chargeback open was paid, or blocked the expert's whole payout at the claim. Both batch writers now leave it READY.
