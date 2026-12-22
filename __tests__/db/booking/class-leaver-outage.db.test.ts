@@ -14,6 +14,7 @@ import {
   OUTCOME_SLOT_SELECT,
 } from "../../../lib/booking/session-outcome-sweep";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
+import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
 import { HOUR_MS } from "./harness";
 import { banLearner, sweepOwed } from "./harness-ban";
 import {
@@ -24,6 +25,7 @@ import {
 import { payInCredit } from "./harness-plan-sessions";
 import { payFromWallet } from "./harness-outage-plan";
 import { refundDoor } from "./harness-edges";
+import { declareOver } from "./harness-incident";
 import {
   declareIncident,
   handRefundSettlingOwed,
@@ -173,6 +175,31 @@ it("two learners who left are each paid, and one who stayed is paid by the class
   expect(await total(f.seat.paymentId)).toBe(7 * UNIT);
   expect(await total(second.paymentId)).toBe(7 * UNIT);
   expect(await total(stays.paymentId)).toBe(0);
+  await prisma.appointmentOccurrence.update({
+    where: { id: f.occurrenceId },
+    data: { voidedAt: new Date(Date.now() - 20 * DAY_MS) },
+  });
+  await settleCancelledSessions();
+  expect(await total(stays.paymentId)).toBe(UNIT);
+  expect(await total(f.seat.paymentId)).toBe(7 * UNIT);
+});
+
+it("settling the incident for a learner who left leaves the session open for one who stayed: their make-up window, then their ₹1,000", async () => {
+  const f = await attended();
+  const stays = await seatClassBuyer(f.cls, SHAPE);
+  await leaves(f);
+  await total(f.seat.paymentId);
+  const incidentId = await declareOver(f.startsAt, f.host.userId);
+
+  await settlePlatformIncidentForOne(incidentId);
+
+  expect(await refundedPaise(f.seat.paymentId)).toBe(7 * UNIT);
+  expect(
+    await prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: f.occurrenceId },
+      select: { completionStatus: true, seatsSettledAt: true },
+    }),
+  ).toEqual({ completionStatus: "VOIDED", seatsSettledAt: null });
   await prisma.appointmentOccurrence.update({
     where: { id: f.occurrenceId },
     data: { voidedAt: new Date(Date.now() - 20 * DAY_MS) },

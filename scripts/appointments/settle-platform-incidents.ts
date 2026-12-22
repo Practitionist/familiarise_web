@@ -581,8 +581,15 @@ async function settleSessionIfLastSeat(
   occurrenceId: string,
   now: Date,
 ): Promise<void> {
+  // A learner still in the class is owed a make-up or, at its deadline, their refund: the class sweep settles that.
   const left = await prisma.incidentRemedy.count({
-    where: { occurrenceId, doneAt: null, kind: { in: MONEY_KINDS } },
+    where: {
+      occurrenceId,
+      OR: [
+        { doneAt: null, kind: { in: MONEY_KINDS } },
+        { kind: "CLASS_EXISTING" },
+      ],
+    },
   });
   if (left > 0) return;
   await prisma.appointmentOccurrence.updateMany({
