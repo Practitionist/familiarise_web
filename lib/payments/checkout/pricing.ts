@@ -406,21 +406,21 @@ export async function calculateAmountAndValidate(
     // Apply discount if provided - with full backend re-validation
     let discountCodeId = null;
     let appliedDiscount: CheckoutDiscountInput | null = null;
+    // A known code that was turned off or ran out of time is priced as no code; the checkout
+    // then refuses with that total, so the buyer confirms it before any order exists.
+    let discountDropped = false;
     if (validatedData.discountCode) {
       const discount = await tx.discountCode.findUnique({
         where: { code: normalizeDiscountCode(validatedData.discountCode) },
       });
 
-      if (discount) {
-        // Re-validate all conditions (don't trust frontend validation)
-        if (!discount.isActive) {
-          throw new Error("Discount code is no longer active");
-        }
-
-        if (discount.expiresAt && new Date() > discount.expiresAt) {
-          throw new Error("Discount code has expired");
-        }
-
+      if (
+        discount &&
+        (!discount.isActive ||
+          (discount.expiresAt !== null && new Date() > discount.expiresAt))
+      ) {
+        discountDropped = true;
+      } else if (discount) {
         if (
           discount.maxUses !== null &&
           discount.currentUses >= discount.maxUses
@@ -513,6 +513,7 @@ export async function calculateAmountAndValidate(
       taxAmount,
       currency: SETTLEMENT_CURRENCY,
       discountCodeId,
+      discountDropped,
       learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
       // that resolves the consultee so the invoice mint needs no extra read.
