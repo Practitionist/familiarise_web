@@ -1,12 +1,6 @@
 /**
  * What the sync would write, compared between two commits without a Novu key.
- *
- *   tsx scripts/novu/manifest-diff.ts render <out.json>
- *   tsx scripts/novu/manifest-diff.ts compare <base.json> <head.json>
- *   tsx scripts/novu/manifest-diff.ts fields <base.json> <head.json>
- *
- * It reads no live state, so it cannot name the live workflows a sync retires;
- * only the keyed `--dry-run` can.
+ * Runbook: docs/notifications/07-template-sync.md.
  */
 
 import fs from "node:fs";
@@ -23,13 +17,15 @@ export function renderManifest(): Manifest {
     families: Object.fromEntries(
       FAMILIES.map((f) => [f.id, { ...toFamilyDto(f) }]),
     ) as Manifest["families"],
-    events: Object.keys(EVENT_FAMILY).sort(),
+    events: Object.keys(EVENT_FAMILY).sort((a, b) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    ),
   };
 }
 
 /** The per-event branches of a family's `{% case payload.event %}` text. */
 function branches(text: unknown): Map<string, string> {
-  const parts = String(text ?? "")
+  const parts = (typeof text === "string" ? text : "")
     .replace(/\{% endcase %\}$/, "")
     .split(/\{% when '([^']+)' %\}/);
   const out = new Map<string, string>();

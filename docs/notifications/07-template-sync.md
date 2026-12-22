@@ -1,3 +1,7 @@
+---
+type: how-to
+---
+
 # How the Novu templates reach Novu
 
 The text of every in-app notification lives in `lib/novu/templates/`. Novu holds a copy, one workflow per family, and `scripts/novu/sync-workflows.ts` writes that copy. The **Novu Sync** workflow (`.github/workflows/novu-sync.yml`) runs the script, so nobody has to remember to. The reasons are in [the decision record](../decisions/2026-12-22-novu-sync-from-ci.md).
@@ -83,3 +87,8 @@ For each row, on the repository page:
 Then check **Settings → Secrets and variables → Actions**: neither Novu key may be a repository secret. A job falls back to the repository secret of the same name, and every workflow can read it.
 
 GitHub creates a missing environment with no protection the first time a run names it. A Production environment that has a key and no reviewer would write without asking, so check that `novu-production` shows the reviewer.
+
+## Deprecated & Superseded Approaches
+
+- **A person runs the sync.** After a merge and at each release somebody ran `npm run novu:sync`, with the Production key on a laptop. The workflow replaced it.
+- **"Never from CI".** The script once banned CI runs. It now runs from CI, and Production waits for an approval.

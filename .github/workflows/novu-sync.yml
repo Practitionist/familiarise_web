@@ -1,12 +1,6 @@
 name: Novu Sync
 
-# Writes lib/novu/templates to Novu when a push to `dev` (Development) or `prod` (Production)
-# changes what the sync writes, or when started by hand from either branch. The preflight job
-# holds no Novu key, ends a push run that changes nothing and prints what the code writes
-# differently. The sync job prints the keyed `--dry-run` plan into the run summary, writes, waits
-# out Novu's stale reads and must pass `--check`. On `prod` it runs in novu-production, with a
-# required reviewer. It writes nothing when the plan retires a workflow that the `retire` input
-# does not name. Never retried automatically.
+# Syncs lib/novu/templates to Novu: `dev` by itself, `prod` after approval, never retried.
 # How to operate it: docs/notifications/07-template-sync.md.
 permissions:
   contents: read
@@ -123,6 +117,7 @@ jobs:
           npm ci --ignore-scripts
           node_modules/.bin/tsx scripts/novu/manifest-diff.ts render "$RUNNER_TEMP/head.json"
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          # A throwaway runner: the AGENTS.md ban on sharing node_modules is for worktrees on a shared machine.
           ln -s "$PWD/node_modules" "$RUNNER_TEMP/base/node_modules"
           mkdir -p "$RUNNER_TEMP/base/scripts/novu"
           cp scripts/novu/manifest-diff.ts "$RUNNER_TEMP/base/scripts/novu/"
@@ -156,6 +151,14 @@ jobs:
             echo "Nothing the sync writes changed since the last synced commit." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          SLACK_OPS_WEBHOOK_URL: ${{ secrets.SLACK_OPS_WEBHOOK_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          EXPECTED_SENTRY_PROJECT_ID: ${{ vars.EXPECTED_SENTRY_PROJECT_ID }}
+        run: bash scripts/ci/notify-ops-failure.sh "novu-sync"
 
   sync:
     name: Plan, sync and check
