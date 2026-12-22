@@ -508,8 +508,5 @@ All read on 2026-11-05.
 - **The `ENV_FILE` secret.** A base64 `.env` for the CI build. No workflow reads it, so delete it instead of rebuilding it after a rotation.
 - **Treating the Sentry uptime monitor as a homepage check.** It watches `/api/health/jobs` now, so it carries `CRON_SECRET`.
 - **`WAITLIST_HMAC_SECRET` (deleted 2026-11-08).** A standalone secret signed every emailed link, with no grace slot. The link key is now derived from `BETTER_AUTH_SECRET` (`lib/auth/link-signing.ts`); delete the variable from every Netlify context after the release that removes it.
-
-## Deprecated & Superseded Approaches
-
 - **One value on every context.** Until 12 and 13 December 2026 one Supabase project and one Upstash database served every context, so one command set `DATABASE_URL`, `DIRECT_URL`, the service-role key or the Upstash token on production and previews together. Doing that now connects previews to production data.
 - **Retiring the seeded operators on production.** The plan of 5 November 2026 retired them on the shared project that then served production. That project was replaced, and production is built without the seed.
