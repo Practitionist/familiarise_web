@@ -96,7 +96,15 @@ export const getHomeExperts = unstable_cache(
   { revalidate: 3600, tags: ["experts", "home"] },
 );
 
-/** Selected reviews for the landing page: 4 stars and up, newest first; every review is on the expert's profile. */
+/** A review with words of its own: a quote is never shown for one that has none. */
+const WITH_TEXT = {
+  AND: [
+    { reviewDescription: { not: null } },
+    { reviewDescription: { not: "" } },
+  ],
+};
+
+/** Selected reviews for the landing page: 4 stars and up with text, newest first; every review is on the expert's profile. */
 export const getHomeReviews = unstable_cache(
   async () => {
     const reviews = await prisma.expertReview.findMany({
@@ -107,6 +115,7 @@ export const getHomeReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
+        ...WITH_TEXT,
       },
       take: 20,
       // #1300 — the allowlist, not a bare `include`: these rows are cached for an
@@ -117,7 +126,7 @@ export const getHomeReviews = unstable_cache(
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
-  ["home-reviews", "v3"],
+  ["home-reviews", "v5"],
   { revalidate: 3600, tags: ["reviews", "home"] },
 );
 
@@ -130,10 +139,7 @@ export const getFeaturedReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
-        AND: [
-          { reviewDescription: { not: null } },
-          { reviewDescription: { not: "" } },
-        ],
+        ...WITH_TEXT,
       },
       take: 5,
       select: publicReviewSelect,

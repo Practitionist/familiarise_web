@@ -22,6 +22,18 @@ jest.mock("@/lib/data/home", () => ({
 
 import { TestimonialsSection } from "@/components/home/TestimonialsSection";
 import { AuthSidePanel } from "@/components/auth/AuthSidePanel";
+import type { PublicReviewCard } from "@/schemas/public-reviews";
+
+const review: PublicReviewCard = {
+  id: "r2",
+  rating: 5,
+  reviewDescription: null,
+  createdAt: new Date("2026-12-01T10:00:00Z"),
+  editedAt: null,
+  engagement: null,
+  learnerProfile: { user: { name: "Priya S." } },
+  expertProfile: { user: { name: "Asha Rao" } },
+};
 
 it("heads the landing strip Selected reviews", () => {
   render(<TestimonialsSection reviews={[]} isLoading={false} />);
@@ -29,6 +41,20 @@ it("heads the landing strip Selected reviews", () => {
     screen.getByRole("region", { name: "Selected reviews" }),
   ).toBeInTheDocument();
 });
+
+it.each([null, "", "  "])(
+  "quotes nobody for a review whose text is %p",
+  (reviewDescription) => {
+    render(
+      <TestimonialsSection
+        reviews={[{ ...review, reviewDescription }]}
+        isLoading={false}
+      />,
+    );
+    expect(screen.queryByText("Priya S.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/great experience/i)).not.toBeInTheDocument();
+  },
+);
 
 it("labels the sign-in panel's review Selected reviews", async () => {
   render(await AuthSidePanel({ variant: "signin" }));

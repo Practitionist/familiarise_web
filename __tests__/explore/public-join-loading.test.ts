@@ -252,11 +252,17 @@ it("orders each list a consumer reads first or truncates", async () => {
       }),
     );
   }
-  // The landing strip and the sign-in panel show selected reviews: 4 stars and up.
+  // The landing strip and the sign-in panel quote selected reviews: 4 stars and up, with text.
   for (const call of calls.slice(1)) {
     expect(call.args).toEqual(
       expect.objectContaining({
-        where: expect.objectContaining({ rating: { gte: 4 } }),
+        where: expect.objectContaining({
+          rating: { gte: 4 },
+          AND: expect.arrayContaining([
+            { reviewDescription: { not: null } },
+            { reviewDescription: { not: "" } },
+          ]),
+        }),
       }),
     );
   }
