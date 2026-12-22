@@ -4,7 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CreditCard as CreditCardIcon } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -464,6 +471,16 @@ export function PlanCheckoutShell({
   const [requoted, setRequoted] = useState<
     (DiscountPriceChanged & { quotedFor: string }) | null
   >(null);
+  // Set when a refusal kept the code: a plan price that then reloads re-reads the code against it.
+  const requoteOnNewPrice = useRef(false);
+  const pricedAtPaise = useRef(adapter.basePricePaise);
+  useEffect(() => {
+    if (pricedAtPaise.current === adapter.basePricePaise) return;
+    pricedAtPaise.current = adapter.basePricePaise;
+    if (!requoteOnNewPrice.current) return;
+    requoteOnNewPrice.current = false;
+    void requoteDiscount();
+  }, [adapter.basePricePaise, requoteDiscount]);
   /** Shows a price-changed refusal in place; false when `body` is not one. */
   const showPriceChange = useCallback(
     (body: unknown): boolean => {
@@ -480,13 +497,15 @@ export function PlanCheckoutShell({
           selectedOrganizationId,
         ]),
       });
-      // A dead code leaves the order, a re-valued one is read again, and with no code the plan is.
+      // A dead code leaves the order; the plan is read again, and a kept code with it.
       if (changed.data.discountRemoved) removeDiscount();
-      else if (appliedDiscount) void requoteDiscount();
-      else
-        void queryClient.invalidateQueries({
-          queryKey: ["checkout-plan", planId],
-        });
+      else if (appliedDiscount) {
+        requoteOnNewPrice.current = true;
+        void requoteDiscount();
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ["checkout-plan", planId],
+      });
       return true;
     },
     [
