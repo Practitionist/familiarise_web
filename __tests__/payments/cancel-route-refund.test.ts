@@ -38,6 +38,8 @@ const globalAppointmentFindFirst = jest.fn(
 let txCommitted = false;
 
 const txStub = {
+  // The payment lock a plan's close takes before it reads the refunds.
+  $queryRaw: jest.fn(async () => []),
   consultation: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),

@@ -570,51 +570,6 @@ export function returnsUndeliveredSessionsOf(
   );
 }
 
-/**
- * What each payment already got back for sessions it will not be delivered:
- * per session (`occ:*`) and per seat (`seat-leave:*`, `seat-exit:*`,
- * `class-end:*`, `dispute-lost:*`, `admin-event-refund:*`), under those keys or
- * recorded on a hand refund as settling or paying them
- * ({@link refundPaidForPaise}), in one read whatever the count. A session an
- * incident refunded left its plan (`sessionsRefunded`) and is counted there.
- */
-async function occurrenceRefundsByPayment(
-  db: Pick<Tx, "refund">,
-  paymentIds: readonly string[],
-): Promise<Map<string, number>> {
-  const totals = new Map(paymentIds.map((id) => [id, 0]));
-  if (totals.size === 0) return totals;
-  const rows = await db.refund.findMany({
-    where: {
-      paymentId: { in: [...totals.keys()] },
-      status: { in: ["SUCCEEDED", "PENDING"] },
-    },
-    select: {
-      paymentId: true,
-      dedupeKey: true,
-      amountPaise: true,
-      metadata: true,
-    },
-  });
-  for (const r of rows) {
-    const paid = refundPaidForPaise(r, r.paymentId, (key) =>
-      returnsUndeliveredSessionsOf(key, r.paymentId),
-    );
-    totals.set(r.paymentId, (totals.get(r.paymentId) ?? 0) + paid);
-  }
-  return totals;
-}
-
-/** {@link occurrenceRefundsByPayment} for one payment. */
-export async function occurrenceRefundsPaise(
-  db: Pick<Tx, "refund">,
-  paymentId: string,
-): Promise<number> {
-  return (
-    (await occurrenceRefundsByPayment(db, [paymentId])).get(paymentId) ?? 0
-  );
-}
-
 /** A refund of the payment that moved or is moving money, as the session sums read it. */
 export type SessionRefund = {
   dedupeKey: string | null;
