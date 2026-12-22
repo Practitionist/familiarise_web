@@ -117,6 +117,23 @@ export async function oneToOne(
   return { reviewId, paymentId };
 }
 
+/** `presenterId` as an ACCEPTED presenting co-host of a webinar plan. */
+export async function acceptedCoHost(
+  tx: Tx,
+  presenterId: string,
+  webinarPlanId: string,
+): Promise<void> {
+  await relaxedInsert(tx, "Collaborator", {
+    expertProfileId: presenterId,
+    webinarPlanId,
+    collaboratorType: "WEBINAR",
+    role: "CO_HOST",
+    tier: "PRESENTER",
+    status: "ACCEPTED",
+    revenueShareBps: 0,
+  });
+}
+
 /** A webinar hosted by `hostId` with `presenterId` as an ACCEPTED co-host. */
 export async function webinarWithCoHost(
   tx: Tx,
@@ -131,15 +148,7 @@ export async function webinarWithCoHost(
     expertProfileId: hostId,
   });
   await relaxedInsert(tx, "Webinar", { id: webinarId, webinarPlanId: planId });
-  await relaxedInsert(tx, "Collaborator", {
-    expertProfileId: presenterId,
-    webinarPlanId: planId,
-    collaboratorType: "WEBINAR",
-    role: "CO_HOST",
-    tier: "PRESENTER",
-    status: "ACCEPTED",
-    revenueShareBps: 0,
-  });
+  await acceptedCoHost(tx, presenterId, planId);
   await relaxedInsert(tx, "Appointment", { id: appointmentId, webinarId });
   return { planId, appointmentId, unit: `webinar:${webinarId}` };
 }

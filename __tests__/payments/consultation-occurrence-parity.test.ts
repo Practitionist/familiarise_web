@@ -82,6 +82,7 @@ const webhookTx = {
     updateMany: jest.fn().mockResolvedValue({ count: 2 }),
     findMany: jest.fn().mockResolvedValue([]),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   // #1583 A-P1-06 — the legacy creator now opens the request's timeline.
   bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
 };
@@ -128,14 +129,6 @@ jest.mock("../../lib/novu", () => ({
 }));
 jest.mock("../../lib/referrals/service", () => ({
   __esModule: true,
-}));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  __esModule: true,
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  __esModule: true,
-  createDirectMessageChannel: jest.fn(),
 }));
 jest.mock("../../lib/stream-logger", () => ({
   __esModule: true,
@@ -298,6 +291,7 @@ async function runCheckoutCreator(): Promise<SlotAtom[]> {
       createMany: checkoutParticipantCreateMany,
       updateMany: jest.fn().mockResolvedValue({ count: 2 }),
     },
+    chatChannelDirtyMark: { createMany: jest.fn() },
     // #1333 — the handler opens the timeline in the same tx as the create.
     bookingStatusHistory: { create: historyCreate },
   } as unknown as Tx;

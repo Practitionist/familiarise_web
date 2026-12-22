@@ -114,18 +114,6 @@ class TTLCache<T> {
 export const userSyncCache = new TTLCache<boolean>(5 * 60 * 1000, 1000);
 
 /**
- * Cache for channel existence checks
- * TTL: 2 minutes - channels rarely get deleted
- */
-export const channelExistsCache = new TTLCache<boolean>(2 * 60 * 1000, 2000);
-
-/**
- * Cache for user-to-channel membership
- * TTL: 1 minute - membership can change more frequently
- */
-export const membershipCache = new TTLCache<boolean>(60 * 1000, 5000);
-
-/**
  * Mark a user as synced to Stream
  */
 export function markUserSynced(userId: string): void {
@@ -146,53 +134,10 @@ export function isUserSynced(userId: string): boolean {
 }
 
 /**
- * Mark a channel as existing
- */
-export function markChannelExists(
-  channelType: string,
-  channelId: string,
-): void {
-  channelExistsCache.set(`${channelType}:${channelId}`, true);
-}
-
-/**
- * Check if a channel exists (from cache)
- */
-export function isChannelCached(
-  channelType: string,
-  channelId: string,
-): boolean | undefined {
-  return channelExistsCache.get(`${channelType}:${channelId}`);
-}
-
-/**
- * Mark user as member of channel
- */
-export function markMembership(
-  channelId: string,
-  userId: string,
-  isMember: boolean,
-): void {
-  membershipCache.set(`${channelId}:${userId}`, isMember);
-}
-
-/**
- * Check if user is member of channel (from cache)
- */
-export function getMembershipCached(
-  channelId: string,
-  userId: string,
-): boolean | undefined {
-  return membershipCache.get(`${channelId}:${userId}`);
-}
-
-/**
  * Clear all Stream-related caches
  */
 export function clearAllStreamCaches(): void {
   userSyncCache.clear();
-  channelExistsCache.clear();
-  membershipCache.clear();
 }
 
 /**
@@ -200,8 +145,6 @@ export function clearAllStreamCaches(): void {
  */
 export function cleanupStreamCaches(): void {
   userSyncCache.cleanup();
-  channelExistsCache.cleanup();
-  membershipCache.cleanup();
 }
 
 // Export the TTLCache class for custom cache needs

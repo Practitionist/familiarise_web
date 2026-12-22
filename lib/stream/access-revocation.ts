@@ -23,15 +23,29 @@ import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { planWhere, type PlanRef } from "@/lib/collaborators/team";
 import { driveCollaboratorRevocation } from "@/lib/stream/collaborator-access";
-import {
-  isDmChannelIdEligible,
-  isDmContextEligible,
-} from "@/lib/stream/dm-eligibility";
-import {
-  isEventParticipant,
-  removeUsersFromEventChannel,
-} from "@/lib/stream/event-channel-service";
+import { isDmContextEligible } from "@/lib/stream/dm-eligibility";
+import { removeUsersFromEventChannel } from "@/lib/stream/event-channel-service";
 import { driveConductCallBlock } from "@/lib/stream/conduct-call-block";
+import { addSeatHoldersToOpenCalls } from "@/lib/meetings/seat-call-members";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
+
+/**
+ * Grants a re-admitted seat its rooms back and fences the grant; its chat is the
+ * reconciler's, which the mark brings within one run.
+ */
+async function regrantRooms(
+  appointmentId: string,
+  userIds: string[],
+): Promise<void> {
+  try {
+    await prisma.$transaction((tx) =>
+      markChatDirty(tx, [{ scope: "APPOINTMENT", scopeId: appointmentId }]),
+    );
+    await addSeatHoldersToOpenCalls(appointmentId, userIds);
+  } finally {
+    await fenceSeatGrants(appointmentId, userIds);
+  }
+}
 
 /**
  * Enqueues and never throws: the action that owed the revocation has already
@@ -781,17 +795,8 @@ async function restoreReadmittedSeats(
   }
   if (regrant.length === 0) return;
   try {
-    // Lazy: ensure-channels imports this module.
-    const { ensureChannelsForAppointment } =
-      await import("@/lib/payments/webhooks/ensure-channels");
-    const synced = await withinBudget(
-      ensureChannelsForAppointment(appointmentId, regrant),
-      deadlineMs,
-    );
-    // A channel member the vendor did not add is retried; any other refusal would refuse again.
-    if (synced.reason === "event_channel_member_not_added") {
-      pending.add(regrant, "rejoin re-grant incomplete");
-    }
+    // Chat follows the seat through the chat reconciler; the rooms are granted back here.
+    await withinBudget(regrantRooms(appointmentId, regrant), deadlineMs);
   } catch {
     pending.add(regrant, "rejoin re-grant deferred");
   }
@@ -844,23 +849,27 @@ function seatTargets(
  * event channel, the host and presenter DMs, and every room the appointment
  * provisioned. Without the `generation` the ending transaction wrote, the
  * obligation is persisted before any lookup or vendor call; it is driven inside
- * the request's budget and `drain-vendor-revocations` owns the rest. Never throws.
+ * the request's budget and `drain-vendor-revocations` owns the rest. A caller
+ * with its own request deadline passes `until` (ms epoch): the drive ends by
+ * it, and is not started past it. Never throws.
  */
 export async function revokeEndedSeatAccess(
   appointmentId: string,
   userIds: string[],
   generation?: Date | null,
+  until?: number,
 ): Promise<void> {
   const ids = Array.from(new Set(userIds.filter(Boolean)));
   if (ids.length === 0) return;
   const owned = generation ?? (await persistSeatRevocation(appointmentId, ids));
+  const syncUntil = Date.now() + SYNC_SEAT_REVOCATION_BUDGET_MS;
+  const driveUntil =
+    until === undefined ? syncUntil : Math.min(syncUntil, until);
+  // Out of time: the persisted intents stay owed for the sweep.
+  if (Date.now() >= driveUntil) return;
   let pending: Map<string, string>;
   try {
-    pending = await driveSeatRevocation(
-      appointmentId,
-      ids,
-      Date.now() + SYNC_SEAT_REVOCATION_BUDGET_MS,
-    );
+    pending = await driveSeatRevocation(appointmentId, ids, driveUntil);
   } catch (error) {
     // The intents stay owed; the sweep re-drives them.
     streamLogger.warn("Seat revocation interrupted", {
@@ -1387,7 +1396,6 @@ export interface AccessRevocationRow {
   userId: string;
   planId: string;
   planType: CollaboratorType | null;
-  counterpartUserId: string | null;
   createdAt: Date;
 }
 
@@ -1411,9 +1419,9 @@ export async function redriveAccessRevocation(
     case "COLLAB_REVOKE":
       return redriveCollaboratorRevocation(row, deadlineMs);
     case "EVENT_CHANNEL_REMOVE":
-      return redriveEventChannelRemoval(row);
     case "DM_REMOVE":
-      return redriveDmRemoval(row);
+      // The chat reconciler owns chat membership; a row of these kinds is settled.
+      return null;
     case "ORG_REVOKE":
       return redriveOrgRevocation(row);
     case "SEAT_ACCESS_REVOKE": {
@@ -1445,34 +1453,6 @@ async function redriveCollaboratorRevocation(
     row.userId,
     deadlineMs,
   );
-}
-
-async function redriveEventChannelRemoval(
-  row: AccessRevocationRow,
-): Promise<string | null> {
-  if (!row.planType) return "EVENT_CHANNEL_REMOVE row has no event type";
-  const type = row.planType === "WEBINAR" ? "webinar" : "class";
-  if (await isEventParticipant(type, row.planId, row.userId)) return null;
-  const { failedUserIds } = await removeUsersFromEventChannel(
-    type,
-    row.planId,
-    [row.userId],
-  );
-  return failedUserIds.length === 0 ? null : "Event channel removal failed";
-}
-
-async function redriveDmRemoval(
-  row: AccessRevocationRow,
-): Promise<string | null> {
-  if (!row.counterpartUserId) return "DM_REMOVE row has no counterpart";
-  if (
-    await isDmChannelIdEligible(row.counterpartUserId, row.userId, row.planId)
-  ) {
-    return null;
-  }
-  return (await removeFromDm(row.planId, row.userId))
-    ? null
-    : "DM removal failed";
 }
 
 async function redriveOrgRevocation(

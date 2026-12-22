@@ -38,9 +38,13 @@ jest.mock("../../../lib/novu", () =>
 jest.mock("../../../lib/email", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
 );
+/** The outbox keeps what each email was rendered from. */
 jest.mock("../../../lib/email/render", () => ({
   __esModule: true,
-  renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
+  renderEmail: async (element: { props: unknown }) => ({
+    html: JSON.stringify(element.props),
+    text: "rendered",
+  }),
 }));
 jest.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
@@ -122,6 +126,8 @@ import { refundDoor } from "./harness-edges";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import { retryModerationEnforcement } from "../../../scripts/cleanup/retry-moderation-enforcement";
 import { endUnverifiedExpertSales } from "../../../lib/booking/unverified-expert-notices";
+import { toWire } from "../../../lib/novu/templates";
+import { readGoParticipation } from "../../../lib/dashboard/go-participation";
 import { endUnpaidSalesInTx } from "../../../lib/booking/unverified-expert-sales";
 
 const PRICE_PAISE = 80_000;
@@ -140,6 +146,32 @@ async function bellPayloads(userId: string): Promise<string> {
     select: { payload: true },
   });
   return JSON.stringify(rows.map((r) => r.payload));
+}
+
+/** Where the learner's bell and email open, and the booking or request each row is about. */
+async function noticeLinks(userId: string) {
+  const bells = await prisma.notificationOutbox.findMany({
+    where: { recipients: { has: userId } },
+    select: { payload: true, entityRef: true },
+  });
+  const emails = await prisma.emailOutbox.findMany({
+    where: { deliveryUserId: userId },
+    select: { htmlBody: true, entityRef: true },
+  });
+  return {
+    bells: bells.map((b) => ({
+      // The delivered payload: the event's own link, or the item it names.
+      href: toWire(
+        "appointment-cancelled",
+        b.payload as Record<string, unknown>,
+      ).payload.href,
+      about: b.entityRef,
+    })),
+    emails: emails.map((e) => ({
+      href: (JSON.parse(e.htmlBody) as { dashboardUrl?: string }).dashboardUrl,
+      about: e.entityRef,
+    })),
+  };
 }
 
 function rejectInput(host: SeededHost, staffUserId: string) {
@@ -739,6 +771,81 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         where: { appointmentId: webinar.appointmentId, deletedAt: null },
       }),
     ).toBe(1);
+  }, 60_000);
+
+  it("links a closed request to its booking, or to the bookings list when it never had one", async () => {
+    const host = await seedHost();
+    const booked = await seedConsultee();
+    const request = await seedOneToOne(
+      "consultation",
+      host,
+      booked,
+      { startsAt: futureAt(6, 10), endsAt: futureAt(6, 11) },
+      {
+        status: "PENDING",
+        bookingSource: "REQUEST_SUBMITTED",
+        isTentative: true,
+      },
+    );
+    const unbooked = await seedConsultee();
+    const { consultationId } = await seedRequest(host, unbooked);
+
+    await reject(host);
+
+    const item = {
+      href: expect.stringMatching(
+        new RegExp(`/dashboard/go/auto/appointments/${request.appointmentId}$`),
+      ),
+      about: `appointment:${request.appointmentId}`,
+    };
+    expect(await noticeLinks(booked.userId)).toEqual({
+      bells: [item],
+      emails: [item],
+    });
+    const list = {
+      href: expect.stringMatching(/\/dashboard\/go\/client\/appointments$/),
+      about: `request:${consultationId}`,
+    };
+    expect(await noticeLinks(unbooked.userId)).toEqual({
+      bells: [list],
+      emails: [list],
+    });
+  }, 60_000);
+
+  it("links the holder of a released seat to their own bookings list, never the event", async () => {
+    const webinar = await seedWebinar({ capacity: 20, price: 50_000 });
+    const org = await prisma.organization.create({
+      data: {
+        name: "Database tier host",
+        slug: `db-tier-${randomUUID()}`,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    await prisma.appointment.update({
+      where: { id: webinar.appointmentId },
+      data: { organizationId: org.id },
+    });
+    // The organisation runs the event; this seat was bought personally.
+    const { buyer } = await seedHeldSeat(webinar, {
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + HOUR_MS),
+    });
+
+    await reject(webinar.host);
+
+    // The released seat puts its holder on neither side of the booking.
+    expect(
+      await readGoParticipation(buyer.userId, webinar.appointmentId),
+    ).toMatchObject({ asConsultant: false, asConsultee: false });
+    const list = {
+      href: expect.stringMatching(/\/dashboard\/go\/client\/appointments$/),
+      about: `appointment:${webinar.appointmentId}`,
+    };
+    expect(await noticeLinks(buyer.userId)).toEqual({
+      bells: [list],
+      emails: [list],
+    });
   }, 60_000);
 
   it("refuses to approve an unpaid request for an unverified expert, and still places a paid one", async () => {

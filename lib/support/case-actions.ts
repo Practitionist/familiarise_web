@@ -1,4 +1,5 @@
 import { moneyEffectRefusal } from "@/lib/maintenance-money-gate";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import {
   Prisma,
@@ -27,6 +28,7 @@ import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { decisionNoticeText, stageCaseNotice } from "./case-notice";
 import { stageExternalRequesterEmail } from "./external-requester";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
+import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { refundInFlightOr } from "@/lib/backoffice/refund-doors";
 import {
@@ -675,7 +677,10 @@ async function remedyValuePaise(
     : Number(recommendation.amountPaise);
 }
 
-/** The checks an approval or a retry must pass before any money moves. */
+/**
+ * The checks an approval or a retry must pass before any money moves, in the transaction that
+ * claims the send: a cash amount at or above the typed-confirm line needs REFUND here, whatever the precheck saw.
+ */
 async function assertRefundExecutable(
   tx: Tx,
   caseId: string,
@@ -686,8 +691,9 @@ async function assertRefundExecutable(
     amountPaise: number | bigint;
     proposedById: string;
   },
-  expectedRefundablePaise: number | undefined,
+  input: { expectedRefundablePaise?: number; confirm?: string },
 ) {
+  const { expectedRefundablePaise } = input;
   const quote = await quoteCaseRefund(tx, caseId, recommendation);
   if (quote.blocked)
     throw new CaseActionError(quote.blocked.code, `${quote.blocked.reason}.`);
@@ -701,6 +707,15 @@ async function assertRefundExecutable(
     throw new CaseActionError(
       "AMOUNT_EXCEEDS_REFUNDABLE",
       "The recommendation exceeds the refundable balance.",
+    );
+  if (
+    needsTypedConfirm(amountPaise) &&
+    input.confirm !== TYPED_CONFIRM_WORDS.refund
+  )
+    throw new CaseActionError(
+      "CONFIRM_WORD_REQUIRED",
+      `Type ${TYPED_CONFIRM_WORDS.refund} to confirm.`,
+      400,
     );
   await assertBoundedRefund(tx, actor, [
     {
@@ -1566,6 +1581,9 @@ function openRecommendationError() {
   );
 }
 
+/** What the claim allows after it commits: a new send, a retry of a failed one, or only the answer of a live refund. */
+type RefundDispatch = "SEND" | "RETRY" | "REPLAY";
+
 /**
  * Claims the decision on a recommendation. It is guarded by the
  * recommendation's own `decidedAt` CAS and the previewed refundable balance,
@@ -1579,6 +1597,10 @@ async function reviewRefundTx(
   actor: CaseActor,
   input: ActionInput<"REVIEW_REFUND">,
 ) {
+  const dispatched = <Row extends object>(
+    row: Row,
+    refundDispatch: RefundDispatch,
+  ) => ({ ...row, refundDispatch });
   const recommendation = await tx.supportFinancialRecommendation.findFirst({
     where: { id: input.recommendationId, caseId },
     include: { refund: { select: { id: true, status: true } } },
@@ -1600,18 +1622,14 @@ async function reviewRefundTx(
     if (input.approve && !isLiveRefund(recommendation.refund)) {
       await assertUndecidedForApproval(tx, caseId, true);
       await claimRefundRetry(tx, caseId, actor, recommendation, input);
+      return dispatched(recommendation, "RETRY");
     }
-    return recommendation;
+    // A live refund was not confirmed by this request, so it may only answer that refund.
+    return dispatched(recommendation, "REPLAY");
   }
   if (input.approve) {
     await assertUndecidedForApproval(tx, caseId, false);
-    await assertRefundExecutable(
-      tx,
-      caseId,
-      actor,
-      recommendation,
-      input.expectedRefundablePaise,
-    );
+    await assertRefundExecutable(tx, caseId, actor, recommendation, input);
   }
   const decidedAt = new Date();
   const claimed = await tx.supportFinancialRecommendation.updateMany({
@@ -1637,13 +1655,16 @@ async function reviewRefundTx(
     recommendation.id,
     input.approve ? "APPROVED" : "DECLINED",
   );
-  return {
-    ...recommendation,
-    decidedAt,
-    decidedById: actor.userId,
-    isApproved: input.approve,
-    decisionReason: input.reason,
-  };
+  return dispatched(
+    {
+      ...recommendation,
+      decidedAt,
+      decidedById: actor.userId,
+      isApproved: input.approve,
+      decisionReason: input.reason,
+    },
+    "SEND",
+  );
 }
 
 /**
@@ -1663,13 +1684,7 @@ async function claimRefundRetry(
   },
   input: ActionInput<"REVIEW_REFUND">,
 ) {
-  await assertRefundExecutable(
-    tx,
-    caseId,
-    actor,
-    recommendation,
-    input.expectedRefundablePaise,
-  );
+  await assertRefundExecutable(tx, caseId, actor, recommendation, input);
   const claimed = await tx.supportFinancialRecommendation.updateMany({
     where: { id: recommendation.id, isApproved: true, voidedAt: null },
     data: { decisionReason: input.reason },
@@ -1880,12 +1895,15 @@ async function actionableCase(tx: Tx, caseId: string, actor: CaseActor) {
   return supportCase;
 }
 
+/** Every action that is finished when its transaction commits; a refund review also sends after it. */
+export type TxCaseAction = Exclude<CaseAction, { action: "REVIEW_REFUND" }>;
+
 /** Runs one case action on the caller's transaction; the door or wrapper owns the role check. */
 export async function performCaseActionTx(
   tx: Tx,
   caseId: string,
   actor: CaseActor,
-  input: CaseAction,
+  input: TxCaseAction,
 ) {
   const supportCase = await actionableCase(tx, caseId, actor);
   const replay = await replayCaseActionTx(tx, caseId, actor, input);
@@ -1893,8 +1911,6 @@ export async function performCaseActionTx(
   switch (input.action) {
     case "DECIDE":
       return recordCaseDecisionTx(tx, supportCase, actor, input);
-    case "REVIEW_REFUND":
-      return reviewRefundTx(tx, caseId, actor, input);
     case "VOID_RECOMMENDATION":
       return voidRecommendationTx(tx, caseId, actor, input);
     case "APPLY_HOLD":
@@ -1962,6 +1978,8 @@ export async function performCaseAction(
       "This action is not available to your role.",
       403,
     );
+  if (input.action === "REVIEW_REFUND")
+    return reviewAndSendRefund(caseId, actor, input);
   if (input.action === "DECIDE" && input.outcome === "OVERTURNED")
     await assertRemovalRefundMayRun(caseId);
   const result = await withSerializableRetry(() =>
@@ -1992,24 +2010,44 @@ export async function performCaseAction(
         : undefined,
     );
   }
-  if (input.action === "REVIEW_REFUND" && input.approve)
-    return {
-      ...result,
-      ...(await executeApprovedRefund(caseId, actor, input)),
-    };
   return result;
+}
+
+/** Claims the review, then sends exactly what the claim allowed once it has committed. */
+async function reviewAndSendRefund(
+  caseId: string,
+  actor: CaseActor,
+  input: ActionInput<"REVIEW_REFUND">,
+) {
+  const { refundDispatch, ...reviewed } = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        await actionableCase(tx, caseId, actor);
+        return reviewRefundTx(tx, caseId, actor, input);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+  if (!input.approve) return reviewed;
+  return {
+    ...reviewed,
+    ...(await executeApprovedRefund(caseId, actor, input, refundDispatch)),
+  };
 }
 
 /**
  * Sends the approved remedy after the decision committed, keyed on the
  * recommendation so a retry resumes the same refund. `movedPaise` is the new
  * money or restored credit this call sent, which the staff rolling limit sums.
+ * A `REPLAY` answers the stored refund or refuses, even when that refund failed since the claim.
  */
 async function executeApprovedRefund(
   caseId: string,
   actor: CaseActor,
   input: ActionInput<"REVIEW_REFUND">,
+  dispatch: RefundDispatch,
 ) {
+  const replayOnly = dispatch === "REPLAY";
   const recommendation =
     // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     await prisma.supportFinancialRecommendation.findFirstOrThrow({
@@ -2026,9 +2064,10 @@ async function executeApprovedRefund(
     await assertRemovalOrder(prisma, caseId, recommendation.paymentId);
   const rail = fundingRailForIntent(recommendation.payment.paymentIntent);
   // Read before the restoration, which gives the consumed credit back.
-  const movedPaise = wasLive
-    ? 0
-    : await remedyValuePaise(prisma, rail, recommendation);
+  const movedPaise =
+    replayOnly || wasLive
+      ? 0
+      : await remedyValuePaise(prisma, rail, recommendation);
   const dedupeKey = `case-recommendation:${recommendation.id}`;
   const amountPaise =
     rail === "CREDITS" ? undefined : Number(recommendation.amountPaise);
@@ -2042,11 +2081,18 @@ async function executeApprovedRefund(
     // The credits rail returns the whole booking, so it ends the seat whatever an older approval recorded.
     keepSeat: rail !== "CREDITS" && !recommendation.releasesSeat,
     settlesOwedByHand: true,
-  }).catch((error: unknown) =>
-    refundInFlightOr(error, dedupeKey, {
+    replayOnly,
+  }).catch((error: unknown) => {
+    // Refused before anything was sent, so the door releases its lock and reservation.
+    if (error instanceof RefundReplayExpiredError)
+      throw new CaseActionError(
+        error.code,
+        "The earlier refund failed before this request reached it, and nothing was sent. Reload the case and approve the refund again.",
+      );
+    return refundInFlightOr(error, dedupeKey, {
       paymentId: recommendation.paymentId,
       amountPaise,
-    }),
-  );
+    });
+  });
   return { refund, movedPaise };
 }

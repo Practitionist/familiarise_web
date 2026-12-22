@@ -162,19 +162,21 @@ it("opens on the state the URL names", async () => {
   expect(requested()).toEqual(["/api/admin/incidents?page=1&state=open"]);
 });
 
-it("offers Settle now on an open incident only to a viewer who may declare", async () => {
+it("offers Settle now on an open incident, and on a settled one with a remedy that gave up, only to a viewer who may declare", async () => {
   serve([
     INCIDENT,
     {
       ...INCIDENT,
       id: "inc-2",
       settledAt: INCIDENT.endsAt,
+      remedies: { ...INCIDENT.remedies, due: 0, failed: 0 },
       failedRemedies: [],
     },
+    { ...INCIDENT, id: "inc-3", settledAt: INCIDENT.endsAt },
   ]);
   renderTab();
   const table = within(await screen.findByRole("table"));
-  expect(table.getAllByRole("button", { name: "Settle now" })).toHaveLength(1);
+  expect(table.getAllByRole("button", { name: "Settle now" })).toHaveLength(2);
   cleanup();
   serve([INCIDENT]);
   renderTab(false);

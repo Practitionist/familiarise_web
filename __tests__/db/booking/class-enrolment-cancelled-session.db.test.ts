@@ -28,9 +28,6 @@ import {
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
 jest.mock("../../../lib/compliance/dpdp", () =>
   jest.requireActual("./harness-edges").consentGrantedMock(),
 );
@@ -119,7 +116,7 @@ type Sold = Pick<Cls, "classId" | "classPlanId" | "appointmentId">;
 /** The quote, then the checkout that holds the seat: what the quote priced and the open order. */
 async function holdSeat(cls: Sold) {
   const buyer = await seedBuyer();
-  const input = classCheckoutInput(cls, `cancelled-5-${randomUUID()}`);
+  const input = await classCheckoutInput(cls, `cancelled-5-${randomUUID()}`);
   const quoted = await calculateAmountAndValidate(input, buyer.userId);
   await handleCheckout(input, buyer.userId);
   const order = await prisma.payment.findFirstOrThrow({
@@ -313,7 +310,7 @@ it("a class whose host never placed every session is refused by the quote and th
     where: { id: cls.occurrenceIds[7] },
   });
   const buyer = await seedBuyer();
-  const input = classCheckoutInput(cls, `unplaced-${randomUUID()}`);
+  const input = await classCheckoutInput(cls, `unplaced-${randomUUID()}`);
 
   const refusals = [
     await calculateAmountAndValidate(input, buyer.userId).catch(

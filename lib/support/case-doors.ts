@@ -9,7 +9,7 @@ import {
   performCaseActionTx,
   ReleaseHoldSchema,
   VoidRecommendationSchema,
-  type CaseAction,
+  type TxCaseAction,
 } from "./case-actions";
 import { rethrowCaseRefusal } from "./refund-door";
 
@@ -59,7 +59,7 @@ async function runCaseAction(
   tx: Tx,
   actor: OpsActor,
   params: Record<string, string>,
-  body: CaseAction,
+  body: TxCaseAction,
 ) {
   const { caseId } = Params.parse(params);
   const data = await performCaseActionTx(
@@ -76,7 +76,7 @@ async function runHold(
   ctx: {
     actor: OpsActor;
     params: Record<string, string>;
-    body: CaseAction;
+    body: TxCaseAction;
   },
 ) {
   await assertMoneyDoorsOpen();

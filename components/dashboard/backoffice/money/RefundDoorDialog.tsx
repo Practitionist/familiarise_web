@@ -136,6 +136,13 @@ export function RefundDoorDialog({
   if (door === "issue") atStakePaise = full ? (remainder ?? 0) : (paise ?? 0);
   if (door === "override") atStakePaise = remainder ?? 0;
   const typed = typedWordFor(TYPED_CONFIRM_WORDS.refund, atStakePaise);
+  // The word confirms exactly what is sent: every submitted input and the amount shown.
+  const confirmFor = JSON.stringify([
+    inputs,
+    presetOccurrenceId ?? null,
+    presetTopUpRef ?? null,
+    atStakePaise,
+  ]);
 
   // A full issue-refund or an override tier is judged
   // against `remainder`; while it's unknown (still loading, or the lookup
@@ -202,7 +209,7 @@ export function RefundDoorDialog({
       tone="destructive"
       requireReason={{}}
       requireTyped={typed}
-      confirmFor={`${door}|${id}|${atStakePaise}`}
+      confirmFor={confirmFor}
       warning={copy.warning}
       onConfirm={async ({ reason, typed: confirm }) => {
         const problem = validationError();

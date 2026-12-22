@@ -97,7 +97,8 @@ What the report said is never edited after a line is stored: its ids, amounts, f
 
 A capture can arrive for a payment that can no longer become a booking: the seat was released, the booking was cancelled, the capture overlapped a confirmed session, or an organisation invoice cannot claim it. Rather than book revenue that the platform will refund, the capture handler posts `Dr GATEWAY_CLEARING`, `Cr UNAPPLIED_RECEIPTS` for the captured paise, under `unapplied:<paymentId>`. The money is a liability to the buyer and touches no revenue, GST or earnings account.
 
-- A refund of the parked capture posts the reverse (`Dr UNAPPLIED_RECEIPTS`, `Cr GATEWAY_CLEARING`) under `refund:<refundId>` and returns exactly the cash.
+- A refund of a parked booking payment posts the reverse (`Dr UNAPPLIED_RECEIPTS`, `Cr GATEWAY_CLEARING`) under `refund:<refundId>` (`postUnappliedRefund`) and returns exactly the cash.
+- A capture parked under its gateway `pay_…` id with a `ParkedCapture` row (an order no `Payment` row holds, or an organisation-invoice capture that settled no invoice) is refunded to source; `applyParkedCaptureRefund` posts the same reverse under `unapplied-refund:<gatewayRefundId>`. An invoice capture's refund touches no `ORG_RECEIVABLE`, revenue or GST account: a ₹1,000 capture against a ₹1,180 invoice parks 100,000 paise and its full refund reverses those 100,000 paise, while the invoice still owes ₹1,180.
 - An operator recovery that turns the parked capture into a real booking first releases the park (`unapplied-released:<paymentId>`), so the booking journal that follows debits clearing exactly once.
 - `hasUnappliedReceipt` answers whether a payment's cash is currently parked. Earnings creation refuses to run for a parked payment, so a parked capture can never mint earnings.
 

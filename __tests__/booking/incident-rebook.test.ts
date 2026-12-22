@@ -443,6 +443,7 @@ it("the digest offers the free rebook before the refund date, in the reader's zo
     planEndsAt: null,
     rebookedStartsAt: null,
     rebookable: true,
+    oneSession: false,
   };
   expect(incidentRemedyText(item, "Asia/Kolkata")).toMatch(
     /^Rebook free with Asha by .*12:00.*, or we refund 100 % on .*20.*\.$/,
@@ -456,6 +457,12 @@ it("the digest offers the free rebook before the refund date, in the reader's zo
   expect(
     incidentRemedyText({ ...item, rebookable: false }, "Asia/Kolkata"),
   ).toMatch(/^You get a full refund on /);
+  // One session of a plan or class is never announced as a full refund.
+  const now = { ...item, kind: "REFUND_NOW" as const };
+  expect(incidentRemedyText(now, "UTC")).toBe("You get a full refund now.");
+  expect(incidentRemedyText({ ...now, oneSession: true }, "UTC")).toBe(
+    "This session is refunded now, at its share of the price.",
+  );
 });
 
 describe("who may take the free rebook", () => {

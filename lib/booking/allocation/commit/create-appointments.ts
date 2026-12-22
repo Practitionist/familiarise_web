@@ -57,10 +57,8 @@ export async function createAppointments(
   // classPlan.organizationId (host wins per #768 design decision);
   // CONSULTATION/WEBINAR re-read the existing Appointment's tag.
   organizationId?: string | null,
-  // #898 — when set (a 1:1 consultation/webinar whose payment-bearing
-  // appointment was preserved by the delete guard), REUSE that appointment
-  // instead of creating a second row on the @unique event FK (P2002). Only
-  // ever set for single-call event types.
+  // The appointment a re-plan or reschedule kept for a consultation or webinar:
+  // the new sessions are written on it, and it keeps its own cancellation policy.
   reuseAppointmentId?: string,
   // #837 — stamp this batch's dedupe key on the FIRST appointment only, so a
   // replay trips the @unique (P2002 → typed 409 below) if it slips past the

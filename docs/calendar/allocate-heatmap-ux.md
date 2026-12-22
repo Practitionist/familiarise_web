@@ -44,15 +44,15 @@ Clicking any atom of a picked session removes that whole session and nothing els
 `components/scheduling/SessionTray.tsx` holds everything about the picks, in a panel right of the grid from 1280 px and docked under it below that, so the grid keeps the height. From top to bottom it shows:
 
 - the progress sentence, which doubles as the "Go to selection" scroll control once something is picked, over a meter of picked against needed sessions;
-- the plan meters: "This week" from the subscription quota (`quotaFooterText` in `lib/scheduling/grid-quota.ts`), "Plan total" from the entitlement, and "Per day" from the quota's `perDayCap` or, for a class, `maxSessionsPerDayFor` (`utils/scheduling-engine/sessionCaps.ts`);
+- the plan meters: "This week" from the mentorship quota (`quotaFooterText` in `lib/scheduling/grid-quota.ts`), "Plan total" from the entitlement or, for a class the grid is adding to, from `classProgress` (`lib/appointments/class-progress.ts`), and "Per day" from the quota's `perDayCap` or, for a class, `maxSessionsPerDayFor` (`utils/scheduling-engine/sessionCaps.ts`);
 - the numbered picks ("Session 2 · Thu 13 Nov · 6:30 pm–7:30 pm"), each with a remove button, then a dashed placeholder for the next one while more are needed;
-- the plan warnings passed in through `UnifiedCalendar`'s `warnings` prop;
+- the plan warnings passed in through `UnifiedCalendar`'s `warnings` prop, and, while a class takes only its missing sessions, the note that its dates start at its first scheduled session;
 - the legend (`SlotStatusLegend`, handed in by `SafeUnifiedCalendar`), trimmed to the painted looks with live counts (`legendKeysFor`), with the not-available reasons together under a "Not available" heading;
 - the freshness label and the "limits counted in" zone note;
 - the screen-reader progress line ("1 of 3 times picked", announced politely);
 - on the allocate surfaces, the sticky actions: Cancel, Auto-schedule and Save picked times.
 
-The partial-offer dialog ("Only 2 of 3 sessions fit") stays a modal outside the tray. On the reschedule surfaces the tray shows the picks and the legend while `TimePicker` keeps its own footer with Cancel, "Any time works" and the submit button. A read-only grid has no tray; its legend sits above the grid.
+The partial-offer dialog ("Only 2 of 3 sessions fit") stays a modal outside the tray. It offers "Schedule 2 now" for a mentorship and for a class alike, and the button re-runs the save with `allowPartial`. The class wording says the rest can be added later from Timings and that the class cannot be sold until every session is scheduled (checkout refuses a short class with `CLASS_NOT_SCHEDULED`); the next save adds to what was placed, because the server derives the add for an unsold class. On the reschedule surfaces the tray shows the picks and the legend while `TimePicker` keeps its own footer with Cancel, "Any time works" and the submit button. A read-only grid has no tray; its legend sits above the grid.
 
 ## 6. The context row
 
@@ -80,6 +80,7 @@ The single-time picker lays itself out by the width its container gives it, not 
 
 ## Deprecated & Superseded Approaches
 
+- **A class dialog that placed nothing.** While a class's next save re-planned it instead of adding to it, the partial-offer dialog for a class stated the count, linked to Availability and offered no "Schedule N now". The server now derives the add for an unsold class, so a class gets the same offer as a mentorship.
 - **Fixed light greys and per-state hues on the canvas.** The lines and rules were slate steps, the in-period header tint blue, the ghost emerald and rose, and closed time a two-tone slate band, none with a dark pair. The canvas now uses semantic colours and the slot palette.
 - **Dead-hour folding.** Rows with nothing live, including mid-day gaps, folded into 24 px "Unavailable · HH:MM–HH:MM" strips that expanded on click, with a separate "Outside this booking's dates" strip. It hid the shape of the day and squeezed the text to 10 px. `lib/scheduling/dead-hour-bands.ts` is deleted; the open-hours window replaces it.
 - **Sparse run labels.** Only the first cell of a same-state run carried its state's word, so a 90-minute booking read as three lock pills with one word. Session blocks replace it, and `CellView` no longer has a `text` field.

@@ -53,7 +53,7 @@ jest.mock("@/lib/stream/recording-slots", () => ({
     mockPlayback(userId, target),
 }));
 jest.mock("@/lib/novu/resolve-href", () => ({
-  appointmentRecordingsHref: (_org: string | null, id: string) =>
+  appointmentRecordingsHref: (id: string) =>
     `https://app.test/dashboard/go/auto/appointments/${id}/recordings`,
 }));
 

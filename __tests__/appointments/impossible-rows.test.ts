@@ -15,7 +15,7 @@ import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
 import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
-  detailEntitlement,
+  bookingEntitlement,
   toPresentationInput,
 } from "@/lib/appointments/presentation-input";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
@@ -270,7 +270,7 @@ describe("detail mapper and presentation input", () => {
     const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
     expect(vm.title).toBe("Subscription");
     expect(vm.needsActionReason).toBe("AWAITING_SCHEDULING");
-    expect(detailEntitlement(detail.appointment, NOW)).toBeNull();
+    expect(bookingEntitlement(detail.appointment, NOW)).toBeNull();
     const input = toPresentationInput(detail, {
       viewerId: null,
       names,

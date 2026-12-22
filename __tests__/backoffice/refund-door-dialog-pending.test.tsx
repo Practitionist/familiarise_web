@@ -136,3 +136,35 @@ it("forgets the typed REFUND when the payment or amount changes, and sends only 
     confirm: "REFUND",
   });
 });
+
+it("forgets the typed REFUND when a ladder override's percentage changes, though the refundable ceiling stays the same", async () => {
+  mockFetchWithReauth.mockReset().mockReturnValue(new Promise(() => undefined));
+  const PAY = "0199a1b2-0000-7000-8000-0000000000aa";
+  const originalFetch = global.fetch;
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      amountPaise: 3_000_000,
+      currency: "INR",
+      refunds: [],
+      disputes: [],
+    }),
+  })) as unknown as typeof fetch;
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RefundDoorDialog
+        door="override"
+        presetPaymentId={PAY}
+        presetAmountRupees="40"
+        onClose={jest.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  const word = await screen.findByLabelText(/to confirm/);
+  fireEvent.change(word, { target: { value: "REFUND" } });
+  fireEvent.change(screen.getByLabelText("Refund percentage (0–100)"), {
+    target: { value: "100" },
+  });
+  expect(screen.getByLabelText(/to confirm/)).toHaveValue("");
+  global.fetch = originalFetch;
+});

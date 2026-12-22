@@ -120,6 +120,7 @@ const txStub = {
   systemEvent: { findFirst: systemEventFindFirst },
   webinar: { findUnique: webinarFindUnique, updateMany: webinarUpdateMany },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   bookingStatusHistory: { createMany: jest.fn(), create: historyCreate },
   paymentLeg: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -158,10 +159,6 @@ jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
   mintConsumerInvoiceBestEffort: jest
     .fn()
     .mockResolvedValue({ consumerInvoiceId: null }),
-}));
-jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn().mockResolvedValue({ ensured: true }),
 }));
 
 const refundPayment = jest.fn().mockResolvedValue({ refundId: "rfnd-1" });

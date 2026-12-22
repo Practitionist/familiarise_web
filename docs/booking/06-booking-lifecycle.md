@@ -1154,7 +1154,7 @@ This is safe because:
 5. A `P1 CRITICAL_PAYMENT_WITHOUT_APPOINTMENT` structured log is emitted (`CRITICAL_PAYMENT_BOOKING_UNCONFIRMED` when the payment already has a booking, which a TRIAL booking with no trial row reaches)
 6. The function returns `null`, skipping all appointment confirmation
 
-The payment is listed on the Backlog tab of the back office's System health page ("Captures no booking can take") until a refund is owed, pending or paid on it, or a dispute is open or lost. The orphaned-payment alert does not raise it: its cohort excludes the marker.
+The payment is listed on the Backlog tab of the back office's System health page ("Captures parked for manual recovery") until a refund is owed, pending or paid on it, or a dispute is open or lost. The orphaned-payment alert does not raise it: its cohort excludes the marker.
 
 This is the worst-case scenario in the payment system. The user has been charged, but no appointment was created or confirmed. An admin must manually create the appointment or issue a full refund.
 
@@ -1204,11 +1204,13 @@ Notifications are sent via Novu workflows. All workflow IDs are defined in `lib/
 
 ### Subscription Notifications
 
-| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                               | Source                                                                                              |
-| ----------------------- | ------------------------ | ---------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Subscription started    | `subscription-started`   | Consultee              | Slot allocation completed                                                   | `lib/booking/allocation`                                                                            |
-| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                            | Cancellation routes                                                                                 |
-| Subscription cycle done | `subscription-renewed`   | Consultee              | The last live occurrence of a cycle completes with entitlement left (#1766) | `lib/booking/subscription-cycle.ts` from the Stream completion handlers and the auto-complete sweep |
+| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                                  | Source                                                                                   |
+| ----------------------- | ------------------------ | ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Subscription started    | `subscription-started`   | Consultee              | Slot allocation completed                                                      | `lib/booking/allocation`                                                                 |
+| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                               | Cancellation routes                                                                      |
+| Subscription cycle done | `subscription-renewed`   | Consultee              | The outcome sweep's verdict leaves nothing scheduled and a next batch bookable | `lib/booking/subscription-cycle.ts` from the outcome sweep's verdict, in its transaction |
+
+The cycle notice (bell and `SUBSCRIPTION_RENEWED` email) goes once per plan week, claimed in the verdict's transaction under `sub:<subscriptionId>:cycle:<week>`. No cycle notice is sent when the allocate page would place nothing now (`placeableNow` is zero: the plan's scheduling window has ended, or a released session still waits for its new time); after a window's end the plan-end settlement's refund notice follows. The ops outcome door's ruling that a session was delivered runs the same settle in its transaction: a week whose parking verdict already claimed the notice sends nothing more, and a session parked before the claim existed gets its week's notice.
 
 ### Financial Notifications
 

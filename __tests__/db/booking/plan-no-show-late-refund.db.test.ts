@@ -59,6 +59,7 @@ import { refundOnRows } from "./harness-refunds";
 import { HOUR_MS, seedConsultee } from "./harness";
 import { settledRoomWithStay } from "./harness-verdicts";
 import {
+  payInCredit,
   planAfter,
   seedLivePlan,
   toldBothOnce,
@@ -674,40 +675,7 @@ describe("a hand refund naming the session settles part of the late ruling's ref
 describe("a late ruling on a plan paid wholly in referral credit", () => {
   it("queues the session's credit for an operator's return instead of returning nothing", async () => {
     const { plan, missed } = await seedClosedPlan("CANCELLED");
-    // A legacy credit-only payment: no cash, ₹6,000 of referral credit spent.
-    await prisma.$transaction(async (tx) => {
-      await tx.paymentLeg.deleteMany({ where: { paymentId: plan.paymentId } });
-      await tx.payment.update({
-        where: { id: plan.paymentId },
-        data: {
-          amountPaise: BigInt(0),
-          originalAmountPaise: BigInt(0),
-          paymentIntent: `free_dbtier_${randomUUID()}`,
-        },
-      });
-    });
-    const credit = await prisma.referralCredit.create({
-      data: {
-        userId: plan.learner.userId,
-        amountPaise: BigInt(600_000),
-        usedAmountPaise: BigInt(600_000),
-        remainingAmountPaise: BigInt(0),
-        source: "REFEREE_BONUS",
-        state: "VESTED",
-        vestedAt: new Date(),
-        usedAt: new Date(),
-        expiresAt: new Date(Date.now() + 90 * 24 * HOUR_MS),
-        idempotencyKey: `dbtier-credit:${randomUUID()}`,
-      },
-    });
-    await prisma.referralCreditUsage.create({
-      data: {
-        creditId: credit.id,
-        paymentId: plan.paymentId,
-        amountPaise: BigInt(600_000),
-        originalAmountPaise: BigInt(600_000),
-      },
-    });
+    await payInCredit(plan);
 
     await ruleAbsent(missed);
     await ruleAbsent(missed);

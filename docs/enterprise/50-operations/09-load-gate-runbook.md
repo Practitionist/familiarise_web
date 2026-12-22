@@ -25,13 +25,14 @@ The site-wide staged read-traffic test (100, 300 and 1,000 virtual users) is a d
 
 ## The warning that comes before everything else
 
-**One Supabase project serves both the development and the production
-deployment.** There are no database branches. A deploy preview and the
-production site read and write the same rows. Every appointment this harness
-creates is a real appointment on a real consultant's calendar, every event
-seat it takes is a real seat, and — because a mock purchase commits as
-`SUCCEEDED` inside the request rather than waiting for a webhook — every mock
-consultation also writes a real `ConsultantEarnings` row.
+**A run writes real rows into the database of the deployment it targets.** The
+workflow admits only Netlify preview and branch-deploy hosts, which are set up to
+use `familiarise-dev`; production has its own project, `familiarise-prod`. That
+setting lives in Netlify, so confirm it before a run. Every appointment this
+harness creates is a real appointment on a consultant's calendar in that
+database, every event seat it takes is a real seat, and, because a mock purchase
+commits as `SUCCEEDED` inside the request rather than waiting for a webhook,
+every mock consultation also writes a real `ConsultantEarnings` row.
 
 Three consequences follow, and none of them is optional.
 
@@ -178,6 +179,7 @@ listed with what it must point at.
 | `LOAD_GATE_EVENT_ID`                        | The webinar or class instance the hot-event storm attacks.                                                                                                                                                                                           |
 | `LOAD_GATE_EVENT_PLAN_ID`                   | Its plan.                                                                                                                                                                                                                                            |
 | `LOAD_GATE_EVENT_TYPE`                      | `WEBINAR` or `CLASS`.                                                                                                                                                                                                                                |
+| `LOAD_GATE_CLASS_SESSIONS_SHOWN`            | For a class only: the session numbers its checkout page shows now, comma-separated and ascending (`3,4,5`). Checkout sells exactly these or refuses with `CLASS_PRICE_CHANGED`, so reset it when a session starts.                                   |
 | `LOAD_GATE_EVENT_CAPACITY`                  | The effective seat count — the instance's `maxParticipants` when it overrides, otherwise the plan's.                                                                                                                                                 |
 | `LOAD_GATE_EVENT_EXCLUDE_USER_IDS`          | The host's user id. See "what the API cannot tell you".                                                                                                                                                                                              |
 | `LOAD_GATE_HOT_PLAN_ID`                     | The plan for the single contested consultant-minute.                                                                                                                                                                                                 |
@@ -220,7 +222,7 @@ which scenario to run.
 it, which is what the chaos runbook asks for; entering the ceiling there halves
 the test.
 
-`skip_cleanup` leaves the rows this run created in the shared production
+`skip_cleanup` leaves the rows this run created in the shared
 database, and the workflow therefore **fails on purpose** when it is used. That
 is not a bug to be worked around: the red X is the record that a human still
 owes the database a manual cleanup. Use it only to debug a cleanup that is

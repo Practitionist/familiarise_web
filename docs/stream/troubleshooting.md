@@ -141,72 +141,6 @@ if (willExpireSoon) {
 
 ---
 
-### Channel Creation Race Conditions (Medium)
-
-**Severity:** MEDIUM | **Impact:** Channel creation failures for concurrent users
-
-#### Problem Description
-
-Event channels (webinars, classes) are created lazily on first access. When multiple users access the same event simultaneously, they may attempt to create the same channel concurrently.
-
-#### Location
-
-**File:** `actions/stream/chat/event-channel.action.ts`
-**Functions:** `createWebinarChannel()`, `createClassChannel()`
-
-#### Impact
-
-1. **Creation Failures:**
-   - Second request fails with "channel already exists"
-   - User sees error message
-   - Must retry manually
-
-2. **Inconsistent State:**
-   - First user might be added as member
-   - Second user might not be added
-   - Channel membership incomplete
-
-#### Recommended Fix
-
-**Option 1: Idempotency Pattern** (Recommended)
-
-```typescript
-export async function getOrCreateWebinarChannel(webinarId: string) {
-  try {
-    // Try to get existing channel
-    const channel = chatClient.channel("team", `webinar-${webinarId}`);
-    await channel.watch(); // Will fail if doesn't exist
-    return channel;
-  } catch (error) {
-    // Channel doesn't exist, create it
-    return await createWebinarChannel(webinarId);
-  }
-}
-```
-
-**Option 2: Eager Creation**
-
-```typescript
-// Create channel when webinar is scheduled (not on first access)
-export async function handleWebinarScheduled(webinar: Webinar) {
-  await createWebinarChannel(webinar.id);
-}
-```
-
-#### Current Workaround
-
-Atomic creation with members:
-
-```typescript
-// Create channel AND add members in one call (reduces race window)
-await channel.create({
-  members: allParticipants,
-  data: {/* metadata */},
-});
-```
-
----
-
 ### Aggressive User Cleanup (Low)
 
 **Severity:** LOW | **Impact:** Potential deletion of legitimate users
@@ -822,91 +756,18 @@ const token = await chatTokenProvider(userId);
 
 #### Solutions
 
-**Solution 1: Create Channel if Missing**
+Never create the channel or add the member from the browser or a script: the
+chat reconciler is the only writer of managed chats, and its next pass undoes
+any other write.
 
-```typescript
-async function getOrCreateChannel(
-  client: StreamChat,
-  channelType: string,
-  channelId: string,
-  members: string[],
-) {
-  try {
-    // Try to get existing channel
-    const channel = client.channel(channelType, channelId, {
-      members,
-    });
-
-    await channel.watch();
-    console.log("Channel found:", channelId);
-    return channel;
-  } catch (error) {
-    if (error.message.includes("not found")) {
-      console.log("Channel not found, creating:", channelId);
-
-      // Create new channel
-      const channel = client.channel(channelType, channelId, {
-        members,
-        created_by_id: client.userID,
-      });
-
-      await channel.create();
-      console.log("Channel created:", channelId);
-      return channel;
-    }
-    throw error;
-  }
-}
-```
-
-**Solution 2: Verify Channel Sync**
-
-```typescript
-// Ensure channel is synced from database
-import { syncUserEventChannels } from "@/actions/stream/chat/event-channel.action";
-
-useEffect(() => {
-  const syncChannels = async () => {
-    try {
-      await syncUserEventChannels(userId);
-      console.log("Channels synced for user:", userId);
-    } catch (error) {
-      console.error("Channel sync failed:", error);
-    }
-  };
-
-  syncChannels();
-}, [userId]);
-```
-
-**Solution 3: Check Channel Membership**
-
-```typescript
-async function verifyChannelMembership(
-  client: StreamChat,
-  channelId: string,
-  userId: string,
-) {
-  try {
-    const channel = client.channel("messaging", channelId);
-    const state = await channel.watch();
-
-    const isMember = Object.keys(state.members).includes(userId);
-
-    if (!isMember) {
-      console.warn(`User ${userId} is not a member of channel ${channelId}`);
-      // Add user to channel
-      await channel.addMembers([userId]);
-      console.log(`User ${userId} added to channel ${channelId}`);
-    }
-
-    return channel;
-  } catch (error) {
-    console.error("Channel membership check failed:", error);
-    throw error;
-  }
-}
-```
+1. Find the row: `SELECT "kind", "dirtyAt", "dueAt", "attempts", "lastError", "frozenReason", "purgedAt" FROM "ChatChannel" WHERE "streamChannelId" = '<id>'`.
+   No row means no booking, seat or collaboration has made the chat yet; a
+   `purgedAt` means it was deleted at 180 days and a new booking recreates it.
+2. A row with `attempts > 0` names its Stream failure in `lastError`; a row
+   `dirtyAt` in the past is waiting for the next run of `reconcile-chat-channels`.
+3. Opening the chat (`POST /api/stream/channels/open`) reconciles the row inline
+   and answers `404` when the person is not entitled or the channel cannot exist
+   (a DM needs both people, a team chat its host).
 
 ---
 
@@ -1750,4 +1611,4 @@ If you're still experiencing issues:
 ## Deprecated & Superseded Approaches
 
 - **Diagnosing Live Calls or Channels from Local Seed State Alone**: Superseded by read-only Stream MCP verification (`mcp__streamio__video_query_calls`, `mcp__streamio__video_get_call_type`, `mcp__streamio__chat_query_channels`).
-- **Manual Stream Dashboard Permission Clicking**: Superseded by idempotent declarative enforcement (`npx tsx scripts/stream/ensure.ts --apply --routes-are-deployed`).
+- **Manual Stream Dashboard Permission Clicking**: Superseded by idempotent declarative enforcement (`scripts/stream/ensure.ts`; the runs are in [setup](./02-setup-configuration.md)).
