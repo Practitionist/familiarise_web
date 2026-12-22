@@ -201,6 +201,30 @@ it("tells the make-up picker which days the class already meets twice, in the cl
   });
 });
 
+it("bounds the make-up picker by the latest start, the server's rule, not by the session's end", () => {
+  const cancelledAt = new Date("2099-11-01T12:00:00Z");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Harness
+        sessions={[
+          {
+            id: "occ-1",
+            ordinal: 1,
+            startsAt: cancelledAt,
+            completionStatus: "CANCELLED",
+            hostCancelledAt: cancelledAt,
+          },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Schedule make-up" }));
+  expect(mockPicker.props?.latestStart).toEqual(
+    new Date("2099-11-15T12:00:00Z"),
+  );
+  expect(mockPicker.props?.allowedEnd).toBeUndefined();
+});
+
 it("names a confirmed void's make-up deadline 14 days from its confirmation, not from the void", () => {
   const voidedAt = new Date("2099-11-01T12:00:00Z");
   render(

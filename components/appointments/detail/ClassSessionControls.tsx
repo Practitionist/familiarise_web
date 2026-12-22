@@ -21,7 +21,10 @@ import { useToast } from "@/hooks/use-toast";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
-import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
+import {
+  makeUpStartDeadline,
+  MAKEUP_WINDOW_DAYS,
+} from "@/lib/booking/misses";
 import { makeUpOf } from "@/lib/appointments/stored-session-numbers";
 import { fullClassDays } from "@/lib/booking/class-day-counts";
 
@@ -50,8 +53,6 @@ export interface ClassSessionRow {
   isTentative?: boolean | null;
 }
 
-const MAKEUP_WINDOW_DAYS = 14;
-const DAY_MS = 86_400_000;
 const toDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
 
 async function post(url: string, body?: unknown) {
@@ -66,17 +67,6 @@ async function post(url: string, body?: unknown) {
 }
 
 const missedAt = (s: ClassSessionRow) => s.hostCancelledAt ?? s.voidedAt;
-
-const NEEDS_CONFIRMATION: readonly string[] = NEGATIVE_MONEY_OUTCOMES;
-
-/** The client twin of `makeUpWindowStart` (lib/booking/misses.ts): null while a void's verdict waits for its confirmation. */
-const makeUpWindowStart = (s: ClassSessionRow): NullableDate => {
-  if (s.hostCancelledAt) return s.hostCancelledAt;
-  if (!s.voidedAt) return null;
-  return s.outcome && NEEDS_CONFIRMATION.includes(s.outcome)
-    ? (s.outcomeConfirmedAt ?? null)
-    : s.voidedAt;
-};
 
 /** A make-up keeps its source's length; 60 minutes when the read lacks an end. */
 function sessionMinutesOf(s: ClassSessionRow): number {
@@ -271,14 +261,8 @@ export function useClassSessionActions({
   };
 
   const source = makeUpFor ? owed.get(makeUpFor) : undefined;
-  const windowStart = source ? makeUpWindowStart(source) : null;
-  // Before a void's confirmation the window has not started: 14 days from now, as the server counts it.
-  const by = source
-    ? new Date(
-        (windowStart ? toDate(windowStart).getTime() : now) +
-          MAKEUP_WINDOW_DAYS * DAY_MS,
-      )
-    : null;
+  // The server's deadline: the make-up starts by it, and may end after it.
+  const by = source ? makeUpStartDeadline(source, new Date(now)) : null;
   const picked = source ? (makeUpAt[source.id] ?? null) : null;
   const makeUpDialog = (
     <Dialog
@@ -305,7 +289,7 @@ export function useClassSessionActions({
                 sessionMinutes={sessionMinutesOf(source)}
                 purpose="makeup"
                 event={classId ? { classId } : undefined}
-                allowedEnd={by}
+                latestStart={by}
                 fullDays={fullDays}
                 value={picked}
                 onChange={(next) =>

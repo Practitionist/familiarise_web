@@ -68,6 +68,8 @@ export interface SingleTimePickerProps {
   settled?: boolean;
   allowedStart?: Date;
   allowedEnd?: Date;
+  /** The last instant the pick may start (a make-up's deadline); the session may end after it. */
+  latestStart?: Date;
   /** Days on which the event being placed takes no more sessions; their times are not offered. */
   fullDays?: FullDays;
   /** The viewer as a consultee, so their own busy times read taken. */
@@ -188,6 +190,7 @@ export function SingleTimePicker({
   settled = true,
   allowedStart,
   allowedEnd,
+  latestStart,
   fullDays,
   consulteeUserId,
   event,
@@ -231,15 +234,20 @@ export function SingleTimePicker({
   const leadMs = singleTimeLeadMs(purpose, settled);
   const allowedStartMs = allowedStart?.getTime();
   const allowedEndMs = allowedEnd?.getTime();
+  const latestStartMs = latestStart?.getTime();
   const openFromMs = Math.max(nowMs + leadMs, allowedStartMs ?? 0);
   const today = calendarDayOf(now, zone);
   const firstOpenKey = calendarDateKey(
     calendarDayOf(new Date(openFromMs), zone),
   );
-  const lastOpenKey =
-    allowedEndMs === undefined
-      ? null
-      : calendarDateKey(calendarDayOf(new Date(allowedEndMs - 1), zone));
+  // The last day with a start to offer: the earlier of the allowed end and the latest start.
+  const lastOpenMs = Math.min(
+    allowedEndMs === undefined ? Infinity : allowedEndMs - 1,
+    latestStartMs ?? Infinity,
+  );
+  const lastOpenKey = Number.isFinite(lastOpenMs)
+    ? calendarDateKey(calendarDayOf(new Date(lastOpenMs), zone))
+    : null;
 
   const valueDayKey = value
     ? calendarDateKey(calendarDayOf(new Date(value.startsAt), zone))
@@ -314,6 +322,7 @@ export function SingleTimePicker({
       heldStarts: liveHeldStarts,
       allowedStartMs,
       allowedEndMs,
+      latestStartMs,
       fullDays,
     }),
     [
@@ -326,6 +335,7 @@ export function SingleTimePicker({
       liveHeldStarts,
       allowedStartMs,
       allowedEndMs,
+      latestStartMs,
       fullDays,
     ],
   );

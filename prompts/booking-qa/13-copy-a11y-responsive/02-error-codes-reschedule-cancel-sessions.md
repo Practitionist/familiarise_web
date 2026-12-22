@@ -223,7 +223,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Expect:** "A make-up must be held within 14 days of the missed session, and in the future."
 
-**Probe further:** the picker clamps to the window (`allowedEnd`); does it say the last allowed date?
+**Probe further:** the picker clamps the pick's start to the window (`latestStart`, the server's own deadline); does it say the last allowed date?
 
 ## UX-41 — `MAKEUP_EXISTS`
 

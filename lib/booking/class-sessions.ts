@@ -90,6 +90,8 @@ import {
 } from "./retime-leave";
 import {
   isNegativeMoneyOutcome,
+  makeUpStartDeadline,
+  makeUpStartsByDeadline,
   makeUpWindowStart,
   MAKEUP_WINDOW_DAYS,
   MISS_WHERE,
@@ -984,11 +986,8 @@ export function makeUpWindowRefusal(args: {
   if (source.seatsSettledAt) {
     return "This session was already refunded, so it can no longer have a make-up.";
   }
-  const windowStart = makeUpWindowStart(source);
-  const deadline = new Date(
-    (windowStart ?? now).getTime() + MAKEUP_WINDOW_DAYS * DAY_MS,
-  );
-  if (!bypass && startsAt.getTime() > deadline.getTime()) {
+  const deadline = makeUpStartDeadline(source, now);
+  if (!bypass && !makeUpStartsByDeadline(startsAt, deadline)) {
     const by = formatForViewer(deadline, viewer, "EEE d MMM, h:mm a");
     return deadline <= now
       ? `The make-up window closed on ${by}, ${MAKEUP_WINDOW_DAYS} days after the session was cancelled.`

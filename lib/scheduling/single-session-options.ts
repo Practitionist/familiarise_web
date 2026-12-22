@@ -252,6 +252,8 @@ export interface DayOptionsInput {
   heldStarts?: ReadonlySet<number>;
   allowedStartMs?: number;
   allowedEndMs?: number;
+  /** The last instant a pick may start; unlike `allowedEndMs` it leaves the session free to end later. */
+  latestStartMs?: number;
   /** Days (`yyyy-MM-dd` in `zone`) on which the event takes no more sessions; no start on them is offered. */
   fullDays?: FullDays;
 }
@@ -265,14 +267,16 @@ export interface FullDays {
 const nextCalendarDay = (day: Date) =>
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, 12);
 
-/** The options of one calendar date (local noon, read in `zone`) for either audience, less the starts on a full day. */
+/** The options of one calendar date (local noon, read in `zone`) for either audience, less the starts past the latest start or on a full day. */
 export function optionsForDay(
   day: Date,
   input: DayOptionsInput,
   hostAtoms?: ReadonlyMap<number, boolean>,
 ): SingleSessionOption[] {
-  const { fullDays } = input;
-  const options = everyOptionOfDay(day, input, hostAtoms);
+  const { fullDays, latestStartMs } = input;
+  const options = everyOptionOfDay(day, input, hostAtoms).filter(
+    (option) => latestStartMs === undefined || option.startMs <= latestStartMs,
+  );
   if (!fullDays) return options;
   return options.filter(
     (option) =>
