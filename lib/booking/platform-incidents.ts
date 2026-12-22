@@ -298,8 +298,8 @@ function settledParent(occ: RetroOccurrence, now: Date): boolean {
 
 /**
  * Whether the plan's own close already priced this session: a cancel, a plan
- * end or a completed plan's settle counts a session voided before the close as
- * undelivered, at the terms the plan was sold on, so cash here would be a second refund.
+ * end or a completed plan's settle returns a session the platform voided before
+ * the close at its full share, so cash here would be a second refund.
  */
 async function closePricedVoid(
   tx: Pick<Tx, "bookingStatusHistory">,

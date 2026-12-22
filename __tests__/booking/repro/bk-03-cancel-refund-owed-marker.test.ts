@@ -158,6 +158,7 @@ jest.mock("../../../lib/payments/operations/cancellation-policy", () => ({
     tierRefundPct: 50,
     refundPaise: 50_000,
     creditRestoresInFull: false,
+    outage: { sessions: 0, paise: 0 },
   }),
 }));
 const refundBookingPayment = jest.fn();

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
+import { GET as preview } from "../../../app/api/appointments/[appointmentId]/cancel/preview/route";
+import { CancelRefundPreviewSchema } from "../../../schemas/appointments";
 import {
   HOUR_MS,
   seedHost,
@@ -145,6 +147,7 @@ async function cancelAs(
   session: Record<string, unknown>,
   appointmentId: string,
   door?: (request: NextRequest) => void,
+  shown: { expectedRefundPaise?: number } = {},
 ) {
   sessionUser.current = session;
   sessionUser.privileged = door !== undefined;
@@ -152,7 +155,7 @@ async function cancelAs(
     `http://localhost/api/appointments/${appointmentId}/cancel`,
     {
       method: "POST",
-      body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
+      body: JSON.stringify({ reason: "SCHEDULE_CONFLICT", ...shown }),
       headers: { "Content-Type": "application/json" },
     },
   );
@@ -177,21 +180,37 @@ export function hostCancels(host: SeededHost, appointmentId: string) {
   );
 }
 
-/** The learner cancels their booking through the real cancel route. */
+const learnerSession = (learner: SeededConsultee) => ({
+  id: learner.userId,
+  role: "LEARNER",
+  learnerProfileId: learner.learnerProfileId,
+  expertProfileId: null,
+  name: "Learner",
+});
+
+/** The learner cancels their booking through the real cancel route, bound to the figure they were `shown`. */
 export function learnerCancels(
   learner: SeededConsultee,
   appointmentId: string,
+  shown?: { expectedRefundPaise?: number },
 ) {
-  return cancelAs(
-    {
-      id: learner.userId,
-      role: "LEARNER",
-      learnerProfileId: learner.learnerProfileId,
-      expertProfileId: null,
-      name: "Learner",
-    },
-    appointmentId,
+  return cancelAs(learnerSession(learner), appointmentId, undefined, shown);
+}
+
+/** What the real cancel preview shows the learner before they confirm. */
+export async function learnerPreviews(
+  learner: SeededConsultee,
+  appointmentId: string,
+) {
+  sessionUser.current = learnerSession(learner);
+  sessionUser.privileged = false;
+  const res = await preview(
+    new Request(
+      `http://localhost/api/appointments/${appointmentId}/cancel/preview`,
+    ),
+    { params: Promise.resolve({ appointmentId }) },
   );
+  return CancelRefundPreviewSchema.parse(await res.json());
 }
 
 /** An admin who is not a party cancels the whole class through the audited platform door. */

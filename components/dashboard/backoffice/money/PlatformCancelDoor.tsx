@@ -18,7 +18,10 @@ import {
   STAFF_REFUND_ROLLING_PAISE,
 } from "@/lib/support/staff-refund-limits";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { supportDecidedSeatsLine } from "@/lib/appointments/payment-display";
+import {
+  outageRefundLine,
+  supportDecidedSeatsLine,
+} from "@/lib/appointments/payment-display";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { DoorDialog } from "./DoorDialog";
 
@@ -60,7 +63,7 @@ function RefundLine({
       Refunds <span className="font-medium tabular-nums">{amount}</span>
       {quote.wholeEvent
         ? ` across ${quote.attendeeCount ?? 0} paid attendees.`
-        : ` (${quote.refundPct}%).`}
+        : ` (${quote.refundPct}%).${outageRefundLine(quote)}`}
       {quote.creditRestoresInFull ? " The credits come back in full." : ""}
       {quote.wholeEvent && (quote.supportSeatCount ?? 0) > 0
         ? ` ${supportDecidedSeatsLine(quote.supportSeatCount ?? 0, quote.attendeeCount ?? 0)}`

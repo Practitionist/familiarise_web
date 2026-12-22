@@ -409,6 +409,8 @@ export type RefundPayload = NotificationScope & {
   amountPaise: number;
   currency: string;
   reason?: string;
+  /** What the refund covers, when its cause needs saying. */
+  note?: string;
   appointmentType?: string;
   appointmentTypeCode?: string;
   consultantName?: string;
@@ -511,7 +513,7 @@ export type TrialPayload = {
 
 export type TrialInput = Omit<TrialPayload, "dateTimeIso" | "statusCode">;
 
-export type SubscriptionPayload = {
+export type SubscriptionPayload = Partial<NotificationScope> & {
   subscriptionId?: string;
   planTitle: string;
   consultantName: string;

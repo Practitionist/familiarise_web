@@ -49,15 +49,18 @@ import {
   assertHeldTimesStillFree,
   HELD_TIME_TAKEN,
 } from "@/lib/booking/approve-recheck";
-import { stageSubscriptionLifecycleEmail } from "@/lib/email/senders/booking";
-import { notifySubscriptionStarted } from "@/lib/novu";
+import {
+  prepareSubscriptionStarted,
+  stageSubscriptionStartedTx,
+  type SubscriptionStartedArgs,
+} from "@/lib/booking/subscription-started";
+import { reportSentryError } from "@/lib/observability/report";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   NO_DECLINE,
   prepareDeclineNotice,
   stageDeclineTx,
 } from "@/lib/booking/decline-notice";
-import { goHref } from "@/lib/dashboard/go";
 import { PatchSubscriptionStatusSchema } from "@/schemas/subscriptions";
 import {
   requireApiAuth,
@@ -65,6 +68,46 @@ import {
   forbiddenResponse,
 } from "@/lib/auth-helpers";
 import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
+
+type Party = { id: string; name: string | null };
+
+/** The started notice's fields, read alike before the approval and inside it. */
+function startedArgs(row: {
+  id: string;
+  mentorshipPlan: {
+    title: string;
+    expertProfile: { user: Party | null } | null;
+  } | null;
+  requestedBy: { user: Party | null } | null;
+  appointment: { organizationId: string | null } | null;
+}): SubscriptionStartedArgs | null {
+  const learner = row.requestedBy?.user;
+  if (!learner) return null;
+  return {
+    mentorshipId: row.id,
+    learnerUserId: learner.id,
+    learnerName: learner.name,
+    planTitle: row.mentorshipPlan?.title || "Subscription",
+    consultantName:
+      row.mentorshipPlan?.expertProfile?.user?.name || "Consultant",
+    organizationId: row.appointment?.organizationId ?? null,
+  };
+}
+
+/** Renders the started email before the approval opens; null renders it inside instead. */
+async function prepareStartedNotice(args: SubscriptionStartedArgs | null) {
+  if (!args) return null;
+  try {
+    return await prepareSubscriptionStarted(args);
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "bookings",
+      op: "subscriptions.started.prepare",
+      level: "warning",
+    });
+    return null;
+  }
+}
 
 export async function GET(
   _request: NextRequest,
@@ -227,6 +270,7 @@ export async function PATCH(
             user: PARTY_USER_SELECT,
           },
         },
+        appointment: { select: { organizationId: true } },
       },
     });
 
@@ -302,6 +346,11 @@ export async function PATCH(
             requestId: subscriptionId,
             actor,
           })
+        : null;
+    // The started notice commits with the approval, so its render runs before it opens too.
+    const preparedStarted =
+      status === AppointmentStatus.APPROVED
+        ? await prepareStartedNotice(startedArgs(existingSubscription))
         : null;
 
     // LAYER 1: Distributed lock (only for APPROVED status changes)
@@ -462,12 +511,19 @@ export async function PATCH(
                   data: { isTentative: false },
                 });
               }
+              // Staged only on the plan's first approval; a required render failure rolls it back.
+              const startedNotice = await stageSubscriptionStartedTx(
+                tx,
+                startedArgs(subscription),
+                preparedStarted,
+              );
               return {
                 data: subscription,
                 duplicate: false,
                 holdNotices,
                 rejectionPlan,
                 declineNotice,
+                startedNotice,
               };
             }
 
@@ -493,6 +549,12 @@ export async function PATCH(
         await flushNotificationsAfter(
           result.declineNotice,
           "subscriptions.declined",
+        );
+      }
+      if ("startedNotice" in result && result.startedNotice) {
+        await flushNotificationsAfter(
+          result.startedNotice,
+          "subscriptions.started",
         );
       }
 
@@ -521,48 +583,6 @@ export async function PATCH(
         });
       }
 
-      // Fire-and-forget: send Novu notifications for non-duplicate status changes
-      if (!result.duplicate && "data" in result && result.data) {
-        const subData = result.data;
-        const consulteeUserId = subData.requestedBy?.user?.id;
-
-        if (status === AppointmentStatus.APPROVED && consulteeUserId) {
-          const planTitle = subData.mentorshipPlan?.title || "Subscription";
-          const consultantName =
-            subData.mentorshipPlan?.expertProfile?.user?.name || "Consultant";
-          const dashboardUrl = goHref("client", "appointments");
-          const [bellResult, emailRows] = await Promise.all([
-            notifySubscriptionStarted(
-              consulteeUserId,
-              {
-                subscriptionId: subData.id,
-                planTitle,
-                consultantName,
-                consulteeName: subData.requestedBy?.user?.name || undefined,
-                dashboardUrl,
-              },
-              undefined,
-              { deferAttempt: true },
-            ).catch(() => null),
-            stageSubscriptionLifecycleEmail(prisma, {
-              subscriptionId: subData.id,
-              userIds: [consulteeUserId],
-              kind: "SUBSCRIPTION_STARTED",
-              planTitle,
-              consultantName,
-              dashboardUrl,
-            }).catch(() => []),
-          ]);
-          await flushNotificationsAfter(
-            {
-              bells: [bellResult?.staged],
-              emails: [{ rows: emailRows, emailType: "SUBSCRIPTION_STARTED" }],
-            },
-            "subscriptions.started",
-          );
-        }
-      }
-
       // The approval's history row marked the pair's chat; this is the best-effort first pass.
       if (!result.duplicate && status === AppointmentStatus.APPROVED) {
         const approved = await prisma.appointment.findUnique({
@@ -572,10 +592,10 @@ export async function PATCH(
         if (approved) await scheduleChatPass("APPOINTMENT", approved.id);
       }
 
-      // Return success response (exclude emailData from response)
+      // Named fields only: the result also carries the staged bells and rendered emails.
       return NextResponse.json({
-        ...result,
         data: withPlanCurrency(result.data),
+        duplicate: result.duplicate,
         refund: rejectionRefund,
       });
     } catch (error) {

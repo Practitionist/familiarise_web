@@ -7,12 +7,16 @@
 import "./setup";
 
 const mockStageBooked = jest.fn().mockResolvedValue([{ staged: null }]);
+const mockStageStarted = jest.fn().mockResolvedValue([{ staged: "email" }]);
 jest.mock("@/lib/email/senders/booking", () => ({
   stageAppointmentBookedEmail: (...args: unknown[]) => mockStageBooked(...args),
+  stageSubscriptionLifecycleEmailOrAbort: (...args: unknown[]) =>
+    mockStageStarted(...args),
 }));
 import {
   notifyAppointmentBooked,
   notifyAppointmentPartiallyScheduled,
+  notifySubscriptionStarted,
 } from "@/lib/novu";
 import { stageAllocationNotices } from "@/lib/booking/allocation/notify";
 import type { Tx } from "@/lib/prisma";
@@ -38,9 +42,22 @@ type OccurrenceWhere = {
   isTentative?: boolean;
 };
 
+/** The plan's status history; by default it was approved before, so a run is a re-allocation. */
+let history: Array<{ fromStatus: string; toStatus: string }> = [
+  { fromStatus: "PENDING", toStatus: "APPROVED" },
+  { fromStatus: "APPROVED", toStatus: "APPROVED" },
+];
+
 const tx = {
   // Earlier rows exist: these runs are top-ups, never a first placement.
   appointmentOccurrence: { count: async () => 1 },
+  bookingStatusHistory: {
+    findMany: async (args: { where: Where; take?: number }) =>
+      history
+        .map((h) => ({ entity: "MENTORSHIP", entityId: "sub-1", ...h }))
+        .filter((h) => matchesWhere(h, args.where))
+        .slice(0, args.take),
+  },
   mentorship: {
     findUnique: async (args: {
       select: {
@@ -265,4 +282,105 @@ describe("a booking paid before its time was set gets its confirmation at the fi
       expect(mockStageBooked).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("a plan's first approval stages the learner's started bell and email", () => {
+  const staged = (organizationId: string | null) =>
+    ({
+      ...tx,
+      mentorship: {
+        findUnique: async (args: never) => ({
+          ...(await (
+            tx as unknown as {
+              mentorship: { findUnique: (a: never) => Promise<object> };
+            }
+          ).mentorship.findUnique(args)),
+          appointment: { id: "appt-1", organizationId, occurrences: [] },
+        }),
+      },
+    }) as unknown as Tx;
+
+  beforeEach(() => {
+    mockStageStarted.mockClear();
+    (notifySubscriptionStarted as jest.Mock).mockClear();
+  });
+
+  it.each([
+    ["an individual learner", null, "/dashboard/go/client/appointments"],
+    [
+      "an organisation-funded member",
+      "org-1",
+      "/dashboard/organization/org-1/appointments",
+    ],
+  ])(
+    "stages both for %s, keyed once per plan",
+    async (_who, organizationId, link) => {
+      history = [{ fromStatus: "PENDING", toStatus: "APPROVED" }];
+      const notices = await stageAllocationNotices(
+        staged(organizationId),
+        "subscription",
+        "sub-1",
+        undefined,
+        "approved",
+      );
+
+      const [learner, payload, key, opts] = (
+        notifySubscriptionStarted as jest.Mock
+      ).mock.calls[0];
+      expect([learner, key]).toEqual(["consultee-1", "sub:sub-1:started"]);
+      expect(opts).toHaveProperty("tx");
+      expect(payload.dashboardUrl).toContain(link);
+      const [, emailArgs] = mockStageStarted.mock.calls[0];
+      expect(emailArgs).toMatchObject({
+        subscriptionId: "sub-1",
+        userIds: ["consultee-1"],
+        kind: "SUBSCRIPTION_STARTED",
+        planTitle: "Weekly coaching",
+        consultantName: "Host",
+      });
+      expect(emailArgs.dashboardUrl).toContain(link);
+      expect(notices.bells).toContain("started-bell");
+      expect(notices.emails).toContainEqual({
+        rows: [{ staged: "email" }],
+        emailType: "SUBSCRIPTION_STARTED",
+      });
+    },
+  );
+
+  it.each([
+    ["no history row", []],
+    ["a re-allocation's self-edge only", [["APPROVED", "APPROVED"]]],
+    [
+      "an approval after a whole-plan release",
+      [
+        ["PENDING", "APPROVED"],
+        ["APPROVED", "PENDING"],
+        ["PENDING", "APPROVED"],
+      ],
+    ],
+    [
+      "a second approval racing the first",
+      [
+        ["PENDING", "APPROVED"],
+        ["PENDING", "APPROVED"],
+      ],
+    ],
+  ])("stages neither after %s", async (_case, rows) => {
+    history = (rows as string[][]).map(([fromStatus, toStatus]) => ({
+      fromStatus,
+      toStatus,
+    }));
+    const notices = await stageAllocationNotices(
+      staged(null),
+      "subscription",
+      "sub-1",
+      undefined,
+      "approved",
+    );
+    expect(notifySubscriptionStarted).not.toHaveBeenCalled();
+    expect(mockStageStarted).not.toHaveBeenCalled();
+    expect(notices.emails ?? []).not.toContainEqual(
+      expect.objectContaining({ emailType: "SUBSCRIPTION_STARTED" }),
+    );
+  });
 });
