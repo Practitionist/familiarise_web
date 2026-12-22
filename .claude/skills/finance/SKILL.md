@@ -101,7 +101,9 @@ pointer with its audit in one transaction. Live payments, read errors and
 inconsistent paid-order evidence retain the pointer.
 
 Checkout may replace a stale-amount unpaid order only after its bounded payment
-read is empty. CAS the inspected order ID and recompute current debt inside the
+read is empty. It may replace a `paid` order only when that read is empty and every
+`ParkedCapture` of the order is `REFUNDED` (`orderCapturesRefundedInFull`); the healer
+retires one from a PAID invoice by the same rule. A refund never clears the reference. CAS the inspected order ID and recompute current debt inside the
 attachment transaction; retain the replaced ID in the initiation audit. A provider
 read is no cancellation: an old tab can still capture later with a lost webhook.
 The healer does not consume audit history. Void/overage-credit clearers remain
