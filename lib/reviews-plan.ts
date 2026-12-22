@@ -47,26 +47,32 @@ export function planListWhere(
     : { ...where, isAnonymous: false };
 }
 
+const NOT_ORG_ONLY = { visibility: { not: "ORG_ONLY" as const } };
+
 /**
- * What an expert-level public reader may show: never a review of an
- * organisation-only plan, which only its members see on the plan's page; the
- * expert's score still counts it. An archived plan's reviews stay: they are the
- * expert's reputation, and archiving must not bury a bad review.
+ * What an expert-level public reader may show: never a review whose booking's
+ * plan, of any type, is organisation-only (its members see it on the plan's
+ * page; the expert's score still counts it). Archived plans' reviews stay: they
+ * are the expert's reputation, and archiving must not bury a bad review.
  */
 export const PUBLIC_REVIEW_WHERE: Prisma.ExpertReviewWhereInput = {
   OR: [
     { appointmentId: null },
-    { appointment: { webinarId: null, classId: null } },
+    // A booking with no plan behind it.
     {
       appointment: {
-        webinar: { webinarPlan: { visibility: { not: "ORG_ONLY" } } },
+        consultationId: null,
+        mentorshipId: null,
+        webinarId: null,
+        classId: null,
+        trial: { is: null },
       },
     },
-    {
-      appointment: {
-        class: { classPlan: { visibility: { not: "ORG_ONLY" } } },
-      },
-    },
+    { appointment: { consultation: { consultationPlan: NOT_ORG_ONLY } } },
+    { appointment: { mentorship: { mentorshipPlan: NOT_ORG_ONLY } } },
+    { appointment: { trial: { mentorshipPlan: NOT_ORG_ONLY } } },
+    { appointment: { webinar: { webinarPlan: NOT_ORG_ONLY } } },
+    { appointment: { class: { classPlan: NOT_ORG_ONLY } } },
   ],
 };
 
