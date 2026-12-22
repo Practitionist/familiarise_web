@@ -27,6 +27,7 @@ import {
   sendRefundProcessedEmail,
 } from "@/lib/email";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
+import type { FundingRail } from "@/lib/payments/funding-rail";
 import {
   driveRefundOwed,
   stampOwedOrHeld,
@@ -595,6 +596,8 @@ type NoShowRefundNotice = {
   refundedPaise: number;
   /** Still settling at the gateway: the cancellation says it started, and its settlement announces it. */
   pending: boolean;
+  /** Where the money went back to, which the cancellation line names. */
+  rail: FundingRail;
   /** What no settle path announces: a gateway refund answered with no settlement status. */
   unannouncedPaise: number;
 };
@@ -602,6 +605,7 @@ type NoShowRefundNotice = {
 const NO_REFUND: NoShowRefundNotice = {
   refundedPaise: 0,
   pending: false,
+  rail: "GATEWAY",
   unannouncedPaise: 0,
 };
 
@@ -627,6 +631,7 @@ async function driveNoShowRefund(
       succeeded: true,
       refundedPaise: amountRefundedPaise,
       pending: status === "PENDING",
+      rail,
       unannouncedPaise: unannounced ? amountRefundedPaise : 0,
     };
   }
@@ -687,7 +692,12 @@ async function notifyNoShowParties(
       reason: "Consultant did not attend the scheduled session.",
       refundText:
         refundedPaise > 0
-          ? refundNoticeText(refundedPaise, SETTLEMENT_CURRENCY, refund.pending)
+          ? refundNoticeText(
+              refundedPaise,
+              SETTLEMENT_CURRENCY,
+              refund.pending,
+              refund.rail,
+            )
           : undefined,
       refundUserIds: [claim.consulteeUserId],
       dashboardUrl,

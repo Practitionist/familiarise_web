@@ -719,23 +719,27 @@ describe("consultant no-show refunds", () => {
     const started =
       "Your ₹1,500.00 refund has started and usually reaches you in 5–7 working days.";
     const onItsWay = "A refund of ₹1,500.00 is on its way";
+    const toSponsor =
+      "The amount has been returned to the sponsoring organisation's balance.";
     it.each([
+      // An organisation-funded booking: the money goes back to the sponsor, not to a bank.
+      ["returned to the sponsor", "SUCCEEDED", 0, toSponsor, "INTERNAL"],
       // The gateway took the ₹1,500 refund but has not settled it: its settlement sends the notice.
-      ["still PENDING at the gateway", "PENDING", 0, started],
+      ["still PENDING at the gateway", "PENDING", 0, started, "GATEWAY"],
       // The refund door's settle already sent it.
-      ["SUCCEEDED in the refund door", "SUCCEEDED", 0, onItsWay],
+      ["SUCCEEDED in the refund door", "SUCCEEDED", 0, onItsWay, "GATEWAY"],
       // No settlement status came back, so no settle path announces it.
-      ["answered with no settlement status", undefined, 1, onItsWay],
+      ["answered with no settlement status", undefined, 1, onItsWay, "GATEWAY"],
     ] as const)(
       "a refund %s: the claim's own processed notices and its cancellation line say what is true",
-      async (_case, status, ownNotices, refundText) => {
+      async (_case, status, ownNotices, refundText, rail) => {
         (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
           proposedClaimRow({ id: "pay-1" }),
         );
         refundBookingPayment.mockResolvedValue({
           refundId: "rf-1",
           amountRefundedPaise: 150_000,
-          rail: "GATEWAY",
+          rail,
           ...(status ? { status } : {}),
         });
 
