@@ -86,6 +86,7 @@ import {
 } from "@/lib/payments/checkout/org-funding";
 import { commitCheckout } from "@/lib/payments/checkout/commit";
 import {
+  assertPlanNotHeldWithSessionsLeft,
   assertSubscriptionDemandRoom,
   resolveSubscriptionPurchase,
 } from "@/lib/payments/checkout/subscription-demand";
@@ -570,14 +571,20 @@ export async function handleCheckout(
     };
     await renewOrAbort(perAttemptTtl);
 
-    // A full expert is refused before any gateway order exists; the commit
-    // re-checks under the same lock. No transaction is open here.
+    // A buyer still holding this plan, or a full expert, is refused before any
+    // gateway order exists; the commit re-checks under the same lock. Runs after
+    // the resume above, whose own PENDING plan would otherwise refuse it.
     if (appointmentType === "MENTORSHIP") {
       const purchase = await resolveSubscriptionPurchase(
         prisma,
         validatedData,
         priced.learnerProfileId,
         subscriptionSchedulingPeriod,
+      );
+      await assertPlanNotHeldWithSessionsLeft(
+        prisma,
+        purchase,
+        priced.learnerProfileId,
       );
       await assertSubscriptionDemandRoom(
         prisma,
@@ -951,7 +958,6 @@ export async function handleCheckout(
       const rolledBack =
         isRolledBackTransaction(dbError) ||
         dbError instanceof CheckoutDeadlineError;
-      console.error("Failed to create payment record:", dbError);
       // Classification for Sentry tagging ONLY — deliberately NOT the same
       // list `preservedMessages` below uses for the rethrow decision, so
       // adding a tagging-only pattern here can never change which message
@@ -1014,6 +1020,11 @@ export async function handleCheckout(
             // "ended" match "unintended", tagging real faults as routine.
             new RegExp(`\\b${msg}\\b`, "i").test(dbError.message),
           ));
+      // A modelled refusal is an answer to the buyer, logged below error level.
+      (isModelledOutcome ? console.warn : console.error)(
+        "Failed to create payment record:",
+        dbError,
+      );
       if (!rolledBack) {
         reportSentryError(dbError, {
           subsystem: "payments",
