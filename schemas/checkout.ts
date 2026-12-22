@@ -156,6 +156,8 @@ export const checkoutSchema = z
     // #1743 — optional renewal link to an APPROVED or COMPLETED subscription
     // for the same plan and consultee.
     renewsSubscriptionId: idSchema.optional(),
+    // The total the page showed next to Pay; a higher fresh price is refused with the new total.
+    shownTotalPaise: z.number().int().nonnegative().optional(),
     // The class session numbers the checkout page showed the buyer; the seat
     // is sold exactly these or the checkout is refused. Required for a class.
     classSessionsShown: classSessionsShownSchema.optional(),
@@ -417,6 +419,7 @@ export const createCheckoutData = (params: {
   organizationId?: string;
   consumerStateCode?: string;
   renewsSubscriptionId?: string;
+  shownTotalPaise?: number;
   classSessionsShown?: number[];
 }): CheckoutInput => {
   return {
@@ -436,6 +439,7 @@ export const createCheckoutData = (params: {
     organizationId: params.organizationId,
     consumerStateCode: params.consumerStateCode,
     renewsSubscriptionId: params.renewsSubscriptionId,
+    shownTotalPaise: params.shownTotalPaise,
     classSessionsShown: params.classSessionsShown,
   };
 };
