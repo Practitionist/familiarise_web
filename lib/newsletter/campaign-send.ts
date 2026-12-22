@@ -433,6 +433,7 @@ export async function runCampaignTick(
     }
     const claim =
       mayClaim && run.result.stoppedBy === null && !run.result.reserved;
+    // Past the send window a campaign claims nobody, but its outcomes are still copied and it can finish.
     for (const campaign of due) {
       if (opts.signal?.aborted) break;
       run.result.campaigns += 1;
