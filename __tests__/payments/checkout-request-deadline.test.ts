@@ -93,6 +93,9 @@ jest.mock("../../lib/payments/checkout/subscription-demand", () => ({
     clock.now += delays.admission;
     return {};
   }),
+  assertPlanNotHeldWithSessionsLeft: jest.fn(async () => {
+    clock.now += delays.admission;
+  }),
   assertSubscriptionDemandRoom: jest.fn(async () => {
     clock.now += delays.admission;
   }),

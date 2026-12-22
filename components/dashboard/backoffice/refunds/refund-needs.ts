@@ -38,6 +38,8 @@ export const refundNeedsSchema = z.object({
       caseId: z.string().nullish(),
       /** A refund waiting seven days for a dispute's missing figure: the dispute an operator records it on. */
       disputeRowId: z.string().nullish(),
+      /** A refund left to a person: the most its own refund may send, its share before the payment's balance. */
+      sharePaise: z.number().nullish(),
       /** Record refs (plan, refund) kept out of the message. */
       details: z.string().nullish(),
       /** An ended credit plan: ops may answer that no credit is owed. */
@@ -72,7 +74,7 @@ export function refundDialogFor(item: RefundNeed): RefundDialogRequest {
   const paymentId = item.paymentId ?? undefined;
   switch (item.kind) {
     // A hand refund settles a stuck owed marker and unblocks the cancel; a
-    // released seat's refund is sized by a person, so nothing is preset.
+    // released seat's row whose facts do not parse falls back to the plain door.
     case "stuck-owed-refund":
     case "seat-share-unrecorded":
       return { door: "issue", paymentId };
@@ -112,9 +114,21 @@ const CASH_REFUND_KINDS = new Set<RefundNeed["kind"]>([
   "seat-share-unrecorded",
 ]);
 
+/** A row left to a person is answered from its own actions, not the plain refund door, whose refund records no purpose. */
+export const answersUnrecordedShare = (item: RefundNeed): boolean =>
+  item.kind === "seat-share-unrecorded" &&
+  !!item.paymentId &&
+  typeof item.sharePaise === "number";
+
 /** The refund button an item shows, or null when a refund is not what it needs. */
 export function refundActionLabel(item: RefundNeed): string | null {
-  if (!item.paymentId || NO_REFUND_KINDS.has(item.kind)) return null;
+  if (
+    !item.paymentId ||
+    NO_REFUND_KINDS.has(item.kind) ||
+    answersUnrecordedShare(item)
+  ) {
+    return null;
+  }
   // A settled top-up only waits for its hold release.
   if (item.kind === "owed-already-held" && typeof item.amountPaise !== "number")
     return null;
