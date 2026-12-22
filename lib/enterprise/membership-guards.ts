@@ -114,6 +114,28 @@ export async function orgPlanEditRefusal(
     : NOT_ACTIVE_ORG_EXPERT_REFUSAL;
 }
 
+/**
+ * Whether `consultantProfileId` is the expert a plan names. On an organisation's
+ * plan of any kind that holds only while they are its active expert.
+ */
+export async function isNamedExpertOfPlan(
+  db: PrismaLike,
+  plan:
+    | { expertProfileId: string | null; organizationId: string | null }
+    | null
+    | undefined,
+  consultantProfileId: string | null | undefined,
+): Promise<boolean> {
+  if (
+    !plan ||
+    !consultantProfileId ||
+    consultantProfileId !== plan.expertProfileId
+  ) {
+    return false;
+  }
+  return !(await orgPlanEditRefusal(db, plan, consultantProfileId));
+}
+
 /** A webinar or class plan as a booking read carries it. */
 type NamedExpertPlan = {
   organizationId: string | null;

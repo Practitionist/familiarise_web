@@ -118,7 +118,7 @@ import {
   stageAppointmentCompletedEmails,
   stageClassExitAvailableEmails,
   stageSessionOutcomeEmails,
-  stageSubscriptionLifecycleEmail,
+  stageSubscriptionLifecycleEmailOrAbort,
   stageTrialLifecycleEmail,
 } from "@/lib/email/senders/booking";
 import {
@@ -494,7 +494,7 @@ const JOINED: [string, () => Promise<unknown>, boolean][] = [
     (kind): [string, () => Promise<unknown>, boolean] => [
       kind,
       () =>
-        stageSubscriptionLifecycleEmail(tx, {
+        stageSubscriptionLifecycleEmailOrAbort(tx, {
           ...plan,
           subscriptionId: "sub_1",
           kind,

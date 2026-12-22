@@ -30,6 +30,8 @@ import {
   type AccountSecurityNoticePayload,
   type AccountSuspendedInput,
   type AccountSuspendedPayload,
+  type AppointmentBookedInput,
+  type AppointmentBookedPayload,
   type AppointmentCancelledInput,
   type AppointmentCancelledPayload,
   type AppointmentPartiallyScheduledInput,
@@ -373,6 +375,18 @@ function appointmentWire(
   };
 }
 
+function bookedWire(
+  input: AppointmentBookedInput,
+  timezone: string,
+): AppointmentBookedPayload {
+  const { paidBy, subscribed, ...appointment } = input;
+  return {
+    ...appointmentWire(appointment, timezone),
+    ...(paidBy ? { paidBy } : {}),
+    ...(subscribed ? { subscribed } : {}),
+  };
+}
+
 function partiallyScheduledWire(
   input: AppointmentPartiallyScheduledInput,
   timezone: string,
@@ -621,7 +635,7 @@ const W = NOVU_WORKFLOWS;
 // Appointments
 export const notifyAppointmentBooked = defineZonedMultiNotifier(
   W.APPOINTMENT_BOOKED,
-  appointmentWire,
+  bookedWire,
 );
 export const notifyAppointmentPartiallyScheduled = defineZonedMultiNotifier(
   W.APPOINTMENT_PARTIALLY_SCHEDULED,

@@ -213,7 +213,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** CL-52 (cancel a class session that started, ended or was already cancelled).
 
-**Expect:** "This session can no longer be cancelled — it has started, finished or was already cancelled." The proposal card maps this code to "This session can no longer be rescheduled".
+**Expect:** "This session can no longer be cancelled — it has started, finished or was already cancelled." The proposal card maps this code to "This session can no longer be rescheduled". The same door on a class with no learner seat (CL-52 step 5) answers 409 `USE_TIMINGS`, "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead."
 
 **Probe further:** the card's title talks about rescheduling for a cancel refusal. Record where each version appears.
 
@@ -223,7 +223,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Expect:** "A make-up must be held within 14 days of the missed session, and in the future."
 
-**Probe further:** the picker clamps to the window (`allowedEnd`); does it say the last allowed date?
+**Probe further:** the picker clamps the pick's start to the window (`latestStart`, the server's own deadline); does it say the last allowed date?
 
 ## UX-41 — `MAKEUP_EXISTS`
 
@@ -235,9 +235,9 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 ## UX-42 — `MAKEUP_NOT_SKIPPABLE`
 
-**Trigger:** CL-55 variants: skip with no upcoming make-up; skip a session before your seat; skip after it can no longer be refunded.
+**Trigger:** CL-55 variants: skip with no upcoming make-up; skip a session before your seat; skip after it can no longer be refunded; skip on a free seat of a zero-priced class.
 
-**Expect:** "This session has no upcoming make-up to skip, or you do not hold it." / "This session was before your seat was bought." / "This session can no longer be refunded."
+**Expect:** "This session has no upcoming make-up to skip, or you do not hold it." / "This session was before your seat was bought." / "This session can no longer be refunded." / "This seat was free, so there is nothing to refund for this session."
 
 **Probe further:** the first sentence joins two causes with "or". The learner can't tell which. **COPY** (P3).
 

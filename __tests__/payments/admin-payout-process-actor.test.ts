@@ -3,6 +3,7 @@
 /**
  * POST /api/admin/payouts/process disburses every APPROVED payout, whoever
  * approved it: the run takes no actor, so nothing it sends depends on who started it.
+ * A run always carries the typed PAY.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -50,12 +51,25 @@ it("runs the disbursement with no actor, so a payout the caller approved is sent
   (requireBackofficeSurface as jest.Mock).mockResolvedValue({
     session: { user: { id: "checker-admin", role: "ADMIN" } },
   });
-  const response = await post({ reason: "monthly disbursement run" });
+  const response = await post({
+    reason: "monthly disbursement run",
+    confirm: "PAY",
+  });
   expect(response.status).toBe(200);
   expect(processApprovedPayouts).toHaveBeenCalledWith({
     budgetMs: 8000,
     lockTtlMs: 120000,
   });
+});
+
+it("refuses a run without the typed PAY before any money moves or audit row", async () => {
+  (requireBackofficeSurface as jest.Mock).mockResolvedValue({
+    session: { user: { id: "admin-1", role: "ADMIN" } },
+  });
+  const response = await post({ reason: "monthly disbursement run" });
+  expect(response.status).toBe(400);
+  expect(processApprovedPayouts).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
 });
 
 it("does not process when admin authorization fails", async () => {

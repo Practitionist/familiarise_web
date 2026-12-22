@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useProvidedZone, useZonedFormat } from "@/lib/time/zoned-format";
@@ -108,6 +108,10 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import {
+  storedSessionNumbers,
+  makeUpOf,
+} from "@/lib/appointments/stored-session-numbers";
 import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
 import { useSubscriptionDropActions } from "./SubscriptionDropControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
@@ -403,6 +407,15 @@ export function AppointmentDetailClient({
       queryKey: ["appointment-detail", appointmentId],
     });
   };
+  // The viewer's own paid order, newest first: a seat bought again has an older, refunded one.
+  const ownSeatOrder = detail?.appointment.payments
+    .filter(
+      (p) => p.userId === session?.user?.id && p.paymentStatus === "SUCCEEDED",
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    )[0];
   // Per-session actions live on the session rows; the hooks run before the
   // loading and error returns below, so they take the read as it stands.
   const classActions = useClassSessionActions({
@@ -411,11 +424,22 @@ export function AppointmentDetailClient({
     expertProfileId: mapped?.vm.expertProfileId ?? null,
     sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
     role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
+    schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
+    seatPriceFree: ownSeatOrder?.priceFree === true,
     // A seat's unit depends on when it was bought; the copy says "one
     // session" rather than guess a list price.
     unitLabel: null,
     onChanged: refreshDetail,
   });
+  // A class names each session by its stored number; other kinds are numbered by date.
+  const classSessions = detail?.appointment.class
+    ? detail.appointment.occurrences
+    : undefined;
+  const storedNumbers = useMemo(
+    () => (classSessions ? storedSessionNumbers(classSessions) : undefined),
+    [classSessions],
+  );
   const returnActions = useSubscriptionReturnActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
@@ -875,13 +899,7 @@ export function AppointmentDetailClient({
     const row = classRows.find((r) => r.id === session.occurrenceId);
     if (!row?.hostCancelledAt || row.deletedAt) return null;
     if (row.seatsSettledAt) return "Cancelled by the host · refunded instead";
-    const makeUp = classRows.find(
-      (r) =>
-        r.ordinal === row.ordinal &&
-        r.id !== row.id &&
-        !isDeadOccurrence(r) &&
-        r.completionStatus !== "VOIDED",
-    );
+    const makeUp = makeUpOf(classRows, row);
     return makeUp
       ? `Cancelled by the host · make-up ${format(new Date(makeUp.startsAt), "EEE d MMM, h:mm a")}`
       : "Cancelled by the host · make-up owed";
@@ -1016,6 +1034,7 @@ export function AppointmentDetailClient({
           sessionsPerWeek={sessionsPerWeek}
           footnote={returnActions.footnote ?? dropActions.footnote}
           cancelledNote={classCancelledNote}
+          storedNumbers={storedNumbers}
           renderSessionFiles={
             isGroup && !resourcesWithheld
               ? (session) => (

@@ -6,6 +6,7 @@ import path from "node:path";
 
 // Runs the real script with Docker, Prisma and Jest replaced by stubs.
 const SCRIPT = path.join(__dirname, "../../scripts/dev/db-tier-local.sh");
+const HEAVY = path.join(__dirname, "../../scripts/dev/heavy.sh");
 const DOTENV = path.join(__dirname, "../../node_modules/dotenv");
 const MARKER = "fw-dbtier-jest-start";
 const SET_CLIENT = "CLIENT=node_modules/.prisma/client";
@@ -39,6 +40,8 @@ beforeAll(() => {
   bin = path.join(tmp, "bin");
   fs.mkdirSync(path.join(repo, "scripts/dev"), { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(repo, "scripts/dev/db-tier-local.sh"));
+  fs.copyFileSync(HEAVY, path.join(repo, "scripts/dev/heavy.sh"));
+  fs.chmodSync(path.join(repo, "scripts/dev/heavy.sh"), 0o755);
   fs.mkdirSync(path.join(repo, "prisma/sql"), { recursive: true });
   // A Windows checkout: the same schema with CRLF and unformatted spacing.
   fs.writeFileSync(
@@ -124,7 +127,7 @@ beforeAll(() => {
 
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const lock = () => path.join(tmp, "heavy.lock");
+const queue = () => path.join(tmp, "heavy");
 
 function runScript(args: string[], env: Record<string, string> = {}) {
   const log = path.join(tmp, `run-${Date.now()}.log`);
@@ -135,7 +138,7 @@ function runScript(args: string[], env: Record<string, string> = {}) {
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
-      FW_HEAVY_LOCK: lock(),
+      FW_HEAVY_DIR: queue(),
       STUB_ENV_OUT: envOut,
       STUB_CLIENTS: tmp,
       ...env,
@@ -231,6 +234,6 @@ describe("db-tier-local.sh", () => {
     expect(r.status).toBe(1);
     expect(r.stdout).toContain(message);
     expect(r.stdout).not.toContain("jest rc");
-    expect(fs.existsSync(lock())).toBe(false);
+    expect(fs.readdirSync(path.join(queue(), "run"))).toEqual([]);
   });
 });

@@ -468,6 +468,15 @@ describe("refundRailLine — one sentence per rail (#1675 X6)", () => {
       refundRailLine("GATEWAY", { ...amounts, estimatedRefundPaise: 0 }),
     ).toMatch(/^No refund at this notice/);
   });
+
+  it("names the sessions our own problem took, on the rail that pays them back", () => {
+    const line =
+      "₹1,000.00 of it is for 1 session lost to a problem on our side";
+    const quote = { ...amounts, outageSessions: 1, outageRefundPaise: 100_000 };
+    expect(refundRailLine("GATEWAY", quote)).toContain(line);
+    expect(refundRailLine("INTERNAL", quote)).toContain(line);
+    expect(refundRailLine("GATEWAY", amounts)).not.toContain("our side");
+  });
 });
 
 describe("managesGroupPlanAsNamedExpert", () => {

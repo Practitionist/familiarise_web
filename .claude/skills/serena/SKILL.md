@@ -96,7 +96,7 @@ These all hold module paths or names as plain strings, so neither the language s
 - **Scope queries to save time and memory.** Pass `relative_path` to `find_symbol` whenever you know the file or folder; a repo-wide search walks every file.
 - **Use Serena for reading, and only for single-symbol edits.** For edits, the built-in Edit tool and `rg` remain the default. Use `replace_symbol_body` only when replacing a whole function is clearer than a line edit.
 - **Do not trust the repo's Serena memories.** The files in `.serena/memories/` were last updated on 2026-03-31 and describe a stack the repo no longer has (they mention Stripe). `AGENTS.md`, the domain skills and the code are the source of truth.
-- **Run it from the main checkout or a worktree with `node_modules` symlinked.** The language server resolves types through `node_modules`. Without it, every import is unresolved and references come back incomplete.
+- **Run it from the main checkout or a worktree with its own `node_modules` (`scripts/dev/worktree.sh`).** The language server resolves types through `node_modules`. Without it, every import is unresolved and references come back incomplete.
 - **Subagents share the same Serena server.** A crash during one agent's query empties every other agent's results for the rest of the session. Give research agents rg and knip, and keep Serena for the orchestrator's targeted checks.
 
 ## Deprecated & Superseded Approaches

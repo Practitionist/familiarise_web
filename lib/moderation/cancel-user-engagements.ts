@@ -33,7 +33,7 @@ import { collaboratorUserIdsForEvent } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu";
 import { EMAIL_BUDGET_MS, sendAppointmentCancelledEmail } from "@/lib/email";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { isRefusal } from "@/lib/errors/refusal";
 import {
@@ -489,6 +489,7 @@ async function quoteModerationRefund(
     scheduledStarts: bookingCtx.scheduledStarts,
     nowMs: bookingCtx.quotedAtMs,
     alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+    outageVoids: bookingCtx.outageVoids,
     isSubscription: kind === "subscription",
     isConsultantInitiated: true,
     isFreeCreditFunded:
@@ -739,7 +740,7 @@ async function notifyExclusiveCancellation(
         attendeeUserIds: [engagement.consulteeUser?.id],
         cancelledBy: "Familiarise",
         reason: "Account moderation",
-        dashboardUrl: notificationHref(engagementOrgId, "appointments"),
+        dashboardUrl: appointmentItemHref(engagementAppointmentId),
       },
       EMAIL_BUDGET_MS.JOB,
     );

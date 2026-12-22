@@ -182,6 +182,8 @@ export async function orgFundingRefusal(
  */
 export interface OrgFundingGate {
   organizationId: string | null;
+  /** The organisation an organisation-funded booking's notice names as its payer. */
+  organizationName: string | null;
   billingAccountId: string | null;
   fundingSource: "PERSONAL" | "WALLET" | "INVOICE" | "LICENSE" | null;
   programAssignmentId: string | null;
@@ -210,6 +212,7 @@ export async function resolveOrgFunding(
   // WALLET/INVOICE/LICENSE org fails closed: we refuse rather than
   // silently bill the learner's card.
   let organizationId: string | null = null;
+  let organizationName: string | null = null;
   let billingAccountId: string | null = null;
   let fundingSource: "PERSONAL" | "WALLET" | "INVOICE" | "LICENSE" | null =
     null;
@@ -229,6 +232,7 @@ export async function resolveOrgFunding(
       where: { id: validatedData.organizationId },
       select: {
         id: true,
+        name: true,
         status: true,
         canSponsor: true,
         billingAccount: {
@@ -331,6 +335,7 @@ export async function resolveOrgFunding(
     }
 
     organizationId = org.id;
+    organizationName = org.name;
     callerMembershipId = callerMembership.id;
     billingAccountId = org.billingAccount?.id ?? null;
     fundingSource = org.billingAccount?.fundingSource ?? "PERSONAL";
@@ -412,6 +417,7 @@ export async function resolveOrgFunding(
 
   return {
     organizationId,
+    organizationName,
     billingAccountId,
     fundingSource,
     programAssignmentId,
