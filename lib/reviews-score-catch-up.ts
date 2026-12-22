@@ -9,10 +9,11 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { RETURNED_DISPUTE_STATUSES } from "@/lib/payments/refundable-balance";
-import { recomputeConsultantRating } from "@/lib/reviews";
+import {
+  recomputeConsultantRating,
+  SCORING_RULES_VERSION,
+} from "@/lib/reviews";
 
-/** A score stamped before this instant was computed under earlier scoring rules and is recomputed once. */
-const SCORING_RULES_CHANGED_AT = new Date("2026-12-20T00:00:00Z");
 /** A refund's transaction can commit after a recompute that began later than the refund's stamp. */
 const SETTLE_MARGIN = "5 minutes";
 /** Experts examined per statement; a run reads windows until its slice or its time is spent. */
@@ -21,7 +22,7 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
 export interface CatchUpReviewScoresResult {
-  /** Due experts this run tried. */
+  /** Experts due at the window read that this run tried; one a review write scored meanwhile is neither recomputed nor failed. */
   found: number;
   recomputed: number;
   failed: number;
@@ -32,39 +33,43 @@ export interface CatchUpReviewScoresResult {
 }
 
 /**
- * The next window of experts after `after`, by id, each with whether its score
- * is due: never computed, computed before the scoring rules changed, or older
- * than a refund reaching SUCCEEDED or a dispute reaching a returned ending on a
- * live review's booking. A credit given back always lands with a SUCCEEDED
- * refund row in the same transaction.
+ * Whether the score of expert `ep` is due: never computed, computed under an
+ * earlier SCORING_RULES_VERSION, or older than a refund reaching SUCCEEDED or a
+ * dispute reaching a returned ending on a live review's booking. A credit given
+ * back always lands with a SUCCEEDED refund row in the same transaction.
  */
+function dueSql(): Prisma.Sql {
+  const returned = [...RETURNED_DISPUTE_STATUSES];
+  return Prisma.sql`(
+    ep."ratingAggregatedAt" IS NULL
+    OR ep."scoringRulesVersion" < ${SCORING_RULES_VERSION}
+    OR EXISTS (
+      SELECT 1
+      FROM "ExpertReview" r
+      JOIN "Payment" p ON p."appointmentId" = r."appointmentId" AND p."deletedAt" IS NULL
+      WHERE r."expertProfileId" = ep.id AND r."deletedAt" IS NULL
+        AND (
+          EXISTS (
+            SELECT 1 FROM "Refund" f
+            WHERE f."paymentId" = p.id AND f.status = 'SUCCEEDED' AND f."deletedAt" IS NULL
+              AND f."updatedAt" > ep."ratingAggregatedAt" - ${SETTLE_MARGIN}::interval
+          )
+          OR EXISTS (
+            SELECT 1 FROM "Dispute" d
+            WHERE d."paymentId" = p.id AND d.status = ANY(${returned}::"DisputeStatus"[])
+              AND d."updatedAt" > ep."ratingAggregatedAt" - ${SETTLE_MARGIN}::interval
+          )
+        )
+    )
+  )`;
+}
+
+/** The next window of experts after `after`, by id, each with whether its score is due. */
 async function nextWindow(
   after: string | null,
 ): Promise<{ id: string; due: boolean }[]> {
-  const returned = [...RETURNED_DISPUTE_STATUSES];
   return prisma.$queryRaw<{ id: string; due: boolean }[]>(Prisma.sql`
-    SELECT ep.id, (
-      ep."ratingAggregatedAt" IS NULL
-      OR ep."ratingAggregatedAt" < ${SCORING_RULES_CHANGED_AT}
-      OR EXISTS (
-        SELECT 1
-        FROM "ExpertReview" r
-        JOIN "Payment" p ON p."appointmentId" = r."appointmentId" AND p."deletedAt" IS NULL
-        WHERE r."expertProfileId" = ep.id AND r."deletedAt" IS NULL
-          AND (
-            EXISTS (
-              SELECT 1 FROM "Refund" f
-              WHERE f."paymentId" = p.id AND f.status = 'SUCCEEDED' AND f."deletedAt" IS NULL
-                AND f."updatedAt" > ep."ratingAggregatedAt" - ${SETTLE_MARGIN}::interval
-            )
-            OR EXISTS (
-              SELECT 1 FROM "Dispute" d
-              WHERE d."paymentId" = p.id AND d.status = ANY(${returned}::"DisputeStatus"[])
-                AND d."updatedAt" > ep."ratingAggregatedAt" - ${SETTLE_MARGIN}::interval
-            )
-          )
-      )
-    ) AS due
+    SELECT ep.id, ${dueSql()} AS due
     FROM "ExpertProfile" ep
     WHERE ${after}::uuid IS NULL OR ep.id > ${after}::uuid
     ORDER BY ep.id
@@ -80,22 +85,34 @@ interface Pass {
   cursor: string | null;
 }
 
-/** One expert's recompute in its own Serializable transaction; false when it failed. */
+type Outcome = "recomputed" | "no-longer-due" | "failed";
+
+/**
+ * One expert's recompute in its own Serializable transaction, which first
+ * rechecks that the score is still due: a review write may have scored it since the window read.
+ */
 async function recomputeOne(
   id: string,
   now: Date,
   failures: RunFailureReporter,
-): Promise<boolean> {
+): Promise<Outcome> {
   try {
-    await withSerializableRetry(() =>
-      prisma.$transaction((tx) => recomputeConsultantRating(tx, id, now), {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      }),
+    return await withSerializableRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          const [row] = await tx.$queryRaw<{ due: boolean }[]>(Prisma.sql`
+            SELECT ${dueSql()} AS due FROM "ExpertProfile" ep WHERE ep.id = ${id}::uuid
+          `);
+          if (!row?.due) return "no-longer-due";
+          await recomputeConsultantRating(tx, id, now);
+          return "recomputed";
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
     );
-    return true;
   } catch (error) {
     failures.add("catchUpReviewScore", error, { expertProfileId: id });
-    return false;
+    return "failed";
   }
 }
 
@@ -112,8 +129,9 @@ async function workWindow(
     pass.cursor = id;
     if (!due) continue;
     pass.found += 1;
-    if (await recomputeOne(id, now, failures)) pass.recomputed += 1;
-    else pass.failed += 1;
+    const outcome = await recomputeOne(id, now, failures);
+    if (outcome === "recomputed") pass.recomputed += 1;
+    else if (outcome === "failed") pass.failed += 1;
   }
   return false;
 }

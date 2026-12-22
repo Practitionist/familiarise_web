@@ -75,6 +75,7 @@ import { supportScrubModels } from "../fixtures/support-erasure-models";
 import {
   endedCollaboratorModel,
   erasureClient,
+  lockReads,
   quietBookingModels,
 } from "../fixtures/erasure-scrub-models";
 
@@ -93,7 +94,7 @@ const tx = {
   collaborator: endedCollaboratorModel(),
   session: { findMany: jest.fn(async () => []), deleteMany: none() },
   sessionAccessLog: { updateMany: none() },
-  $queryRaw: jest.fn(async () => [{ ready: true }]),
+  $queryRaw: lockReads(),
   account: { deleteMany: none() },
   passkey: { deleteMany: none() },
   erasureRequest: { updateManyAndReturn: mockRequest },
@@ -132,7 +133,6 @@ describe("the revocation an erased co-host leaves owed", () => {
 
     expect(retryRows.map((row) => [row.erasureRequestId, row.planId])).toEqual([
       ["er-1", "wp-1"],
-      ["er-1", "principal:u1"],
     ]);
     expect(retryRows.some((row) => row.kind === "COLLAB_REVOKE")).toBe(false);
   });

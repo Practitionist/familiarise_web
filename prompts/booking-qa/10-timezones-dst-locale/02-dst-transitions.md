@@ -24,7 +24,7 @@ Salvaged from old `e2e-booking-agent-015` (New York expert across DST): its Phas
 
 1. As B1 (IST), with H3's page open on the week of Mon 2027-03-08, read Monday's first and last start. Repeat for the week of Mon 2027-03-15.
 2. From the page, call `GET /api/scheduling/availability-with-allocation/[H3 cid]?startDateInUtc=2027-03-08T00:00:00Z&endDateInUtc=2027-03-09T12:00:00Z&timezone=America/New_York` and the same for 2027-03-15/16. Then the 15 March read with `timezone=Asia/Kolkata`.
-3. As H3, read their own grid (Manage timings of any H3 booking, or the allocate page of a pending H3 request) for both weeks.
+3. As H3, read their own grid (the reschedule page of any H3 booking, Manage timings of an unsold H3 webinar or class, or the allocate page of a pending H3 request) for both weeks.
 
 **Expect:**
 

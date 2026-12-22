@@ -16,6 +16,7 @@ import {
   averageFirstResponseMs,
   compareCasesBySla,
   countSlaBreaches,
+  followUpPendingWhere,
   inboxBadgeFilters,
   inboxCaseWhere,
   inboxPaymentKey,
@@ -47,7 +48,10 @@ function inboxWhere(
   return inboxCaseWhere(
     filters,
     new Date(),
-    statutoryStillBinds(),
+    {
+      statutory: statutoryStillBinds(),
+      followUp: followUpPendingWhere(prisma.supportCase.fields.resolvedAt),
+    },
     searchPaymentId,
   );
 }

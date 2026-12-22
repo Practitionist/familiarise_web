@@ -1,13 +1,15 @@
 /**
- * Brings the `default` call type's grants to the contract
- * (`intendedDefaultCallTypeGrants`): `user` and `guest` hold nothing, since the join
- * route admits every participant as `call_member` or `co_presenter` before the client
- * reads the call; `call_member` loses end-call, recordings, transcripts, every billable
- * permission and every structural or moderation grant in any scope, and keeps
- * `mute-users-owner` and `pin-call-track-owner` for the host's Mute all. The run
- * saves a recovery snapshot before it writes and then checks the whole grant map and
+ * Brings the `default` call type to the contract (`lib/stream/control-plane-contract.ts`):
+ * it creates a missing custom call role, then writes the grants. The full run stores
+ * exactly `intendedDefaultCallTypeGrants`, so it also removes every grant the contract
+ * does not list, including the creator's `-owner` mute and pin: run it only once the
+ * join route writes `host` and `viewer` and no call a person created is still open.
+ * `--additive` creates the roles and adds the missing grants, and removes nothing.
+ * Every write saves a recovery snapshot first and then checks the whole grant map and
  * the settings against what it meant to store.
  *
+ *   npx tsx scripts/stream/ensure-call-type-grants.ts --additive
+ *   npx tsx scripts/stream/ensure-call-type-grants.ts --apply --additive
  *   npx tsx scripts/stream/ensure-call-type-grants.ts
  *   npx tsx scripts/stream/ensure-call-type-grants.ts --apply --routes-are-deployed
  *   npx tsx scripts/stream/ensure-call-type-grants.ts --apply --restore-user-join
@@ -22,18 +24,22 @@ import {
 } from "../../lib/stream-client";
 import { CALL_MEMBER_ROLE, STREAM_CALL_TYPE } from "../../lib/stream/call-cid";
 import { canonical } from "../../lib/stream/config-fingerprint";
-import { anyOpenCallMemberHolds } from "./backfill-call-member-role";
+import { openCallMembersCanJoin } from "../backfill/backfill-call-member-role";
 import {
+  CUSTOM_CALL_ROLES,
   END_CALL,
   JOIN_CALL,
   NON_MEMBER_CALL_ROLES,
   READ_CALL,
+  additiveDefaultCallTypeGrants,
   grantDifferences,
   intendedDefaultCallTypeGrants,
 } from "../../lib/stream/control-plane-contract";
 
 export interface EnsureCallTypeGrantsOptions {
   apply: boolean;
+  /** Create roles and add grants only; `restore` wins when both are set. */
+  additive?: boolean;
   restore: boolean;
   deployConfirmed: boolean;
 }
@@ -41,6 +47,7 @@ export interface EnsureCallTypeGrantsOptions {
 function parseArgs(argv: string[]): EnsureCallTypeGrantsOptions {
   return {
     apply: argv.includes("--apply"),
+    additive: argv.includes("--additive"),
     restore: argv.includes("--restore-user-join"),
     deployConfirmed:
       argv.includes("--routes-are-deployed") ||
@@ -49,13 +56,20 @@ function parseArgs(argv: string[]): EnsureCallTypeGrantsOptions {
   };
 }
 
+/** A run that removes no grant can lock nobody out, so it needs neither pre-flight check. */
+function onlyAdds(opts: EnsureCallTypeGrantsOptions): boolean {
+  return opts.restore || opts.additive === true;
+}
+
 function requireDeployConfirmation(opts: EnsureCallTypeGrantsOptions): boolean {
-  if (!opts.apply || opts.restore || opts.deployConfirmed) return true;
+  if (!opts.apply || onlyAdds(opts) || opts.deployConfirmed) return true;
 
   console.error(
     "\n🛑 Refusing to apply.\n" +
-      "\nThis write depends on POST /api/meetings/[meetingId]/join and POST /api/meetings/[meetingId]/end serving production traffic.\n" +
-      "\nDeploy first. Confirm the route is live. Then re-run with:\n" +
+      "\nThis write depends on POST /api/meetings/[meetingId]/join and POST /api/meetings/[meetingId]/end serving production traffic, and on the join route giving hosts `host` and group learners `viewer`: a call created by a person loses its creator's Mute all.\n" +
+      "\nTo add the missing roles and grants without removing any:\n" +
+      "  npx tsx scripts/stream/ensure-call-type-grants.ts --apply --additive\n" +
+      "\nDeploy first. Confirm the routes are live. Then re-run with:\n" +
       "  npx tsx scripts/stream/ensure-call-type-grants.ts --apply --routes-are-deployed\n" +
       "\nIf you get it wrong, the rollback is:\n" +
       "  npx tsx scripts/stream/ensure-call-type-grants.ts --apply --restore-user-join\n",
@@ -78,15 +92,15 @@ function formatAffectedCallsSuffix(calls: string[]): string {
  */
 const LOCKOUT_SCAN_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
-async function requireSomeoneHoldsMemberRole(
+async function requireMembersCanJoin(
   client: ReturnType<typeof getStreamVideoClient>,
   opts: EnsureCallTypeGrantsOptions,
 ): Promise<boolean> {
-  if (!opts.apply || opts.restore) return true;
+  if (!opts.apply || onlyAdds(opts)) return true;
 
-  let scan: Awaited<ReturnType<typeof anyOpenCallMemberHolds>>;
+  let scan: Awaited<ReturnType<typeof openCallMembersCanJoin>>;
   try {
-    scan = await anyOpenCallMemberHolds(client, CALL_MEMBER_ROLE, {
+    scan = await openCallMembersCanJoin(client, {
       createdSince: new Date(Date.now() - LOCKOUT_SCAN_WINDOW_MS),
     });
   } catch (err) {
@@ -104,15 +118,15 @@ async function requireSomeoneHoldsMemberRole(
     return true;
   }
 
-  if (scan.found) return true;
+  if (scan.allCanJoin) return true;
 
   console.error(
     `\n🛑 Refusing to apply.\n` +
       `\nScanned ${scan.callsScanned} open call(s). ${scan.membersMissingRole} member(s)` +
-      `\nacross ${scan.callsWithUncoveredMembers.length} call(s) do NOT hold \`${CALL_MEMBER_ROLE}\`.` +
+      `\nacross ${scan.callsWithUncoveredMembers.length} call(s) do NOT hold a role that can join.` +
       formatAffectedCallsSuffix(scan.callsWithUncoveredMembers) +
       `\n\nBackfill the role first, then re-run:` +
-      `\n  npx tsx scripts/stream/backfill-call-member-role.ts --apply\n`,
+      `\n  npx tsx scripts/backfill/backfill-call-member-role.ts --apply\n`,
   );
   return false;
 }
@@ -140,19 +154,29 @@ function computeRestoredGrants(
 
 function computeUpdatedGrants(
   existingGrants: Record<string, string[]>,
-  restore: boolean,
+  opts: EnsureCallTypeGrantsOptions,
 ): Record<string, string[]> {
-  return restore
-    ? computeRestoredGrants(existingGrants)
+  if (opts.restore) return computeRestoredGrants(existingGrants);
+  return opts.additive
+    ? additiveDefaultCallTypeGrants(existingGrants)
     : intendedDefaultCallTypeGrants(existingGrants);
 }
 
-function logGrantChanges(
-  existingGrants: Record<string, string[]>,
-  grants: Record<string, string[]>,
-): void {
+/** Stream rejects a grant written for a custom role that does not exist, so roles come first. */
+async function missingCustomRoles(
+  client: ReturnType<typeof getStreamVideoClient>,
+  opts: EnsureCallTypeGrantsOptions,
+): Promise<string[]> {
+  if (opts.restore) return [];
+  const { roles } = await client.listRoles();
+  const existing = new Set(roles.map((r) => r.name));
+  return CUSTOM_CALL_ROLES.filter((role) => !existing.has(role));
+}
+
+function logChanges(missingRoles: string[], grantChanges: string[]): void {
   console.log(`Call type: ${STREAM_CALL_TYPE}`);
-  for (const change of grantDifferences(existingGrants, grants)) {
+  for (const role of missingRoles) console.log(`  create role ${role}`);
+  for (const change of grantChanges) {
     const [role, perm] = change.split(":");
     console.log(
       perm.startsWith("-")
@@ -235,21 +259,21 @@ export async function ensureCallTypeGrants(
 
   const client = getStreamVideoClient();
 
-  if (!(await requireSomeoneHoldsMemberRole(client, opts))) return 1;
+  if (!(await requireMembersCanJoin(client, opts))) return 1;
   const existing = await client.video.getCallType({ name: STREAM_CALL_TYPE });
 
-  const before = JSON.stringify(existing.grants, null, 2);
-  const grants = computeUpdatedGrants(existing.grants, opts.restore);
-  const after = JSON.stringify(grants, null, 2);
+  const missingRoles = await missingCustomRoles(client, opts);
+  const grants = computeUpdatedGrants(existing.grants, opts);
+  const grantChanges = grantDifferences(existing.grants, grants);
 
-  if (before === after) {
+  if (missingRoles.length === 0 && grantChanges.length === 0) {
     console.log(
-      `✅ call type "${STREAM_CALL_TYPE}" already has the desired grants — no change`,
+      `✅ call type "${STREAM_CALL_TYPE}" already has the desired roles and grants — no change`,
     );
     return 0;
   }
 
-  logGrantChanges(existing.grants, grants);
+  logChanges(missingRoles, grantChanges);
 
   if (!opts.apply) {
     console.log("\n(dry run — re-run with --apply to write this to Stream)");
@@ -257,6 +281,7 @@ export async function ensureCallTypeGrants(
   }
 
   const snapshotPath = saveRecoverySnapshot(existing);
+  for (const name of missingRoles) await client.createRole({ name });
   await client.video.updateCallType({ name: STREAM_CALL_TYPE, grants });
   const verify = await client.video.getCallType({ name: STREAM_CALL_TYPE });
 

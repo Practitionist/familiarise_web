@@ -12,37 +12,9 @@
  * request-hold-hygiene.test.ts.
  */
 
-jest.mock("../../lib/prisma", () => {
-  const tx = {
-    payment: { findUnique: jest.fn(), updateMany: jest.fn() },
-    appointmentOccurrence: {
-      updateManyAndReturn: jest.fn(),
-      findMany: jest.fn(),
-      update: jest.fn(),
-      count: jest.fn(),
-    },
-    // #1775 — the lapse core re-reads the live wrapper inside the tx.
-    appointment: { updateMany: jest.fn(), findFirst: jest.fn() },
-    appointmentParticipant: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    // #1732 — the lapsed-link cohort now reads subscriptions too.
-    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
-    bookingStatusHistory: { create: jest.fn() },
-    bookingUtilization: { findUnique: jest.fn(async () => null) },
-  };
-  const client = {
-    ...tx,
-    appointment: { ...tx.appointment, findMany: jest.fn() },
-    consultation: { ...tx.consultation, findMany: jest.fn() },
-    mentorship: { ...tx.mentorship, findMany: jest.fn() },
-    emailOutbox: { findMany: jest.fn() },
-    $transaction: jest.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
-    __tx: tx,
-  };
-  return { __esModule: true, default: client };
-});
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/abandoned-payments-db").abandonedPaymentsDb(),
+);
 jest.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: jest.fn(),
 }));
@@ -189,22 +161,31 @@ describe("remindApprovalPaymentsDue", () => {
     expect(result.errors[0]).toMatch(/without its guard row/);
   });
 
-  it("bounds the pass by one limit across both kinds, oldest first", async () => {
-    db.consultation.findMany.mockResolvedValue([
-      reminderCandidate("cons_new", 1000),
-      reminderCandidate("cons_old", 3000),
-    ]);
-    db.mentorship.findMany.mockResolvedValue([
-      {
-        ...reminderCandidate("sub_mid", 2000),
-        mentorshipPlan: { expertProfile: consultantUser },
-      },
-    ]);
+  it("bounds each bite by one limit across both kinds, oldest first, and a later bite takes the rest", async () => {
+    // Each read honours the run's seen-id exclusion, as the database does.
+    const unseen =
+      <T extends { id: string }>(rows: T[]) =>
+      async (args: { where: { id?: { notIn: string[] } } }) =>
+        rows.filter((row) => !(args.where.id?.notIn ?? []).includes(row.id));
+    db.consultation.findMany.mockImplementation(
+      unseen([
+        reminderCandidate("cons_new", 1000),
+        reminderCandidate("cons_old", 3000),
+      ]),
+    );
+    db.mentorship.findMany.mockImplementation(
+      unseen([
+        {
+          ...reminderCandidate("sub_mid", 2000),
+          mentorshipPlan: { expertProfile: consultantUser },
+        },
+      ]),
+    );
     const result = await remindApprovalPaymentsDue({ limit: 2 });
-    expect(result.totalProcessed).toBe(2);
+    expect(result.totalProcessed).toBe(3);
     expect(
       mockSendPaymentLinkEmail.mock.calls.map((c) => c[0].paymentId),
-    ).toEqual(["pay_cons_old", "pay_sub_mid"]);
+    ).toEqual(["pay_cons_old", "pay_sub_mid", "pay_cons_new"]);
   });
 
   it("never reminds after payment or after expiry", async () => {

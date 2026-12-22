@@ -18,14 +18,14 @@ All doors: step-up (15 min), reason 5–1,000 chars, one `OpsActionLog` row, `co
 
 ## Numbers (grep before changing)
 
-- `STAFF_REFUND_PER_PAYMENT_PAISE = 500_000` (₹5,000), `STAFF_REFUND_ROLLING_PAISE = 5_000_000` (₹50,000), `STAFF_REFUND_ROLLING_WINDOW_MS` 24 h, lock TTL 120 s — limits in `lib/support/staff-refund-limits.ts` (client-safe), enforced in `lib/support/money-policy.ts`.
+- `STAFF_REFUND_PER_PAYMENT_PAISE = 500_000` (₹5,000), `STAFF_REFUND_ROLLING_PAISE = 3_000_000` (₹30,000), `STAFF_REFUND_ROLLING_WINDOW_MS` 24 h, lock TTL 120 s — limits in `lib/support/staff-refund-limits.ts` (client-safe), enforced in `lib/support/money-policy.ts`.
 - No door waits for a second admin and none counts ADMIN rows; an ADMIN may approve a remedy they recommended (`docs/decisions/2026-12-15-one-admin-decides.md`).
-- `BOUNDED_REFUND_ACTIONS` = `support.refund.review`, `appointment.cancel.platform`; the rolling cap sums `after.movedPaise` from these rows.
+- `BOUNDED_REFUND_ACTIONS` = `support.refund.review`, `appointment.cancel.platform`; the rolling cap sums, per row, the larger of `after.movedPaise` and `after.reservedPaise`. A STAFF door writes its row REQUESTED with `reservedPaise` under the staff lock before money can move (`recordIntent`), clears it to 0 only on success with a readable moved amount or a typed 4xx refusal, and passes `reservingOpsActionId` to any limit check run after the reservation so that row is not counted twice.
 - Escalation for refund exposure at ≥ 50,000 paise (₹500) — `decideEscalation()` in `lib/support/escalation.ts`.
 
 ## Rules
 
-- Per-payment `priorPaise` = `committedSupportPaiseByPayment()`: live non-remedy refunds + approved, unvoided remedies. Any new refund door that STAFF can use must price with it and call `assertBoundedRefund()`, then log `movedPaise`. Price a credit restoration at its credit value with `remedyValuePaise()` (`creditStillUsedPaise` on the `CREDITS` rail), for the per-payment limit and the rolling limit alike, never at the recommendation's cash amount.
+- Per-payment `priorPaise` = `committedSupportPaiseByPayment()`: live non-remedy refunds + approved, unvoided remedies. Any new refund door that STAFF can use must price with it and call `assertBoundedRefund()`, reserve the priced paise on its audit row before money can move, then log `movedPaise`. Price a credit restoration at its credit value with `remedyValuePaise()` (`creditStillUsedPaise` on the `CREDITS` rail), for the per-payment limit and the rolling limit alike, never at the recommendation's cash amount.
 - Release the staff lock (`lockStaffRefunds()`) in a door's failure path only when `refusedBeforeMoney(error)` is true (a typed status below 500); otherwise keep it to its TTL, as the platform cancel door does.
 - The review claim is a compare-and-set on `decidedAt IS NULL`, guarded by `expectedRefundablePaise`, not by the case `updatedAt`. Keep it that way so an approval survives case activity.
 - Refunds go through `refundBookingPayment()` with `dedupeKey: case-recommendation:<id>`, `supportRecommendationId`, `keepSeat: !releasesSeat`, and no amount for credit-funded (`free_`) payments. Never call the gateway directly. `releasesSeat` marks the funded participant `REFUNDED` after the refund is sent; it never cancels the booking (use the platform cancel door).

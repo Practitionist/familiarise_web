@@ -257,7 +257,10 @@ revalidated into place. A free cell outside an accepted co-host's published hour
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
 may see names): it is labelled and not selectable, because the allocator
 refuses a webinar or class time a co-host has not published
-(`[COLLABORATOR_SCHEDULE]`). A cell that
+(`[COLLABORATOR_SCHEDULE]`). The host's `override` does not lift that refusal:
+it waives the host's own published hours and no one else's
+(`validateCollaboratorSchedulesAndConflicts` in
+`utils/scheduling-engine/ScheduleValidationService.ts`). A cell that
 starts later than `MAX_BOOKING_HORIZON_DAYS` (90, `lib/booking/lead-time.ts`)
 is flagged `beyondHorizon` ("Too far ahead", not selectable) for a 1:1 session,
 request or trial, placed or moved; a subscription's plan weeks, a webinar and a
@@ -354,11 +357,15 @@ dead end. The consultee learns of it through the Novu workflow
 `appointment-partially-scheduled`. By hand (`assertPickedSessionCount` in
 `lib/booking/allocation/counts.ts`) a short pick is accepted on a fresh
 allocation and on a top-up, never while released sessions are being re-placed
-or an in-progress plan is re-planned, which want an exact count. The grid's
-"Save N now" sends it for a mentorship only: the server makes a mentorship's
-later save a top-up by itself (`isSubscriptionTopUp`), while a class is a
-top-up only when the caller sends `topUp`, which the grid never does, so a
-later class save from the grid re-plans instead of adding.
+or an in-progress plan is re-planned, which want an exact count.
+The partial-offer dialog offers the partial save for a mentorship and for a
+class. A class saved in part is added to by its next save while it is unsold
+(the allocator derives the add from the sessions it holds; see the booking
+skill's class rows), so the class dialog offers "Schedule N now" and says the
+rest can be added later from Timings and that the class cannot be sold until
+every session is scheduled (`CLASS_NOT_SCHEDULED` at checkout). The tray's
+"Save N now", a short pick by hand, is offered for a mentorship only. The phone
+button (`MobileAutoSchedule`) exists for a consultation and a mentorship only.
 
 The allocator lives in `lib/booking/allocation/`. `allocate` (`allocate.ts`) routes to
 one file per mode: `modes/auto.ts` (`autoAllocate`), `modes/manual.ts`
@@ -374,13 +381,13 @@ request keeps its time for every approver. `manualAllocate` computes
 `heldIntervalStartsOf(existingAppointments)`, passes it as `heldSlotStarts` to
 `ScheduleValidationService`, and runs `assertSlotsStillPublished` on only the
 new times, unless the caller may and does set `override` (the expert or
-staff), which skips that check for new times too. The same flag skips the
-accepted co-hosts' published hours on a webinar or class
-(`validateCollaboratorSchedulesAndConflicts`), though never their busy time, so
-the only screen that sets it is the allocate page's "Place outside my hours",
-which places a 1:1 or a mentorship (`TimePickerPolicy.placesOutsideHours`) and
-sends it only while a pick sits on closed time; Manage timings never offers or
-sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
+staff), which skips that check for new times too. The override covers the
+host's own hours only: an accepted co-host's published hours and busy time are
+checked whether or not it is set. On the grid it is set only by the allocate
+page's "Place outside my hours", which places a 1:1 or a mentorship
+(`TimePickerPolicy.placesOutsideHours`) and sends it only while a pick sits on
+closed time; the grid on Manage timings never offers or sends it, and the
+class weekly-pattern form always sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
 and takes no `override` argument. Do not add a re-check of held times against
 published hours at approval, and do not read an unchecked request door as
 acceptable. A consultation validator has no same-day rule: one consecutive
@@ -411,6 +418,18 @@ party. A client must branch on `errorCode`, never on the message wording: only
 `ALREADY_ALLOCATED` closes the dialog and drops the row; every other code keeps
 the dialog open and refetches the grid, because the underlying request is still
 live and retriable.
+
+The check before the write is not part of that family: a picked time it finds
+outside the rules is a 400 `VALIDATION_ERROR` with one plain sentence
+(`validationRefusal` in `lib/booking/allocation/refusal-copy.ts`). When a
+by-hand save is refused there as a booked time (`[CONFLICT]`, the host's
+calendar or the learner's), the 400 also names the booked picks in
+`takenSlotStarts`, from the validator's structured `conflicts`. The grid treats
+named times alike at either status (`classifyAllocationFailure` in
+`hooks/scheduling/useScheduling.ts`): those picks leave the selection, the other
+picks stay, the toast names the times and the grid refetches. The status stays
+400 because every mode's pre-save refusal is one, and clients read a 409 as "the
+calendar moved under a valid request".
 
 Every session start obeys one lead-time contract, `leadMsFor(purpose, { settled })`
 in `lib/booking/lead-time.ts`: `book` (an instant checkout) is 15 minutes;
@@ -653,6 +672,15 @@ auto-mode allocation of a consultation or subscription, with `topUp` (and
 
 ## Deprecated & Superseded Approaches
 
+- **No partial save for a class.** While a class's next save re-planned it, the
+  grid's "Only N of M sessions fit" dialog placed nothing for a class and
+  pointed to Availability. An unsold class is now added to, so it gets the
+  mentorship's offer.
+- **An override that also waived co-hosts' published hours.** `override` used
+  to skip the co-hosts' published-hours check along with the host's, so a host
+  could place a webinar or class session at a time a co-host had not published.
+  It now skips only the host's own check; staff get no way round a co-host's
+  hours either.
 - **The Open hours | Full day toggle (`openHoursWindow`), fixed 24 px rows
   (`GRID_ROW_PX`) and the legend in the tray.** Retired; the current rules are
   in §7 and the record is in `docs/calendar/allocate-heatmap-ux.md`.

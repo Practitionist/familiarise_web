@@ -11,7 +11,7 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 | Allocate | `/dashboard/consultant/[cid]/requests/[rid]/allocate` | "Save times" (grid tray: "Save picked times") | "Choose the times for this booking. Green is free for both of you; anything else is already taken." | 15 min settled, 2 h unpaid |
 | Consultee reschedule | `/dashboard/consultee/[uid]/appointments/[aid]/reschedule` | "Request this time" | "Green means your consultant is free — choosing one of those confirms straight away. Anything else is sent to them to approve." | 24 h |
 | Consultant reschedule | `/dashboard/consultant/[cid]/appointments/[aid]/reschedule` | "Propose this time" | "Green means you are free. Whatever you propose is sent to the consultee to accept." | 24 h |
-| Manage timings | `/dashboard/consultant/[cid]/appointments/[aid]/timings` | "Save timings" | "Choose when this runs. Green is free on your calendar; anything else is already taken." | 15 min |
+| Manage timings (a webinar or class; a consultation's or mentorship's link shows the Reschedule pointer while a confirmed session has not ended, and otherwise goes to Allocate) | `/dashboard/consultant/[cid]/appointments/[aid]/timings` | "Save timings" | "Choose when this runs. Green is free on your calendar; anything else is already taken." | 15 min |
 | Free rebook (outage) | `/dashboard/consultee/[uid]/appointments/[aid]/rebook` | "Rebook free" | "Green means your expert is free. Choosing a time confirms it straight away, at no charge." | 15 min |
 
 ## HM-42 — Allocate surface (desktop) end to end, without saving
@@ -60,13 +60,21 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 
 ## HM-45 — Manage timings surface
 
-**Why it matters:** the host re-plans an unsold or 1:1 booking here; for sold group events it must refuse (05/06 own that).
+**Why it matters:** the host re-plans an unsold webinar or class here; for sold group events it must refuse (05/06 own that), and a 1:1 booking's link must lead on to the page that owns it, never to a second grid or a Not found.
 
-**Steps:** as H1 open F-BUSY's Manage timings at 1440×900 and 1024×768 and 390×844.
+**Steps:**
 
-**Expect:** hint "Choose when this runs. Green is free on your calendar; anything else is already taken."; "This booking" block on Tue D+1 18:00; submit "Save timings"; no "Place outside my hours" checkbox and no "Save N now" in the tray. At 390×844 the desktop-only notice: "Please access this on desktop for now" / "Choosing times needs a wider screen than this one. Everything else in your dashboard works here."
+1. As its host, open an unsold scheduled webinar's Manage timings (`qa-WE-06` once 05 has run; else BLOCKED for this step) at 1440×900 and 1024×768 and 390×844.
+2. As H1 open `/dashboard/consultant/[H1 cid]/appointments/[F-BUSY aid]/timings` (a confirmed consultation whose session is still ahead).
+3. As H1 open `/dashboard/consultant/[H1 cid]/appointments/[G-REQ aid]/timings` (a pending request with held times only).
 
-**Probe further:** what does saving a new time here do to B3: move instantly, or a proposal? The page should say. 03 tests the outcome.
+**Expect:**
+
+- Step 1: hint "Choose when this runs. Green is free on your calendar; anything else is already taken."; the webinar's session as a "This booking" block; submit "Save timings"; no "Place outside my hours" checkbox and no "Save N now" in the tray. At 390×844 the desktop-only notice: "Please access this on desktop for now" / "Choosing times needs a wider screen than this one. Everything else in your dashboard works here."
+- Step 2: no grid. "This booking already has a time. Use Reschedule to move it." with a **Reschedule** link to `…/appointments/[F-BUSY aid]/reschedule`. If F-BUSY's session has already ended when you run this, the URL redirects to `…/requests/[F-BUSY rid]/allocate?type=consultation` instead, and that page shows the same sentence and link; that redirect is expected, not a failure (a mentorship in the same state lands on its allocate grid).
+- Step 3: the browser lands on `/dashboard/consultant/[H1 cid]/requests/[G-REQ rid]/allocate?type=consultation` (the allocate grid, with B2's busy time greyed).
+
+**Probe further:** Not found on step 2 or 3, or a grid titled "Manage timings" for a consultation or mentorship, is a **BUG** (P2). G-SUB's `…/timings` URL must land on its allocate page with `?type=subscription`.
 
 ## HM-46 — Free rebook surface (outage-voided session)
 
@@ -166,7 +174,7 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 
 **Why it matters:** the grid must render in the profile zone everywhere; one surface following the browser shows wrong times.
 
-**Steps:** `emulate` the browser zone to `Pacific/Auckland`. As H1 (profile IST) open G-SUB allocate, F-BUSY manage timings, F-BUSY consultant reschedule; as B3 (profile Los Angeles) open F-BUSY consultee reschedule. Read F-BUSY's block time on each. Reset emulation.
+**Steps:** `emulate` the browser zone to `Pacific/Auckland`. As H1 (profile IST) open G-SUB allocate, F-BUSY consultant reschedule; as B3 (profile Los Angeles) open F-BUSY consultee reschedule. Read F-BUSY's block time on each. Reset emulation.
 
 **Expect:** H1's surfaces show 18:00 (IST); B3's shows 04:30 (PST). The zone switch offers "Use my device's time zone" (Auckland) on each. Any surface showing Auckland time by default is a FAIL (P1, false time).
 

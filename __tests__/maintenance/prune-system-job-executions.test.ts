@@ -68,6 +68,8 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     ),
     $executeRaw: (...args: unknown[]) => executeRaw(...args),
+    // No campaign recipient is waiting on an outbox outcome.
+    $queryRaw: async () => [],
     $disconnect: jest.fn(),
   },
 }));

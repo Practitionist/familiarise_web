@@ -43,10 +43,6 @@ jest.mock("../../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
   mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
 }));
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-}));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
   withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,

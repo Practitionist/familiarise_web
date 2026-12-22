@@ -156,6 +156,7 @@ export const POST = withOpsAction(
             policy,
             row.recipient,
             byId.get(policy.userId) ?? null,
+            row.emailType,
           ) !== null;
         if (policyRefused || suppressed.has(normaliseEmail(row.recipient))) {
           throw new OpsRefusal(

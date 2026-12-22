@@ -3,15 +3,17 @@
  *
  * Runs:
  *   1. ensureAppSettings (`guest_user_creation_disabled: true`, `enable_hook_payload_compression: false`)
- *   2. ensureCallTypeGrants (`default`: `user` and `guest` hold nothing; admitted roles hold no structural, billable or transcript grant)
+ *   2. ensureCallTypeGrants (creates the custom call roles; on `default` each call role holds exactly its allow-list and `user` and `guest` hold nothing)
  *   3. hardenUnusedTypes (unused call and chat types grant end users nothing)
  *   4. ensureDefaultCallTypeSettings (`session.inactivity_timeout_seconds: 300` on `default`)
- *   5. ensureCoPresenterRole (custom `co_presenter` role and its grants on `default`)
- *   6. ensureChatTypeGrants (`messaging`, `team`: `user` creates no channel and holds no channel-owner grant; `channel_moderator` loses ban, slow mode, settings, freeze and member grants)
- *   7. ensureChatReminders (`reminders` + `read_events` on `messaging`, app `reminders_interval: 1800`)
+ *   5. ensureChatTypeGrants (`messaging`, `team`: `user` creates no channel and holds no channel-owner grant; `channel_moderator` loses ban, slow mode, settings, freeze and member grants)
+ *   6. ensureChatReminders (`reminders` + `read_events` on `messaging`, app `reminders_interval: 1800`)
+ *
+ * Until the join route writes `host` and `viewer`, pass `--additive`, so step 2 removes no grant.
  *
  * Usage:
- *   npx tsx scripts/stream/ensure.ts
+ *   npx tsx scripts/stream/ensure.ts --additive
+ *   npx tsx scripts/stream/ensure.ts --apply --additive
  *   npx tsx scripts/stream/ensure.ts --apply --confirm-join-route-deployed
  */
 import "dotenv/config";
@@ -20,16 +22,11 @@ import {
   getStreamVideoClient,
   isStreamConfigured,
 } from "@/lib/stream-client";
+import { STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
 import {
-  CO_PRESENTER_CALL_ROLE,
-  STREAM_CALL_TYPE,
-} from "@/lib/stream/call-cid";
-import {
-  CO_PRESENTER_GRANTS,
   TARGET_CHAT_REMINDERS,
   TARGET_INACTIVITY_TIMEOUT_SECONDS,
   chatReminderFindings,
-  matchesCoPresenterGrants,
 } from "@/lib/stream/control-plane-contract";
 import { ensureAppSettings } from "./ensure-app-settings";
 import { ensureCallTypeGrants } from "./ensure-call-type-grants";
@@ -38,12 +35,14 @@ import { hardenUnusedTypes } from "./harden-unused-types";
 
 export interface EnsureOptions {
   apply: boolean;
+  additive: boolean;
   deployConfirmed: boolean;
 }
 
 function parseArgs(argv: string[]): EnsureOptions {
   return {
     apply: argv.includes("--apply"),
+    additive: argv.includes("--additive"),
     deployConfirmed:
       argv.includes("--routes-are-deployed") ||
       argv.includes("--join-route-is-deployed") ||
@@ -113,63 +112,6 @@ export async function ensureDefaultCallTypeSettings(opts: {
   return 0;
 }
 
-export async function ensureCoPresenterRole(opts: {
-  apply: boolean;
-}): Promise<number> {
-  if (!isStreamConfigured()) {
-    console.error(
-      "Stream is not configured — set STREAM_API_KEY and STREAM_API_SECRET",
-    );
-    return 1;
-  }
-
-  const client = getStreamVideoClient();
-  const { roles } = await client.listRoles();
-  const roleExists = roles.some((r) => r.name === CO_PRESENTER_CALL_ROLE);
-  const before = await client.video.getCallType({ name: STREAM_CALL_TYPE });
-  const grantsMatch = matchesCoPresenterGrants(
-    before.grants[CO_PRESENTER_CALL_ROLE],
-  );
-
-  console.log(
-    `\nRole '${CO_PRESENTER_CALL_ROLE}': ${roleExists ? "exists" : "missing"}; grants on '${STREAM_CALL_TYPE}': ${grantsMatch ? "match" : "differ"}`,
-  );
-  if (roleExists && grantsMatch) {
-    console.log(
-      `\n✅ ${CO_PRESENTER_CALL_ROLE} is already in place — no change.`,
-    );
-    return 0;
-  }
-  if (!opts.apply) {
-    console.log("\n(dry run — re-run with --apply to write this to Stream)");
-    return 0;
-  }
-
-  if (!roleExists) await client.createRole({ name: CO_PRESENTER_CALL_ROLE });
-  if (!grantsMatch) {
-    await client.video.updateCallType({
-      name: STREAM_CALL_TYPE,
-      grants: {
-        ...before.grants,
-        [CO_PRESENTER_CALL_ROLE]: CO_PRESENTER_GRANTS,
-      },
-    });
-  }
-
-  const after = await client.video.getCallType({ name: STREAM_CALL_TYPE });
-  const stored = after.grants[CO_PRESENTER_CALL_ROLE] ?? [];
-  if (!matchesCoPresenterGrants(stored)) {
-    console.error(
-      `\n🚨 Stream did not store the ${CO_PRESENTER_CALL_ROLE} grants (read back ${stored.join(", ") || "none"}).`,
-    );
-    return 1;
-  }
-  console.log(
-    `\n✅ ${CO_PRESENTER_CALL_ROLE} grants verified on '${STREAM_CALL_TYPE}'.`,
-  );
-  return 0;
-}
-
 export async function ensureChatReminders(opts: {
   apply: boolean;
 }): Promise<number> {
@@ -213,37 +155,34 @@ export async function ensureChatReminders(opts: {
 }
 
 export async function ensureStreamConfig(opts: EnsureOptions): Promise<number> {
-  console.log("=== [1/7] App Settings ===");
+  console.log("=== [1/6] App Settings ===");
   const appCode = await ensureAppSettings({ apply: opts.apply });
   if (appCode !== 0) return appCode;
 
-  console.log("\n=== [2/7] Default Call Type Grants ===");
+  console.log("\n=== [2/6] Default Call Type Grants ===");
   const grantsCode = await ensureCallTypeGrants({
     apply: opts.apply,
+    additive: opts.additive,
     restore: false,
     deployConfirmed: opts.deployConfirmed,
   });
   if (grantsCode !== 0) return grantsCode;
 
-  console.log("\n=== [3/7] Unused Call and Chat Types Hardening ===");
+  console.log("\n=== [3/6] Unused Call and Chat Types Hardening ===");
   const hardenCode = await hardenUnusedTypes({ apply: opts.apply });
   if (hardenCode !== 0) return hardenCode;
 
-  console.log("\n=== [4/7] Default Call Type Session Settings ===");
+  console.log("\n=== [4/6] Default Call Type Session Settings ===");
   const settingsCode = await ensureDefaultCallTypeSettings({
     apply: opts.apply,
   });
   if (settingsCode !== 0) return settingsCode;
 
-  console.log("\n=== [5/7] Co-presenter Role ===");
-  const coPresenterCode = await ensureCoPresenterRole({ apply: opts.apply });
-  if (coPresenterCode !== 0) return coPresenterCode;
-
-  console.log("\n=== [6/7] Chat Channel Type Grants ===");
+  console.log("\n=== [5/6] Chat Channel Type Grants ===");
   const chatGrantsCode = await ensureChatTypeGrants({ apply: opts.apply });
   if (chatGrantsCode !== 0) return chatGrantsCode;
 
-  console.log("\n=== [7/7] Chat Unread Reminders ===");
+  console.log("\n=== [6/6] Chat Unread Reminders ===");
   return ensureChatReminders({ apply: opts.apply });
 }
 

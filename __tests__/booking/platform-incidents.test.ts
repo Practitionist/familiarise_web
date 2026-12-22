@@ -48,6 +48,7 @@ jest.mock("../../lib/booking/session-outcome-sweep", () => ({
 }));
 jest.mock("../../lib/booking/class-sessions", () => ({
   onClassSessionVoided: jest.fn(async () => null),
+  prepareClassVoidEmail: jest.fn(async () => null),
 }));
 const stampRefundOwed = jest.fn();
 const driveRefundOwed = jest.fn();

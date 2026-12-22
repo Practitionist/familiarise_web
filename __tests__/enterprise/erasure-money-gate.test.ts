@@ -93,7 +93,10 @@ const tx = {
   erasureRequest: {
     updateManyAndReturn: jest.fn(async () => [{ id: "er_1" }]),
     updateMany: jest.fn(async () => ({ count: 1 })),
+    findUnique: jest.fn(async () => ({ noticeEmail: null })),
   },
+  // The scrub marks the person's chats in its transaction.
+  chatChannelDirtyMark: { createMany: jest.fn(async () => ({ count: 1 })) },
   $queryRaw: jest.fn(async () => []),
 };
 jest.mock("../../lib/prisma", () => ({

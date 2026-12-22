@@ -21,20 +21,9 @@ export const consultantPublicScalars = {
   domainId: true,
   description: true,
   experience: true,
-  // #1300 — the RAW mean (`rating`) is deliberately NOT here. It is the
-  // internal/staff number: unshrunk, unsuppressed, and 0 for a consultant nobody
-  // has rated. Because this allowlist was the only public projection and it
-  // carried `rating`, every surface built on it was structurally unable to read
-  // the suppressed score and could only render the raw one — which is how the
-  // public org directory came to print "5.0" for a consultant with a single
-  // review and "0.0" for one with none, the two outcomes the threshold exists to
-  // prevent. Removing it makes that a compile error rather than a rendering bug.
-  //
-  // NULL on either published column means SUPPRESSED, not "zero".
-  publishedRatingOneToOne: true,
-  publishedRatingGroup: true,
-  ratedClientsOneToOne: true,
-  ratedEventsGroup: true,
+  // The published score only; NULL means below the reviewer gate, not zero.
+  publishedRating: true,
+  ratedReviewerCount: true,
   headline: true,
   websiteUrl: true,
   twitterUrl: true,
@@ -157,16 +146,9 @@ export const consultantPublicApiSchema = z
     domainId: z.string().nullish(),
     description: z.string().nullish(),
     experience: z.number().nullish(),
-    // #1300 — the four PUBLISHED score columns, and no `rating`. This schema still
-    // declared the raw mean after `consultantPublicScalars` dropped it, so the
-    // tripwire meant to mirror the allowlist licensed exactly the field the
-    // allowlist exists to withhold — while `.passthrough()` let the columns that
-    // replaced it through unvalidated. NULL on either published rating means
-    // SUPPRESSED, never zero, so `nullish` here is load-bearing.
-    publishedRatingOneToOne: z.number().min(0).max(5).nullish(),
-    publishedRatingGroup: z.number().min(0).max(5).nullish(),
-    ratedClientsOneToOne: z.number().int().min(0).nullish(),
-    ratedEventsGroup: z.number().int().min(0).nullish(),
+    // The published score and its reviewer count; NULL means below the gate, so `nullish` is load-bearing.
+    publishedRating: z.number().min(1).max(5).nullish(),
+    ratedReviewerCount: z.number().int().min(0).nullish(),
     headline: z.string().nullish(),
     websiteUrl: z.string().nullish(),
     twitterUrl: z.string().nullish(),

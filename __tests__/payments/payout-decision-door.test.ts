@@ -38,23 +38,12 @@ jest.mock("../../lib/payments/payouts", () => {
       super(message);
     }
   }
-  class PayoutMakerCheckerError extends Error {
-    readonly code = "PAYOUT_MAKER_CHECKER_VIOLATION" as const;
-    readonly httpStatus = 403 as const;
-    constructor(
-      message = "Dual-control violation: the administrator who created this payout cannot also approve or process it.",
-    ) {
-      super(message);
-      this.name = "PayoutMakerCheckerError";
-    }
-  }
   return {
     approvePayout: (...a: unknown[]) => approvePayout(...(a as [])),
     resolveParkedConsultantPayout: (...a: unknown[]) => resolveParked(...a),
     PayoutNotParkedError,
     GatewayPayoutAlreadyBoundError,
     ParkedPayoutGatewayCheckError,
-    PayoutMakerCheckerError,
     rejectPayout: jest.fn(),
     getPayoutById: jest.fn(),
   };
@@ -80,7 +69,6 @@ import { payoutListWhere } from "../../lib/api/operators/payouts";
 import { PayoutExpertPausedError } from "../../lib/payments/payouts/payout-controls";
 import {
   ParkedPayoutGatewayCheckError,
-  PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "../../lib/payments/payouts";
 
@@ -122,24 +110,6 @@ it("approves with a reason and logs payout.approve once", async () => {
   });
 });
 
-it("maps PayoutMakerCheckerError to 403 PAYOUT_MAKER_CHECKER_VIOLATION and logs payout.approve.refused (#1902)", async () => {
-  approvePayout.mockRejectedValueOnce(new PayoutMakerCheckerError());
-  const res = await post({ action: "approve", reason: "self-approve attempt" });
-  expect(res.status).toBe(403);
-  const body = await res.json();
-  expect(body).toMatchObject({
-    code: "PAYOUT_MAKER_CHECKER_VIOLATION",
-  });
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(create.mock.calls[0][0]).toMatchObject({
-    data: {
-      action: "payout.approve",
-      targetId: "po_1",
-      actorRole: "ADMIN",
-    },
-  });
-});
-
 describe("settling a payout parked for reconciliation", () => {
   it("binds the gateway payout id the operator gives and logs payout.resolve-paid once", async () => {
     const res = await post({
@@ -149,7 +119,7 @@ describe("settling a payout parked for reconciliation", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(resolveParked).toHaveBeenCalledWith("po_1", "admin_1", {
+    expect(resolveParked).toHaveBeenCalledWith("po_1", {
       outcome: "PAID",
       gatewayPayoutId: "pout_Nabc123XYZ",
       reason: "RazorpayX statement shows this transfer",
@@ -180,7 +150,7 @@ describe("settling a payout parked for reconciliation", () => {
       reason: "no debit under this reference",
     });
     expect(ok.status).toBe(200);
-    expect(resolveParked).toHaveBeenLastCalledWith("po_1", "admin_1", {
+    expect(resolveParked).toHaveBeenLastCalledWith("po_1", {
       outcome: "NOT_PAID",
       reason: "no debit under this reference",
     });

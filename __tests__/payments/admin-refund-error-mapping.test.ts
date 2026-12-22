@@ -368,6 +368,34 @@ describe("the success paths", () => {
   });
 });
 
+describe("the whole-event refund's audit row", () => {
+  it("records the money the refunds moved, for the large-action digest", async () => {
+    refundWholeEventPayments.mockResolvedValue({
+      refundsIssued: 2,
+      refundedPaise: 1_500_000,
+      childRefundIds: ["r1", "r2"],
+      failures: [],
+      skippedAlreadyRefunded: 0,
+      alreadyRefunded: false,
+    });
+
+    const res = await POST(
+      refundRequest({ classId: "class_1", reason: "class cancelled" }),
+      ROUTE,
+    );
+
+    expect(res.status).toBe(200);
+    expect(opsLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "refund.event",
+          after: expect.objectContaining({ refundedPaise: 1_500_000 }),
+        }),
+      }),
+    );
+  });
+});
+
 describe("a whole-event refund a held refund marker refuses", () => {
   it("answers 409 with the operator copy naming the seat payment and the next step", async () => {
     const { Refusal } = jest.requireActual<

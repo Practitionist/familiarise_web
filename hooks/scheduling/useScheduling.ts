@@ -20,6 +20,7 @@ import {
   getSlotLimits,
   validateEventSlots,
   groupSlotsByDay,
+  withoutSessionsAt,
   sessionDayKeys,
   countCompleteCallsInMap,
   isCompleteCall,
@@ -39,7 +40,7 @@ import {
   sessionAdded,
   keepGoing,
   timingsSaved,
-  autoScheduled,
+  autoScheduleOutcome,
   partiallyScheduled,
   requestRefreshedInPlace,
   timesJustTaken,
@@ -99,8 +100,10 @@ function classifyAllocationFailure(
   ) {
     return "key-reset";
   }
-  if (result.httpStatus !== 409) return "generic";
+  // Named times leave the selection whatever the status: a lost lock answers
+  // 409, the pre-save check that finds a pick already booked answers 400.
   if (result.takenSlotStarts?.length) return "times-taken";
+  if (result.httpStatus !== 409) return "generic";
   // 409s branch on the server's code, never on its wording. Only a
   // genuine ALREADY_ALLOCATED removes the row; any code this switch does
   // not know keeps the dialog open with a refetch, because closing and
@@ -706,19 +709,15 @@ export function useEventSlotAllocation(
           onConflict?.();
           break;
         case "times-taken": {
-          // Only the named times leave the selection; the other picks stay.
+          // Each session holding a named time leaves whole; the other picks stay.
           const taken = (result.takenSlotStarts ?? [])
             .map((iso) => new Date(iso))
             .filter((date) => Number.isFinite(date.getTime()));
-          const sessionMs = slotLimits.slotsPerSession * 30 * 60 * 1000;
           setSelectedSlots((current) =>
-            current.filter(
-              (slot) =>
-                !taken.some(
-                  (start) =>
-                    slot.startTime.getTime() >= start.getTime() &&
-                    slot.startTime.getTime() < start.getTime() + sessionMs,
-                ),
+            withoutSessionsAt(
+              current,
+              slotLimits.slotsPerSession || 1,
+              taken.map((date) => date.getTime()),
             ),
           );
           toast(timesJustTaken(taken, options.displayZone));
@@ -1300,14 +1299,12 @@ export function useEventSlotAllocation(
               isBooked: false,
             }));
           setSelectedSlots([]);
-          // #1206 — "all sessions scheduled" would be a lie on a partial run.
+          // Says what was placed, or that nothing was and why.
           toast(
-            response.partial
-              ? partiallyScheduled(
-                  response.placedSessions ?? pickedSlots.length,
-                  response.requiredSessions ?? 0,
-                )
-              : autoScheduled(),
+            autoScheduleOutcome(eventType, {
+              ...response,
+              placedSessions: response.placedSessions ?? pickedSlots.length,
+            }),
           );
           onSuccess?.({
             success: true,

@@ -6,7 +6,6 @@ export const STREAM_LIFECYCLE_JOBS = [
   "reconcile-orphaned-recordings",
   "wind-down-deactivated-orgs",
   "stream-sync",
-  "expire-event-channels",
 ] as const;
 
 export const TARGETS = [
@@ -44,7 +43,7 @@ export const TARGETS = [
   "reconcile-payout-status",
   "process-data-exports",
   "drain-vendor-revocations",
-  "reconcile-stream-memberships",
+  "reconcile-chat-channels",
   "vest-referral-credits",
   "support-sla-sweep",
   "purge-deleted-documents",
@@ -87,6 +86,7 @@ export const TARGETS = [
   "expire-onboarding-drafts",
   "catch-up-review-scores",
   "drain-admin-run-requests",
+  "large-action-digest",
   "ops-digest",
   ...STREAM_LIFECYCLE_JOBS,
 ] as const;
@@ -134,7 +134,6 @@ export const TARGET_BACKGROUND_FUNCTIONS: Partial<Record<Target, string>> = {
   "reconcile-orphaned-recordings": "stream-maintenance-background",
   "wind-down-deactivated-orgs": "stream-maintenance-background",
   "stream-sync": "stream-maintenance-background",
-  "expire-event-channels": "stream-maintenance-background",
 };
 
 /** The batch size a target gets when it is not listed in {@link TARGET_LIMITS}. */
@@ -194,7 +193,7 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "reconcile-disputes": 10,
   "reconcile-ledgers": null,
   "tds-return-draft": null,
-  "reconcile-stream-memberships": 50,
+  "reconcile-chat-channels": 30,
   "stream-control-plane-drift": null,
   "transfer-recordings": null,
   "reconcile-sessions": 5,
@@ -214,12 +213,12 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "expire-onboarding-drafts": null,
   // One open request per after-mode job.
   "drain-admin-run-requests": 2,
+  "large-action-digest": null,
   "ops-digest": null,
   "expire-recordings": null,
   "reconcile-orphaned-recordings": null,
   "wind-down-deactivated-orgs": null,
   "stream-sync": null,
-  "expire-event-channels": null,
 };
 
 /**
@@ -290,7 +289,6 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-disputes": 60,
   "reconcile-ledgers": 60,
   "tds-return-draft": 60,
-  "reconcile-stream-memberships": 60,
   "stream-control-plane-drift": 60,
   "transfer-recordings": 15,
   "reconcile-sessions": 30,
@@ -311,13 +309,16 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "catch-up-review-scores": 1440,
   // Backstop only: the admin route dispatches at once; every shorter cadence breaks the tick cap.
   "drain-admin-run-requests": 60,
+  // Daily at 02:35 UTC (08:05 IST), after the IST day it reports on has ended.
+  "large-action-digest": 1440,
   // Daily at 03:50 UTC (09:20 IST): the 03:30 tick has no free slot on a month start.
   "ops-digest": 1440,
   "expire-recordings": 60,
   "reconcile-orphaned-recordings": 60,
   "wind-down-deactivated-orgs": 60,
   "stream-sync": 60,
-  "expire-event-channels": 60,
+  // Every tick at 5 to 60 minutes is full on some day; prompt chat work rides the after-commit pass and the open route.
+  "reconcile-chat-channels": 90,
 };
 
 /**
@@ -385,7 +386,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-gateway-settlements": 55,
   "reconcile-ledgers": 55,
   "tds-return-draft": 55,
-  "reconcile-stream-memberships": 20,
+  "reconcile-chat-channels": 65,
   "stream-control-plane-drift": 15,
   "transfer-recordings": 0,
   "reconcile-sessions": 10,
@@ -404,12 +405,12 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "expire-onboarding-drafts": 35,
   "catch-up-review-scores": 1135,
   "drain-admin-run-requests": 40,
+  "large-action-digest": 155,
   "ops-digest": 230,
   "expire-recordings": 5,
   "reconcile-orphaned-recordings": 25,
   "wind-down-deactivated-orgs": 55,
   "stream-sync": 50,
-  "expire-event-channels": 55,
 };
 
 /** Regression ceiling for due work, enforced by the calendar test. */
@@ -448,7 +449,6 @@ export const TARGET_WINDOWS: Partial<Record<Target, CalendarWindow>> = {
   "reconcile-orphaned-recordings": { startMinuteUtc: 0, windowMinutes: 180 },
   "wind-down-deactivated-orgs": { startMinuteUtc: 180, windowMinutes: 180 },
   "stream-sync": { startMinuteUtc: 480, windowMinutes: 180 },
-  "expire-event-channels": { startMinuteUtc: 480, windowMinutes: 180 },
   "create-payout-batch": {
     weekdayUtc: 1,
     startMinuteUtc: 1200,
@@ -489,7 +489,6 @@ export const TARGET_WINDOWS: Partial<Record<Target, CalendarWindow>> = {
     startMinuteUtc: 60,
     windowMinutes: 120,
   },
-  "reconcile-stream-memberships": { startMinuteUtc: 0, windowMinutes: 180 },
   // Every hour but 03:50 UTC, the one :50 tick with no free slot (the ops digest's).
   "remind-product-reviews": { startMinuteUtc: 240, windowMinutes: 1380 },
   "stream-control-plane-drift": { startMinuteUtc: 75, windowMinutes: 60 },
@@ -631,14 +630,16 @@ const PER_TARGET_TIMEOUT_MS = 15_000;
 
 /** 20 s still sits under the 30 s scheduled cap for gateway/outbox round-trip sweeps. */
 const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
-  "abandoned-payments": 20_000,
+  // A unit started by the 16 s start deadline, its gateway cancel capped at 4 s, ends inside this.
+  "abandoned-payments": 24_000,
   "drain-email-outbox": 20_000,
   // The relay starts no wave after 12 s and an attempt makes one bulk call, so its last wave ends inside this.
   "drain-notification-outbox": 24_000,
   // No Novu page starts after 10 s and each request times out at 5 s.
   "novu-step-failure-probe": 20_000,
   "reconcile-orphaned-confirmations": 20_000,
-  "appointment-reminders": 20_000,
+  // A session started by the 16 s start deadline stages its bell and email inside this.
+  "appointment-reminders": 24_000,
   "expire-stale-requests": 20_000,
   "reschedule-proposals": 20_000,
   "settle-cancelled-sessions": 20_000,
@@ -681,7 +682,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "reconcile-disputes": 20_000,
   "reconcile-ledgers": 20_000,
   "tds-return-draft": 20_000,
-  "reconcile-stream-memberships": 24_000,
+  "reconcile-chat-channels": 24_000,
   "reconcile-sessions": 24_000,
   "prune-system-job-executions": 24_000,
   "prune-system-events": 20_000,
@@ -697,6 +698,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "expire-onboarding-drafts": 20_000,
   "catch-up-review-scores": 20_000,
   "drain-admin-run-requests": 24_000,
+  "large-action-digest": 20_000,
   "ops-digest": 24_000,
 };
 

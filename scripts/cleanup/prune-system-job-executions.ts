@@ -165,12 +165,20 @@ async function pruneMessagingRetentionPages(
     ],
     payload: { not: [] },
   };
+  // A campaign recipient copies its outcome from the outbox row of the same id; that row waits until it has.
+  const outcomeNotCopied = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT r."id" FROM "CampaignRecipient" AS r
+      JOIN "EmailOutbox" AS o ON o."id" = r."id"
+     WHERE r."status" = 'STAGED' AND o."status" IN ('SENT', 'DEAD_LETTER')`;
   const expiredEmailWhere: Prisma.EmailOutboxWhereInput = {
     OR: [
       { status: "SENT", sentAt: { lt: sentBefore } },
       { status: "SENT", sentAt: null, updatedAt: { lt: sentBefore } },
       { status: "DEAD_LETTER", updatedAt: { lt: deadLetterBefore } },
     ],
+    ...(outcomeNotCopied.length > 0
+      ? { id: { notIn: outcomeNotCopied.map((row) => row.id) } }
+      : {}),
   };
   const expiredEmailBatchWhere: Prisma.EmailBatchOutboxWhereInput = {
     OR: [

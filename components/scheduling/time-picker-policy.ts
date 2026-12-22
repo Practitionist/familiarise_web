@@ -115,9 +115,8 @@ export interface TimePickerPolicy {
    */
   appliesInitialAllocationGuard: boolean;
   /**
-   * Offers "Place outside my hours". True only where the booking has no
-   * co-host (a 1:1 or a mentorship): the allocator's override waives every
-   * host's published hours, a co-host's included.
+   * Offers "Place outside my hours". True where the booking has no co-host
+   * (a 1:1 or a mentorship); the override waives the host's own hours only.
    */
   placesOutsideHours: boolean;
   /** One line above the grid; the only place the two roles read differently. */

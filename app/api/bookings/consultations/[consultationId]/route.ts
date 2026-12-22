@@ -67,10 +67,7 @@ import {
   isPrivileged,
   forbiddenResponse,
 } from "@/lib/auth-helpers";
-import { createDirectMessageChannel } from "@/actions/stream/chat/channel.action";
-import { streamLogger } from "@/lib/stream-logger";
-import { bookingOrgId } from "@/lib/stream-utils";
-import { reportSentryError } from "@/lib/observability/report";
+import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 
 export async function GET(
   request: Request,
@@ -735,46 +732,13 @@ export async function PATCH(
         }
       }
 
-      // --- Stream channel creation (fire-and-forget, only on approval) ---
+      // The approval's history row marked the pair's chat; this is the best-effort first pass.
       if (!result.duplicate && status === AppointmentStatus.APPROVED) {
-        try {
-          const consultationData = result.data;
-          const consultantUserId =
-            consultationData.consultationPlan?.expertProfile?.userId;
-          const consulteeUserId = consultationData.requestedBy?.userId;
-
-          if (consultantUserId && consulteeUserId) {
-            // #1134 P0-7 — no more `consultation-<id>` channel: the reconcile
-            // pass never expected it yet treated its prefix as managed, so it
-            // was deleted on the buyer's next dashboard load. #1134 P0-8 — the
-            // org must be threaded so the DM lands on the key the reconciler
-            // expects — via the one shared resolver, so it cannot drift.
-            const dmOrgId = bookingOrgId(consultationData);
-            await createDirectMessageChannel(
-              consultantUserId,
-              consulteeUserId,
-              dmOrgId,
-            );
-            streamLogger.info(
-              "Stream DM channel ensured on consultation approval",
-              { consultationId, organizationId: dmOrgId },
-            );
-          }
-        } catch (channelError) {
-          // The subscription twin reports this and the payment-success handler
-          // pages on it: a failure here leaves the buyer with no chat at all,
-          // and a log line alone means nobody finds out.
-          reportSentryError(channelError, {
-            subsystem: "stream",
-            op: "consultationApproval.createChannels",
-            extra: { consultationId },
-          });
-          streamLogger.error(
-            "Auto-channel creation failed on consultation approval",
-            channelError,
-            { consultationId },
-          );
-        }
+        const approved = await prisma.appointment.findUnique({
+          where: { consultationId },
+          select: { id: true },
+        });
+        if (approved) await scheduleChatPass("APPOINTMENT", approved.id);
       }
 
       // Return success response

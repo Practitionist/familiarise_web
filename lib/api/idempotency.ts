@@ -44,9 +44,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { REQUEST_DEADLINE_MS } from "@/lib/api/request-budget";
 
 /** How long a key is honoured. Longer than any sane client retry window. */
 const TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long a rerun-safe door's unsettled claim is in flight: twice the request
+ * budget, so longer than a budgeted handler's write and the work after it. Past
+ * it the holder is taken to have died, and a retry with the same key takes the
+ * claim over.
+ */
+export const IN_FLIGHT_LEASE_MS = 2 * REQUEST_DEADLINE_MS;
 
 /** Razorpay's own minimum; applying it here keeps the two layers consistent. */
 const MIN_KEY_LENGTH = 10;
@@ -63,6 +72,12 @@ export type IdempotencyOptions = {
   scope: string;
   /** Authenticated caller. Keys never cross users. */
   userId: string;
+  /**
+   * The handler refuses or replays when it runs again after its own commit, so
+   * a claim its holder never settled is taken over once IN_FLIGHT_LEASE_MS has
+   * passed. Without it the claim stays in flight until the key expires.
+   */
+  rerunSafe?: boolean;
 };
 
 function hashBody(body: string): string {
@@ -116,12 +131,15 @@ export async function withIdempotency(
     const now = new Date();
     const claim: Claim = { ...identity, createdAt: now };
     const expiresAt = new Date(now.getTime() + TTL_MS);
+    const lockedUntilAt = opts.rerunSafe
+      ? new Date(now.getTime() + IN_FLIGHT_LEASE_MS)
+      : expiresAt;
 
     // Claim the key. The unique index is the race guard: of two concurrent
     // requests with one key, exactly one insert lands.
     try {
       await prisma.idempotencyRecord.create({
-        data: { ...claim, requestHash, expiresAt },
+        data: { ...claim, requestHash, expiresAt, lockedUntilAt },
       });
       return runAndRecord(handler, parsedBody, claim);
     } catch (err) {
@@ -155,6 +173,7 @@ export async function withIdempotency(
           completedAt: null,
           createdAt: now,
           expiresAt,
+          lockedUntilAt,
         },
       });
       if (taken.count === 1) return runAndRecord(handler, parsedBody, claim);
@@ -175,9 +194,27 @@ export async function withIdempotency(
       );
     }
 
-    // Still in flight. Racing it would defeat the point; tell the caller to
-    // retry rather than doing the work twice.
-    if (!existing.completedAt) return inFlightResponse();
+    if (!existing.completedAt) {
+      // Still in flight, until its lease; a claim with none is in flight until
+      // the key expires. Racing it would defeat the point; tell the caller to
+      // retry rather than doing the work twice.
+      if ((existing.lockedUntilAt ?? existing.expiresAt) > now) {
+        return inFlightResponse();
+      }
+      // The lease has passed with no receipt: the holder died. One conditional
+      // write that repeats the lease this request read takes the claim over; a
+      // retry that lost it answers from the winner's claim on the next pass.
+      const taken = await prisma.idempotencyRecord.updateMany({
+        where: {
+          ...identity,
+          completedAt: null,
+          lockedUntilAt: existing.lockedUntilAt,
+        },
+        data: { createdAt: now, expiresAt, lockedUntilAt },
+      });
+      if (taken.count === 1) return runAndRecord(handler, parsedBody, claim);
+      continue;
+    }
 
     // Genuine retry — replay the original outcome verbatim.
     return NextResponse.json(existing.responseBody ?? {}, {
@@ -209,8 +246,9 @@ function inFlightResponse(): NextResponse {
  * A 2xx is stored for replay. A non-2xx or a thrown handler frees the key, so
  * the caller can retry after fixing the cause; the doors behind this wrapper
  * guard their own writes, so a retry cannot apply twice. A process that dies
- * mid-handler frees nothing: its claim stays in flight until it expires, and a
- * retry inside that time is answered 409.
+ * mid-handler frees nothing: a retry is answered 409 while its claim is in
+ * flight, which for a `rerunSafe` door ends with the lease (IN_FLIGHT_LEASE_MS);
+ * a retry after that takes the claim over and runs the handler again.
  */
 async function runAndRecord(
   handler: (body: unknown) => Promise<NextResponse>,

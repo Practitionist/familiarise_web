@@ -4,7 +4,6 @@
  */
 
 import { casMiss } from "@/lib/cron/run-counters";
-import { isMakerCheckerDisbursementBlocked } from "./maker-checker";
 import * as Sentry from "@sentry/nextjs";
 import {
   reportSentryError,
@@ -67,7 +66,6 @@ import {
   payoutHoldGates,
   readCompletedPayoutFacts,
 } from "./payout-risk-gates";
-import { countActiveAdmins } from "@/lib/backoffice/active-admins";
 import { isUnimplementedGateway } from "@/lib/payments/constants";
 import {
   debitAccountFingerprint,
@@ -144,14 +142,12 @@ import {
   classifyGatewaySubmissionError,
   decidePayoutSend,
   DISPUTE_GATED_PAYMENT_WHERE,
-  PayoutMakerCheckerError,
   MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
   REFUND_GATED_PAYMENT_WHERE,
   resolveCompletionTdsWindow,
   resolvePayoutMsmeDeadline,
   assertGatewayPayoutIsOurs,
   debitAccountDoubt,
-  assertParkedPayoutResolver,
   GatewayPayoutAlreadyBoundError,
   lockMemberOveragesForSend,
   NOT_PARKED,
@@ -189,8 +185,6 @@ import {
 } from "@/lib/dashboard/payout-failure-words";
 import { lockExpertPayoutDefault } from "./payout-account-change";
 import { validationFields } from "./payout-account-name-check";
-
-export { PayoutMakerCheckerError };
 
 /** Earnings a batch may claim: READY, unbatched, and nothing owed back on the payment. */
 const BATCHABLE_EARNINGS = {
@@ -1076,7 +1070,7 @@ async function mintTransientRetryTx(
   return "minted";
 }
 
-/** A person approves a PENDING payout; refused while the expert is paused, and to its own creator while two or more ADMINs are active. */
+/** A person approves a PENDING payout, its own creator included; refused while the expert is paused. */
 export async function approvePayout(
   payoutId: string,
   adminUserId: string,
@@ -1084,7 +1078,6 @@ export async function approvePayout(
   const existing = await prisma.expertPayout.findUnique({
     where: { id: payoutId },
     select: {
-      createdBy: true,
       expertProfileId: true,
       expertProfile: { select: { payoutsPausedAt: true } },
     },
@@ -1094,25 +1087,6 @@ export async function approvePayout(
   }
   if (existing.expertProfile.payoutsPausedAt) {
     throw new PayoutExpertPausedError(existing.expertProfileId);
-  }
-  if (existing.createdBy === adminUserId) {
-    const makerCheckerRequired =
-      process.env.PAYOUT_MAKER_CHECKER_REQUIRED !== "false";
-    const activeAdminCount = await countActiveAdmins(prisma);
-    if (makerCheckerRequired && activeAdminCount > 1) {
-      throw new PayoutMakerCheckerError();
-    }
-    await recordSystemEventSafe({
-      category: "PAYOUT",
-      severity: "WARN",
-      message: `PAYOUT_SOLO_ADMIN_SELF_APPROVAL: Solo-admin bootstrap self-approval of payout ${payoutId} by ${adminUserId}`,
-      context: {
-        payoutId,
-        adminUserId,
-        activeAdminCount,
-        makerCheckerRequired,
-      },
-    });
   }
 
   // CAS on PENDING so a concurrent reject cannot interleave into an unbacked APPROVED payout; the pause is
@@ -1463,7 +1437,6 @@ export async function processApprovedPayouts(
   opts: {
     budgetMs?: number;
     lockTtlMs?: number;
-    triggeredByUserId?: string;
     /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within the total the balance preflight summed. */
     limit?: number;
     /** The run's lease; once it aborts no further disbursement starts. */
@@ -1515,18 +1488,11 @@ export async function processApprovedPayouts(
       orderBy: [{ approvedAt: "asc" }, { createdAt: "asc" }],
     });
 
-    // Payouts this run's admin approved, and a paused expert's, are skipped up front: no start, no cap headroom, no balance share.
+    // A paused expert's payouts are skipped up front: no start, no cap headroom, no balance share.
     const results: PayoutResult[] = [];
     const disbursable: typeof approvedPayouts = [];
     for (const payout of approvedPayouts) {
-      if (
-        payout.expertProfile.payoutsPausedAt ||
-        (await isMakerCheckerDisbursementBlocked(
-          payout.id,
-          payout.approvedBy,
-          opts.triggeredByUserId,
-        ))
-      ) {
+      if (payout.expertProfile.payoutsPausedAt) {
         results.push({ payoutId: payout.id, success: false, skipped: true });
       } else {
         disbursable.push(payout);
@@ -2973,14 +2939,12 @@ export async function failConsultantPayoutNeverSent(
  */
 export async function resolveParkedConsultantPayout(
   payoutId: string,
-  actorUserId: string,
   resolution: ParkedPayoutResolution,
 ): Promise<{ status: PayoutStatus; amountPaise: number }> {
   const row = await prisma.expertPayout.findUnique({
     where: { id: payoutId },
     select: {
       status: true,
-      createdBy: true,
       failureReason: true,
       providerPayoutId: true,
       amountPaise: true,
@@ -3005,11 +2969,6 @@ export async function resolveParkedConsultantPayout(
       "RazorpayX knows the payout id on this payout, so it settles by its status and not by hand.",
     );
   }
-  await assertParkedPayoutResolver({
-    createdBy: row.createdBy,
-    actorUserId,
-    countAdmins: () => prisma.user.count({ where: { role: "ADMIN" } }),
-  });
   // The compare-and-set takes only a marked row, with the gateway id it was read with, absent or not; either outcome clears the mark.
   const parkedUnsent = {
     status: PayoutStatus.PROCESSING,

@@ -108,7 +108,7 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 
 **Why it matters:** one row of facts replaces stacked banners; each fact must be true.
 
-**Steps:** read the chip row above the grid on G-SUB allocate, G-REQ allocate, F-BUSY consultee reschedule (B3), F-BUSY manage timings (H1).
+**Steps:** read the chip row above the grid on G-SUB allocate, G-REQ allocate, F-BUSY consultee reschedule (B3), F-BUSY consultant reschedule (H1).
 
 **Expect:**
 

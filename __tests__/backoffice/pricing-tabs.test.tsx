@@ -4,8 +4,8 @@
 
 /**
  * The pricing tabs as an operator sees them: fees as percentages with one
- * session priced by the server, approval wording that names a second admin
- * only while one is active, the discount form's locked fields, and trial
+ * session priced by the server, an approval at once behind a typed confirm,
+ * the discount form's locked fields, and trial
  * pricing's Save.
  */
 
@@ -54,6 +54,9 @@ import { DiscountCodesTab } from "../../components/dashboard/backoffice/pricing/
 import { FeeScheduleTab } from "../../components/dashboard/backoffice/pricing/FeeScheduleTab";
 import { TrialPricingTab } from "../../components/dashboard/backoffice/pricing/TrialPricingTab";
 import type { DiscountCodeRow } from "../../lib/backoffice/discount-codes";
+import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
+import { FEE_SCHEDULE_APPROVE_SHAPE } from "../../lib/backoffice/fee-schedule-approval";
+import { z } from "zod";
 
 interface Reply {
   status?: number;
@@ -137,7 +140,7 @@ describe("Fee schedule", () => {
 
   it("shows each fee as a percentage and never in basis points", async () => {
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     expect(
       await screen.findByText(
         "Fees in force now: 12.5% marketplace, 5% own link",
@@ -151,7 +154,7 @@ describe("Fee schedule", () => {
 
   it("prices one session with the figures the server returned, for each rate", async () => {
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     expect(
       await screen.findByText(
         "On a ₹1,000 session: platform fee ₹125, GST ₹180, the expert receives ₹875.",
@@ -171,26 +174,24 @@ describe("Fee schedule", () => {
         example: { ...page.example, ownLink: page.example.marketplace },
       },
     }));
-    const { unmount } = renderWithQuery(
-      <FeeScheduleTab secondAdminActive={false} />,
-    );
+    const { unmount } = renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/On a ₹1,000 session/);
     expect(screen.queryByText(/own link: platform fee/)).toBeNull();
     unmount();
 
     serve(() => ({ body: { ...page, example: null } }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     expect(screen.queryByText(/On a ₹1,000 session/)).toBeNull();
   });
 
-  it("with one active admin names no second approver, checker or committee", async () => {
+  it("names no second approver, checker or committee, whatever ADMIN rows exist", async () => {
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     expect(screen.getAllByText("Not approved yet").length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toMatch(
-      /second admin|another admin|second approver|checker|committee/i,
+      /second admin|another admin|second approver|checker|committee|24 hours/i,
     );
     expect(
       screen.getByLabelText("Reason *").getAttribute("placeholder"),
@@ -200,14 +201,35 @@ describe("Fee schedule", () => {
     expect(dialog.textContent).not.toMatch(/another admin|proposed it/i);
   });
 
-  it("with a second admin active says a row is waiting for a second admin", async () => {
-    serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive />);
+  it("approves at once only after the typed confirm, sending what the route's schema takes", async () => {
+    serve((_url, init) =>
+      init?.method === "POST" ? { body: { schedule: {} } } : { body: page },
+    );
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
+    fireEvent.click(screen.getAllByRole("button", { name: /Approve/ })[0]);
+    const dialog = within(await screen.findByRole("dialog"));
+    const confirm = dialog.getByRole("button", { name: "Approve schedule" });
+    fireEvent.change(dialog.getByLabelText("Why you are approving"), {
+      target: { value: "Checked the new rates" },
+    });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "APPROVE" },
+    });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() => expect(sent("POST")).toHaveLength(1));
+    const [{ url, body }] = sent("POST");
+    expect(url).toBe("/api/admin/fee-schedules/sched-1/approve");
+    expect(body).toMatchObject({ confirm: "APPROVE" });
     expect(
-      screen.getAllByText("Waiting for a second admin").length,
-    ).toBeGreaterThan(0);
-    expect(screen.queryByText("Waiting for a checker")).toBeNull();
+      z
+        .object(FEE_SCHEDULE_APPROVE_SHAPE)
+        .extend({ reason: opsReasonSchema })
+        .strict()
+        .safeParse(body).success,
+    ).toBe(true);
   });
 
   it("starts the propose form at the fees in force, and proposes them when left untouched", async () => {
@@ -218,7 +240,7 @@ describe("Fee schedule", () => {
     serve((_url, init) =>
       init?.method === "POST" ? { status: 201, body: {} } : { body: inForce },
     );
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText("Fees in force now: 20% marketplace, 10% own link");
     expect(screen.getByLabelText("Marketplace fee (%)")).toHaveValue("20");
     expect(screen.getByLabelText("Own-link fee (%)")).toHaveValue("10");
@@ -241,7 +263,7 @@ describe("Fee schedule", () => {
     serve((_url, init) =>
       init?.method === "POST" ? { status: 201, body: {} } : { body: page },
     );
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     fireEvent.change(screen.getByLabelText("Marketplace fee (%)"), {
       target: { value: "12.5" },
@@ -270,7 +292,7 @@ describe("Fee schedule", () => {
 
   it("refuses a third decimal place instead of rounding it", async () => {
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     fireEvent.change(screen.getByLabelText("Marketplace fee (%)"), {
       target: { value: "12.555" },
@@ -285,7 +307,7 @@ describe("Fee schedule", () => {
   it("shows a viewer who cannot manage fees no propose form and no Approve", async () => {
     mockSurfaces = ["payments.read"];
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     expect(screen.queryByText("Propose a schedule")).toBeNull();
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();

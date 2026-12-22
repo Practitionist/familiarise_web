@@ -155,8 +155,11 @@ export interface AppointmentVM {
   nextAt: Date | null;
   /** Full timeline (every occurrence, past + future), chronological. */
   occurrences: OccurrenceVM[];
-  /** Multi-call (subscription/class) progress; null for one-off events. */
-  group: { total: number; completed: number } | null;
+  /**
+   * Multi-call (subscription/class) progress; null for one-off events. A host's class that can
+   * still take sessions also carries `scheduled`, and its total is then the plan's.
+   */
+  group: { total: number; completed: number; scheduled?: number } | null;
   /** Secondary descriptor line (plan cadence, duration, …). */
   meta: string | null;
   organizationId: string | null;
@@ -189,6 +192,11 @@ export interface AppointmentVM {
   parkedSessions?: number;
   /** A subscription's plan end has passed; until then it never reads finished. */
   planEnded?: boolean;
+  /**
+   * A mentorship's sessions the allocate page would place now (`placeableNow`):
+   * the open plan week's batch, 0 when no week has room. Absent on other kinds.
+   */
+  sessionsToPlace?: number;
   /** Consultant view: the viewer's own role on a collaborative event. */
   collaboratorRole: string | null;
   raw: AppointmentVMRaw;

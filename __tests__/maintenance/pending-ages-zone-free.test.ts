@@ -8,6 +8,10 @@
  */
 import { Prisma } from "@prisma/client";
 
+jest.mock("@/lib/cron/scheduling-ages", () =>
+  jest.requireActual("../fixtures/scheduling-ages-idle"),
+);
+
 import { readPendingAges } from "@/lib/cron/pending-ages";
 
 const GAUGES = {
@@ -18,6 +22,8 @@ const GAUGES = {
   webhookEvents: 0,
   emailRetries: 0,
   notificationRetries: 0,
+  chatMarks: 0,
+  chatDirty: 0,
 };
 
 it("binds the clock as epoch seconds and reads no column through a time zone", async () => {

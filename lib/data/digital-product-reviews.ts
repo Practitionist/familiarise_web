@@ -1,9 +1,11 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { isId } from "@/schemas/common/id";
+import {
+  formatReviewCursor,
+  reviewCursorSchema,
+} from "@/lib/data/review-cursor";
 import {
   productRating,
   reviewerDisplayName,
@@ -95,20 +97,9 @@ function toPage(
 ): ProductReviewsPage {
   return {
     reviews: rows.map(toReview),
-    nextCursor: last ? `${last.createdAt.getTime()}~${last.id}` : null,
+    nextCursor: last ? formatReviewCursor(last) : null,
   };
 }
-
-/** `<epoch ms>~<review id>`, as {@link toPage} writes it. */
-export const reviewCursorSchema = z
-  .string()
-  .max(200)
-  .regex(/^\d{1,15}~[^~\s]{1,100}$/)
-  .transform((cursor) => {
-    const [ms, id] = cursor.split("~");
-    return { ms: Number(ms), id };
-  })
-  .refine(({ id }) => isId(id));
 
 /** The product's average, count and newest reviews, in two reads issued together. */
 export async function readProductReviews(
