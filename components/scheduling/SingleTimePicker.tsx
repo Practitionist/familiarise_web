@@ -29,6 +29,7 @@ import {
   type PickerAudience,
   type SingleSessionOption,
   type SingleTimePurpose,
+  SINGLE_SESSION_STATE_LABEL,
 } from "@/lib/scheduling/single-session-options";
 import {
   AVAILABILITY_READ_FAILED_MESSAGE,
@@ -101,6 +102,9 @@ export interface SingleTimePickerProps {
 export const TIME_JUST_TAKEN_MESSAGE =
   "That time was just taken — pick another.";
 
+const TIME_COHOST_CLOSED_MESSAGE =
+  "That time is now outside a co-host's hours — pick another.";
+
 const PERIODS: readonly DayPeriod[] = ["Morning", "Afternoon", "Evening"];
 
 /** The picker's own width that fits the 22rem month, the gap and a two-column times pane in one row. */
@@ -156,6 +160,7 @@ const STATE_WORDS: Record<
     taken: "taken",
     contended: "taken, someone else is booking it",
     "outside-hours": "outside the expert's hours",
+    "outside-cohost-hours": "outside a co-host's hours",
     "too-soon": "too soon",
   },
   host: {
@@ -163,6 +168,7 @@ const STATE_WORDS: Record<
     taken: "booked",
     contended: "taken",
     "outside-hours": "outside your hours",
+    "outside-cohost-hours": "outside a co-host's hours",
     "too-soon": "too soon",
   },
 };
@@ -170,7 +176,11 @@ const STATE_WORDS: Record<
 const VISIBLE_TAG: Partial<
   Record<PickerAudience, Partial<Record<SingleSessionOption["state"], string>>>
 > = {
-  host: { taken: "Booked", "outside-hours": "Outside your hours" },
+  host: {
+    taken: SINGLE_SESSION_STATE_LABEL.taken,
+    "outside-hours": SINGLE_SESSION_STATE_LABEL["outside-hours"],
+    "outside-cohost-hours": SINGLE_SESSION_STATE_LABEL["outside-cohost-hours"],
+  },
 };
 
 /**
@@ -404,11 +414,14 @@ export function SingleTimePicker({
     valueReadable &&
     !valueLive &&
     (audience === "buyer" || valueStartMs === seenLiveStart);
+  const closedByCoHost = valueOption?.state === "outside-cohost-hours";
   const dropTaken = useCallback(() => {
     onChange(null);
-    setNotice(TIME_JUST_TAKEN_MESSAGE);
+    setNotice(
+      closedByCoHost ? TIME_COHOST_CLOSED_MESSAGE : TIME_JUST_TAKEN_MESSAGE,
+    );
     setTakenOpen(true);
-  }, [onChange]);
+  }, [onChange, closedByCoHost]);
   const justTaken = useJustTaken(
     stale && value ? [value.startsAt] : [],
     dropTaken,
@@ -456,6 +469,9 @@ export function SingleTimePicker({
   const shown = options.filter((option) => {
     if (audience === "buyer") return option.state === "free";
     if (option.state === "outside-hours") return showOutside;
+    if (option.state === "outside-cohost-hours") {
+      return showOutside || option.outsideHostHours !== true;
+    }
     return option.state === "free" || option.state === "taken";
   });
   const justTakenRow =

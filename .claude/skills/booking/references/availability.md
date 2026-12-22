@@ -264,7 +264,18 @@ refuses a webinar or class time a co-host has not published
 (`[COLLABORATOR_SCHEDULE]`). The host's `override` does not lift that refusal:
 it waives the host's own published hours and no one else's
 (`validateCollaboratorSchedulesAndConflicts` in
-`utils/scheduling-engine/ScheduleValidationService.ts`). A cell that
+`utils/scheduling-engine/ScheduleValidationService.ts`). The class series
+move, the make-up and the webinar move refuse the same time with 409
+`COHOST_OUTSIDE_HOURS`, naming the co-host and the time
+(`verifyCohostsFreeForMove` in `lib/booking/class-sessions.ts`, over
+`findWindowOutsideCohostHours` in `lib/collaborators/availability.ts`): the
+hours are read inside the write transaction, after the locks, once per co-host
+for the whole move. A busy co-host stays 409 `SCHEDULE_CONFLICT`. The
+single-time picker and the class pattern form send `coHostClosed=1` with the
+event, so the grid answer also carries co-hosts' closed time beyond the host's
+own hours (`hostClosed` runs); `atomIndex` in
+`lib/scheduling/single-session-options.ts` turns it into the
+`outside-cohost-hours` state, which is never selectable. A cell that
 starts later than `MAX_BOOKING_HORIZON_DAYS` (90, `lib/booking/lead-time.ts`)
 is flagged `beyondHorizon` ("Too far ahead", not selectable) for a 1:1 session,
 request or trial, placed or moved; a subscription's plan weeks, a webinar and a
@@ -746,6 +757,10 @@ stores the selected type only, and the unselected type's note says so.
   grid's "Only N of M sessions fit" dialog placed nothing for a class and
   pointed to Availability. An unsold class is now added to, so it gets the
   mentorship's offer.
+- **Moves that checked a co-host's busy time only.** The class series move, the
+  make-up and the webinar move accepted a time a co-host had not published, and
+  their pickers showed it as "Open" or "Outside your hours". Both now follow
+  the allocator's rule.
 - **An override that also waived co-hosts' published hours.** `override` used
   to skip the co-hosts' published-hours check along with the host's, so a host
   could place a webinar or class session at a time a co-host had not published.
