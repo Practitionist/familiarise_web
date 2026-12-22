@@ -20,7 +20,7 @@ export const SHOWN_THREAD_SELECT = {
   appointmentOccurrenceId: true,
   requesterUserId: true,
   ackDueAt: true,
-  acknowledgedAt: true,
+  firstAgentReplyAt: true,
   resolvedAt: true,
   csatRating: true,
   csatAt: true,

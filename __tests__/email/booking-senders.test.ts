@@ -3,10 +3,10 @@
  */
 
 /**
- * #1653 — the booking senders honour the gate and the transaction contract:
- * a cancelled email to two ids where one is not allowed reaches `deliver`
- * once, and the booked email's staging twin stages through the caller's
- * `tx` under `appointment:<id>` without attempting.
+ * The booking senders honour the gate and the transaction contract: a
+ * cancelled email to two ids where one is not allowed reaches `deliver` once,
+ * and the booked email's staging twin, required for its buyer, stages through
+ * the caller's `tx` under `appointment:<id>` without attempting.
  */
 
 const mockDeliver = jest.fn();
@@ -17,6 +17,9 @@ const mockLoadEmailRecipients = jest.fn();
 jest.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
   stage: (...args: unknown[]) => mockStage(...args),
+  ...jest
+    .requireActual("../fixtures/bulk-staging")
+    .bulkStagingVia((...args: unknown[]) => mockStage(...args)),
   attempt: (...args: unknown[]) => mockAttempt(...args),
 }));
 jest.mock("../../lib/email/preferences", () => ({
@@ -61,6 +64,7 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
     {
       appointmentId: "apt_1",
       userIds: ["user_1", "user_2"],
+      attendeeUserIds: [],
       startsAt: new Date("2026-09-15T11:00:00Z"),
       cancelledBy: "Ravi",
       dashboardUrl: "/dashboard",
@@ -72,7 +76,7 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
     ["user_1", "user_2"],
     "APPOINTMENTS",
     undefined,
-    undefined,
+    [],
   );
   expect(result).toEqual({ sent: 1, skipped: 1, failed: 0 });
   expect(mockDeliver).toHaveBeenCalledTimes(1);
@@ -107,7 +111,7 @@ it("booked (staged): reads recipients and stages through tx, never attempts", as
     ["user_1", "user_9"],
     "APPOINTMENTS",
     tx,
-    undefined,
+    ["user_1"],
   );
   expect(mockStage).toHaveBeenCalledTimes(1);
   expect(mockStage).toHaveBeenCalledWith(

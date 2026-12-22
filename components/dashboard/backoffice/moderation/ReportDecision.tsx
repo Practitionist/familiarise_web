@@ -46,6 +46,7 @@ import {
   reportReasonLabel,
 } from "@/lib/labels/report-reasons";
 import { formatReportReference } from "@/lib/moderation/report-reference";
+import { REPORTER_RELATION_LABEL } from "@/lib/moderation/review-relation-label";
 import { humanizeEnum } from "@/lib/ui/tone";
 
 import {
@@ -177,9 +178,12 @@ function DecisionForm({
     mutationFn: async ({
       decision,
       days,
+      typed,
     }: {
       decision: Decision;
       days?: number;
+      /** The word typed in the account dialog. */
+      typed?: string;
       /** Where to go once the decision is saved; null stays on the report. */
       next: string | null;
     }) => {
@@ -193,6 +197,7 @@ function DecisionForm({
               actionType: ACTION_TYPE[decision],
               reason: sentReason,
               suspensionDays: days,
+              confirm: typed,
             }),
           ),
         },
@@ -244,10 +249,15 @@ function DecisionForm({
     );
   };
 
-  const confirmAccountAction = async (action: AccountAction) => {
+  const confirmAccountAction = async (
+    action: AccountAction,
+    _reason: string,
+    typed: string,
+  ) => {
     await decide.mutateAsync({
       decision: action.kind,
       days: action.kind === "SUSPEND" ? action.days : undefined,
+      typed,
       next: accountDialog?.next ?? null,
     });
   };
@@ -343,6 +353,7 @@ function DecisionForm({
       <AccountActionDialog
         open={accountDialog !== null}
         onOpenChange={(open) => !open && setAccountDialog(null)}
+        userId={report.targetUser.id}
         accountName={report.targetUser.name ?? "this account"}
         canBan={canModerateUsers}
         reason={sentReason}
@@ -355,10 +366,13 @@ function DecisionForm({
 /** The reported review as staff see it: its author, its state and what was already done to it. */
 function ReportedReviewSection({
   review,
+  reportId,
   canRemove,
   onRemoved,
 }: Readonly<{
   review: ReportedReview;
+  /** The report this page shows; the removal carries it so the author is told its ground. */
+  reportId: string;
   /** The report is closed and the viewer may take reviews down. */
   canRemove: boolean;
   onRemoved: () => void;
@@ -372,7 +386,7 @@ function ReportedReviewSection({
     const response = await fetch(`/api/staff/moderation/reviews/${review.id}`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(reviewRemovalBody(reason)),
+      body: JSON.stringify(reviewRemovalBody(reason, reportId)),
     });
     await readDecisionResult(response, "The review was not removed.");
     toast({ title: "Review removed" });
@@ -747,6 +761,7 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
           {report.review && (
             <ReportedReviewSection
               review={report.review}
+              reportId={report.id}
               canRemove={canModerateUsers && !open}
               onRemoved={refresh}
             />
@@ -778,7 +793,13 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
                 {
                   label: "Reported by",
                   value: <PersonCell person={report.reportedBy} />,
-                  hint: userRoleLabel(report.reportedBy.role),
+                  hint: [
+                    userRoleLabel(report.reportedBy.role),
+                    report.reporterRelation &&
+                      REPORTER_RELATION_LABEL[report.reporterRelation],
+                  ]
+                    .filter(Boolean)
+                    .join(", "),
                 },
                 {
                   label: "Reported account",

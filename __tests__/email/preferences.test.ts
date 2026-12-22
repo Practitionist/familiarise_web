@@ -63,7 +63,7 @@ describe("loadEmailRecipients", () => {
     const [r] = await loadEmailRecipients(["user_1"], "APPOINTMENTS");
     expect(r.allowed).toBe(true);
     expect(r.unsubscribeUrl).toMatch(
-      /\/api\/notifications\/unsubscribe\?u=user_1&t=[0-9a-f]{64}$/,
+      /\/api\/notifications\/unsubscribe\?u=user_1&c=APPOINTMENTS&t=[0-9a-f]{64}$/,
     );
     expect(r.zone).toBe("Europe/Berlin");
   });

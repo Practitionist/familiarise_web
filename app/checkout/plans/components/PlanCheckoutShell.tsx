@@ -60,6 +60,7 @@ import {
   type CheckoutPaymentError,
 } from "../utils";
 import { CheckoutTotals } from "./CheckoutTotals";
+import { PlanIncludes } from "./PlanIncludes";
 import {
   DiscountCodeField,
   isDiscountRefusal,
@@ -159,7 +160,7 @@ export interface CheckoutPlanAdapter {
   soldOutLabel?: string;
   /** Runs after billing-state validation; false stops the payment. */
   beforePay?: () => Promise<boolean> | boolean;
-  /** A refusal only this plan type handles; true when it did. */
+  /** A refusal this plan type reacts to; true when it also told the buyer, so the shell shows nothing more. */
   onCheckoutRefusal?: (errorData: CheckoutApiError) => boolean;
   /** Gateway-reported failures go through the refusal handler, not the card-decline wording. */
   paymentErrorsAsRefusals?: boolean;
@@ -520,7 +521,7 @@ export function PlanCheckoutShell({
     () => createRazorpayCheckoutHandlers(toast),
     [toast],
   );
-  const { paymentErrorsAsRefusals } = adapter;
+  const { paymentErrorsAsRefusals, onCheckoutRefusal } = adapter;
   const onPaymentError = useCallback(
     (error: CheckoutPaymentError) => {
       if (showPriceChange(error.body)) return;
@@ -543,11 +544,22 @@ export function PlanCheckoutShell({
         });
         return;
       }
+      // The pay button's refusal reaches the plan type that reacts to it.
+      if (
+        onCheckoutRefusal?.({
+          error: error.description ?? error.message,
+          errorType: error.errorType,
+          code: error.code,
+        })
+      ) {
+        return;
+      }
       razorpayHandlers.onPaymentError(error);
     },
     [
       appliedDiscount?.code,
       handleApiError,
+      onCheckoutRefusal,
       paymentErrorsAsRefusals,
       razorpayHandlers,
       refuseDiscount,
@@ -842,20 +854,7 @@ export function PlanCheckoutShell({
                 <div>{adapter.feeLabel}</div>
                 <div>{formatInr(adapter.basePricePaise)}</div>
               </div>
-              {adapter.includes.length > 0 && (
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center">
-                    <span className="font-semibold">Includes</span>
-                  </div>
-                  <div className="font-semibold">
-                    <ul className="list-disc">
-                      {adapter.includes.map((line) => (
-                        <li key={line}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              )}
+              <PlanIncludes lines={adapter.includes} />
             </div>
             <Separator className="bg-border" />
             <div className="grid gap-2">

@@ -7,6 +7,7 @@ import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { paidParticipant } from "@/lib/booking/participants";
 import { getAppUrl } from "@/lib/url";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { canSignLinks, safeEquals, signToken } from "@/lib/auth/link-signing";
 import { sessionEnd, stamp } from "./ics";
 
@@ -76,14 +77,9 @@ export function nextSessionAhead(
   return next ? { startsAt: next.startsAt, endsAt: next.endsAt } : null;
 }
 
-/** The booking's dashboard page; the go resolver lands each viewer on their own side. */
-export function appointmentDashboardUrl(appointmentId: string): string {
-  return `${getAppUrl()}/dashboard/go/auto/appointments/${encodeURIComponent(appointmentId)}`;
-}
-
 /** The one line a calendar entry carries beyond its title and times. */
 export function calendarDetails(appointmentId: string): string {
-  return `Join from your Familiarise dashboard: ${appointmentDashboardUrl(appointmentId)}`;
+  return `Join from your Familiarise dashboard: ${appointmentItemHref(appointmentId)}`;
 }
 
 function calendarToken(appointmentId: string, userId: string): string {

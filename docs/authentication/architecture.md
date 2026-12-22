@@ -61,6 +61,7 @@ flowchart TD
     H1["user.create.after<br/>prefs, Novu; consent + welcome only<br/>if already verified"]
     H1a["user.update.after<br/>TOTP enrolment: revoke all sessions,<br/>authenticator-added mail"]
     H2["session.create.before<br/>operator path allowlist, SSO veto,<br/>lifetime cap"]
+    H2a["session.create.after<br/>access-log row; an account erased<br/>meanwhile is refused"]
     H3["session.update.before<br/>idle and cap check on refresh"]
     H4["account.create.before<br/>no social or SSO for operators,<br/>SSO domain + one identity per provider"]
     H5["account.create.after<br/>account-linked mail (not a first account)"]
@@ -79,7 +80,7 @@ Key settings, all stated explicitly in `lib/auth.ts`:
 | Reset link        | 30 minutes, single use; a reset deletes every session for the user                                                                                                                                                                                                                                                                                                                                                  |
 | Verification code | 6 digits, 10 minutes, 5 wrong tries (`emailOTP`, `overrideDefaultEmailVerification`); verifying signs the user in (`autoSignInAfterVerification`)                                                                                                                                                                                                                                                                   |
 | Token storage     | Reset identifiers and verification codes stored as SHA-256 (`verification.storeIdentifier: "hashed"`, `storeOTP: "hashed"`)                                                                                                                                                                                                                                                                                         |
-| Auth mail         | Sent after the response through `advanced.backgroundTasks` → `scheduleAfter` (Netlify `waitUntil`), so timing does not reveal accounts                                                                                                                                                                                                                                                                              |
+| Auth mail         | Sent after the response, so timing does not reveal accounts: the reset, code and existing-account callbacks only schedule the send with `scheduleAfter` (Netlify `waitUntil`), and other auth mail runs in `advanced.backgroundTasks`; a code or reset link gets one retry inside that task (see docs/email)                                                                                                        |
 | Social            | Google and GitHub, each only when its client id and secret are set (`lib/auth/social-providers.ts`). Account linking on, **no `trustedProviders`**; OAuth tokens encrypted at rest                                                                                                                                                                                                                                  |
 | Cookies           | `__Secure-` prefix, `httpOnly`, `SameSite=Lax` (the OAuth and SSO callbacks are top-level GETs)                                                                                                                                                                                                                                                                                                                     |
 | Client IP         | `x-familiarise-client-ip` only, which edge middleware resolves per runtime and overwrites on every request; IPv6 keyed on the /64                                                                                                                                                                                                                                                                                   |
@@ -218,7 +219,16 @@ outlives the `Session`), `userId`, the raw `ipAddress` and `userAgent`,
 
 - `session.create.after` inserts the row on every sign-in path, with the full
   client IP from `x-familiarise-client-ip`; `Session.ipAddress` holds only the
-  /64 for IPv6, because Better Auth masks it for rate limiting.
+  /64 for IPv6, because Better Auth masks it for rate limiting. The insert
+  reads the account under a share lock and returns whether it is live. When it
+  has been erased meanwhile, `refuseErasedSession`
+  (`lib/auth/refuse-erased-session.ts`) ends the new session, deletes a provider
+  link the sign-in wrote and answers `404 USER_NOT_FOUND` with no cookie; the row
+  stays, ended and without a user. The hook does not share a transaction with
+  the session's insert, so the check comes after it: the insert waits for an
+  erasure under way, so a session committed first is deleted by the erasure and a
+  later one is seen here. An ordinary sign-in sends no extra statement; only when
+  the log row could not be written does it read the account once more.
 - `session.delete.after` stamps every Better Auth delete from its endpoint
   path: `/sign-out` is `SIGN_OUT`, `/get-session` deleting an expired row a
   browser presented is `EXPIRED_COOKIE`, any other path is `REVOKED`, and a

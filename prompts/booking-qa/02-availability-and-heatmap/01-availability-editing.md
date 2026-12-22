@@ -7,8 +7,9 @@
 Rules for this file:
 
 - **Restore after every case.** H3 ends each case with exactly F-AV3 (Mon–Fri 09:00–17:00 New York); H4 with its S-05 custom rows; H1 with F-AV1. Run R-02 at the end of each case and paste it.
-- The availability page saves the whole form with `PUT /api/user/consultants/[cid]`. The per-row routes (`POST /api/scheduling/availability/weekly`, `…/custom`, `…/weekly/[id]`, `…/custom/[id]`) are what the API cases call from `evaluate_script`.
-- The editor validates on every keystroke and marks a bad row red with an inline message. It also **snaps** a typed time forward onto the UTC half-hour (both ends by the same amount) before validating. In IST and New York every :00/:30 is already on the grid; :15/:45 typed values move.
+- Hours have three writers: the availability page, which saves the whole form with `PUT /api/user/consultants/[cid]`; onboarding; and the profile-zone conversion, `POST /api/scheduling/availability/weekly/zone` (HM-09). The other routes under that prefix (`GET /api/scheduling/availability/weekly`, `…/weekly/[id]`, `…/custom/[id]`) only read; HM-07 checks that they refuse a write.
+- The editor on the availability page is the same component the onboarding wizard's availability step mounts, so every editing behaviour here (named inputs, snap, validation, row order, copy) holds there too; only loading and saving differ. Both schedule types are shown and typed in one zone, the schedule's (the zone the weekly rows carry; with none, the account's zone), whatever zone the browser is in, and each prints a zone line naming it ("Times are in … and follow daylight saving automatically." under Weekly Recurring, "Dates and times are in …." under Custom Schedule). Switching schedule type keeps what was typed under the other type until the save; the unselected type shows "Only the selected schedule type is saved." and, if anything is typed there, how many slots or dates will be discarded.
+- The editor validates on every keystroke and marks a bad row red with an inline message. Rows stay in the order typed until the save. It also **snaps** a typed time forward onto the UTC half-hour (both ends by the same amount) before validating. In IST and New York every :00/:30 is already on the grid; :15/:45 typed values move. A custom date is snapped with its zone's offset on that date (in Kathmandu :15/:45 are on the grid and :00/:30 move); weekly hours are snapped with the zone's offset on 1 January 1970.
 - Check the buyer side after each saved change: as B1 open `/explore/experts/[cid]` → Book Now on the affected day.
 
 ## HM-01 — An overnight weekly window (Fri 22:00 → Sat 02:00)
@@ -31,7 +32,9 @@ Rules for this file:
 - Rows don't merge: the overnight row never coalesces with Friday 09:00–17:00 (different span) and the merge rule never merges rows that cross local midnight.
 - Buyer: H3's Friday 22:00 EST = Sat 08:30 IST. B1 sees starts from Sat 08:30 to Sat 11:30 IST (four 60-min starts: 22:00, 22:30 … 01:00 EST). Write the full list B1 sees.
 
-**Cross-check:** open any H3 grid that shows that week (manage timings of an H3 booking if one exists, or skip). The tail after midnight must be bookable on Saturday's column.
+**Cross-check:** open any H3 grid that shows that week (the reschedule page of an H3 booking, or Manage timings of an unsold H3 webinar or class, if one exists; or skip). The tail after midnight must be bookable on Saturday's column.
+
+**Copy:** before restoring, press "Copy these hours to other days" under Friday. Expect a panel "Copy Friday's hours to" listing the six other days as checkboxes; Monday to Thursday each read "Replaces the 1 slot on <day>". Cancel closes the panel with nothing copied. Open it again, tick Thursday and press "Copy hours": Thursday now shows 09:00–17:00 and 22:00–02:00 in place of its own row, and a line reads "Copied Friday's hours to Thursday." The summary still reads "Ready to proceed" (Thursday's tail ends at 02:00 on Friday, before Friday's 09:00 row). Reload without saving, then restore.
 
 **Probe further:** type 22:00 to 00:00 (ends exactly at midnight). Is it shown as overnight or as same-day? R-02 `localEndMinutes = 0` and `localEndDay = 'SATURDAY'` is the salvaged old-005 boundary case ("slot ending at endTimeUtc = 0"); report what's stored. Restore F-AV3.
 
@@ -52,7 +55,7 @@ Rules for this file:
 - Step 2: Save shows "Validation Error" with "Please fix the following issues:" and a line like "Friday, slot 2: Overnight tail overlaps with Saturday slot starting at 01:00". Nothing saved (R-02 unchanged). Quote the exact line.
 - Step 3: saves. Saturday 02:00–03:00 is exactly adjacent to the tail but on the next local day after a midnight-crossing row: it must **not** coalesce (merge never touches a row that crosses midnight). R-02: two rows.
 
-**Probe further:** salvaged clauses from old 005 (per-row API). From `evaluate_script` as H3, POST to `/api/scheduling/availability/weekly` with UTC minutes: (a) an overnight row whose `endDay` is two days later → 400 (`ORDER`, "Invalid …"); (b) `startDay ≠ endDay` with `startTimeUtc <= endTimeUtc` → 400; (c) a same-day row overlapping the overnight tail → 409 "This slot (…) overlaps with an existing slot". Record each status and message. Restore F-AV3.
+**Probe further:** no API writes one row (HM-07), so the server-side answer to these shapes is the save's own 400: note its `code` and `index` if the editor lets a bad pair through. Restore F-AV3.
 
 ## HM-03 — Overlapping, zero-length and over-long windows
 
@@ -78,7 +81,7 @@ Rules for this file:
 
 ## HM-04 — Exactly adjacent weekly rows coalesce (and change id)
 
-**Why it matters:** salvaged from old 011 Phase 6. Folding adjacent rows keeps the published set minimal; weekly ids change by design, custom ids don't (HM-07).
+**Why it matters:** salvaged from old 011 Phase 6. Folding adjacent rows keeps the published set minimal; a save deletes and recreates the rows, so every row id changes, weekly and custom alike.
 
 **Setup:** H3 on F-AV3. Note Monday's row id.
 
@@ -91,7 +94,7 @@ Rules for this file:
 
 **Expect:**
 
-- Step 2: one Monday row 09:00–19:00 (local 540–1140) with a **new** id; the other weekdays' ids also changed (the fold deletes and recreates every weekly row).
+- Step 2: one Monday row 09:00–19:00 (local 540–1140) with a **new** id; the other weekdays' ids also changed (the save deletes and recreates every row).
 - Step 3: the editor shows one row 09:00–19:00, not two.
 - The merge stops at 12 h: try Monday 09:00–17:00 plus 17:00–22:00 (13 h if merged). Expect two rows, not one 13-hour row (which would be refused and vanish from the form).
 
@@ -117,39 +120,40 @@ Rules for this file:
 
 1. As H4, in "Custom Schedule", click D+1 in the month calendar to deselect it. Save.
 2. As B1 open H4's expert page → Book Now: D+1.
-3. Re-add D+1 10:15–12:15. Add yesterday's date (go back a month if needed) with 10:15–12:15. Save.
+3. Re-add D+1 10:15–12:15 (H4's dates are typed in Asia/Kathmandu whatever the browser's zone; 10:15 there is 04:30Z, on the grid, so the inputs stay as typed). Add yesterday's date in Kathmandu (go back a month if needed) with 10:15–12:15. Save.
 4. Add D+6 with 10:15–12:15 and 12:15–14:15 (adjacent). Save. R-02 on `AvailabilityWindowCustom`.
 
 **Expect:**
 
 - Step 1: the D+1 row is hard-deleted. B1 sees D+1 as "No available slots for the selected date" (the day cell not ringed).
 - Step 3: yesterday's row is refused: 400 `PAST` "Window N has already ended" (or the calendar won't let you pick a past date; record which). Nothing saved from this save if it was refused as a whole; say so.
-- Step 4: one custom row 04:30Z–08:30Z on D+6 (adjacent custom rows fold, keeping the **first** row's id).
+- Step 4: one custom row 04:30Z–08:30Z on D+6 (adjacent custom rows fold into one; the save recreates the rows, so their ids are new).
 
-**Probe further:** the month calendar header is Su–Sa while weekly rows read Mon–Sun. Note any confusion. Is there a way to copy a day's hours to other dates? (MISSED-OPPORTUNITY if 40 dates need 40 manual entries.) Restore S-05 rows.
+- Zone line: under Custom Schedule the editor reads "Dates and times are in Asia/Kathmandu." H4's rows show as 10:15–12:15 under their Kathmandu dates in any browser. If the browser is not in Asia/Kathmandu the line adds "This is your account's time zone." and an alert reads "You're viewing in <browser zone>; your schedule is in Asia/Kathmandu." "Today" in the calendar is today in Kathmandu: with the browser in a zone still on the previous day, that day reads "in the past". Quote the line, the alert and the times shown.
 
-## HM-07 — Custom rows via the per-row API: adjacency folds with a stable id, overlap is refused
+**Probe further:** the month calendar header is Su–Sa while weekly rows read Mon–Sun. Note any confusion. "Copy these hours to other days" exists on weekly days only; is there a way to copy a date's hours to other dates? (MISSED-OPPORTUNITY if 40 dates need 40 manual entries.) Restore S-05 rows.
 
-**Why it matters:** salvaged from old 011 Phase 6 and old 005 Phase 7. A booking names a custom row; recreating rows would orphan in-flight checkouts.
+## HM-07 — The row routes only read: a write verb is refused and nothing changes
 
-**Setup:** H4 custom rows from S-05.
+**Why it matters:** an expert edits their hours through the page's whole-schedule save, which carries the stale-tab check (HM-12), the schedule-type lock (HM-08) and the empty-set refusal (HM-05). A write to one row would skip all three.
 
-**Steps (as H4, `evaluate_script`):**
+**Setup:** H3 on F-AV3, H4 on its S-05 custom rows. From R-02 take one weekly row id of H3 as W and one custom row id of H4 as C.
 
-1. POST `/api/scheduling/availability/custom` with `{ expertProfileId: H4, startsAt: "<D+8>T04:30:00Z", endsAt: "<D+8>T06:30:00Z" }`. Keep `data.id` as A.
-2. POST the adjacent `06:30Z`–`08:30Z` on D+8.
-3. POST an overlapping `05:30Z`–`07:30Z` on D+8.
-4. POST an off-grid `04:45Z`–`06:45Z` on D+9.
-5. DELETE `/api/scheduling/availability/custom/[A]`.
+**Steps (`evaluate_script`, signed in as the row's owner):**
+
+1. As H3, POST `/api/scheduling/availability/weekly` with `{ expertProfileId: H3, startDay: "MONDAY", endDay: "MONDAY", startTimeUtc: 600, endTimeUtc: 660 }`.
+2. As H3, send PUT, PATCH and DELETE to `/api/scheduling/availability/weekly/[W]`.
+3. As H4, send PUT, PATCH and DELETE to `/api/scheduling/availability/custom/[C]`.
+4. As H4, POST `/api/scheduling/availability/custom` with `{ expertProfileId: H4, startsAt: "<D+8>T04:30:00Z", endsAt: "<D+8>T06:30:00Z" }`.
+5. GET `/api/scheduling/availability/weekly/[W]` and `/api/scheduling/availability/custom/[C]`.
 
 **Expect:**
 
-- 1: 201. 2: 201 and `data` is the folded 04:30Z–08:30Z row with id **A**. SQL: one row on D+8.
-- 3: 409 "This slot overlaps with an existing slot".
-- 4: 400 `GRID` (custom rows must sit on the UTC half hour).
-- 5: 2xx; no D+8 rows left.
+- 1–3: `405` each. 4: `404` with code `NOT_FOUND` (the path is no longer a route). Any 2xx is a FAIL (P1): restore the host and report the response body.
+- 5: `200` with the row.
+- R-02 for H3 and for H4 is identical before and after.
 
-**Probe further:** POST a 25-hour custom row (D+10 04:30Z → D+11 05:30Z): refused as `DURATION` (12 h max). Does the grid route still draw rows longer than 24 h if they exist from older data? (The doc says it keeps them.)
+**Probe further:** edit one row in the editor and watch the network panel: the only write is `PUT /api/user/consultants/[cid]`. Record any other availability write you see.
 
 ## HM-08 — Switching weekly ↔ custom is locked while appointments are active
 
@@ -194,6 +198,8 @@ Rules for this file:
 
 **Cross-check:** H3's grid and expert page agree with R-02 at each step.
 
+**Probe further:** after step 1's "Keep" (rows in New York, profile in London), select "Custom Schedule" without saving. The custom line reads "Dates and times are in America/New_York." and an alert reads "These dates are typed in America/New_York, the zone your weekly hours are kept in; once you save a custom schedule they will show in Europe/London, at the same moments." The weekly rows are still there when you switch back, under "Only the selected schedule type is saved." on the custom side. Do not save; switch back to Weekly Recurring.
+
 **Probe further:** converting while a booking sits outside the new hours: the toast should add "N upcoming sessions now fall outside your published hours — they keep their time; reschedule or cancel from Appointments if needed." Try it only with a booking you own. Calling the zone route with a zone that isn't the profile zone must answer 409 `ZONE_NOT_PROFILE_ZONE` ("Save this timezone on your profile before converting to it").
 
 ## HM-10 — Typed :15/:45 values snap forward in IST (and what the consultant is told)
@@ -210,10 +216,10 @@ Rules for this file:
 
 **Expect:**
 
-- In IST, 15:15 = 09:45Z (on the grid), so no snap: the row saves as 15:15–16:15 (local 915–975). B1 sees a 15:15 start.
-- Then try 15:00–16:00 in H4's Kathmandu custom editor (or reuse S-05's observation): the inputs move to 15:15–16:15. Record whether any text explains the change.
+- In IST, 15:15 = 09:45Z, which is off the UTC half-hour grid. Once both times are typed the inputs move forward to 15:30–16:30 and a line under the row reads "Moved to 15:30–16:30 so it starts on the half-hour booking grid." The row saves as 15:30–16:30 (local 930–990). B1 sees a 15:30 start.
+- Then the same on custom dates in Kathmandu, from any browser zone: H4's schedule is in Asia/Kathmandu, so the dates are typed in it. As H4, add a row on a future date and type 15:00–16:00. Once both times are typed the inputs move to 15:15–16:15 and the line reads "Moved to 15:15–16:15 so it starts on the half-hour booking grid." (15:00 in Kathmandu is 09:15Z). The save stores 09:30Z–10:30Z, and after a reload the row still reads 15:15–16:15. Now type 15:15–16:15 on another date: the inputs stay as typed, no "Moved to …" line, and the save stores 09:30Z–10:30Z again. If the row after a reload ever differs from what the inputs showed before the save, FAIL (P2) and quote both. Remove both rows and restore S-05.
 
-**Probe further:** IST windows at :15 are legal but look odd to buyers in other zones (B2 sees 09:45 GMT). Is that acceptable? Note only.
+**Probe further:** an IST expert cannot publish a :15 or :45 start: the editor moves it to the next :00 or :30 and says so in one line. Is that line enough, and does it stay visible until the save? Note only.
 
 ## HM-11 — Shrinking hours under a live booking keeps the booking and says so `[local]`
 

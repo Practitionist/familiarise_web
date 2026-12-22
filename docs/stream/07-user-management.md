@@ -150,7 +150,7 @@ membership, so there is no channel extra data to keep in sync.
 
 ### Server-only system users
 
-`system-booking-context` (`LEGACY_BOOKING_CONTEXT_USER_ID` in `lib/stream/system-users.ts`) is a Stream user with no `User` row that never gets a token. Nothing posts as it any more; it authored the retired booking cards, which `components/chat/CustomMessage.tsx` now hides, and `GET /api/stream/booking-tag` ignores it when counting a DM's members. The `system-` prefix is load-bearing: the `stream-sync` user deletion and the daily membership reconciler (`lib/stream/membership-reconciler.ts`) both leave `system-` users and the Familiarise Support user alone.
+`system-booking-context` (`LEGACY_BOOKING_CONTEXT_USER_ID` in `lib/stream/system-users.ts`) is a Stream user with no `User` row that never gets a token. Nothing posts as it any more; it authored the retired booking cards, which `components/chat/CustomMessage.tsx` now hides, and `GET /api/stream/booking-tag` ignores it when counting a DM's members. The `system-` prefix is load-bearing: the `stream-sync` user deletion and the chat reconciler (`lib/stream/chat-channel/reconcile.ts`) both leave `system-` users alone, and the reconciler removes the Familiarise Support user only once no support grant holds.
 
 ### Revoking a removed member's access
 
@@ -407,4 +407,5 @@ completion health, limits, host portability and deployment verification.
 - **Global `admin` Role Mapping**: Every account once mapped to Stream `admin`, later only `ADMIN`/`STAFF` did, alongside an operator bypass for minting tokens for other users. Superseded by mapping every account to `user` and self-only minting, because both paths gave operators silent, unaudited browser reads of any chat.
 - **Email in Stream User Metadata**: The upserts sent `email` to Stream until the allowlist change, so channel co-members could read it. `stripStreamUserEmails` only ever stripped responses from our server actions, never what Stream stored. Superseded by `toStreamUser()`, which never carries email, and by the `stream-sync` scrub of older copies. `droppedIds` consent filtering (`STREAM_DATA_PROCESSING`) is separate and unchanged.
 - **Token Revocation Reported but Never Performed**: `revokeMemberStreamAccess` once returned `tokenRevoked: false` without revoking anything, so a removed member's token lived until it expired. It now revokes tokens issued before the removal.
-- **Ad-Hoc Account Scrubbing**: Superseded by `eraseStreamPrincipalFootprint` (`lib/compliance/erasure/scrub-user.ts`) with retry persistence (`StreamRevocationOutbox`).
+- **Ad-Hoc Account Scrubbing**: Superseded by the erasure's `STREAM` step (`runStreamDeletionStep` in `lib/compliance/erasure/stream-deletion.ts`), which persists on `VendorErasureOutbox` and is the only issuer of an erased person's delete.
+- **A `principal:<userId>` revocation row per erasure**: The scrub once also queued a `StreamRevocationOutbox` row for the person themselves, whose drain issued a second delete and dropped its task id. Superseded by the `STREAM` step alone, which records each delete before it is issued and waits on the task Stream returns.

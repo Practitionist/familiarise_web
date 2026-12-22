@@ -33,7 +33,6 @@ const Input = z
 interface AppealScope {
   organizationId: string | null;
   ownershipScope: SupportCaseOwnership;
-  originalReviewer: string | null;
 }
 
 async function decisionAppealScope(
@@ -85,7 +84,6 @@ async function decisionAppealScope(
   return {
     organizationId: canCorrespond ? decision.case.organizationId : null,
     ownershipScope: canCorrespond ? decision.case.ownershipScope : "PERSONAL",
-    originalReviewer: decision.decidedById,
   };
 }
 
@@ -128,7 +126,6 @@ async function moderationAppealScope(
   return {
     organizationId: null,
     ownershipScope: "PERSONAL",
-    originalReviewer: action.takenById,
   };
 }
 
@@ -163,15 +160,14 @@ export async function POST(req: NextRequest) {
           const prior = await tx.supportCase.findFirst({ where });
           if (prior) return prior;
           const now = new Date();
-          const { organizationId, ownershipScope, originalReviewer } =
-            input.decisionId
-              ? await decisionAppealScope(tx, input.decisionId, userId, now)
-              : await moderationAppealScope(
-                  tx,
-                  input.moderationActionId,
-                  userId,
-                  now,
-                );
+          const { organizationId, ownershipScope } = input.decisionId
+            ? await decisionAppealScope(tx, input.decisionId, userId, now)
+            : await moderationAppealScope(
+                tx,
+                input.moderationActionId,
+                userId,
+                now,
+              );
           const referenceNumber = await allocateTicketReference(tx, now);
           const supportCase = await tx.supportCase.create({
             data: {
@@ -210,19 +206,16 @@ export async function POST(req: NextRequest) {
               },
             },
           });
+          // The original decider is told too: they may decide the appeal as a logged self-review.
           const reviewers = await tx.user.findMany({
-            where: {
-              role: { in: ["STAFF", "ADMIN"] },
-              banned: false,
-              ...(originalReviewer ? { id: { not: originalReviewer } } : {}),
-            },
+            where: { role: { in: ["STAFF", "ADMIN"] }, banned: false },
             select: { id: true },
           });
           await stageCaseNotice(
             tx,
             supportCase,
             reviewers.map((reviewer) => reviewer.id),
-            "Independent appeal review needed",
+            "Appeal review needed",
             `appeal:${supportCase.id}`,
           );
           return supportCase;

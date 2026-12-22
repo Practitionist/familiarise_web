@@ -1,18 +1,11 @@
 import { TConsultantProfile } from "@/types/consultant";
-import { convertUtcToTimezone, sortSlotsByTime } from "@/utils/dateTimeUtils";
-import { minutesToTimeString } from "@/utils/scheduling-engine/slotTimeUtils";
+import { convertUtcToTimezone } from "@/utils/dateTimeUtils";
 import { hasWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
-import { isValidTimeRange } from "@/utils/scheduling-engine/interval-validation";
-import type { SlotsType } from "@/utils/schedule/types";
-import { requireJsonResponse } from "@/lib/fetch-helpers";
+import { z } from "zod";
+import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import type { ConsultantSettingsSave } from "@/schemas/consultant-settings";
 import type { formatSlotsForApi } from "@/utils/schedule/formatting";
-import {
-  BookingMode,
-  DayOfWeek,
-  ScheduleType,
-  OfferingFormat,
-} from "@prisma/client";
+import { BookingMode, ScheduleType, OfferingFormat } from "@prisma/client";
 
 export interface FormData {
   description: string;
@@ -50,16 +43,6 @@ export interface Tag {
   name: string;
   domainId: string;
 }
-
-export const DAYS_OF_WEEK: DayOfWeek[] = [
-  DayOfWeek.MONDAY,
-  DayOfWeek.TUESDAY,
-  DayOfWeek.WEDNESDAY,
-  DayOfWeek.THURSDAY,
-  DayOfWeek.FRIDAY,
-  DayOfWeek.SATURDAY,
-  DayOfWeek.SUNDAY,
-];
 
 /** Extracts editable form fields from a consultant profile into initial form state. */
 export const getInitialFormData = (
@@ -124,148 +107,53 @@ export const settingsSavePayload = (
 });
 
 /**
- * The zone a consultant's weekly hours are kept in: the zone their rows carry,
- * else `fallback` (the profile zone) for a schedule with no rows yet.
+ * The zone a consultant's schedule is shown and typed in, weekly hours and
+ * custom dates alike: the zone their weekly rows carry, else `fallback` (the
+ * account's zone, then the device's) for a schedule with no weekly rows.
  */
-export const weeklyScheduleZone = (
+export const scheduleTimeZone = (
   consultant: TConsultantProfile,
   fallback: string,
 ): string =>
   consultant?.availabilityWindowsWeekly?.find(hasWeeklyRowLocalColumns)
     ?.timezone ?? fallback;
 
-/**
- * A consultant's weekly rows as editable wall-clock slots, read straight from
- * their local columns and grouped by lowercase local day. Rows without local
- * columns are a data error and are left out.
- */
-export const getInitialWeeklySlots = (
-  consultant: TConsultantProfile,
-): SlotsType => {
-  if (!consultant?.availabilityWindowsWeekly?.length) return {};
-
-  const formattedWeeklySlots: SlotsType = {};
-  for (const slot of consultant.availabilityWindowsWeekly) {
-    if (!slot || !hasWeeklyRowLocalColumns(slot)) {
-      console.warn("Weekly slot without usable local columns");
-      continue;
-    }
-    const day = slot.localStartDay.toLowerCase();
-    const startTime = minutesToTimeString(slot.localStartMinutes);
-    const endTime = minutesToTimeString(slot.localEndMinutes);
-    if (!isValidTimeRange(startTime, endTime)) {
-      console.warn("Invalid time range for weekly slot:", {
-        day,
-        startTime,
-        endTime,
-      });
-      continue;
-    }
-    // Preserve the overnight-in-UTC hint when the local times don't show it.
-    const isOvernightUTC = slot.startDay !== slot.endDay && startTime < endTime;
-    const daySlots = formattedWeeklySlots[day] ?? [];
-    daySlots.push({
-      startTime,
-      endTime,
-      isValid: true,
-      ...(isOvernightUTC ? { isOvernightUTC: true } : {}),
-    });
-    formattedWeeklySlots[day] = daySlots;
-  }
-
-  // Sort slots chronologically within each day
-  Object.keys(formattedWeeklySlots).forEach((day) => {
-    formattedWeeklySlots[day] = sortSlotsByTime(formattedWeeklySlots[day]);
-  });
-
-  return formattedWeeklySlots;
-};
+/** A save refusal that names one submitted window by its place in the list. */
+const refusedWindowSchema = z.object({
+  code: z.string(),
+  index: z.number().int().min(0),
+});
 
 /**
- * Converts a consultant's persisted custom availability (UTC) into local-time
- * SlotType entries grouped by YYYY-MM-DD date key.
+ * The sentence for a save the server refused over one custom window, naming
+ * the window by its date and time in `zone` instead of its place in the
+ * submitted list. Null when the refusal names no submitted window.
  */
-export const getInitialCustomSlots = (
-  consultant: TConsultantProfile,
-  timezone: string = "UTC",
-): SlotsType => {
-  if (!consultant?.availabilityWindowsCustom?.length) return {};
-
-  const formattedCustomSlots: SlotsType = {};
-  try {
-    consultant.availabilityWindowsCustom.forEach((slot) => {
-      try {
-        if (!slot || !slot.startsAt || !slot.endsAt) {
-          console.warn("Invalid custom slot data:", slot);
-          return;
-        }
-
-        const startDate = new Date(slot.startsAt);
-        const endDate = new Date(slot.endsAt);
-
-        if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
-          console.warn(
-            "Invalid date in custom slot:",
-            slot.startsAt,
-            slot.endsAt,
-          );
-          return;
-        }
-
-        // For custom slots, use timezone-aware conversion
-        // Get the date in the specified timezone
-        const dateString = startDate.toLocaleDateString("en-CA", {
-          timeZone: timezone,
-        }); // en-CA gives YYYY-MM-DD format
-
-        const startTime = convertUtcToTimezone(
-          slot.startsAt.toString(),
-          timezone,
-        );
-        const endTime = convertUtcToTimezone(slot.endsAt.toString(), timezone);
-
-        // Only add valid slots with proper error handling
-        if (isValidTimeRange(startTime, endTime)) {
-          if (!formattedCustomSlots[dateString]) {
-            formattedCustomSlots[dateString] = [];
-          }
-          formattedCustomSlots[dateString].push({
-            startTime,
-            endTime,
-            isValid: true,
-          });
-        } else {
-          console.warn("Invalid time range for custom slot:", {
-            dateString,
-            startTime,
-            endTime,
-          });
-        }
-      } catch (error) {
-        console.error("Error processing custom slot:", error, slot);
-      }
-    });
-  } catch (error) {
-    console.error("Error in getInitialCustomSlots:", error);
-  }
-
-  // Sort slots chronologically within each date
-  Object.keys(formattedCustomSlots).forEach((dateString) => {
-    formattedCustomSlots[dateString] = sortSlotsByTime(
-      formattedCustomSlots[dateString],
-    );
-  });
-
-  return formattedCustomSlots;
-};
-
-/** Returns a human-readable "Month Year" string (e.g., "January 2025") for the calendar header. */
-export const getMonthYearString = (date: Date) => {
-  return date.toLocaleString("default", {
+export function customWindowRefusalMessage(
+  error: unknown,
+  submitted: readonly { startsAt: string; endsAt: string }[] | undefined,
+  zone: string,
+): string | null {
+  if (!(error instanceof ApiResponseError)) return null;
+  const refusal = refusedWindowSchema.safeParse(error.body);
+  if (!refusal.success) return null;
+  const refused = submitted?.[refusal.data.index];
+  if (!refused) return null;
+  const day = new Date(refused.startsAt).toLocaleDateString("en-US", {
+    timeZone: zone,
+    weekday: "long",
     month: "long",
-    year: "numeric",
+    day: "numeric",
   });
-};
+  const named = `${day}, ${convertUtcToTimezone(refused.startsAt, zone)} to ${convertUtcToTimezone(refused.endsAt, zone)}`;
+  if (refusal.data.code === "PAST") {
+    return `${named} has already ended. Remove it or pick a later time.`;
+  }
+  if (refusal.data.code === "OVERLAP") {
+    return `${named} overlaps another time on your list.`;
+  }
+  return `${named}: ${error.message.replace(/^Window \d+:\s*/, "")}`;
+}
 
 /** The query every settings section and the Requests page's paused banner share. */
 export const consultantSettingsQueryKey = (consultantId: string) =>

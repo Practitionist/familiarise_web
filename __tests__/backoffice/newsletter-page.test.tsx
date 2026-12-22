@@ -68,6 +68,7 @@ import {
 
 const RENDERED = "<meta x><p>Hello</p><div>footer</div>";
 const mockFetch = jest.fn();
+const mockTestSend = { sent: 1, failed: 0 };
 
 const posts = () =>
   mockFetch.mock.calls
@@ -90,7 +91,11 @@ function renderPage(search = "") {
         };
       }
       if (body?.mode === "render") return { html: RENDERED };
-      if (body) return { success: true, sent: 1, failed: 0, total: 1 };
+      if (body?.mode === "test") {
+        return { success: true, ...mockTestSend, total: 1 };
+      }
+      if (body) return { success: true, campaignId: "c-1", queued: 2 };
+      if (url.endsWith("/broadcast")) return { campaigns: [] };
       return {
         items: [
           {
@@ -111,7 +116,6 @@ function renderPage(search = "") {
         stats: { SUBSCRIBED: 1240, PENDING: 86, UNSUBSCRIBED: 31, BOUNCED: 0 },
       };
     };
-    void url;
     return { ok: true, json: async () => answer() };
   });
   global.fetch = mockFetch as unknown as typeof fetch;
@@ -152,6 +156,8 @@ beforeEach(() => {
   mockFetch.mockReset();
   mockToast.mockReset();
   mockCan.send = true;
+  mockTestSend.sent = 1;
+  mockTestSend.failed = 0;
 });
 afterEach(() => {
   cleanup();
@@ -302,6 +308,54 @@ describe("compose", () => {
       ),
     );
   });
+
+  it("says a test that did not go out failed", async () => {
+    mockTestSend.sent = 0;
+    mockTestSend.failed = 1;
+    renderPage();
+    await writeMessage();
+
+    fireEvent.click(screen.getByRole("button", { name: /Send test to me/ }));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "The test was not sent",
+          variant: "destructive",
+        }),
+      ),
+    );
+  });
+
+  it.each([
+    ["Warm-up send", "Send warm-up", "Launch"],
+    ["Send newsletter", "Send newsletter", ""],
+  ])(
+    "after %s (confirmed with %s) the subject reads %p",
+    async (trigger, confirmLabel, subjectAfter) => {
+      renderPage();
+      await writeMessage();
+      await screen.findByText(/1,240 people will receive it\./);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: new RegExp(trigger) }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("Reason"), {
+        target: { value: "December product update" },
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: confirmLabel }),
+      );
+
+      await waitFor(() =>
+        expect(mockToast).toHaveBeenCalledWith(
+          expect.objectContaining({ title: "Newsletter queued" }),
+        ),
+      );
+      expect(screen.getByLabelText("Subject")).toHaveValue(subjectAfter);
+    },
+  );
 
   it("confirms a send to the list with the count and still asks for the reason", async () => {
     renderPage();

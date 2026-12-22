@@ -25,7 +25,7 @@ export const POST = withOpsAction(
       if (!jobsMayRunHere()) {
         throw new OpsRefusal(
           "JOB_RUN_PRODUCTION_ONLY",
-          "Ledger reconciliation runs only on the production deploy; this deploy shares its database.",
+          "Ledger reconciliation runs only on the production deploy.",
         );
       }
       const report = await startLedgerReconciliation({

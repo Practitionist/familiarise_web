@@ -95,6 +95,7 @@ const PLAN_SESSION_SELECT = {
               title: true,
               durationInMonths: true,
               expertProfileId: true,
+              organizationId: true,
               expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
@@ -357,6 +358,7 @@ export async function returnSessionToPlan(args: {
             emails = await stageAppointmentCancelledEmail(tx, {
               appointmentId: args.appointmentId,
               userIds: [expert.id],
+              attendeeUserIds: [],
               startsAt: occ.startsAt,
               cancelledBy: consulteeName,
               reason,

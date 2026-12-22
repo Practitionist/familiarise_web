@@ -84,9 +84,6 @@ jest.mock("../../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
   mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
 }));
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
-);
 
 import { POST as checkout } from "../../../app/api/checkout/route";
 import { handleCheckout } from "../../../lib/payments/checkout";

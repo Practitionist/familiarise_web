@@ -3,7 +3,7 @@
  *
  * An administrator records the expert's bank transfer to the platform: `Dr CASH / Cr EXPERT_RECEIVABLE`,
  * once per bank reference (UTR), never more than is owed. ADMIN, step-up, a reason, one ops log row with
- * the amount owed before and after; above ₹25,000 a second administrator approves while two are active.
+ * the amount owed before and after.
  */
 import { z } from "zod";
 
@@ -11,7 +11,6 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
-  opsExpertDebtTarget,
   recordExpertDebtRepaymentTx,
   runExpertDebtDoor,
 } from "@/lib/payments/payouts/expert-debt";
@@ -59,10 +58,5 @@ export const POST = withOpsAction(
     stepUp: true,
     serializable: true,
     strictBody: true,
-    secondApprover: {
-      route: "/api/admin/experts/[expertProfileId]/debt/repayments",
-      target: ({ params }) => opsExpertDebtTarget(params),
-      amountPaise: (body) => body.amountPaise,
-    },
   },
 );

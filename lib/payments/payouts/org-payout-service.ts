@@ -29,7 +29,6 @@ import type { PaymentGateway, PayoutStatus } from "@prisma/client";
 import { acquireLock, releaseLock } from "@/lib/redis";
 import { assertPayoutBalance, reportPayoutBalance } from "./balance-preflight";
 import { PAYOUT_CONSTANTS } from "./constants";
-import { isMakerCheckerDisbursementBlocked } from "./maker-checker";
 import {
   markOrgSendStarting,
   PayoutCreationStoppedError,
@@ -101,7 +100,6 @@ import {
   classifyPayoutStatusRead,
   decidePayoutSend,
   assertGatewayPayoutIsOurs,
-  assertParkedPayoutResolver,
   debitAccountDoubt,
   GatewayPayoutAlreadyBoundError,
   lockMemberOveragesForSend,
@@ -637,8 +635,9 @@ export async function createOrgPayoutBatch(
 
 /**
  * A Familiarise admin's co-approval of a payout the org has already approved:
- * PENDING with `platformApprovalRequiredAt` → APPROVED. The approver may be
- * neither the payout's creator nor the org member who approved it.
+ * PENDING with `platformApprovalRequiredAt` → APPROVED. The approver is never the
+ * organisation's approver nor a creator who is a member of the organisation; the
+ * admin who started the batch from the back office may approve it.
  */
 export async function approveOrgPayout(
   payoutId: string,
@@ -672,11 +671,18 @@ export async function approveOrgPayout(
     );
   }
   if (
-    platformUserId === existing.createdBy ||
-    platformUserId === existing.orgApprovedBy
+    platformUserId === existing.orgApprovedBy ||
+    (platformUserId === existing.createdBy &&
+      (await db.orgMembership.findFirst({
+        where: {
+          organizationId: existing.organizationId,
+          userId: platformUserId,
+        },
+        select: { id: true },
+      })))
   ) {
     throw new PayoutMakerCheckerError(
-      "Maker-checker violation: whoever created or approved this payout for the organisation cannot also co-approve it.",
+      "You approved this payout for the organisation, or created it as one of its members, so you cannot also approve it for Familiarise.",
     );
   }
 
@@ -1792,14 +1798,12 @@ export async function retryStagedOrgPayout(
  */
 export async function resolveParkedOrgPayout(
   payoutId: string,
-  actorUserId: string,
   resolution: ParkedPayoutResolution,
 ): Promise<{ status: PayoutStatus; amountPaise: number }> {
   const row = await prisma.organizationPayout.findUnique({
     where: { id: payoutId },
     select: {
       status: true,
-      createdBy: true,
       failureReason: true,
       gatewayPayoutId: true,
       amountPaise: true,
@@ -1834,11 +1838,6 @@ export async function resolveParkedOrgPayout(
     gatewayPayoutId: row.gatewayPayoutId,
     needsReconciliationAt: { not: null },
   } satisfies Prisma.OrganizationPayoutWhereInput;
-  await assertParkedPayoutResolver({
-    createdBy: row.createdBy,
-    actorUserId,
-    countAdmins: () => prisma.user.count({ where: { role: "ADMIN" } }),
-  });
   const amountPaise = row.amountPaise;
 
   if (resolution.outcome === "NOT_PAID") {
@@ -1951,16 +1950,6 @@ async function markPayoutFailedFromSubmission(
   });
 }
 
-/** Either approver who also triggered this run may not disburse, as on the consultant rail. */
-function isOrgDisbursementBlocked(
-  p: { id: string; approvedBy: string | null; orgApprovedBy: string | null },
-  triggeredByUserId: string | undefined,
-): Promise<boolean> {
-  const approver =
-    p.approvedBy === triggeredByUserId ? p.approvedBy : p.orgApprovedBy;
-  return isMakerCheckerDisbursementBlocked(p.id, approver, triggeredByUserId);
-}
-
 export interface OrgProcessingResult {
   scanned: number;
   advanced: number;
@@ -1990,7 +1979,6 @@ function staleProcessingOrgPayoutWhere(
 export async function processPendingOrgPayouts(
   opts: {
     limit?: number;
-    triggeredByUserId?: string;
     /** The run's lease; once it aborts no further claim starts. */
     signal?: AbortSignal;
   } = {},
@@ -1999,26 +1987,14 @@ export async function processPendingOrgPayouts(
 
   const pending = await prisma.organizationPayout.findMany({
     where: pendingOrgPayoutWhere(),
-    select: {
-      id: true,
-      approvedBy: true,
-      orgApprovedBy: true,
-      amountPaise: true,
-    },
+    select: { id: true, amountPaise: true },
     // Least recently touched first, so a payout written just now queues behind every payout untouched since.
     orderBy: [{ updatedAt: "asc" }, { createdAt: "asc" }],
   });
   result.scanned = pending.length;
 
-  const disbursable: typeof pending = [];
-  for (const p of pending) {
-    if (!(await isOrgDisbursementBlocked(p, opts.triggeredByUserId))) {
-      disbursable.push(p);
-    }
-  }
-
   // One balance read per run, for what this run can disburse, as on the consultant rail; reported once.
-  const slice = disbursable.slice(0, opts.limit);
+  const slice = pending.slice(0, opts.limit);
   const checkedPaise = slice.reduce((s, p) => s + p.amountPaise, 0);
   const balance = await assertPayoutBalance(checkedPaise, { report: false });
   reportPayoutBalance(balance, { payoutIds: slice.map((p) => p.id) });
@@ -2032,7 +2008,7 @@ export async function processPendingOrgPayouts(
   const refusals = createRunFailureReporter("payments");
   // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the total the balance check summed.
   let claimedPaise = 0;
-  for (const p of balance.ok ? disbursable : []) {
+  for (const p of balance.ok ? pending : []) {
     if (opts.signal?.aborted) break;
     if (
       opts.limit !== undefined &&

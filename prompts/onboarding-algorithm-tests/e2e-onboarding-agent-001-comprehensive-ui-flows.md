@@ -9,7 +9,7 @@ You have access to two MCP tools:
 1. **Supabase MCP** — read-only `execute_sql` for verifying database state; seeding and cleanup are operator-run SQL
 2. **Chrome DevTools MCP** — for all UI interactions (click, fill, type_text, press_key, take_screenshot, wait_for, take_snapshot, etc.)
 
-**Supabase Project ID: `pzmbxqdgibfkhjwzeprf`**
+**Supabase project:** `familiarise-dev` (take its id from `list_projects`; ids are not written in the repository). The `supabase` server in `.mcp.json.example` is tied, read-only, to the production project, so do not use it for this suite.
 
 ---
 

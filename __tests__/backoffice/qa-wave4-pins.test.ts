@@ -89,11 +89,19 @@ describe("QA wave 4 (backoffice)", () => {
     ).toBeNull();
     expect(
       runConfirmPhrase(job("process-payouts", "process-payouts", "Payouts")),
+    ).toBe("PAY");
+    expect(
+      runConfirmPhrase(
+        job("create-payout-batch", "create-payout-batch", "Payouts"),
+      ),
     ).toBe("RUN PAYOUTS");
     expect(
       runConfirmPhrase(
         job("reconcile-refunds", "reconcile-pending-refunds", "Refunds"),
       ),
-    ).toBe("reconcile-refunds");
+    ).toBe("REFUND");
+    expect(runConfirmPhrase(job("dunning", "dunning", "Billing"))).toBe(
+      "dunning",
+    );
   });
 });

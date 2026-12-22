@@ -7,7 +7,6 @@ import {
   AppointmentsType,
   DisputeStatus,
   EarningStatus,
-  OpsActionProposalStatus,
   PaymentGateway,
   PaymentStatus,
   PayoutMethod,
@@ -294,37 +293,6 @@ export const earningListPageSchema = z.object({
   /** The expert the list is filtered to; null with no filter or when the person is not an expert. */
   expert: personRefSchema.nullable(),
 });
-
-const namedUserSchema = z.object({ id: z.string(), name: z.string() });
-
-/** One second-approval proposal, with what its target names. */
-export const proposalListItemSchema = z.object({
-  id: z.string(),
-  action: z.string(),
-  surface: z.string(),
-  targetKind: z.string(),
-  targetId: z.string(),
-  target: targetRefSchema.nullable(),
-  /** Paise; null for an action without a bounded amount. */
-  amountPaise: z.number().nullable(),
-  reason: z.string(),
-  status: z.nativeEnum(OpsActionProposalStatus),
-  proposedBy: namedUserSchema.nullable(),
-  decidedBy: namedUserSchema.nullable(),
-  decidedAt: z.string().nullable(),
-  decisionReason: z.string().nullable(),
-  expiresAt: z.string(),
-  createdAt: z.string(),
-});
-export type ProposalListItem = z.infer<typeof proposalListItemSchema>;
-
-export const proposalPageSchema = z.object({
-  proposals: z.array(proposalListItemSchema),
-  total: z.number().int().nonnegative(),
-  page: z.number().int().positive(),
-  pageSize: z.number().int().positive(),
-});
-export type ProposalPage = z.infer<typeof proposalPageSchema>;
 
 /** Parses a list body, so a malformed 200 takes the screen's error path. */
 export async function readListBody<S extends z.ZodTypeAny>(

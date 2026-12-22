@@ -626,6 +626,9 @@ describe("the Reports tab", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "Repeated harassment in chat" },
     });
+    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+      target: { value: "CANCEL" },
+    });
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Suspend account" }),
     );
@@ -638,6 +641,7 @@ describe("the Reports tab", () => {
       notes: "Repeated harassment in chat",
       reason: "Repeated harassment in chat",
       suspensionDays: 30,
+      confirm: "CANCEL",
     });
   });
 

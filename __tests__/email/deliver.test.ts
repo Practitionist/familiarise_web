@@ -39,6 +39,9 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+jest.mock("../../lib/email/render", () => ({
+  renderEmail: async () => ({ html: "<p>set-password</p>", text: "" }),
+}));
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 jest.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
@@ -423,6 +426,30 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
     },
   );
 
+  it.each([
+    ["demoted to STAFF", { ...account, role: "STAFF", banned: false }],
+    ["banned", { ...account, role: "ADMIN", banned: true }],
+  ])(
+    "dead-letters an admin digest whose recipient was %s after staging, without sending",
+    async (_label, user) => {
+      const staged = await stage(guarded, "LARGE_ACTION_DIGEST");
+      mockPolicyUser.mockResolvedValue(user);
+
+      await attempt(staged, guarded, "LARGE_ACTION_DIGEST", {
+        budgetMs: 1_000,
+      });
+
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(mockUpdate).toHaveBeenCalledWith({
+        where: { id: "fe-p", status: { in: ["PENDING", "RETRY"] } },
+        data: {
+          status: "DEAD_LETTER",
+          lastError: "policy:recipient_not_admin",
+        },
+      });
+    },
+  );
+
   it("dead-letters a row suppressed after staging, right before the send", async () => {
     const staged = await stage(guarded, "APPOINTMENT_BOOKED");
     mockFindSuppression.mockResolvedValue({
@@ -466,5 +493,243 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
       deliveryUserId: "user-1",
       deliveryCategory: "APPOINTMENTS",
     });
+  });
+});
+
+describe("credential send retry", () => {
+  const ok = { data: { id: "re-ok" }, error: null, headers: null };
+  const resendError = (
+    name: string,
+    statusCode: number | null,
+    headers: Record<string, string> | null = null,
+  ) => ({ data: null, error: { name, statusCode, message: name }, headers });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockSend.mockReset();
+    process.env.RESEND_API_KEY = "re_test";
+    mockCreate.mockResolvedValue({ id: "fe-c" });
+    mockUpdate.mockResolvedValue({});
+  });
+  afterEach(() => jest.useRealTimers());
+
+  async function settle<T>(pending: Promise<T>): Promise<T> {
+    await jest.advanceTimersByTimeAsync(10_000);
+    return pending;
+  }
+
+  it("waits out a rate-limit 429's retry-after, resends under the same row key, and marks the row SENT", async () => {
+    mockSend
+      .mockResolvedValueOnce(
+        resendError("rate_limit_exceeded", 429, { "retry-after": "1" }),
+      )
+      .mockResolvedValueOnce(ok);
+    const staged = await stage(message, "EMAIL_VERIFICATION");
+    expect(staged?.idempotencyKey).toBe("EMAIL_VERIFICATION/failed-email/fe-c");
+
+    const pending = attempt(staged, message, "EMAIL_VERIFICATION", {
+      budgetMs: 8_000,
+    });
+    await jest.advanceTimersByTimeAsync(999);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const result = await settle(pending);
+
+    expect(result.success).toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockSend.mock.calls.map(([, opts]) => opts.idempotencyKey)).toEqual([
+      staged?.idempotencyKey,
+      staged?.idempotencyKey,
+    ]);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data).toMatchObject({
+      status: "SENT",
+      resendId: "re-ok",
+    });
+    expect(mockCaptureException).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "a timeout",
+      () =>
+        mockSend.mockRejectedValueOnce(
+          new DOMException("aborted", "AbortError"),
+        ),
+    ],
+    [
+      "a 5xx",
+      () =>
+        mockSend.mockResolvedValueOnce(
+          resendError("internal_server_error", 500),
+        ),
+    ],
+    [
+      "a connection error",
+      () =>
+        mockSend.mockResolvedValueOnce(resendError("application_error", null)),
+    ],
+  ])(
+    "resends a reset link once after %s under the same key",
+    async (_, failFirst) => {
+      failFirst();
+      mockSend.mockResolvedValueOnce(ok);
+      const staged = await stage(message, "PASSWORD_RESET");
+
+      const result = await settle(
+        attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+      );
+
+      expect(result.success).toBe(true);
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      expect(mockSend.mock.calls[1][1].idempotencyKey).toBe(
+        "PASSWORD_RESET/failed-email/fe-c",
+      );
+      expect(mockSend.mock.calls[1][1].idempotencyKey).toBe(
+        mockSend.mock.calls[0][1].idempotencyKey,
+      );
+      expect(mockUpdate.mock.calls[0][0].data.status).toBe("SENT");
+      expect(mockCaptureException).not.toHaveBeenCalled();
+    },
+  );
+
+  it("records a send that failed twice on the row once and reports it once", async () => {
+    mockSend.mockResolvedValue(resendError("internal_server_error", 503));
+    const staged = await stage(message, "STAFF_INVITE");
+
+    const result = await settle(
+      attempt(staged, message, "STAFF_INVITE", { budgetMs: 8_000 }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data).toEqual({
+      lastError: "internal_server_error: internal_server_error",
+    });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    // The row stays redacted: the retry stores nothing new.
+    expect(mockCreate.mock.calls[0][0].data.htmlBody).toBe(
+      "[redacted: this email carried a single-use credential]",
+    );
+  });
+
+  it("retries a staff invite through its real sender under the row's key", async () => {
+    const { sendPasswordResetEmail } = await import("@/lib/email");
+    mockSend
+      .mockResolvedValueOnce(resendError("internal_server_error", 502))
+      .mockResolvedValueOnce(ok);
+
+    const result = await settle(
+      sendPasswordResetEmail({
+        email: "new-operator@example.com",
+        name: "Ops",
+        token: "live-token",
+        userId: "op-1",
+        invite: true,
+      }),
+    );
+
+    expect(result.success).toBe(true);
+    expect(mockCreate.mock.calls[0][0].data).toMatchObject({
+      emailType: "STAFF_INVITE",
+      htmlBody: "[redacted: this email carried a single-use credential]",
+    });
+    expect(mockSend.mock.calls.map(([, opts]) => opts.idempotencyKey)).toEqual([
+      "STAFF_INVITE/failed-email/fe-c",
+      "STAFF_INVITE/failed-email/fe-c",
+    ]);
+    expect(mockSend.mock.calls[1][0].subject).toBe(
+      "Set your Familiarise staff password",
+    );
+  });
+
+  it.each([
+    [
+      "a quota 429",
+      resendError("daily_quota_exceeded", 429, { "retry-after": "1" }),
+    ],
+    ["a validation 4xx", resendError("validation_error", 422)],
+  ])("does not retry %s", async (_, failure) => {
+    mockSend.mockResolvedValue(failure);
+    const staged = await stage(message, "EMAIL_VERIFICATION");
+
+    await settle(
+      attempt(staged, message, "EMAIL_VERIFICATION", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+  });
+
+  const timeout = () => new DOMException("aborted", "AbortError");
+
+  it("rechecks suppression after the wait and sends nothing to an address suppressed meanwhile", async () => {
+    mockSend.mockResolvedValueOnce(resendError("internal_server_error", 503));
+    mockFindSuppression
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ email: message.to, reason: "COMPLAINT" });
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    const result = await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data).toEqual({
+      status: "DEAD_LETTER",
+      lastError: "suppressed:COMPLAINT",
+    });
+  });
+
+  it("dead-letters a reset link as unconfirmed after a timeout then a concurrent-request 409, keeping its key", async () => {
+    mockSend
+      .mockRejectedValueOnce(timeout())
+      .mockResolvedValueOnce(
+        resendError("concurrent_idempotent_requests", 409),
+      );
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    const result = await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mockSend.mock.calls[1][1].idempotencyKey).toBe(
+      staged?.idempotencyKey,
+    );
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data).toEqual({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^review:delivery_unconfirmed: /),
+    });
+  });
+
+  it("does not resend a sign-up code whose first attempt timed out, since a newer code may have replaced it", async () => {
+    mockSend.mockRejectedValueOnce(timeout()).mockResolvedValueOnce(ok);
+    const staged = await stage(message, "EMAIL_VERIFICATION");
+
+    await settle(
+      attempt(staged, message, "EMAIL_VERIFICATION", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data).toEqual({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^review:delivery_unconfirmed: /),
+    });
+  });
+
+  it("leaves a non-credential email at one attempt", async () => {
+    mockSend.mockResolvedValue(resendError("internal_server_error", 500));
+    const staged = await stage(message, "WELCOME");
+
+    await settle(attempt(staged, message, "WELCOME", { budgetMs: 8_000 }));
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data.lastError).toContain(
+      "internal_server_error",
+    );
   });
 });

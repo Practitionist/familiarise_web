@@ -1,3 +1,8 @@
+import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
@@ -267,7 +272,7 @@ export async function GET(req: NextRequest) {
 
 const IDEMPOTENCY_KEY = z.string().trim().min(10).max(255);
 
-/** A single-payment refund: a full one sends what was priced or approved, refused if the balance moved since. */
+/** A single-payment refund: a full one sends what was priced, refused if the balance moved since. */
 async function refundOnePayment(
   body: {
     paymentId: string;
@@ -300,7 +305,7 @@ async function refundOnePayment(
   });
   let amountPaise = body.amountPaise;
   if (!replay && amountPaise === undefined) {
-    // A full refund sends what was priced or approved, refused if the balance moved since.
+    // A full refund sends what was priced, refused if the balance moved since.
     const cleared = clearedRefundPaise(priced);
     try {
       assertQuoteUnchanged(cleared, await refundablePaymentPaise(paymentId));
@@ -339,7 +344,7 @@ const eventLedgers = (kind: "class" | "webinar", eventId: string) =>
       })
     : null;
 
-/** The cash a whole-event refund would send now, by the run's own seat plan: its price for a second admin. */
+/** The cash a whole-event refund would send now, by the run's own seat plan: its price. */
 async function eventRefundPaise(
   kind: "class" | "webinar",
   eventId: string,
@@ -354,7 +359,7 @@ async function eventRefundPaise(
   return quote.owedPaise;
 }
 
-/** A whole-event refund: never more than was priced or approved, and one alert when it sends less. */
+/** A whole-event refund: never more than was priced, and one alert when it sends less. */
 async function refundWholeEvent(
   kind: "class" | "webinar",
   eventId: string,
@@ -400,7 +405,7 @@ async function refundWholeEvent(
 // whole class/webinar (every attendee). Both go through the refund front doors
 // (#1319): a single payment via refundBookingPayment, which splits gateway,
 // org-funded (in-ledger) and credit rails; events fan out through the reversal engine.
-// `idempotencyKey` is the Idempotency-Key header, carried in the body so a proposal replays it.
+// `idempotencyKey` is the Idempotency-Key header, carried in the body.
 const refundDoor = withOpsAction(
   "refunds.manage",
   (b) => (b.paymentId ? "refund.issue" : "refund.event"),
@@ -412,6 +417,7 @@ const refundDoor = withOpsAction(
     amountPaise: z.number().int().positive().optional(),
     /** The held top-up (its event key) this single-payment refund pays. */
     paysTopUp: z.string().min(1).optional(),
+    ...typedConfirmShape,
   },
   {
     mode: "gateway",
@@ -476,6 +482,7 @@ const refundDoor = withOpsAction(
         target: refundTarget(body),
         after: {
           refundsIssued: summary.refundsIssued,
+          refundedPaise: summary.refundedPaise,
           alreadyRefunded,
           nothingToRefund,
         },
@@ -485,25 +492,30 @@ const refundDoor = withOpsAction(
   },
   {
     stepUp: true,
-    secondApprover: {
-      route: "/api/admin/refunds",
-      target: ({ body }) => refundTarget(body),
-      amountPaise: async (body, { actor }) => {
-        if (body.paymentId) {
-          // A refund the door would refuse is never held for a second admin.
-          const replay = await assertRefundDoorOpen(
-            body.paymentId,
-            paymentRefundKey(actor.userId, body.paymentId, body.idempotencyKey),
-            body.amountPaise,
-          );
-          // A matching replay moves no money: the door answers the stored refund, unheld.
-          if (replay) return { amountPaise: 0, replay: true };
-          return body.amountPaise ?? refundablePaymentPaise(body.paymentId);
-        }
-        if (body.classId) return eventRefundPaise("class", body.classId);
-        if (body.webinarId) return eventRefundPaise("webinar", body.webinarId);
-        return 0;
-      },
+    // REFUND is typed for a single payment priced at or above the typed-confirm line, and always for a whole event.
+    price: async (body, { actor }) => {
+      if (body.paymentId) {
+        // A refund the door would refuse is refused before it is priced.
+        const replay = await assertRefundDoorOpen(
+          body.paymentId,
+          paymentRefundKey(actor.userId, body.paymentId, body.idempotencyKey),
+          body.amountPaise,
+        );
+        // A matching replay moves no money: the door answers the stored refund.
+        if (replay) return { amountPaise: 0, replay: true };
+        const priced =
+          body.amountPaise ?? (await refundablePaymentPaise(body.paymentId));
+        assertTypedConfirm(
+          body.confirm,
+          TYPED_CONFIRM_WORDS.refund,
+          needsTypedConfirm(priced),
+        );
+        return priced;
+      }
+      assertTypedConfirm(body.confirm, TYPED_CONFIRM_WORDS.refund, true);
+      if (body.classId) return eventRefundPaise("class", body.classId);
+      if (body.webinarId) return eventRefundPaise("webinar", body.webinarId);
+      return 0;
     },
   },
 );
@@ -524,32 +536,29 @@ const jsonObject = z.record(z.string(), z.unknown());
  * POST — ADMIN, step-up, a typed reason, an ops log row, and a required
  * `Idempotency-Key` header that becomes the refund's dedupe key.
  */
-export const POST = Object.assign(
-  async (req: NextRequest, route: { params: Promise<unknown> }) => {
-    const key = IDEMPOTENCY_KEY.safeParse(req.headers.get("idempotency-key"));
-    if (!key.success) {
-      return NextResponse.json(
-        {
-          error:
-            "An Idempotency-Key header (10–255 characters) is required, one per refund dialog.",
-          code: "IDEMPOTENCY_KEY_REQUIRED",
-        },
-        { status: 400 },
-      );
-    }
-    const body = jsonObject.safeParse(await req.json().catch(() => ({})));
-    const forwarded = new NextRequest(req.url, {
-      method: "POST",
-      headers: req.headers,
-      body: JSON.stringify({
-        ...(body.success ? body.data : {}),
-        idempotencyKey: key.data,
-      }),
-    });
-    return refundDoor(forwarded, route);
-  },
-  {
-    proposalRoute: refundDoor.proposalRoute,
-    executeApproved: refundDoor.executeApproved,
-  },
-);
+export async function POST(
+  req: NextRequest,
+  route: { params: Promise<unknown> },
+) {
+  const key = IDEMPOTENCY_KEY.safeParse(req.headers.get("idempotency-key"));
+  if (!key.success) {
+    return NextResponse.json(
+      {
+        error:
+          "An Idempotency-Key header (10–255 characters) is required, one per refund dialog.",
+        code: "IDEMPOTENCY_KEY_REQUIRED",
+      },
+      { status: 400 },
+    );
+  }
+  const body = jsonObject.safeParse(await req.json().catch(() => ({})));
+  const forwarded = new NextRequest(req.url, {
+    method: "POST",
+    headers: req.headers,
+    body: JSON.stringify({
+      ...(body.success ? body.data : {}),
+      idempotencyKey: key.data,
+    }),
+  });
+  return refundDoor(forwarded, route);
+}

@@ -225,6 +225,33 @@ describe("an issue type the dialog does not offer", () => {
   });
 });
 
+describe("a statutory complaint category on the generic create route", () => {
+  it.each([
+    ["GRIEVANCE", {}],
+    ["PRIVACY_COMPLAINT", {}],
+    [
+      "PRIVACY_COMPLAINT",
+      { ownershipScope: "ORG_OPERATIONS", organizationId: "org-1" },
+    ],
+  ])(
+    "refuses %s from staff (%j): it is filed only through its own intake",
+    async (category, scope) => {
+      const response = await post({
+        requesterUserId: "customer-1",
+        issueType: "GENERAL_INQUIRY",
+        category,
+        activeChannel: "HUMAN",
+        ...scope,
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        code: "VALIDATION_FAILED",
+      });
+      expect(createOrReuseSupportCase).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("the staff-only outbound door, POST /api/support/tickets", () => {
   const post = (body: Record<string, unknown>) =>
     postTicket(

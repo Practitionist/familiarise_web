@@ -74,6 +74,7 @@ function SessionRow({
   const { session } = entry;
   const status = session.info.status;
   const details = [
+    session.info.makeUp ? "Make-up" : null,
     showLength ? lengthLabel(entry.minutes) : null,
     entry.sharesDay ? "Same day as another session" : null,
   ].filter(Boolean);
@@ -130,6 +131,7 @@ type ScheduleRow = {
   key: string;
   startsAt: Date;
   endsAt: Date;
+  storedNumber: number;
   info: SessionInfo;
 };
 
@@ -149,6 +151,7 @@ function BatchSessions({
       key: info.sessionStart.toISOString(),
       startsAt: info.sessionStart,
       endsAt: info.sessionEnd,
+      storedNumber: info.sessionNumber,
       info,
     })),
     zone,

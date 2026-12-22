@@ -1,4 +1,5 @@
 import { moneyEffectRefusal } from "@/lib/maintenance-money-gate";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import {
   Prisma,
@@ -24,10 +25,11 @@ import {
 } from "./case-service";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
-import { stageCaseNotice } from "./case-notice";
+import { decisionNoticeText, stageCaseNotice } from "./case-notice";
 import { stageExternalRequesterEmail } from "./external-requester";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
-import { proposalStatusWhere } from "@/lib/backoffice/ops-proposals";
+import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
+import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { refundInFlightOr } from "@/lib/backoffice/refund-doors";
 import {
   isDiscountFreeBooking,
@@ -41,6 +43,7 @@ import {
   hasRefundablePreview,
   REFUNDABLE_PREVIEW_REQUIRED,
 } from "@/schemas/support-refund-review";
+import { CaseDecisionSchema } from "@/schemas/support-case-decision";
 import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
@@ -51,7 +54,6 @@ import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-retu
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import {
   assertBoundedRefund,
-  assertNotOwnRemedy,
   committedSupportPaiseByPayment,
   SUPPORT_REFUND_SEND_GRACE_MS,
 } from "./money-policy";
@@ -111,21 +113,7 @@ export const CaseActionSchema = z.discriminatedUnion("action", [
     dueAt: z.string().datetime().optional(),
   }),
   base.extend({ action: z.literal("CANCEL_EVIDENCE"), requestId: id, reason }),
-  base.extend({
-    action: z.literal("DECIDE"),
-    outcome: z.enum([
-      "NO_REMEDY",
-      "SERVICE_REMEDY",
-      "REFUND_APPROVED",
-      "REFUND_DECLINED",
-      "UPHELD",
-      "OVERTURNED",
-    ]),
-    explanation: reason,
-    privateRationale: reason.optional(),
-    /** An admin correction names the decision in force; omitted for the first decision. */
-    supersedesDecisionId: id.optional(),
-  }),
+  CaseDecisionSchema,
   base.strict().extend({
     action: z.literal("RECOMMEND_REFUND"),
     paymentId: id,
@@ -161,6 +149,8 @@ export type CaseActor = {
   role: PlatformRole | null;
   /** Re-authenticated within the step-up window; a decision that releases payout holds needs it. */
   freshSession?: boolean;
+  /** The refund door's audit row that already reserves this approval against the STAFF rolling limit. */
+  reservingOpsActionId?: string;
 };
 
 export class CaseActionError extends Error {
@@ -176,36 +166,31 @@ export class CaseActionError extends Error {
   }
 }
 
-export async function assertIndependentReviewer(
-  tx: Tx,
+/** The ops-log action that marks an appeal decision as decided by the operator whose decision was appealed. */
+export const SELF_REVIEW_ACTION = "support.appeal.self-review";
+
+/** Whether the actor made the decision or moderation action this appeal is against. */
+export async function reviewsOwnDecisionTx(
+  db: Pick<Tx, "supportCaseDecision" | "moderationAction">,
   supportCase: {
     appealOfDecisionId: string | null;
     appealOfModerationActionId: string | null;
   },
-  reviewerId: string,
-) {
+  actorId: string,
+): Promise<boolean> {
   const original = supportCase.appealOfDecisionId
-    ? await tx.supportCaseDecision.findUnique({
+    ? await db.supportCaseDecision.findUnique({
         where: { id: supportCase.appealOfDecisionId },
         select: { decidedById: true },
       })
     : null;
   const moderation = supportCase.appealOfModerationActionId
-    ? await tx.moderationAction.findUnique({
+    ? await db.moderationAction.findUnique({
         where: { id: supportCase.appealOfModerationActionId },
         select: { takenById: true },
       })
     : null;
-  if (
-    original?.decidedById === reviewerId ||
-    moderation?.takenById === reviewerId
-  ) {
-    throw new CaseActionError(
-      "INDEPENDENT_REVIEW_REQUIRED",
-      "A different eligible operator must review this appeal.",
-      403,
-    );
-  }
+  return original?.decidedById === actorId || moderation?.takenById === actorId;
 }
 
 /** A typed audit row on the case timeline; `toValue` names the row it acted on. */
@@ -492,26 +477,31 @@ export async function readCaseResolution(caseId: string, actor: CaseActor) {
         staff ? evidenceRecipients(tx, supportCase.appointmentId) : [],
       ]),
     );
-  const pendingApprovals = recommendations.length
-    ? await prisma.opsActionProposal.findMany({
+  const selfReviews = staff
+    ? await prisma.opsActionLog.findMany({
         where: {
-          ...proposalStatusWhere("PROPOSED", new Date()),
-          targetKind: "SupportFinancialRecommendation",
-          targetId: { in: recommendations.map((rec) => rec.id) },
+          action: SELF_REVIEW_ACTION,
+          targetKind: "SupportCaseDecision",
+          targetId: { in: decisions.map((decision) => decision.id) },
         },
-        select: { targetId: true, expiresAt: true },
+        select: { targetId: true, reason: true },
       })
     : [];
-  const approvalExpiry = new Map(
-    pendingApprovals.map((p) => [p.targetId, p.expiresAt]),
+  const selfReviewReasons = new Map(
+    selfReviews.map((row) => [row.targetId, row.reason]),
+  );
+  const isAppeal = Boolean(
+    supportCase.appealOfDecisionId || supportCase.appealOfModerationActionId,
   );
   return {
-    decisions,
-    /** `pendingApprovalExpiresAt` is set while a second-admin proposal is open. */
-    recommendations: recommendations.map((rec) => ({
-      ...rec,
-      pendingApprovalExpiresAt: approvalExpiry.get(rec.id) ?? null,
+    /** Staff read a self-reviewed decision's reason; it is null on every other decision. */
+    decisions: decisions.map((decision) => ({
+      ...decision,
+      ...(staff
+        ? { selfReviewReason: selfReviewReasons.get(decision.id) ?? null }
+        : {}),
     })),
+    recommendations,
     holds,
     evidenceRequests: requests,
     recipients,
@@ -535,9 +525,12 @@ export async function readCaseResolution(caseId: string, actor: CaseActor) {
     ownershipScope: supportCase.ownershipScope,
     updatedAt: supportCase.updatedAt,
     caseKind: supportCase.caseKind,
-    isAppeal: Boolean(
-      supportCase.appealOfDecisionId || supportCase.appealOfModerationActionId,
-    ),
+    isAppeal,
+    /** The viewer made the decision under appeal, so deciding it needs a self-review reason. */
+    selfReviewRequired:
+      staff &&
+      isAppeal &&
+      (await reviewsOwnDecisionTx(prisma, supportCase, actor.userId)),
     /** A host's conduct removal is upheld or overturned, like an appeal. */
     reviewsRemoval: supportCase.category === CONDUCT_REMOVAL_CATEGORY,
     legalHoldAt: staff ? supportCase.legalHoldAt : null,
@@ -671,8 +664,8 @@ export async function quoteCaseRefund(
 }
 
 /**
- * What a remedy moves for the staff limits and the second-approver price: its
- * cash amount, or on a credit-funded payment the referral credit it restores.
+ * What a remedy moves for the staff limits: its cash amount, or on a
+ * credit-funded payment the referral credit it restores.
  */
 async function remedyValuePaise(
   db: Pick<Tx, "referralCreditUsage">,
@@ -684,7 +677,10 @@ async function remedyValuePaise(
     : Number(recommendation.amountPaise);
 }
 
-/** The checks an approval or a retry must pass before any money moves. */
+/**
+ * The checks an approval or a retry must pass before any money moves, in the transaction that
+ * claims the send: a cash amount at or above the typed-confirm line needs REFUND here, whatever the precheck saw.
+ */
 async function assertRefundExecutable(
   tx: Tx,
   caseId: string,
@@ -695,8 +691,9 @@ async function assertRefundExecutable(
     amountPaise: number | bigint;
     proposedById: string;
   },
-  expectedRefundablePaise: number | undefined,
+  input: { expectedRefundablePaise?: number; confirm?: string },
 ) {
+  const { expectedRefundablePaise } = input;
   const quote = await quoteCaseRefund(tx, caseId, recommendation);
   if (quote.blocked)
     throw new CaseActionError(quote.blocked.code, `${quote.blocked.reason}.`);
@@ -711,7 +708,15 @@ async function assertRefundExecutable(
       "AMOUNT_EXCEEDS_REFUNDABLE",
       "The recommendation exceeds the refundable balance.",
     );
-  await assertNotOwnRemedy(tx, recommendation.proposedById, actor.userId);
+  if (
+    needsTypedConfirm(amountPaise) &&
+    input.confirm !== TYPED_CONFIRM_WORDS.refund
+  )
+    throw new CaseActionError(
+      "CONFIRM_WORD_REQUIRED",
+      `Type ${TYPED_CONFIRM_WORDS.refund} to confirm.`,
+      400,
+    );
   await assertBoundedRefund(tx, actor, [
     {
       paymentId: recommendation.paymentId,
@@ -722,11 +727,10 @@ async function assertRefundExecutable(
 }
 
 /**
- * The amount the second-admin rule prices for a review: this remedy plus the
- * remedies already committed on its payment, or 0 when no new money moves.
- * Staff limits and blockers refuse here, before any proposal is opened.
+ * The refund door's precheck and reservation: an unknown or already decided recommendation,
+ * a blocked payment or a staff limit refuses here; otherwise the paise an approval would move (0 for none).
  */
-export async function priceCaseRefundReview(
+export async function assertCaseRefundReviewable(
   tx: Tx,
   caseId: string,
   actor: CaseActor,
@@ -750,15 +754,15 @@ export async function priceCaseRefundReview(
   const quote = await quoteCaseRefund(tx, caseId, recommendation);
   if (quote.blocked)
     throw new CaseActionError(quote.blocked.code, `${quote.blocked.reason}.`);
-  const valuePaise = await remedyValuePaise(tx, quote.rail, recommendation);
+  const newPaise = await remedyValuePaise(tx, quote.rail, recommendation);
   await assertBoundedRefund(tx, actor, [
     {
       paymentId: recommendation.paymentId,
-      newPaise: valuePaise,
+      newPaise,
       priorPaise: quote.committedPaise,
     },
   ]);
-  return valuePaise + quote.committedPaise;
+  return newPaise;
 }
 
 type ActionInput<Action extends CaseAction["action"]> = Extract<
@@ -827,6 +831,17 @@ async function replayCaseActionTx(
     decision.decidedById !== actor.userId
   )
     throw idempotencyKeyReused();
+  // A self-reviewed decision replays only for the reason it was recorded with.
+  const selfReview = await tx.opsActionLog.findFirst({
+    where: {
+      action: SELF_REVIEW_ACTION,
+      targetKind: "SupportCaseDecision",
+      targetId: decision.id,
+    },
+    select: { reason: true },
+  });
+  if (selfReview && selfReview.reason !== input.selfReviewReason)
+    throw idempotencyKeyReused();
   return decision;
 }
 
@@ -849,6 +864,7 @@ async function stageDecisionNotificationsTx(
   tx: Tx,
   supportCase: SupportCase,
   decision: SupportCaseDecision,
+  selfReview: boolean,
 ) {
   const caseId = supportCase.id;
   if (supportCase.externalRequesterEmail) {
@@ -858,7 +874,7 @@ async function stageDecisionNotificationsTx(
         reference: supportCase.referenceNumber,
         to: supportCase.externalRequesterEmail,
         subject: `Support decision — ${supportCase.referenceNumber}`,
-        text: `Reference: ${supportCase.referenceNumber}\n\n${decision.explanation}`,
+        text: `Reference: ${supportCase.referenceNumber}\n\n${decisionNoticeText(decision.explanation, selfReview)}`,
         emailType: "SUPPORT_TICKET_UPDATE",
         entityRef: `decision:${decision.id}`,
       },
@@ -870,7 +886,7 @@ async function stageDecisionNotificationsTx(
       tx,
       supportCase,
       await caseCorrespondentIds(supportCase, tx),
-      removal?.message ?? "A decision is ready",
+      decisionNoticeText(removal?.message ?? "A decision is ready", selfReview),
       `decision:${decision.id}`,
       removal?.required,
     );
@@ -890,7 +906,7 @@ async function stageDecisionNotificationsTx(
       payload: {
         ticketId: request.id,
         ticketTitle: "Platform decision",
-        status: "A decision is ready for independent review",
+        status: decisionNoticeText("A decision is ready", selfReview),
         dashboardUrl: `/dashboard/evidence/${request.id}`,
         ...notificationScope(null),
       },
@@ -1040,6 +1056,57 @@ async function reverseModerationIfOverturned(
   return reversal.expertProfileId;
 }
 
+/**
+ * The reason an operator gives for deciding an appeal of their own decision or
+ * moderation action; null for anyone else, who decides with no reason.
+ */
+async function selfReviewReasonTx(
+  tx: Tx,
+  supportCase: SupportCase,
+  actor: CaseActor,
+  input: ActionInput<"DECIDE">,
+): Promise<string | null> {
+  if (
+    !supportCase.appealOfDecisionId &&
+    !supportCase.appealOfModerationActionId
+  )
+    return null;
+  if (!(await reviewsOwnDecisionTx(tx, supportCase, actor.userId))) return null;
+  if (!input.selfReviewReason)
+    throw new CaseActionError(
+      "SELF_REVIEW_REASON_REQUIRED",
+      "You made the decision under appeal. Say why you are reviewing it yourself; the appellant is told it was reviewed by the same officer.",
+      403,
+    );
+  return input.selfReviewReason;
+}
+
+/** The self-review's audit row, on the decision it marks, in the decision's transaction. */
+async function recordSelfReviewTx(
+  tx: Tx,
+  supportCase: SupportCase,
+  actor: CaseActor,
+  decision: SupportCaseDecision,
+  reason: string,
+) {
+  await recordOpsAction(tx, {
+    actorUserId: actor.userId,
+    actorRole: actor.role ?? "UNKNOWN",
+    surface: "tickets.manage",
+    action: SELF_REVIEW_ACTION,
+    targetKind: "SupportCaseDecision",
+    targetId: decision.id,
+    reason,
+    after: {
+      caseId: supportCase.id,
+      appealOfDecisionId: supportCase.appealOfDecisionId,
+      appealOfModerationActionId: supportCase.appealOfModerationActionId,
+      outcome: decision.outcome,
+    },
+    correlationId: `support-case:${supportCase.id}`,
+  });
+}
+
 async function recordCaseDecisionTx(
   tx: Tx,
   supportCase: SupportCase,
@@ -1048,9 +1115,22 @@ async function recordCaseDecisionTx(
 ) {
   const caseId = supportCase.id;
   assertDecisionFitsCase(supportCase, input.outcome);
+  const selfReviewReason = await selfReviewReasonTx(
+    tx,
+    supportCase,
+    actor,
+    input,
+  );
   const latest = await latestCaseDecisionTx(tx, caseId);
   if (input.supersedesDecisionId)
-    return supersedeDecisionTx(tx, supportCase, actor, input, latest);
+    return supersedeDecisionTx(
+      tx,
+      supportCase,
+      actor,
+      input,
+      latest,
+      selfReviewReason,
+    );
   if (latest)
     throw new CaseActionError(
       "CASE_ALREADY_DECIDED",
@@ -1067,6 +1147,18 @@ async function recordCaseDecisionTx(
     actor,
     input,
   );
+  // Written before the move, so an appeal's move to RESOLVED sees its decision in this transaction.
+  const decision = await tx.supportCaseDecision.create({
+    data: {
+      caseId,
+      decidedById: actor.userId,
+      clientActionId: input.clientActionId,
+      outcome: input.outcome,
+      explanation: input.explanation,
+      privateRationale: input.privateRationale,
+      appealUntil: new Date(Date.now() + 7 * 86_400_000),
+    },
+  });
   const moved = await executePatchLifecycleTx(
     tx,
     {
@@ -1080,17 +1172,6 @@ async function recordCaseDecisionTx(
   );
   if (!moved.ok)
     throw new CaseActionError(moved.code, moved.error, moved.status);
-  const decision = await tx.supportCaseDecision.create({
-    data: {
-      caseId,
-      decidedById: actor.userId,
-      clientActionId: input.clientActionId,
-      outcome: input.outcome,
-      explanation: input.explanation,
-      privateRationale: input.privateRationale,
-      appealUntil: new Date(Date.now() + 7 * 86_400_000),
-    },
-  });
   await caseEvent(
     tx,
     caseId,
@@ -1099,7 +1180,20 @@ async function recordCaseDecisionTx(
     decision.id,
     input.outcome,
   );
-  await stageDecisionNotificationsTx(tx, supportCase, decision);
+  if (selfReviewReason)
+    await recordSelfReviewTx(
+      tx,
+      supportCase,
+      actor,
+      decision,
+      selfReviewReason,
+    );
+  await stageDecisionNotificationsTx(
+    tx,
+    supportCase,
+    decision,
+    selfReviewReason !== null,
+  );
   await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
   return { ...decision, restoredConsultantProfileId };
 }
@@ -1159,6 +1253,7 @@ async function supersedeDecisionTx(
   actor: CaseActor,
   input: ActionInput<"DECIDE">,
   latest: SupportCaseDecision | null,
+  selfReviewReason: string | null,
 ) {
   const caseId = supportCase.id;
   if (actor.role !== "ADMIN")
@@ -1219,7 +1314,20 @@ async function supersedeDecisionTx(
       createdAt: new Date(),
     },
   });
-  await stageDecisionNotificationsTx(tx, supportCase, decision);
+  if (selfReviewReason)
+    await recordSelfReviewTx(
+      tx,
+      supportCase,
+      actor,
+      decision,
+      selfReviewReason,
+    );
+  await stageDecisionNotificationsTx(
+    tx,
+    supportCase,
+    decision,
+    selfReviewReason !== null,
+  );
   if (latest.outcome !== "OVERTURNED")
     await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
   return { ...decision, restoredConsultantProfileId };
@@ -1473,10 +1581,13 @@ function openRecommendationError() {
   );
 }
 
+/** What the claim allows after it commits: a new send, a retry of a failed one, or only the answer of a live refund. */
+type RefundDispatch = "SEND" | "RETRY" | "REPLAY";
+
 /**
  * Claims the decision on a recommendation. It is guarded by the
  * recommendation's own `decidedAt` CAS and the previewed refundable balance,
- * not by the case version, so a second-admin replay survives case activity.
+ * not by the case version, so an approval survives a message on the case.
  * An approved recommendation whose refund failed or never started may be
  * retried through the same checks.
  */
@@ -1486,6 +1597,10 @@ async function reviewRefundTx(
   actor: CaseActor,
   input: ActionInput<"REVIEW_REFUND">,
 ) {
+  const dispatched = <Row extends object>(
+    row: Row,
+    refundDispatch: RefundDispatch,
+  ) => ({ ...row, refundDispatch });
   const recommendation = await tx.supportFinancialRecommendation.findFirst({
     where: { id: input.recommendationId, caseId },
     include: { refund: { select: { id: true, status: true } } },
@@ -1502,23 +1617,19 @@ async function reviewRefundTx(
     if (recommendation.decidedById !== actor.userId)
       throw new CaseActionError(
         "CONFLICT",
-        "Another administrator reviewed this recommendation.",
+        "Someone else reviewed this recommendation first. Reload the case to see their decision.",
       );
     if (input.approve && !isLiveRefund(recommendation.refund)) {
       await assertUndecidedForApproval(tx, caseId, true);
       await claimRefundRetry(tx, caseId, actor, recommendation, input);
+      return dispatched(recommendation, "RETRY");
     }
-    return recommendation;
+    // A live refund was not confirmed by this request, so it may only answer that refund.
+    return dispatched(recommendation, "REPLAY");
   }
   if (input.approve) {
     await assertUndecidedForApproval(tx, caseId, false);
-    await assertRefundExecutable(
-      tx,
-      caseId,
-      actor,
-      recommendation,
-      input.expectedRefundablePaise,
-    );
+    await assertRefundExecutable(tx, caseId, actor, recommendation, input);
   }
   const decidedAt = new Date();
   const claimed = await tx.supportFinancialRecommendation.updateMany({
@@ -1533,7 +1644,7 @@ async function reviewRefundTx(
   if (!claimed.count)
     throw new CaseActionError(
       "CONFLICT",
-      "Another administrator reviewed this recommendation.",
+      "Someone else reviewed this recommendation first. Reload the case to see their decision.",
     );
   if (input.approve) await removeApprovedSessions(tx, recommendation);
   await caseEvent(
@@ -1544,13 +1655,16 @@ async function reviewRefundTx(
     recommendation.id,
     input.approve ? "APPROVED" : "DECLINED",
   );
-  return {
-    ...recommendation,
-    decidedAt,
-    decidedById: actor.userId,
-    isApproved: input.approve,
-    decisionReason: input.reason,
-  };
+  return dispatched(
+    {
+      ...recommendation,
+      decidedAt,
+      decidedById: actor.userId,
+      isApproved: input.approve,
+      decisionReason: input.reason,
+    },
+    "SEND",
+  );
 }
 
 /**
@@ -1570,13 +1684,7 @@ async function claimRefundRetry(
   },
   input: ActionInput<"REVIEW_REFUND">,
 ) {
-  await assertRefundExecutable(
-    tx,
-    caseId,
-    actor,
-    recommendation,
-    input.expectedRefundablePaise,
-  );
+  await assertRefundExecutable(tx, caseId, actor, recommendation, input);
   const claimed = await tx.supportFinancialRecommendation.updateMany({
     where: { id: recommendation.id, isApproved: true, voidedAt: null },
     data: { decisionReason: input.reason },
@@ -1784,17 +1892,18 @@ async function actionableCase(tx: Tx, caseId: string, actor: CaseActor) {
   });
   if (!supportCase || !(await canCorrespondOnCase(supportCase, actor, tx)))
     throw new CaseActionError("NOT_FOUND", "Support case not found.", 404);
-  if (supportCase.appealOfDecisionId || supportCase.appealOfModerationActionId)
-    await assertIndependentReviewer(tx, supportCase, actor.userId);
   return supportCase;
 }
+
+/** Every action that is finished when its transaction commits; a refund review also sends after it. */
+export type TxCaseAction = Exclude<CaseAction, { action: "REVIEW_REFUND" }>;
 
 /** Runs one case action on the caller's transaction; the door or wrapper owns the role check. */
 export async function performCaseActionTx(
   tx: Tx,
   caseId: string,
   actor: CaseActor,
-  input: CaseAction,
+  input: TxCaseAction,
 ) {
   const supportCase = await actionableCase(tx, caseId, actor);
   const replay = await replayCaseActionTx(tx, caseId, actor, input);
@@ -1802,8 +1911,6 @@ export async function performCaseActionTx(
   switch (input.action) {
     case "DECIDE":
       return recordCaseDecisionTx(tx, supportCase, actor, input);
-    case "REVIEW_REFUND":
-      return reviewRefundTx(tx, caseId, actor, input);
     case "VOID_RECOMMENDATION":
       return voidRecommendationTx(tx, caseId, actor, input);
     case "APPLY_HOLD":
@@ -1871,6 +1978,8 @@ export async function performCaseAction(
       "This action is not available to your role.",
       403,
     );
+  if (input.action === "REVIEW_REFUND")
+    return reviewAndSendRefund(caseId, actor, input);
   if (input.action === "DECIDE" && input.outcome === "OVERTURNED")
     await assertRemovalRefundMayRun(caseId);
   const result = await withSerializableRetry(() =>
@@ -1901,24 +2010,44 @@ export async function performCaseAction(
         : undefined,
     );
   }
-  if (input.action === "REVIEW_REFUND" && input.approve)
-    return {
-      ...result,
-      ...(await executeApprovedRefund(caseId, actor, input)),
-    };
   return result;
+}
+
+/** Claims the review, then sends exactly what the claim allowed once it has committed. */
+async function reviewAndSendRefund(
+  caseId: string,
+  actor: CaseActor,
+  input: ActionInput<"REVIEW_REFUND">,
+) {
+  const { refundDispatch, ...reviewed } = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        await actionableCase(tx, caseId, actor);
+        return reviewRefundTx(tx, caseId, actor, input);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+  if (!input.approve) return reviewed;
+  return {
+    ...reviewed,
+    ...(await executeApprovedRefund(caseId, actor, input, refundDispatch)),
+  };
 }
 
 /**
  * Sends the approved remedy after the decision committed, keyed on the
  * recommendation so a retry resumes the same refund. `movedPaise` is the new
  * money or restored credit this call sent, which the staff rolling limit sums.
+ * A `REPLAY` answers the stored refund or refuses, even when that refund failed since the claim.
  */
 async function executeApprovedRefund(
   caseId: string,
   actor: CaseActor,
   input: ActionInput<"REVIEW_REFUND">,
+  dispatch: RefundDispatch,
 ) {
+  const replayOnly = dispatch === "REPLAY";
   const recommendation =
     // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     await prisma.supportFinancialRecommendation.findFirstOrThrow({
@@ -1935,9 +2064,10 @@ async function executeApprovedRefund(
     await assertRemovalOrder(prisma, caseId, recommendation.paymentId);
   const rail = fundingRailForIntent(recommendation.payment.paymentIntent);
   // Read before the restoration, which gives the consumed credit back.
-  const movedPaise = wasLive
-    ? 0
-    : await remedyValuePaise(prisma, rail, recommendation);
+  const movedPaise =
+    replayOnly || wasLive
+      ? 0
+      : await remedyValuePaise(prisma, rail, recommendation);
   const dedupeKey = `case-recommendation:${recommendation.id}`;
   const amountPaise =
     rail === "CREDITS" ? undefined : Number(recommendation.amountPaise);
@@ -1951,11 +2081,18 @@ async function executeApprovedRefund(
     // The credits rail returns the whole booking, so it ends the seat whatever an older approval recorded.
     keepSeat: rail !== "CREDITS" && !recommendation.releasesSeat,
     settlesOwedByHand: true,
-  }).catch((error: unknown) =>
-    refundInFlightOr(error, dedupeKey, {
+    replayOnly,
+  }).catch((error: unknown) => {
+    // Refused before anything was sent, so the door releases its lock and reservation.
+    if (error instanceof RefundReplayExpiredError)
+      throw new CaseActionError(
+        error.code,
+        "The earlier refund failed before this request reached it, and nothing was sent. Reload the case and approve the refund again.",
+      );
+    return refundInFlightOr(error, dedupeKey, {
       paymentId: recommendation.paymentId,
       amountPaise,
-    }),
-  );
+    });
+  });
   return { refund, movedPaise };
 }

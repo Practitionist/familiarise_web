@@ -135,6 +135,9 @@ export function NeedsDecisionTab({
         <SetOutcomeDialog
           key={target.id}
           occurrenceId={target.id}
+          isGroupSession={
+            target.booking.type === "CLASS" || target.booking.type === "WEBINAR"
+          }
           initial={target.outcome ?? "INCONCLUSIVE"}
           invalidate={[QUEUE_KEY, ["booking-ops"]]}
           onClose={() => setTarget(null)}

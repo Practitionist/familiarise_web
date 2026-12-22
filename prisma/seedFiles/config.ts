@@ -18,7 +18,8 @@ export interface UserVolumes {
   consultants: number;
   consultees: number;
   staff: number;
-  admins: number;
+  /** One in every mode: the team has one ADMIN, so no seeded environment looks like a two-admin team. */
+  admins: 1;
 }
 
 export interface VolumeConfig {
@@ -103,8 +104,8 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     users: {
       consultants: 30,
       consultees: 40,
-      staff: 4,
-      admins: 3,
+      staff: 6,
+      admins: 1,
     },
     workExperiencesPerConsultant: { min: 1, max: 3 },
     certificationsPerConsultant: { min: 1, max: 2 },
@@ -157,8 +158,8 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     users: {
       consultants: 80,
       consultees: 120,
-      staff: 12,
-      admins: 8,
+      staff: 19,
+      admins: 1,
     },
     workExperiencesPerConsultant: { min: 2, max: 5 },
     certificationsPerConsultant: { min: 1, max: 4 },
@@ -211,8 +212,8 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     users: {
       consultants: 150,
       consultees: 250,
-      staff: 25,
-      admins: 15,
+      staff: 39,
+      admins: 1,
     },
     workExperiencesPerConsultant: { min: 2, max: 5 },
     certificationsPerConsultant: { min: 2, max: 5 },

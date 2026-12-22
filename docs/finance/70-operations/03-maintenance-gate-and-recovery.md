@@ -65,7 +65,6 @@ The tables below describe the money patterns in `WRITE_BLOCKED_IN_DEGRADED`. Val
 | --------------------------------------------------------------------------- | ------------------- | ----------------------------------- |
 | `/api/admin/payouts`                                                        | yes                 | yes                                 |
 | `/api/admin/refunds`                                                        | yes                 | yes                                 |
-| `/api/admin/ops-proposals`                                                  | yes                 | yes                                 |
 | `/api/admin/tds`                                                            | yes                 | yes                                 |
 | `/api/admin/billing-accounts`                                               | yes                 | yes                                 |
 | `/api/admin/org-payouts`                                                    | yes                 | yes                                 |

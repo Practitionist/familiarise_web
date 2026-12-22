@@ -23,22 +23,33 @@ import {
 } from "../../lib/novu/service";
 import { attemptTrigger } from "../../lib/novu/outbox";
 import { notificationScope } from "../../lib/novu/workflows";
-import { notificationHref } from "../../lib/novu/resolve-href";
+import { appointmentItemHref } from "../../lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "../../lib/novu/humanize";
 import {
   APPOINTMENT_REMINDER_EMAIL_TYPE,
-  appointmentReminderEntityRef,
   attemptStaged,
   EMAIL_BUDGET_MS,
   reminderSpec,
   sendAppointmentReminderEmail,
-  type ReminderWindowLabel,
 } from "../../lib/email";
 import {
-  stageSpecGuarded,
+  appointmentReminderEntityRef,
+  parseReminderEntityRef,
+  reminderEntityRefBounds,
+  reminderKey,
+  type ReminderWindowLabel,
+} from "../../lib/notifications/reminder-key";
+import {
+  prepareSpecEmails,
   type StagingTx,
 } from "../../lib/email/senders/shared";
+import {
+  screenPreparedEmails,
+  stageScreenedEmails,
+} from "../../lib/email/send-to-recipients";
+import { reminderStillDue } from "../../lib/notifications/reminder-due";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 
 // Reminder windows (in milliseconds)
 const REMINDER_24H = {
@@ -72,12 +83,8 @@ export interface ReminderResult {
   timestamp: string;
 }
 
-const MAX_SESSIONS_PER_WINDOW_PER_RUN = 25;
-
-/** The `EmailOutbox.entityRef` the email twin stages under. */
-function reminderEntityRef(appointmentId: string, window: ReminderWindowLabel) {
-  return appointmentReminderEntityRef(appointmentId, window);
-}
+/** Sessions per page of a window when the caller sends no page size. */
+const SESSIONS_PER_PAGE = 25;
 
 const USER_BATCH_SELECT = {
   id: true,
@@ -112,7 +119,6 @@ interface PreparedSlotReminder {
   startsAt: Date;
   appointmentId: string;
   organizationId: string | null;
-  isMultiSession: boolean;
   appointmentType: string;
   planTitle: string;
   consultantName: string;
@@ -128,24 +134,19 @@ interface PreloadedWindowContext {
   emailTx?: StagingTx;
 }
 
-/** Slack past one window-width so a late tick does not push already-staged
- * slots back into the capped cohort; the dedupe read itself is unbounded. */
+/** Slack past one window-width so a late tick still finds the rows the previous
+ * tick staged; the dedupe read itself is unbounded. */
 const STAGED_LOOKBACK_MARGIN_MS = 20 * 60 * 1000;
 
 /**
- * Slot ids whose reminder for this window is already staged, so the bounded
- * cohort read skips them. A slot still in the window was staged at most one
- * window-width ago, which bounds the read by `createdAt`.
+ * Sessions whose reminder for this window and start time is already staged,
+ * so the cohort read skips them. A session still in the window was
+ * staged at most one window-width ago, which bounds the read by `createdAt`.
  */
-async function stagedReminderSlotIds(
+async function stagedReminderSessions(
   window: { label: ReminderWindowLabel; minMs: number; maxMs: number },
   now: number,
-): Promise<string[]> {
-  // Split the writer's own builder output so the reader cannot drift from it.
-  const [prefix, suffix] = appointmentReminderEntityRef(
-    "|",
-    window.label,
-  ).split("|");
+): Promise<Array<{ id: string; startsAtSeconds: number }>> {
   const rows = await prisma.emailOutbox.findMany({
     where: {
       emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
@@ -154,18 +155,22 @@ async function stagedReminderSlotIds(
           now - (window.maxMs - window.minMs) - STAGED_LOOKBACK_MARGIN_MS,
         ),
       },
-      entityRef: { startsWith: prefix, endsWith: suffix },
+      entityRef: reminderEntityRefBounds(window.label),
     },
     select: { entityRef: true },
   });
-  // One row is staged per recipient, so a slot's ref repeats; the WHERE needs it once.
-  const ids = new Set<string>();
+  // One row is staged per recipient, so a session's ref repeats; the WHERE needs it once.
+  const sessions = new Map<string, { id: string; startsAtSeconds: number }>();
   for (const { entityRef } of rows) {
-    if (entityRef) {
-      ids.add(entityRef.slice(prefix.length, entityRef.length - suffix.length));
+    const parsed = entityRef && parseReminderEntityRef(entityRef, window.label);
+    if (entityRef && parsed) {
+      sessions.set(entityRef, {
+        id: parsed.occurrenceId,
+        startsAtSeconds: parsed.startsAtSeconds,
+      });
     }
   }
-  return [...ids];
+  return [...sessions.values()];
 }
 
 // Shared by the window read, the run's early return and the ticker's idle probe.
@@ -180,16 +185,29 @@ function reminderWindowWhere(windowStart: Date, windowEnd: Date) {
 function queryUpcomingOccurrences(
   windowStart: Date,
   windowEnd: Date,
-  maxPerRun: number,
-  stagedSlotIds: string[],
+  pageSize: number,
+  staged: Array<{ id: string; startsAtSeconds: number }>,
+  seenSlotIds: string[],
 ) {
   return prisma.appointmentOccurrence.findMany({
     where: {
-      ...(stagedSlotIds.length > 0 ? { id: { notIn: stagedSlotIds } } : {}),
+      ...(seenSlotIds.length > 0 ? { id: { notIn: seenSlotIds } } : {}),
+      // A staged session that has since moved is not skipped: its new time is owed.
+      ...(staged.length > 0
+        ? {
+            NOT: staged.map((s) => ({
+              id: s.id,
+              startsAt: {
+                gte: new Date(s.startsAtSeconds * 1000),
+                lt: new Date((s.startsAtSeconds + 1) * 1000),
+              },
+            })),
+          }
+        : {}),
       ...reminderWindowWhere(windowStart, windowEnd),
     },
     orderBy: { startsAt: "asc" },
-    take: maxPerRun,
+    take: pageSize,
     include: {
       appointment: {
         include: {
@@ -434,7 +452,6 @@ function prepareSlotReminder(
     startsAt: slot.startsAt,
     appointmentId: apt.id,
     organizationId: apt.organizationId,
-    isMultiSession: Boolean(apt.class || apt.mentorship),
     appointmentType,
     planTitle,
     consultantName,
@@ -450,18 +467,10 @@ async function preloadWindowContext(
   upcomingOccurrences: UpcomingOccurrence[],
   preparedSlots: PreparedSlotReminder[],
   windowLabel: ReminderWindowLabel,
-  legacyReminderEntityRef: (
-    appointmentId: string,
-    label: ReminderWindowLabel,
-  ) => string,
 ): Promise<PreloadedWindowContext> {
-  const entityRefs = upcomingOccurrences.flatMap((slot) => {
-    const refs = [appointmentReminderEntityRef(slot.id, windowLabel)];
-    if (slot.appointment?.id) {
-      refs.push(legacyReminderEntityRef(slot.appointment.id, windowLabel));
-    }
-    return refs;
-  });
+  const entityRefs = upcomingOccurrences.map((slot) =>
+    appointmentReminderEntityRef(slot.id, slot.startsAt, windowLabel),
+  );
 
   const allUserIds = Array.from(
     new Set(preparedSlots.flatMap((item) => item.uniqueUserIds)),
@@ -568,38 +577,61 @@ async function preloadWindowContext(
   return { alreadyStaged, bellTx, emailTx };
 }
 
+/**
+ * One window, page after page until a page is short or the start deadline
+ * passes. `unfinished` means the deadline passed with sessions still unread.
+ */
 async function sendRemindersForWindow(
   window: {
     label: ReminderWindowLabel;
     minMs: number;
     maxMs: number;
   },
-  maxPerRun: number,
-): Promise<{ sent: number; errors: string[]; capped: boolean }> {
+  pageSize: number,
+  pastDeadline: () => boolean,
+): Promise<{ sent: number; errors: string[]; unfinished: boolean }> {
   const now = Date.now();
   const windowStart = new Date(now + window.minMs);
   const windowEnd = new Date(now + window.maxMs);
   const errors: string[] = [];
   let sent = 0;
 
-  const upcomingOccurrences = await queryUpcomingOccurrences(
-    windowStart,
-    windowEnd,
-    maxPerRun,
-    await stagedReminderSlotIds(window, now),
-  );
+  const staged = await stagedReminderSessions(window, now);
+  // Every session a page of this run read: one that staged no email row, was
+  // moved since the read or failed must not head the next page.
+  const seen: string[] = [];
+  let more = true;
+  while (more && !pastDeadline()) {
+    const page = await queryUpcomingOccurrences(
+      windowStart,
+      windowEnd,
+      pageSize,
+      staged,
+      seen,
+    );
+    console.log(
+      `Found ${page.length} slots in ${window.label} reminder window`,
+    );
+    const reminded = await remindPage(window.label, page, pastDeadline);
+    sent += reminded.sent;
+    errors.push(...reminded.errors);
+    seen.push(...page.map((slot) => slot.id));
+    more = reminded.cutShort || page.length >= pageSize;
+  }
 
-  console.log(
-    `Found ${upcomingOccurrences.length} slots in ${window.label} reminder window`,
-  );
+  if (more) warnWindowUnfinished(window.label);
+  return { sent, errors, unfinished: more };
+}
 
-  const capped = upcomingOccurrences.length >= maxPerRun;
-  if (capped) warnIfWindowCapped(window.label, maxPerRun);
-
-  const legacyReminderEntityRef = (
-    appointmentId: string,
-    windowLabel: ReminderWindowLabel,
-  ) => `appointment:${appointmentId}:${windowLabel}`;
+/** Stages and attempts one page's reminders; `cutShort` when the start deadline passed before its last session. */
+async function remindPage(
+  windowLabel: ReminderWindowLabel,
+  upcomingOccurrences: UpcomingOccurrence[],
+  pastDeadline: () => boolean,
+): Promise<{ sent: number; errors: string[]; cutShort: boolean }> {
+  const errors: string[] = [];
+  let sent = 0;
+  let cutShort = false;
 
   const collaboratorsByPlan = await batchLoadCollaborators(upcomingOccurrences);
   const preparedSlots = upcomingOccurrences
@@ -609,34 +641,34 @@ async function sendRemindersForWindow(
   const { alreadyStaged, bellTx, emailTx } = await preloadWindowContext(
     upcomingOccurrences,
     preparedSlots,
-    window.label,
-    legacyReminderEntityRef,
+    windowLabel,
   );
 
   // The required job lease serializes email staging; staged rows suppress replay
   // after a completed or interrupted run, and the bell has its own unique outbox key.
   for (const item of preparedSlots) {
-    if (
-      alreadyStaged.has(reminderEntityRef(item.slotId, window.label)) ||
-      (!item.isMultiSession &&
-        alreadyStaged.has(
-          legacyReminderEntityRef(item.appointmentId, window.label),
-        ))
-    ) {
-      continue;
+    if (pastDeadline()) {
+      cutShort = true;
+      break;
     }
+    const key = reminderKey(item.slotId, item.startsAt, windowLabel);
+    const entityRef = appointmentReminderEntityRef(
+      item.slotId,
+      item.startsAt,
+      windowLabel,
+    );
+    if (alreadyStaged.has(entityRef)) continue;
+    const startsAtSeconds = Math.floor(item.startsAt.getTime() / 1000);
 
     try {
       const formattedPlanTitle = planTitleOrSessionLabel(
         item.planTitle,
         item.appointmentType,
       );
-      const dashboardUrl = notificationHref(
-        item.organizationId,
-        "appointments",
-      );
+      const dashboardUrl = appointmentItemHref(item.appointmentId);
       const bellPayload = {
         ...notificationScope(item.organizationId),
+        appointmentId: item.appointmentId,
         appointmentType: item.appointmentType,
         consultantName: item.consultantName,
         consulteeName: item.consulteeName,
@@ -645,36 +677,12 @@ async function sendRemindersForWindow(
         dashboardUrl,
       };
 
-      if (bellTx) {
-        const bellResults = await notifyAppointmentReminder(
-          item.uniqueUserIds,
-          bellPayload,
-          `${item.slotId}:${window.label}`,
-          { tx: bellTx },
-        );
-        const stagedRows = new Map(
-          bellResults
-            .map((result) => result.staged)
-            .filter((row): row is NonNullable<typeof row> => Boolean(row))
-            .map((row) => [row.id, row] as const),
-        );
-        await Promise.all(
-          [...stagedRows.values()].map((row) => attemptTrigger(row)),
-        );
-      } else {
-        await notifyAppointmentReminder(
-          item.uniqueUserIds,
-          bellPayload,
-          `${item.slotId}:${window.label}`,
-        );
-      }
-
       const emailArgs = {
         appointmentId: item.appointmentId,
         occurrenceId: item.slotId,
         userIds: item.uniqueUserIds,
         collaboratorUserIds: item.collabIds,
-        windowLabel: window.label,
+        windowLabel,
         consultantUserId: item.consultantUserId,
         consultantName: item.consultantName,
         consulteeName: item.consulteeName,
@@ -684,72 +692,114 @@ async function sendRemindersForWindow(
         dashboardUrl,
       };
 
-      if (emailTx && reminderSpec) {
-        const staged = await stageSpecGuarded(
-          reminderSpec(emailArgs),
-          item.uniqueUserIds,
-          emailTx,
+      if (bellTx && emailTx && reminderSpec) {
+        const emails = await screenPreparedEmails(
+          await prepareSpecEmails(
+            reminderSpec(emailArgs),
+            item.uniqueUserIds,
+            emailTx,
+          ),
+        );
+        const staged = await prisma.$transaction(async (tx) => {
+          // A move or cancel that committed after the cohort read leaves this start unowed.
+          if (!(await reminderStillDue(tx, item.slotId, startsAtSeconds))) {
+            return null;
+          }
+          const bells = await notifyAppointmentReminder(
+            item.uniqueUserIds,
+            bellPayload,
+            key,
+            {
+              tx: {
+                user: bellTx.user,
+                orgMembership: tx.orgMembership,
+                notificationOutbox: tx.notificationOutbox,
+              },
+              entityRef,
+            },
+          );
+          return {
+            bells,
+            emails: await stageScreenedEmails(tx, emails, entityRef),
+          };
+        });
+        if (!staged) continue;
+        const stagedRows = new Map(
+          staged.bells
+            .map((result) => result.staged)
+            .filter((row): row is NonNullable<typeof row> => Boolean(row))
+            .map((row) => [row.id, row] as const),
+        );
+        await Promise.all(
+          [...stagedRows.values()].map((row) => attemptTrigger(row)),
         );
         await attemptStaged(
-          staged,
+          staged.emails,
           APPOINTMENT_REMINDER_EMAIL_TYPE,
           EMAIL_BUDGET_MS.JOB,
         );
       } else {
+        if (!(await reminderStillDue(prisma, item.slotId, startsAtSeconds))) {
+          continue;
+        }
+        await notifyAppointmentReminder(item.uniqueUserIds, bellPayload, key, {
+          entityRef,
+        });
         await sendAppointmentReminderEmail(emailArgs, EMAIL_BUDGET_MS.JOB);
       }
 
       sent++;
     } catch (error) {
       errors.push(
-        `Failed to send ${window.label} reminder for appointment ${item.appointmentId}: ${error instanceof Error ? error.message : "Unknown error"}`,
+        `Failed to send ${windowLabel} reminder for appointment ${item.appointmentId}: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
     }
   }
 
-  return { sent, errors, capped };
+  return { sent, errors, cutShort };
 }
 
 /**
- * A hit cap means rows this run did not reach are still in the window, and for
- * the 1h window there may not be another tick before it closes. Loud, because
- * the alternative — a cap that quietly truncates a reminder cohort — is the
- * failure the cap was added to remove.
+ * The start deadline passed with sessions of this window still unread. The
+ * next tick reaches a 24h session; a 1h or 15m one may have left its window.
  */
-function warnIfWindowCapped(label: ReminderWindowLabel, cap: number): void {
+function warnWindowUnfinished(label: ReminderWindowLabel): void {
   console.warn(
     JSON.stringify({
-      event: "appointment_reminders_window_capped",
+      event: "appointment_reminders_window_unfinished",
       window: label,
-      cap,
       note:
         label === "24h"
-          ? "the remainder drains on the next tick; the 24h window is 2 h wide"
-          : `sessions past the cap may lose this window's ${label} reminder — the tick is 15 min, so there may be no further tick before it closes`,
+          ? "the remainder is read on the next tick; the 24h window is 2 h wide"
+          : `sessions this run did not reach may lose their ${label} reminder: the tick is 15 min, so there may be no further tick before the window closes`,
       timestamp: new Date().toISOString(),
     }),
   );
 }
 
 /**
- * Main function to send all appointment reminders.
- *
- * `maxPerWindow` is the bound the Netlify ticker asks for (#1583 P1 — it drives
- * this route inside a 20 s abort and the cohort read used to have no cap at
- * all). A caller that omits it keeps {@link MAX_SESSIONS_PER_WINDOW_PER_RUN},
- * which is also what the GitHub Actions twin gets.
+ * Sends every reminder that is due. `pageSize` is one page of a window; each
+ * window is read page after page until a page is short or `startedAt` +
+ * SWEEP_START_DEADLINE_MS passes.
  */
 export async function sendAppointmentReminders(opts?: {
-  maxPerWindow?: number;
+  pageSize?: number;
+  /** When the request began (ms epoch); defaults to this call. */
+  startedAt?: number;
 }): Promise<ReminderResult> {
-  const maxPerWindow =
-    opts?.maxPerWindow && opts.maxPerWindow > 0
-      ? Math.floor(opts.maxPerWindow)
-      : MAX_SESSIONS_PER_WINDOW_PER_RUN;
+  const pageSize =
+    opts?.pageSize && opts.pageSize > 0
+      ? Math.floor(opts.pageSize)
+      : SESSIONS_PER_PAGE;
+  const deadline = startDeadline(opts?.startedAt);
   return withCronLock(
     "send-appointment-reminders",
     { failMode: "closed" },
-    () => sendAppointmentRemindersUnlocked(maxPerWindow),
+    ({ signal }) =>
+      sendAppointmentRemindersUnlocked(
+        pageSize,
+        untilAborted(deadline, signal),
+      ),
   );
 }
 
@@ -780,10 +830,11 @@ export async function hasAppointmentReminderWork(
 }
 
 async function sendAppointmentRemindersUnlocked(
-  maxPerWindow: number,
+  pageSize: number,
+  pastDeadline: () => boolean,
 ): Promise<ReminderResult> {
   console.log("🔔 Starting appointment reminders scan...");
-  console.log(`   Per-window cap: ${maxPerWindow} slot(s)`);
+  console.log(`   Page size: ${pageSize} slot(s) per window`);
 
   if (!(await hasAppointmentReminderWork(prisma, new Date(), () => false))) {
     return {
@@ -797,9 +848,9 @@ async function sendAppointmentRemindersUnlocked(
   }
 
   const [result24h, result1h, result15m] = await Promise.all([
-    sendRemindersForWindow(REMINDER_24H, maxPerWindow),
-    sendRemindersForWindow(REMINDER_1H, maxPerWindow),
-    sendRemindersForWindow(REMINDER_15M, maxPerWindow),
+    sendRemindersForWindow(REMINDER_24H, pageSize, pastDeadline),
+    sendRemindersForWindow(REMINDER_1H, pageSize, pastDeadline),
+    sendRemindersForWindow(REMINDER_15M, pageSize, pastDeadline),
   ]);
 
   const allErrors = [
@@ -807,10 +858,10 @@ async function sendAppointmentRemindersUnlocked(
     ...result1h.errors,
     ...result15m.errors,
   ];
-  // A capped run is not a failed run: the rows it did not reach are still in
-  // the window and the next tick collects them. Reporting it as a failure
-  // would page on a backlog that is draining.
-  const capped = result24h.capped || result1h.capped || result15m.capped;
+  // An unfinished window is not a failed run: the sessions it did not reach
+  // are still in the cohort for the next tick, and the warning names the window.
+  const unfinished =
+    result24h.unfinished || result1h.unfinished || result15m.unfinished;
 
   const result: ReminderResult = {
     success: allErrors.length === 0,
@@ -824,9 +875,9 @@ async function sendAppointmentRemindersUnlocked(
   console.log(
     `📊 Reminders sent: ${result.reminders24h} (24h) + ${result.reminders1h} (1h) + ${result.reminders15m} (15m)`,
   );
-  if (capped) {
+  if (unfinished) {
     console.log(
-      "   ⚠️ A window hit its cap — the remainder drains on the next tick (see appointment_reminders_window_capped).",
+      "   ⚠️ The start deadline passed with a window unfinished (see appointment_reminders_window_unfinished).",
     );
   }
 

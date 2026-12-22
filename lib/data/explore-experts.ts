@@ -9,11 +9,11 @@ import {
 } from "@/lib/data/review-public";
 import { deriveDirectoryRating } from "@/lib/data/public-stats";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
+import { PERSON_SCORE_ORDER } from "@/lib/reviews-display";
 import {
-  displayedScore,
-  displayedScoreCount,
-  PERSON_SCORE_ORDER,
-} from "@/lib/reviews-display";
+  PUBLIC_REVIEW_WHERE,
+  publicExpertReviewsWhere,
+} from "@/lib/reviews-plan";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
@@ -53,7 +53,7 @@ export const consultantListInclude = {
   // Newest-first: the drawer labels this a "recent sample", so order before
   // truncating — without it any 10 ratings could stand in for the latest.
   reviews: {
-    where: { deletedAt: null },
+    where: publicExpertReviewsWhere({ deletedAt: null }),
     orderBy: { createdAt: "desc" },
     select: { rating: true },
     take: 10,
@@ -168,13 +168,11 @@ type ConsultantCardRow = Prisma.Result<
 export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
   const { orgMemberships: memberships, ...c } = row;
   const firstOrg = memberships[0]?.organization ?? null;
-  // #1300 — a person card shows the 1:1 score, no fallback (#1566), and the
-  // count beside it is the same track's denominator. Null renders as "not
-  // enough reviews yet", never 0.0.
+  // The published score and its distinct reviewers; NULL renders as "not enough ratings yet", never 0.0.
   return {
     id: c.id,
-    rating: displayedScore(c).score,
-    reviewCount: displayedScoreCount(c, "ONE_TO_ONE"),
+    rating: c.publishedRating,
+    reviewCount: c.ratedReviewerCount,
     headline: c.headline,
     experience: c.experience,
     description: c.description,
@@ -236,25 +234,16 @@ export function orderByForSort(
     case "nameDesc":
       return { user: { name: "desc" } };
     case "reviewCount":
-      // The number the card prints is the 1:1 client count, so "Most Reviews"
-      // orders on it — the order and the number shown agree — with rated
-      // events as the tie-break so a group-only expert ranks by their events
-      // rather than sinking with every other zero (#1554).
-      return [{ ratedClientsOneToOne: "desc" }, { ratedEventsGroup: "desc" }];
+      // The number the card prints is the distinct reviewer count, so the order and the number agree.
+      return [{ ratedReviewerCount: "desc" }, { createdAt: "desc" }];
     case "trending":
-      // #1554 — "trending" is recent review ACTIVITY: `ratingAggregatedAt` is
-      // stamped by every recompute, i.e. every review mutation, and excludes
-      // moderated-away rows the same way the retired count did (Prisma cannot
-      // filter a relation _count inside orderBy). Distinct from "Most
-      // Reviews", which is volume.
+      // "Recently reviewed": the newest counted review's creation time, never the last recompute.
       return [
-        { ratingAggregatedAt: { sort: "desc", nulls: "last" } },
-        { ratedClientsOneToOne: "desc" },
+        { lastCountedReviewAt: { sort: "desc", nulls: "last" } },
+        { ratedReviewerCount: "desc" },
       ];
     case "rating":
-      // The same two-track policy as the card's star, so the order and the
-      // number shown agree. Sorting on the raw mean let a 5.0 from a single
-      // session outrank a 4.8 from two hundred.
+      // The card's own score, nulls last, then its reviewer count.
       return [...PERSON_SCORE_ORDER];
     case "newest":
       return { createdAt: "desc" };
@@ -262,13 +251,8 @@ export function orderByForSort(
       return { user: { name: "asc" } };
     case "recommended":
     default:
-      // Best-rated first, then the experts with the most rated clients, then
-      // the newest, so unrated experts do not sink in arbitrary order.
-      return [
-        ...PERSON_SCORE_ORDER,
-        { ratedClientsOneToOne: "desc" },
-        { createdAt: "desc" },
-      ];
+      // Best-rated first, then the most reviewers, then the newest, so unrated experts do not sink in arbitrary order.
+      return [...PERSON_SCORE_ORDER, { createdAt: "desc" }];
   }
 }
 
@@ -328,20 +312,15 @@ export async function fetchExpertsMetadata() {
           isIndependent: false,
         },
       }),
-    // The PUBLISHED 1:1 score, never the raw `rating` mean (0 on every
-    // unreviewed profile). NULL below the publication gate, so filtering it
-    // out leaves publishable scores only; `deriveDirectoryRating` weights them.
+    // The published scores only (NULL below the gate); `deriveDirectoryRating` weights them.
     () =>
       prisma.expertProfile.findMany({
         where: {
           verificationStatus: "VERIFIED",
           deletedAt: null,
-          publishedRatingOneToOne: { not: null },
+          publishedRating: { not: null },
         },
-        select: {
-          publishedRatingOneToOne: true,
-          ratedClientsOneToOne: true,
-        },
+        select: { publishedRating: true, ratedReviewerCount: true },
       }),
     // Meetings actually held. The unit is the SLOT: an Appointment carries no
     // status of its own and a subscription spans many meetings. UNVERIFIED
@@ -397,8 +376,8 @@ export async function fetchExpertsMetadata() {
     })),
     ...deriveDirectoryRating(
       ratedProfiles.map((p) => ({
-        publishedRating: p.publishedRatingOneToOne,
-        reviewCount: p.ratedClientsOneToOne,
+        publishedRating: p.publishedRating,
+        reviewCount: p.ratedReviewerCount,
       })),
     ),
     completedSessions,
@@ -445,12 +424,14 @@ export type ExpertsMetadata = Awaited<ReturnType<typeof fetchExpertsMetadata>>;
 const getCachedRecentReviews = unstable_cache(
   async (limit: number) => {
     const rows = await prisma.expertReview.findMany({
+      relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       // #693 — moderation-removed reviews leave public surfaces too
       where: {
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
+        AND: [PUBLIC_REVIEW_WHERE],
       },
       orderBy: { createdAt: "desc" },
       take: limit,
@@ -462,7 +443,7 @@ const getCachedRecentReviews = unstable_cache(
     });
     return sanitisePublicReviews(rows);
   },
-  ["recent-reviews"],
+  ["recent-reviews", "v4"],
   { revalidate: 120, tags: ["reviews"] },
 );
 
@@ -515,9 +496,10 @@ export function affiliationWhere(
   return conditions.length > 0 ? { AND: conditions } : {};
 }
 
-// The "v3" key part of the three card caches below must change whenever the cached card shape
+// The "v5" key part of the three card caches below must change whenever the cached card shape
 // changes: the Data Cache outlives deploys, and the body text that Next also hashes does not
-// see a change inside a shared select.
+// see a change inside a shared select. The "reviews" tag is there because the card's star sample
+// leaves out organisation-only plans, so a plan write refreshes it.
 export const getCuratedExperts = unstable_cache(
   async (
     sort: "rating" | "trending" | "newest",
@@ -541,8 +523,8 @@ export const getCuratedExperts = unstable_cache(
     // must not cross the Server→Client boundary).
     return rows.map(toConsultantCard);
   },
-  ["curated-experts", "v3"],
-  { revalidate: 300, tags: ["experts"] },
+  ["curated-experts", "v5"],
+  { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
 // Cached default consultants page — the explore landing's most common read
@@ -565,8 +547,8 @@ export const getTopExpertsInDomain = unstable_cache(
     });
     return rows.map(toConsultantCard);
   },
-  ["top-experts-in-domain", "v3"],
-  { revalidate: 300, tags: ["experts"] },
+  ["top-experts-in-domain", "v5"],
+  { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
 export const getDefaultConsultantsPage = unstable_cache(
@@ -596,6 +578,6 @@ export const getDefaultConsultantsPage = unstable_cache(
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },
-  ["default-consultants-page", "v3"],
-  { revalidate: 60, tags: ["experts"] },
+  ["default-consultants-page", "v5"],
+  { revalidate: 60, tags: ["experts", "reviews"] },
 );

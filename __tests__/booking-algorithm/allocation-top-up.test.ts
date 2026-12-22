@@ -176,7 +176,10 @@ function makeNoDeleteTx() {
       // #1554 — the top-up reads the surviving seats off the roster.
       findMany: jest.fn().mockResolvedValue([{ userId: "consultee-1" }]),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    bookingStatusHistory: {
+      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     appointmentOccurrence: {
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),

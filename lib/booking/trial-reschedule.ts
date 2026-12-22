@@ -27,7 +27,7 @@ import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { isTooSoonFor } from "@/lib/booking/lead-time";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 import { closeConfirmedProposal } from "@/lib/booking/reschedule-confirm";
@@ -389,11 +389,12 @@ async function stageTrialMovedBells(
   );
   if (userIds.length === 0) return null;
   const oldStartsAt = new Date(first.startsAt);
-  const dashboardUrl = notificationHref(appt.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(appt.id);
   const staged = await notifyAppointmentRescheduled(
     userIds,
     {
       ...notificationScope(appt.organizationId),
+      appointmentId: appt.id,
       appointmentType: appt.appointmentType,
       consultantName: parties.consultantUser.name || "Consultant",
       consulteeName: parties.consulteeUser.name || "Consultee",

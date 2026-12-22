@@ -8,9 +8,9 @@ It applies after the cutover in `runbook-cutover.md`.
 ## Rules
 
 1. **Never run `migrate dev` against a shared database.** It diffs, can reset on
-   drift, and writes to whatever database it is pointed at. Every worktree here
-   shares one database and one `.env`, so a `migrate dev` from any worktree
-   would act on the database production reads. Generate migrations against a
+   drift, and writes to whatever database it is pointed at. Every worktree's
+   `.env` names the same `familiarise-dev` project, so a `migrate dev` from any
+   worktree would act on the database previews, the `dev` deploy and CI use. Generate migrations against a
    local scratch container instead, either with
    `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script`
    against a local shadow container, or with `prisma migrate dev --create-only`
@@ -38,7 +38,7 @@ It applies after the cutover in `runbook-cutover.md`.
      ([shadow database](https://www.prisma.io/docs/orm/v7/prisma-migrate/understanding-prisma-migrate/shadow-database)).
 
    The check is `scripts/ci/check-migrations.ts`, run by the "Migration history
-   gate" step of the `checks` job in `.github/workflows/ci.yaml` against
+   gate" step of the `db-tests` job in `.github/workflows/ci.yaml` against
    `origin/<base>` on every pull request that changes `prisma/`. It does not make
    pull requests wait for each other: one schema pull request merges at a time,
    and the others merge `dev` in and rename their folder when this check fails

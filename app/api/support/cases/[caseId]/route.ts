@@ -5,7 +5,7 @@ import { requireApiAuth, requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseRouteParams, supportError } from "@/lib/api/support-http";
 import { patchCaseAndNotify } from "@/lib/support/case-patch";
 import {
-  PatchSupportCaseSchema,
+  PatchSupportCaseBodySchema,
   readSupportCaseForViewer,
 } from "@/lib/support/case-service";
 import { sessionRole } from "@/lib/auth/session-role";
@@ -13,11 +13,6 @@ import { isFreshSession } from "@/lib/auth/step-up";
 import { idSchema } from "@/schemas/common/id";
 
 const CaseIdParamsSchema = z.object({ caseId: idSchema });
-
-const PatchCaseBodySchema = PatchSupportCaseSchema.omit({
-  caseId: true,
-  actorId: true,
-});
 
 interface RouteParams {
   params: Promise<{ caseId: string }>;
@@ -82,7 +77,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     if (auth.error) return auth.error;
     const actorId = auth.session.user.id;
 
-    const parsed = PatchCaseBodySchema.safeParse(
+    const parsed = PatchSupportCaseBodySchema.safeParse(
       await req.json().catch(() => null),
     );
     if (!parsed.success) {

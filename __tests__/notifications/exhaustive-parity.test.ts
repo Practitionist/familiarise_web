@@ -331,6 +331,17 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
       }
     });
 
+    it("names the removed review in the content-removed email", () => {
+      const html = renderToStaticMarkup(
+        React.createElement(AccountRestrictedEmail, {
+          kind: "CONTENT_REMOVED",
+          contentLabel: "Your review of Asha Rao",
+          supportEmail: "support@familiarisenow.com",
+        }),
+      );
+      expect(html).toContain("Your review of Asha Rao was removed");
+    });
+
     it("renders all 6 ClassSessionEmail kinds cleanly", () => {
       const kinds: ClassSessionEmailKind[] = [
         "CANCELLED",

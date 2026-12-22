@@ -15,9 +15,6 @@ jest.mock("@/lib/novu/stage-then-attempt", () => ({
 jest.mock("@/lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
-jest.mock("@/lib/stream/collaborator-access", () => ({
-  grantCollaboratorAccess: jest.fn(),
-}));
 jest.mock("@/lib/stream/access-revocation", () => ({
   persistCollaboratorRevocationInTx: jest.fn(),
   revokeCollaboratorAccess: jest.fn(),

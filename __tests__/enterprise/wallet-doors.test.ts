@@ -3,8 +3,8 @@
  */
 
 /**
- * The org wallet doors: a drifted wallet is refused before any money moves, a
- * refund above ₹25,000 waits for a second admin, a refund already at the
+ * The org wallet doors: a drifted wallet is refused before any money moves,
+ * an adjustment above ₹25,000 commits at once, a refund already at the
  * gateway under its dedupe key is booked rather than repeated, and an
  * adjustment's refusals answer 409.
  */
@@ -34,7 +34,6 @@ jest.mock("../../lib/prisma", () => {
     ledgerEntry: { findFirst: jest.fn(), groupBy: jest.fn(async () => []) },
     user: { count: jest.fn() },
     opsActionLog: { create: jest.fn(async () => ({ id: "log" })) },
-    opsActionProposal: { updateMany: jest.fn(), create: jest.fn() },
     $transaction: jest.fn((fn: (tx: unknown) => unknown): unknown => fn(db)),
   };
   return { __esModule: true, default: db };
@@ -84,7 +83,6 @@ type MockDb = {
   walletTopUp: { findMany: jest.Mock };
   ledgerEntry: { findFirst: jest.Mock; groupBy: jest.Mock };
   user: { count: jest.Mock };
-  opsActionProposal: { create: jest.Mock };
 };
 const db = jest.requireMock<{ default: MockDb }>("../../lib/prisma").default;
 
@@ -148,10 +146,18 @@ describe("unfreeze", () => {
 });
 
 describe("refund-remaining", () => {
+  it("refuses a refund without the typed REFUND before freezing or refunding: it can refund several top-ups", async () => {
+    const res = await call(refundRemaining);
+
+    expect(res.status).toBe(400);
+    expect(freezeWalletSpend).not.toHaveBeenCalled();
+    expect(listRazorpayRefunds).not.toHaveBeenCalled();
+  });
+
   it("refuses a drifted wallet with 409 WALLET_DRIFTED before freezing or refunding", async () => {
     jest.mocked(walletDriftFindings).mockResolvedValue(drift);
 
-    const res = await call(refundRemaining);
+    const res = await call(refundRemaining, { confirm: "REFUND" });
 
     expect(res).toMatchObject({
       status: 409,
@@ -159,29 +165,6 @@ describe("refund-remaining", () => {
     });
     expect(freezeWalletSpend).not.toHaveBeenCalled();
     expect(listRazorpayRefunds).not.toHaveBeenCalled();
-  });
-
-  it("holds a balance above ₹25,000 for a second admin with 202", async () => {
-    db.billingAccount.findUnique.mockResolvedValue({
-      walletBalancePaise: 2_500_001,
-    });
-    db.opsActionProposal.create.mockResolvedValue({
-      id: "prop_1",
-      expiresAt: new Date(),
-    });
-
-    const res = await call(refundRemaining);
-
-    expect(res).toMatchObject({
-      status: 202,
-      json: { status: "PROPOSED", proposalId: "prop_1" },
-    });
-    expect(db.opsActionProposal.create.mock.calls[0][0].data).toMatchObject({
-      action: "wallet.refund_remaining",
-      targetId: "ba_1",
-      amountPaise: BigInt(2_500_001),
-    });
-    expect(freezeWalletSpend).not.toHaveBeenCalled();
   });
 
   it("books a refund found by its dedupe key instead of repeating it, the spent part as a receivable", async () => {
@@ -213,7 +196,7 @@ describe("refund-remaining", () => {
       .mockResolvedValue({ transactionId: "txn", created: true });
     jest.mocked(unfreezeWalletSpend).mockResolvedValue(true);
 
-    const res = await call(refundRemaining);
+    const res = await call(refundRemaining, { confirm: "REFUND" });
 
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({
@@ -276,6 +259,18 @@ describe("wallet-adjustment", () => {
       status: 409,
       json: { code: "IDEMPOTENCY_KEY_REUSED" },
     });
+  });
+
+  it("commits a ₹30,000 adjustment at once with two ADMIN rows", async () => {
+    jest
+      .mocked(postLedgerTxn)
+      .mockResolvedValue({ transactionId: "txn", created: true });
+    db.billingAccount.updateMany.mockResolvedValue({ count: 1 });
+
+    const res = await call(adjust, body(3_000_000));
+
+    expect(db.user.count).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ status: 200, json: { status: "adjusted" } });
   });
 
   it("answers 409 WALLET_INSUFFICIENT_FUNDS for a debit the wallet cannot cover", async () => {

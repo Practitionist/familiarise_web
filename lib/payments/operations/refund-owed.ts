@@ -1275,8 +1275,11 @@ async function refundUpToBalance(
       owedMarker: { key: marker.key, amountPaise: marker.amountPaise },
       reason: marker.reason,
       initiatedByUserId: opts.initiatedByUserId ?? null,
-      // One session's refund never ends the seat, however it is sent.
+      // One session's refund never ends the seat, however it is sent; an incident's ends it only when it returns everything left.
       ...(isSessionRefundKey(marker.key) ? { keepSeat: true } : {}),
+      ...(marker.key.startsWith(INCIDENT_REFUND_KEY_PREFIX)
+        ? { keepSeatIfPartial: true }
+        : {}),
     });
   try {
     return await refundOnce(amountPaise);

@@ -31,7 +31,10 @@ import {
   isCompletedOccurrence,
   sessionsTotalOf,
 } from "@/lib/booking/entitlement";
-import type { CancellationPolicyTerms } from "@/lib/payments/operations/cancellation-policy";
+import type {
+  CancellationPolicyTerms,
+  ScheduledStart,
+} from "@/lib/payments/operations/cancellation-policy";
 import {
   POLICY_TERMS_INCLUDE,
   termsFromPolicyRow,
@@ -56,6 +59,13 @@ export const LIVE_SLOT_WHERE = {
   deletedAt: null,
   completionStatus: { in: [...LIVE_SLOT_STATUSES] },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/** A session the platform's own failure voided, declared or judged. */
+const isOutageVoid = (s: {
+  completionStatus: string;
+  outcome: string | null;
+}): boolean =>
+  s.completionStatus === "VOIDED" && s.outcome === "PLATFORM_OUTAGE";
 
 /** A live session in a voided one's place (the same ordinal) makes it up. */
 const MAKE_UP_STATUSES: ReadonlySet<string> = new Set([
@@ -113,12 +123,12 @@ export type BookingRefundContext = {
   /** Sessions a support refund removed from the plan (0 for any other booking). */
   sessionsRefunded: number;
   /**
-   * One start instant (epoch ms, ascending) per session a plan cancel prices
-   * at a notice tier: each confirmed session, and each session released for a
-   * move at its original start, capped by the notice the consultee gave when
-   * they released it.
+   * One entry (soonest notice first) per session a plan cancel prices at a
+   * notice tier: each confirmed session, and each session released for a move
+   * at its original start, with the notice the consultee gave when they
+   * released it.
    */
-  scheduledStarts: number[];
+  scheduledStarts: ScheduledStart[];
   /** The instant `scheduledStarts` were measured at; the quote reads the same clock. */
   quotedAtMs: number;
   /**
@@ -127,6 +137,8 @@ export type BookingRefundContext = {
    * is counted through `sessionsRefunded` instead, never both.
    */
   alreadyRefundedPaise: number;
+  /** A plan's sessions voided by a platform problem, whatever happened to them since; 0 for any other booking. */
+  outageVoids: number;
   /**
    * Slots of ANY status on the booking. Zero means no session was ever
    * scheduled, which is a different fact from "every session is terminal" —
@@ -312,11 +324,12 @@ export async function resolveBookingRefundContext(
       : new Map<number, number>();
   // A released session whose time has passed was never given a new one: it
   // counts as full notice, unless the client released it themselves.
+  const neverReplaced = (s: (typeof liveSlots)[number]) =>
+    s.completionStatus === "RESCHEDULED" && s.startsAt.getTime() <= nowMs;
   const noticeHoursOf = (s: (typeof liveSlots)[number]) => {
-    const raw =
-      s.completionStatus === "RESCHEDULED" && s.startsAt.getTime() <= nowMs
-        ? NEVER_REPLACED_NOTICE_HOURS
-        : (s.startsAt.getTime() - nowMs) / 3_600_000;
+    const raw = neverReplaced(s)
+      ? NEVER_REPLACED_NOTICE_HOURS
+      : (s.startsAt.getTime() - nowMs) / 3_600_000;
     const floor = floors.get(s.ordinal);
     return floor === undefined ? raw : Math.min(raw, floor);
   };
@@ -328,22 +341,26 @@ export async function resolveBookingRefundContext(
       ? Math.min(...outstanding.map((s) => noticeHoursOf(s)))
       : null;
 
-  // One start per session a plan cancel prices on the calendar: a confirmed
+  // One entry per session a plan cancel prices on the calendar: a confirmed
   // session, or one released for a move (an unconfirmed SCHEDULED row is an
-  // unpaid hold, not an entitlement). A released or learner-moved session
-  // sits at its effective notice; every other session at its own start.
-  const scheduledStarts = slots
+  // unpaid hold, not an entitlement). A released or learner-moved session's
+  // notice is its effective one; every other session's is to its own start.
+  const scheduledStarts: ScheduledStart[] = slots
     .filter((s) =>
       s.completionStatus === "SCHEDULED"
         ? !s.isTentative
         : s.completionStatus === "RESCHEDULED",
     )
-    .map((s) =>
-      s.completionStatus === "RESCHEDULED" || floors.has(s.ordinal)
-        ? nowMs + noticeHoursOf(s) * 3_600_000
+    .map((s) => ({
+      startsAt: neverReplaced(s)
+        ? nowMs + NEVER_REPLACED_NOTICE_HOURS * 3_600_000
         : s.startsAt.getTime(),
-    )
-    .sort((a, b) => a - b);
+      noticeAt:
+        s.completionStatus === "RESCHEDULED" || floors.has(s.ordinal)
+          ? nowMs + noticeHoursOf(s) * 3_600_000
+          : s.startsAt.getTime(),
+    }))
+    .sort((a, b) => a.noticeAt - b.noticeAt);
 
   const sessionsCompleted = slots.filter(isCompletedOccurrence).length;
   const alreadyRefundedPaise =
@@ -395,6 +412,7 @@ export async function resolveBookingRefundContext(
     scheduledStarts,
     quotedAtMs: nowMs,
     alreadyRefundedPaise,
+    outageVoids: row?.mentorship ? slots.filter(isOutageVoid).length : 0,
     windowState,
     unsettledVoidIds,
   };

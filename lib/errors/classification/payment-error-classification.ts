@@ -585,6 +585,8 @@ const BUSINESS_ERROR_ENTRIES = [
       "ALREADY_PAID",
       "REFUND_WINDOW_CLOSED",
       "SESSION_NOT_CANCELLABLE",
+      // A class with no learner seat is re-planned, never cancelled a session at a time.
+      "USE_TIMINGS",
       "MAKEUP_WINDOW_LAPSED",
       "MAKEUP_EXISTS",
       "MAKEUP_NOT_SKIPPABLE",

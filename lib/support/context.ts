@@ -105,8 +105,9 @@ export async function buildSupportContext(
           completionStatus: true,
         },
       },
+      // The caller's own capture: on a group session every attendee has one.
       payments: {
-        where: { paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
+        where: { userId, paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
         select: { id: true, amountPaise: true },
         orderBy: { createdAt: "asc" },
         take: 1,

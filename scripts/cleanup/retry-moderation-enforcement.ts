@@ -46,6 +46,11 @@ import {
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
 import { removeErasedAccount } from "@/lib/compliance/erasure/account-removal";
+import { runStreamDeletionStep } from "@/lib/compliance/erasure/stream-deletion";
+import {
+  hasUnscrubbedSentNotice,
+  scrubSentCompletionNotices,
+} from "@/lib/compliance/erasure/notices";
 import {
   completeErasureRequestIfSettled,
   SETTLED_ERASURE_WHERE,
@@ -159,8 +164,8 @@ const failedEnforcementWhere = (
   ],
 });
 
-/** Owed revocations due now; a capped kind past the attempt budget already wrote its give-up. */
-function streamRevocationDueWhere(
+/** Owed revocations due now; a capped kind past the attempt budget already wrote its give-up. The scheduling gauge reads it too. */
+export function streamRevocationDueWhere(
   now: Date,
 ): Prisma.StreamRevocationOutboxWhereInput {
   return {
@@ -187,7 +192,7 @@ function vendorErasureDueWhere(
   };
 }
 
-/** Ticker idle probe: a failed enforcement, an owed revocation, a vendor erasure due now, or an erasure request left to complete. */
+/** Ticker idle probe: a failed enforcement, an owed revocation, a vendor erasure due now, an erasure request left to complete, or a sent completion notice to scrub. */
 export async function hasModerationRetryWork(
   db: PrismaLike,
   now: Date,
@@ -216,7 +221,9 @@ export async function hasModerationRetryWork(
     where: SETTLED_ERASURE_WHERE,
     select: { id: true },
   });
-  return settled !== null;
+  if (settled) return true;
+  if (outOfTime()) return true;
+  return hasUnscrubbedSentNotice(db);
 }
 
 type ActionRow = {
@@ -435,6 +442,10 @@ async function retryModerationEnforcementUnlocked(
     );
   } finally {
     await finalizeCompletedErasureRequests(settledRequestIds, limit);
+    // After the completions, so a notice one of them staged and sent inline is scrubbed this run.
+    await attempt("completion notices", async () => {
+      await scrubSentCompletionNotices(prisma, limit);
+    });
   }
   if (result.streamUnconfigured > 0) await reportStreamUnconfigured(result);
 
@@ -482,8 +493,6 @@ async function executeErasureRevocationRow(
     userId: string;
   },
   deps: {
-    principalPrefix: string;
-    eraseStreamPrincipalFootprint: (userId: string) => Promise<void>;
     driveCollaboratorRevocation: (
       ref: PlanRef,
       userId: string,
@@ -491,14 +500,6 @@ async function executeErasureRevocationRow(
     ) => Promise<string | null>;
   },
 ): Promise<string | null> {
-  if (row.planId.startsWith(deps.principalPrefix)) {
-    try {
-      await deps.eraseStreamPrincipalFootprint(row.userId);
-      return null;
-    } catch (error_) {
-      return errMsg(error_);
-    }
-  }
   if (!row.planType) return "Erasure retry has no plan type";
   const planType = row.planType === "WEBINAR" ? "webinar" : "class";
   try {
@@ -658,7 +659,6 @@ type RevocationDrainRow = {
   planType: CollaboratorType | null;
   planId: string;
   userId: string | null;
-  counterpartUserId: string | null;
   createdAt: Date;
   erasureRequest: { userId: string | null } | null;
 };
@@ -715,7 +715,6 @@ async function drainErasureRevocations(
       kind: true,
       erasureRequestId: true,
       userId: true,
-      counterpartUserId: true,
       planType: true,
       planId: true,
       attempts: true,
@@ -728,15 +727,11 @@ async function drainErasureRevocations(
   });
   if (rows.length === 0) return;
 
-  const { STREAM_PRINCIPAL_PLAN_ID_PREFIX, eraseStreamPrincipalFootprint } =
-    await import("@/lib/compliance/erasure/scrub-user");
   const { driveCollaboratorRevocation } =
     await import("@/lib/stream/collaborator-access");
   const { redriveAccessRevocation } =
     await import("@/lib/stream/access-revocation");
   const deps = {
-    principalPrefix: STREAM_PRINCIPAL_PLAN_ID_PREFIX,
-    eraseStreamPrincipalFootprint,
     driveCollaboratorRevocation,
     redriveAccessRevocation,
   };
@@ -811,10 +806,10 @@ async function drainVendorErasureRetries(
   const now = new Date();
 
   const {
-    eraseStreamPrincipalFootprint,
     offboardNotificationVendor,
     offboardPaymentVendors,
     redriveErasedUserStoredFiles,
+    streamPrincipalCalls,
   } = await import("@/lib/compliance/erasure/scrub-user");
 
   for (const row of rows) {
@@ -831,8 +826,6 @@ async function drainVendorErasureRetries(
       let failures: string[] = [];
       if (row.vendor === "NOVU") {
         failures = await offboardNotificationVendor(targetUserId);
-      } else if (row.vendor === "STREAM") {
-        await eraseStreamPrincipalFootprint(targetUserId);
       } else if (row.vendor === "RAZORPAY") {
         const payload = (row.payload ?? {}) as RazorpayRetryPayload;
         failures = await offboardPaymentVendors(prisma, {
@@ -841,7 +834,14 @@ async function drainVendorErasureRetries(
           payoutAccounts: payload.payoutAccounts ?? [],
         });
       }
-      if (row.vendor === "STORAGE") {
+      if (row.vendor === "STREAM") {
+        outcome = await runStreamDeletionStep(
+          prisma,
+          { erasureRequestId: row.erasureRequestId, userId: targetUserId },
+          now,
+          streamPrincipalCalls,
+        );
+      } else if (row.vendor === "STORAGE") {
         outcome = await redriveErasedUserStoredFiles(prisma, targetUserId);
       } else if (row.vendor === "ACCOUNT") {
         outcome = await removeErasedAccount(

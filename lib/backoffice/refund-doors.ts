@@ -285,12 +285,12 @@ export async function refundablePaymentPaise(
     : 0;
 }
 
-/** The most a non-replay refund run may send: what its second-approver check priced, or a second admin approved. */
+/** The most a non-replay refund run may send: what the door's pricing cleared. */
 export function clearedRefundPaise(priced: PricedRequest | undefined): number {
   if (!priced) {
     throw new OpsRefusal(
-      "PROPOSAL_INVALID",
-      "This refund has no approved amount. Open it again.",
+      "REFUND_NOT_PRICED",
+      "This refund has no priced amount. Open it again.",
     );
   }
   return priced.amountPaise;
@@ -298,7 +298,7 @@ export function clearedRefundPaise(priced: PricedRequest | undefined): number {
 
 /**
  * What a full refund sends: its cleared figure. Only a credit-funded payment prices at ₹0 and its rail takes
- * no amount; any other ₹0 is refused, so a balance freed after pricing is never sent unapproved.
+ * no amount; any other ₹0 is refused, so a balance freed after pricing is never sent unpriced.
  */
 export async function fullRefundAmount(
   paymentId: string,
@@ -318,7 +318,7 @@ export async function fullRefundAmount(
   );
 }
 
-/** Refuses a refund whose figure moved since it was priced or approved; nothing is sent. */
+/** Refuses a refund whose figure moved since it was priced; nothing is sent. */
 export function assertQuoteUnchanged(
   clearedPaise: number,
   quotePaise: number,
@@ -326,7 +326,7 @@ export function assertQuoteUnchanged(
   if (clearedPaise === quotePaise) return;
   throw new OpsRefusal(
     "REFUND_QUOTE_CHANGED",
-    "The refundable amount changed since this refund was priced or approved. Open the refund again to see the new figure.",
+    "The refundable amount changed since this refund was priced. Open the refund again to see the new figure.",
     409,
     { clearedPaise, quotePaise },
   );

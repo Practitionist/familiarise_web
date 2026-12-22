@@ -3,7 +3,6 @@ import prisma, { type Tx } from "@/lib/prisma";
 import {
   publicReviewSelect,
   sanitisePublicReview,
-  sanitisePublicReviews,
 } from "@/lib/data/review-public";
 import { Prisma } from "@prisma/client";
 import { notifyNewReview } from "@/lib/novu";
@@ -14,7 +13,14 @@ import { CreateReviewSchema } from "@/schemas/feedbacks";
 import { apiError } from "@/lib/errors";
 import { getSession } from "@/lib/auth-server";
 import { purgeReviewSurfaces } from "@/lib/data/public-cache";
-import { reviewWriteLimiter, applyRateLimit } from "@/lib/rate-limit";
+import {
+  applyRateLimit,
+  getClientIp,
+  reviewWriteLimiter,
+  searchLimiter,
+} from "@/lib/rate-limit";
+import { readPublicReviewsPage } from "@/lib/data/expert-reviews";
+import { publicReviewsQuerySchema } from "@/schemas/public-reviews";
 import {
   ModeratedReviewError,
   pickExistingReview,
@@ -22,8 +28,14 @@ import {
   resolveRatingCausePatch,
   resolveReviewableSession,
 } from "@/lib/reviews";
+import {
+  planListWhere,
+  publicExpertReviewsWhere,
+  type ReviewPlan,
+} from "@/lib/reviews-plan";
+import { readPlanGate } from "@/lib/data/plan-reviews";
+import { canViewPlanById } from "@/lib/data/plan-viewable";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/api/parse";
 import {
@@ -31,16 +43,18 @@ import {
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
 
-/** The CDN keys on exactly the query keys GET reads; bounded so junk values cannot mint cache entries. */
-const LIST_CACHE_HEADERS = publicCacheHeaders({
-  sMaxAge: 120,
-  staleWhileRevalidate: 300,
-  varyQuery: ["rating", "consultantId", "search"],
-});
-const ListBounds = z.object({
-  consultantId: z.string().max(64).nullable(),
-  search: z.string().max(120).nullable(),
-});
+/** No list is stored by a shared cache: a plan's visibility and the anonymous rule can change at any time, and a cached copy would outlive either. */
+const NO_STORE = { "Cache-Control": "private, no-store" };
+
+/** The class or webinar plan a list asks for; the query schema allows at most one. */
+function planOf(
+  webinarPlanId: string | null,
+  classPlanId: string | null,
+): ReviewPlan | null {
+  if (webinarPlanId) return { kind: "webinar", id: webinarPlanId };
+  if (classPlanId) return { kind: "class", id: classPlanId };
+  return null;
+}
 
 async function recordReviewRevisionIfChanged(
   tx: Tx,
@@ -80,19 +94,30 @@ async function recordReviewRevisionIfChanged(
 
 export async function GET(req: NextRequest) {
   try {
+    const limited = await applyRateLimit(searchLimiter, getClientIp(req));
+    if (limited) return limited;
     const { searchParams } = new URL(req.url);
     const rating = searchParams.get("rating");
-    const bounded = ListBounds.safeParse({
+    const bounded = publicReviewsQuerySchema.safeParse({
       consultantId: searchParams.get("consultantId"),
+      webinarPlanId: searchParams.get("webinarPlanId"),
+      classPlanId: searchParams.get("classPlanId"),
       search: searchParams.get("search"),
+      cursor: searchParams.get("cursor"),
     });
     if (!bounded.success) {
       return NextResponse.json(
-        { error: "consultantId or search is too long" },
+        { error: "consultantId, a plan id, search or cursor is invalid" },
         { status: 400 },
       );
     }
-    const { consultantId, search: searchTerm } = bounded.data;
+    const {
+      consultantId,
+      webinarPlanId,
+      classPlanId,
+      search: searchTerm,
+      cursor,
+    } = bounded.data;
 
     const whereClause: Prisma.ExpertReviewWhereInput = {};
 
@@ -113,8 +138,25 @@ export async function GET(req: NextRequest) {
       whereClause.expertProfileId = consultantId;
     }
 
-    // NO learnerProfileId filter. This route is PUBLIC (middleware.ts) and
-    // CDN-cached, so an unauthenticated caller could pass any profile id and
+    const plan = planOf(webinarPlanId, classPlanId);
+    if (plan) {
+      // The plan page's own gate.
+      const gate = await readPlanGate(prisma, plan);
+      if (!(await canViewPlanById(gate))) {
+        // Hidden answers exactly as an unknown id does, so no response says the plan exists.
+        return NextResponse.json(
+          { data: [], nextCursor: null },
+          { status: 200, headers: NO_STORE },
+        );
+      }
+      Object.assign(
+        whereClause,
+        planListWhere(plan, gate?.ratedReviewerCount ?? 0),
+      );
+    }
+
+    // NO learnerProfileId filter. This route is PUBLIC (middleware.ts), so an
+    // unauthenticated caller could pass any profile id and
     // read back that person's reviews — including the ones they marked
     // anonymous. Stripping `learnerProfile` from the RESPONSE does nothing
     // there: the caller supplied the identity, so the filter itself is the
@@ -129,29 +171,16 @@ export async function GET(req: NextRequest) {
       };
     }
 
-    // #693 — moderation-removed reviews stay hidden
-    whereClause.deletedAt = null;
-    const reviews = await prisma.expertReview.findMany({
-      where: whereClause,
-      take: 50,
-      // The allowlist. This route is PUBLIC (middleware.ts marks it so) and its
-      // response is CDN-cached, so a bare `include:` here published every
-      // reviewed consultant's statutory PII AND every named reviewer's private
-      // profile — `goals`, `aboutMe`, `careerStage`, `budgetPreference`.
-      select: publicReviewSelect,
-      orderBy: {
-        rating: "desc",
-      },
-    });
-
+    // Newest first in keyset pages; the read keeps a removed review out and uses the public allowlist.
+    // A plan's list is already gated by the plan's page; any other list leaves organisation-only plans out.
+    const page = await readPublicReviewsPage(
+      prisma,
+      plan ? whereClause : publicExpertReviewsWhere(whereClause),
+      cursor,
+    );
     return NextResponse.json(
-      // PUBLIC and CDN-cached: a name withheld by the reviewer must not ship
-      // in the payload, or the anonymity is cosmetic.
-      { data: sanitisePublicReviews(reviews) },
-      {
-        status: 200,
-        headers: LIST_CACHE_HEADERS,
-      },
+      { data: page.reviews, nextCursor: page.nextCursor },
+      { status: 200, headers: NO_STORE },
     );
   } catch (error) {
     return apiError({ tag: "[Reviews.GET]", error, subsystem: "auth" });
@@ -267,9 +296,6 @@ export async function POST(req: NextRequest) {
                 ...publicProfileFacts,
                 user: { select: { name: true } },
               },
-            },
-            learnerProfile: {
-              select: { user: { select: { name: true, image: true } } },
             },
           } as const;
 
