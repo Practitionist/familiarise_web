@@ -1,11 +1,8 @@
 // The allocator's slot batch: every atom of every profile an allocation makes
 // busy, taken all-or-nothing after the search and before the write.
 
-import prisma, {
-  ALLOCATION_TX_MAX_WAIT_MS,
-  ALLOCATION_TX_TIMEOUT_MS,
-  type Tx,
-} from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import { ALLOCATION_GRANT_TTL_MS } from "@/lib/booking/allocation/budget";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { acceptedCohostProfileIds } from "@/lib/booking/host-slot-batch";
 import {
@@ -22,10 +19,6 @@ import {
   type SlotBatchEntry,
   type SlotBatchGrant,
 } from "@/utils/appointmentlock";
-
-/** Outlives one write transaction (maxWait + timeout) with margin; renewed at its top. */
-export const ALLOCATION_SLOT_BATCH_TTL_MS =
-  ALLOCATION_TX_MAX_WAIT_MS + ALLOCATION_TX_TIMEOUT_MS + 15_000;
 
 /** Auto mode re-searches at most this many times around times another writer holds. */
 export const MAX_ALLOCATION_RESEARCHES = 2;
@@ -114,7 +107,7 @@ export async function lockPickedSlots(
 ): Promise<SlotBatchGrant> {
   const outcome = await tryLockSlotBatch(
     allocationBatchEntries(slotStarts, profileIds),
-    ALLOCATION_SLOT_BATCH_TTL_MS,
+    ALLOCATION_GRANT_TTL_MS,
   );
   if (!outcome.ok)
     throw new SlotsTakenError(heldSlotStartsOf(outcome.heldKeys));
@@ -155,7 +148,7 @@ export async function renewAllocationBatch(
   grant: SlotBatchGrant | null,
 ): Promise<void> {
   if (!grant) return;
-  if (!(await extendSlotInterval(grant, ALLOCATION_SLOT_BATCH_TTL_MS))) {
+  if (!(await extendSlotInterval(grant, ALLOCATION_GRANT_TTL_MS))) {
     throw new AllocationRaceError();
   }
 }

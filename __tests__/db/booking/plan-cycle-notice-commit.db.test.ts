@@ -1,14 +1,6 @@
-/**
- * The outcome sweep's verdict that closes a plan's cycle commits the cycle
- * settle with it, on real Postgres: the tranche hold dates, the learner's bell
- * and the learner's required SUBSCRIPTION_RENEWED email are written in the
- * verdict's transaction. A crash after the commit loses none of them, a failed
- * email write or template rolls the verdict back for the next run, a re-run
- * settles nothing twice, and a learner's cancel racing the verdict takes turns
- * with it on the appointment lock.
- * Collaborators are not on this path: a plan with tranches has one owner payee, and the email's only recipient is the subscriber.
- */
+/** The verdict that closes a plan's cycle commits the hold dates, the learner's bell and the required email with it, on real Postgres. */
 import "./harness-cancel-route";
+import "./harness-incident-walk";
 jest.mock("../../../lib/email/render", () =>
   jest.requireActual("./harness-edges").markupEmailMock(),
 );
@@ -33,7 +25,6 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
 }));
 import prisma from "../../../lib/prisma";
 import { deriveTransactionId } from "../../../lib/novu/outbox";
-import { getMockRedis } from "../../../lib/redis-mock";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import {
   gate,
@@ -53,8 +44,16 @@ import {
   seedFundingOrg,
 } from "./harness-email-commit";
 import { learnerCancels } from "./harness-class-series";
-import { largestTransactionOf } from "./harness-statements";
+import { watchLockRefusals } from "./harness-lock-refusals";
+import { largestTransactionOf, trancheLockOrder } from "./harness-statements";
+import { noRefundPolicy } from "./harness-plans";
 import { settledRoomWithStay } from "./harness-verdicts";
+import { declareOver, incidentOver } from "./harness-incident";
+import {
+  RETRO_SELECT,
+  voidForIncident,
+} from "../../../lib/booking/platform-incidents";
+import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 
 const sweepModule = jest.requireActual<
   typeof import("../../../lib/booking/session-outcome-sweep")
@@ -74,18 +73,24 @@ afterEach(() => {
  * holds an undated organisation earnings row on its payment.
  */
 async function seedClosingPlan(
-  shape: { totalSessions?: number; organizationId?: string } = {},
+  shape: {
+    totalSessions?: number;
+    organizationId?: string;
+    room?: boolean;
+  } = {},
 ) {
   const plan = await seedApprovedPlan(new Date(Date.now() - 10 * DAY_MS), {
     totalSessions: shape.totalSessions ?? 2,
   });
   const past = await plan.session(1, new Date(Date.now() - 4 * HOUR_MS));
-  // Both sides held it, and the room's record is stored, so no Stream read is made.
-  await settledRoomWithStay(
-    past.id,
-    [plan.host.userId, plan.buyer.userId],
-    past.endsAt,
-  );
+  // Both sides held it, and the room's record is stored, so no Stream read is made; with no room it is parked.
+  if (shape.room !== false) {
+    await settledRoomWithStay(
+      past.id,
+      [plan.host.userId, plan.buyer.userId],
+      past.endsAt,
+    );
+  }
   let orgRowId: string | null = null;
   if (shape.organizationId) {
     await prisma.appointment.update({
@@ -290,6 +295,208 @@ it("a verdict that leaves a session scheduled dates the week it matured and stag
   expect(await renewedBells(plan)()).toBe(0);
 });
 
+it("two closures in one plan week send one renewal notice; a closure in a later week sends the next", async () => {
+  const plan = await seedApprovedPlan(new Date(Date.now() - 10 * DAY_MS), {
+    sessionsPerWeek: 2,
+    totalSessions: 6,
+  });
+  const heldAndDecided = async (ordinal: number, startsAt: Date) => {
+    const session = await plan.session(ordinal, startsAt);
+    await settledRoomWithStay(
+      session.id,
+      [plan.host.userId, plan.buyer.userId],
+      session.endsAt,
+    );
+    return sweep(session.id)();
+  };
+  const notices = async () => ({
+    emails: (
+      await emailRows(
+        "SUBSCRIPTION_RENEWED",
+        `subscription:${plan.mentorshipId}`,
+      )
+    ).length,
+    bells: await bellRows("subscription-renewed", [plan.buyer.userId])(),
+  });
+  const firstWeek = new Date(Date.now() - 9 * DAY_MS);
+
+  await heldAndDecided(1, firstWeek);
+  // Placed and held after the first closed the week: the same plan week, so no second notice.
+  await heldAndDecided(2, new Date(firstWeek.getTime() + 2 * HOUR_MS));
+  expect(await notices()).toEqual({ emails: 1, bells: 1 });
+
+  await heldAndDecided(3, new Date(Date.now() - 4 * HOUR_MS));
+  expect(await notices()).toEqual({ emails: 2, bells: 2 });
+});
+
+/** The ops outcome door ruling the plan's first session held, as `operatorUserId`. */
+const ruledHeld = (plan: ClosingPlan, operatorUserId: string) => () =>
+  prisma.$transaction((tx) =>
+    setSessionOutcome(tx, {
+      occurrenceId: plan.occurrenceId,
+      outcome: "HELD",
+      actorUserId: operatorUserId,
+    }),
+  );
+
+it("a parked verdict on the plan's last scheduled session sends the cycle notice; ruling it held later dates the week and sends nothing more", async () => {
+  const plan = await seedClosingPlan({ room: false });
+  const operator = await seedConsultee();
+
+  expect(await sweep(plan.occurrenceId)()).toMatchObject({
+    to: "UNVERIFIED",
+    moved: true,
+  });
+  expect(await verdictAndWeek(plan)()).toBe("UNVERIFIED undated");
+  expect(await renewedRows(plan)()).toEqual(requiredFor([plan.buyer.userId]));
+
+  await ruledHeld(plan, operator.userId)();
+
+  expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
+  expect(await renewedRows(plan)()).toEqual(requiredFor([plan.buyer.userId]));
+  expect(await renewedBells(plan)()).toBe(1);
+});
+
+it("a session parked before the week's claim existed, ruled delivered, sends exactly one bell and one email", async () => {
+  const plan = await seedClosingPlan({ room: false });
+  const operator = await seedConsultee();
+  // Parked by an earlier sweep that claimed nothing and staged no notice.
+  await prisma.appointmentOccurrence.update({
+    where: { id: plan.occurrenceId },
+    data: {
+      completionStatus: "UNVERIFIED",
+      outcome: "OFFLINE",
+      outcomeAt: new Date(),
+    },
+  });
+
+  await ruledHeld(plan, operator.userId)();
+
+  expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
+  expect(await renewedRows(plan)()).toEqual(requiredFor([plan.buyer.userId]));
+  expect(await renewedBells(plan)()).toBe(1);
+});
+
+it("a verdict after the plan's scheduling window ended dates the week and promises no next batch", async () => {
+  const plan = await seedClosingPlan();
+  await prisma.mentorship.update({
+    where: { id: plan.mentorshipId },
+    data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
+  });
+
+  await sweep(plan.occurrenceId)();
+
+  expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
+  expect(await renewedRows(plan)()).toEqual([]);
+  expect(await renewedBells(plan)()).toBe(0);
+});
+
+type DoorRun = (
+  plan: ClosingPlan,
+  operatorUserId: string,
+) => Promise<() => Promise<unknown>>;
+
+it.each<[string, { room: boolean }, DoorRun]>([
+  [
+    "the outcome sweep's verdict",
+    { room: true },
+    async (plan) => sweep(plan.occurrenceId),
+  ],
+  [
+    "the ops door's ruling of a parked session",
+    { room: false },
+    async (plan, operatorUserId) => {
+      await sweep(plan.occurrenceId)();
+      return ruledHeld(plan, operatorUserId);
+    },
+  ],
+  [
+    "a declared incident's void of a delivered session",
+    { room: true },
+    async (plan, operatorUserId) => {
+      await sweep(plan.occurrenceId)();
+      const { startsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow(
+        {
+          where: { id: plan.occurrenceId },
+          select: { startsAt: true },
+        },
+      );
+      return () => declareOver(startsAt, operatorUserId);
+    },
+  ],
+])(
+  "%s takes the plan's tranche lock once, before any row lock or write",
+  async (_door, { room }, arrange) => {
+    const plan = await seedClosingPlan({ room });
+    const operator = await seedConsultee();
+    const run = await arrange(plan, operator.userId);
+
+    // An incident voids every session in its window, so other plans' transactions may show too; each must hold the order.
+    const order = await trancheLockOrder(run);
+    expect(order.length).toBeGreaterThan(0);
+    expect(order.filter((t) => t.taken !== 1 || !t.beforeRows)).toEqual([]);
+  },
+);
+
+/** A plan whose first session the sweep held, a learner's cancel that owes no refund, and an incident over that session. */
+async function heldPlanUnderIncident() {
+  const plan = await seedClosingPlan();
+  // Booked with the plan, before the session started, so the seat held it.
+  const bookedAt = new Date(Date.now() - 10 * DAY_MS);
+  await prisma.appointmentParticipant.updateMany({
+    where: { appointmentId: plan.appointmentId },
+    data: { createdAt: bookedAt },
+  });
+  await prisma.payment.updateMany({
+    where: { appointmentId: plan.appointmentId },
+    data: { createdAt: bookedAt },
+  });
+  await sweep(plan.occurrenceId)();
+  await noRefundPolicy(plan.appointmentId);
+  const operator = await seedConsultee();
+  const { startsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: plan.occurrenceId },
+    select: { startsAt: true },
+  });
+  const incident = await incidentOver(startsAt, operator.userId);
+  return { plan, incidentId: incident.id };
+}
+
+const remediesOf = async (incidentId: string) =>
+  (
+    await prisma.incidentRemedy.findMany({
+      where: { incidentId },
+      select: { kind: true, doneAt: true, attempts: true },
+    })
+  ).map((r) => ({
+    kind: r.kind,
+    done: r.doneAt !== null,
+    attempts: r.attempts,
+  }));
+
+it("an incident voiding a plan session the learner cancelled after the scan read it owes the session in cash, never a plan extension", async () => {
+  const { plan, incidentId } = await heldPlanUnderIncident();
+  // The scan's read, taken while the plan was live.
+  const scanned = await prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: plan.occurrenceId },
+    select: RETRO_SELECT,
+  });
+  expect((await learnerCancels(plan.buyer, plan.appointmentId)).status).toBe(
+    200,
+  );
+
+  await voidForIncident(scanned, incidentId, new Date());
+
+  expect(await remediesOf(incidentId)).toEqual([
+    { kind: "REFUND_NOW", done: false, attempts: 0 },
+  ]);
+  const { refundOwedKey } = await prisma.payment.findUniqueOrThrow({
+    where: { id: plan.paymentId },
+    select: { refundOwedKey: true },
+  });
+  expect(refundOwedKey).not.toBeNull();
+});
+
 /** A consultation whose one session ended three hours ago in a room both sides held. */
 async function seedHeldConsultation() {
   const host = await seedHost();
@@ -323,55 +530,8 @@ it("the verdict's transaction sends a pinned number of statements: closing a cyc
     consultation: await largestTransactionOf(sweep(consultation)),
   };
   process.stderr.write(`verdict statements: ${JSON.stringify(counts)}\n`);
-  expect(counts).toEqual({ closing: 23, open: 14, consultation: 8 });
+  expect(counts).toEqual({ closing: 23, open: 13, consultation: 8 });
 });
-
-/** A ladder that returns nothing at any notice, so the plan's cancel owes no refund and stamps its weeks itself. */
-async function noRefundPolicy(appointmentId: string) {
-  const policy = await prisma.cancellationPolicy.create({
-    data: {
-      organizationId: null,
-      version: 900 + Math.floor(Math.random() * 1_000_000),
-      status: "ARCHIVED",
-      expertInitiatedBps: 10_000,
-      tiers: { create: [{ hoursBefore: 0, refundBps: 0 }] },
-    },
-  });
-  await prisma.appointment.update({
-    where: { id: appointmentId },
-    data: { cancellationPolicyId: policy.id },
-  });
-}
-
-/**
- * Records every refused attempt at `appointment-lock:<appointmentId>` on the
- * test tier's in-memory Redis; `until` resolves at the first, or fails after `timeoutMs`.
- */
-function watchLockRefusals(appointmentId: string) {
-  const key = `appointment-lock:${appointmentId}`;
-  const redis = getMockRedis();
-  const set = redis.set.bind(redis);
-  let refused = 0;
-  const spy = jest
-    .spyOn(redis, "set")
-    .mockImplementation(async (...args: Parameters<typeof redis.set>) => {
-      const answer = await set(...args);
-      if (args[0] === key && args[2]?.nx && answer === null) refused += 1;
-      return answer;
-    });
-  return {
-    restore: () => spy.mockRestore(),
-    until: async (timeoutMs: number) => {
-      const deadline = Date.now() + timeoutMs;
-      while (refused === 0) {
-        if (Date.now() > deadline) {
-          throw new Error(`no attempt at ${key} was refused`);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-    },
-  };
-}
 
 it.each([1, 2, 3])(
   "round %i: a learner's cancel racing the closing verdict waits for it on the appointment lock: no deadlock, the verdict lands first and the cancel after it",

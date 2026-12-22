@@ -24,13 +24,9 @@ import type { AppointmentStatus } from "@prisma/client";
  * only once payment settles or an appointment is approved without pending
  * payment (`APPROVED`, `COMPLETED`).
  *
- * **Changing this changes what the reconciler deletes.**
- * `syncUserEventChannels` treats every `dm-`/`dmo-`/`dmh-` channel absent from
- * its expected set as stale and removes the user from it, and that set is built
- * from this constant. Narrow it and you evict people from live threads; widen
- * it without a create path for the new statuses and you leave search results
- * that no channel backs. Every consumer — the gate, both search routes, and
- * `getDmPairsForUser` — reads this and only this.
+ * **Changing this changes who the chat reconciler keeps in a direct message.**
+ * The reconciler's desired state, the gate and both search routes read this and
+ * only this.
  */
 export const DM_ELIGIBLE_STATUSES: readonly AppointmentStatus[] = [
   "APPROVED",

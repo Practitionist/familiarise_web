@@ -24,7 +24,7 @@ Start with the one-page design in [`docs/start-here/05-support-system-design.md`
 | 05  | [Money remedies](05-money-remedies.md)                                    | reference   | How do recommendations become refunds, what are the staff caps, and how do payout holds work? |
 | 06  | [Chat access and intervention](06-chat-access-and-intervention.md)        | reference   | When may staff read a booking chat or join it as Familiarise Support?                         |
 | 07  | [The SLA sweep and its arms](07-sla-sweep.md)                             | reference   | What does the background job do every 30 minutes?                                             |
-| 08  | [Privacy and retention](08-privacy-and-retention.md)                      | reference   | What do export, erasure, the 180-day purge and legal hold guarantee?                          |
+| 08  | [Privacy and retention](08-privacy-and-retention.md)                      | reference   | What do export, erasure, the evidence purge and legal hold guarantee?                         |
 | 09  | [Organization scopes and visibility](09-org-scopes-and-visibility.md)     | reference   | Who can see which case, and how does support sit beside feedback and reviews?                 |
 | 10  | [Notifications](10-notifications.md)                                      | reference   | What is sent, to whom, and how is it kept exactly-once?                                       |
 | 11  | [Schema and invariants](11-schema-and-invariants.md)                      | reference   | Every table and every invariant, with the enforcer behind it.                                 |

@@ -92,7 +92,7 @@ Decide where each fact lives before writing it. The owner decision (2026-11-08) 
 2. Confirm no line-number citations remain in `docs/start-here/` or `docs/<domain>/`: `grep -nE '\.(ts|tsx):[0-9]+' <changed docs>`.
 3. Confirm every planned behaviour is labelled (after Wave N / planned).
 4. Mermaid renders. Numbering is contiguous. The README indexes are updated.
-5. Run one CodeRabbit CLI round (`coderabbit review --committed --base dev --agent -c .coderabbit.yaml`) and check the Sonar gate (`sonar qg status -p Practitionist_familiarise_web --pull-request <n>`).
+5. When the CodeRabbit CLI is installed (`command -v coderabbit`), run one round (`coderabbit review --committed --base dev --agent -c .coderabbit.yaml`); when it is not, rely on the review CodeRabbit posts on the pull request. Either way check the Sonar gate (`sonar qg status -p Practitionist_familiarise_web --pull-request <n>`).
 
 ### 7.1 The CI drift gate (owner decision, 2026-10-17)
 

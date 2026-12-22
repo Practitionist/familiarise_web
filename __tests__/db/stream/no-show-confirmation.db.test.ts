@@ -198,6 +198,33 @@ it("the detector proposes and moves no money; at the close the pass refunds once
   expect(await moneyOf(room)).toEqual(claimed);
 });
 
+it("the claim owes the learner's room access and marks the booking's chat in its own transaction", async () => {
+  const room = await seedNoShow(9);
+  const proposed = await propose(room);
+  await prisma.chatChannelDirtyMark.deleteMany({
+    where: { scope: "APPOINTMENT", scopeId: room.appointmentId },
+  });
+
+  await confirmClosedOutcomes(
+    new Date(proposed.outcomeAt!.getTime() + 49 * HOUR),
+    () => false,
+  );
+
+  expect((await moneyOf(room)).status).toBe("CANCELLED");
+  await expect(
+    prisma.streamRevocationOutbox.findMany({
+      where: { planId: room.appointmentId, userId: room.learnerId },
+      select: { kind: true },
+    }),
+  ).resolves.toEqual([{ kind: "SEAT_ACCESS_REVOKE" }]);
+  // The cancel's history row marked the pair's chat for the reconciler.
+  await expect(
+    prisma.chatChannelDirtyMark.count({
+      where: { scope: "APPOINTMENT", scopeId: room.appointmentId },
+    }),
+  ).resolves.toBeGreaterThan(0);
+});
+
 it("the learner's agreement claims a strong proposal before the window closes", async () => {
   const room = await seedNoShow();
   const proposed = await propose(room);

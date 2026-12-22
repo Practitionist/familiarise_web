@@ -26,7 +26,10 @@ import { SUPPORT_EMAIL } from "@/lib/company";
 import { EMAIL_BUDGET_MS, SENDERS } from "@/lib/email/config";
 import { deliver } from "@/lib/email/deliver";
 import { HELD_PRE_LAUNCH } from "@/lib/email/held";
-import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
+import type {
+  PendingAges,
+  SchedulingAges,
+} from "@/lib/observability/betterstack-telemetry";
 import { pingBetterStackHeartbeat } from "@/lib/observability/heartbeat";
 import {
   canaryAlertRecipient,
@@ -49,6 +52,7 @@ import {
   PAST_CAP_REVOCATION_WHERE,
   REVOCATION_ATTEMPT_CAP,
 } from "@/lib/stream/revocation-retry-policy";
+import { STUCK_ATTEMPTS } from "@/lib/stream/chat-channel/rules";
 import {
   checkGstRegistrationTurnover,
   GST_TURNOVER_ALARM_PAISE,
@@ -64,6 +68,8 @@ const IDLE_ONLY_MS = 7 * DAY_MS;
 const RUN_HISTORY_MS = 180 * DAY_MS;
 /** Each vendor read; they run beside the database reads, inside the 24 s target timeout. */
 const HTTP_TIMEOUT_MS = 4_000;
+/** A scheduling read starts only this long into the gauge sample, so a slow database costs the digest those lines, not its send. */
+const SCHEDULING_READS_BUDGET_MS = 2_000;
 const VENDOR_PAGE_LIMIT = 5;
 const UPSTASH_WARN_PCT = 70;
 /** Novu Pro: workflow runs included a month; confirm in the Novu dashboard (billing-guardrails novu reference). */
@@ -322,7 +328,12 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
   };
 }
 
-const QUEUES: readonly { key: keyof PendingAges; label: string }[] = [
+interface GaugeLine {
+  key: keyof PendingAges;
+  label: string;
+}
+
+const QUEUES: readonly GaugeLine[] = [
   { key: "refundsOwed", label: "Refunds owed" },
   { key: "payoutsStuck", label: "Payouts stuck" },
   { key: "dunningNotices", label: "Dunning notices" },
@@ -331,13 +342,37 @@ const QUEUES: readonly { key: keyof PendingAges; label: string }[] = [
   { key: "emailRetries", label: "Email retries" },
   { key: "notificationRetries", label: "Notification retries" },
   { key: "parkedCaptures", label: "Captures parked for manual recovery" },
+  { key: "chatMarks", label: "Chat changes waiting to be folded" },
+  { key: "chatDirty", label: "Chat channels waiting to be reconciled" },
 ];
 
-async function queueSection(db: Db, now: Date): Promise<SectionBody> {
-  const ages = await readPendingAges(db, now);
+/** Each is cleared by its own sweep, so an age past the limit means that sweep is behind or not running. */
+const SCHEDULING_QUEUES: readonly (GaugeLine & {
+  key: keyof SchedulingAges;
+})[] = [
+  { key: "unpaidTrialHolds", label: "Unpaid trials still holding time" },
+  { key: "rescheduleProposals", label: "Unanswered reschedule proposals" },
+  { key: "checkoutHolds", label: "Lapsed checkout and pay-link holds" },
+  { key: "staleRequests", label: "Unanswered booking requests" },
+  { key: "accessRevocations", label: "Stream access revocations" },
+  { key: "sessionOutcomes", label: "Ended sessions without an outcome" },
+];
+
+/** The gauges of `queues` past their limit, from one sample, and the ones the sample did not read. */
+function agesSection(
+  ages: PendingAges,
+  queues: readonly GaugeLine[],
+  allClear: string,
+): SectionBody {
   const items: DigestItem[] = [];
-  for (const { key, label } of QUEUES) {
-    const ageMs = ages[key] * 1000;
+  const notRead: string[] = [];
+  for (const { key, label } of queues) {
+    const age = ages[key];
+    if (age === undefined) {
+      notRead.push(label);
+      continue;
+    }
+    const ageMs = age * 1000;
     const limit = PENDING_AGE_LIMITS_MS[key];
     if (ageMs === 0 || ageMs <= limit) continue;
     items.push({
@@ -345,11 +380,28 @@ async function queueSection(db: Db, now: Date): Promise<SectionBody> {
       isNew: ageMs - limit < DAY_MS,
     });
   }
-  return {
-    items,
-    notes:
-      items.length === 0 ? ["Every queue's oldest item is within limit."] : [],
-  };
+  // Unknown, so listed as an item: never counted as within limit.
+  if (notRead.length > 0) {
+    items.push({
+      text: `not read this run: ${notRead.join(", ")}`,
+      isNew: false,
+    });
+  }
+  return { items, notes: items.length === 0 ? [allClear] : [] };
+}
+
+/**
+ * The digest's gauge sample: the money and delivery gauges always, then the
+ * scheduling reads that start inside their budget; the rest print as not read.
+ */
+async function sampleAges(db: Db, now: Date): Promise<PendingAges> {
+  const until = Date.now() + SCHEDULING_READS_BUDGET_MS;
+  const ages = await readPendingAges(db, now, {
+    outOfTime: () => false,
+    schedulingOutOfTime: () => Date.now() >= until,
+  });
+  if (!ages) throw new Error("gauge sample not read");
+  return ages;
 }
 
 /**
@@ -370,6 +422,15 @@ async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
     items.push({
       text: `${collaborators._count._all} collaborator access revocations still owed (oldest ${formatAge(ageMs)})`,
       isNew: ageMs < DAY_MS,
+    });
+  }
+  const stuckChats = await db.chatChannel.count({
+    where: { attempts: { gte: STUCK_ATTEMPTS } },
+  });
+  if (stuckChats > 0) {
+    items.push({
+      text: `${stuckChats} chat channels failed to reconcile ${STUCK_ATTEMPTS} times or more`,
+      isNew: false,
     });
   }
   const total = await db.streamRevocationOutbox.count({
@@ -913,7 +974,23 @@ export async function runOpsDigest(
     });
     await read("Held email", () => heldEmailSection(db, now));
     await read("Dead letters", () => deadLetterSection(db, now));
-    await read("Queue ages", () => queueSection(db, now));
+    // One sample feeds both gauge sections; a failed read marks both unavailable.
+    let sampled: Promise<PendingAges> | undefined;
+    const ages = () => (sampled ??= sampleAges(db, now));
+    await read("Queue ages", async () =>
+      agesSection(
+        await ages(),
+        QUEUES,
+        "Every queue's oldest item is within limit.",
+      ),
+    );
+    await read("Scheduling ages", async () =>
+      agesSection(
+        await ages(),
+        SCHEDULING_QUEUES,
+        "Every scheduling sweep's oldest item is within limit.",
+      ),
+    );
     await read("Access revocations", () => revocationSection(db, now));
     await read("Inbound webhooks", () => webhookSection(db, now));
     await read("Telemetry", () => telemetrySection(db, environment, now));

@@ -2,11 +2,22 @@
 // the checks end by 12 s, the gateway order waits at most 6 s, the commit gets the rest.
 // The confirm routes wait at most 18 s on the gateway and the pipeline, each gateway read at most 8 s.
 
-import type { RunDeadline } from "@/lib/cron/run-deadline";
+import {
+  endingEarlier,
+  REQUEST_DEADLINE_MS,
+  requestDeadline,
+  timeLeft,
+  WRITE_CONNECTION_WAIT_MAX_MS,
+  WRITE_FLOOR_MS,
+  WRITE_RETRY_FLOOR_MS,
+  WRITE_RUN_RESERVE_MS,
+  writeLimits,
+  type RequestDeadline,
+} from "@/lib/api/request-budget";
 import type { LockRetryConfig } from "@/utils/appointmentlock";
 
-/** The whole request, under the ~26 s edge 504 measured on this host. */
-export const CHECKOUT_REQUEST_DEADLINE_MS = 22_000;
+/** The whole request: the budget every request-path write shares. */
+export const CHECKOUT_REQUEST_DEADLINE_MS = REQUEST_DEADLINE_MS;
 
 /** Everything before the gateway order (pricing, the locks, the in-lock checks) ends this long after entry. */
 export const CHECKOUT_CHECKS_DEADLINE_MS = 12_000;
@@ -15,39 +26,31 @@ export const CHECKOUT_CHECKS_DEADLINE_MS = 12_000;
 export const CHECKOUT_GATEWAY_ORDER_MAX_MS = 6_000;
 
 /** What a gateway order must leave for the write that follows it: the booking commit, or a seat's fill. */
-export const CHECKOUT_COMMIT_FLOOR_MS = 4_000;
+export const CHECKOUT_COMMIT_FLOOR_MS = WRITE_RUN_RESERVE_MS;
 
 /** A serialization retry of the booking commit starts only with this much left. */
-export const CHECKOUT_COMMIT_RETRY_FLOOR_MS = 3_000;
+export const CHECKOUT_COMMIT_RETRY_FLOOR_MS = WRITE_RETRY_FLOOR_MS;
 
 /** One pre-commit transaction's own limits (pricing, the in-lock checks, the superseded-hold release). */
 export const CHECKOUT_PRE_COMMIT_TX_OPTIONS = {
-  maxWait: 2_000,
+  maxWait: WRITE_CONNECTION_WAIT_MAX_MS,
   timeout: 8_000,
 } as const;
 
 // A stage left less than this (~15 statements at ~130 ms each) is refused rather than started.
-export const CHECKOUT_STAGE_FLOOR_MS = 2_000;
-
-// A write's connection wait never drops below this: enough for a pool that answers at once.
-const WRITE_CONNECTION_WAIT_MIN_MS = 500;
+export const CHECKOUT_STAGE_FLOOR_MS = WRITE_FLOOR_MS;
 
 /**
  * True once the whole request is out of time. `checksUntil` ends the checks
  * and `until` the request (ms epoch); the stages' limits are cut from them.
  */
-export type CheckoutDeadline = RunDeadline & {
-  checksUntil: number;
-  until: number;
-};
+export type CheckoutDeadline = RequestDeadline & { checksUntil: number };
 
 export function checkoutDeadline(
   startedAt: number = Date.now(),
 ): CheckoutDeadline {
-  const until = startedAt + CHECKOUT_REQUEST_DEADLINE_MS;
-  return Object.assign(() => Date.now() >= until, {
+  return Object.assign(requestDeadline(startedAt), {
     checksUntil: startedAt + CHECKOUT_CHECKS_DEADLINE_MS,
-    until,
   });
 }
 
@@ -62,11 +65,6 @@ export class CheckoutDeadlineError extends Error {
 /** True once the checks' share of the request has passed. */
 export function checksSpent(deadline: CheckoutDeadline): boolean {
   return deadline() || Date.now() >= deadline.checksUntil;
-}
-
-/** What is left of the whole request; nothing once its deadline has passed. */
-function requestLeft(deadline: CheckoutDeadline): number {
-  return deadline() ? 0 : deadline.until - Date.now();
 }
 
 // The connection wait keeps its 2 s cap while half the time left covers it, and is never zero.
@@ -144,7 +142,7 @@ export function assertChecksInTime(deadline: CheckoutDeadline): void {
 export function gatewayOrderTimeout(deadline: CheckoutDeadline): number {
   const wait = Math.min(
     CHECKOUT_GATEWAY_ORDER_MAX_MS,
-    requestLeft(deadline) - CHECKOUT_COMMIT_FLOOR_MS,
+    timeLeft(deadline) - CHECKOUT_COMMIT_FLOOR_MS,
   );
   if (wait < CHECKOUT_STAGE_FLOOR_MS) {
     throw new CheckoutDeadlineError("the gateway order");
@@ -163,13 +161,9 @@ export function requestTxOptions(
   stage: string,
   floor: number = CHECKOUT_STAGE_FLOOR_MS,
 ): { maxWait: number; timeout: number } {
-  const left = requestLeft(deadline);
+  const left = timeLeft(deadline);
   if (left < floor) throw new CheckoutDeadlineError(stage);
-  const maxWait = Math.min(
-    CHECKOUT_PRE_COMMIT_TX_OPTIONS.maxWait,
-    Math.max(WRITE_CONNECTION_WAIT_MIN_MS, left - CHECKOUT_COMMIT_FLOOR_MS),
-  );
-  return { maxWait, timeout: left - maxWait };
+  return writeLimits(left);
 }
 
 /** The booking commit's limits for its `attempt`th try (0 first): it gets what is left; a retry needs 3 s of it. */
@@ -193,12 +187,10 @@ export function commitTxOptions(
 export function seatCommitDeadline(
   deadline: CheckoutDeadline,
 ): CheckoutDeadline {
-  const until =
-    deadline.until - CHECKOUT_STAGE_FLOOR_MS - CHECKOUT_COMMIT_FLOOR_MS;
-  return Object.assign(() => Date.now() >= until, {
-    checksUntil: deadline.checksUntil,
-    until,
-  });
+  return Object.assign(
+    endingEarlier(deadline, CHECKOUT_STAGE_FLOOR_MS + CHECKOUT_COMMIT_FLOOR_MS),
+    { checksUntil: deadline.checksUntil },
+  );
 }
 
 /** Inside the commit, before its first statement: a connection that arrived past the deadline writes nothing. */

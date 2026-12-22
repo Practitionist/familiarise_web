@@ -81,6 +81,14 @@ const settleCycle = jest.fn(async (..._a: unknown[]) => ({
   bells: [],
   emails: [],
 }));
+const novu = { configured: true };
+jest.mock("../../lib/novu/client", () => ({
+  __esModule: true,
+  isNovuConfigured: () => novu.configured,
+  getNovuClient: () => {
+    throw new Error("never sent here");
+  },
+}));
 jest.mock("../../lib/booking/subscription-cycle", () => ({
   lockPlanTranches: (...a: unknown[]) => lockPlan(...a),
   settleSubscriptionCycle: (...a: unknown[]) => settleCycle(...a),
@@ -258,6 +266,42 @@ describe("a void, and any verdict on a plan, take turns with the booking's doors
     transition.mockResolvedValueOnce(0);
     await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
     expect(settleCycle).not.toHaveBeenCalled();
+  });
+
+  it("a cycle bell staged while Novu is not configured in production goes to the run's reporter, not to Sentry per plan", async () => {
+    const env = process.env.NODE_ENV;
+    novu.configured = false;
+    Object.assign(process.env, { NODE_ENV: "production" });
+    const bell = {
+      id: "outbox-1",
+      transactionId: "t",
+      workflowId: "subscription-renewed",
+      kind: "SINGLE",
+      recipients: ["learner"],
+      payload: {},
+      attempts: 0,
+      status: "PENDING",
+    };
+    settleCycle.mockResolvedValueOnce({ bells: [bell], emails: [] } as never);
+    const failures = { add: jest.fn(), flush: jest.fn() };
+    try {
+      await decideSlotOutcome(slot(60), {
+        now: at(120),
+        outages: [],
+        failures,
+      });
+    } finally {
+      novu.configured = true;
+      Object.assign(process.env, { NODE_ENV: env });
+    }
+    expect(failures.add).toHaveBeenCalledTimes(1);
+    expect(failures.add).toHaveBeenCalledWith(
+      "session-outcome-sweep.novu-unconfigured",
+      expect.any(Error),
+      { occurrenceId: "occ-1" },
+      { level: "warning" },
+    );
+    expect(reportSentryError).not.toHaveBeenCalled();
   });
 
   it("a plan verdict whose required cycle email does not render is deferred, reported to the run once per pass, and escalated past the bound", async () => {

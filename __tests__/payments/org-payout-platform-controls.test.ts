@@ -179,6 +179,7 @@ const db = {
     findUniqueOrThrow: jest.fn(),
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   orgAuditLog: {
     create: jest.fn(async () => ({})),
     findFirst: jest.fn(async () => null),

@@ -446,16 +446,15 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
-    // #1766 — re-bodied: the id stays (20-workflow cap) but the event is now
-    // "your cycle is done and the next one is coming", not a renewal charge.
+    // The event is the plan's next batch becoming bookable, not a renewal charge; it claims no session was delivered.
     workflowId: W.SUBSCRIPTION_RENEWED,
     name: "Subscription cycle done",
     description:
-      "The consultee, when the last live session of a cycle completes with entitlement left.",
+      "The consultee, when the verdict on a plan's last scheduled session leaves a next batch to book.",
     category: "MENTORSHIPS",
     inApp: {
       subject: "Next sessions coming",
-      body: "Your latest {{payload.planTitle}} sessions are done — {{payload.consultantName}} will schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
+      body: "{{payload.planTitle}} is ready for its next sessions: {{payload.consultantName}} can now schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
       redirect: "dashboardUrl",
     },
   },

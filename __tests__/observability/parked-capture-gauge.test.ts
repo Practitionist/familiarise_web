@@ -62,6 +62,8 @@ const mockDb = {
       webhookEvents: 0,
       emailRetries: 0,
       notificationRetries: 0,
+      chatMarks: 0,
+      chatDirty: 0,
     },
   ]),
 };
@@ -71,6 +73,9 @@ jest.mock("@/lib/prisma", () => ({
     return mockDb;
   },
 }));
+jest.mock("@/lib/cron/scheduling-ages", () =>
+  jest.requireActual("../fixtures/scheduling-ages-idle"),
+);
 
 import { readPendingAges } from "@/lib/cron/pending-ages";
 import { readNeedsAttention } from "@/lib/backoffice/needs-attention";

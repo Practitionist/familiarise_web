@@ -1,22 +1,22 @@
 # 17. Channel Lifecycle
 
-> How chat channels come into existence, how duplicate-create races resolve,
-> how they age out (freeze, then delete), how access is revoked when an
-> entitlement ends, and the contract that keeps the dashboard sync from
-> resurrecting the dead.
+> How the `ChatChannel` table and the one chat reconciler own every managed
+> channel: which changes mark a channel, who belongs in it, when it goes
+> read-only and when it is deleted, and how room access is revoked alongside.
 
 ## Table of Contents
 
 - [Two stores, two responsibilities](#two-stores-two-responsibilities)
 - [Channel ID taxonomy & 4-Part DM / Trial policy](#channel-id-taxonomy--4-part-dm--trial-policy)
-- [Contextual booking receipt cards](#contextual-booking-receipt-cards)
-- [How a channel comes into existence](#how-a-channel-comes-into-existence)
-- [The duplicate-create race](#the-duplicate-create-race)
-- [Aging: freeze, then delete](#aging-freeze-then-delete)
+- [Booking context in a shared DM](#booking-context-in-a-shared-dm)
+- [The ChatChannel table](#the-chatchannel-table)
+- [Dirty marks](#dirty-marks)
+- [The one reconciler](#the-one-reconciler)
+- [Who is in which chat](#who-is-in-which-chat)
+- [Read-only and deletion](#read-only-and-deletion)
+- [Opening a chat](#opening-a-chat)
 - [Revoking access when an entitlement ends](#revoking-access-when-an-entitlement-ends)
-- [The daily membership reconciler](#the-daily-membership-reconciler)
 - [Organisation wind-down completion](#organisation-wind-down-completion)
-- [The sync expected-set contract](#the-sync-expected-set-contract)
 - [Stream's per-request & rate-limit ceilings](#streams-per-request--rate-limit-ceilings)
 - [Security surface rules](#security-surface-rules)
 - [Testing map](#testing-map)
@@ -40,7 +40,7 @@ one direction only — Postgres decides, Stream obeys.
 
 ## Channel ID taxonomy & 4-Part DM / Trial policy
 
-Every channel ID is derived deterministically from domain entities (`lib/stream-channel-ids.ts`, `lib/stream-utils.ts`) using UTF-16 code-unit ordering (`a < b ? [a, b] : [b, a]`, never `localeCompare`) and capped at Stream's 64-character ceiling. `MANAGED_CHANNEL_PREFIXES` lists the prefixes whose membership Postgres derives: `webinar-`, `class-`, `collab-`, `dm-`, `dmo-` and `dmh-`. Three mechanisms act on that list. `syncUserEventChannels` tidies the viewer's own stale memberships, the daily membership reconciler (`lib/stream/membership-reconciler.ts`) removes anyone Postgres no longer justifies, and `addMemberToChannel` refuses manual adds. `isManagedChannel` in `lib/stream-channel-ids.ts` is the predicate. The legacy `consultation-` and `subscription-` prefixes are **not** managed, and neither are support channels or the legacy underscore event ids (`webinar_`, `class_`), because Postgres cannot derive their rosters.
+Every channel ID is derived deterministically from domain entities (`lib/stream-channel-ids.ts`, `lib/stream-utils.ts`) using UTF-16 code-unit ordering (`a < b ? [a, b] : [b, a]`, never `localeCompare`) and capped at Stream's 64-character ceiling. `MANAGED_CHANNEL_PREFIXES` lists the prefixes whose membership Postgres derives: `webinar-`, `class-`, `collab-`, `dm-`, `dmo-` and `dmh-`. Every channel under those prefixes has a `ChatChannel` row the chat reconciler owns, and `addMemberToChannel` refuses manual adds to them. `isManagedChannel` in `lib/stream-channel-ids.ts` is the predicate. The legacy `consultation-` and `subscription-` prefixes are **not** managed, and neither are support channels or the legacy underscore event ids (`webinar_`, `class_`), because Postgres cannot derive their rosters.
 
 Channel provisioning and eligibility follow a strict **4-Part DM & Trial Policy** (`lib/stream/dm-eligibility.ts`, `lib/stream/dm-eligibility-statuses.ts`):
 
@@ -53,9 +53,9 @@ Channel provisioning and eligibility follow a strict **4-Part DM & Trial Policy*
    - `APPROVED_PENDING_PAYMENT` and `PENDING` are excluded — no DM channel can be created, searched, or opened until payment succeeds or an appointment is approved without pending payment.
 3. **Webinars & Classes provision both the group event channel and a 1:1 personal DM**:
    - Confirmed enrollment (`OPENABLE_EVENT_STATUSES = ["SCHEDULED", "COMPLETED"]`) provisions both the shared `team` channel (`webinar-${id}` / `class-${id}`) **and** a 1:1 DM (`dm-` / `dmo-`) between the hosting consultant and each confirmed enrollee (`hasWebinarLink`, `hasClassLink`).
-   - `ACCEPTED` `Collaborator` co-hosts (`consultantProfile.deletedAt: null`) are included in the group channel roster (`lib/stream/event-channel-service.ts`) and in `syncUserEventChannels`'s expected-set so co-hosts are never evicted during reconciliation.
+   - `ACCEPTED` `Collaborator` co-hosts (profile not deleted) are required members of the group channel, and a DM that comes from a webinar or class needs a paid seat, the event chat's own rule.
 4. **A free trial never grants chat**. Three separate checks enforce it:
-   - **No provisioning.** `ensureChannelsForAppointment` (`lib/payments/webhooks/ensure-channels.ts`) stamps `chatChannelEnsuredAt` on a `TRIAL` appointment so the sweep never revisits it, creates nothing, and returns `skipped: "trial_chat_blocked"`.
+   - **No provisioning.** A trial's mark resolves to no channel: the fold creates a DM row only for an eligible consultation or subscription.
    - **No DM eligibility.** `canDirectMessage` and `pairBookingContexts` exclude any consultation or subscription whose appointment is a `TRIAL` or whose client seat is `REFUNDED` (`excludeNonDmDirectBooking` in `lib/stream/dm-eligibility-statuses.ts`), whatever status the booking row carries. A relationship that consists only of a trial therefore never opens a DM, and a trial never keeps an existing DM alive.
    - **No in-call chat.** `isInCallChatAllowed("TRIAL")` is false (`lib/meetings/room-ready.ts`). `app/meetings/[id]/components/MeetingRoom.tsx` hides the chat and Q&A tabs, and the stage Q&A route (`app/api/meetings/[meetingId]/qa/route.ts`) answers 403 with `trial_chat_disabled`.
 
@@ -63,113 +63,94 @@ Channel provisioning and eligibility follow a strict **4-Part DM & Trial Policy*
 
 All bookings between a `(consultant, consultee, orgScope)` pair share one DM, and opening it from an appointment posts nothing. The composer offers a removable booking chip that tags the sender's next message with `booking_appointment_id`; the tag is rendered only from the server-verified `GET /api/stream/booking-tag` answer. See [04. Chat Implementation](./04-chat-implementation.md#appointment-chat-sheet-and-booking-tag).
 
-## How a channel comes into existence
+## The ChatChannel table
 
-There are three server-side creation paths:
+Postgres records every managed channel that should exist in one table, `ChatChannel` (`prisma/schema.prisma`, migration `20261218230000_chat_channel`). Members are never stored: they are derived from bookings, collaborators and memberships each time the row is reconciled. A row holds:
 
-1. **Explicit creators** — `actions/stream/chat/channel.action.ts`
-   (`createChannel` plus `createWebinarChannel`, `createClassChannel`,
-   `createDirectMessageChannel`). Called from `POST /api/stream/channels/open`,
-   authenticated API routes under `app/api/`, and `lib/payments/webhooks/handlers.ts`
-   at booking confirmation and payment settlement.
-2. **Lazy create-on-miss** — `lib/stream/event-channel-service.ts`
-   (`addUserToEventChannel`, wrapped for browser callers by
-   `actions/stream/chat/event-channel.action.ts`). Attempts `addMembers` first;
-   when the channel does not exist, builds the full roster from Postgres
-   (host + `ACCEPTED` collaborators + live `AppointmentParticipant` rows),
-   filters out unconsented users (`droppedIds` from `upsertUsersToStream`), and
-   creates atomically with `createMemberChunk` + `addRemainingMembers`.
-3. **Collaborator reconcile** — `createCollaboratorChannel` in
-   `channel.action.ts`. Get-or-create only (`collab-{webinar|class}-{planId}`)
-   with 100-member chunking (`createMemberChunk` + `addRemainingMembers`) plus
-   a full member diff against the `ACCEPTED` collaborator list. It never
-   unfreezes an existing channel and returns `frozen` so the caller can see the
-   state. `POST /api/stream/channels/open` refuses a frozen collaborator
-   channel with `423 CHANNEL_FROZEN`, and refuses any non-staff caller when the
-   owning organization is `DEACTIVATED` with `403 ORG_DEACTIVATED`. The
-   deactivation check runs before the host and collaborator checks, so a
-   wound-down organization's own members cannot reopen its chat. Both
-   refusals carry `{ error, code }`, which the chat UI shows as a toast. Staff
-   (`ADMIN`/`STAFF`) are exempt from the deactivation check.
+| Column                                                                         | Meaning                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`                                                                         | `DIRECT` (a pair's DM), `EVENT` (a webinar or class chat, Stream type `team`) or `PLAN_TEAM` (a plan's `collab-` chat)                                                                                               |
+| `streamChannelId`                                                              | The Stream id, unique. Only the owner columns of the kind are set (`chat_channel_scope_matches_kind`)                                                                                                                |
+| `webinarId`, `classId`, `webinarPlanId`, `classPlanId`                         | The owner of an `EVENT` or `PLAN_TEAM` row; `SetNull`, so a deleted owner leaves a row the reconciler still deletes at Stream                                                                                        |
+| `userLowId`, `userHighId`, `organizationId`                                    | The pair of a `DIRECT` row (lower id first) and its scope (null is personal). `chat_channel_one_per_pair_and_scope` allows one row per pair and scope; a `dmo-` row whose organisation was deleted leaves that index |
+| `revision`, `dirtyAt`, `dueAt`, `attempts`, `lastError`, `reconciledAt`        | Reconcile state. A folded mark bumps `revision`; the reconciler settles a row only at the revision it read                                                                                                           |
+| `streamCreatedAt`, `lastSessionEndsAt`, `frozenAt`, `frozenReason`, `purgedAt` | What the reconciler last confirmed at Stream. `frozenAt` and `frozenReason` are set together (`chat_channel_frozen_has_reason`)                                                                                      |
 
-Creation is server-side by necessity, not preference: the Node SDK holds the
-API secret, and every create call must carry `created_by_id` set to a real
-member (the consultant host, or the DM initiator) — Stream rejects server-side
-creates without it, and a synthetic "system" creator would break the
-channel-scoped `channel_moderator` grant via `assignRoles`.
+## Dirty marks
 
-## The duplicate-create race
+`ChatChannelDirtyMark` is an append-only table: "the chat of this appointment, plan, organisation, person or channel may have changed". A mark is written in the transaction that changed access, and the reconciler folds marks onto `ChatChannel` rows and deletes them. It is an insert with no shared key, so two Serializable payment transactions for one webinar never conflict over it.
 
-Lazy creation can encounter a concurrent-create race: two users join an event
-at the same instant, both `addMembers` calls miss because the channel does not
-exist yet, and both proceed to `create()`. One wins; the loser's `create()`
-rejects with Stream's duplicate-create error.
+- **Bookings.** The statement-level trigger `chat_mark_dirty_from_booking_history` on `BookingStatusHistory` writes one `APPOINTMENT` mark per appointment of every inserted batch. Every guarded booking, seat and session transition writes a history row (`appendHistory` in `lib/booking/transitions.ts`, `appendSeatHistory` in `lib/booking/seat-history.ts`), the consultant no-show claim included.
+- **Explicit doors.** `markChatDirty(tx, marks)` (`lib/stream/chat-channel/dirty-mark.ts`, free of runtime Prisma so client components can reach the booking transitions) is called inside the transaction of each door the trigger does not cover: payment confirmation in `handlePaymentSuccess` and the checkout commit (a held seat becomes paid by the payment row alone), a refund intent (`persistRefundRevocationInTx`, a `USER` mark for the payer), the webinar and class plan editors (a plan mark), a collaborator accept and ending (`planChatMark`), organisation and membership transitions and a member role change (`ORGANIZATION` marks, with the person when one is named), and the erasure scrub (a `USER` mark for the person, in the transaction that sets `erasedAt`, and again when an already-erased person is scrubbed).
+- **After the commit.** A door that marked a scope calls `scheduleChatPass(scope, scopeId)` (`lib/stream/chat-channel/after-commit.ts`), which runs `reconcileChatScopeNow`: it folds that scope's marks and reconciles up to ten resulting rows inside five seconds. It never throws, and a pool timeout is a warning with no Sentry event; the mark is committed, so the job finishes the work.
+- **Existing data.** `scripts/backfill/backfill-chat-channel-marks.ts` writes marks for existing bookings and plans: dry run by default, `--apply` to write, run by the owner. `--list-unmanaged` reads Stream only and prints managed channels that have no `ChatChannel` row, for the owner to review; the job never touches those. Adopting them into the ledger was not built, because production starts on a new, empty Stream app.
 
-The contract is: **lose the race, adopt the winner's channel.** The
-predicate is `isChannelAlreadyExistsError` in `lib/stream-utils.ts`, which
-matches three shapes — `error.code === 17`, HTTP status 409, and a
-message-text `/already exists/i` fallback.
+## The one reconciler
 
-What adoption guarantees:
+`reconcile-chat-channels` (`reconcileChatChannels` in `lib/stream/chat-channel/reconcile.ts`) is the one job that writes chat membership, read-only state and deletion. It is registered once in `lib/cron/cleanup-registry.ts`, runs on the ticker every 90 minutes at offset 65 (no tick at 5 to 60 minutes has room under `MAX_TARGETS_PER_TICK` on every day), takes 30 rows a run with a 24-second timeout, and holds a fail-closed `withCronLock` lease. Its idle probe answers true while a mark or a due row exists (`dueChatChannelWhere`).
 
-- The channel exists and was built from the same deterministic ID and roster
-  inputs, so the loser continues down the normal post-create path:
-  `addRemainingMembers`, the channel-scoped `channel_moderator` grant via
-  `assignRoles`, and the `markChannelExists` cache stamp.
-- The caller resolves successfully with the channel ID it asked for. On the
-  explicit path (`createChannel`) the raw create response is dropped
-  (`channelData: null`) — callers consume the ID and members, never the payload.
+1. **Fold** (Postgres only). Up to 200 marks are read in id order and grouped by scope. Each group resolves to channels outside any transaction (`resolveChatScope` in `marks.ts`): an `APPOINTMENT` mark creates the pair's `DIRECT` row for a DM-eligible 1:1 booking, or the `EVENT` row and a host DM row per paid seat for an event, and dirties every presenter DM of the appointment's people; a plan mark creates the `PLAN_TEAM` row when a collaborator is accepted and dirties the plan's event chats and the named collaborator's DMs; `ORGANIZATION`, `USER` and `CHANNEL` marks dirty existing rows only. One transaction then creates the missing rows, bumps `revision`, sets `dirtyAt` and `dueAt`, and deletes exactly the marks it read.
+2. **Reconcile due rows** (`dueAt <= now`, dirty rows first). `desiredChatChannelStates` reads Postgres once per kind for the batch with joined statements, then one `queryChannels` reads the batch at Stream (members past the first page are paged with `queryMembers`). Per row: a missing channel is created with the required members who can be synced (`upsertUsersToStream` drops anyone without messaging consent); otherwise missing required members are added, members neither required nor permitted are removed (platform staff and `system-` users never; Familiarise Support only once no live intervention grant names the channel), channel roles are corrected, and the read-only state is applied with one `updatePartial({ set: { frozen, frozen_reason } })`. A channel past its purge date gets the same roster and freeze first, then the delete (below).
+3. **Settle** with `updateMany({ where: { id, revision } })`. A count of 0 means a mark was folded meanwhile; the row runs once more and is otherwise left due.
 
-What adoption does **not** guarantee is the joining user's membership if the
-winner's roster snapshot predated them. Therefore, the lazy paths
-(`addUserToEventChannel`, `addUserToDmChannel`) retry `addMembers([userId])`
-once after adopting. If that retry fails, `addUserToEventChannel` returns
-`success: false` with `reason: "member_not_added"` and leaves the membership
-cache unwritten. A Stream or consent refusal of the account returns
-`reason: "account_refused"` instead. The open route answers `503` for
-`member_not_added`, and `ensureChannelsForAppointment` returns
-`event_channel_member_not_added` without stamping `chatChannelEnsuredAt`, so
-the `reconcile-orphaned-confirmations` sweep retries the appointment. A refused account is a deliberate
-skip and does not hold the stamp back.
+Failures and limits:
 
-## Aging: freeze, then delete
+- A failed row keeps `dirtyAt`, adds an attempt and retries after `5 minutes × 2^attempts`, at most a day. It never gives up; rows at five attempts or more are counted in the ops digest's _Access revocations_ section.
+- A 429 or an open breaker ends the run at once, spending no attempt on the rows not yet tried. At most 100 read-only writes go out per run.
+- **Brake.** On an audit (a row with no `dirtyAt`) a verdict that would remove more than half of a channel's people writes nothing, records `lastError = "braked"` and raises one standing finding. A dirty row carries a known Postgres change, so a whole-event cancel is not braked.
+- Without Stream's keys the fold still runs, nothing is attempted at Stream, every row stays due, and one standing finding a day says so.
+- The pending-age gauges `chatMarks` and `chatDirty` (`lib/cron/pending-ages.ts`) report the oldest unfolded mark and the oldest dirty row.
 
-Group event channels age through three states so dormant cohorts do not
-accumulate writable channels indefinitely:
+## Who is in which chat
 
-```mermaid
-stateDiagram-v2
-    [*] --> Live: created (explicit, lazy, or collab)
-    Live --> Frozen: last slot end + 7 days, stamped in chatFrozenAt
-    Frozen --> Deleted: last slot end + retention days
-    Live --> Deleted: retention already elapsed when the job first sees it
-    Deleted --> [*]: hard delete, messages gone
-```
+`desiredChatChannelStates` (`lib/stream/chat-channel/desired-state.ts`) is the one place that says who belongs.
 
-The thresholds are defined in `lib/stream/channel-lifecycle.ts` —
-`FREEZE_AFTER_DAYS = 7`, `DEFAULT_RETENTION_DAYS = 90`, `DAY_MS`, and
-`isPastRetention()` — and shared between the expiry job and the dashboard sync
-so the two never drift apart.
+| Kind        | Required (added when missing)                                                                                                                                                                                                                                                                                                                                                  | Permitted (kept, never added)                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `EVENT`     | The host (profile not deleted) and `CO_HOST`, `CO_INSTRUCTOR` and `MODERATOR` collaborators as `channel_moderator`; other `ACCEPTED` collaborators; every learner seat that passes `paidParticipant()` on an appointment that is not deleted and has a session                                                                                                                 | Platform staff; Familiarise Support under a live grant                                                            |
+| `PLAN_TEAM` | The host as `channel_moderator`; every `ACCEPTED` collaborator                                                                                                                                                                                                                                                                                                                 | `ACTIVE` members of the plan's organisation whose role holds `messaging.read` or `catalog.manage`; platform staff |
+| `DIRECT`    | Both people while the pair shares an eligible booking in the channel's scope: a consultation or subscription in `APPROVED`/`COMPLETED` (not a trial, client seat not refunded), or a webinar or class in `SCHEDULED`/`COMPLETED` where one is the host or an accepted presenter and the other holds a paid seat. With no such booking nobody is required, so both people leave | The other person when one side is erased                                                                          |
 
-The daily job `expire-event-channels` (a registered job in
-`lib/cron/cleanup-registry.ts`, run by the Netlify ticker through the Stream
-lifecycle background worker at :55 in the 08:00 UTC window) applies two stages:
+An organisation-scoped channel also excludes anyone whose membership in that organisation is `SUSPENDED`, `REMOVED` or `ERASED`, so a person who left cannot reopen its chats. A webinar or class seat an organisation paid for (`AppointmentParticipant.organizationId`) counts, in the event chat and in the host and presenter DMs, only while the buyer stays in that organisation. The DM takes the plan's organisation when it has one, else the sponsor's, and a departure mark from the sponsor reaches those chats. Personal chats are unaffected.
 
-- **Freeze (+7d after the last slot ends).** `updatePartial({ set: { frozen:
-true } })`: history stays readable, nobody can post. After a successful
-  Stream call, the job stamps `Webinar.chatFrozenAt` / `Class.chatFrozenAt`.
-  Stamping after the Stream write ensures a missed stamp costs at most one
-  redundant freeze on the next run rather than leaving a channel unfrozen.
-- **Delete (at the org's retention window).**
-  `deleteChannels(cids, { hard_delete: true })`, capped at 100 CIDs per
-  request and paced with a `10_000ms` delay between 100-CID chunks to stay well
-  under Stream's `60/min` `DeleteChannels` rate limit. The retention window uses
-  `resolveEventRetentionDays` (`organization.chatRetentionDays ?? organization.streamRecordingRetentionDays ?? 90`).
-  Nothing records that a channel was already deleted, so later runs send the same CIDs again. Stream refuses a batch that names a channel it no longer has, with a 404 "channels not found" (code 16), so `deleteChannelBatch` treats that refusal as a cue: it looks up which CIDs still exist (`queryChannels`, 30 per page), deletes only those, and counts the rest in `missingChannels`. The run stays successful. Any other error still fails the batch and is reported once per run.
+An erased person is neither required nor permitted anywhere. An event or team chat drops them and stays open for everyone else. Whether a `DIRECT` channel has an erased side is read from the row's own pair (`userLowId`, `userHighId`) before any booking link is filtered, because the erasure itself can end the pair's only link: it marks the person's organisation memberships `ERASED`, which ends a seat that organisation sponsored, and it ends their collaborations, which ends a co-presenter's link. Such a channel stays read-only (`MEMBER_ERASED`) for as long as it exists and is never created or reopened. The links the erasure itself ends still count for the pair, and nothing else: a seat sponsored by an organisation whose membership the erasure marked `ERASED` (only the scrub writes `ERASED`, and its `USER_ERASURE_PROCESSED` audit row records, against `targetOrgMembershipId`, the status it replaced; the seat counts only when that was `ACTIVE`. That row is a `SYSTEM` audit row, which `prune-audit-logs` deletes after two years; the DM is due for deletion at most 180 days after the erasure, since no session or message can follow it, and a missing row makes the seat stop counting. A membership `REMOVED` before the erasure keeps that status, and one the scrub took from `SUSPENDED` or `PENDING` reads as the departure it was, so either still ends the seat), and an accepted presenter place (`acceptedAt` set) the scrub ended `REMOVED` with no actor (`endedByUserId` null). A never-accepted invitation and a place a moderator removed (the ban records the moderator) do not count. The other person stays in it, read-only, while such a link stands in the channel's scope and their own scope holds; they leave as any member would when every booking of the pair was cancelled or refunded, when they leave the channel's organisation, or when every link was a seat sponsored for them and they left that sponsor. Deletion keeps its own dates.
 
-A webinar or class may span multiple appointments across cohorts but owns
-**one** event channel, so its age is computed from the **latest** slot `endsAt`
-across all non-deleted occurrences.
+## Read-only and deletion
+
+A **live session** is an occurrence with `deletedAt` null, not tentative and not `CANCELLED` or `RESCHEDULED`; future sessions count. `lastSessionEndsAt` is the latest live session of every booking that makes the channel eligible in its own scope (a `DIRECT` pair's personal and organisation channels follow their own bookings), a paid subscription's plan end while it is `APPROVED`, a booking with no session its request time, and a class with no session its scheduling period end.
+
+| Reason, strongest first | When                                                                 | Reopens                                            |
+| ----------------------- | -------------------------------------------------------------------- | -------------------------------------------------- |
+| `MEMBER_ERASED`         | a `DIRECT` side is erased or deleted                                 | never                                              |
+| `ORG_DEACTIVATED`       | the channel's organisation is `DEACTIVATED` or deleted               | when it is active again                            |
+| `MAINTENANCE`           | a room of the event is maintenance-frozen and not yet recovered      | on recovery                                        |
+| `EVENT_CANCELLED`       | the event is cancelled, deleted or gone                              | never                                              |
+| `DORMANT`               | 30 days after the last session for a DM, 7 for an event or team chat | when a new session moves `lastSessionEndsAt` later |
+
+The reason is written to the channel as `frozen_reason`, and `components/chat/FrozenChannelNotice.tsx` says which rule closed the conversation. Only a `DIRECT` channel going from open to `DORMANT` gets the archive notice, sent before the freeze: Stream answers a send into a read-only channel with 201 and stores nothing, so no code may treat a successful send as stored. A channel and its history are deleted 180 days after its last session (`CHAT_HISTORY_RETENTION_DAYS`), for every kind and organisation, and never while its newest message is younger than 180 days. A recent message postpones only the delete: the roster and the freeze apply at once.
+
+The delete is ordered with any reopen by the row's Postgres lock (`SELECT … FOR UPDATE` on `ChatChannel`, in one short transaction):
+
+1. The reconcile freezes the channel.
+2. Eligibility is read fresh from Postgres.
+3. Under the lock, at the revision the run read, the channel is read fresh from Stream. It must still be frozen, with no message younger than 180 days.
+4. Only then is it hard-deleted, and the row is settled in the same transaction.
+
+Every unfreeze takes the same lock at its own revision, so nobody can reopen a channel between the final check and the delete. A booking after deletion revives the row and the reconciler creates an empty channel under the same id. No Stream retention policy is set.
+
+An erasure and a reconcile that would make the person's DM writable are ordered by the person's `User` row. The scrub's transaction writes `erasedAt` (and the `USER` mark) and holds that row until it commits; the erasure's Stream step freezes the person's one-to-one chats after the commit. Every unfreeze of a `DIRECT` channel, and the create of one, runs in a transaction that first reads both people's `User` rows `FOR SHARE` (ascending id), then takes the `ChatChannel` row lock, and holds both across the Stream write. Lock order: the pair's `User` rows, then the `ChatChannel` row, the order the scrub (its `User` row only) and an account removal (its `User` row, then the `SET NULL` onto `ChatChannel`) take them. So either the erasure commits first and the reconciler reads the erased side under the lock, writes nothing to Stream and re-reads the row at once (a second refusal leaves the row due for the next pass), or the reconciler's write lands first and the erasure's own freeze follows it. No reconcile can reopen or create a DM with an erased side after the erasure commits, and the `USER` mark remains the repair path: it makes every chat of the person dirty, so the reconciler applies `MEMBER_ERASED` and drops them from group chats.
+
+From the erasure's commit until the first of the Stream step's freeze and that reconcile, the DM is still writable for the other person, as it was before. The scrub revokes the person's Stream tokens and freezes their one-to-one chats first after its commit, before any other vendor work (team revocations, emails, file deletes), and attempts the freeze even when the revoke fails; the `STREAM` step repeats that and owns its retry and failure report, so with Stream healthy the window is the scrub's commit plus that one call. If that freeze fails, the mark is folded and the row reconciled by the next job run, within 90 minutes, when fewer than 30 dirty rows (and 200 marks) are ahead of it; a backlog adds a run per 30 rows ahead, and a failing Stream call retries the row after 5 minutes × 2^attempts, at most a day apart, until Stream answers. Every run ends by counting the `DIRECT` rows with an erased side not yet settled `MEMBER_ERASED` (`erasedChatsAwaitingFreeze`, the run summary's `erasedAwaitingFreeze`) and, when any remain, records the standing finding `chat-channel-erased-unfrozen` (at most once a day) in the admin system events.
+
+## Opening a chat
+
+`POST /api/stream/channels/open` resolves the target (a DM pair and scope through `pairBookingContexts`, an event, or a plan's team chat) and calls `openChatChannel`, which computes the desired state for the target and refuses anyone it neither requires nor permits:
+
+- 403 for such a caller;
+- 404 for a missing target, or an event that is not `SCHEDULED`/`COMPLETED` or is soft-deleted;
+- `ORG_DEACTIVATED` for a deactivated organisation's team chat, staff exempt.
+
+It then inserts the row when absent and reconciles it inline. That write admits the caller again from its own read, and adds a permitted caller to a team chat in the same pass, before the revision check. A role lost while the write runs is removed by that pass's re-run or by the revocation's own pass. It answers `{ channelType, channelId }` only when the channel exists and the caller was admitted, or 423 `CHANNEL_FROZEN` for a read-only team chat. A plan's team chat needs one person; only a direct message needs two. Staff open a team chat but no event chat or DM they hold no place in. The route then shows the conversation for the caller, so a hidden DM comes back. Opening also repairs a channel missing its counterpart, because the inline reconcile adds every required member. `POST /api/stream/channels/create` makes staff custom channels only; the chat create dialog opens an event's chat through the open route. The meeting room mirror (`lib/meetings/mirror-room-chat.ts`) resolves the DM's scope with the ledger's rule (`bookingOrgId`, so a funded booking on a personal plan posts into the organisation's thread), and posts only while that channel's `ChatChannel` row exists, is not read-only and is not deleted. It never creates a channel.
 
 ## Revoking access when an entitlement ends
 
@@ -182,97 +163,24 @@ Postgres decides who may be in a channel or a room, and Stream obeys. Every acti
    - A fresh intent's `nextRetryAt` sits two minutes out, so the sweep does not race the request that wrote it.
 2. **The drive.** For each user the join gate no longer admits (a paid seat for a webinar or class, a live seat on an active booking for a one-to-one), the drive removes, in this order:
    - the `webinar-` or `class-` channel;
-   - each host and accepted-presenter DM that `isDmContextEligible` says the pair no longer shares in that DM's scope (personal for `dm-`/`dmh-`, the organization for `dmo-`). A refunded direct booking no longer counts toward that (`excludeNonDmDirectBooking`), and a second booking between the same pair keeps the thread open;
+   - each host and accepted-presenter DM that `isDmContextEligible` says the pair no longer shares in that DM's scope (personal for `dm-`/`dmh-`, the organization for `dmo-`). A refunded direct booking no longer counts toward that (`excludeNonDmDirectBooking`), and a second booking between the same pair keeps the thread open. The chat reconciler converges both channels again on the booking's own mark;
    - every room the appointment provisioned, paged 50 `Meeting` rows at a time. A Postgres end stamp such as `session_timeout` does not seal a room at Stream, so only Stream's own `ended_at`, read when a removal is refused, excuses one.
      The channel and DM removals get at most half of the slice, so a stalled chat API never starves the room removals. The request spends at most 8 seconds on Stream; each sweep attempt spends at most 20, and never past the sweep's own run deadline (point 5). A row is marked `SUCCEEDED` only once every part has landed.
    - Staff are never revoked. The drive skips the plan owner, every accepted collaborator and each occurrence's host (the people `lib/meetings/access.ts` admits as host), even if one of them also holds a seat.
    - Room progress is durable. Rooms are scanned in `(createdAt, id)` order. After a budget-limited attempt, `StreamRevocationOutbox.resumeAfter` on each still-owed `SEAT_ACCESS_REVOKE` row holds the last room up to which that user is confirmed removed, and the next attempt starts after it. Re-enqueueing a row (a re-bought seat) resets `resumeAfter`, a saved room that no longer exists restarts the scan from the first room, and the cursor write is skipped if the row changed meanwhile (it matches on `updatedAt`). Without this, a class with seven rooms at 5 seconds per removal would never get past the first four.
-3. **The grant fence.** A `/join` that passed its check before a cancel committed could re-add the member after the drive removed it. So `/join` (also when a Stream write after the membership write throws), the registration sync (`ensureChannelsForAppointment`, once in a `finally` after its chat, DM and call writes, whether or not a call is open or a write threw), event channel creation (`createWebinarChannel` / `createClassChannel` behind the create route, and every `addUserToEventChannel` join, which fences the joining user and any roster it created with, in a `finally`) and room provisioning (`provisionAppointmentMeeting`) call `fenceSeatGrants` after writing membership. It returns `{ verified: true, lost }` or `{ verified: false }`. A seat holder in `lost` gets `revokeEndedSeatAccess` again, and `/join` answers 403 `BOOKING_ENDED`. When the seat read fails the fence is unverified: it persists `SEAT_ACCESS_REVOKE` rows for the users it just granted (the sweep re-checks them), reports once to Sentry, and `/join` answers 503 `SEAT_UNVERIFIED` to a non-host, so an unconfirmed client is never admitted. A host is admitted as normal. The fence and the drive both exclude staff, so neither removes a host or crew member. Room provisioning creates the Stream call with its seat holders as members before it saves the `Meeting` row, and the drive finds rooms only through `Meeting` rows. So when that save fails (the caller is refused on the re-check, maintenance began, or the database is down), `provisionRoom` calls `releaseUnsavedRoom`, which removes the members it just added from that call within 5 seconds, unless a concurrent provision has saved a row for the same call id. It is best effort and never replaces the original error; the join route re-adds anyone Postgres still admits.
-4. **The table.** The `kind` column of `StreamRevocationOutbox` (`StreamRevocationKind`) is `ERASURE_REVOKE` (the default, used by the DPDP erasure scrub), `COLLAB_REVOKE`, `EVENT_CHANNEL_REMOVE`, `DM_REMOVE`, `ORG_REVOKE`, `SEAT_ACCESS_REVOKE` or `REFUND_ACCESS_REVOKE`. `planId` holds each kind's target: the plan for the two collaborator kinds, the webinar or class for `EVENT_CHANNEL_REMOVE`, the DM channel id for `DM_REMOVE`, the organization for `ORG_REVOKE`, the appointment for `SEAT_ACCESS_REVOKE` and the `Refund` row for `REFUND_ACCESS_REVOKE`. `counterpartUserId` is set only for `DM_REMOVE`. The database enforces the shape with the CHECK `stream_revocation_retry_owner` and allows one open row per target through the partial unique index `stream_revocation_retry_open_key` (both in `prisma/sql/check-constraints.sql`), so a cancel and a refund of the same seat share one row. Enqueueing against an open row re-arms it, so a row that hit its attempt cap cannot swallow a new revocation. Every write gives the row a fresh `nextRetryAt`, which names its generation: a request settles only the generation it wrote, and the sweep records an attempt only if the row still holds the `attempts` and `nextRetryAt` it read, so a row re-armed mid-attempt stays owed without losing an attempt. Booking actions no longer write `EVENT_CHANNEL_REMOVE` or `DM_REMOVE`; the sweep still drains any that remain.
+3. **The grant fence.** A `/join` that passed its check before a cancel committed could re-add the member after the drive removed it. So `/join` (also when a Stream write after the membership write throws), the post-capture room pre-add (`addPaidSeatsToOpenCalls` in `lib/meetings/seat-call-members.ts`, in a `finally`) and room provisioning (`provisionAppointmentMeeting`) call `fenceSeatGrants` after writing membership. It returns `{ verified: true, lost }` or `{ verified: false }`. A seat holder in `lost` gets `revokeEndedSeatAccess` again, and `/join` answers 403 `BOOKING_ENDED`. When the seat read fails the fence is unverified: it persists `SEAT_ACCESS_REVOKE` rows for the users it just granted (the sweep re-checks them), reports once to Sentry, and `/join` answers 503 `SEAT_UNVERIFIED` to a non-host, so an unconfirmed client is never admitted. A host is admitted as normal. The fence and the drive both exclude staff, so neither removes a host or crew member. Room provisioning creates the Stream call with its seat holders as members before it saves the `Meeting` row, and the drive finds rooms only through `Meeting` rows. So when that save fails (the caller is refused on the re-check, maintenance began, or the database is down), `provisionRoom` calls `releaseUnsavedRoom`, which removes the members it just added from that call within 5 seconds, unless a concurrent provision has saved a row for the same call id. It is best effort and never replaces the original error; the join route re-adds anyone Postgres still admits.
+4. **The table.** The `kind` column of `StreamRevocationOutbox` (`StreamRevocationKind`) is `ERASURE_REVOKE` (the default, used by the DPDP erasure scrub), `COLLAB_REVOKE`, `EVENT_CHANNEL_REMOVE`, `DM_REMOVE`, `ORG_REVOKE`, `SEAT_ACCESS_REVOKE` or `REFUND_ACCESS_REVOKE`. `planId` holds each kind's target: the plan for the two collaborator kinds, the organization for `ORG_REVOKE`, the appointment for `SEAT_ACCESS_REVOKE` and the `Refund` row for `REFUND_ACCESS_REVOKE`. Nothing writes `EVENT_CHANNEL_REMOVE` or `DM_REMOVE`, and the sweep settles any left at once, since the chat reconciler owns chat membership; no code writes `counterpartUserId`. The database enforces the shape with the CHECK `stream_revocation_retry_owner` and allows one open row per target through the partial unique index `stream_revocation_retry_open_key` (both in `prisma/sql/check-constraints.sql`), so a cancel and a refund of the same seat share one row. Enqueueing against an open row re-arms it, so a row that hit its attempt cap cannot swallow a new revocation. Every write gives the row a fresh `nextRetryAt`, which names its generation: a request settles only the generation it wrote, and the sweep records an attempt only if the row still holds the `attempts` and `nextRetryAt` it read, so a row re-armed mid-attempt stays owed without losing an attempt.
 5. **The retry sweep.** `drain-vendor-revocations` (`scripts/cleanup/retry-moderation-enforcement.ts`, every 30 minutes on the ticker) drains rows whose attempts are below the cap through `redriveAccessRevocation`, which treats a target Postgres has since re-granted as settled: a re-accepted collaborator, a re-enrolled seat, a DM pair that is eligible again, or a member who rejoined the organization. Otherwise it redoes the work. The sweep stops starting revocation rows once `SWEEP_START_DEADLINE_MS` (16 seconds, `lib/cron/run-deadline.ts`) has passed since the run began, and bounds each in-flight row by that deadline because the ticker aborts a job request at about 24 seconds. It does not start a `SEAT_ACCESS_REVOKE` or `REFUND_ACCESS_REVOKE` row with less than 5 seconds (`MIN_SEAT_REVOCATION_SLICE_MS`) of that deadline left, so a sliver of time never spends one of the row's attempts. Unstarted rows stay due for the next run.
 6. **Attempts, missing keys and retention.** The waits between attempts come from `lib/retry/backoff.ts` (1 minute, 5 minutes, 30 minutes, 2 hours, then 8 hours). `EVENT_CHANNEL_REMOVE`, `DM_REMOVE` and `ORG_REVOKE` give up at `REVOCATION_ATTEMPT_CAP` (6, `lib/stream/revocation-retry-policy.ts`). The kinds in `UNCAPPED_REVOCATION_KINDS` (`SEAT_ACCESS_REVOKE`, `REFUND_ACCESS_REVOKE`, `ERASURE_REVOKE`, `CONDUCT_CALL_BLOCK` and `COLLAB_REVOKE`) never give up: giving up would leave someone access the database already took away, so past the cap they retry once a day. The crossing raises one Sentry error, and the ops digest's _Access revocations_ section counts every row still owed past the cap, and separately every `COLLAB_REVOKE` row not yet done with the age of the oldest. When Stream's keys are missing or refused (`isStreamConfigured()` is false), no vendor call happens. The request's drive leaves every intent owed (`STREAM_UNCONFIGURED`), and the sweep leaves Stream rows and `STREAM` vendor erasures due without spending an attempt; it counts those erasures rather than fetching them, so they cannot fill the page ahead of other vendors' rows. Organisation-member removal follows the same rule: `revokeMemberStreamAccess` (`lib/stream/org-access-revocation.ts`) reports the removal incomplete, so `removeMember` queues an `ORG_REVOKE` row, and that row spends no attempt while the keys are missing. The run reports `streamUnconfigured` with a 207. The sweep's warning goes through `reportStandingFinding`, so it reaches Sentry at most once a day across all instances. The request drive's warning reaches Sentry at most once an hour per instance. `prune-system-job-executions` deletes a settled access row 30 days after it settled.
-7. **Collaborator endings.** Every ending of an accepted collaborator (removal, leaving, lost standing, removal from the organisation) writes its `COLLAB_REVOKE` row inside the ending transaction: `endCollaboration` (`lib/collaborators/ending.ts`) calls `persistCollaboratorRevocationInTx`. After the commit `afterCollaborationEnded` drives it through `revokeCollaboratorAccess` inside an 8-second budget and settles only the generation it wrote; the sweep finishes the rest. An invitation that was never accepted writes no row. The full sequence is in [the collaborators' Stream chat page](../collaborators/04-stream-chat-integration.md#revocation).
+7. **Collaborator endings.** Every ending of an accepted collaborator (removal, leaving, lost standing, removal from the organisation) writes its `COLLAB_REVOKE` row and a plan chat mark inside the ending transaction: `endCollaboration` (`lib/collaborators/ending.ts`) calls `persistCollaboratorRevocationInTx` and `markChatDirty`. After the commit `afterCollaborationEnded` drives the rooms through `revokeCollaboratorAccess` inside an 8-second budget, settling only the generation it wrote, and schedules the chat pass; the chat reconciler takes the person out of the team and event chats unless an organisation role or a paid seat keeps them. An invitation that was never accepted writes no row. The full sequence is in [the collaborators' Stream chat page](../collaborators/04-stream-chat-integration.md#revocation).
 8. **Org member removal.** `revokeMemberStreamAccess` (`lib/enterprise/member-removal.ts`) revokes the member's Stream tokens issued before the removal (`revokeUserToken` with a cutoff), removes them from the member lists of the organization's live and upcoming calls, and removes them from the organization's channels. `tokenRevoked` is now reported truthfully, and an incomplete result queues `ORG_REVOKE`. The wind-down drain (`jobs/stream/wind-down-deactivated-orgs.ts`) passes the membership's `updatedAt` as the cutoff, so a re-run never revokes a token the member legitimately minted after rejoining. The call-member removal is safe against a rejoin because the meeting join route re-adds anyone Postgres still admits.
 9. **The client re-mints.** `providers/StreamProviderImpl.tsx` wraps each SDK's token provider in `sdkTokenProvider`. The first call serves the cache, and every later call clears the cached token and mints a fresh one, because the SDK only asks again to replace a token Stream refused as expired or revoked. A revoked member then reconnects only if the server still mints them a token.
 
 **Worked example (illustrative).** Hannah hosts a class and Priya holds a seat. The host cancels the whole class on Mon 2026-10-26 at 10:00 IST. The cancel route commits and writes a `SEAT_ACCESS_REVOKE` row (target the class appointment, user Priya) before any Stream call. The drive removes Priya from `class-<id>`; she also has a second paid consultation with Hannah in the personal scope, so `isDmContextEligible` returns true and she stays in the DM. It then removes her from the class's rooms. If Stream returns a 5xx on the second room, the route still answers success, and the row stays owed until the 30-minute sweep finishes the remaining room.
 
-## The daily membership reconciler
-
-`reconcile-stream-memberships` (`lib/stream/membership-reconciler.ts`) is the audit that catches whatever the inline path and the retry queue missed, including channels changed outside this application. It is registered once in `lib/cron/cleanup-registry.ts` as an `/api/cleanup/[job]` twin and runs from the ticker, not from any GitHub Actions workflow. The ticker (`netlify/functions/cron-tick.mts`) fires it hourly at `:20` inside a 00:00 to 03:00 UTC window (so 00:20, 01:20 and 02:20 UTC, which is 05:50, 06:50 and 07:50 IST), with a bite of 50 channels, a 24-second timeout and a 16-second drain deadline.
-
-- **Walk.** It lists Stream channels of type `messaging` and `team` by a `created_at` keyset (`created_at > checkpoint`, never an offset), and resumes from the checkpoint the previous run left in its `SystemJobExecution` result. `withCronLock` persists a returned `checkpoint` string and `readJobCheckpoint` reads it back, and a run that reaches the newest channel returns `null` so the next window starts over. Channel members are paged with a `user_id` cursor.
-- **Compare.** For each channel with a managed prefix it asks the same access predicate the open path uses, so the two can never disagree. Event channels use `eventParticipantsAmong` in `lib/stream/event-channel-service.ts`, the batched form of `isEventParticipant` (which is that function called for one user): the host while the host profile is not deleted, `ACCEPTED` collaborators and paid seats (see `paidParticipant` in `lib/booking/participants.ts` for the full rule), on an openable event inside retention. An unpaid `HELD` seat is not a member, and the roster that seeds a new channel (`getEventData`) uses the same predicate. `collab-` channels use `collabChannelAccess` in `lib/stream/channel-access.ts`, the same function `POST /api/stream/channels/open` calls, which also admits staff and active org members holding `messaging.read` or `catalog.manage`. A missing plan, a DEACTIVATED org, or an event that is missing, not openable (for example `CANCELLED`) or past retention is left to the lifecycle jobs, so the host of a cancelled event is never removed here.
-- **DMs are skipped.** The reconciler never touches `dm-`, `dmo-` or `dmh-` channels, and skips them before any read, so they do not count against the 50-channel bite. DM revocation belongs to the synchronous cancellation path and its retry queue, and whether a finished relationship keeps its thread is a product-policy question.
-- **Brake.** If the predicate would remove more than half of a channel's human members, the channel is left alone and counted in `channelsSkippedSuspicious`, because a verdict that empties most of a channel is more likely a bad read than a real revocation.
-- **Never removes** the Familiarise Support user or any `system-` user, and on event channels never an `ADMIN`/`STAFF` user, who join derived channels only through the audited staff add.
-- **Reporting.** It sends one Sentry event per run, and only when it removed someone (a missed inline revocation), braked a channel or failed. The route answers 207 when any removal failed.
-
 ## Organisation wind-down completion
 
-The ticker queues this background core at 03:55, 04:55 and 05:55 UTC. Each slice
-rotates across at most two organizations and ten removed memberships using
-separate persisted ID bounds. Related database scans select at most 5,001 rows
-and withhold completion when truncated; vendor loops share a five-minute start
-budget. These bounds do not establish complete vendor discovery.
-
-`wind-down-deactivated-orgs` records `STREAM_ORG_WOUND_DOWN` only after the
-organisation's call/channel work completes without errors. The tagged-channel
-query uses `frozen: false`; a truncated vendor page is unfinished work, even if
-every returned messaging channel was frozen successfully. A thrown enumeration
-error is also incomplete, including a not-found-shaped query error. Expected
-not-found responses for an individual channel retain their idempotent handling.
-
-Neither the wind-down marker nor `STREAM_ORG_RETENTION_COMPLETE` may be written
-after a scan or channel failure in that organisation's current pass. The retention
-marker checks the error count from before that organisation's wind-down, so a
-successful empty purge cannot hide an earlier incomplete channel scan. An earlier
-organisation's failure does not prevent a later organisation from recording its
-own completed work; the overall invocation remains unsuccessful. Unexpected
-member-removal, circuit-breaker and recording-delete errors share one invocation
-reporter, including failures caught by shared helpers. Its final flush sends one
-event with a bounded sample and the highest observed severity. A billing refusal retains its classification even after that sample is full; other callers retain their existing reporting.
-
-The shared pager reads at most 30 channels per page and stops before requesting an
-offset above 1000, returning up to 1020 channels. A successfully frozen messaging
-prefix leaves the `frozen: false` query, so a retry can reach its tail. This is not
-general continuation: an unchanged prefix of non-messaging channels or persistent
-failures can keep hiding that tail. Those workloads remain unsupported until a
-reviewed bounded progress repair exists. Existing completion markers are not
-re-audited or backfilled by this change. Organization/member cursors do not
-provide per-channel continuation through a permanently unchanged vendor prefix.
-
-Recording purge claims EXPIRED with status, pointer and purchase guards before
-vendor deletion, then uses the shared asset-cleanup implementation. A lost claim,
-active transfer, full ten-recording purge slice or failed pointer cleanup prevents
-retention completion. Failed known pointers remain available to later cleanup.
-
-The 100-organisation and 250-removed-member outer caps do not bound their related
-surface, recording or vendor work. Keep the current scheduling owner and require a
-separate runtime/capacity review before putting this core on a short HTTP ticker.
-No schedule, retention policy, global token revocation or source repair is enabled
-by these completion checks.
-
-Sources: [Stream channel query limits](https://getstream.io/chat/docs/javascript/query-channels/),
-`jobs/stream/wind-down-deactivated-orgs.ts`, `lib/stream/batch.ts`.
-
-## The sync expected-set contract
-
-`syncUserEventChannels` in `actions/stream/chat/event-channel.action.ts` tidies the signed-in viewer's own channel list: Postgres defines which channels the user _should_ belong to, and the sync removes any managed Stream channel membership absent from that set. It is **not** the enforcement path. The server-side suppression gates it once had (the `initialSyncCompletedUsers` set and the browser `stream_sync_<id>` flag) are gone, and so is its `force` parameter, because enforcement is the synchronous revocation, the retry sweep and the reconciler described above.
-
-It builds the expected-set from:
-
-1. **Webinars (`getWebinarIdsForUser`)**: Active webinars (`OPENABLE_EVENT_STATUSES`) not past retention where the user is the host (`webinarPlan.consultantProfile.userId`), an `ACCEPTED` `Collaborator`, or a live `AppointmentParticipant`.
-2. **Classes (`getClassIdsForUser`)**: Active classes (`OPENABLE_EVENT_STATUSES`) not past retention where the user is the host (`classPlan.consultantProfile.userId`), an `ACCEPTED` `Collaborator`, or a live `AppointmentParticipant`.
-3. **Direct Messages (`getDmPairsForUser`)**: Canonical `dm-` / `dmo-` channel IDs for every consultant ↔ consultee pair linked by a consultation or subscription in `DM_ELIGIBLE_STATUSES` (`APPROVED`, `COMPLETED`) or a webinar/class in `OPENABLE_EVENT_STATUSES` (`SCHEDULED`, `COMPLETED`). It applies the same trial exclusion as `canDirectMessage`, so a trial never keeps a DM in the expected set. The sync never creates a DM; it only keeps or removes them.
-4. **Collaborator channels (`collab-`)**: The `collab-{webinar|class}-{planId}` channel of every plan the user hosts or holds an `ACCEPTED` collaboration on, plus the presenter DM pairs those collaborations imply.
-
-Excluding events where `isPastRetention` is true prevents resurrection: Postgres
-rows outlive their Stream channels, so if a finished event remained in the
-expected-set after `expire-event-channels.ts` hard-deleted its channel, a lazy
-open or sync would re-create the deleted channel with `chatFrozenAt` already
-stamped in Postgres, leaving it permanently unfrozen. **An event past retention
-must appear in neither the cron's freeze queue nor the sync's expected-set.**
+The ticker queues `wind-down-deactivated-orgs` (`jobs/stream/wind-down-deactivated-orgs.ts`) at 03:55, 04:55 and 05:55 UTC. Each slice rotates across at most two organizations and ten removed memberships using separate persisted id bounds. For each deactivated organisation it ends the organisation's live calls, then records `STREAM_ORG_WOUND_DOWN` only once every `ChatChannel` row tagged with the organisation reads read-only or deleted and none is dirty. The deactivation's own transition marked those chats, so the chat reconciler makes them read-only; the wind-down never freezes a channel itself. Recording purge claims `EXPIRED` with status, pointer and purchase guards before vendor deletion; a lost claim, an active transfer, a full ten-recording slice or a failed pointer cleanup withholds `STREAM_ORG_RETENTION_COMPLETE`. Unexpected member-removal, circuit-breaker and recording-delete errors share one invocation reporter, flushed once with a bounded sample.
 
 ## Stream's per-request & rate-limit ceilings
 
@@ -285,14 +193,20 @@ must appear in neither the cron's freeze queue nor the sync's expected-set.**
    which shifts during multi-page walks), and stops at Stream's maximum `offset`
    of 1000 (`truncated: true`).
 2. **`channel.create()` and `upsertUsers()` accept at most 100 members per request.**
-   Both `createChannel` and `addUserToEventChannel` pass the first 100 members
-   via `createMemberChunk(syncedMembers)` (keeping the host and joining user at
-   the front of the array) and backfill the remainder in 100-member batches via
-   `addRemainingMembers`.
-3. **Batch deletion rate limits (`DeleteChannels: 60/min`, `DeleteUser: 60/min`).**
-   `jobs/stream/expire-event-channels.ts` and `scripts/stream/stream-sync.ts`
-   enforce a `10_000ms` pause between 100-item chunks so batch sweeps never trip
-   Stream's 60 requests/minute ceiling.
+   `createChannel` and the reconciler's create pass the first 100 members via
+   `createMemberChunk` (the creator first) and add the rest in 100-member batches
+   via `addRemainingMembers`; member adds, removals and role changes go 100 at a time.
+3. **`UpdateChannelPartial` shares an app-wide 300 a minute.** The reconciler sends
+   at most 100 read-only writes a run and writes only when the channel's `frozen`
+   or `frozen_reason` differs from the desired state.
+4. **Batch deletion rate limits (`DeleteChannels: 60/min`, `DeleteUser: 60/min`).**
+   The reconciler deletes one channel per row, at most 30 a run; `scripts/stream/stream-sync.ts`
+   pauses `10_000ms` between 100-user chunks.
+5. **`UpdateChannel` (member adds, removals, role changes), `QueryMembers` and `UpdateUsers` share 300 a minute each.**
+   A DM row costs one or two of each; a full 200-seat event row at most three of
+   each, and a moved row is run once more in the same run. A `429` from any of
+   them, the user sync included, ends the run with nothing settled, and the next
+   run or after-commit pass resumes the rows still due.
 
 ## Security surface rules
 
@@ -301,14 +215,9 @@ must appear in neither the cron's freeze queue nor the sync's expected-set.**
   secret. Keeping internal channel-creation and service primitives out of
   `"use server"` modules prevents browsers from invoking them as unauthenticated
   RPC endpoints.
-- **`actions/stream/chat/event-channel.action.ts` is a thin `"use server"` boundary.**
-  Its exports (`syncUserEventChannels`, `addUserToEventChannel`,
-  `removeUserFromEventChannel`, `checkEventChannelExists`) verify a fresh
-  database session (`getSession()`), reject banned users, and enforce
-  self/host/privileged authorization before delegating to
-  `lib/stream/event-channel-service.ts`.
+- **Users create no channel and leave no managed channel.** Every managed channel is created by the reconciler; the channel info dialog offers no **Leave** on a managed channel (membership is derived, so a leave would be undone), and **Hide** stays.
 - **`actions/stream/chat/member.action.ts` (`addMemberToChannel`) refuses adds to managed channels.**
-  A non-staff caller adding to any managed (Postgres-derived) channel receives the typed refusal `DERIVED_CHANNEL_MEMBERSHIP` (403) as a value. A staff add is allowed and audited through `recordOpsAction` (`stream.channel.member.add`). DMs stay closed to everyone. The channel info dialog (`components/chat/ChannelInfoAndManageDialog.tsx`) hides **Add Members** and **Clear chat** on managed channels, because truncate wipes the thread for every member; before this, the consultant in a DM could wipe both sides.
+  Every caller adding to a managed (Postgres-derived) channel, staff included, receives the typed refusal `DERIVED_CHANNEL_MEMBERSHIP` (403) as a value, before any Stream call. Staff reach a team chat through the open route. DMs stay closed to everyone. The channel info dialog (`components/chat/ChannelInfoAndManageDialog.tsx`) hides **Add Members** and **Clear chat** on managed channels, because truncate wipes the thread for every member; before this, the consultant in a DM could wipe both sides.
 - **`actions/stream/chat/user.action.ts` enforces actor checks and PII stripping.**
   Browser-initiated calls require an authenticated session (`requireAuthenticatedStreamActor`),
   filter out users without `STREAM_DATA_PROCESSING` consent (`droppedIds`), and
@@ -317,28 +226,31 @@ must appear in neither the cron's freeze queue nor the sync's expected-set.**
 
 ## Testing map
 
-| Suite                                            | Pins                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `__tests__/stream/channel-actions.test.ts`       | Explicit-path adoption: losing `create()` still returns the id, `channelData` is null, `assignRoles` and `markChannelExists` still run; non-duplicate failures rethrow; 100-member `createMemberChunk` + `addRemainingMembers` on event and collaborator channels; `droppedIds` consent filtering. |
-| `__tests__/stream/event-channel-actions.test.ts` | Lazy-path adoption plus one-shot post-adoption `addMembers` retry; session gate (another user as non-privileged → Forbidden, banned user → account suspended); `ACCEPTED` collaborator retention in `syncUserEventChannels`; 30-row `queryChannelsPaged` paging and `created_at` sort.             |
-| `__tests__/stream/batch.test.ts`                 | `queryChannelsPaged` 30-row cap, offset advancement, and `truncated` flag at offset 1000; `createMemberChunk` / `addRemainingMembers` chunking.                                                                                                                                                    |
-| `__tests__/stream/access-revocation.test.ts`     | Intent-first seat and refund revocation, room paging and Stream-confirmed ends, the grant fence, queued retries per kind, and re-grant detection in `redriveAccessRevocation`.                                                                                                                     |
-| `__tests__/stream/collab-channel-open.test.ts`   | The open route refuses a frozen collaborator channel (`CHANNEL_FROZEN`) and a deactivated organization (`ORG_DEACTIVATED`).                                                                                                                                                                        |
-| `__tests__/fixtures/stream-mocks.ts`             | Shared mocks including `assignRoles` for channel-scoped moderator grants.                                                                                                                                                                                                                          |
+| Suite                                                   | Pins                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `__tests__/stream/chat-channel-desired-state.test.ts`   | Reason precedence; the 30-day, 7-day and 180-day boundaries; `nextDueAt`; the purge guard on the newest message; required and permitted members per kind                                                                                                                                                                                                                                                                                |
+| `__tests__/stream/chat-channel-reconcile.test.ts`       | An emptied DM gets both people back; removal with permitted and staff kept; the brake on audits only; a moved revision runs again; a 429 ends the run; no Stream without keys; the dormancy notice before the freeze; purge waits for the newest message; the after-commit pass never reports a pool timeout                                                                                                                            |
+| `__tests__/stream/chat-channel-open-route.test.ts`      | 200, 403, 423, staff and organisation operators on the open route; the create dialog's request parsed by the route's schema                                                                                                                                                                                                                                                                                                             |
+| `__tests__/db/stream/chat-channel-schema.db.test.ts`    | The CHECKs, the pair index, `SetNull`, the trigger (one mark per appointment, none for null, rollback, pinned `search_path`), and two Serializable buyers of one webinar both committing                                                                                                                                                                                                                                                |
+| `__tests__/db/stream/chat-channel-reconcile.db.test.ts` | Every seat shape's membership, the last-session rules, the organisation and collaborator cases, the fold, and the backfill                                                                                                                                                                                                                                                                                                              |
+| `__tests__/db/stream/chat-channel-erasure.db.test.ts`   | An event chat drops an erased seat and reopens while a DM with an erased side stays read-only; a DM whose only link the erasure ends (a sponsored seat on an organisation's or a personal webinar, or a co-presenter) stays read-only with the other person in it; a reopen never lands after the erasure commits, whether its mark is folded or not, and waits for an erasure still writing the user row; a repeated scrub marks again |
+| `__tests__/schema/chat-channel-ledgers-unread.test.ts`  | No source reads or writes a chat ledger the contract migration drops                                                                                                                                                                                                                                                                                                                                                                    |
+| `__tests__/stream/access-revocation.test.ts`            | Intent-first seat and refund revocation, room paging, the grant fence and re-grant detection                                                                                                                                                                                                                                                                                                                                            |
 
 ---
 
 ## Deprecated & Superseded Approaches
 
+- **Creators, the dashboard sync, the daily membership reconciler and the expiry job**: `createWebinarChannel`, `createClassChannel`, `createDirectMessageChannel`, `createCollaboratorChannel`, `ensureChannelsForAppointment` and its `chatChannelEnsuredAt` sweep, `syncUserEventChannels`, `reconcile-stream-memberships` (events and team chats only, DMs skipped) and `expire-event-channels` (freeze at 7 days, DMs at 90, delete at 90 or 365 days or an organisation's `chatRetentionDays`, a 5,000-pair scan) each held part of the membership and lifecycle rules, with four `chatFrozenAt` ledgers and two caches. An emptied DM was never repaired, an operator was thrown out of a team chat on the next roster diff, a removed member could reopen an organisation DM, a frozen team chat never reopened, and DMs that existed only through an event seat never aged. Replaced by `ChatChannel`, the dirty marks and the one reconciler.
+
 - **Per-Booking `consultation-*` and `subscription-*` Channels**: Retired in favor of one canonical 1:1 DM channel per `(consultant, consultee, orgScope)` pair (`dm-<a>-<b>` / `dmo-<orgHash>-<pairHash>`), with per-booking context carried by the verified booking tag on a message. The legacy `consultation-` and `subscription-` prefixes are no longer in `MANAGED_CHANNEL_PREFIXES`; nothing sweeps them.
-- **Client-Cooperative Revocation via the Sync Gates**: Revocation once depended on the affected user's browser running `syncUserEventChannels`, behind a server `initialSyncCompletedUsers` set, a `stream_sync_<id>` session flag and a `force` parameter. Replaced by synchronous revocation on the mutating action, the `StreamRevocationOutbox` queue and the daily membership reconciler. Delete any residue of those gates.
+- **Client-Cooperative Revocation via the Sync Gates**: Revocation once depended on the affected user's browser running `syncUserEventChannels`, behind a server `initialSyncCompletedUsers` set, a `stream_sync_<id>` session flag and a `force` parameter. Replaced by synchronous revocation on the mutating action, the `StreamRevocationOutbox` queue and the chat reconciler. Delete any residue of those gates.
 - **Unfreeze-on-Open for Collaborator Channels**: `createCollaboratorChannel` used to set `frozen: false` on every open, which undid wind-down and moderation freezes. It is now get-or-create only, and the open route refuses a frozen channel.
 - **Server-Posted Booking Cards (`booking-ctx-`, `system-booking-context`)**: Opening a DM from an appointment used to post a receipt card as a server user named "Familiarise". People read it as a support message, it showed a Get help link and a duplicate title line, its date was the first session rather than the next, and it was written for both people even when nobody replied. Replaced by the booking tag on the sender's next message. Old cards in Stream are hidden by `CustomMessage`, and `LEGACY_BOOKING_CONTEXT_USER_ID` survives only for that and to keep the user out of DM member counts.
 - **DM "Clear chat" for the Consultant**: Truncate on a 1:1 DM wiped the thread for both sides. It is no longer offered on any managed channel.
-- **Trial Session (`TRIAL`) Chat Channels & DMs**: Retired (`skipped: "trial_chat_blocked"` in `lib/payments/webhooks/ensure-channels.ts`). Free trials no longer provision channels or unlock DMs, and the DM gate excludes trial-backed bookings.
+- **Trial Session (`TRIAL`) Chat Channels & DMs**: Retired. Free trials no longer provision channels or unlock DMs, and the DM gate excludes trial-backed bookings.
 - **Unpaid (`APPROVED_PENDING_PAYMENT`) DM Provisioning**: Removed from `DM_ELIGIBLE_STATUSES` so chat opens strictly after payment confirmation (`APPROVED`, `COMPLETED`).
 - **Unpaginated `queryChannels({ limit: 100 })` Sweeps**: Replaced by `queryChannelsPaged` (`lib/stream/batch.ts`) paging at Stream's 30-channel hard limit sorted by `created_at` ascending.
-- **Monolithic `"use server"` Channel Modules**: `lib/stream/event-channel-service.ts` was extracted from `actions/stream/chat/event-channel.action.ts` so server-side callers (`POST /api/stream/channels/open`, webhooks, cron jobs) can invoke event-channel primitives without going through browser-facing `"use server"` wrappers.
 
 ---
 

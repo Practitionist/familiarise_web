@@ -16,7 +16,7 @@ import {
 } from "./case-service";
 import { supportDeadline, type GrievanceCategory } from "./deadline-policy";
 import { allocateTicketReference } from "./reference";
-import { slaDeadlinesFor } from "./sla";
+import { receiptAcknowledgement, slaDeadlinesFor } from "./sla";
 
 /**
  * Issue types that describe WHAT HAPPENED IN A SESSION. The platform-level
@@ -106,8 +106,10 @@ export interface GrievanceCaseInput {
     body: string;
     metadata: Prisma.InputJsonValue;
   };
-  /** The stated name and address of a filer without an account. */
-  external?: { email: string; name: string };
+  /** The stated name and address of a filer without an account, and whether their receipt is staged. */
+  external?: { email: string; name: string; receipt: boolean };
+  /** The staff member who entered a complaint taken by phone or email, and their retry key. */
+  recordedBy?: { userId: string; clientIntakeId: string };
 }
 
 /**
@@ -125,6 +127,7 @@ export async function createGrievanceCaseTx(
     data: {
       id: caseId,
       scopeKey: `${input.category}:${caseId}`,
+      clientIntakeId: input.recordedBy?.clientIntakeId ?? null,
       referenceNumber: await allocateTicketReference(tx, now),
       title: input.title,
       description: input.description,
@@ -142,13 +145,16 @@ export async function createGrievanceCaseTx(
         create: {
           kind: "CREATED",
           toValue: "OPEN",
-          actorId: input.message.authorUserId,
+          actorId: input.recordedBy?.userId ?? input.message.authorUserId,
         },
       },
       lastMessageAt: now,
       ...slaDeadlinesFor("HIGH", now),
       ...supportDeadline("GRIEVANCE", now),
       receivedAt: now,
+      ...(input.external && !input.external.receipt
+        ? {}
+        : receiptAcknowledgement("USER", now)),
     },
   });
   await stageSupportCaseIntakeTx(tx, supportCase, "USER");
