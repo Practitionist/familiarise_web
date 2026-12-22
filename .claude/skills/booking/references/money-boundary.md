@@ -515,7 +515,10 @@ so a reopened plan never offers it. A void older than the plan's close is owed
 nothing more, since a plan end or an expert-side cancel returns its full share
 (`closePricedVoid`); a learner's cancel stores its quote (`recordPlanCancelQuote`),
 and `lateOutageShortfall` (`lib/booking/late-outage.ts`) pays what that quote left
-short once a session void or not judged at the cancel is named an outage. Any new
+short once a session void or not judged at the cancel is named an outage, less every
+money-only refund live at that moment. Match a refund to a session through
+`refundPaidForPaise`, never by its outer key alone: a hand refund keeps an `ops:` key
+and names the session in its record. Any new
 door that ends a plan on its own terms stores its quote too. The plan-end
 settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).

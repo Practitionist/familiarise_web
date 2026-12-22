@@ -81,11 +81,13 @@ import {
   type SessionNoShowRefund,
 } from "@/lib/booking/consultant-no-show";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
-import { lateOutageShortfall } from "@/lib/booking/late-outage";
+import { refundPaidForPaise } from "@/lib/booking/class-series";
+import { lateOutageShortfall, readPlanClose } from "@/lib/booking/late-outage";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import {
   driveRefundOwed,
-  stampOwedOrHeld,
+  heldMarkerRefusal,
+  stampRefundOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
 import {
@@ -133,27 +135,29 @@ const DECIDED = new Set<OccurrenceCompletionStatus>([
   "VOIDED",
 ]);
 
-/** A keyed refund for this occurrence that moved, or is moving, money. */
+/** Whether money moved, or is moving, for this session: a refund under a key that names it, or a hand refund recorded as paying one. */
 export async function voidRefundExists(
   tx: Pick<Tx, "refund">,
   occurrenceId: string,
-) {
-  const row = await tx.refund.findFirst({
+): Promise<boolean> {
+  const refunds = await tx.refund.findMany({
     where: {
       status: { notIn: ["FAILED", "CANCELLED"] },
-      OR: [
-        { dedupeKey: { startsWith: `occ:${occurrenceId}:` } },
-        {
-          dedupeKey: {
-            startsWith: INCIDENT_REFUND_KEY_PREFIX,
-            contains: `:${occurrenceId}:`,
-          },
-        },
-      ],
+      payment: { appointment: { occurrences: { some: { id: occurrenceId } } } },
     },
-    select: { id: true },
+    select: {
+      paymentId: true,
+      dedupeKey: true,
+      amountPaise: true,
+      metadata: true,
+    },
   });
-  return row !== null;
+  return refunds.some(
+    (r) =>
+      refundPaidForPaise(r, r.paymentId, (key) =>
+        refundNamesSession(key, occurrenceId),
+      ) > 0,
+  );
 }
 
 const OVERTURN_SELECT = {
@@ -172,6 +176,7 @@ const OVERTURN_SELECT = {
   appointment: {
     select: {
       classId: true,
+      mentorshipId: true,
       organizationId: true,
       consultation: {
         select: {
@@ -738,7 +743,20 @@ async function oweRuledOutageTx(
   tx: Tx,
   occ: OverturnRow,
 ): Promise<RefundOwedMarker | null> {
-  const short = await lateOutageShortfall(tx, occ);
+  const { mentorship: plan, mentorshipId } = occ.appointment;
+  const close =
+    plan && mentorshipId
+      ? await readPlanClose(
+          tx,
+          { mentorshipId, status: plan.status },
+          occ.appointmentId,
+        )
+      : null;
+  if (!close?.cancel) return null;
+  const short = await lateOutageShortfall(tx, occ, close, {
+    paymentId: close.cancel.paymentId,
+    sessionsTotal: close.cancel.quote.sessionsTotal,
+  });
   if (short.kind !== "owed") return null;
   const marker: RefundOwedMarker = {
     paymentId: short.paymentId,
@@ -747,7 +765,13 @@ async function oweRuledOutageTx(
     reason:
       "a session of a cancelled plan ruled lost to a platform problem, the rest of its share of the price",
   };
-  return (await stampOwedOrHeld(tx, marker)) ? null : marker;
+  // Another refund still owed on the payment goes first; nothing is ruled until it is done.
+  if (!(await stampRefundOwed(tx, marker))) {
+    throw await heldMarkerRefusal(tx, marker.paymentId, {
+      occurrenceId: occ.id,
+    });
+  }
+  return marker;
 }
 
 /** Overturn one past session's outcome; the status follows the outcome. */

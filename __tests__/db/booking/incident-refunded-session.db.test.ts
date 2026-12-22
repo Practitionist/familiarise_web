@@ -21,6 +21,7 @@ import { HOUR_MS, seedConsultee } from "./harness";
 import { learnerCancels } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { declareOver } from "./harness-incident";
+import { handRefundSettlingOwed } from "./harness-release-doors";
 import {
   seedHalfHeldPlan,
   SHARE,
@@ -133,6 +134,16 @@ it("a session whose incident refund is owed and not sent cannot be ruled held, a
       select: { completionStatus: true, outcome: true },
     }),
   ).toEqual({ completionStatus: "VOIDED", outcome: "PLATFORM_OUTAGE" });
+});
+
+it("a session whose owed refund an operator settled by hand cannot be ruled held", async () => {
+  const plan = await seedHalfHeldPlan(new Date(Date.now() - HOUR_MS));
+  await declareOver(plan.hit, plan.host.userId);
+  await handRefundSettlingOwed(plan.paymentId, SHARE);
+
+  await expect(rules(plan.occurrenceId, "HELD")).rejects.toMatchObject({
+    code: "OUTCOME_SETTLED",
+  });
 });
 
 it("a void whose place support already took off the plan and refunded is not paid again: ₹4,500 for three sessions not held", async () => {

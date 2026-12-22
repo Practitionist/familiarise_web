@@ -48,7 +48,11 @@ import {
 } from "./incident-keys";
 import { isDelivered, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
-import { lateOutageShortfall } from "./late-outage";
+import {
+  lateOutageShortfall,
+  readPlanClose,
+  type PlanClose,
+} from "./late-outage";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
 import { sessionNumberRefunded } from "./session-number-refunds";
 import { seatReleasedAt } from "./seat-history";
@@ -329,28 +333,26 @@ function settledParent(occ: RetroOccurrence, now: Date): boolean {
  * a second refund; a learner's cancel may have left it short (`lateOutageRows`).
  */
 async function closePricedVoid(
-  tx: Pick<Tx, "bookingStatusHistory">,
+  tx: Pick<Tx, "bookingStatusHistory" | "systemEvent">,
   occ: RetroOccurrence,
 ): Promise<boolean> {
+  const close = occ.voidedAt ? await closeOf(tx, occ) : null;
+  return !!close && !!occ.voidedAt && occ.voidedAt <= close.at;
+}
+
+/** When and how the session's plan closed; null while it is live, or off a plan. */
+async function closeOf(
+  tx: Pick<Tx, "bookingStatusHistory" | "systemEvent">,
+  occ: RetroOccurrence,
+): Promise<PlanClose | null> {
   const { mentorship: plan, mentorshipId } = occ.appointment;
-  if (
-    !plan ||
-    !mentorshipId ||
-    !occ.voidedAt ||
-    LIVE_SUBSCRIPTION_STATUSES.includes(plan.status)
-  ) {
-    return false;
-  }
-  const closed = await tx.bookingStatusHistory.findFirst({
-    where: {
-      entity: "MENTORSHIP",
-      entityId: mentorshipId,
-      toStatus: plan.status,
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { createdAt: true },
-  });
-  return !!closed && occ.voidedAt <= closed.createdAt;
+  return plan && mentorshipId
+    ? readPlanClose(
+        tx,
+        { mentorshipId, status: plan.status },
+        occ.appointmentId,
+      )
+    : null;
 }
 
 /**
@@ -364,7 +366,12 @@ async function lateOutageRows(
   incidentId: string,
   now: Date,
 ): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
-  const short = await lateOutageShortfall(tx, occ);
+  const close = await closeOf(tx, occ);
+  if (!close?.cancel) return null;
+  const short = await lateOutageShortfall(tx, occ, close, {
+    paymentId: close.cancel.paymentId,
+    sessionsTotal: close.cancel.quote.sessionsTotal,
+  });
   if (short.kind === "not-priced") return null;
   if (short.kind !== "owed") return [];
   const { paymentId, userId, amountPaise } = short;
@@ -602,9 +609,20 @@ async function stampSettledParentRefunds(
       owedOf(undatedSeat),
     );
   }
+  const close = await closeOf(tx, occ);
+  /** Money the closed plan already gave back towards this session comes off its unit. */
+  const stillOwedOf = async (h: Held) => {
+    const unit = owedOf(h);
+    if (!close || !plan) return unit;
+    const short = await lateOutageShortfall(tx, occ, close, {
+      paymentId: h.payment.id,
+      sessionsTotal: sessionsTotalOf(plan),
+    });
+    return short.kind === "owed" ? Math.min(unit, short.amountPaise) : 0;
+  };
   const rows: Prisma.IncidentRemedyCreateManyInput[] = [];
   for (const { payment, seat } of held) {
-    const owed = owedOf({ payment, seat });
+    const owed = await stillOwedOf({ payment, seat });
     if (owed > 0) {
       const stamped = await stampRefundOwed(tx, {
         paymentId: payment.id,

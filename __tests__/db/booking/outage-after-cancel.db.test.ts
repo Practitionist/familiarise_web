@@ -26,6 +26,7 @@ import {
 } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { declareOver, incidentOver } from "./harness-incident";
+import { handRefundSettlingOwed } from "./harness-release-doors";
 import {
   payFromWallet,
   seedHalfHeldPlan,
@@ -349,11 +350,165 @@ describe("support took one session off the plan and refunded its ₹1,500", () =
   });
 });
 
+/**
+ * Money given back by hand once the plan has closed is an advance on what the plan still owes, whoever sent it: a
+ * session found ruined later pays only what is left of its ₹1,500.
+ */
+describe("money refunded by hand after the plan closed", () => {
+  const byHand = (
+    plan: SeededPlan,
+    paise: number,
+    over: { status?: "SUCCEEDED" | "FAILED"; metadata?: object } = {},
+  ) =>
+    prisma.refund.create({
+      data: {
+        paymentId: plan.paymentId,
+        amountPaise: BigInt(paise),
+        status: over.status ?? "SUCCEEDED",
+        refundId: `rfnd_dbtier_${randomUUID()}`,
+        dedupeKey: `ops:${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        ...(over.metadata ? { metadata: over.metadata } : {}),
+      },
+    });
+  const support = (plan: SeededPlan, occurrenceId: string | null) =>
+    supportRefund(plan, SHARE, { sessions: null, occurrenceId });
+
+  it.each<[string, (plan: SeededPlan) => Promise<unknown>]>([
+    [
+      "support, on a case that names the session",
+      (plan) => support(plan, plan.occurrenceId),
+    ],
+    ["support, on a case that names none", (plan) => support(plan, null)],
+    ["an operator", (plan) => byHand(plan, SHARE)],
+  ])(
+    "₹1,500 from %s after the cancel: the outage found later adds nothing",
+    async (_who, refund) => {
+      for (const state of STATES) {
+        const plan = await planWith(state);
+        await cancels(plan);
+        await refund(plan);
+
+        await outageFound(plan);
+
+        expect(await refundedPaise(plan.paymentId)).toBe(SHARE);
+      }
+    },
+  );
+
+  it("₹500 after the cancel comes off the first of two ruined sessions and not off the second", async () => {
+    const plan = await planWith("cut short, already void");
+    const second = new Date(plan.hit.getTime() + 7 * DAY_MS);
+    await becomes(plan.occurrenceIds[1], second, "ended, not judged yet");
+    await cancels(plan);
+    await byHand(plan, 50_000);
+
+    await outageFound(plan);
+    expect(await refundedPaise(plan.paymentId)).toBe(50_000 + 100_000);
+    await outageFound(plan, second);
+
+    expect(await refundedPaise(plan.paymentId)).toBe(2 * SHARE);
+  });
+
+  it("₹500 given between two outages comes off the second", async () => {
+    const plan = await planWith("cut short, already void");
+    const second = new Date(plan.hit.getTime() + 7 * DAY_MS);
+    await becomes(plan.occurrenceIds[1], second, "ended, not judged yet");
+    await cancels(plan);
+
+    await outageFound(plan);
+    await byHand(plan, 50_000);
+    await outageFound(plan, second);
+
+    expect(await refundedPaise(plan.paymentId)).toBe(2 * SHARE);
+  });
+
+  it("a hand refund recorded as settling the session's own refund pays for it once, however often it is ruled an outage again", async () => {
+    const plan = await planWith("cut short, already void");
+    await cancels(plan);
+    await declareOver(plan.hit, plan.host.userId);
+    await handRefundSettlingOwed(plan.paymentId, SHARE);
+    const operator = await seedConsultee();
+
+    for (const outcome of ["CUT_SHORT", "PLATFORM_OUTAGE"] as const) {
+      await overturnSessionOutcome({
+        occurrenceId: plan.occurrenceId,
+        outcome,
+        actorUserId: operator.userId,
+      });
+    }
+
+    expect(await refundedPaise(plan.paymentId)).toBe(SHARE);
+  });
+
+  it("a refund that failed returned nothing, so the outage pays the whole ₹1,500", async () => {
+    const plan = await planWith("cut short, already void");
+    await cancels(plan);
+    await byHand(plan, SHARE, { status: "FAILED" });
+
+    await outageFound(plan);
+
+    expect(await refundedPaise(plan.paymentId)).toBe(SHARE);
+  });
+
+  it("a hand refund that settled what the cancel owed is the cancel's own ₹3,000, not an advance", async () => {
+    const plan = await planWith("ended, not judged yet", "platform");
+    await cancels(plan);
+    const sent = await prisma.refund.findFirstOrThrow({
+      where: { paymentId: plan.paymentId },
+      select: { id: true, dedupeKey: true },
+    });
+    await prisma.refund.update({
+      where: { id: sent.id },
+      data: {
+        dedupeKey: `ops:${randomUUID()}`,
+        metadata: {
+          settledOwed: {
+            key: sent.dedupeKey,
+            reason: "cancelled",
+            owedPaise: 2 * SHARE,
+            settledPaise: 2 * SHARE,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
+      },
+    });
+
+    await outageFound(plan);
+
+    expect(await refundedPaise(plan.paymentId)).toBe(3 * SHARE);
+  });
+
+  it.each(["the learner's cancel", "the plan's end"])(
+    "₹1,500 for a held session after %s: the outage found over that session adds nothing",
+    async (close) => {
+      const plan = await seedHalfHeldPlan(new Date(Date.now() + 7 * DAY_MS));
+      await noRefundPolicy(plan.appointmentId);
+      if (close === "the plan's end") {
+        await prisma.mentorship.update({
+          where: { id: plan.mentorshipId },
+          data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
+        });
+        await settleCancelledSessions();
+      } else {
+        await cancels(plan);
+      }
+      const byClose = await refundedPaise(plan.paymentId);
+      await byHand(plan, SHARE);
+
+      await outageFound(plan, new Date(plan.hit.getTime() + 7 * DAY_MS));
+
+      expect(await refundedPaise(plan.paymentId)).toBe(byClose + SHARE);
+    },
+  );
+});
+
 /** An approved support refund of `paise`, taking `sessions` off the plan when given, on a case about `occurrenceId`. */
 async function supportRefund(
   plan: SeededPlan,
   paise: number,
-  removed: { sessions: number; occurrenceId: string | null } | null,
+  removed: { sessions: number | null; occurrenceId: string | null } | null,
 ) {
   const refund = await prisma.refund.create({
     data: {
@@ -387,7 +542,7 @@ async function supportRefund(
       refundId: refund.id,
     },
   });
-  if (removed) {
+  if (removed?.sessions) {
     await prisma.mentorship.update({
       where: { id: plan.mentorshipId },
       data: { sessionsRefunded: { increment: removed.sessions } },
