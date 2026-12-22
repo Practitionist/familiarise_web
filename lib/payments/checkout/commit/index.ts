@@ -27,6 +27,7 @@ import { settleCheckoutLegs } from "@/lib/payments/checkout/commit/payment-legs"
 import { writeCheckoutPayment } from "@/lib/payments/checkout/commit/payment-row";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 import type { PriorSeatPayment } from "@/lib/payments/checkout/seats";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import {
   readSeatJoin,
   stageConsultationNoticeTx,
@@ -311,6 +312,13 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               })
             : null;
         };
+        // The chat of a booking this commit wrote; a free seat or consultation writes no capture.
+        const markChat = () =>
+          createdAppointment
+            ? markChatDirty(tx, [
+                { scope: "APPOINTMENT", scopeId: createdAppointment.id },
+              ])
+            : Promise.resolve();
         const payment = await writeCheckoutPayment(tx, input, {
           createdAppointment,
           bookedPlan,
@@ -321,6 +329,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         });
         // A rejoined free seat revived on its earlier payment, whose legs and earnings already exist.
         if (payment.rejoined) {
+          await markChat();
           return {
             appointmentId: createdAppointment?.id,
             paymentId: payment.id,
@@ -373,6 +382,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
                 appointmentType: validatedData.appointmentType,
               })
             : {};
+        await markChat();
 
         return {
           appointmentId: createdAppointment?.id,

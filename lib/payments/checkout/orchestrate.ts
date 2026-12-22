@@ -856,15 +856,18 @@ export async function handleCheckout(
 
         const appointmentIdForChannels = result.appointmentId;
         if (appointmentIdForChannels) {
+          // The commit marked the chat; this is the best-effort first pass and the room pre-add.
           await scheduleAfter(async () => {
-            try {
-              const { ensureChannelsForAppointment } =
-                await import("@/lib/payments/webhooks/ensure-channels");
-              await ensureChannelsForAppointment(appointmentIdForChannels);
-            } catch (channelErr) {
-              console.error("[checkout.ensure-channels] failed:", channelErr);
-            }
-          }, "checkout.ensure-channels");
+            const { reconcileChatScopeNow } =
+              await import("@/lib/stream/chat-channel/reconcile");
+            await reconcileChatScopeNow(
+              "APPOINTMENT",
+              appointmentIdForChannels,
+            );
+            const { addPaidSeatsToOpenCalls } =
+              await import("@/lib/meetings/seat-call-members");
+            await addPaidSeatsToOpenCalls(appointmentIdForChannels);
+          }, "checkout.chat-channels");
         }
       }
 

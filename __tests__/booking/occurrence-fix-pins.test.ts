@@ -48,9 +48,6 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 jest.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
 }));
-jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
-  ensureChannelsForAppointment: jest.fn(),
-}));
 // handlers.ts pulls heavy transitive deps; stub everything the confirm path
 // doesn't exercise.
 jest.mock("../../lib/email", () => ({
@@ -68,12 +65,6 @@ jest.mock("../../lib/novu", () => ({
 jest.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: jest.fn(),
   qualifyReferralOnFirstBooking: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
 }));
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },

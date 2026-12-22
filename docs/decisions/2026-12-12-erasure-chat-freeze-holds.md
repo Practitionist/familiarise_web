@@ -1,6 +1,7 @@
 # ADR: The erasure freeze of one-to-one chats holds
 
 - **Status**: Accepted by the owner on 12 December 2026.
+- **18 December 2026**: the dormant-chat sweep is retired; the chat reconciler and the erasure's `USER` chat mark now hold the freeze, as `docs/stream/17-channel-lifecycle.md` describes.
 - **Date**: 2026-12-12
 - **Author**: Platform engineering
 - **Related**: `docs/compliance/02-dpdp-and-privacy.md` (the Stream step of an erasure); `docs/jobs/03-job-machinery-catalog.md` (`stream-sync`); `.claude/skills/stream/SKILL.md`; issue #3430 "Erased person's chats: the DM sweep can reopen one, and stream-sync can delete the Stream user before the freeze"
