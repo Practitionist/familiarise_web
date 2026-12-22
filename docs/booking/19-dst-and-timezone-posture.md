@@ -296,3 +296,7 @@ unambiguous on the two nights a year the clocks move.
 - **Per-row weekly writers.** `POST /api/scheduling/availability/weekly` and
   `PUT`/`PATCH`/`DELETE` on `weekly/[id]` wrote one row outside the save's
   stale-copy digest. Deleted; those routes only read.
+- **The class pattern in the viewer's zone.** Manage timings did not pass the
+  class's `schedulingTimezone`, so its weekly pattern was read in the profile
+  zone of whoever opened it. `readManageTimingsTarget` and
+  `buildManageTimingsSubject` now carry the class's own zone.

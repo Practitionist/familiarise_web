@@ -79,6 +79,7 @@ export async function readManageTimingsTarget(
           id: classRow.id,
           schedulingPeriodStartsAt: classRow.schedulingPeriodStartsAt,
           schedulingPeriodEndsAt: classRow.schedulingPeriodEndsAt,
+          schedulingTimezone: classRow.schedulingTimezone,
           classPlan: classRow.classPlan,
         },
       },

@@ -32,6 +32,8 @@ export interface ManageTimingsAppointmentLike {
     id?: string | null;
     schedulingPeriodStartsAt?: string | Date | null;
     schedulingPeriodEndsAt?: string | Date | null;
+    /** The class's own zone, which its weekly pattern is read in whoever views it. */
+    schedulingTimezone?: string | null;
     classPlan?: {
       title?: string | null;
       sessionsPerWeek?: number | null;
@@ -207,6 +209,7 @@ export function buildManageTimingsSubject(
       allowedStart: schedulingPeriod.start,
       allowedEnd: schedulingPeriod.end,
       slots: appointment.slots,
+      schedulingTimezone: appointment.class?.schedulingTimezone ?? undefined,
     },
   };
 }
