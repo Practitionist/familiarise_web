@@ -19,7 +19,7 @@ const plansBody = (titles: string[]) => ({
     title,
     imageUrl: null,
   })),
-  meta: { page: 1, totalPages: 1 },
+  meta: { page: 1, limit: 12, total: titles.length, totalPages: 1 },
 });
 
 const asResponse = (body: unknown) =>
