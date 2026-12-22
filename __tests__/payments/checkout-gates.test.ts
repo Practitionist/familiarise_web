@@ -36,12 +36,22 @@ jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
-import { validateSlotAvailability } from "../../lib/payments/checkout/occupancy-validate";
+import {
+  consulteeHasOverlappingSession,
+  validateSlotAvailability,
+} from "../../lib/payments/checkout/occupancy-validate";
 import { db, resetDouble } from "../booking/repro/checkout-harness/setup";
 import { SlotTakenError } from "../../lib/booking/booking-rule-error";
 import { buildOccupiedAppointmentFilter } from "../../utils/scheduling-engine/occupancyPolicy";
 import type { Tx } from "../../lib/prisma";
 import { classifyError } from "../../lib/errors/classification/payment-error-classification";
+import {
+  COHOST,
+  eventAppointment,
+  HOST,
+  occupancyDb,
+} from "../fixtures/draft-hold-world";
+import type { Row, Where } from "../fixtures/mem-db";
 
 const HOUR = 3600_000;
 const START = new Date(Math.ceil((Date.now() + 7 * 24 * HOUR) / HOUR) * HOUR);
@@ -216,6 +226,73 @@ describe("the pre-booking conflict check sees live tentative holds", () => {
     await expect(
       validateSlotAvailability(db as Tx, oneHour, undefined, "cons-user"),
     ).rejects.toBeInstanceOf(SlotTakenError);
+  });
+});
+
+describe("a draft class's session at checkout", () => {
+  const oneHour = buildCheckoutInput({
+    appointmentType: "CONSULTATION",
+    startsAt: at(0).toISOString(),
+    endsAt: at(1).toISOString(),
+  });
+  const draftAt = (session: Row = {}) =>
+    eventAppointment({
+      cohostProfileIds: [COHOST.profileId],
+      sessions: [{ startsAt: at(0), endsAt: at(1), ...session }],
+    });
+  /** Checkout's seller-side check for `seller`, its conflict read answered from the draft by its own where. */
+  const sellerCheck = (draftClass: Row, seller: typeof HOST) => {
+    resetDouble({
+      "appointmentOccurrence.findFirst": (args) =>
+        occupancyDb([draftClass]).appointmentOccurrence.findFirst(
+          args as { where: Where },
+        ),
+    });
+    return validateSlotAvailability(
+      db as Tx,
+      oneHour,
+      undefined,
+      seller.userId,
+      null,
+      seller.profileId,
+    );
+  };
+  /** Whether an expert buying any booking at that hour is busy on their own calendar. */
+  const buyerBusy = (draftClass: Row, buyer: typeof HOST) =>
+    consulteeHasOverlappingSession(occupancyDb([draftClass]) as unknown as Tx, {
+      userId: buyer.userId,
+      startsAt: at(0),
+      endsAt: at(1),
+      selfHoldAppointmentIds: [],
+    });
+
+  it.each([
+    ["its host", HOST],
+    ["an accepted co-host", COHOST],
+  ])(
+    "refuses to sell %s's time a confirmed session holds, before any order is minted",
+    async (_who, seller) => {
+      await expect(sellerCheck(draftAt(), seller)).rejects.toBeInstanceOf(
+        SlotTakenError,
+      );
+      expect(createPaymentIntent).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["its host", HOST],
+    ["an accepted co-host", COHOST],
+  ])("reads %s as busy when they are the buyer", async (_who, buyer) => {
+    await expect(buyerBusy(draftAt(), buyer)).resolves.toBe(true);
+  });
+
+  it("sells and buys over a draft whose session is tentative", async () => {
+    const tentative = () => draftAt({ isTentative: true });
+    await expect(sellerCheck(tentative(), HOST)).resolves.toEqual({
+      selfHoldAppointmentIds: [],
+    });
+    await expect(buyerBusy(tentative(), HOST)).resolves.toBe(false);
+    await expect(buyerBusy(tentative(), COHOST)).resolves.toBe(false);
   });
 });
 

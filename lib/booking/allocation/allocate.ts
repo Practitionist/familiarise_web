@@ -120,8 +120,8 @@ export async function allocate(
   // The mode committed or returned its own refusal: every step below isolates
   // its own failure, so the result is returned whatever a notice step does.
   const { stagedNotices, overageNotice, ...result } = placed;
-  // The bells and any first-placement confirmation were staged in the write
-  // transaction; only the attempt runs after commit, and the relay delivers a miss.
+  // The bells, any first-placement confirmation and a plan's started email were staged in
+  // the write transaction; only the attempt runs after commit, and the relay delivers a miss.
   const bells = (stagedNotices?.bells ?? []).filter(
     (row): row is StagedTrigger => Boolean(row),
   );
@@ -132,7 +132,7 @@ export async function allocate(
   }
   if (stagedNotices?.emails?.length) {
     try {
-      // Loaded on demand: only a first placement stages an email.
+      // Loaded on demand: only a first placement or a plan's first approval stages an email.
       const { flushNotificationsAfter } =
         await import("@/lib/novu/stage-then-attempt");
       await flushNotificationsAfter(

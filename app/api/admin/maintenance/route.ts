@@ -514,7 +514,7 @@ async function control(
 ): Promise<NextResponse> {
   const auth = await requireOperator();
   if (auth.error) return auth.error;
-  // Another deploy would flip production: the window, its Redis mirror and the drains are all shared.
+  // The window, its Redis mirror and the drains change only on the production deploy.
   if (!mayWriteProductionState(REDIS_KEYS.PHASE))
     return NextResponse.json(
       {

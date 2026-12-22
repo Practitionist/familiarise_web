@@ -17,6 +17,8 @@ export interface OverlapDetail {
   type: string;
   title: string;
   with?: string;
+  /** The host's own webinar or class that is not published yet. */
+  draft?: boolean;
 }
 
 /** A server cell, indexed by its start instant. */
@@ -318,8 +320,27 @@ function isPickKey(key: SlotStatusKey): boolean {
   return key === "selected" || key === "justTaken";
 }
 
-function stateLabelOf(atom: AtomState): string {
+/** "Draft class" or "Draft webinar" when the booking over an atom is the host's own unpublished event. */
+export function draftEventLabel(
+  overlapping: readonly OverlapDetail[],
+): string | null {
+  const [first] = overlapping;
+  if (!first?.draft) return null;
+  return first.type === "WEBINAR" ? "Draft webinar" : "Draft class";
+}
+
+/** The name a cell is read out and labelled by. */
+export function stateLabelOf(
+  atom: Pick<
+    AtomState,
+    "statusKey" | "isInPast" | "overlapping" | "outsideCoHostHoursOf"
+  >,
+): string {
   if (atom.statusKey === "thisEvent" && atom.isInPast) return "Past session";
+  if (atom.statusKey === "fullyBooked") {
+    const draft = draftEventLabel(atom.overlapping);
+    if (draft) return draft;
+  }
   if (atom.statusKey === "outsideCoHostHours") {
     return outsideCoHostHoursLabel(atom.outsideCoHostHoursOf);
   }

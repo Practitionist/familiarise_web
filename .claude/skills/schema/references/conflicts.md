@@ -8,9 +8,9 @@ It applies after the cutover in `runbook-cutover.md`.
 ## Rules
 
 1. **Never run `migrate dev` against a shared database.** It diffs, can reset on
-   drift, and writes to whatever database it is pointed at. Every worktree here
-   shares one database and one `.env`, so a `migrate dev` from any worktree
-   would act on the database production reads. Generate migrations against a
+   drift, and writes to whatever database it is pointed at. Every worktree's
+   `.env` names the same `familiarise-dev` project, so a `migrate dev` from any
+   worktree would act on the database previews, the `dev` deploy and CI use. Generate migrations against a
    local scratch container instead, either with
    `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script`
    against a local shadow container, or with `prisma migrate dev --create-only`

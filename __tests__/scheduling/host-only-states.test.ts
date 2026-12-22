@@ -19,6 +19,7 @@ import {
   atomIsFree,
   atomIsPlaceable,
   describeAtom,
+  stateLabelOf,
   type ServerCell,
 } from "@/lib/scheduling/week-grid-model";
 import { cellInstant } from "@/lib/time/grid-zone";
@@ -210,6 +211,90 @@ describe("the two together, and booked time", () => {
     expect(
       busyTooltip({ statusKey: "fullyBooked", overlapping: [] }),
     ).toBeNull();
+  });
+});
+
+describe("the host's own draft class or webinar", () => {
+  const DRAFT = {
+    id: "draft",
+    type: "CLASS",
+    title: "Spanish B1",
+    draft: true,
+  };
+  const NOTE =
+    "Draft class: not published yet, and its sessions hold your time. Move them from its Timings page, or delete the draft under Group programs.";
+  const draftCell = (startMs: number, extra: Partial<ServerCell> = {}) =>
+    booked(startMs, { overlappingAppointments: [DRAFT], ...extra });
+  const atomAt = (cell: ServerCell) =>
+    describeAtom(cell.startMs, cell.endMs, atomContext([cell], MORNING));
+  const blockOf = (cells: ServerCell[]) =>
+    buildGridBlocks(
+      cells.map((cell) => [
+        { ...atomAt(cell), stateLabel: stateLabelOf(atomAt(cell)) },
+      ]),
+      ZONE,
+    );
+
+  it("is booked time that nothing can be placed on", () => {
+    const atom = atomAt(draftCell(at(13)));
+    expect(atom.statusKey).toBe("fullyBooked");
+    expect(atomIsPlaceable(atom)).toBe(false);
+  });
+
+  it("is This booking on the draft's own grid, where its session may be planned again", () => {
+    const cell = draftCell(at(13));
+    const atom = describeAtom(
+      cell.startMs,
+      cell.endMs,
+      atomContext([cell], MORNING, { eventStarts: new Set([cell.startMs]) }),
+    );
+    expect(atom.statusKey).toBe("thisEvent");
+    expect(atomIsPlaceable(atom)).toBe(true);
+    expect(stateLabelOf(atom)).toBe(SLOT_STATUS_TOKENS.thisEvent.label);
+  });
+
+  it.each([
+    ["CLASS", "Draft class"],
+    ["WEBINAR", "Draft webinar"],
+  ])("names a %s's cell and block '%s'", (type, label) => {
+    const cell = draftCell(at(13), {
+      overlappingAppointments: [{ ...DRAFT, type }],
+    });
+    expect(stateLabelOf(atomAt(cell))).toBe(label);
+    expect(blockOf([cell])).toEqual([
+      expect.objectContaining({ statusKey: "fullyBooked", label }),
+    ]);
+  });
+
+  it("draws the run as one block, apart from a published booking beside it", () => {
+    const blocks = blockOf([
+      draftCell(at(13)),
+      draftCell(at(13, 30)),
+      booked(at(14)),
+    ]);
+    expect(blocks.map((block) => block.label)).toEqual([
+      "Draft class",
+      "Spanish B1",
+    ]);
+    expect(blocks[0]).toMatchObject({ fromRow: 0, toRow: 2 });
+  });
+
+  it("says in the tooltip which class it is and how to free the time", () => {
+    expect(
+      busyTooltip({ statusKey: "fullyBooked", overlapping: [DRAFT] }),
+    ).toEqual({ title: "Spanish B1", lines: [NOTE, "CLASS"] });
+  });
+
+  it("keeps a host-only state's own note ahead of the draft's", () => {
+    expect(
+      busyTooltip({ statusKey: "needsAttention", overlapping: [DRAFT] })?.lines,
+    ).toEqual([STATES[0].note, NOTE, "CLASS"]);
+  });
+
+  it("keeps Needs attention as the cell's name when the session is outside the hours", () => {
+    const atom = atomAt(draftCell(at(13), { outsidePublishedHours: true }));
+    expect(atom.statusKey).toBe("needsAttention");
+    expect(stateLabelOf(atom)).toBe(SLOT_STATUS_TOKENS.needsAttention.label);
   });
 });
 

@@ -273,6 +273,27 @@ describe("a mentorship's Schedule remaining sessions", () => {
   });
 });
 
+describe("the numbers on a booking's session rows", () => {
+  const rowNumbers = (html: string) =>
+    [...html.matchAll(/>Session (\d+)/g)].map((match) => Number(match[1]));
+
+  it("are a class's stored numbers, listed by date", () => {
+    // Session 1 was moved after session 2.
+    const html = page(classDetail({ hoursOut: [72, 30], buyers: 1 }));
+    expect(rowNumbers(html)).toEqual([2, 1]);
+  });
+
+  it("stay a mentorship's place by date, whatever its stored numbers", () => {
+    const html = page(
+      mentorshipDetail([
+        { hoursOut: 72, status: "SCHEDULED" },
+        { hoursOut: 30, status: "SCHEDULED" },
+      ]),
+    );
+    expect(rowNumbers(html)).toEqual([1, 2]);
+  });
+});
+
 describe("an action that leads to another page", () => {
   const upcoming = () =>
     page(mentorshipDetail([{ hoursOut: 20, status: "SCHEDULED" }]));

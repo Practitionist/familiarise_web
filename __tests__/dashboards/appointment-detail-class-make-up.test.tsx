@@ -28,22 +28,30 @@ jest.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: () => null,
 }));
 // The list keeps row actions in a closed menu and past rows folded; print each
-// row's actions so the page's own gating is what the test reads.
+// row's actions and the number the page gives it, so the page's own gating
+// and numbering are what the test reads.
 jest.mock("../../components/appointments/detail/SessionSchedule", () => ({
   SessionSchedule: (props: {
     occurrences: { occurrenceId: string }[];
     rowActions: (session: { occurrenceId: string }) => { label: string }[];
+    storedNumbers?: ReadonlyMap<string, { number: number; makeUp: boolean }>;
   }) => (
     <ul>
-      {props.occurrences.flatMap((session) =>
-        props
-          .rowActions(session)
-          .map((action) => (
-            <li key={`${session.occurrenceId}-${action.label}`}>
-              {`${session.occurrenceId}: ${action.label}`}
-            </li>
-          )),
-      )}
+      {props.occurrences.flatMap((session) => {
+        const stored = props.storedNumbers?.get(session.occurrenceId);
+        return [
+          <li key={`${session.occurrenceId}-number`}>
+            {`${session.occurrenceId} is ${stored ? `#${stored.number}` : "numbered by date"}${stored?.makeUp ? " make-up" : ""}`}
+          </li>,
+          ...props
+            .rowActions(session)
+            .map((action) => (
+              <li key={`${session.occurrenceId}-${action.label}`}>
+                {`${session.occurrenceId}: ${action.label}`}
+              </li>
+            )),
+        ];
+      })}
     </ul>
   ),
 }));
@@ -86,7 +94,12 @@ const owed = session("occ-owed", 2, later(2 * DAY), {
 const ahead = session("occ-ahead", 3, later(9 * DAY), {});
 const makeUp = session("occ-make-up", 2, later(5 * DAY), {});
 
-function stored(occurrences: Row[], status = "SCHEDULED"): Row {
+function stored(
+  occurrences: Row[],
+  status = "SCHEDULED",
+  sold = true,
+  seatOrder: Row = {},
+): Row {
   return wrapper({
     appointmentType: "CLASS",
     classId: "cls-1",
@@ -104,19 +117,23 @@ function stored(occurrences: Row[], status = "SCHEDULED"): Row {
       },
     },
     occurrences,
-    participants: [
-      {
-        id: "seat-1",
-        userId: learner.userId,
-        role: "LEARNER",
-        status: "CONFIRMED",
-        updatedAt: later(-10 * DAY),
-        user: learner.user,
-      },
-    ],
+    participants: sold
+      ? [
+          {
+            id: "seat-1",
+            userId: learner.userId,
+            role: "LEARNER",
+            status: "CONFIRMED",
+            updatedAt: later(-10 * DAY),
+            user: learner.user,
+          },
+        ]
+      : [],
     payments: [
       {
         ...payment("paid"),
+        originalAmountPaise: 50_000,
+        ...seatOrder,
         taxAmountPaise: 0,
         paymentGateway: "RAZORPAY",
         receiptUrl: null,
@@ -175,6 +192,17 @@ describe("a class with a session ahead, seen by its host", () => {
   });
 });
 
+describe("a class with no learner seat, seen by its host", () => {
+  it("offers no session cancel, and keeps the make-up of a session already cancelled", async () => {
+    const html = await page(
+      stored([delivered, owed, ahead], "SCHEDULED", false),
+      "consultant",
+    );
+    expect(html).not.toContain("Cancel this session");
+    expect(html).toContain(MAKE_UP);
+  });
+});
+
 describe("a class whose live sessions are all over, with a make-up owed", () => {
   it("keeps the host's make-up and offers no series move", async () => {
     const html = await page(stored([delivered, owed]), "consultant");
@@ -219,4 +247,45 @@ describe("a learner whose cancelled session has a make-up ahead", () => {
     const html = await page(stored([delivered, owed, makeUp]), "consultee");
     expect(html).toContain(LEARNER_REFUND);
   });
+});
+
+describe("a learner whose seat has nothing to refund for a session", () => {
+  const seat = (order: Row) =>
+    page(
+      stored([delivered, owed, makeUp], "SCHEDULED", true, order),
+      "consultee",
+    );
+
+  it("a free seat of a zero-priced class is told of the make-up and offered no refund", async () => {
+    const html = await seat({
+      paymentIntent: "free_seat",
+      amountPaise: 0,
+      originalAmountPaise: 0,
+    });
+    expect(html).toContain("Make-up for the");
+    expect(html).not.toContain(LEARNER_REFUND);
+  });
+
+  it("a seat paid in referral credit is still offered it", async () => {
+    const html = await seat({
+      paymentIntent: "free_credit",
+      amountPaise: 0,
+      originalAmountPaise: 50_000,
+    });
+    expect(html).toContain(LEARNER_REFUND);
+  });
+});
+
+describe("a class's session numbers on the booking page", () => {
+  it.each(["consultant", "consultee"] as const)(
+    "gives the %s's schedule each session's stored number and marks the make-up",
+    async (role) => {
+      // By date the make-up is third and the last session fourth.
+      const html = await page(stored([delivered, owed, makeUp, ahead]), role);
+      expect(html).toContain("<li>occ-held is #1</li>");
+      expect(html).toContain("<li>occ-owed is #2</li>");
+      expect(html).toContain("<li>occ-make-up is #2 make-up</li>");
+      expect(html).toContain("<li>occ-ahead is #3</li>");
+    },
+  );
 });

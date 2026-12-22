@@ -148,7 +148,15 @@ An expert, admin or host-org cancel refunds 100 % on every ladder
 (`CONSULTANT_INITIATED_PCT`); the org policy route pins it and the engine ignores
 any stored value below it. A subscription quote nets out per-session refunds
 already paid (a void, an incident) before it applies the tier
-(`alreadyRefundedPaise`). The public `/refund` page renders its tiers from these
+(`alreadyRefundedPaise`). A plan session voided as `PLATFORM_OUTAGE` that the
+plan has not made up is priced at 100 % on every ladder: `outageVoids` less the
+sessions support refunded, never more than the sessions still undelivered, so it
+re-prices sessions the quote already counts and cannot add one. Unplaced ones
+go first, then the placed one that really runs last (`startsAt` beside
+`noticeAt` in `scheduledStarts`), never the one with the most notice. Every caller of
+the quote on a plan passes it; the preview returns it as `outageSessions`, and
+the refund's reason carries the count and the whole amount that the email, bell
+and receipt read back (`outageRefundNote`), silent on a payment of less. The public `/refund` page renders its tiers from these
 same constants, so the policy text cannot drift from the engine.
 
 A quote that restates the rule is a rule that can drift from the charge. If you
@@ -490,7 +498,8 @@ the tranche lock. On a plan past its end or closed, the session's one-session
 share is stamped under the same incident key in the transaction that records
 `REFUND_NOW`, and `refundIncidentSeat` drives only that marker (`oneSession`): a
 missing one was settled by hand, never re-stamped as the whole balance. A void
-older than the plan's close is owed nothing (`closePricedVoid`), and the
+older than the plan's close is owed nothing more, since the close returns its full share
+(`closePricedVoid`), and the
 plan-end settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
 `occurrenceRefundsPaise` and `voidRefundExists` read the `incident:` prefix, so

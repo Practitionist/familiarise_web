@@ -77,6 +77,13 @@ function decide(
       });
 }
 
+/** A decision answers with the request's own fields; its staged bells and emails stay on the server. */
+async function expectNoNotice(res: Response, keys: string[]) {
+  const body = (await res.json()) as object;
+  expect(Object.keys(body).sort()).toEqual(keys);
+  expect(JSON.stringify(body)).not.toMatch(/<html|htmlBody|"bells"|"emails"/);
+}
+
 function actAsHost(host: SeededHost) {
   sessionUser.current = {
     id: host.userId,
@@ -150,6 +157,7 @@ describe("a declined request", () => {
       const res = await decide(kind, requestId, "REJECTED");
 
       expect(res.status).toBe(200);
+      await expectNoNotice(res, ["data", "duplicate", "refund"]);
       const { bells, emails } = await noticesFor(
         buyer.userId,
         booking.appointmentId,
@@ -391,6 +399,7 @@ describe("a free request the expert approves", () => {
     const res = await decide("consultation", consultationId, "APPROVED");
 
     expect(res.status).toBe(200);
+    await expectNoNotice(res, ["data", "duplicate", "refund"]);
     const { bells, emails } = await noticesFor(buyer.userId, appointmentId);
     expect(bells.map((b) => b.workflowId)).toEqual(["appointment-booked"]);
     expect(emails.map((e) => e.emailType)).toEqual(["APPOINTMENT_BOOKED"]);
