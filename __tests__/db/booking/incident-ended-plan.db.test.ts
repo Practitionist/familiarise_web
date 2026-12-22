@@ -305,11 +305,19 @@ it.each(["before", "after"])(
   async (order) => {
     const { plan, incidentId } = await voidedLivePlan();
     await noRefundPolicy(plan.appointmentId);
-    const cancel = () => learnerCancels(plan.learner, plan.appointmentId);
-    if (order === "after") expect((await cancel()).status).toBe(200);
-    await settlePlatformIncidentForOne(incidentId);
-    if (order === "before") expect((await cancel()).status).toBe(200);
+    const steps = [
+      () => settlePlatformIncidentForOne(incidentId),
+      () => learnerCancels(plan.learner, plan.appointmentId),
+    ];
+    for (const step of order === "before" ? steps : steps.reverse()) {
+      await step();
+    }
 
+    const { status } = await prisma.mentorship.findUniqueOrThrow({
+      where: { id: plan.mentorshipId },
+      select: { status: true },
+    });
+    expect(status).toBe("CANCELLED");
     expect(await remedyOf(plan)).toMatchObject({ done: true, owed: null });
     expect(await refundedPaise(plan.paymentId)).toBe(0);
   },
