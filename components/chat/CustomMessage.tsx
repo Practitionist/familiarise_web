@@ -255,9 +255,14 @@ export const CustomMessage = () => {
   const handleEditSave = async () => {
     if (!client || !editText.trim()) return;
     try {
+      // An update replaces the message, so all of it goes back with the new text.
       await client.updateMessage({
-        id: message.id,
+        ...message,
         text: editText,
+        // A preview whose link was edited out goes with it.
+        attachments: message.attachments?.filter(
+          (a) => !a.og_scrape_url || editText.includes(a.og_scrape_url),
+        ),
       });
       setIsEditing(false);
     } catch (error) {

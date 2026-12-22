@@ -4,6 +4,7 @@
  */
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { StreamChat, type LocalMessage } from "stream-chat";
 
 import { SUPPORT_STREAM_USER_ID } from "@/lib/stream/support-user";
 
@@ -233,4 +234,79 @@ it.each([
 it("shows no mark on an unedited message", () => {
   render(<CustomMessage />);
   expect(screen.queryByText(/Edited/)).not.toBeInTheDocument();
+});
+
+/** The body the real SDK posts when the open editor saves `text`. */
+async function savedPayload(text: string) {
+  const sdk = new StreamChat("key", { allowServerSideConnect: true });
+  const post = jest.spyOn(sdk, "post").mockResolvedValue({});
+  updateMessage.mockImplementationOnce((edited: LocalMessage) =>
+    sdk.updateMessage(edited),
+  );
+  render(<CustomMessage />);
+  openMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Edit message" }), {
+    target: { value: text },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  });
+  return JSON.parse(JSON.stringify(post.mock.calls[0][1])).message;
+}
+
+describe("saving an edit", () => {
+  const image = { type: "image", image_url: "https://cdn.example/a.png" };
+  const preview = {
+    type: "image",
+    og_scrape_url: "https://example.com/post",
+    title_link: "https://example.com/post",
+  };
+
+  it("keeps everything on the message but the text", async () => {
+    message({
+      cid: "messaging:dm-me-them",
+      updated_at: SENT,
+      deleted_at: null,
+      pinned_at: SENT,
+      attachments: [image],
+      booking_appointment_id: "apt-1",
+      mentioned_users: [{ id: "them", name: "Them" }],
+      quoted_message_id: "m0",
+      quoted_message: { id: "m0", text: "Earlier", created_at: SENT },
+      reaction_counts: { like: 1 },
+    });
+
+    const payload = await savedPayload("Changed");
+
+    expect(payload).toMatchObject({
+      id: "m1",
+      text: "Changed",
+      attachments: [image],
+      booking_appointment_id: "apt-1",
+      mentioned_users: ["them"],
+      quoted_message_id: "m0",
+      pinned: true,
+    });
+    for (const readOnly of [
+      "user",
+      "type",
+      "created_at",
+      "quoted_message",
+      "reaction_counts",
+    ]) {
+      expect(payload).not.toHaveProperty(readOnly);
+    }
+  });
+
+  it.each([
+    ["keeps", "See https://example.com/post now", [image, preview]],
+    ["drops", "Never mind", [image]],
+  ])(
+    "%s a link preview according to whether the text still has its link",
+    async (_verb, text, expected) => {
+      message({ attachments: [image, preview] });
+      expect((await savedPayload(text)).attachments).toEqual(expected);
+    },
+  );
 });

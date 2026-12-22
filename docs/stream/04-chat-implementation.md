@@ -340,6 +340,7 @@ A person can change or remove their own message for 15 minutes after sending it,
 | Organisation owner, maintainer or member                                                             | As their role in that chat           | As that role                                             |
 
 - The menu drops **Edit** and **Delete** when their window closes, even while open, and shows a disabled line naming the window if neither is left. A refused late edit or delete (Stream code 142) closes the editor on the sent text and says it is too late.
+- An edit replaces the message on Stream, so `CustomMessage` sends the whole message with the new text: attachments, the booking tag, mentions and the quoted reply stay. A link preview whose link was edited out is dropped.
 - An edited message shows **Edited** beside its time, to both sides.
 - A delete is soft: others see "This message was deleted", and the support transcript can still read the text ([support chat access](../support/06-chat-access-and-intervention.md)). Stream keeps no earlier versions of an edit on our plan; the transcript marks the message **Edited**.
 
