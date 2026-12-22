@@ -36,7 +36,6 @@ import {
 import { readPlanGate } from "@/lib/data/plan-reviews";
 import { canViewPlanById } from "@/lib/data/plan-viewable";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/api/parse";
 import {
@@ -44,21 +43,7 @@ import {
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
 
-/** The CDN keys on exactly the query keys GET reads; bounded so junk values cannot mint cache entries. */
-const LIST_CACHE_HEADERS = publicCacheHeaders({
-  sMaxAge: 120,
-  staleWhileRevalidate: 300,
-  varyQuery: [
-    "rating",
-    "consultantId",
-    "webinarPlanId",
-    "classPlanId",
-    "search",
-    "cursor",
-  ],
-});
-
-/** A plan's list is never stored by a shared cache. */
+/** No list is stored by a shared cache: a plan's visibility and the anonymous rule can change at any time, and a cached copy would outlive either. */
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /** The class or webinar plan a list asks for; the query schema allows at most one. */
@@ -153,12 +138,9 @@ export async function GET(req: NextRequest) {
       whereClause.expertProfileId = consultantId;
     }
 
-    let headers: Record<string, string> = LIST_CACHE_HEADERS;
     const plan = planOf(webinarPlanId, classPlanId);
     if (plan) {
-      // The plan page's own gate. A plan's list is never shared-cached: visibility and the
-      // anonymous rule can change at any time, and a cached copy would outlive either.
-      headers = NO_STORE;
+      // The plan page's own gate.
       const gate = await readPlanGate(prisma, plan);
       if (!(await canViewPlanById(gate))) {
         // Hidden answers exactly as an unknown id does, so no response says the plan exists.
@@ -173,8 +155,8 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // NO learnerProfileId filter. This route is PUBLIC (middleware.ts) and
-    // CDN-cached, so an unauthenticated caller could pass any profile id and
+    // NO learnerProfileId filter. This route is PUBLIC (middleware.ts), so an
+    // unauthenticated caller could pass any profile id and
     // read back that person's reviews — including the ones they marked
     // anonymous. Stripping `learnerProfile` from the RESPONSE does nothing
     // there: the caller supplied the identity, so the filter itself is the
@@ -198,7 +180,7 @@ export async function GET(req: NextRequest) {
     );
     return NextResponse.json(
       { data: page.reviews, nextCursor: page.nextCursor },
-      { status: 200, headers },
+      { status: 200, headers: NO_STORE },
     );
   } catch (error) {
     return apiError({ tag: "[Reviews.GET]", error, subsystem: "auth" });

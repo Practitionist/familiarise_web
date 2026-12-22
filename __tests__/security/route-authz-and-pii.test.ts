@@ -112,9 +112,9 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     const src = read("app/api/user/reviews/route.ts")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
-    // middleware.ts marks this route public and the response is CDN-cached,
-    // so a leak here is world-readable and persisted at the edge.
-    expect(src).toContain("publicCacheHeaders(");
+    // middleware.ts marks this route public, so a leak here is world-readable;
+    // no shared cache may keep a copy of it.
+    expect(src).not.toContain("publicCacheHeaders(");
     // The list reads through the shared page reader, which projects the allowlist.
     expect(src).toContain("readPublicReviewsPage(");
     expect(read("lib/data/expert-reviews.ts")).toContain(

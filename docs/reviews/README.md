@@ -27,7 +27,7 @@ The table below lists the files the reviews subsystem is built from.
 | `lib/data/review-privacy.ts`                                                | `stripAnonymousReviewer`, and `publicReviewerName`, the public name form ("Priya S.")                              |
 | `lib/data/expert-reviews.ts`                                                | `readPublicReviewsPage`, the newest-first keyset page, and `readPublicReviewSummary`, the star breakdown           |
 | `lib/data/plan-reviews.ts`                                                  | `readPlanReviews`, a class or webinar page's first page and breakdown                                              |
-| `lib/reviews-plan.ts`                                                       | `ReviewPlan` and `planReviewsWhere`, the filter for a plan's reviews across its runs; imports only types           |
+| `lib/reviews-plan.ts`                                                       | `planReviewsWhere`, a plan's reviews across its runs, and `PUBLIC_REVIEW_WHERE`, what any public reader may show   |
 | `app/explore/programs/plans/components/PlanReviews.tsx`                     | The plan page's reviews section, streamed in a Suspense boundary                                                   |
 | `app/explore/programs/plans/components/PlanScoreLine.tsx`                   | The plan page's own score line in its hero                                                                         |
 | `lib/data/review-cursor.ts`                                                 | The `<epoch ms>~<id>` cursor shared with the product review list                                                   |
