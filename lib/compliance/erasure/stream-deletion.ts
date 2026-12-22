@@ -1,10 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Db } from "@/lib/prisma";
+import {
+  readStreamDeletionTask,
+  STREAM_TASK_POLL_MS,
+  type StreamDeletionTask,
+} from "@/lib/stream/deletion-task";
 import type { VendorStepOutcome } from "./vendor-step";
-
-/** How long Stream's delete task runs before it is asked again. */
-export const STREAM_TASK_POLL_MS = 5 * 60_000;
 
 /**
  * What a STREAM step keeps: the delete task it waits on, the task that failed, or that a delete
@@ -71,17 +73,16 @@ export function issuedDeletionOutcome(
 }
 
 /**
- * Asks Stream how its delete task went. A read failure keeps the task for the next attempt; a
- * failed task is kept as failed, so the next attempt issues the delete again.
+ * Asks Stream how its delete task went. A task that cannot be read, or that Stream no longer knows,
+ * stays the one waited on; a failed task is kept as failed, so the next attempt deletes again.
  */
 export async function polledDeletionOutcome(
   taskId: string,
   now: Date,
 ): Promise<VendorStepOutcome> {
-  const { getStreamChatClient } = await import("@/lib/stream-client");
-  let task: { status: string; error?: { description: string } };
+  let task: StreamDeletionTask;
   try {
-    task = await getStreamChatClient().getTask(taskId);
+    task = await readStreamDeletionTask(taskId);
   } catch (error_) {
     const cause = error_ instanceof Error ? error_.message : String(error_);
     return {
@@ -89,14 +90,23 @@ export async function polledDeletionOutcome(
       error: `Stream's delete task ${taskId} could not be read: ${cause}`,
     };
   }
-  if (task.status === "completed") return { kind: "sent" };
-  if (task.status !== "failed") return waitingFor(taskId, task.status, now);
-  const cause = task.error?.description ?? "no reason given";
-  return {
-    kind: "failed",
-    error: `Stream's delete task ${taskId} failed: ${cause}`,
-    payload: { failedStreamTaskId: taskId },
-  };
+  switch (task.state) {
+    case "completed":
+      return { kind: "sent" };
+    case "running":
+      return waitingFor(taskId, task.status, now);
+    case "unknown":
+      return {
+        kind: "failed",
+        error: `Stream no longer knows its delete task ${taskId}; confirm at Stream that the user and messages are gone`,
+      };
+    case "failed":
+      return {
+        kind: "failed",
+        error: `Stream's delete task ${taskId} failed: ${task.cause}`,
+        payload: { failedStreamTaskId: taskId },
+      };
+  }
 }
 
 /** The calls that erase the person at Stream, in order. */
