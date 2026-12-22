@@ -8,7 +8,7 @@ last-reviewed: 2026-10-23
 
 # Chart of accounts
 
-Sixteen `LedgerAccountKind` values are the buckets every posting touches. This page lists each one with its normal side, its scope, what it means and who writes to it, then explains how an account is addressed and how to read a balance. The postings that use these accounts are in [postings](04-postings.md).
+The `LedgerAccountKind` values are the buckets every posting touches. This page lists each one with its normal side, its scope, what it means and who writes to it, then explains how an account is addressed and how to read a balance. The postings that use these accounts are in [postings](04-postings.md).
 
 ## 1. Reading a balance
 
@@ -20,6 +20,7 @@ enum LedgerAccountKind {
   WALLET // an org's prepaid balance (a liability we owe the org)
   PLATFORM_FEE // platform revenue
   PLATFORM_PROMO // contra-revenue: platform-funded grants/comps + referral credits
+  PLATFORM_GOODWILL // contra-revenue: refunds support gave as goodwill, less what later covered money owed
   REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
   DISCOUNT // contra-revenue: discount given to the buyer (booking posting)
   EXPERT_PAYABLE // owed to a consultant
@@ -48,6 +49,7 @@ enum LedgerAccountKind {
 | `EXPERT_RECEIVABLE`         | asset          | DEBIT  | consultant | Cash already paid out that a refund or lost dispute now takes back                 | Clawback of a paid earning, key `clawback:<driver>:<payoutId>`; recovered from the next payout                                                                                              |
 | `EXPERT_DEBT_WRITE_OFF`     | expense        | DEBIT  | platform   | Part or all of an expert's debt the platform cancelled                             | The write-off door, key `expert-debt-write-off:<uuid>` (`writeOffExpertDebtTx`)                                                                                                             |
 | `PLATFORM_PROMO`            | contra-revenue | DEBIT  | platform   | Platform-funded referral credit and operator wallet credits                        | Booking (the `REFERRAL_CREDIT` leg), referral moves, `adjustWallet`                                                                                                                         |
+| `PLATFORM_GOODWILL`         | contra-revenue | DEBIT  | platform   | Refunds support gave as goodwill, less what later stood in for money owed          | A `GOODWILL` refund (debit); `goodwill-covered:<close>`, a refund of everything left and a chargeback (credit)                                                                              |
 | `DISCOUNT`                  | contra-revenue | DEBIT  | platform   | Discount the platform funded for the buyer                                         | Booking (the gap between list price plus tax and funding), overage carve moves, refund (credit)                                                                                             |
 | `WALLET`                    | liability      | CREDIT | org        | Prepaid balance the platform owes an organisation                                  | Top-up, wallet-funded booking (debit), refunds, `adjustWallet`, top-up refund                                                                                                               |
 | `EXPERT_PAYABLE`            | liability      | CREDIT | consultant | Earnings owed to a consultant and not yet paid                                     | Booking (credit), payout and refund (debit), clawback                                                                                                                                       |

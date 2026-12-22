@@ -2895,6 +2895,7 @@ enum LedgerAccountKind {
   WALLET // an org's prepaid balance (a liability we owe the org)
   PLATFORM_FEE // platform revenue
   PLATFORM_PROMO // contra-revenue: platform-funded grants/comps + referral credits
+  PLATFORM_GOODWILL // contra-revenue: refunds support gave as goodwill, less what later covered money owed
   REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
   DISCOUNT // contra-revenue: discount given to the buyer (#771 AF-3 booking posting)
   EXPERT_PAYABLE // owed to a consultant
@@ -6168,6 +6169,8 @@ model Payment {
   refundOwedReason            String?
   refundOwedAt                DateTime?                    @db.Timestamptz(3)
   refundOwedAttempts          Int                          @default(0)
+  // Goodwill that later stood in for money a close owed and could no longer send; the shares are reversed for it.
+  goodwillCoveredPaise        BigInt                       @default(0)
   // The sweep's next drive after a failed one (backoff); null = due now.
   refundOwedNextAt            DateTime? @db.Timestamptz(3)
   // HMACs of the payer's UPI address and phone from the capture webhook; never the raw values.
@@ -6683,6 +6686,8 @@ enum EarningReversalCause {
   REFUND
   CREDIT_RETURN
   CHARGEBACK
+  /// A close whose refund goodwill had already used up; it names no refund and no dispute.
+  GOODWILL_COVERED
 }
 
 /// One reason an earning is frozen. An earning is HELD iff it has an active

@@ -165,8 +165,13 @@ describe("the cohort has no age window", () => {
       // Either kind of earnings row means the payment is settled.
       earnings: { none: {} },
       organizationEarnings: { none: {} },
-      // Money that already left is not owed to anyone.
-      refunds: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
+      // Money that already left is not owed to anyone; goodwill is the platform's own cost.
+      refunds: {
+        none: {
+          status: { in: ["PENDING", "SUCCEEDED"] },
+          OR: [{ purpose: null }, { purpose: "PART_OF_OWED" }],
+        },
+      },
       disputes: {
         none: {
           status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },

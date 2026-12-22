@@ -29,6 +29,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import type { Tx } from "@/lib/prisma";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { rejectionRefundReason } from "@/lib/payments/operations/refund-cause";
@@ -134,6 +135,17 @@ export async function stampRejectionRefundOwed(
     refundPct > 0 && (amountPaise === null || amountPaise > 0)
       ? { paymentId: paid.id, amountPaise, key, reason }
       : null;
+  if (args.kind === "subscription") {
+    await coverWithGoodwill(tx, {
+      paymentId: paid.id,
+      owedPaise: Math.floor((paid.amountPaise * refundPct) / 100),
+      // A marker without an amount sends the whole balance.
+      sendsPaise: owed ? (owed.amountPaise ?? paid.refundablePaise) : 0,
+      goodwillPaise: paid.goodwillPaise,
+      key,
+      reason,
+    });
+  }
   const alreadyOwed = owed ? await stampOwedOrHeld(tx, owed) : null;
   const funding = {
     rail: fundingRailForIntent(paid.paymentIntent),

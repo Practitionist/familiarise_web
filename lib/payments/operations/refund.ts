@@ -159,6 +159,7 @@ import {
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
+import { goodwillCostPaise, sharesAfterRefund } from "./goodwill-cost";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 import { paysTopUpsTx } from "./top-up-attribution";
 import {
@@ -1304,6 +1305,7 @@ export async function applyRefundCascade(
           deletedAt: true,
           dedupeKey: true,
           metadata: true,
+          purpose: true,
         },
       },
       disputes: {
@@ -1316,13 +1318,13 @@ export async function applyRefundCascade(
       },
     },
   });
+  const refundRow = payment.refunds.find((r) => r.id === rawInput.refundId);
   // The refund its owed marker waited on has settled, whoever settled it.
   if (payment.refundOwedKey) {
     await clearOwedMarkerSettledBy(
       tx,
       payment.id,
-      payment.refunds.find((r) => r.id === rawInput.refundId)?.dedupeKey ??
-        null,
+      refundRow?.dedupeKey ?? null,
     );
   }
 
@@ -1639,8 +1641,21 @@ export async function applyRefundCascade(
   }
 
   // -----------------------------------------------------------------------
-  // Steps 6 and 7: the experts' and the host organisations' shares.
+  // Steps 6 and 7: the experts' and the host organisations' shares. Goodwill takes none of them.
   // -----------------------------------------------------------------------
+  const isGoodwill = refundRow?.purpose === "GOODWILL";
+  const onShares = refundRow
+    ? sharesAfterRefund(payment, refundRow, {
+        paise: input.amountPaise,
+        completes: completesFullRefund,
+      })
+    : { reversedPaise: reversedAfterPaise, coveredPaise: 0 };
+  if (onShares.coveredPaise > 0) {
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: { goodwillCoveredPaise: { increment: onShares.coveredPaise } },
+    });
+  }
   const {
     appliedByEarning,
     appliedByOrgEarning,
@@ -1648,7 +1663,7 @@ export async function applyRefundCascade(
     organizationEarningsReversed,
     clawbackInitiated,
     orgClawbackAudited,
-  } = await reverseShares(tx, payment, reversedAfterPaise, {
+  } = await reverseShares(tx, payment, onShares.reversedPaise, {
     source: { cause: "REFUND", refundId: input.refundId },
     refundId: input.refundId,
     key: input.refundId,
@@ -1834,7 +1849,8 @@ export async function applyRefundCascade(
     );
     // A funded booking's DISCOUNT goes back with its funding, so the plug
     // below returns the platform fee instead of crediting the discount to it.
-    if (credits.length > 0 && basis.discountBackPaise > 0) {
+    // Goodwill undoes no sale, so it returns no discount.
+    if (credits.length > 0 && basis.discountBackPaise > 0 && !isGoodwill) {
       credits.push({
         account: { kind: "DISCOUNT" },
         direction: "CREDIT",
@@ -1870,6 +1886,15 @@ export async function applyRefundCascade(
       }
     }
 
+    // Goodwill that covered money owed is no longer the platform's own cost.
+    const coveredCost = goodwillCostPaise(payment, onShares.coveredPaise);
+    if (coveredCost > 0) {
+      credits.push({
+        account: { kind: "PLATFORM_GOODWILL" },
+        direction: "CREDIT",
+        amountPaise: coveredCost,
+      });
+    }
     const fundingTotal = credits.reduce((s, c) => s + c.amountPaise, 0);
     if (fundingTotal > 0) {
       // APPLIED total (Step 6); `platformPlug` lands any un-clawed remainder on
@@ -1934,9 +1959,11 @@ export async function applyRefundCascade(
           }
         } else {
           // Funding returned exceeds the reversed shares → platform gives back
-          // its fee portion.
+          // its fee portion, or bears goodwill as its own cost.
           debits.push({
-            account: { kind: "PLATFORM_FEE" },
+            account: {
+              kind: isGoodwill ? "PLATFORM_GOODWILL" : "PLATFORM_FEE",
+            },
             direction: "DEBIT",
             amountPaise: platformPlug,
           });

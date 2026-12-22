@@ -58,10 +58,16 @@ const MAX_PAYMENTS_PER_RUN = 500;
 /** Refund rows that have taken money out, or are about to (refund.ts:237). */
 const RETURNED_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
 
+/** A refund that took money off the sale; goodwill is the platform's own cost, so its sale still accrues in full. */
+const TOOK_FROM_SALE = {
+  status: { in: [...RETURNED_REFUND_STATUSES] },
+  OR: [{ purpose: null }, { purpose: "PART_OF_OWED" }],
+} satisfies Prisma.RefundWhereInput;
+
 /** #1583 C-P0-05 — the money that left, so the cohort must never re-accrue it. */
 const REFUNDED_OR_DISPUTED: Prisma.PaymentWhereInput = {
   OR: [
-    { refunds: { some: { status: { in: [...RETURNED_REFUND_STATUSES] } } } },
+    { refunds: { some: TOOK_FROM_SALE } },
     { disputes: { some: RETURNED_DISPUTE_WHERE } },
   ],
 };
@@ -84,7 +90,7 @@ const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   // An appointment-less row is never healed here, so it must not hold a cohort slot.
   appointmentId: { not: null },
   ...NO_EARNINGS,
-  refunds: { none: { status: { in: [...RETURNED_REFUND_STATUSES] } } },
+  refunds: { none: TOOK_FROM_SALE },
   disputes: { none: RETURNED_DISPUTE_WHERE },
   // A parked capture's cash sits in UNAPPLIED_RECEIPTS; booking it would count CASH twice.
   AND: [notSettledElsewhereWhere],
