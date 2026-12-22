@@ -383,13 +383,15 @@ routes (`lib/scheduling/allocate-route.ts`) resolves the caller with
 ADMIN or STAFF (`staff`), the plan's own consultant (`consultant`) or an operator of
 the plan's host organisation (`host-org`) pass; the consultee, who is a
 participant, gets 403 `ALLOCATE_FORBIDDEN` and answers a time through reschedule.
-On an organisation's webinar or class plan the named expert is `consultant`
-only while an ACTIVE member with the EXPERT persona (`orgPlanEditRefusal`, the
-test `authorizeEventAccess` applies); otherwise they resolve as `host-org` if
-they are an operator of that organisation, and `null` if not. The webinar
-re-time, the class series move and the per-session class cancel and make-up
-read the same answer. A 1:1 or mentorship plan's expert is judged by the plan
-alone.
+On an organisation's plan of any kind the named expert is `consultant` only
+while an ACTIVE member with the EXPERT persona (`isNamedExpertOfPlan` over
+`orgPlanEditRefusal`, the test `authorizeEventAccess` applies); otherwise they
+resolve as `host-org` if they are an operator of that organisation, and `null`
+if not. A removed or suspended expert is therefore refused by
+`authorizeEventAccess` with its 403 in every allocation mode. The webinar
+re-time, the class series move, the per-session class cancel and make-up and
+the expert side of a 1:1 or mentorship reschedule read the same answer. A
+personal plan reads no membership.
 The check lives in the route, never in `allocate`, because reschedule
 accept and auto-confirm call the service legitimately. A `host-org` operator
 allocates only inside the expert's published availability: the route ANDs
@@ -402,7 +404,10 @@ A sponsor organisation reaches the same service through `POST
 rail (`isOrgFundedByOrg`, else 403 `NOT_ORG_FUNDED`), and the request must already
 be APPROVED (else 409 `EXPERT_APPROVAL_REQUIRED`). The service call passes
 `approvableFrom: [APPROVED]`, so even a stale read cannot approve a PENDING request
-on the expert's behalf.
+on the expert's behalf. Its `APPOINTMENT_ALLOCATED_FOR_ORG` audit row is written by
+the `inTx` hook on the allocation's transaction, as the host-org operator's is in
+`allocate-route.ts`, so no allocation commits without it and a replayed
+idempotent request writes none.
 
 A webinar or class `PUT` never changes `status`. The Zod body probes the field
 and the routes answer 409 `USE_CANCEL_ROUTE` when it is present; the editor's
@@ -547,3 +552,7 @@ which fails on an unlisted one.
 - **A 24-hour in-flight lock on every idempotency key.** A crashed handler
   blocked its key for a day on every door; `rerunSafe` doors now free it after
   the 44 s lease.
+- **A 1:1 or mentorship plan's expert judged by the plan alone.**
+  `authorizeEventAccess` and `resolveEventHostActor` once took the expert named
+  on an organisation's consultation or mentorship plan without reading their
+  membership. Every plan kind now asks `isNamedExpertOfPlan`.
