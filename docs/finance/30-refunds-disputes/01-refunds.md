@@ -193,7 +193,7 @@ Worked example: Charlotte's cancel stamped 59,000 paise owed, and the first driv
 - `GOODWILL` is on top: it leaves the owed marker alone, and none of those three take it off.
 - Null (a refund from before the choice, a gateway refund, a refund no person sized) is an advance.
 
-`planAdvancesPaise` and `goodwillPaise` in `lib/booking/plan-advances.ts` are the only readers of that rule. All refunds together still stop at what was paid. For example, on a ₹6,000 plan with ₹3,000 not held, ₹500 of goodwill and then a cancel come to ₹3,500, while ₹4,000 of goodwill leaves ₹2,000 for the cancel. A full refund, a refund of one named session, a recorded top-up and any other booking are not asked, and a choice sent with one is refused (400 `INVALID_BODY`). The purpose changes nothing else: the expert's share, tax, credit note, digest and limits follow the amount as for any refund.
+`planAdvancesPaise` and `goodwillPaise` in `lib/booking/plan-advances.ts` are the only readers of that rule. A cancel, a ban, the plan's end and a late outage lock the plan's payments first (`lockPlanPayments`), so an advance sent at the same moment is netted or settles the owed marker. All refunds together still stop at what was paid. For example, on a ₹6,000 plan with ₹3,000 not held, ₹500 of goodwill and then a cancel come to ₹3,500, while ₹4,000 of goodwill leaves ₹2,000 for the cancel. A full refund, a refund of one named session, a recorded top-up and any other booking are not asked, and a choice sent with one is refused (400 `INVALID_BODY`). The purpose changes nothing else: the expert's share, tax, credit note, digest and limits follow the amount as for any refund.
 
 These guards keep this from paying twice or losing the debt:
 

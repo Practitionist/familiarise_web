@@ -145,10 +145,15 @@ const DOORS: Record<
 };
 
 const LATER: Record<string, (plan: SeededPlan) => Promise<unknown>> = {
-  "the learner's cancel": async (plan) =>
-    expect(
-      (await learnerCancels(plan.learner, plan.appointmentId)).status,
-    ).toBe(200),
+  "the learner's cancel": async (plan) => {
+    const cancel = () => learnerCancels(plan.learner, plan.appointmentId);
+    const first = await cancel();
+    // A figure that moved since the dialog showed it is refused, and the learner confirms the new one.
+    const moved =
+      first.status === 409 &&
+      (await first.json()).code === "REFUND_QUOTE_CHANGED";
+    expect((moved ? await cancel() : first).status).toBe(200);
+  },
   "the plan's end": async (plan) => {
     await prisma.mentorship.update({
       where: { id: plan.mentorshipId },

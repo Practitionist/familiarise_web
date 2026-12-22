@@ -518,7 +518,9 @@ and `lateOutageShortfall` (`lib/booking/late-outage.ts`) pays what that quote le
 short once a session void or not judged at the cancel is named an outage, less every
 advance live at that moment. What counts as an advance has one reader,
 `lib/booking/plan-advances.ts`, for the cancel, the plan end and a late outage: a
-refund marked `GOODWILL` never does, one with no purpose does. Match a refund to
+refund marked `GOODWILL` never does, one with no purpose does. A plan's close
+calls `lockPlanPayments` before that read, so a hand refund sent at the same
+moment is either netted or settles the marker, never both missed. Match a refund to
 a session through `refundPaidForPaise`, never by its outer key alone: a hand
 refund keeps an `ops:` key and names the session in its record. Any new
 door that ends a plan on its own terms stores its quote too. The plan-end
