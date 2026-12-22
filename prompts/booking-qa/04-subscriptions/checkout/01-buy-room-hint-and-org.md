@@ -174,13 +174,12 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 
 **Expect:**
 
-- API: 409 `SUBSCRIPTION_ALREADY_ACTIVE`, "You already have this plan with 12 sessions left — schedule those first." (the count follows `remaining`). Toast title "You Already Have This Plan".
+- API: 409 `SUBSCRIPTION_ALREADY_ACTIVE`, "You already have this plan with 12 sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled." (the count follows `remaining`). Toast title "You Already Have This Plan".
 - DB: no second `Subscription` or `Payment`.
 
 **Probe further:**
 
-- "schedule those first" speaks to the buyer, but only the expert schedules. **COPY** (P2): suggest "your expert is scheduling them" or a link to the plan.
-- Is the guard shown before payment (on the expert page) or only at submit?
+- The checkout page says it before payment: opening the plan's checkout again shows the same sentence in a red alert and the button reads "You already have this plan". "This expert has no free time in the first week" there is a **BUG** (P1), however full the expert is.
 - Renewal is the legitimate second purchase: SU-81.
 
 ## SU-30 — Who may buy; free plan purchase

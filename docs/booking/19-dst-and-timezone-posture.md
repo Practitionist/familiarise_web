@@ -213,6 +213,40 @@ repeated time both take the first occurrence.
 them on UTC, Los Angeles and Kolkata hosts in child processes; Home's
 boundaries are pinned in `__tests__/dashboards/home-boundaries-clock-change.test.ts`.
 
+## How a time is printed
+
+A time on screen is one instant read in one zone, so the words have to stay
+unambiguous on the two nights a year the clocks move.
+
+- **A range goes through `lib/time/time-range.ts`.** `timeRange` prints one
+  string and `timeRangeParts` its two halves, for the pages ("1:30 – 2:30 PM")
+  and for the grids and pickers ("1:30 pm – 2:30 pm"). Every screen that shows a
+  start and an end uses it: the appointments row and drawer, the booking page,
+  the proposal card, checkout, the class page, the collaboration card and the
+  scheduling grid's blocks and tray.
+- **Around a clock change both ends name their zone.** New York's 05:30Z–06:30Z
+  on 2027-11-07 is one hour long and reads "1:30 AM EDT – 1:30 AM EST"; across
+  the skipped hour, 06:30Z–07:30Z on 2027-03-14 reads "1:30 AM EST – 3:30 AM
+  EDT". A viewer in Kolkata reads the first one as "11:00 AM – 12:00 PM".
+- **A single time names its zone only inside the repeated hour.** `clockTime`
+  (pages), `formatForViewer` (a date with a time) and `formatClockTime` (grids) print "1:30 am EST" for the second 1:30
+  and "2:30 am" for every other time, so a grid cell's name, its tooltip, the
+  tray and the confirmation say which one was picked. `repeatsClock` decides it
+  from the zone's own offsets.
+- **An end on another local date carries it.** 04:30Z–05:30Z on 2026-12-21 reads
+  "11:30 PM – 12:30 AM (Mon 21 Dec)" in New York. An end at midnight is on the
+  next date too.
+- **The line over a list or a week names every offset in it.** `zoneSpanLabel`
+  prints "EDT (UTC-04:00) and EST (UTC-05:00)" for a list or a grid week that
+  spans the change, and one label otherwise.
+- **One booking page shows one zone.** `SwitchableZoneProvider`
+  (`lib/time/zoned-format.tsx`) wraps the page and holds "Use my device's time
+  zone", so the headline, "Opens at", the rows and the page's own pickers move
+  together. `useViewerZone` answers the switched zone there, named.
+
+`__tests__/time/time-range.test.ts` pins every example above, and
+`__tests__/dashboards/appointment-detail-one-zone.test.tsx` the switch.
+
 ## Rules for new code
 
 1. Project a weekly row only through `weeklyRowIntervalsInRange`,
@@ -225,9 +259,16 @@ boundaries are pinned in `__tests__/dashboards/home-boundaries-clock-change.test
 4. Resolve a class session time or a plan boundary only through `cellInstant`
    or `dayStartInstant`, never through `fromZonedTime` or a host-local `Date`,
    whose answer on a transition night depends on the machine's own zone.
+5. Print a start and an end only through `timeRange` or `timeRangeParts`, never
+   as two formatted times joined by a dash.
 
 ## Deprecated & Superseded Approaches
 
+- **A range built from two formatted times, and a zone switch inside the session
+  list.** Each screen joined two clock times itself, so the repeated hour read
+  "1:30–1:30 AM" and an overnight end had no date. The booking page's switch
+  wrapped only its session list, so the headline above it stayed in the profile
+  zone.
 - **Frozen-offset projection.** Until #872 each row was projected with the
   `utcOffsetMinutes` captured at save time (`utcStartDayIndex`,
   `weeklyRowOccurrencesInRange`, `isMinuteWithinWeeklySlot`), so an expert in a

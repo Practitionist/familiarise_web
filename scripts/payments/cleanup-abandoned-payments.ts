@@ -1326,6 +1326,7 @@ const REMINDER_PARTY_SELECT = {
 
 type ReminderCandidate = {
   requestId: string;
+  appointmentId: string;
   kind: "consultation" | "subscription";
   /** The cohort order key, kept so the merged list keeps oldest-first. */
   updatedAt: Date;
@@ -1367,7 +1368,7 @@ async function findReminderCandidates(
             expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
-        appointment: { select: { payments: paymentSelect } },
+        appointment: { select: { id: true, payments: paymentSelect } },
       },
     }),
     prisma.mentorship.findMany({
@@ -1387,17 +1388,20 @@ async function findReminderCandidates(
             expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
-        appointment: { select: { payments: paymentSelect } },
+        appointment: { select: { id: true, payments: paymentSelect } },
       },
     }),
   ]);
 
   const candidates: ReminderCandidate[] = [];
   for (const row of consultations) {
-    const payment = row.appointment?.payments[0];
+    const appointment = row.appointment;
+    if (!appointment) continue;
+    const payment = appointment.payments[0];
     if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
     candidates.push({
       requestId: row.id,
+      appointmentId: appointment.id,
       kind: "consultation",
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
@@ -1408,10 +1412,13 @@ async function findReminderCandidates(
     });
   }
   for (const row of subscriptions) {
-    const payment = row.appointment?.payments[0];
+    const appointment = row.appointment;
+    if (!appointment) continue;
+    const payment = appointment.payments[0];
     if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
     candidates.push({
       requestId: row.id,
+      appointmentId: appointment.id,
       kind: "subscription",
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
@@ -1557,7 +1564,7 @@ async function remindOne(
         candidate.consultee.id,
         {
           paymentId: candidate.payment.id,
-          appointmentId: candidate.requestId,
+          appointmentId: candidate.appointmentId,
           amount: candidate.payment.amountPaise,
           currency: SETTLEMENT_CURRENCY,
           consultantName: candidate.consultantName,

@@ -185,6 +185,8 @@ import {
   type GhostPiece,
   type GridFocus,
 } from "@/components/scheduling/WeekGrid";
+import { timeRange } from "@/lib/time/time-range";
+import { type DisplayZone } from "@/lib/time/use-display-zone";
 
 function getSlotsPerCall(sessionDurationInHours?: number): number {
   return Math.ceil((sessionDurationInHours || 1) / 0.5);
@@ -507,7 +509,7 @@ export interface UnifiedCalendarProps {
   /** Chips the host knows and the grid does not (a reschedule's notice rule, the plan's name), shown first. */
   contextChips?: readonly ContextChip[];
   /** The host's zone line, shown at the end of the context row when the host owns the zone switch. */
-  zoneSlot?: React.ReactNode;
+  zoneSwitch?: DisplayZone;
   /** The status legend: behind the "Key" button while picking, above the grid when read-only. */
   legend?: React.ReactNode;
   /** Plan warnings for the session tray. */
@@ -645,7 +647,7 @@ export function UnifiedCalendar({
   legend,
   warnings,
   contextChips,
-  zoneSlot,
+  zoneSwitch,
   releasingOccurrenceIds,
   lead,
   requestedSlots,
@@ -1314,6 +1316,7 @@ export function UnifiedCalendar({
   const allDead = !weekCells.live.includes(true);
   // The empty-week note waits for the visible week's own answer.
   const visibleWeek = dayRangeBounds(weekDates[0], weekDates[6], gridZone);
+  const weekTimes = [visibleWeek.start, lastInstantBefore(visibleWeek.end)];
   const weekLoaded =
     !refreshing &&
     cellsWindow !== null &&
@@ -1560,7 +1563,7 @@ export function UnifiedCalendar({
     }
     return pieces.map((piece) => ({
       ...piece,
-      label: `New session · ${formatClockTime(new Date(starts[0]), { zone: gridZone })}–${formatClockTime(new Date(starts[starts.length - 1] + ATOM_MS), { zone: gridZone })}`,
+      label: `New session · ${timeRange(new Date(starts[0]), new Date(starts[starts.length - 1] + ATOM_MS), gridZone, { clock: "grid" })}`,
     }));
   }, [
     mode,
@@ -2076,9 +2079,9 @@ export function UnifiedCalendar({
         ]
       : []),
   ];
-  /** "Thu 13 Nov · 6:30 pm–7:30 pm" in the grid's zone. */
+  /** "Thu 13 Nov · 6:30 pm – 7:30 pm" in the grid's zone. */
   const sessionLabel = (start: Date, end: Date) =>
-    `${formatDayLabel(start, { zone: gridZone })} · ${formatClockTime(start, { zone: gridZone })}–${formatClockTime(end, { zone: gridZone })}`;
+    `${formatDayLabel(start, { zone: gridZone })} · ${timeRange(start, end, gridZone, { clock: "grid" })}`;
   const trayAttention: TrayAttention[] = attention.map((session) => ({
     key: String(session.startMs),
     label: sessionLabel(new Date(session.startMs), new Date(session.endMs)),
@@ -2243,10 +2246,19 @@ export function UnifiedCalendar({
               usingDeviceZone={canSwitchZone && usingDeviceZone}
               canSwitch={canSwitchZone}
               onToggle={() => setUsingDeviceZone((value) => !value)}
-              now={now}
+              times={weekTimes}
             />
           ) : (
-            zoneSlot
+            zoneSwitch && (
+              <ZoneSwitch
+                className="shrink-0"
+                zone={zoneSwitch.zone}
+                usingDeviceZone={zoneSwitch.usingDeviceZone}
+                canSwitch={zoneSwitch.canSwitch}
+                onToggle={zoneSwitch.toggle}
+                times={weekTimes}
+              />
+            )
           )
         }
       />
