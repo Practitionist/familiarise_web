@@ -7,7 +7,7 @@ import { vi } from "vitest";
 export function freezeDateAt(iso: string): void {
   vi.useFakeTimers({
     now: new Date(iso),
-    doNotFake: [
+    toNotFake: [
       "hrtime",
       "nextTick",
       "performance",

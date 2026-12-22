@@ -9,7 +9,14 @@ type Edit = { start: number; end: number; text: string };
 type Report = { rules: Record<string, number>; warnings: string[] };
 
 const VITEST_GLOBALS = [
-  "describe", "it", "test", "expect", "beforeEach", "beforeAll", "afterEach", "afterAll",
+  "describe",
+  "it",
+  "test",
+  "expect",
+  "beforeEach",
+  "beforeAll",
+  "afterEach",
+  "afterAll",
 ];
 const TYPE_NAMES: Record<string, string> = {
   Mock: "Mock",
@@ -37,7 +44,10 @@ function walk(node: ts.Node, visit: (n: ts.Node) => void) {
 function apply(text: string, edits: Edit[]) {
   return [...edits]
     .sort((a, b) => b.start - a.start || b.end - a.end)
-    .reduce((out, e) => out.slice(0, e.start) + e.text + out.slice(e.end), text);
+    .reduce(
+      (out, e) => out.slice(0, e.start) + e.text + out.slice(e.end),
+      text,
+    );
 }
 
 const jestMethod = (node: ts.Node): string | null =>
@@ -135,22 +145,38 @@ function rename(file: string, input: string, report: Report) {
       }
       if (method === "isolateModules" || method === "isolateModulesAsync") {
         const [callback] = node.arguments;
-        replace(node, `vi.resetModules(); await (${callback.getText(source)})()`);
+        replace(
+          node,
+          `vi.resetModules(); await (${callback.getText(source)})()`,
+        );
         count("isolateModules");
         let fn: ts.Node | undefined = node.parent;
         while (fn && !ts.isFunctionLike(fn)) fn = fn.parent;
-        if (fn && !ts.getModifiers(fn as ts.HasModifiers)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) {
+        if (
+          fn &&
+          !ts
+            .getModifiers(fn as ts.HasModifiers)
+            ?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+        ) {
           const at = fn.getStart(source);
-          if (!edits.some((e) => e.start === at)) edits.push({ start: at, end: at, text: "async " });
-          if (!(ts.isCallExpression(fn.parent) && !ts.isFunctionDeclaration(fn))) {
-            report.warnings.push("isolateModules inside a helper: callers need await");
+          if (!edits.some((e) => e.start === at))
+            edits.push({ start: at, end: at, text: "async " });
+          if (!(
+            ts.isCallExpression(fn.parent) && !ts.isFunctionDeclaration(fn)
+          )) {
+            report.warnings.push(
+              "isolateModules inside a helper: callers need await",
+            );
           }
         }
         report.warnings.push("isolateModules rewritten as resetModules");
         return;
       }
       if (method === "setTimeout") {
-        replace(node, `vi.setConfig({ testTimeout: ${node.arguments[0].getText(source)} })`);
+        replace(
+          node,
+          `vi.setConfig({ testTimeout: ${node.arguments[0].getText(source)} })`,
+        );
         count("setTimeout");
         return;
       }
@@ -159,7 +185,9 @@ function rename(file: string, input: string, report: Report) {
     if (
       ts.isArrowFunction(node) &&
       ts.isCallExpression(node.parent) &&
-      /(^(vi|jest)\.fn|\.mockImplementation(Once)?)$/.test(node.parent.expression.getText(source)) &&
+      /(^(vi|jest)\.fn|\.mockImplementation(Once)?)$/.test(
+        node.parent.expression.getText(source),
+      ) &&
       ts.isParenthesizedExpression(node.body) &&
       ts.isObjectLiteralExpression(node.body.expression)
     ) {
@@ -169,7 +197,11 @@ function rename(file: string, input: string, report: Report) {
         end: node.body.expression.getStart(source),
         text: `${ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) ? "async " : ""}function (${params}) { return `,
       });
-      edits.push({ start: node.body.expression.end, end: node.end, text: "; }" });
+      edits.push({
+        start: node.body.expression.end,
+        end: node.end,
+        text: "; }",
+      });
       count("constructible-mock");
     }
     if (
@@ -206,6 +238,13 @@ function rename(file: string, input: string, report: Report) {
     ) {
       replace(node.name, "shouldAdvanceTime");
       count("advanceTimers-option");
+    }
+    if (
+      ts.isPropertyAssignment(node) &&
+      node.name.getText(source) === "doNotFake"
+    ) {
+      replace(node.name, "toNotFake");
+      count("doNotFake-option");
     }
   });
 
@@ -253,7 +292,8 @@ function hoist(file: string, input: string, report: Report) {
   const scan = (node: ts.Node) =>
     walk(node, (n) => {
       if (!ts.isIdentifier(n)) return;
-      if (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) return;
+      if (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)
+        return;
       if (ts.isPropertyAssignment(n.parent) && n.parent.name === n) return;
       const statement = declared.get(n.text);
       if (statement && !needed.has(statement)) {
@@ -278,9 +318,19 @@ function hoist(file: string, input: string, report: Report) {
       ? statement.modifiers?.find((m) => m.kind === ts.SyntaxKind.ExportKeyword)
       : undefined;
     if (modifier && ts.isVariableStatement(statement)) {
-      const names = statement.declarationList.declarations.map((d) => d.name.getText(source));
-      edits.push({ start: modifier.getStart(source), end: modifier.end + 1, text: "" });
-      edits.push({ start: statement.end, end: statement.end, text: `\nexport { ${names.join(", ")} };` });
+      const names = statement.declarationList.declarations.map((d) =>
+        d.name.getText(source),
+      );
+      edits.push({
+        start: modifier.getStart(source),
+        end: modifier.end + 1,
+        text: "",
+      });
+      edits.push({
+        start: statement.end,
+        end: statement.end,
+        text: `\nexport { ${names.join(", ")} };`,
+      });
     }
     if (!ts.isVariableStatement(statement)) {
       report.warnings.push("a mock factory reads a top-level class");
@@ -288,19 +338,27 @@ function hoist(file: string, input: string, report: Report) {
     }
     for (const d of statement.declarationList.declarations) {
       if (!d.initializer) {
-        report.warnings.push(`factory reads uninitialised ${d.name.getText(source)}`);
+        report.warnings.push(
+          `factory reads uninitialised ${d.name.getText(source)}`,
+        );
         continue;
       }
       const loads = new Set<string>();
       walk(d.initializer, (n) => {
         const load = ts.isIdentifier(n) ? imported.get(n.text) : undefined;
         if (load && !ts.isPropertyAccessExpression(n.parent)) loads.add(load);
-        if (load && ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n) {
+        if (
+          load &&
+          ts.isPropertyAccessExpression(n.parent) &&
+          n.parent.expression === n
+        ) {
           loads.add(load);
         }
       });
       const body = d.initializer.getText(source);
-      const wrapped = ts.isObjectLiteralExpression(d.initializer) ? `(${body})` : body;
+      const wrapped = ts.isObjectLiteralExpression(d.initializer)
+        ? `(${body})`
+        : body;
       const awaits = /\bawait\b/.test(body) || loads.size > 0;
       const hoisted = loads.size
         ? `{ ${[...loads].join(" ")} return ${body}; }`
@@ -335,7 +393,9 @@ function imports(file: string, input: string, types: Set<string>) {
       used.add(n.text);
     }
   });
-  const names = [...used].sort().concat([...types].sort().map((t) => `type ${t}`));
+  const names = [...used]
+    .sort()
+    .concat([...types].sort().map((t) => `type ${t}`));
   if (names.length === 0) return input;
   const line = `import { ${names.join(", ")} } from "vitest";\n`;
   // After the docblock, so the environment comment stays first in the file.
@@ -355,8 +415,12 @@ const twinName = (file: string) =>
 /** A local module that uses `jest`, directly or through an import, so it needs a twin too. */
 function helper(from: string, spec: string): string | null {
   if (!/^(\.|@\/__tests__\/)/.test(spec)) return null;
-  const base = spec.startsWith("@/") ? resolve(spec.slice(2)) : resolve(dirname(from), spec);
-  const file = [".ts", ".tsx", "/index.ts"].map((x) => base + x).find((x) => existsSync(x));
+  const base = spec.startsWith("@/")
+    ? resolve(spec.slice(2))
+    : resolve(dirname(from), spec);
+  const file = [".ts", ".tsx", "/index.ts"]
+    .map((x) => base + x)
+    .find((x) => existsSync(x));
   if (!file || !relative(".", file).startsWith("__tests__/")) return null;
   if (/\.test\.tsx?$/.test(file)) return null;
   return relative(".", file);
@@ -386,11 +450,13 @@ function convert(file: string): boolean {
   const awaited = requires(file, input, report);
   const { text, types } = rename(file, awaited, report);
   const output = imports(file, hoist(file, text, report), types);
-  writeFileSync(twinName(file), output);
+  // Vitest prints `%p` literally in a title; `%j` is the closest it has.
+  writeFileSync(twinName(file), output.replace(/%p\b/g, "%j"));
   twins.set(file, twinName(file));
   reports[file] = report;
   return true;
 }
 
-for (const file of readFileSync(listFile, "utf8").split("\n").filter(Boolean)) convert(file);
+for (const file of readFileSync(listFile, "utf8").split("\n").filter(Boolean))
+  convert(file);
 writeFileSync(reportFile, JSON.stringify(reports, null, 2));

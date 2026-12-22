@@ -87,7 +87,7 @@ beforeEach(() => {
   // Only Date is faked: the request/response plumbing keeps real timers.
   vi.useFakeTimers({
     now: NOW,
-    doNotFake: [
+    toNotFake: [
       "hrtime",
       "nextTick",
       "performance",

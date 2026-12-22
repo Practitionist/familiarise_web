@@ -2,7 +2,8 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vitest/config";
 
-const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
+const path = (relative: string) =>
+  fileURLToPath(new URL(relative, import.meta.url));
 
 export default defineConfig({
   oxc: { jsx: { runtime: "automatic" } },
@@ -13,7 +14,12 @@ export default defineConfig({
         find: /^(?:@\/lib\/|(?:\.\.?\/)+lib\/|\.\/)redis-edge$/,
         replacement: path("./__mocks__/redis-edge.ts"),
       },
-      { find: /^server-only$/, replacement: path("./node_modules/next/dist/build/jest/__mocks__/empty.js") },
+      {
+        find: /^server-only$/,
+        replacement: path(
+          "./node_modules/next/dist/build/jest/__mocks__/empty.js",
+        ),
+      },
       { find: /^@\//, replacement: path("./") },
     ],
   },

@@ -417,7 +417,7 @@ describe("claims only uploads that are still dead", () => {
   it("the session moving on between the read-back and the claim: nothing is retired, nothing is deleted", async () => {
     vi.useFakeTimers({
       now: new Date("2026-11-30T12:00:00Z"),
-      doNotFake: ["setTimeout", "clearTimeout"],
+      toNotFake: ["setTimeout", "clearTimeout"],
     });
     try {
       select([pending("a_race", session("race"))]);
