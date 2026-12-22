@@ -480,13 +480,19 @@ export function PlanCheckoutShell({
           selectedOrganizationId,
         ]),
       });
-      // A dead code leaves the order; a re-valued one stays and is read again for the totals.
+      // A dead code leaves the order, a re-valued one is read again, and with no code the plan is.
       if (changed.data.discountRemoved) removeDiscount();
-      else void requoteDiscount();
+      else if (appliedDiscount) void requoteDiscount();
+      else
+        void queryClient.invalidateQueries({
+          queryKey: ["checkout-plan", planId],
+        });
       return true;
     },
     [
-      appliedDiscount?.code,
+      appliedDiscount,
+      planId,
+      queryClient,
       removeDiscount,
       requoteDiscount,
       selectedOrganizationId,
@@ -599,9 +605,12 @@ export function PlanCheckoutShell({
     amount: number;
     currency: string;
   } | null>(null);
-  // Nothing to pay and no credit spent: one confirm button, no payer, method or refund copy.
+  // Nothing to pay and no credit spent, and no refusal asking for more: one confirm button.
   const isFree =
-    pricing.total === 0 && pricing.creditsApplied === 0 && priceChange === null;
+    pricing.total === 0 &&
+    pricing.creditsApplied === 0 &&
+    priceChange === null &&
+    !(requoted && requoted.newTotalPaise > 0);
   // A free order is the buyer's own: a payer picked before the price fell to zero is cleared.
   if (isFree && selectedOrganizationId) setSelectedOrganizationId(null);
 

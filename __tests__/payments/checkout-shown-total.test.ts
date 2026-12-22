@@ -2,9 +2,8 @@
  * @jest-environment node
  */
 
-// A price that moved after the page showed it, and before Pay, is refused with the new total
-// before any order exists: a code turned off or expired is priced as no code, and any charge
-// higher than the page's total is refused. A lower charge goes through.
+// A price that rose after the page showed it is refused with the new total before any order
+// exists; a code turned off or expired is priced as no code, and a lower charge goes through.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -57,8 +56,7 @@ beforeEach(() => {
   arrangeMarketplaceSubscription(LIST_PAISE);
 });
 
-/** Prices the checkout as it is now and judges it against the ₹1,800 the page showed. */
-/** `null` stands for a page that sent no total. */
+/** Prices the checkout now and judges it against `shownTotalPaise`; null is a page that sent none. */
 async function judge(
   shownTotalPaise: number | null = SHOWN_PAISE,
   orgSponsored = false,
@@ -201,15 +199,20 @@ describe("the request field", () => {
   });
 });
 
-it("is judged after the open-order lookup and before a superseded hold is released", () => {
+it("is judged right after pricing, before the buyer-state check, any lock and any release", () => {
   const source = readFileSync(
     path.join(__dirname, "../../lib/payments/checkout/orchestrate.ts"),
     "utf8",
   );
-  const lookup = source.indexOf("await findReusablePendingOrderPayment(");
+  const priced = source.indexOf("await calculateAmountAndValidate(");
   const judged = source.indexOf("assertShownTotalStillHolds({");
-  const released = source.indexOf("await releaseSupersededHolds(");
-  expect(lookup).toBeGreaterThan(-1);
-  expect(judged).toBeGreaterThan(lookup);
-  expect(released).toBeGreaterThan(judged);
+  expect(priced).toBeGreaterThan(-1);
+  expect(judged).toBeGreaterThan(priced);
+  for (const later of [
+    "consumerBuyerStateSchema.parse(validatedData)",
+    "await acquireCheckoutLock(",
+    "await releaseSupersededHolds(",
+  ]) {
+    expect(source.indexOf(later)).toBeGreaterThan(judged);
+  }
 });

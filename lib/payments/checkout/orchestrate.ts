@@ -237,6 +237,20 @@ export async function handleCheckout(
       subscriptionSchedulingPeriod,
     } = priced;
 
+    // Before any lock, order or release: a refused price mints and frees nothing. The rail
+    // cannot change under the lock, so the pre-lock funding decides whether the buyer pays.
+    assertShownTotalStillHolds({
+      amountPaise: amount,
+      currency,
+      discountDropped: priced.discountDropped,
+      shownTotalPaise: validatedData.shownTotalPaise,
+      orgSponsored:
+        !!programAssignmentId &&
+        (fundingSource === "WALLET" ||
+          fundingSource === "INVOICE" ||
+          fundingSource === "LICENSE"),
+    });
+
     // A buyer-paid supply gets a consumer tax invoice, which must carry the
     // buyer's state; org rails and a free order with no credit get none.
     if (
@@ -457,14 +471,6 @@ export async function handleCheckout(
             expectedDiscountCodeId: priced.discountCodeId,
           })
         : { reusable: null, supersede: [] };
-    // Before any superseded hold is released, so a refused price leaves the buyer's open order as it was.
-    assertShownTotalStillHolds({
-      amountPaise: amount,
-      currency,
-      discountDropped: priced.discountDropped,
-      shownTotalPaise: validatedData.shownTotalPaise,
-      orgSponsored: isOrgSponsoredPayment,
-    });
     if (supersededOrders.length > 0) {
       // #1463 — expiring the payment is only half of it; the hold it minted has
       // to come off the calendar in the same transaction or this buyer's next
