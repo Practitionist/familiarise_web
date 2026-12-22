@@ -17,11 +17,7 @@ jest.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockPost(...args),
 }));
 
-// The route's own schema is parsed here; its server clients are not.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/redis", () => ({ __esModule: true }));
-
-import { CaseActionRequestSchema } from "../../lib/support/case-actions";
+import { CaseRefundRecommendSchema } from "../../schemas/support-refund-recommend";
 import { StaffCaseResolution } from "../../components/support/resolution/StaffCaseResolution";
 import type { CaseResolution } from "../../components/support/resolution/resolution-data";
 import { STAFF_REFUND_ROLLING_PAISE } from "../../lib/support/staff-refund-limits";
@@ -72,6 +68,15 @@ let preview = {
   committedPaise: 0,
   roomLeftPaise: null as number | null,
 };
+// A radio measures itself; jsdom has no ResizeObserver.
+beforeAll(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
 const originalFetch = global.fetch;
 const originalUuid = Object.getOwnPropertyDescriptor(
   global.crypto,
@@ -562,7 +567,7 @@ describe("a plan payment's refund priced in sessions", () => {
     fireEvent.click(send);
 
     await waitFor(() => expect(mockPost).toHaveBeenCalled());
-    expect(CaseActionRequestSchema.parse(sentBody())).toMatchObject({
+    expect(CaseRefundRecommendSchema.parse(sentBody())).toMatchObject({
       action: "RECOMMEND_REFUND",
       amountPaise: 50_000,
       purpose: "GOODWILL",
@@ -598,7 +603,7 @@ describe("a plan payment's refund priced in sessions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Recommend refund" }));
 
     await waitFor(() => expect(mockPost).toHaveBeenCalled());
-    const sent = CaseActionRequestSchema.parse(sentBody());
+    const sent = CaseRefundRecommendSchema.parse(sentBody());
     expect(sent).toMatchObject({ sessions: 1, coveredOccurrenceIds: [lost] });
     expect(sent).not.toHaveProperty("purpose");
   });

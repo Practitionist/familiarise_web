@@ -31,6 +31,7 @@ export const REFUND_DOOR_SELECT = {
   originalAmountPaise: true,
   ...REFUNDABLE_BALANCE_SELECT,
   creditUsages: { select: { amountPaise: true } },
+  appointment: { select: { mentorshipId: true } },
 } as const;
 
 type AmountWithStatus = { amountPaise: number; status: string };
@@ -141,16 +142,23 @@ export function refundDoorRefusal(
   return null;
 }
 
+/** A refund as a door was asked for it. */
+export type RefundDoorRequest = {
+  amountPaise?: number;
+  /** An amount or a percentage that pays no named session and no recorded top-up. */
+  moneyOnly?: boolean;
+  purpose?: RefundPurposeChoice;
+};
+
 /**
- * Refuses a refund the door may not take. A key whose refund already went
+ * Refuses a refund the door may not take, or one of an amount on a plan that does not say what it is for. A key whose refund already went
  * through answers with that refund, so the writer replays a retried click; a
  * key spent on another payment or amount throws IDEMPOTENCY_KEY_REUSED.
  */
 export async function assertRefundDoorOpen(
   paymentId: string,
   dedupeKey: string,
-  amountPaise?: number,
-  purpose?: RefundPurposeChoice,
+  { amountPaise, moneyOnly = false, purpose }: RefundDoorRequest = {},
 ): Promise<{ amountPaise: number } | null> {
   const spent = await prisma.refund.findUnique({
     where: { dedupeKey },
@@ -174,24 +182,13 @@ export async function assertRefundDoorOpen(
   }
   const refusal = refundDoorRefusal(payment);
   if (refusal) throw new OpsRefusal(refusal.code, refusal.message);
-  return null;
-}
-
-/** Refuses a refund of an amount on a plan that does not say what it is for, before it is priced or logged. */
-export async function assertPurposeChosen(refund: {
-  paymentId: string;
-  moneyOnly: boolean;
-  purpose: RefundPurposeChoice | undefined;
-}): Promise<void> {
-  const payment = await prisma.payment.findUnique({
-    where: { id: refund.paymentId },
-    select: { appointment: { select: { mentorshipId: true } } },
-  });
   const problem = refundPurposeProblem({
-    ...refund,
-    isPlan: !!payment?.appointment?.mentorshipId,
+    isPlan: !!payment.appointment?.mentorshipId,
+    moneyOnly,
+    purpose,
   });
   if (problem) throw new OpsRefusal(problem.code, problem.message, 400);
+  return null;
 }
 
 /** Refuses a held top-up named on another payment's refund: the writer records it only on its own payment. */

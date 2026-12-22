@@ -321,3 +321,51 @@ it("support cannot name a session that was not lost, or more sessions than it re
     ).rejects.toMatchObject({ code: "INVALID_SESSIONS" });
   }
 });
+
+it.each(["PART_OF_OWED", "GOODWILL"] as const)(
+  "₹500 sent while the learner cancels ends in the same total as one after the other: %s",
+  async (purpose) => {
+    for (let round = 0; round < 3; round += 1) {
+      const plan = await planPaidByWallet();
+
+      const [gift, cancel] = await Promise.all([
+        post(issueDoor, {
+          paymentId: plan.paymentId,
+          amountPaise: GIFT,
+          purpose,
+        }),
+        learnerCancels(plan.learner, plan.appointmentId),
+      ]);
+
+      const { refundOwedPaise } = await prisma.payment.findUniqueOrThrow({
+        where: { id: plan.paymentId },
+        select: { refundOwedPaise: true },
+      });
+      const given = gift.status === 200 ? GIFT : 0;
+      const owed = cancel.status === 200 ? 2 * SHARE : 0;
+      expect(given + owed).toBeGreaterThan(0);
+      expect(
+        (await refundedPaise(plan.paymentId)) + Number(refundOwedPaise ?? 0),
+      ).toBe(purpose === "GOODWILL" ? given + owed : Math.max(given, owed));
+    }
+  },
+);
+
+it("one dialog sent twice, once for each purpose, refunds once under the purpose stored", async () => {
+  const plan = await planPaidByWallet();
+  const idempotencyKey = randomUUID();
+
+  const answers = await Promise.all(
+    (["PART_OF_OWED", "GOODWILL"] as const).map((purpose) =>
+      post(issueDoor, {
+        paymentId: plan.paymentId,
+        amountPaise: GIFT,
+        purpose,
+        idempotencyKey,
+      }),
+    ),
+  );
+
+  expect(answers.filter((a) => a.status === 200)).toHaveLength(1);
+  expect(await refundedPaise(plan.paymentId)).toBe(GIFT);
+});

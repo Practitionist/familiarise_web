@@ -445,8 +445,8 @@ function RecommendForm({
           </legend>
           <p className="text-xs text-muted-foreground">
             A session you tick is not refunded again if the plan is cancelled
-            later. Leave all of them empty when the refund is for other
-            sessions.
+            later. With none ticked, the refund counts for the session this case
+            is about, if it is about one.
           </p>
           {plan.voided.map((o) => (
             <label key={o.id} className="flex items-center gap-2 text-sm">

@@ -43,7 +43,7 @@ import {
   hasRefundablePreview,
   REFUNDABLE_PREVIEW_REQUIRED,
 } from "@/schemas/support-refund-review";
-import { refundPurposeSchema } from "@/schemas/refund-purpose";
+import { CaseRefundRecommendSchema } from "@/schemas/support-refund-recommend";
 import { CaseDecisionSchema } from "@/schemas/support-case-decision";
 import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
@@ -116,23 +116,7 @@ export const CaseActionSchema = z.discriminatedUnion("action", [
   }),
   base.extend({ action: z.literal("CANCEL_EVIDENCE"), requestId: id, reason }),
   CaseDecisionSchema,
-  base.strict().extend({
-    action: z.literal("RECOMMEND_REFUND"),
-    paymentId: id,
-    amountPaise: z.number().int().nonnegative().safe(),
-    reason,
-    /** Cancels the remaining service when executed; by default the seat stays. */
-    releasesSeat: z.boolean().default(false),
-    /**
-     * Plan sessions this remedy removes; the amount must then be their share
-     * of the price, floor(paid × sessions / sessions sold).
-     */
-    sessions: z.number().int().min(1).max(1000).optional(),
-    /** The plan's voided sessions those are; at most `sessions` of them. */
-    coveredOccurrenceIds: z.array(id).max(1000).optional(),
-    /** What a money-only refund on a plan is for; required there, refused anywhere else. */
-    purpose: refundPurposeSchema.optional(),
-  }),
+  CaseRefundRecommendSchema,
   CaseRefundReviewSchema,
   VoidRecommendationSchema,
   ApplyHoldSchema,
@@ -418,6 +402,7 @@ async function casePlanRefund(
 ) {
   const subject = await prisma.supportCaseSubject.findFirst({
     where: { caseId: supportCase.id, subjectType: "PAYMENT" },
+    orderBy: { id: "asc" },
     select: { subjectId: true },
   });
   const { appointmentId } = supportCase;
@@ -1475,7 +1460,14 @@ async function recommendRefundTx(
     select: { id: true },
   });
   if (open) throw openRecommendationError();
-  await assertRefundMeaning(tx, input, creditFunded);
+  const problem = refundPurposeProblem({
+    isPlan: !!linked.appointment?.mentorshipId,
+    moneyOnly: !creditFunded && input.sessions === undefined,
+    purpose: input.purpose,
+  });
+  if (problem) throw new CaseActionError(problem.code, problem.message, 400);
+  if (input.coveredOccurrenceIds?.length)
+    await assertSessionsLost(tx, input, input.coveredOccurrenceIds);
   if (input.sessions !== undefined)
     await assertSessionShare(
       tx,
@@ -1508,24 +1500,17 @@ async function recommendRefundTx(
   return recommendation;
 }
 
-/** A money-only refund on a plan says what it is for; one by session count may name the voided sessions it covers. */
-async function assertRefundMeaning(
+/** The sessions a refund by session count names were voided on this plan, and are no more than it refunds. */
+async function assertSessionsLost(
   tx: Tx,
-  input: ActionInput<"RECOMMEND_REFUND">,
-  creditFunded: boolean,
+  { paymentId, sessions }: ActionInput<"RECOMMEND_REFUND">,
+  covered: readonly string[],
 ) {
-  const covered = input.coveredOccurrenceIds ?? [];
-  const plan = await planRefundBasis(tx, input.paymentId);
-  const problem = refundPurposeProblem({
-    isPlan: plan !== null,
-    moneyOnly: !creditFunded && input.sessions === undefined,
-    purpose: input.purpose,
-  });
-  if (problem) throw new CaseActionError(problem.code, problem.message, 400);
+  const plan = await planRefundBasis(tx, paymentId);
   const voided = new Set(plan?.voided.map((o) => o.id));
   if (
     new Set(covered).size !== covered.length ||
-    covered.length > (input.sessions ?? 0) ||
+    covered.length > (sessions ?? 0) ||
     covered.some((id) => !voided.has(id))
   )
     throw new CaseActionError(

@@ -17,9 +17,9 @@ import {
   refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
-  assertPurposeChosen,
   assertRefundDoorOpen,
   assertTopUpOfPayment,
+  type RefundDoorRequest,
 } from "@/lib/backoffice/refund-eligibility";
 import {
   refundBookingPayment,
@@ -136,8 +136,7 @@ export const POST = withOpsAction(
       const replay = await assertRefundDoorOpen(
         body.paymentId,
         dedupeKey,
-        replayAmount(body),
-        body.purpose,
+        doorRequest(body),
       );
       if (priced?.replay && !replay) throw new RefundReplayExpiredError();
       const answered = (result: BookingRefundResult) => ({
@@ -218,6 +217,22 @@ export const POST = withOpsAction(
   },
 );
 
+/** The refund as the door checks it. */
+const doorRequest = (body: {
+  amountPaise?: number;
+  tierOverridePct?: number;
+  occurrenceId?: string;
+  paysTopUp?: string;
+  purpose?: RefundPurposeChoice;
+}): RefundDoorRequest => ({
+  amountPaise: replayAmount(body),
+  moneyOnly:
+    (body.amountPaise !== undefined || body.tierOverridePct !== undefined) &&
+    !body.occurrenceId &&
+    !body.paysTopUp,
+  purpose: body.purpose,
+});
+
 /** What the run may send; a body naming both an amount and an override runs into the door's own refusal. */
 async function priceIssue(body: {
   paymentId: string;
@@ -228,20 +243,11 @@ async function priceIssue(body: {
   paysTopUp?: string;
   purpose?: RefundPurposeChoice;
 }): Promise<number | PricedRequest> {
-  await assertPurposeChosen({
-    paymentId: body.paymentId,
-    moneyOnly:
-      (body.amountPaise !== undefined || body.tierOverridePct !== undefined) &&
-      !body.occurrenceId &&
-      !body.paysTopUp,
-    purpose: body.purpose,
-  });
   // A refund the door would refuse is refused before it is priced.
   const replay = await assertRefundDoorOpen(
     body.paymentId,
     issueDedupeKey(body),
-    replayAmount(body),
-    body.purpose,
+    doorRequest(body),
   );
   // A matching replay moves no money: the door answers the stored refund.
   if (replay) return { amountPaise: 0, replay: true };

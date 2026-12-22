@@ -178,7 +178,7 @@ A marker still unresolved six hours after its door committed, which is after the
 
 ### A hand refund settles the owed refund
 
-Any refund an operator sends on a payment settles that payment's owed refund as far as it goes. The operator doors (Issue refund and Override the refund amount, the admin single-payment refund, an approved support remedy, and Return credits) call `refundBookingPayment` with `settlesOwedByHand`. In the same Serializable transaction that creates the operator's `Refund` row, `settleOwedByHand` compares the hand refund with what the marker owes. A marker owing the full balance (`refundOwedPaise` null) is read as the refundable balance before the hand refund. The write is a compare-and-swap on the marker key and the owed amount it read, so a concurrent change writes nothing:
+Any refund an operator sends on a payment settles that payment's owed refund as far as it goes, unless the operator marked it as goodwill (below). The operator doors (Issue refund and Override the refund amount, the admin single-payment refund, an approved support remedy, and Return credits) call `refundBookingPayment` with `settlesOwedByHand`. In the same Serializable transaction that creates the operator's `Refund` row, `settleOwedByHand` compares the hand refund with what the marker owes. A marker owing the full balance (`refundOwedPaise` null) is read as the refundable balance before the hand refund. The write is a compare-and-swap on the marker key and the owed amount it read, so a concurrent change writes nothing:
 
 - **The hand refund covers the owed amount.** The marker is cleared, `refundOwedNextAt` included, and the operator sees "The owed ₹Y is fully settled."
 - **The hand refund is smaller.** `refundOwedPaise` drops by the hand refund's amount and the marker stays live, with its attempts and `refundOwedNextAt` unchanged. The operator sees "Settled ₹X of the owed ₹Y; ₹Z still owed and retrying." The next drive refunds only that remainder, still capped by the refundable balance. If the marker has already spent its automatic retries, the note says instead that the rest is still owed and must be refunded by hand, because the sweep no longer picks it up.
@@ -186,6 +186,14 @@ Any refund an operator sends on a payment settles that payment's owed refund as 
 The outcome is recorded on the Refund row as `metadata.settledOwed` (`key`, `reason`, `owedPaise` as stamped, `settledPaise`, `stillOwedPaise`, `note`), returned as `settledOwed`, and shown in the refund dialog.
 
 Worked example: Charlotte's cancel stamped 59,000 paise owed, and the first drive failed. An operator then sends ₹200 (20,000 paise) by hand. The marker drops to 39,000 paise and keeps its next drive at 11:00. The operator reads "Settled ₹200.00 of the owed ₹590.00; ₹390.00 still owed and retrying." At 11:00 the sweep refunds 39,000 paise. Had the operator sent ₹590 or more, the marker would have been cleared and the sweep would send nothing.
+
+**An amount refunded on a mentorship plan says what it is for.** Issue refund, Override the refund amount, the admin single-payment refund and a support remedy by amount all ask, with nothing chosen, and refuse a request without an answer (400 `REFUND_PURPOSE_REQUIRED`; the check is `refundPurposeProblem` in `lib/booking/refund-purpose-choice.ts`). The answer is stored in `Refund.purpose`. It is a column and not a key of `Refund.metadata`, because three money readers decide by it, the support recommendation has to hold it before any refund exists, and the gateway's notes are merged into `metadata` when a refund settles.
+
+- `PART_OF_OWED` is an advance: it settles the owed marker as above, and what it did not settle comes off a later cancel, the plan's end and an outage found after the close.
+- `GOODWILL` is on top: it leaves the owed marker alone, and none of those three take it off.
+- Null (a refund from before the choice, a gateway refund, a refund no person sized) is an advance.
+
+`planAdvancesPaise` and `goodwillPaise` in `lib/booking/plan-advances.ts` are the only readers of that rule. All refunds together still stop at what was paid. For example, on a ₹6,000 plan with ₹3,000 not held, ₹500 of goodwill and then a cancel come to ₹3,500, while ₹4,000 of goodwill leaves ₹2,000 for the cancel. A full refund, a refund of one named session, a recorded top-up and any other booking are not asked, and a choice sent with one is refused (400 `INVALID_BODY`). The purpose changes nothing else: the expert's share, tax, credit note, digest and limits follow the amount as for any refund.
 
 These guards keep this from paying twice or losing the debt:
 

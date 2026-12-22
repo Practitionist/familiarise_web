@@ -126,7 +126,7 @@ async function seedPlan(shape: {
     // The support refund that took those sessions off the plan, already cascaded.
     const amountPaise = BigInt(shape.sessionsRefunded * UNIT);
     const supportCase = await seedCase(buyer.userId);
-    await prisma.refund.create({
+    const refund = await prisma.refund.create({
       data: {
         paymentId: payment.id,
         amountPaise,
@@ -134,19 +134,21 @@ async function seedPlan(shape: {
         refundId: `rfnd_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         cascadedAt: new Date(),
-        supportRecommendation: {
-          create: {
-            caseId: supportCase.id,
-            paymentId: payment.id,
-            proposedById: host.userId,
-            amountPaise,
-            reason: "two sessions the expert missed",
-            sessionsRemoved: shape.sessionsRefunded,
-            isApproved: true,
-            decidedAt: new Date(),
-            decidedById: host.userId,
-          },
-        },
+      },
+    });
+    await prisma.supportFinancialRecommendation.create({
+      data: {
+        caseId: supportCase.id,
+        paymentId: payment.id,
+        proposedById: host.userId,
+        clientActionId: randomUUID(),
+        amountPaise,
+        reason: "two sessions the expert missed",
+        sessionsRemoved: shape.sessionsRefunded,
+        isApproved: true,
+        decidedAt: new Date(),
+        decidedById: host.userId,
+        refundId: refund.id,
       },
     });
   }

@@ -61,9 +61,9 @@ import {
   refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
-  assertPurposeChosen,
   assertRefundDoorOpen,
   assertTopUpOfPayment,
+  type RefundDoorRequest,
 } from "@/lib/backoffice/refund-eligibility";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import {
@@ -80,6 +80,17 @@ function paymentRefundKey(
 ): string {
   return `admin-refund:${actorUserId}:${paymentId}:${idempotencyKey}`;
 }
+
+/** A single-payment refund as the door checks it. */
+const doorRequest = (body: {
+  amountPaise?: number;
+  paysTopUp?: string;
+  purpose?: RefundPurposeChoice;
+}): RefundDoorRequest => ({
+  amountPaise: body.amountPaise,
+  moneyOnly: body.amountPaise !== undefined && !body.paysTopUp,
+  purpose: body.purpose,
+});
 
 const RefundFiltersSchema = z.object({
   status: z.nativeEnum(RefundStatus).optional(),
@@ -301,8 +312,7 @@ async function refundOnePayment(
   const replay = await assertRefundDoorOpen(
     paymentId,
     dedupeKey,
-    body.amountPaise,
-    body.purpose,
+    doorRequest(body),
   );
   if (priced?.replay && !replay) throw new RefundReplayExpiredError();
   const answered = (result: BookingRefundResult) => ({
@@ -518,17 +528,11 @@ const refundDoor = withOpsAction(
     // REFUND is typed for a single payment priced at or above the typed-confirm line, and always for a whole event.
     price: async (body, { actor }) => {
       if (body.paymentId) {
-        await assertPurposeChosen({
-          paymentId: body.paymentId,
-          moneyOnly: body.amountPaise !== undefined && !body.paysTopUp,
-          purpose: body.purpose,
-        });
         // A refund the door would refuse is refused before it is priced.
         const replay = await assertRefundDoorOpen(
           body.paymentId,
           paymentRefundKey(actor.userId, body.paymentId, body.idempotencyKey),
-          body.amountPaise,
-          body.purpose,
+          doorRequest(body),
         );
         // A matching replay moves no money: the door answers the stored refund.
         if (replay) return { amountPaise: 0, replay: true };

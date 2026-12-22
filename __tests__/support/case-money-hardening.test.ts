@@ -191,6 +191,8 @@ function recommendation(over: Row = {}): Row {
     decidedById: null,
     isApproved: null,
     releasesSeat: false,
+    purpose: null,
+    coveredOccurrenceIds: [],
     voidedAt: null,
     refundId: null,
     refund: null,
