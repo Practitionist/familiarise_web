@@ -111,7 +111,7 @@ const PROBES: Probe[] = [
   [
     "an ESM package (zod)",
     () => !("zzProbe" in z.config()),
-    () => z.config(Object.assign({}, { zzProbe: 1 })),
+    () => Object.assign(z.config(), { zzProbe: 1 }),
   ],
 ];
 
