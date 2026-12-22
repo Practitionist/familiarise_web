@@ -25,6 +25,7 @@ jest.mock("../../../lib/novu", () =>
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
+import { ownPlansAtCheckout } from "../../../lib/payments/checkout/subscription-demand";
 
 /** A 10% code, so the second tab's total differs from the open order's. */
 async function tenPercentOff() {
@@ -147,6 +148,46 @@ describe("a webinar", () => {
 });
 
 describe("a mentorship", () => {
+  it("the page's read of the buyer's own plan says what checkout answers: an open hold resumes, a paid plan is refused", async () => {
+    const { planId } = await seedMentorshipPlan();
+    const buyer = await seedBuyer();
+    const page = () =>
+      ownPlansAtCheckout(prisma, { userId: buyer.userId, planId });
+    const opened = await handleCheckout(
+      mentorshipCheckout(planId),
+      buyer.userId,
+    );
+
+    const onHold = await page();
+    expect(onHold.subscriptionIds).toHaveLength(1);
+    expect(onHold.alreadyHeld).toBeNull();
+    const again = await handleCheckout(
+      mentorshipCheckout(planId),
+      buyer.userId,
+    );
+    expect(again.paymentIntent.id).toBe(opened.paymentIntent.id);
+
+    await prisma.payment.updateMany({
+      where: { paymentIntent: opened.paymentIntent.id },
+      data: { paymentStatus: "SUCCEEDED" },
+    });
+    const paid = await page();
+    expect(paid.subscriptionIds).toEqual(onHold.subscriptionIds);
+    const refusal = await refusalOf(
+      handleCheckout(mentorshipCheckout(planId), buyer.userId),
+    );
+    expect(refusal).toMatchObject({
+      code: "SUBSCRIPTION_ALREADY_ACTIVE",
+      message: paid.alreadyHeld,
+    });
+
+    // Another buyer sees none of it.
+    const other = await seedBuyer();
+    await expect(
+      ownPlansAtCheckout(prisma, { userId: other.userId, planId }),
+    ).resolves.toEqual({ subscriptionIds: [], alreadyHeld: null });
+  });
+
   it("whose expert is full without this buyer refuses the second tab and keeps the open order", async () => {
     const { host, planId } = await seedMentorshipPlan();
     const buyer = await seedBuyer();
