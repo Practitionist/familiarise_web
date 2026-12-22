@@ -1,8 +1,14 @@
 import prisma, { type Tx } from "@/lib/prisma";
-import type { OrgRole, PaymentStatus } from "@prisma/client";
+import type {
+  AppointmentStatus,
+  OrgRole,
+  PaymentStatus,
+  ScheduledEventStatus,
+} from "@prisma/client";
 
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { CANCELLABLE_FROM } from "@/lib/booking/transitions";
 import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 
 /** What the funding org may do to one of its bookings as the payer. */
@@ -60,6 +66,33 @@ export function canActForOrg(
   action: OrgActorAction,
 ): boolean {
   return !!role && hasOrgPermission({ role }, ACTION_GRANT[action]);
+}
+
+/**
+ * Whether an organisation's member may cancel this booking from its page, by the cancel route's
+ * two rules: the funding organisation on a 1:1 it paid for, or a catalog manager of the
+ * organisation that owns the plan, on any booking of the plan and whoever paid.
+ */
+export function mayCancelForOrg(
+  member: Parameters<typeof hasOrgPermission>[0] & { role: OrgRole },
+  booking: {
+    /** The 1:1 or mentorship status; null for any other kind. */
+    status: AppointmentStatus | null;
+    eventStatus: ScheduledEventStatus | null;
+    fundedByOrg: boolean;
+    onOrgPlan: boolean;
+  },
+): boolean {
+  const { status, eventStatus, fundedByOrg, onOrgPlan } = booking;
+  const openOneToOne = status !== null && CANCELLABLE_FROM.includes(status);
+  if (openOneToOne && fundedByOrg && canActForOrg(member.role, "cancel")) {
+    return true;
+  }
+  return (
+    onOrgPlan &&
+    (openOneToOne || eventStatus === "SCHEDULED") &&
+    hasOrgPermission(member, "catalog.manage")
+  );
 }
 
 /**

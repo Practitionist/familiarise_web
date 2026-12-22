@@ -217,7 +217,7 @@ Never 5:00 pm or 7:00 pm for H3.
 
 **Expect:** the line for a week in EDT says "EDT (UTC−04:00)"; for B2's week after 28 March, "GMT+1 (UTC+01:00)". The week that holds the change names both: "EST (UTC-05:00) and EDT (UTC-04:00)".
 
-**Probe further:** the booking dialog's own line (one time on one day) still names today's offset: record it if the picked date is in the other half of the year.
+**Probe further:** the booking dialog names today's offset until a time is picked, then that time's offset. The old label after a pick is a **BUG** (P3).
 
 ## TZ-32 — A weekly row without local columns is refused, not guessed (optional)
 

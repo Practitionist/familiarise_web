@@ -462,8 +462,12 @@ Challenge page (`/auth/two-factor`) codes:
   [rate-limiting-and-abuse.md §7](./rate-limiting-and-abuse.md#7-accepted-risks).
 - Security notices (`hooks.after` → `notifySecurityEvents`,
   `lib/auth/security-event-hook.ts`): passkey added, backup codes regenerated,
-  backup code used (with the count left) and 2FA lockout. Enrolment and admin
-  reset send theirs from `user.update.after` and the reset route.
+  backup code used (with the count left) and 2FA lockout at sign-in. Enrolment
+  sends its own from `user.update.after`. These follow a write Better Auth has
+  already committed, so a request that dies in between loses the notice. An
+  admin reset and a lockout by a wrong step-up code are our own writes, and
+  stage theirs in the same transaction (`stageSecurityEvent`,
+  `lib/auth/stage-security-event.ts`).
 
 ### 5.4 Passkey sign-in (operators)
 

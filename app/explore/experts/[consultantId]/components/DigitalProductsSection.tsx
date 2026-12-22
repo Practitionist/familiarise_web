@@ -75,12 +75,8 @@ export function DigitalProductsSection({
                       gstRegistered={gstRegistered}
                     />
                   </span>
-                  {product.rating && (
-                    <>
-                      {" · "}
-                      <RatingBadge rating={product.rating} />
-                    </>
-                  )}
+                  {" · "}
+                  <RatingBadge rating={product.rating} />
                 </p>
               </div>
             </Link>

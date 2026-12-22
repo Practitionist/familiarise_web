@@ -22,29 +22,27 @@ export async function isTwoFactorLocked(
   return !!row?.lockedUntil && row.lockedUntil.getTime() > now.getTime();
 }
 
-/** Counts one wrong code; locks the account once the budget is spent. */
+/** Counts one wrong code; locks the account once the budget is spent and returns when that lock ends. */
 export async function recordTwoFactorFailure(
   db: PrismaLike,
   userId: string,
   now = new Date(),
-): Promise<void> {
+): Promise<Date | null> {
   const row = await db.twoFactor.update({
     where: { userId },
     data: { failedVerificationCount: { increment: 1 } },
     select: { failedVerificationCount: true },
   });
-  if (row.failedVerificationCount >= TWO_FACTOR_MAX_FAILED_ATTEMPTS) {
-    await db.twoFactor.updateMany({
-      where: {
-        userId,
-        failedVerificationCount: { gte: TWO_FACTOR_MAX_FAILED_ATTEMPTS },
-      },
-      data: {
-        lockedUntil: new Date(now.getTime() + TWO_FACTOR_LOCK_MS),
-        failedVerificationCount: 0,
-      },
-    });
-  }
+  if (row.failedVerificationCount < TWO_FACTOR_MAX_FAILED_ATTEMPTS) return null;
+  const lockedUntil = new Date(now.getTime() + TWO_FACTOR_LOCK_MS);
+  const { count } = await db.twoFactor.updateMany({
+    where: {
+      userId,
+      failedVerificationCount: { gte: TWO_FACTOR_MAX_FAILED_ATTEMPTS },
+    },
+    data: { lockedUntil, failedVerificationCount: 0 },
+  });
+  return count > 0 ? lockedUntil : null;
 }
 
 /** A correct code resets the consecutive-failure count. */

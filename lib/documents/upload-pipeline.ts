@@ -26,6 +26,8 @@ import {
 } from "./document-review";
 import { MAX_FILE_BYTES, validateUploadFile } from "./file-policy";
 import { newId } from "@/lib/ids/new-id";
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
+import { stageDocumentAdded } from "./document-notify";
 
 /**
  * Presign-then-commit for session documents. The browser PUTs bytes to
@@ -266,8 +268,9 @@ export async function commitDocumentUpload(args: {
   input: DocumentCommitInput;
 }): Promise<{
   document: AppointmentDocument;
-  party: DocumentParty;
   replayed: boolean;
+  /** The other side's notice, staged with the row; null on a replay, which is the same document. */
+  notice: StagedNotificationBundle | null;
 }> {
   const { appointmentId, userId, input } = args;
   const parentDocumentId = input.parentDocumentId ?? null;
@@ -286,7 +289,7 @@ export async function commitDocumentUpload(args: {
     input.storagePath,
   );
   if (committed) {
-    return { document: committed, party: preflight, replayed: true };
+    return { document: committed, replayed: true, notice: null };
   }
 
   try {
@@ -311,7 +314,7 @@ export async function commitDocumentUpload(args: {
                 userId,
               );
               if (!party) throw new FileRouteError("NOT_FOUND");
-              return { document: replayed, party, replayed: true };
+              return { document: replayed, replayed: true, notice: null };
             }
             const party = await requireWritableParty(tx, appointmentId, userId);
             const slot = await resolveDocumentThreadSlot(tx, {
@@ -332,7 +335,11 @@ export async function commitDocumentUpload(args: {
                 versionNo: slot.versionNo,
               }),
             });
-            return { document, party, replayed: false };
+            return {
+              document,
+              replayed: false,
+              notice: await stageDocumentAdded(tx, party, document),
+            };
           }),
         ),
       (outcome) => (outcome.replayed ? "replayed" : "written"),
