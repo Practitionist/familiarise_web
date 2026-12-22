@@ -264,8 +264,58 @@ describe("a plan page's paging while anonymous reviews are withheld", () => {
   });
 });
 
+type OneToOneKind = "consultation" | "mentorship" | "trial";
+
+/** A paid 1:1 booking of a new learner on a consultation or mentorship plan (a trial hangs off a mentorship plan), and its review. */
+async function oneToOnePlanReview(
+  tx: Tx,
+  hostId: string,
+  kind: OneToOneKind,
+  plan: { visibility: "PUBLIC" | "ORG_ONLY"; archivedAt?: Date },
+  rating: number,
+): Promise<string> {
+  const who = await learner(tx);
+  const planId = randomUUID();
+  await relaxedInsert(
+    tx,
+    kind === "consultation" ? "ConsultationPlan" : "MentorshipPlan",
+    { id: planId, expertProfileId: hostId, ...plan },
+  );
+  const appointmentId = randomUUID();
+  if (kind === "trial") {
+    await relaxedInsert(tx, "Appointment", { id: appointmentId });
+    await relaxedInsert(tx, "Trial", {
+      id: randomUUID(),
+      mentorshipPlanId: planId,
+      appointmentId,
+    });
+  } else {
+    const bookingId = randomUUID();
+    await relaxedInsert(
+      tx,
+      kind === "consultation" ? "Consultation" : "Mentorship",
+      { id: bookingId, [`${kind}PlanId`]: planId },
+    );
+    await relaxedInsert(tx, "Appointment", {
+      id: appointmentId,
+      [`${kind}Id`]: bookingId,
+    });
+  }
+  await pay(tx, who.userId, appointmentId, { amountPaise: PRICE });
+  const reviewId = randomUUID();
+  await relaxedInsert(tx, "ExpertReview", {
+    id: reviewId,
+    rating,
+    expertProfileId: hostId,
+    learnerProfileId: who.id,
+    appointmentId,
+    track: "ONE_TO_ONE",
+  });
+  return reviewId;
+}
+
 describe("an organisation-only plan's reviews on the expert's public readers", () => {
-  it("leave the expert's list, breakdown and count but keep counting in the score; an archived plan's review stays listed; 1:1 and plan-less reviews are untouched", async () => {
+  it("of every plan type leave the expert's list, breakdown and count but keep counting in the score; an archived plan's review stays listed; a public 1:1 and a plan-less review are untouched", async () => {
     const out = await inRolledBackTransaction(async (tx) => {
       const hostId = await expert(tx);
       const [orgOnly] = await planRuns(tx, hostId, "webinar", 1);
@@ -298,6 +348,34 @@ describe("an organisation-only plan's reviews on the expert's public readers", (
         oneToOne: (await oneToOne(tx, hostId, 4, { amountPaise: PRICE }))
           .reviewId,
         planless: randomUUID(),
+        orgOnlyConsultation: await oneToOnePlanReview(
+          tx,
+          hostId,
+          "consultation",
+          { visibility: "ORG_ONLY" },
+          1,
+        ),
+        orgOnlyMentorship: await oneToOnePlanReview(
+          tx,
+          hostId,
+          "mentorship",
+          { visibility: "ORG_ONLY" },
+          1,
+        ),
+        orgOnlyTrial: await oneToOnePlanReview(
+          tx,
+          hostId,
+          "trial",
+          { visibility: "ORG_ONLY" },
+          1,
+        ),
+        archivedConsultation: await oneToOnePlanReview(
+          tx,
+          hostId,
+          "consultation",
+          { visibility: "PUBLIC", archivedAt: NOW },
+          5,
+        ),
       };
       await relaxedInsert(tx, "ExpertReview", {
         id: ids.planless,
@@ -332,12 +410,13 @@ describe("an organisation-only plan's reviews on the expert's public readers", (
         out.ids.open,
         out.ids.oneToOne,
         out.ids.planless,
+        out.ids.archivedConsultation,
       ]),
     );
-    expect(out.summary.breakdown).toEqual({ 5: 1, 4: 1, 3: 1, 2: 1, 1: 0 });
-    expect(out.count).toBe(4);
-    // The four paid reviewers, the organisation-only one included; the plan-less review has no booking.
-    expect(out.person.ratedReviewerCount).toBe(4);
+    expect(out.summary.breakdown).toEqual({ 5: 2, 4: 1, 3: 1, 2: 1, 1: 0 });
+    expect(out.count).toBe(5);
+    // Every paid reviewer counts, the four organisation-only ones (webinar, consultation, mentorship, trial) included; the plan-less review has no booking.
+    expect(out.person.ratedReviewerCount).toBe(8);
     // Past the plan page's own gate a member still reads it.
     expect(out.memberPage.firstPage.reviews.map((r) => r.id)).toEqual([
       out.ids.orgOnly,
