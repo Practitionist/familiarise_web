@@ -37,6 +37,8 @@ type ClientClassRegistrationProps = {
   waitlistEnabled: boolean;
   /** #1819 — the batch this card sells: the first joinable one, else the first. */
   batch?: BatchCard;
+  /** The zone the rest of the page prints in. */
+  zone: string;
 };
 
 export function ClientClassRegistration({
@@ -47,6 +49,7 @@ export function ClientClassRegistration({
   viewerUserId,
   waitlistEnabled,
   batch,
+  zone,
 }: ClientClassRegistrationProps) {
   const { id: classId, pricePaise, classes } = plan;
   const batchClass =
@@ -57,12 +60,10 @@ export function ClientClassRegistration({
   const { formatBuyerPriceLabel } = useBuyerPrice();
   useRefreshOnViewerChange(viewerUserId);
 
-  // Defer auth + timezone until after hydration to avoid mismatch
+  // Defer auth until after hydration to avoid mismatch
   const [hasMounted, setHasMounted] = useState(false);
-  const [userTimeZone, setUserTimeZone] = useState("UTC");
   useEffect(() => {
     setHasMounted(true);
-    setUserTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
   }, []);
 
   const isLoggedIn = hasMounted && !!session?.user;
@@ -151,7 +152,7 @@ export function ClientClassRegistration({
         <CardContent>
           <p className="text-muted-foreground mb-4">
             {startDate
-              ? `Class starts on ${formatInViewerZone(new Date(startDate), userTimeZone, "MMMM d, yyyy 'at' h:mm a zzz")}`
+              ? `Class starts on ${formatInViewerZone(new Date(startDate), zone, "MMMM d, yyyy 'at' h:mm a zzz")}`
               : "Start date to be announced"}
           </p>
           {isFull && (
@@ -204,7 +205,7 @@ export function ClientClassRegistration({
           </div>
           <p className="text-sm text-muted-foreground mb-4">
             {startDate
-              ? `Class starts on ${formatInViewerZone(new Date(startDate), userTimeZone, "MMMM d, yyyy 'at' h:mm a zzz")}`
+              ? `Class starts on ${formatInViewerZone(new Date(startDate), zone, "MMMM d, yyyy 'at' h:mm a zzz")}`
               : "Start date to be announced"}
           </p>
           <p className="text-sm text-muted-foreground">
@@ -226,7 +227,7 @@ export function ClientClassRegistration({
         <CardContent>
           <p className="text-sm text-muted-foreground mb-4">
             {startDate
-              ? `Class starts on ${formatInViewerZone(new Date(startDate), userTimeZone, "MMMM d, yyyy 'at' h:mm a zzz")}`
+              ? `Class starts on ${formatInViewerZone(new Date(startDate), zone, "MMMM d, yyyy 'at' h:mm a zzz")}`
               : "Start date to be announced"}
           </p>
           <Badge
@@ -260,7 +261,7 @@ export function ClientClassRegistration({
       <CardContent>
         <p className="text-sm text-muted-foreground mb-4">
           {startDate
-            ? `Class starts on ${formatInViewerZone(new Date(startDate), userTimeZone, "MMMM d, yyyy 'at' h:mm a zzz")}`
+            ? `Class starts on ${formatInViewerZone(new Date(startDate), zone, "MMMM d, yyyy 'at' h:mm a zzz")}`
             : "Start date to be announced"}
         </p>
         <p className="text-sm text-muted-foreground">{CLASS_LEAVE_RULE}</p>

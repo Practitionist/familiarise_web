@@ -174,7 +174,7 @@ describe("replayByIdempotencyKey × fingerprint", () => {
     },
   );
 
-  it("hands a lapsed hold back with its past deadline, which the client refuses to open", async () => {
+  it("refuses a lapsed hold, so the client starts a new attempt", async () => {
     const fp = checkoutRequestFingerprint(base);
     const lapsedAt = new Date(Date.now() - 60_000);
     findFirst.mockResolvedValueOnce({
@@ -185,9 +185,6 @@ describe("replayByIdempotencyKey × fingerprint", () => {
     const result = await replayByIdempotencyKey("user-1", "key-1", fp);
     expect(
       result && result !== "fingerprint-mismatch" && (await result.json()),
-    ).toMatchObject({
-      reused: true,
-      holdExpiresAt: lapsedAt.toISOString(),
-    });
+    ).toMatchObject({ errorType: "CHECKOUT_HOLD_EXPIRED" });
   });
 });

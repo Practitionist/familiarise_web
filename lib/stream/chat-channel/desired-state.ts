@@ -45,6 +45,8 @@ export const CHAT_CHANNEL_RECORD_SELECT = {
   frozenAt: true,
   frozenReason: true,
   purgedAt: true,
+  purgeStartedAt: true,
+  purgeTaskId: true,
   streamCreatedAt: true,
   createdAt: true,
 } satisfies Prisma.ChatChannelSelect;

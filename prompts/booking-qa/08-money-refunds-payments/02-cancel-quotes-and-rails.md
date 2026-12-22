@@ -36,20 +36,20 @@ The preview is `GET /api/appointments/[aid]/cancel/preview`. Its 1:1 body has `r
 
 **Probe further:** does the cancel dialog's sentence change at the same instant as the number? Does it say "50 % because it's less than 24 hours away" or just a figure?
 
-## MO-17 — An old client with no `expectedRefundPaise` is unbound; a credit mismatch is refused `[local]`
+## MO-17 — A paid cancel with no `expectedRefundPaise` is refused; a credit mismatch is refused `[local]`
 
-**Why it matters:** the bound quote is the fix for "the dialog said X, I got Y"; the unbound path must still charge the server's own figure.
+**Why it matters:** the bound quote is the fix for "the dialog said X, I got Y"; a paid cancel that names no figure must never go through.
 
 **Setup:** two B1 bookings at ≥ 24 h (salvaged from old 016 Phase 2.3).
 
 **Steps:**
 
-1. Cancel booking 1 with body `{ "notes": "qa-MO-17" }` (no expected figure).
+1. Cancel booking 1 with body `{ "notes": "qa-MO-17" }` (no expected figure), then again with the `refundPaise` it answered as `expectedRefundPaise`.
 2. On a credit-funded booking (MO-08 step 2, if it exists) cancel with `expectedCreditRestoresInFull: false` while the preview says `true`.
 
-**Expect:** step 1: `200`, refund = the preview's figure, `rail: "GATEWAY"` in the response, one `Refund` row `cancel:<aid>:<pid>`. Step 2: `409` `REFUND_QUOTE_CHANGED` "The refund for this booking has changed since you saw it. Check the new amount and confirm again." and nothing committed (R-03 status unchanged, no `Refund`, `refundOwedKey` null).
+**Expect:** step 1: first `409` `REFUND_QUOTE_REQUIRED` "Check the refund for this booking, then confirm again." with `refundPaise` = the preview's figure and nothing committed (R-03 status unchanged, no `Refund`, `refundOwedKey` null); then `200`, refund = that figure, `rail: "GATEWAY"` in the response, one `Refund` row `cancel:<aid>:<pid>`. Step 2: `409` `REFUND_QUOTE_CHANGED` "The refund for this booking has changed since you saw it. Check the new amount and confirm again." and nothing committed (R-03 status unchanged, no `Refund`, `refundOwedKey` null).
 
-**Probe further:** the bound-quote 409 for a changed **amount** is CO-75; don't repeat. Does the UI re-open the dialog with the new figure after the 409, or show a toast only?
+**Probe further:** block the preview request in DevTools and open the cancel dialog as the learner, the expert and an organisation operator: none can cancel the paid booking, and "Try again" loads the figure once the request is unblocked. A host's webinar or class cancel still works with the preview blocked. A free (₹0) booking still cancels with no figure. The bound-quote 409 for a changed **amount** is CO-75; don't repeat. Does the UI re-open the dialog with the new figure after the 409, or show a toast only?
 
 ## MO-18 — A capture that lands after an unpaid quote re-quotes instead of cancelling
 

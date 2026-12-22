@@ -5,7 +5,7 @@ import { CancellationReasonEnum } from "./enums";
 export const CancelAppointmentSchema = z.object({
   reason: CancellationReasonEnum.optional(),
   notes: z.string().optional(),
-  /** The refund the dialog showed; a different server quote answers 409. Optional for N-1 clients. */
+  /** The refund the dialog showed; a different server quote answers 409, as does its absence on a paid 1:1 booking or plan. */
   expectedRefundPaise: z.number().int().nonnegative().optional(),
   /** The credits rail's all-or-nothing answer the dialog showed. */
   expectedCreditRestoresInFull: z.boolean().optional(),
@@ -13,9 +13,9 @@ export const CancelAppointmentSchema = z.object({
   expectedPaid: z.boolean().optional(),
 });
 
-/** The 409 a cancel answers when its quote no longer matches the one the dialog showed. */
+/** The 409 a cancel answers when the click confirmed another refund than its quote, or none. */
 export const RefundQuoteChangedSchema = z.object({
-  code: z.literal("REFUND_QUOTE_CHANGED"),
+  code: z.enum(["REFUND_QUOTE_CHANGED", "REFUND_QUOTE_REQUIRED"]),
   refundPaise: z.number(),
   refundPct: z.number(),
   creditRestoresInFull: z.boolean(),

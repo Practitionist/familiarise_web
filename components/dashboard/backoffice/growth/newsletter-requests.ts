@@ -120,7 +120,7 @@ export function campaignCountsLine(campaign: {
   queued: number;
   sent: number;
   failed: number;
-  unconfirmed?: number;
+  unconfirmed: number;
   skipped: { reason: string; count: number }[];
 }): string {
   const byLabel = new Map<string, number>();

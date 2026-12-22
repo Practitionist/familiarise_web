@@ -120,6 +120,41 @@ const MAX_AVAILABILITY_WINDOW_DAYS = 32;
 const MAX_AVAILABILITY_WINDOW_MS =
   MAX_AVAILABILITY_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
+/** Unbroken time some co-host has not published; `hostClosed` says it is not a cell of the host's own hours. */
+interface CoHostClosedRun {
+  startsAt: string;
+  endsAt: string;
+  outsideCoHostHours: true;
+  hostClosed: true;
+}
+
+/** The half-hours of [start, end) that `covered` rejects, joined into runs. */
+function closedRuns(
+  start: Date,
+  end: Date,
+  covered: (start: Date, end: Date) => boolean,
+): CoHostClosedRun[] {
+  const runs: CoHostClosedRun[] = [];
+  let runStart: number | null = null;
+  const first = Math.floor(start.getTime() / THIRTY_MIN_MS) * THIRTY_MIN_MS;
+  for (let t = first; t <= end.getTime(); t += THIRTY_MIN_MS) {
+    const closed =
+      t < end.getTime() && !covered(new Date(t), new Date(t + THIRTY_MIN_MS));
+    if (closed) {
+      runStart ??= t;
+    } else if (runStart !== null) {
+      runs.push({
+        startsAt: new Date(runStart).toISOString(),
+        endsAt: new Date(t).toISOString(),
+        outsideCoHostHours: true,
+        hostClosed: true,
+      });
+      runStart = null;
+    }
+  }
+  return runs;
+}
+
 /** A missing or soft-deleted consultant publishes nothing. */
 function consultantGone() {
   return NextResponse.json(
@@ -232,6 +267,9 @@ export async function GET(
     const requestedConsulteeUserId = searchParams.get("consulteeUserId");
     const webinarId = searchParams.get("webinarId");
     const classId = searchParams.get("classId");
+    // A picker that lets the host go outside their own hours must still know
+    // which of that time a co-host has closed.
+    const wantsCoHostClosed = searchParams.get("coHostClosed") === "1";
     const requestedSubscriptionId = searchParams.get("mentorshipId");
     // The purpose picks the lead time the cells honour (`leadMsFor`), so the
     // grid never paints free what the writer for that purpose refuses.
@@ -666,6 +704,7 @@ export async function GET(
               : null,
           quotaFold: quotaSubject?.fold ?? null,
           excludedAppointmentId,
+          coHostClosed: wantsCoHostClosed,
         })
       : null;
     const ifNoneMatchHeader =
@@ -1123,6 +1162,7 @@ export async function GET(
         (Array.isArray(ch.availabilityWindowsWeekly) ||
           Array.isArray(ch.availabilityWindowsCustom)),
     );
+    const coHostClosed: CoHostClosedRun[] = [];
     if (coHostsWithSchedule.length > 0) {
       const weeklyCoverageByCoHost = new Map(
         coHostsWithSchedule.map((ch) => {
@@ -1153,6 +1193,14 @@ export async function GET(
             new Date(c.startsAt) <= slotStart && new Date(c.endsAt) >= slotEnd,
         );
       };
+
+      if (wantsCoHostClosed) {
+        coHostClosed.push(
+          ...closedRuns(startDate, cellsEnd, (s, e) =>
+            coHostsWithSchedule.every((ch) => isCoveredByCoHost(s, e, ch)),
+          ),
+        );
+      }
 
       for (const slot of Object.values(slotsByDate).flat()) {
         if (slot.isAllocated) continue;
@@ -1293,10 +1341,19 @@ export async function GET(
       }
     }
 
+    const data: Record<string, (SlotTimingWithOverlap | CoHostClosedRun)[]> =
+      slotsByDate;
+    if (coHostClosed.length > 0) {
+      const loc = makeLocalizer(timezone);
+      for (const run of coHostClosed) {
+        (data[loc.dateKey(new Date(run.startsAt))] ??= []).push(run);
+      }
+    }
+
     return NextResponse.json(
       quotaSource
-        ? { data: slotsByDate, quota: quotaSource.quota, leadMs }
-        : { data: slotsByDate, leadMs },
+        ? { data, quota: quotaSource.quota, leadMs }
+        : { data, leadMs },
       {
         status: 200,
         headers: {
