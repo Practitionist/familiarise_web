@@ -112,6 +112,7 @@ import {
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
 import { sessionNumberRefunded } from "./session-number-refunds";
 import { liveLearnerSeat } from "./participants";
+import { assertClassDailyCap } from "./class-daily-cap";
 
 // Lives with the miss predicates so light readers (Home, #1527) skip this module.
 export { MAKEUP_WINDOW_DAYS };
@@ -1087,6 +1088,24 @@ export async function scheduleClassMakeUp(
                 refusal ?? MAKEUP_SOURCE_MISSING,
               );
             }
+            // A make-up counts toward its day like every session of the class, in the series move's zone.
+            const classRow = await tx.class.findUnique({
+              where: { id: hosted.cls.id },
+              select: { schedulingTimezone: true },
+            });
+            if (!classRow) {
+              throw new BookingRuleError(
+                "MAKEUP_WINDOW_LAPSED",
+                MAKEUP_SOURCE_MISSING,
+              );
+            }
+            await assertClassDailyCap(
+              tx,
+              appointmentId,
+              { movingIds: [], starts: [startsAt] },
+              classRow.schedulingTimezone,
+              "Pick another day for the make-up.",
+            );
             const endsAt = new Date(
               startsAt.getTime() +
                 (source.endsAt.getTime() - source.startsAt.getTime()),

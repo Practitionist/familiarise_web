@@ -252,13 +252,40 @@ export interface DayOptionsInput {
   heldStarts?: ReadonlySet<number>;
   allowedStartMs?: number;
   allowedEndMs?: number;
+  /** Days (`yyyy-MM-dd` in `zone`) on which the event takes no more sessions; no start on them is offered. */
+  fullDays?: FullDays;
+}
+
+/** The days an event's own daily cap has filled, keyed in the event's scheduling zone. */
+export interface FullDays {
+  zone: string;
+  days: ReadonlySet<string>;
 }
 
 const nextCalendarDay = (day: Date) =>
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, 12);
 
-/** The options of one calendar date (local noon, read in `zone`) for either audience. */
+/** The options of one calendar date (local noon, read in `zone`) for either audience, less the starts on a full day. */
 export function optionsForDay(
+  day: Date,
+  input: DayOptionsInput,
+  hostAtoms?: ReadonlyMap<number, boolean>,
+): SingleSessionOption[] {
+  const { fullDays } = input;
+  const options = everyOptionOfDay(day, input, hostAtoms);
+  if (!fullDays) return options;
+  return options.filter(
+    (option) =>
+      !fullDays.days.has(
+        ScheduleCalculationService.dayKey(
+          new Date(option.startMs),
+          fullDays.zone,
+        ),
+      ),
+  );
+}
+
+function everyOptionOfDay(
   day: Date,
   input: DayOptionsInput,
   hostAtoms?: ReadonlyMap<number, boolean>,

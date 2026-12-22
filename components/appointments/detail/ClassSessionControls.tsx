@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +23,7 @@ import { formatForViewer } from "@/lib/time/viewer-zone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
 import { makeUpOf } from "@/lib/appointments/stored-session-numbers";
+import { fullClassDays } from "@/lib/booking/class-day-counts";
 
 import {
   SessionConfirmDialog,
@@ -46,6 +47,7 @@ export interface ClassSessionRow {
   outcomeConfirmedAt?: NullableDate;
   seatsSettledAt?: NullableDate;
   deletedAt?: NullableDate;
+  isTentative?: boolean | null;
 }
 
 const MAKEUP_WINDOW_DAYS = 14;
@@ -108,6 +110,7 @@ export function useClassSessionActions({
   sessions,
   role,
   liveSeats,
+  schedulingZone,
   unitLabel,
   onChanged,
 }: Readonly<{
@@ -120,6 +123,8 @@ export function useClassSessionActions({
   role: "consultant" | "consultee";
   /** Live learner seats on the class; with none there is no session cancel, the class is re-planned. */
   liveSeats: number;
+  /** The class's scheduling zone, which its two-sessions-a-day cap is counted in. */
+  schedulingZone: string | null;
   /** The seat's per-session amount, e.g. "₹1,000"; null when unknown. */
   unitLabel: string | null;
   onChanged: () => void;
@@ -135,6 +140,17 @@ export function useClassSessionActions({
   >({});
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const [makeUpFor, setMakeUpFor] = useState<string | null>(null);
+  // The days the class already meets twice: the make-up door refuses a third session.
+  const fullDays = useMemo(
+    () =>
+      schedulingZone
+        ? {
+            zone: schedulingZone,
+            days: fullClassDays(sessions, schedulingZone),
+          }
+        : undefined,
+    [sessions, schedulingZone],
+  );
   const base = `/api/appointments/${appointmentId}/occurrences`;
   const done = (title: string) => () => {
     toast({ title });
@@ -290,6 +306,7 @@ export function useClassSessionActions({
                 purpose="makeup"
                 event={classId ? { classId } : undefined}
                 allowedEnd={by}
+                fullDays={fullDays}
                 value={picked}
                 onChange={(next) =>
                   setMakeUpAt((m) => ({ ...m, [source.id]: next }))

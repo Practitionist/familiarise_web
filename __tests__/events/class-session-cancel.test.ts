@@ -100,6 +100,12 @@ const db = {
   sourceProfile: null as string | null,
   /** Live learner seats on the class, as the cancel door counts them. */
   liveSeats: 1,
+  /** Further confirmed sessions of the class, beside the one a day it holds. */
+  moreSessions: [] as {
+    id: string;
+    startsAt: Date;
+    completionStatus: string;
+  }[],
 };
 jest.mock("../../lib/prisma", () => {
   const tx = {
@@ -115,7 +121,7 @@ jest.mock("../../lib/prisma", () => {
           ? null
           : (db.voidConfirmedAt ?? new Date()),
       }),
-      findMany: async () => occurrences(db.misses),
+      findMany: async () => [...occurrences(db.misses), ...db.moreSessions],
       findFirst: async () => ({
         ordinal: 5,
         startsAt: new Date(),
@@ -147,7 +153,10 @@ jest.mock("../../lib/prisma", () => {
     class: {
       updateMany: async () => ({ count: 1 }),
       // The free leave a make-up opens is read back after it is written.
-      findUnique: async () => ({ retimeDeadlineAt: null }),
+      findUnique: async () => ({
+        retimeDeadlineAt: null,
+        schedulingTimezone: "Asia/Kolkata",
+      }),
     },
     appointmentParticipant: {
       findMany: async () => (db.liveSeats > 0 ? [{ userId: "u-1" }] : []),
@@ -211,7 +220,29 @@ beforeEach(() => {
   db.team = [];
   db.sourceProfile = null;
   db.liveSeats = 1;
+  db.moreSessions = [];
   hostFree.current = true;
+});
+
+it("refuses a make-up on a day the class already meets twice, and writes nothing", async () => {
+  const start = new Date(
+    Math.ceil((cancelledAt.getTime() + 5 * 86_400_000) / 1_800_000) * 1_800_000,
+  );
+  // Two confirmed sessions at the same instant are on the make-up's day in any zone.
+  db.moreSessions = ["occ-am", "occ-pm"].map((id) => ({
+    id,
+    startsAt: start,
+    completionStatus: "SCHEDULED",
+  }));
+  await expect(
+    scheduleClassMakeUp(hosted, "occ-5", start),
+  ).rejects.toMatchObject({
+    code: "EVENT_TIME_INVALID",
+    httpStatus: 400,
+    message:
+      "A class can meet at most 2 times a day. Pick another day for the make-up.",
+  });
+  expect(db.occurrenceCreate).not.toHaveBeenCalled();
 });
 
 describe("a class nobody holds a seat on", () => {

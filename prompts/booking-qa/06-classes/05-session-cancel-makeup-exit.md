@@ -79,6 +79,7 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 4. Make-up for session 6 (not cancelled).
 5. Make-up at a time H2 is busy.
 6. `{ "startsAt": "soon" }`.
+7. With two live sessions of the class on one day (IST, the class's scheduling zone), open the make-up picker for a cancelled session and look at that day; then send a make-up at a free half hour on that day by hand.
 
 **Expect:**
 
@@ -88,6 +89,7 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 - 4 → 409 `MAKEUP_WINDOW_LAPSED` (not a miss).
 - 5 → 409 `SCHEDULE_CONFLICT`, "That time conflicts with another session on your calendar." (or the "confirmed session" variant).
 - 6 → 400 "A make-up needs a start time (ISO 8601)."
+- 7 → the picker lists no time on that day (the month shows it with no free time); by hand, 400 `EVENT_TIME_INVALID`, "A class can meet at most 2 times a day. Pick another day for the make-up.", and no occurrence is written. Three sessions of one class on one IST day is a **BUG** (P2). For a host viewing in another zone, the day is still the IST day: a start that is the next day in IST is offered.
 
 **Probe further:** the 14 days run from the **cancel** (`hostCancelledAt`), not from the session's own date. A session cancelled 2 days before it was due has a deadline 12 days after its date. Is that what learners are told?
 

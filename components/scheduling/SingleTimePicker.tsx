@@ -25,6 +25,7 @@ import {
   type AvailabilityWindowRef,
   type DayOptionsInput,
   type DayPeriod,
+  type FullDays,
   type PickerAudience,
   type SingleSessionOption,
   type SingleTimePurpose,
@@ -67,6 +68,8 @@ export interface SingleTimePickerProps {
   settled?: boolean;
   allowedStart?: Date;
   allowedEnd?: Date;
+  /** Days on which the event being placed takes no more sessions; their times are not offered. */
+  fullDays?: FullDays;
   /** The viewer as a consultee, so their own busy times read taken. */
   consulteeUserId?: string;
   /** The event being placed or moved: a move frees its own sessions. */
@@ -185,6 +188,7 @@ export function SingleTimePicker({
   settled = true,
   allowedStart,
   allowedEnd,
+  fullDays,
   consulteeUserId,
   event,
   heldStarts,
@@ -310,6 +314,7 @@ export function SingleTimePicker({
       heldStarts: liveHeldStarts,
       allowedStartMs,
       allowedEndMs,
+      fullDays,
     }),
     [
       audience,
@@ -321,6 +326,7 @@ export function SingleTimePicker({
       liveHeldStarts,
       allowedStartMs,
       allowedEndMs,
+      fullDays,
     ],
   );
   const monthDays = useMemo(() => daysOfMonth(month), [month]);
