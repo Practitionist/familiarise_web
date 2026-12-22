@@ -38,6 +38,7 @@ import {
   AppointmentStatus,
   OccurrenceCompletionStatus,
   Prisma,
+  type RefundPurpose,
 } from "@prisma/client";
 
 import { z } from "zod";
@@ -72,6 +73,7 @@ import {
   sessionsTotalOf,
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
+import { goodwillPaise } from "@/lib/booking/plan-advances";
 import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -1390,7 +1392,8 @@ async function settlePlanPayments(
       id: true,
       amountPaise: true,
       paymentIntent: true,
-      ...REFUNDABLE_BALANCE_SELECT,
+      refunds: { select: { amountPaise: true, status: true, purpose: true } },
+      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
     },
   });
   const markers: RefundOwedMarker[] = [];
@@ -1521,7 +1524,7 @@ export function planEndSettlement(
 
 /**
  * The pro-rata share of the undelivered sessions, less whatever this payment
- * already returned (an incident or goodwill refund paid some of them back).
+ * already returned towards them; a refund marked as goodwill was on top.
  * A dispute with no figure yet is left out: its figure nets the marker later.
  */
 export function planEndMarker(
@@ -1529,7 +1532,11 @@ export function planEndMarker(
   payment: {
     id: string;
     amountPaise: number;
-    refunds: { amountPaise: number; status: string }[];
+    refunds: {
+      amountPaise: number;
+      status: string;
+      purpose: RefundPurpose | null;
+    }[];
     disputes: {
       amountPaise: number;
       status: string;
@@ -1541,7 +1548,8 @@ export function planEndMarker(
 ): RefundOwedMarker | null {
   if (unused <= 0 || total <= 0) return null;
   const balance = owedBalancePaise(payment.amountPaise, payment);
-  const returned = payment.amountPaise - balance;
+  const returned =
+    payment.amountPaise - balance - goodwillPaise(payment.refunds);
   const share = Math.floor(
     (payment.amountPaise * Math.min(unused, total)) / total,
   );

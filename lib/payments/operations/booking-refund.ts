@@ -128,6 +128,7 @@ import {
   claimOwedMarker,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
+  settlesOwed,
   type OwedMarkerInput,
 } from "./refund-owed";
 import {
@@ -305,7 +306,7 @@ async function refundBookingPaymentOnRail(
       "PAYMENT_NOT_FOUND",
     );
   }
-  if (input.settlesOwedByHand)
+  if (settlesOwed(input))
     await refuseIfOwedAlreadySent(input.paymentId, payment.refundOwedKey);
   // A replayed key matched this payment (findDedupedRefund), so its payer is this payment's.
   const endedFor = (generation: Date | null | undefined) =>
@@ -1537,6 +1538,7 @@ async function refundInternalFundedPayment(
             // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `internal_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
+            purpose: input.purpose ?? null,
             ...(input.supportRecommendationId
               ? {
                   supportRecommendation: {

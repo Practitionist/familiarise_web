@@ -26,6 +26,8 @@ export interface PlanRefundBasis {
   live: boolean;
   /** Sessions neither delivered, booked nor already removed; 0 unless open. */
   removable: number;
+  /** Sessions of the plan that were voided, earliest first: the ones a refund by session count may name. */
+  voided: { id: string; startsAt: Date }[];
 }
 
 /** The plan a payment bought, as a partial refund sees it; null for any other payment. */
@@ -60,7 +62,9 @@ export async function planRefundBasis(
             },
           },
           occurrences: {
+            orderBy: { startsAt: "asc" },
             select: {
+              id: true,
               startsAt: true,
               endsAt: true,
               completionStatus: true,
@@ -93,10 +97,13 @@ export async function planRefundBasis(
     open,
     live,
     removable: open ? entitlement.remaining : 0,
+    voided: payment.appointment.occurrences
+      .filter((o) => o.completionStatus === "VOIDED" && !o.deletedAt)
+      .map((o) => ({ id: o.id, startsAt: o.startsAt })),
   };
 }
 
-/** Of `occurrenceIds`, the sessions an approved support refund took off the plan: the ones its case names. */
+/** Of `occurrenceIds`, the sessions an approved support refund took off the plan: the ones it names, else the one its case is about. */
 export async function takenOffByName(
   tx: Pick<Tx, "supportFinancialRecommendation">,
   paymentId: string,
@@ -109,11 +116,20 @@ export async function takenOffByName(
       isApproved: true,
       voidedAt: null,
       sessionsRemoved: { gt: 0 },
-      case: { appointmentOccurrenceId: { in: [...occurrenceIds] } },
     },
-    select: { case: { select: { appointmentOccurrenceId: true } } },
+    select: {
+      coveredOccurrenceIds: true,
+      case: { select: { appointmentOccurrenceId: true } },
+    },
   });
-  return new Set(removals.flatMap((r) => r.case.appointmentOccurrenceId ?? []));
+  const named = new Set(
+    removals.flatMap((r) =>
+      r.coveredOccurrenceIds.length > 0
+        ? r.coveredOccurrenceIds
+        : (r.case.appointmentOccurrenceId ?? []),
+    ),
+  );
+  return new Set(occurrenceIds.filter((id) => named.has(id)));
 }
 
 /** Of a plan's outage voids, those a refund paid by name while the session came off the plan: support's, or an incident's cash. */

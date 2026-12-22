@@ -61,10 +61,15 @@ import {
   refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
+  assertPurposeChosen,
   assertRefundDoorOpen,
   assertTopUpOfPayment,
 } from "@/lib/backoffice/refund-eligibility";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  refundPurposeSchema,
+  type RefundPurposeChoice,
+} from "@/schemas/refund-purpose";
 import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
 
 /** One refund per dialog: a replay collapses on `Refund.dedupeKey @unique`, scoped to the admin and the payment. */
@@ -279,6 +284,7 @@ async function refundOnePayment(
     idempotencyKey: string;
     amountPaise?: number;
     paysTopUp?: string;
+    purpose?: RefundPurposeChoice;
     reason: string;
   },
   actorUserId: string,
@@ -296,11 +302,12 @@ async function refundOnePayment(
     paymentId,
     dedupeKey,
     body.amountPaise,
+    body.purpose,
   );
   if (priced?.replay && !replay) throw new RefundReplayExpiredError();
   const answered = (result: BookingRefundResult) => ({
     target: refundTarget(body),
-    after: { ...result },
+    after: { ...result, purpose: body.purpose ?? null },
     response: { kind: "payment", result },
   });
   let amountPaise = body.amountPaise;
@@ -323,11 +330,16 @@ async function refundOnePayment(
     // A partial admin refund is not a cancellation; one that returns the rest ends the seat.
     keepSeatIfPartial: true,
     settlesOwedByHand: true,
+    purpose: body.purpose,
     paysTopUp: body.paysTopUp,
     // A replay, whether pricing or the run saw it, may only answer the stored refund.
     replayOnly: priced?.replay === true || !!replay,
   }).catch((err: unknown) =>
-    refundInFlightOr(err, dedupeKey, { paymentId, amountPaise }),
+    refundInFlightOr(err, dedupeKey, {
+      paymentId,
+      amountPaise,
+      purpose: body.purpose,
+    }),
   );
   return answered(result);
 }
@@ -417,6 +429,8 @@ const refundDoor = withOpsAction(
     amountPaise: z.number().int().positive().optional(),
     /** The held top-up (its event key) this single-payment refund pays. */
     paysTopUp: z.string().min(1).optional(),
+    /** What an amount refunded on a plan is for; required there, refused anywhere else. */
+    purpose: refundPurposeSchema.optional(),
     ...typedConfirmShape,
   },
   {
@@ -441,6 +455,13 @@ const refundDoor = withOpsAction(
       await assertMoneyOpsBudget(actor.userId);
 
       const { paymentId } = body;
+      if (body.purpose && !paymentId) {
+        throw new OpsRefusal(
+          "INVALID_BODY",
+          "purpose applies only to a single paymentId refund",
+          400,
+        );
+      }
       if (body.paysTopUp && !paymentId) {
         throw new OpsRefusal(
           "INVALID_BODY",
@@ -497,11 +518,17 @@ const refundDoor = withOpsAction(
     // REFUND is typed for a single payment priced at or above the typed-confirm line, and always for a whole event.
     price: async (body, { actor }) => {
       if (body.paymentId) {
+        await assertPurposeChosen({
+          paymentId: body.paymentId,
+          moneyOnly: body.amountPaise !== undefined && !body.paysTopUp,
+          purpose: body.purpose,
+        });
         // A refund the door would refuse is refused before it is priced.
         const replay = await assertRefundDoorOpen(
           body.paymentId,
           paymentRefundKey(actor.userId, body.paymentId, body.idempotencyKey),
           body.amountPaise,
+          body.purpose,
         );
         // A matching replay moves no money: the door answers the stored refund.
         if (replay) return { amountPaise: 0, replay: true };

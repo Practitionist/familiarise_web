@@ -17,6 +17,7 @@ import {
   refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
+  assertPurposeChosen,
   assertRefundDoorOpen,
   assertTopUpOfPayment,
 } from "@/lib/backoffice/refund-eligibility";
@@ -31,6 +32,10 @@ import {
   typedConfirmShape,
 } from "@/lib/backoffice/typed-confirm-door";
 import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
+import {
+  refundPurposeSchema,
+  type RefundPurposeChoice,
+} from "@/schemas/refund-purpose";
 
 /** 400 copy for a missing/malformed `idempotencyKey` (via withOpsAction). */
 const KEY_REQUIRED_COPY =
@@ -107,6 +112,8 @@ export const POST = withOpsAction(
     occurrenceId: z.string().min(1).optional(),
     /** A held top-up's row: the refund records that it pays this top-up (its event key). */
     paysTopUp: z.string().min(1).optional(),
+    /** What an amount refunded on a plan is for; required there, refused anywhere else. */
+    purpose: refundPurposeSchema.optional(),
     ...typedConfirmShape,
   },
   {
@@ -130,12 +137,13 @@ export const POST = withOpsAction(
         body.paymentId,
         dedupeKey,
         replayAmount(body),
+        body.purpose,
       );
       if (priced?.replay && !replay) throw new RefundReplayExpiredError();
       const answered = (result: BookingRefundResult) => ({
         target: { kind: "Payment", id: body.paymentId },
         before: { tierOverridePct: body.tierOverridePct ?? null },
-        after: { ...result },
+        after: { ...result, purpose: body.purpose ?? null },
         response: { result },
       });
       let amountPaise: number | undefined;
@@ -153,6 +161,7 @@ export const POST = withOpsAction(
             await refundUnderKeyOr(err, dedupeKey, {
               paymentId: body.paymentId,
               amountPaise: replayAmount(body),
+              purpose: body.purpose,
             }),
           );
         }
@@ -180,6 +189,7 @@ export const POST = withOpsAction(
         // A partial ops refund is not a cancellation; one that returns the rest ends the seat.
         keepSeatIfPartial: true,
         settlesOwedByHand: true,
+        purpose: body.purpose,
         paysTopUp: body.paysTopUp,
         // A replay, whether pricing or the run saw it, may only answer the stored refund.
         replayOnly: priced?.replay === true || !!replay,
@@ -187,6 +197,7 @@ export const POST = withOpsAction(
         refundInFlightOr(err, dedupeKey, {
           paymentId: body.paymentId,
           amountPaise,
+          purpose: body.purpose,
         }),
       );
       return answered(result);
@@ -214,12 +225,23 @@ async function priceIssue(body: {
   amountPaise?: number;
   tierOverridePct?: number;
   occurrenceId?: string;
+  paysTopUp?: string;
+  purpose?: RefundPurposeChoice;
 }): Promise<number | PricedRequest> {
+  await assertPurposeChosen({
+    paymentId: body.paymentId,
+    moneyOnly:
+      (body.amountPaise !== undefined || body.tierOverridePct !== undefined) &&
+      !body.occurrenceId &&
+      !body.paysTopUp,
+    purpose: body.purpose,
+  });
   // A refund the door would refuse is refused before it is priced.
   const replay = await assertRefundDoorOpen(
     body.paymentId,
     issueDedupeKey(body),
     replayAmount(body),
+    body.purpose,
   );
   // A matching replay moves no money: the door answers the stored refund.
   if (replay) return { amountPaise: 0, replay: true };

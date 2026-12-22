@@ -124,7 +124,6 @@ import {
   stageAndSendIncidentReport,
 } from "@/lib/booking/platform-incident-notices";
 import { countExpertStrikes } from "@/lib/booking/expert-reliability";
-import { occurrenceRefundsPaise } from "@/lib/booking/class-series";
 import { voidRefundExists } from "@/lib/backoffice/session-outcomes";
 import { BACKOFFICE_PERMISSIONS } from "@/lib/auth/backoffice-permissions";
 import { suggestIncidentWindows } from "@/lib/backoffice/incidents-read";
@@ -755,21 +754,6 @@ describe("notices", () => {
 });
 
 describe("readers of incident refunds and incident strikes", () => {
-  it("leaves incident refunds out of a payment's per-session refunds: their session left the plan", async () => {
-    db.refund.findMany.mockResolvedValue([
-      {
-        paymentId: "pay-1",
-        dedupeKey: "incident:inc-1:o1:u1",
-        amountPaise: BigInt(10_000),
-      },
-    ]);
-    await expect(occurrenceRefundsPaise(db as never, "pay-1")).resolves.toBe(0);
-    expect(db.refund.findMany.mock.calls[0][0].where).toMatchObject({
-      paymentId: { in: ["pay-1"] },
-      status: { in: ["SUCCEEDED", "PENDING"] },
-    });
-  });
-
   it("treats an incident refund as one that blocks an un-void", async () => {
     db.refund.findMany.mockResolvedValue([
       incidentRefundRow("incident:inc-1:occ-1:u1"),

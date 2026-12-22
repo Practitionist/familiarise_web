@@ -3,6 +3,7 @@ import {
   EarningsHoldReason,
   PaymentStatus,
   Prisma,
+  type RefundPurpose,
   RefundStatus,
 } from "@prisma/client";
 
@@ -392,13 +393,19 @@ async function endEmptyDrive(
 
 /** What a refund rail does with the payment's owed-refund marker inside its refund transaction. */
 export type OwedMarkerInput = {
-  /** An operator's refund: it settles the payment's owed refund by hand. */
+  /** An operator's refund: it settles the payment's owed refund by hand, unless it is goodwill. */
   settlesOwedByHand?: boolean;
+  /** What a person said a money refund on a plan is for; stored on the refund. Goodwill settles nothing owed. */
+  purpose?: RefundPurpose;
   /** The held top-up (its event key) an operator's refund pays after any owed refund it settles first. */
   paysTopUp?: string;
   /** A marker drive: it refunds only while this marker still holds the payment as read. */
   owedMarker?: { key: string; amountPaise: number | null };
 };
+
+/** Whether a hand refund pays towards what the payment owes: goodwill is on top of it. */
+export const settlesOwed = (input: OwedMarkerInput): boolean =>
+  input.settlesOwedByHand === true && input.purpose !== "GOODWILL";
 
 /** The marker side of a refund's own transaction; what a hand refund settled, if anything. */
 export async function claimOwedMarker(
@@ -409,9 +416,7 @@ export async function claimOwedMarker(
 ): Promise<HandSettledOwed | null> {
   if (input.owedMarker)
     await assertOwedMarkerHeld(tx, paymentId, input.owedMarker);
-  return input.settlesOwedByHand
-    ? settleOwedByHand(tx, paymentId, cover)
-    : null;
+  return settlesOwed(input) ? settleOwedByHand(tx, paymentId, cover) : null;
 }
 
 /**

@@ -16,18 +16,14 @@ import {
   requoteWithLateOutages,
   type BookingRefundQuoteInput,
 } from "@/lib/payments/operations/cancellation-policy";
-import { namesKnownObligation } from "@/lib/payments/operations/refund-purpose";
-import { handRefundPaidSchema } from "@/lib/payments/operations/top-up-record";
 import {
   REFUNDABLE_BALANCE_SELECT,
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import {
-  refundPaidForPaise,
-  returnsUndeliveredSessionsOf,
-} from "./class-series";
+import { refundPaidForPaise } from "./class-series";
 import { sessionShareOf } from "./entitlement";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
+import { PLAN_REFUND_SELECT, planAdvancesPaise } from "./plan-advances";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { takenOffByName } from "./plan-refund";
 import { LIVE_SUBSCRIPTION_STATUSES } from "./transitions";
@@ -170,63 +166,6 @@ function pricedAs(
   return cancel && !cancel.outageVoidIds.includes(occ.id) ? "void" : null;
 }
 
-const PLAN_REFUND_SELECT = {
-  amountPaise: true,
-  status: true,
-  dedupeKey: true,
-  metadata: true,
-  createdAt: true,
-  supportRecommendation: { select: { sessionsRemoved: true } },
-} satisfies Prisma.RefundSelect;
-type PlanRefund = Omit<
-  Prisma.RefundGetPayload<{ select: typeof PLAN_REFUND_SELECT }>,
-  "amountPaise"
-> & { amountPaise: number | bigint };
-
-/**
- * What a refund sent by hand gave back beyond any obligation its key or its record names, with no session taken
- * off the plan: an advance on what the plan owes. Pure.
- */
-function moneyOnlyPaise(refund: PlanRefund): number {
-  const support = refund.supportRecommendation;
-  if (
-    support ? support.sessionsRemoved : namesKnownObligation(refund.dedupeKey)
-  )
-    return 0;
-  const hand = handRefundPaidSchema.safeParse(refund.metadata);
-  const recorded = hand.success
-    ? (hand.data.settledOwed?.settledPaise ?? 0) +
-      (hand.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
-    : 0;
-  return Math.max(0, Number(refund.amountPaise) - recorded);
-}
-
-/**
- * What the plan already gave back towards what it owes at `close`: single sessions refunded under their own key,
- * and money-only refunds. The cancel nets support's from before it; every other close had netted them itself.
- */
-function advancedPaise(
-  refunds: readonly PlanRefund[],
-  paymentId: string,
-  close: PlanClose,
-  lateIds: readonly string[],
-): number {
-  const ofLate = (key: string) =>
-    lateIds.some((id) => refundNamesSession(key, id));
-  return refunds.reduce((sum, r) => {
-    const after = r.createdAt > close.at;
-    const byName = close.cancel
-      ? refundPaidForPaise(
-          r,
-          paymentId,
-          (key) => returnsUndeliveredSessionsOf(key, paymentId) && !ofLate(key),
-        )
-      : 0;
-    const counts = after || (close.cancel && r.supportRecommendation);
-    return sum + byName + (counts ? moneyOnlyPaise(r) : 0);
-  }, 0);
-}
-
 export type LateOutageShortfall =
   /** The close returned this session at its full share, or it was never part of the plan's price. */
   | { kind: "not-priced" }
@@ -346,7 +285,11 @@ export async function lateOutageShortfall(
   const left =
     owing([...others, occ]) -
     byCancel -
-    advancedPaise(live, payment.id, close, [occ.id, ...lateIds]) -
+    // The learner's cancel had netted every advance; its quote is asked again before them, so they all come off here.
+    planAdvancesPaise(payment.refunds, payment.id, {
+      after: close.cancel ? undefined : close.at,
+      except: (key) => refundNamesSession(key, occ.id) || ofOthers(key),
+    }) -
     paidForThis -
     paidForOthers;
   const amountPaise = Math.min(
