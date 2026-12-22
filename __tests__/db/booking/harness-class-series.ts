@@ -12,6 +12,7 @@ import {
 import { seedSeatBuyer } from "./harness-seats";
 import { sessionUser } from "./harness-session";
 import { grantPlatformCancel } from "../../../lib/booking/platform-cancel";
+import { classEnrolmentFrom } from "../../../lib/booking/class-enrolment";
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -231,8 +232,33 @@ export async function seedLateJoinClass(host: SeededHost, price: number) {
   return { ...cls, classPlanId };
 }
 
-/** The checkout body that buys a seat on `cls`. */
-export function classCheckoutInput(
+/** The session numbers the class checkout page shows now; none while enrolment is not open. */
+export async function classSessionsOnOffer(classId: string) {
+  const cls = await prisma.class.findUniqueOrThrow({
+    where: { id: classId },
+    select: {
+      classPlan: {
+        select: {
+          pricePaise: true,
+          totalSessions: true,
+          lateJoinUntilSession: true,
+        },
+      },
+      appointment: { select: { occurrences: true } },
+    },
+  });
+  const enrolment = classEnrolmentFrom({
+    pricePaise: cls.classPlan.pricePaise,
+    N: cls.classPlan.totalSessions,
+    lateJoinUntilSession: cls.classPlan.lateJoinUntilSession,
+    sessions: cls.appointment?.occurrences ?? [],
+    now: new Date(),
+  });
+  return enrolment.state === "open" ? enrolment.soldOrdinals : [];
+}
+
+/** The checkout body that buys a seat on `cls`, naming the sessions its page shows now. */
+export async function classCheckoutInput(
   cls: { classPlanId: string; classId: string },
   key: string,
 ) {
@@ -243,5 +269,6 @@ export function classCheckoutInput(
     paymentGateway: "RAZORPAY" as const,
     clientIdempotencyKey: key,
     consumerStateCode: "29",
+    classSessionsShown: await classSessionsOnOffer(cls.classId),
   };
 }

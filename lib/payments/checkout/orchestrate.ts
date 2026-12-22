@@ -454,6 +454,7 @@ export async function handleCheckout(
             ...openOrderTarget,
             expectedAmountPaise: amount,
             expectedDiscountCodeId: priced.discountCodeId,
+            expectedClassSessions: validatedData.classSessionsShown,
           })
         : { reusable: null, supersede: [] };
     if (supersededOrders.length > 0) {
