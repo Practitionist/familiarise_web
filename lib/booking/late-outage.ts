@@ -183,7 +183,7 @@ export type LateOutageShortfall =
 /**
  * What `occ`, just found lost to a platform problem, is still owed by one payment of its closed plan: what the plan
  * owes for every such session, less all it gave back towards them, and never more than this session adds. The
- * caller holds the booking's lock and the plan's payments (`lockPlanPayments`).
+ * caller holds the booking's lock and the plan's payments (`lockBookingPayments`).
  */
 export async function lateOutageShortfall(
   tx: Tx,

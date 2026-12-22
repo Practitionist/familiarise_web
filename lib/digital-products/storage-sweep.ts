@@ -4,7 +4,8 @@
  * lineage's two newest (stamping purgedAt), retires and clears REJECTED and
  * abandoned PENDING uploads older than a day once any upload session is past its
  * window (aborting it first), aborts an erased creator's in-flight uploads the same way, and pages through the
- * bucket deleting objects older than a day that no row or live upload session names.
+ * bucket deleting objects older than a day that no row or live upload session names. It deletes
+ * nothing from a page `orphanPageRefusal` refuses.
  */
 import { MultipartUploadStatus } from "@prisma/client";
 
@@ -25,6 +26,7 @@ import {
   isExpiredLiveUpload,
   reconcileExpiredOpenUpload,
 } from "@/lib/storage/multipart-upload";
+import { orphanPageRefusal } from "@/lib/storage/orphan-page-guard";
 import { DIGITAL_PRODUCT_KEY_PREFIX } from "@/lib/digital-products/constants";
 
 const JOB = "reconcile-digital-product-storage";
@@ -39,13 +41,16 @@ const READBACK_BUDGET_MS = 10_000;
 /** Pages of possibly dead files one run reads, each past the files the ones before could not clear. */
 const DEAD_UPLOAD_PAGES = 4;
 
-/** No verdict field: `failed > 0` makes the run partial. */
+/** `failed > 0` makes the run partial; a refused bucket page sets `success: false`, which fails it. */
 export interface DigitalProductStorageSweepResult {
   supersededPurged: number;
   uploadsCleared: number;
   orphansDeleted: number;
   keysListed: number;
   failed: number;
+  success?: false;
+  /** Why this run's bucket page deleted nothing although it held unnamed old objects, and which page. */
+  orphanPageRefused: string | null;
   /** The last key this run listed, or null once the bucket wrapped around. */
   checkpoint: string | null;
   skipped?: ConfigSkip;
@@ -418,12 +423,21 @@ async function clearDeadUploadPage(
   };
 }
 
+/**
+ * One checkpointed page of the bucket. A refused page is passed over, so the
+ * pages behind it are still swept, and is judged again on the next pass.
+ */
 async function deleteOrphanPage(
   bucket: string,
   startAfter: string | null,
   now: Date,
   failures: string[],
-): Promise<{ deleted: number; listed: number; checkpoint: string | null }> {
+): Promise<{
+  deleted: number;
+  listed: number;
+  refused: string | null;
+  checkpoint: string | null;
+}> {
   const page = await listR2Keys({
     bucket,
     prefix: DIGITAL_PRODUCT_KEY_PREFIX,
@@ -433,9 +447,9 @@ async function deleteOrphanPage(
   const old = page.objects.filter(
     (o) => o.lastModified && now.getTime() - o.lastModified.getTime() > DAY_MS,
   );
-  const keys = old.map((o) => o.key);
+  const keys = page.objects.map((o) => o.key);
   // A live upload session names its key as well as its asset row does.
-  const [known, uploading] = keys.length
+  const [known, uploading] = old.length
     ? await Promise.all([
         prisma.digitalProductAsset.findMany({
           where: { storageKey: { in: keys } },
@@ -453,10 +467,17 @@ async function deleteOrphanPage(
     : [[], []];
   const knownKeys = new Set([...known, ...uploading].map((k) => k.storageKey));
   const orphans = old.map((o) => o.key).filter((k) => !knownKeys.has(k));
-  const deleted = await deleteAll(bucket, orphans, failures);
+  // The majority is judged over the old keys, so new uploads cannot dilute it.
+  const refusal = orphanPageRefusal(
+    { keys: old.length, named: knownKeys.size, orphans: orphans.length },
+    "old keys",
+  );
+  const where = startAfter ? `listed after ${startAfter}` : "the first page";
+  const deleted = await deleteAll(bucket, refusal ? [] : orphans, failures);
   return {
     deleted: deleted.size,
     listed: page.objects.length,
+    refused: refusal && `${refusal} (${where})`,
     checkpoint: page.truncated ? (page.keys.at(-1) ?? null) : null,
   };
 }
@@ -474,6 +495,7 @@ export async function reconcileDigitalProductStorage(
       orphansDeleted: 0,
       keysListed: 0,
       failed: 0,
+      orphanPageRefused: null,
       checkpoint: null,
       skipped,
     };
@@ -506,17 +528,21 @@ export async function reconcileDigitalProductStorage(
         now,
         failures,
       );
-      if (failures.length > 0) {
+      const problems = [
+        failures.length > 0 ? `${failures.length} deletes failed` : null,
+        orphans.refused ? "a refused bucket page" : null,
+      ].filter((problem) => problem !== null);
+      if (problems.length > 0) {
         // One Sentry event per run, never per object.
-        reportSentryError(
-          new Error(`${JOB}: ${failures.length} deletes failed`),
-          {
-            subsystem: "storage",
-            op: JOB,
-            fingerprint: [JOB],
-            extra: { sample: failures.slice(0, 10) },
+        reportSentryError(new Error(`${JOB}: ${problems.join(", ")}`), {
+          subsystem: "storage",
+          op: JOB,
+          fingerprint: [JOB],
+          extra: {
+            sample: failures.slice(0, 10),
+            orphanPageRefused: orphans.refused,
           },
-        );
+        });
       }
       return {
         supersededPurged,
@@ -524,6 +550,8 @@ export async function reconcileDigitalProductStorage(
         orphansDeleted: orphans.deleted,
         keysListed: orphans.listed,
         failed: failures.length,
+        ...(orphans.refused ? { success: false as const } : {}),
+        orphanPageRefused: orphans.refused,
         checkpoint: orphans.checkpoint,
       };
     },
