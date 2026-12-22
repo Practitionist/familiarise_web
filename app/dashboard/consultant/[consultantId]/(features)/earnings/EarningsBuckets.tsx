@@ -1,6 +1,5 @@
 "use client";
 
-import { planTypeTitle } from "@/lib/labels/plan-labels";
 import type React from "react";
 
 import { useMemo, useState } from "react";
@@ -8,18 +7,18 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   Building2,
-  Download,
   FileText,
   Landmark,
+  Loader2,
   Sparkles,
   Wallet,
 } from "lucide-react";
-import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { Section } from "@/components/dashboard/Section";
 import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
 import { EmptyState } from "@/components/dashboard/DataCard";
+import { ErrorState } from "@/components/dashboard/ErrorState";
 import {
   ResponsiveTable,
   type ResponsiveColumn,
@@ -36,13 +35,19 @@ import {
   AWAITING_ORG_LABEL,
   newExpertHoldCopy,
 } from "@/lib/dashboard/hold-copy";
+import {
+  earningDay,
+  earningTitle,
+  formatBpsPercent,
+  normalizeTdsSection,
+} from "@/lib/dashboard/earnings-csv";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   BUCKET_LABEL,
   EARNINGS_FETCH_CAP,
   batchPayoutTimes,
+  bucketOf,
   isPayoutBlocked,
-  PAYOUT_ZONE,
   SEGMENT_LABEL,
   deriveEarningPresentation,
   derivePayoutPresentation,
@@ -60,26 +65,9 @@ import type {
 } from "@/lib/data/consultant-earnings-analytics";
 import { PayoutWalkSheet } from "./PayoutWalkSheet";
 import { GetPaidNowSheet } from "./GetPaidNowSheet";
+import { EarningsExportMenu } from "./EarningsExportMenu";
+import { useOlderEarnings } from "./use-older-earnings";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
-
-const IST_OFFSET_MS = 330 * 60 * 1000;
-
-function getIndianFinancialYear(date: Date): string {
-  const ist = new Date(date.getTime() + IST_OFFSET_MS);
-  const year = ist.getUTCFullYear();
-  const month = ist.getUTCMonth();
-  const startYear = month >= 3 ? year : year - 1;
-  return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
-}
-
-function getIndianFYQuarter(date: Date): number {
-  const ist = new Date(date.getTime() + IST_OFFSET_MS);
-  const month = ist.getUTCMonth();
-  if (month >= 3 && month <= 5) return 1;
-  if (month >= 6 && month <= 8) return 2;
-  if (month >= 9 && month <= 11) return 3;
-  return 4;
-}
 
 /** Dates arrive as strings over JSON and as Dates from the RSC seed. */
 type Json<T> = T extends Date
@@ -105,7 +93,7 @@ export type EarningsResponse = Omit<
   >;
   repeatLearnerStats?: Json<ConsultantEarningsPayload["repeatLearnerStats"]>;
 };
-type EarningRow = Json<ConsultantEarningRow>;
+export type EarningRow = Json<ConsultantEarningRow>;
 type PayoutRow = EarningsResponse["payouts"][number];
 type TdsRow = Json<ConsultantTdsRecordRow>;
 
@@ -116,159 +104,6 @@ type Segment = EarningBucket;
 const SEGMENTS: Segment[] = ["AVAILABLE", "PENDING", "PAID_OUT"];
 
 const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
-const onDay = (d: string | Date) =>
-  formatInViewerZone(d, PAYOUT_ZONE, "d MMM yyyy");
-const typeLabel = (type: string | null | undefined) =>
-  type ? planTypeTitle(type) : null;
-
-function formatBpsPercent(bps: number): string {
-  const pct = bps / 100;
-  return `${bps % 100 === 0 ? pct.toFixed(0) : pct.toFixed(2)}%`;
-}
-
-function normalizeTdsSection(section: string | null | undefined): string {
-  if (!section || section === "194O") return "194-O";
-  return section;
-}
-
-function csvCell(val: string | number | boolean | null | undefined): string {
-  const raw = val === null || val === undefined ? "" : String(val);
-  const isNumeric = /^[+-]?\d+(\.\d+)?$/.test(raw.trim());
-  const safe = !isNumeric && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  if (/[",\n\r]/.test(safe)) {
-    return `"${safe.replaceAll('"', '""')}"`;
-  }
-  return safe;
-}
-
-function deriveEarningSourceLabel(e: EarningRow): string {
-  if (e.sponsorOrgName) {
-    return `Sponsored (${e.sponsorOrgName})`;
-  }
-  const isWaived =
-    e.grossAmountPaise > 0 &&
-    (e.payment.platformFeeBps === 0 || e.platformFeePaise === 0);
-  if (isWaived) {
-    return "Fee waived (0%)";
-  }
-  const rateSuffix =
-    typeof e.payment.platformFeeBps === "number"
-      ? ` (${formatBpsPercent(e.payment.platformFeeBps)})`
-      : "";
-  if (e.payment.attributionSource === "OWN_LINK") {
-    return `Own link${rateSuffix}`;
-  }
-  return `Marketplace${rateSuffix}`;
-}
-
-function downloadFyEarningsCsv(data: EarningsResponse) {
-  const headers = [
-    "Record Type",
-    "Financial Year",
-    "Quarter",
-    "Date",
-    "Reference ID",
-    "Title / Section",
-    "Attribution / Filing Status",
-    "Gross Amount (INR)",
-    "Platform Fee (INR)",
-    "Net Consultant Share (INR)",
-    "FY Cumulative Credited (INR)",
-    "TDS Deducted (INR)",
-    "TDS Rate (%)",
-    "Form 16A (Form 131) / Challan",
-  ];
-  const lines: string[] = [headers.map(csvCell).join(",")];
-
-  for (const e of data.earnings) {
-    const createdDate = new Date(e.createdAt);
-    const fy = getIndianFinancialYear(createdDate);
-    const quarter = `Q${getIndianFYQuarter(createdDate)}`;
-    const source = deriveEarningSourceLabel(e);
-    lines.push(
-      [
-        "EARNING",
-        fy,
-        quarter,
-        onDay(e.createdAt),
-        e.id,
-        e.title ??
-          typeLabel(e.payment.appointment?.appointmentType) ??
-          "Booking",
-        source,
-        (e.grossAmountPaise / 100).toFixed(2),
-        (e.platformFeePaise / 100).toFixed(2),
-        (e.expertSharePaise / 100).toFixed(2),
-        "",
-        "",
-        "",
-        "",
-      ]
-        .map(csvCell)
-        .join(","),
-    );
-  }
-
-  for (const t of data.tdsRecords ?? []) {
-    lines.push(
-      [
-        t.isReversal ? "TDS_REVERSAL" : "TDS_DEDUCTION",
-        t.financialYear,
-        `Q${t.quarter}`,
-        onDay(t.createdAt),
-        t.payoutId ?? t.id,
-        normalizeTdsSection(t.tdsSection),
-        t.isReportedInForm26Q
-          ? "Reported in Form 26Q (Form 140)"
-          : "Pending Form 26Q (Form 140)",
-        "",
-        "",
-        "",
-        (t.cumulativeAmountCreditedPaise / 100).toFixed(2),
-        (t.tdsAmountPaise / 100).toFixed(2),
-        (t.tdsRateBps / 100).toFixed(2),
-        t.certificateNumber ?? t.challanNumber ?? "",
-      ]
-        .map(csvCell)
-        .join(","),
-    );
-  }
-
-  if (data.pagination.hasMore) {
-    lines.push(
-      [
-        "NOTE",
-        getIndianFinancialYear(new Date()),
-        "",
-        "",
-        "",
-        `B2C earning rows truncated at ${EARNINGS_FETCH_CAP} most recent entries`,
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-      ]
-        .map(csvCell)
-        .join(","),
-    );
-  }
-
-  const blob = new Blob([`\uFEFF${lines.join("\n")}`], {
-    type: "text/csv;charset=utf-8;",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `familiarise-earnings-tds-${getIndianFinancialYear(new Date())}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
 
 /** The bank-account blocker: no verified account, or Y2's reason once it lands. */
 function needsPayoutAccount(eligibility: EarningsResponse["eligibility"]) {
@@ -398,7 +233,7 @@ export function EarningsSummary({
             <p className="text-sm font-medium text-foreground">
               {feeWaiver.sessionsRemaining} fee-free{" "}
               {feeWaiver.sessionsRemaining === 1 ? "session" : "sessions"}{" "}
-              remaining until {onDay(feeWaiver.expiresAt)}
+              remaining until {earningDay(feeWaiver.expiresAt)}
             </p>
             <p className="text-xs text-muted-foreground">
               0% platform fee on your next qualifying personal-practice bookings
@@ -419,7 +254,7 @@ export function EarningsSummary({
           value={inr(sums.pending)}
           hint={
             nextClear
-              ? `Next clears on ${onDay(nextClear)}`
+              ? `Next clears on ${earningDay(nextClear)}`
               : "Available after each session is delivered and its hold ends."
           }
         />
@@ -428,7 +263,7 @@ export function EarningsSummary({
           value={inr(sums.paidOut)}
           hint={
             lastPaid
-              ? `Last paid ${onDay(lastPaid.processedAt ?? lastPaid.createdAt)}`
+              ? `Last paid ${earningDay(lastPaid.processedAt ?? lastPaid.createdAt)}`
               : "Nothing paid out yet"
           }
         />
@@ -488,7 +323,10 @@ export function EarningsSummary({
 
       {stats !== undefined && <ByOfferingTable stats={stats} />}
 
-      <TdsSummarySection tdsRecords={tdsRecords} data={data} />
+      <TdsSummarySection
+        tdsRecords={tdsRecords}
+        exportMenu={isOwnDashboard ? <EarningsExportMenu now={now} /> : null}
+      />
 
       <p className="text-sm text-muted-foreground">
         {data.feeSchedule
@@ -630,29 +468,16 @@ const TDS_COLUMNS: ResponsiveColumn<TdsRow>[] = [
 
 function TdsSummarySection({
   tdsRecords,
-  data,
+  exportMenu,
 }: Readonly<{
   tdsRecords: TdsRow[];
-  data: EarningsResponse;
+  /** The export is session-scoped, so only the owner gets it. */
+  exportMenu: React.ReactNode;
 }>) {
   const columns = TDS_COLUMNS;
 
   return (
-    <Section
-      title="Tax & TDS — Form 16A (Form 131)"
-      actions={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => downloadFyEarningsCsv(data)}
-          className="gap-1.5"
-        >
-          <Download className="h-3.5 w-3.5" aria-hidden />
-          Export FY Earnings &amp; Tax CSV
-        </Button>
-      }
-    >
+    <Section title="Tax & TDS — Form 16A (Form 131)" actions={exportMenu}>
       {tdsRecords.length > 0 ? (
         <ResponsiveTable
           columns={columns}
@@ -679,18 +504,21 @@ function TdsSummarySection({
 }
 
 /**
- * #1527 §13b — the Activity tab: the one segmented list (Available · Pending ·
- * Payouts) that used to sit under the tiles.
+ * The Activity tab's one segmented list (Available · Pending · Payouts): the rows
+ * the earnings read carries, then the owner's older ones, fetched as they page.
  */
 export function EarningsActivity({
   consultantId,
   data,
   now: nowProp,
   isStale = false,
+  isOwnDashboard = false,
   initialSegment = "AVAILABLE",
 }: Readonly<{
   consultantId: string;
   data: EarningsResponse;
+  /** Older rows come from a session-scoped route, so any other viewer stops at the rows in `data`. */
+  isOwnDashboard?: boolean;
   now?: Date;
   isStale?: boolean;
   initialSegment?: Segment;
@@ -731,35 +559,49 @@ export function EarningsActivity({
     ],
   );
 
-  const rows = useMemo(
-    () =>
-      data.earnings.map((e) => ({
-        earning: e,
-        presentation: deriveEarningPresentation(e, opts),
-      })),
-    [data.earnings, opts],
-  );
+  const reachesOlder = isOwnDashboard && data.pagination.hasMore;
   const counts = useMemo(() => {
+    if (reachesOlder) {
+      return { ...data.rowCounts, PAID_OUT: data.payouts.length };
+    }
     const c: Record<Segment, number> = {
       AVAILABLE: 0,
       PENDING: 0,
-      PAID_OUT: data.payouts.length,
+      PAID_OUT: 0,
       REFUNDED: 0,
     };
-    for (const r of rows) {
-      if (r.presentation.bucket !== "PAID_OUT") c[r.presentation.bucket] += 1;
-    }
-    return c;
-  }, [rows, data.payouts.length]);
+    for (const e of data.earnings) c[bucketOf(e.status)] += 1;
+    return { ...c, PAID_OUT: data.payouts.length };
+  }, [reachesOlder, data.rowCounts, data.earnings, data.payouts.length]);
 
   const segments: Segment[] =
     counts.REFUNDED > 0 ? [...SEGMENTS, "REFUNDED"] : SEGMENTS;
-  const shownRows =
-    segment === "PAID_OUT"
-      ? []
-      : rows.filter((r) => r.presentation.bucket === segment);
-  const pageRows = shownRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const pageCount = Math.max(1, Math.ceil(shownRows.length / PAGE_SIZE));
+  const seedRows = useMemo(
+    () =>
+      segment === "PAID_OUT"
+        ? []
+        : data.earnings.filter((e) => bucketOf(e.status) === segment),
+    [data.earnings, segment],
+  );
+  const older = useOlderEarnings({
+    consultantId,
+    bucket: segment,
+    after: data.earnings.at(-1),
+    wanted: Math.min((page + 1) * PAGE_SIZE, counts[segment]) - seedRows.length,
+    enabled: reachesOlder && segment !== "PAID_OUT",
+  });
+  const loadedRows = [...seedRows, ...older.rows];
+  const rowCount =
+    reachesOlder && !older.complete
+      ? Math.max(counts[segment], loadedRows.length)
+      : loadedRows.length;
+  const pageCount = Math.max(1, Math.ceil(rowCount / PAGE_SIZE));
+  // A refresh can leave fewer pages than the one being read.
+  const shownPage = Math.min(page, pageCount - 1);
+  const pageRows = loadedRows.slice(
+    shownPage * PAGE_SIZE,
+    (shownPage + 1) * PAGE_SIZE,
+  );
 
   const select = (s: Segment) => {
     setSegment(s);
@@ -774,7 +616,7 @@ export function EarningsActivity({
         base={`/dashboard/consultant/${consultantId}`}
       />
     );
-  } else if (pageRows.length === 0) {
+  } else if (pageRows.length === 0 && !older.missing) {
     segmentBody = (
       <EmptyState
         icon={Wallet}
@@ -788,16 +630,34 @@ export function EarningsActivity({
     );
   } else {
     segmentBody = (
-      <ul className="divide-y divide-border">
-        {pageRows.map(({ earning, presentation }) => (
-          <EarningItem
-            key={earning.id}
-            earning={earning}
-            badge={presentationBadge(presentation)}
-            line={presentation.line}
+      <>
+        <ul className="divide-y divide-border">
+          {pageRows.map((earning) => {
+            const presentation = deriveEarningPresentation(earning, opts);
+            return (
+              <EarningItem
+                key={earning.id}
+                earning={earning}
+                badge={presentationBadge(presentation)}
+                line={presentation.line}
+              />
+            );
+          })}
+        </ul>
+        {older.failed && (
+          <ErrorState
+            title="Couldn't load older earnings"
+            description="Check your connection and try again."
+            onRetry={older.retry}
           />
-        ))}
-      </ul>
+        )}
+        {older.missing && !older.failed && (
+          <output className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            Loading older earnings…
+          </output>
+        )}
+      </>
     );
   }
 
@@ -844,25 +704,25 @@ export function EarningsActivity({
       >
         {segmentBody}
 
-        {segment !== "PAID_OUT" && shownRows.length > PAGE_SIZE && (
+        {segment !== "PAID_OUT" && rowCount > PAGE_SIZE && (
           <div className="flex items-center justify-between border-t border-border bg-muted/40 px-4 py-3">
             <p className="text-sm text-muted-foreground">
-              Page {page + 1} of {pageCount}
+              Page {shownPage + 1} of {pageCount}
             </p>
             <div className="flex gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-                disabled={page === 0}
+                onClick={() => setPage(shownPage - 1)}
+                disabled={shownPage === 0}
               >
                 Previous
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setPage((p) => p + 1)}
-                disabled={page + 1 >= pageCount}
+                onClick={() => setPage(shownPage + 1)}
+                disabled={shownPage + 1 >= pageCount || older.missing}
               >
                 Next
               </Button>
@@ -871,7 +731,7 @@ export function EarningsActivity({
         )}
       </div>
 
-      {data.pagination.hasMore && (
+      {data.pagination.hasMore && !isOwnDashboard && (
         <p className="text-xs text-muted-foreground">
           Showing your latest {EARNINGS_FETCH_CAP} earnings.
         </p>
@@ -943,10 +803,7 @@ function EarningItem({
 }>) {
   const currency = SETTLEMENT_CURRENCY;
   const money = (paise: number) => formatCurrencyAmount(paise, currency);
-  const title =
-    earning.title ??
-    typeLabel(earning.payment.appointment?.appointmentType) ??
-    "Booking";
+  const title = earningTitle(earning);
   const role =
     earning.role === "COLLABORATOR"
       ? `Collab ${earning.shareBps / 100} %`
@@ -967,7 +824,7 @@ function EarningItem({
             {title}
           </span>
           <span className="text-xs text-muted-foreground">
-            {onDay(earning.createdAt)}
+            {earningDay(earning.createdAt)}
           </span>
           {earning.sponsorOrgName && (
             <Badge className="gap-1 rounded-md border-0 bg-muted px-1.5 py-0 text-[10px] font-semibold text-muted-foreground">
@@ -1038,7 +895,7 @@ function PayoutList({
                   {inr(net)}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {onDay(p.createdAt)}
+                  {earningDay(p.createdAt)}
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">{pres.line}</p>
