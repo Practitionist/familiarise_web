@@ -188,6 +188,8 @@ model User {
   supportRecommendationDecisions SupportFinancialRecommendation[] @relation("SupportRecommendationDecider")
   supportAttachments             SupportCaseAttachment[]
   supportChatAccessGranted       SupportCaseChatAccess[]          @relation("SupportChatAccessGrantor")
+  chatChannelsAsLow              ChatChannel[]                    @relation("ChatChannelUserLow")
+  chatChannelsAsHigh             ChatChannel[]                    @relation("ChatChannelUserHigh")
 
   @@index([role])
   @@index([erasedAt])
@@ -1300,6 +1302,8 @@ model Organization {
 
   // Rotate examined accrual rollups without changing organization aging.
   lastAccrualRollupAt DateTime? @db.Timestamptz(3)
+
+  chatChannels ChatChannel[] @relation("ChatChannelByOrg")
 
   @@index([status])
   @@index([canSponsor, canHost])
@@ -4309,6 +4313,7 @@ model WebinarPlan {
   materials     PlanMaterial[]
   collaborators Collaborator[]
   faqs          PlanFaq[]
+  chatChannel   ChatChannel?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -4355,7 +4360,8 @@ model Webinar {
   sharedRecordingsFromId String? @db.Uuid
   sharedRecordingsTo     Webinar[] @relation("WebinarSharedRecordings")
 
-  materials PlanMaterial[]
+  materials   PlanMaterial[]
+  chatChannel ChatChannel?
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz(3)
@@ -4452,6 +4458,7 @@ model ClassPlan {
   materials     PlanMaterial[]
   collaborators Collaborator[]
   faqs          PlanFaq[]
+  chatChannel   ChatChannel?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -4500,7 +4507,8 @@ model Class {
   sharedRecordingsFromId String? @db.Uuid
   sharedRecordingsTo     Class[] @relation("ClassSharedRecordings")
 
-  materials PlanMaterial[]
+  materials   PlanMaterial[]
+  chatChannel ChatChannel?
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz(3)
@@ -6410,7 +6418,7 @@ enum RefundStatus {
   CANCELLED // Refund cancelled
 }
 
-/// A gateway capture no booking can take, held until an operator refunds it to its source.
+/// A gateway capture no booking or organisation invoice can take, held until an operator refunds it to its source.
 /// One row per gateway payment; its currency and amount never change (prisma/sql/check-constraints.sql).
 model ParkedCapture {
   id               String              @id @default(uuid(7)) @db.Uuid
@@ -6463,6 +6471,7 @@ model ParkedCaptureRefund {
 enum ParkedCaptureReason {
   NO_MATCHING_ORDER
   NOT_INR
+  INVOICE_UNSETTLED // an org-invoice capture that settled no invoice; its finding says why
 }
 
 enum ParkedCaptureStatus {
@@ -8545,18 +8554,48 @@ enum EmailSuppressionReason {
   MANUAL
 }
 
-/// The provider account's refusal that stops every send until `until`; one row per account.
-/// Past `until`, one sender sets `trialUntil` to claim the trial send; its success deletes the row.
+/// The provider account's sending state, one row per account: the refusal that stops every send
+/// until `until` (null while sending runs), and the quota used and limit per window, which hold
+/// lower mail tiers early. Past `until`, one sender sets `trialUntil` to claim the trial send.
 model EmailSendingStop {
-  provider   String                 @id
-  reason     EmailSendingStopReason
-  refusal    String                 @db.Text
-  refusedAt  DateTime               @db.Timestamptz(3)
-  until      DateTime               @db.Timestamptz(3)
+  provider              String                  @id
+  reason                EmailSendingStopReason?
+  refusal               String?                 @db.Text
+  refusedAt             DateTime?               @db.Timestamptz(3)
+  until                 DateTime?               @db.Timestamptz(3)
   /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
-  trialUntil DateTime?              @db.Timestamptz(3)
-  createdAt  DateTime               @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime               @updatedAt @db.Timestamptz(3)
+  trialUntil            DateTime?               @db.Timestamptz(3)
+  /// The stop was written because usage reached the limit in force, not by a refusal: a later reading below the limit lifts it.
+  stopFromLimit         Boolean                 @default(false)
+  /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
+  alertedAt             DateTime?               @db.Timestamptz(3)
+  /// The Resend quota per window: used never decreases within a window; the limit is the one in force, and a null limit holds nothing.
+  dailyUsed             Int?
+  dailyLimit            Int?
+  dailyResetsAt         DateTime?               @db.Timestamptz(3)
+  monthlyUsed           Int?
+  monthlyLimit          Int?
+  monthlyResetsAt       DateTime?               @db.Timestamptz(3)
+  /// The limits Resend's usage read gave; in force while that read is under 24 hours old.
+  dailyReadLimit        Int?
+  monthlyReadLimit      Int?
+  /// The limits an admin set on System health; in force when no current read gives them.
+  dailyPlanLimit        Int?
+  monthlyPlanLimit      Int?
+  /// Whether the limits in force are the read's (else the admin's).
+  limitsFromRead        Boolean                 @default(false)
+  /// When an admin last set the plan limits, and the audit row that names who.
+  planLimitSetAt        DateTime?               @db.Timestamptz(3)
+  planLimitOpsActionId  String?                 @db.Uuid
+  /// The last successful usage read.
+  usageReadAt           DateTime?               @db.Timestamptz(3)
+  /// The window (its reset instant) whose first reserve line was already announced.
+  dailyLineAlertedFor   DateTime?               @db.Timestamptz(3)
+  monthlyLineAlertedFor DateTime?               @db.Timestamptz(3)
+  /// Set by the write that crossed a window's first reserve line.
+  reserveAlertedAt      DateTime?               @db.Timestamptz(3)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                @updatedAt @db.Timestamptz(3)
 }
 
 enum EmailSendingStopReason {
@@ -8961,3 +9000,91 @@ enum LeadStatus {
 ////////////////////////////////////////////////////
 //// PLATFORM OPERATOR ONBOARDING (STAFF / ADMIN) ////
 ////////////////////////////////////////////////////
+
+/// One Stream chat channel that should exist, and what the reconciler last confirmed at Stream.
+/// Members are derived from bookings, collaborators and memberships at reconcile time, never stored.
+model ChatChannel {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  kind            ChatChannelKind
+  /// Stream channel id; the Stream type follows `kind` (EVENT is `team`, the others `messaging`).
+  streamChannelId String          @unique @db.VarChar(64)
+
+  // What it belongs to: only the columns of its kind are set (`chat_channel_scope_matches_kind`).
+  webinar        Webinar?      @relation(fields: [webinarId], references: [id], onDelete: SetNull)
+  webinarId      String?       @unique @db.Uuid
+  class          Class?        @relation(fields: [classId], references: [id], onDelete: SetNull)
+  classId        String?       @unique @db.Uuid
+  webinarPlan    WebinarPlan?  @relation(fields: [webinarPlanId], references: [id], onDelete: SetNull)
+  webinarPlanId  String?       @unique @db.Uuid
+  classPlan      ClassPlan?    @relation(fields: [classPlanId], references: [id], onDelete: SetNull)
+  classPlanId    String?       @unique @db.Uuid
+  /// DIRECT: the pair, lower id first.
+  userLow        User?         @relation("ChatChannelUserLow", fields: [userLowId], references: [id], onDelete: SetNull)
+  userLowId      String?       @db.Uuid
+  userHigh       User?         @relation("ChatChannelUserHigh", fields: [userHighId], references: [id], onDelete: SetNull)
+  userHighId     String?       @db.Uuid
+  /// DIRECT: part of the key, null is personal. EVENT and PLAN_TEAM: the tag Stream carries.
+  organization   Organization? @relation("ChatChannelByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
+  organizationId String?       @db.Uuid
+
+  /// Bumped by every folded mark; the reconciler settles a row only at the revision it read.
+  revision     Int       @default(0)
+  /// The oldest unreconciled change; dirty rows go first.
+  dirtyAt      DateTime? @db.Timestamptz(3)
+  /// When the row next needs a look; null once purged.
+  dueAt        DateTime? @default(now()) @db.Timestamptz(3)
+  attempts     Int       @default(0)
+  lastError    String?   @db.Text
+  reconciledAt DateTime? @db.Timestamptz(3)
+
+  streamCreatedAt   DateTime?         @db.Timestamptz(3)
+  /// The last live session the read-only and deletion deadlines were computed from.
+  lastSessionEndsAt DateTime?         @db.Timestamptz(3)
+  /// The read-only state last applied at Stream (`chat_channel_frozen_has_reason`).
+  frozenAt          DateTime?         @db.Timestamptz(3)
+  frozenReason      ChatFrozenReason?
+  /// The Stream channel was hard-deleted; a new booking revives the row.
+  purgedAt          DateTime?         @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([dueAt])
+  @@index([organizationId, kind])
+  @@index([userLowId])
+  @@index([userHighId])
+}
+
+enum ChatChannelKind {
+  DIRECT
+  EVENT
+  PLAN_TEAM
+}
+
+enum ChatFrozenReason {
+  DORMANT
+  EVENT_CANCELLED
+  ORG_DEACTIVATED
+  MEMBER_ERASED
+  MAINTENANCE
+}
+
+/// Append-only: the chat of this appointment, plan, organisation, person or channel may have changed.
+/// Written in the transaction that changed it; the reconciler folds marks onto ChatChannel and deletes them.
+model ChatChannelDirtyMark {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  scope     ChatDirtyScope
+  scopeId   String         @db.Uuid
+  /// Narrows an APPOINTMENT, plan or ORGANIZATION mark to one person's channels.
+  userId    String?        @db.Uuid
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+}
+
+enum ChatDirtyScope {
+  APPOINTMENT
+  WEBINAR_PLAN
+  CLASS_PLAN
+  ORGANIZATION
+  USER
+  CHANNEL
+}

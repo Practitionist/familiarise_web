@@ -9,6 +9,7 @@ import type {
   SupportCase,
 } from "@prisma/client";
 import { newId } from "@/lib/ids/new-id";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { stripCallbackTags } from "@/lib/validation/phone";
 import {
   createOrReuseSupportCase,
@@ -16,7 +17,7 @@ import {
 } from "./case-service";
 import { supportDeadline, type GrievanceCategory } from "./deadline-policy";
 import { allocateTicketReference } from "./reference";
-import { slaDeadlinesFor } from "./sla";
+import { receiptAcknowledgement, slaDeadlinesFor } from "./sla";
 
 /**
  * Issue types that describe WHAT HAPPENED IN A SESSION. The platform-level
@@ -106,8 +107,10 @@ export interface GrievanceCaseInput {
     body: string;
     metadata: Prisma.InputJsonValue;
   };
-  /** The stated name and address of a filer without an account. */
-  external?: { email: string; name: string };
+  /** The stated name and address of a filer without an account, and whether their receipt is staged. */
+  external?: { email: string; name: string; receipt: boolean };
+  /** The staff member who entered a complaint taken by phone or email, their retry key, and when it arrived if they said. */
+  recordedBy?: { userId: string; clientIntakeId: string; receivedAt?: Date };
 }
 
 /**
@@ -120,11 +123,14 @@ export async function createGrievanceCaseTx(
   input: GrievanceCaseInput,
 ): Promise<SupportCase> {
   const now = new Date();
+  // Every clock counts from the complaint's arrival; the receipt still acknowledges it now.
+  const receivedAt = input.recordedBy?.receivedAt ?? now;
   const caseId = newId();
   const supportCase = await tx.supportCase.create({
     data: {
       id: caseId,
       scopeKey: `${input.category}:${caseId}`,
+      clientIntakeId: input.recordedBy?.clientIntakeId ?? null,
       referenceNumber: await allocateTicketReference(tx, now),
       title: input.title,
       description: input.description,
@@ -142,13 +148,19 @@ export async function createGrievanceCaseTx(
         create: {
           kind: "CREATED",
           toValue: "OPEN",
-          actorId: input.message.authorUserId,
+          actorId: input.recordedBy?.userId ?? input.message.authorUserId,
+          note: input.recordedBy?.receivedAt
+            ? `Received ${formatOperatorInstant(receivedAt, "dateTime")}, as entered by the staff member who recorded it`
+            : null,
         },
       },
       lastMessageAt: now,
-      ...slaDeadlinesFor("HIGH", now),
-      ...supportDeadline("GRIEVANCE", now),
-      receivedAt: now,
+      ...slaDeadlinesFor("HIGH", receivedAt),
+      ...supportDeadline("GRIEVANCE", receivedAt),
+      receivedAt,
+      ...(input.external && !input.external.receipt
+        ? {}
+        : receiptAcknowledgement("USER", now)),
     },
   });
   await stageSupportCaseIntakeTx(tx, supportCase, "USER");

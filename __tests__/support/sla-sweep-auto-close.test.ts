@@ -80,7 +80,11 @@ jest.mock("../../lib/prisma", () => {
     supportFinancialRecommendation: { findFirst: jest.fn() },
   };
   const db = {
-    supportCase: { findMany: jest.fn(), updateMany: jest.fn() },
+    supportCase: {
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+      fields: { resolvedAt: "resolvedAt" },
+    },
     dispute: { findMany: jest.fn(async () => []) },
     user: { findMany: jest.fn(async () => []) },
     notificationOutbox: { findMany: jest.fn(async () => []) },

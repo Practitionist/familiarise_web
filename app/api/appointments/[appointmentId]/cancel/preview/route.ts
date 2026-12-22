@@ -185,6 +185,7 @@ async function quoteIndividualBooking(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
+    outageVoids: ctx.outageVoids,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
     isSubscription: !!appointment.mentorshipId,
     isConsultantInitiated,
@@ -208,6 +209,9 @@ async function quoteIndividualBooking(
   return {
     refundPct: quote.refundPct,
     estimatedRefundPaise: quote.refundPaise,
+    // The part of the estimate for sessions a platform problem took, named to whoever cancels.
+    outageSessions: quote.outage.sessions,
+    outageRefundPaise: quote.outage.paise,
     // #1500 — the dialog must say "your credit comes back in full" rather than show
     // a ₹0 refund next to a 100% tier, which is what a credit-funded quote looks
     // like when only the money fields are read.

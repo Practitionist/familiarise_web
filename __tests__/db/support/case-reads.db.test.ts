@@ -328,13 +328,11 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
 
   expect(parties.get(webinar.appointmentId)).toEqual({
     deliveringIds: new Set([webinar.host.userId, seated.userId, presenterId]),
-    presenterIds: new Set([presenterId]),
     hostOrganizationIds: new Set([hostOrgId]),
   });
   for (const { id, host } of ownerOnly)
     expect(parties.get(id)).toEqual({
       deliveringIds: new Set([host.userId]),
-      presenterIds: new Set(),
       hostOrganizationIds: new Set(),
     });
 });

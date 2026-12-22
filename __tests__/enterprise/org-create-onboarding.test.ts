@@ -29,11 +29,14 @@ jest.mock("../../lib/compliance/dpdp", () => ({
 
 const calls: string[] = [];
 const tx = {
+  // The account lock at the top of the transaction: one row while the account is live.
+  $queryRaw: jest.fn(async () => [{ id: "user-1" }]),
   user: {
     updateMany: jest.fn(async (args: { data: Record<string, unknown> }) => {
       calls.push("orgWorkspaceProfileId" in args.data ? "link" : "claim");
       return { count: 1 };
     }),
+    findUnique: jest.fn(async () => ({ erasedAt: null })),
     findUniqueOrThrow: jest.fn(async () => ({ email: "owner@example.com" })),
   },
   newsletterMailingListMember: { upsert: jest.fn() },
@@ -122,6 +125,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     expect(claim.where).toEqual({
       id: "user-1",
       onboardingCompleted: { not: true },
+      erasedAt: null,
     });
     expect(claim.data).toMatchObject({
       role: "ORG_OPERATOR",

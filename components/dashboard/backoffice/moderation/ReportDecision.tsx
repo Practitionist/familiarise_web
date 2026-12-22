@@ -27,6 +27,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import {
   moderationReportDetailSchema,
   type ModerationReportDetail,
@@ -178,13 +179,17 @@ function DecisionForm({
     mutationFn: async ({
       decision,
       days,
+      typed,
     }: {
       decision: Decision;
       days?: number;
+      /** The word typed in the account dialog. */
+      typed?: string;
       /** Where to go once the decision is saved; null stays on the report. */
       next: string | null;
     }) => {
-      const response = await fetch(
+      // A ban or suspension needs a fresh sign-in; this asks for it and sends the same decision again.
+      const response = await fetchWithReauth(
         `/api/staff/moderation/reports/${report.id}/action`,
         {
           method: "POST",
@@ -194,6 +199,7 @@ function DecisionForm({
               actionType: ACTION_TYPE[decision],
               reason: sentReason,
               suspensionDays: days,
+              confirm: typed,
             }),
           ),
         },
@@ -245,10 +251,15 @@ function DecisionForm({
     );
   };
 
-  const confirmAccountAction = async (action: AccountAction) => {
+  const confirmAccountAction = async (
+    action: AccountAction,
+    _reason: string,
+    typed: string,
+  ) => {
     await decide.mutateAsync({
       decision: action.kind,
       days: action.kind === "SUSPEND" ? action.days : undefined,
+      typed,
       next: accountDialog?.next ?? null,
     });
   };
@@ -344,6 +355,7 @@ function DecisionForm({
       <AccountActionDialog
         open={accountDialog !== null}
         onOpenChange={(open) => !open && setAccountDialog(null)}
+        userId={report.targetUser.id}
         accountName={report.targetUser.name ?? "this account"}
         canBan={canModerateUsers}
         reason={sentReason}

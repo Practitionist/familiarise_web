@@ -1396,14 +1396,14 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     expect(mockNotifyRecordingFailed).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps org-hosted recording notices on the org Library", async () => {
+  it("links an org-hosted recording notice to the booking's recordings, which the go page opens in the org tree", async () => {
     mockGetEventAttendeeIds.mockResolvedValue(["member-user"]);
     await stageAndSendRecordingReadyNotifications(
       { id: "appt-org", organizationId: "org-1" } as never,
       "rec-org",
     );
     expect(mockNotifyRecordingAvailable.mock.calls[0][1].dashboardUrl).toMatch(
-      /\/dashboard\/organization\/org-1\/library\?tab=recordings$/,
+      /\/dashboard\/go\/auto\/appointments\/appt-org\/recordings$/,
     );
   });
 

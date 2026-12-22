@@ -33,6 +33,14 @@ import {
   buildDeadHoldFilter,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  COHOST,
+  eventAppointment,
+  HOST,
+  occupancyDb,
+  SESSION,
+} from "../fixtures/draft-hold-world";
+import type { Row } from "../fixtures/mem-db";
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -47,9 +55,6 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 }));
 jest.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
-}));
-jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
-  ensureChannelsForAppointment: jest.fn(),
 }));
 // handlers.ts pulls heavy transitive deps; stub everything the confirm path
 // doesn't exercise.
@@ -68,12 +73,6 @@ jest.mock("../../lib/novu", () => ({
 jest.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: jest.fn(),
   qualifyReferralOnFirstBooking: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
 }));
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },
@@ -158,6 +157,10 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     alreadyRecorded?: boolean;
     /** A trial's appointment hangs off neither a consultation nor a mentorship. */
     trial?: boolean;
+    /** The expert selling the consultation, when the case reads their co-host seats. */
+    sellerProfileId?: string;
+    /** The users holding a live seat on the booking being paid for. */
+    roster?: string[];
   }) {
     const slotUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const slotFindMany = jest.fn().mockResolvedValue([
@@ -182,17 +185,23 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           createMany: jest.fn().mockResolvedValue({ count: 1 }),
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           // #1554 — the roster read: both parties hold a live seat.
-          findMany: jest
-            .fn()
-            .mockResolvedValue([
-              { userId: "booker" },
-              { userId: "consultant" },
-            ]),
+          findMany: jest.fn().mockResolvedValue(
+            (opts.roster ?? ["booker", "consultant"]).map((userId) => ({
+              userId,
+            })),
+          ),
         },
         appointment: {
           findUnique: jest.fn().mockResolvedValue({
             id: "appt-1",
-            consultation: opts.trial ? null : { id: "c1" },
+            consultation: opts.trial
+              ? null
+              : {
+                  id: "c1",
+                  consultationPlan: opts.sellerProfileId
+                    ? { expertProfileId: opts.sellerProfileId }
+                    : undefined,
+                },
             mentorship: null,
             webinar: null,
             class: null,
@@ -333,6 +342,81 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     expect(addBreadcrumb.mock.invocationCallOrder[0]).toBeLessThan(
       mockSystemError.mock.invocationCallOrder[0],
     );
+  });
+
+  describe("against a draft class's session", () => {
+    const TWO_HOURS_ON = new Date(SESSION.endsAt.getTime() + 3_600_000);
+    /** A consultation paid for at `startsAt`, its conflict read answered from `appointments` by its own where. */
+    const capture = async (
+      appointments: Row[],
+      opts: { sellerProfileId: string; roster: string[] },
+      startsAt = SESSION.startsAt,
+    ) => {
+      const m = mockTx({ conflict: false, ...opts });
+      m.slotFindMany.mockResolvedValue([
+        {
+          id: "slot-1",
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + 3_600_000),
+        },
+      ]);
+      m.conflictFindFirst.mockImplementation(
+        occupancyDb(appointments).appointmentOccurrence.findFirst,
+      );
+      const result = await confirmExistingAppointment(m.tx, "appt-1", "booker");
+      return { result, confirmed: m.slotUpdateMany.mock.calls.length > 0 };
+    };
+    const placed = () =>
+      eventAppointment({ cohostProfileIds: [COHOST.profileId] });
+    const tentative = () =>
+      eventAppointment({
+        cohostProfileIds: [COHOST.profileId],
+        sessions: [{ isTentative: true }],
+      });
+    const COHOST_SELLS = {
+      sellerProfileId: COHOST.profileId,
+      roster: ["booker", COHOST.userId],
+    };
+    const HOST_BUYS = {
+      sellerProfileId: "another-expert",
+      roster: [HOST.userId, "consultant"],
+    };
+    const HOST_SELLS = {
+      sellerProfileId: HOST.profileId,
+      roster: ["booker", HOST.userId],
+    };
+
+    it.each([
+      ["the seller is an accepted co-host of the draft", COHOST_SELLS],
+      ["the buyer is the draft's host", HOST_BUYS],
+    ])("blocks the capture when %s", async (_who, opts) => {
+      await expect(capture([placed()], opts)).resolves.toEqual({
+        result: { capturedAfterTerminal: false, doubleBookingBlocked: true },
+        confirmed: false,
+      });
+    });
+
+    it.each([
+      ["the seller co-hosts it", COHOST_SELLS],
+      ["the buyer hosts it", HOST_BUYS],
+    ])(
+      "confirms over a draft whose sessions are tentative when %s",
+      async (_who, opts) => {
+        const { result, confirmed } = await capture([tentative()], opts);
+        expect(result.doubleBookingBlocked).toBeUndefined();
+        expect(confirmed).toBe(true);
+      },
+    );
+
+    it("confirms the host's booking on a time their draft does not hold", async () => {
+      const { result, confirmed } = await capture(
+        [placed()],
+        HOST_SELLS,
+        TWO_HOURS_ON,
+      );
+      expect(result.doubleBookingBlocked).toBeUndefined();
+      expect(confirmed).toBe(true);
+    });
   });
 
   it("confirms normally when no overlap exists", async () => {

@@ -46,7 +46,7 @@ With "require branches to be up to date", every merge makes the others BEHIND. M
 
 ## 7. Orchestration hygiene that saved the campaign
 
-Executors on cheaper models than the orchestrator (Opus high for money code, Sonnet for E2E/docs/mechanical); one worktree per PR under a sibling path with `node_modules`/`.env` symlinked; every long agent prompt carries "if you approach a session limit: commit what is consistent, push, report"; resume dead agents from their worktree; keep a resume queue (plan file §) updated after every event; monitors emit one terminal line.
+Executors on cheaper models than the orchestrator (Opus high for money code, Sonnet for E2E/docs/mechanical); one worktree per PR (`scripts/dev/worktree.sh add`); every long agent prompt carries "if you approach a session limit: commit what is consistent, push, report"; resume dead agents from their worktree; keep a resume queue (plan file §) updated after every event; monitors emit one terminal line.
 
 ## 8. App Router client conventions that fail silently (2026-10-02)
 

@@ -1016,6 +1016,35 @@ describe("failure modes leave the cancellation standing", () => {
     );
   });
 
+  it("out of time once committed: the stamped marker is left to the sweep and the answer is PENDING, never a failure", async () => {
+    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({ liveSlotHours: [120] }),
+    );
+    // The request's 22 s are spent by the time the cancel has committed.
+    const startedAt = Date.now();
+    const now = jest
+      .spyOn(Date, "now")
+      .mockImplementation(() => (txCommitted ? startedAt + 22_000 : startedAt));
+    try {
+      const res = await cancelHandler(makeRequest(), makeParams(APPT));
+      const body = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(body.success).toBe(true);
+      expect(body.refund).toEqual({
+        amountRefundedPaise: 0,
+        refundPct: 100,
+        status: "PENDING",
+      });
+      expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+      expect(mockRecordSystemError).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("answers PENDING when the gateway threw but the Refund row stays PENDING (#1775 P-3)", async () => {
     mockGetSession.mockResolvedValue(sessionAs("consultee"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());

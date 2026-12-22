@@ -9,6 +9,7 @@
  * access are covered; see the money-races suite for the CAS-guarded paths.
  */
 
+import { unmoved } from "../fixtures/scheduled-starts";
 import fc from "fast-check";
 import { prorate, sumPaise } from "../../lib/payments/utils/money";
 import { deriveGstBreakdown } from "../../lib/compliance/gst";
@@ -601,7 +602,9 @@ describe("sequences of partial refunds", () => {
             refundablePaise: refundable,
             sessionsTotal,
             sessionsCompleted,
-            scheduledStarts: startHours.map((h) => NOW + h * 3_600_000),
+            scheduledStarts: unmoved(
+              ...startHours.map((h) => NOW + h * 3_600_000),
+            ),
             nowMs: NOW,
           });
           expect(quote.refundPaise).toBeGreaterThanOrEqual(0);

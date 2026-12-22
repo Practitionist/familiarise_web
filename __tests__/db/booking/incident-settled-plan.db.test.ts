@@ -124,6 +124,7 @@ describe("an incident after the plan was settled", () => {
       userId: buyer.userId,
       paymentId,
       trialId: null,
+      oneSession: true,
     };
     await expect(refundIncidentSeat(seat)).resolves.toEqual({
       kind: "done",

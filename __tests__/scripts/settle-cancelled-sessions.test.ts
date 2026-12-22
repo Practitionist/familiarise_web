@@ -86,22 +86,18 @@ jest.mock("../../lib/prisma", () => {
       findUnique: async () => ({ refunds: [], disputes: [] }),
     },
     appointmentParticipant: {
-      // The seat row answers only its own payment's lookup (or any, when unlinked).
-      findFirst: async ({
-        where,
-      }: {
-        where: { OR?: { paymentId: string | null }[] };
-      }) =>
-        state.seatPaymentId &&
-        !where.OR?.some((o) => o.paymentId === state.seatPaymentId)
-          ? null
-          : {
-              id: "seat-1",
-              status: state.seatStatus,
-              createdAt: new Date("2026-08-01T00:00:00Z"),
-              // The class seat was sold every session, session 5 among them.
-              sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
-            },
+      // Each buyer's one seat row, linked to `seatPaymentId` when a case sets it.
+      findMany: async ({ where }: { where: { userId: { in: string[] } } }) =>
+        where.userId.in.map((userId) => ({
+          id: "seat-1",
+          userId,
+          paymentId: state.seatPaymentId,
+          status: state.seatStatus,
+          createdAt: new Date("2026-08-01T00:00:00Z"),
+          holdStartedAt: null,
+          // The class seat was sold every session, session 5 among them.
+          sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
+        })),
     },
     bookingStatusHistory: {
       findFirst: async () =>

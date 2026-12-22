@@ -45,6 +45,8 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    // No active expert membership unless a case grants one.
+    orgMembership: { count: jest.fn().mockResolvedValue(0) },
   };
   db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
@@ -80,12 +82,21 @@ jest.mock("../../lib/rate-limit", () => ({
   eventMutationLimiter: {},
 }));
 
-/** An approved consultation request of expert `cp-1`, on appointment `a-1`. */
-export function consultationRow(status: string) {
+/**
+ * An approved consultation request of expert `cp-1`, on appointment `a-1`;
+ * `planOrganizationId` puts its plan under an organisation.
+ */
+export function consultationRow(
+  status: string,
+  planOrganizationId: string | null = null,
+) {
   return {
     id: C_ID,
     status,
-    consultationPlan: { expertProfileId: "cp-1" },
+    consultationPlan: {
+      expertProfileId: "cp-1",
+      organizationId: planOrganizationId,
+    },
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
     appointment: {
       id: "a-1",

@@ -26,7 +26,6 @@ import { renderEmail } from "./render";
 import { EmailSendingStoppedError } from "./sending-stop";
 import {
   createRunReport,
-  reportSendFailures,
   type RunReport,
   type SendFailure,
 } from "./send-report";
@@ -266,6 +265,7 @@ export async function sendToRecipients(
   const result: SendToRecipientsResult = { sent: 0, skipped: 0, failed: 0 };
   const stagedEmails: StagedRecipientEmail[] = [];
   const failures: SendFailure[] = [];
+  const report = createRunReport();
   const renders = { failed: 0, first: null as unknown };
   for (const recipient of args.recipients) {
     const outcome = await prepare(recipient, args);
@@ -281,6 +281,7 @@ export async function sendToRecipients(
     const delivered = await deliverUnreported(outcome.message, args.emailType, {
       entityRef: args.entityRef,
       budgetMs: args.budgetMs,
+      report,
       ...(args.deferAttempt ? { deferAttempt: true } : {}),
     });
     if (!delivered.success && delivered.failure) {
@@ -307,7 +308,8 @@ export async function sendToRecipients(
   if (!args.traceFailures) {
     reportRenderFailures(args.emailType, renders.failed, renders.first);
   }
-  reportSendFailures(args.emailType, failures);
+  report.addFailures(args.emailType, failures);
+  report.flush();
   return args.deferAttempt ? { ...result, stagedEmails } : result;
 }
 
@@ -316,13 +318,17 @@ export interface StagedAttempt extends StagedRecipientEmail {
   emailType: string;
 }
 
-/** One staged message's attempt; its failure goes into `failures` for the caller's one report. */
+/** One staged message's attempt: its failure goes into `failures`, a quota line it crosses into `report`; the caller reports both once. */
 export async function attemptOne(
   { staged, message, emailType }: StagedAttempt,
   budgetMs: number,
   failures: SendFailure[],
+  report: RunReport,
 ): Promise<{ sent: boolean; stoppedBy: string | null }> {
-  const result = await attempt(staged, message, emailType, { budgetMs });
+  const result = await attempt(staged, message, emailType, {
+    budgetMs,
+    report,
+  });
   if (result.success) return { sent: true, stoppedBy: null };
   let stoppedBy =
     result.error instanceof EmailSendingStoppedError
@@ -348,6 +354,7 @@ export async function attemptEach(
   report?: RunReport,
 ): Promise<void> {
   const failures: SendFailure[] = [];
+  const own = report ?? createRunReport();
   let stoppedBy: string | null = null;
   let notAttempted = 0;
   for (const entry of list) {
@@ -358,9 +365,8 @@ export async function attemptEach(
       }
       continue;
     }
-    ({ stoppedBy } = await attemptOne(entry, budgetMs, failures));
+    ({ stoppedBy } = await attemptOne(entry, budgetMs, failures, own));
   }
-  const own = report ?? createRunReport();
   own.addFailures(reportAs, failures, notAttempted);
   if (!report) own.flush();
 }

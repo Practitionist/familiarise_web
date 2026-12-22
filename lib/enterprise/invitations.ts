@@ -201,8 +201,8 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
     },
   });
 
-  // The bell reaches an invitee who already has an account; the email
-  // reaches one who does not. The link carries the invitation's token, which
+  // The bell rings the invitee's own account when one exists; the email goes
+  // to the address either way. The link carries the invitation's token, which
   // the accept route redeems.
   const invite = {
     inviterName: inviter.name,
@@ -211,14 +211,13 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
     inviteUrl: `${input.origin}/organizations/invite/${record.token}`,
     expiresAt: expiresAt.toISOString(),
   };
-  // Bells are addressed to an account id; an invitee without an account gets the email only.
   const account = await tx.user.findUnique({
     where: { email },
     select: { id: true },
   });
-  const stagedBells = account
-    ? await notifyOrgInviteSent(account.id, invite, { tx })
-    : [];
+  const stagedBells = await notifyOrgInviteSent(account?.id ?? null, invite, {
+    tx,
+  });
   const entityRef = invitationEntityRef(record.id);
   if (overLimit) {
     await stageOrgInvitationNotSent(

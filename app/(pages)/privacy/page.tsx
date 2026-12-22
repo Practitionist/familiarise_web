@@ -327,18 +327,18 @@ export default function PrivacyPolicyPage() {
                         (see section 3.6).
                       </td>
                       <td className="p-2 align-top">
-                        {/* counsel: confirm 180 days after closure is adequate for limitation periods and consumer-forum claims. */}
+                        {/* counsel: confirm 1 year for files and 3 years for case text after closure are adequate for limitation periods and consumer-forum claims. */}
                         {/* counsel: sign-off needed on the split: request, messages, files, chat excerpts and staff case notes deleted; decision explanations and refund and payment-hold reasons kept with the payment and refund records. */}
-                        <strong>Case-linked</strong> — Your request text,
-                        messages, uploaded files, any booking chat excerpts
-                        saved to the case and our team&rsquo;s case notes are
-                        deleted or anonymised 180 days after the case and any
-                        appeal close, unless a legal hold applies or we need
-                        them for a legal claim. We keep the decision record
-                        (including its explanation), the reasons for any refund
-                        or payment hold, and the related payment and refund
-                        records as the law requires. Staff access logs follow
-                        the security-log period above.
+                        <strong>Case-linked</strong> — Uploaded files are
+                        deleted 1 year after the case and any appeal close. Your
+                        request text, messages, any booking chat excerpts saved
+                        to the case and our team&rsquo;s case notes are deleted
+                        or anonymised 3 years after they close. Both wait while
+                        a legal hold applies or we need them for a legal claim.
+                        We keep the decision record (including its explanation),
+                        the reasons for any refund or payment hold, and the
+                        related payment and refund records as the law requires.
+                        Staff access logs follow the security-log period above.
                       </td>
                     </tr>
                     <tr>
@@ -534,8 +534,9 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong>Cloudflare Turnstile:</strong> A bot check on sign-up,
-                  password-reset and code-resend forms. It sends Cloudflare
-                  information about your browser and connection.
+                  password-reset, code-resend, Contact Us and enterprise demo
+                  request forms. It sends Cloudflare information about your
+                  browser and connection.
                 </li>
                 <li>
                   <strong>Netlify:</strong> Hosting and content delivery. Our
@@ -685,7 +686,8 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong>Cloudflare Turnstile:</strong> the bot check on
-                  sign-up, password-reset and code-resend forms
+                  sign-up, password-reset, code-resend, Contact Us and
+                  enterprise demo request forms
                 </li>
                 <li>
                   <strong>Sentry:</strong> error monitoring, with its automatic
@@ -864,14 +866,15 @@ export default function PrivacyPolicyPage() {
                 {/* counsel: confirm early erasure on request may be refused while a case is open, given the other party's interest in the same evidence. */}
                 {/* counsel: sign-off needed on the split: request, messages, files, chat excerpts and staff case notes deleted; decision explanations and refund and payment-hold reasons kept with the payment and refund records. */}
                 <li>
-                  <strong>Erasure:</strong> your request text, messages, files,
-                  any chat excerpts saved to a case and our team&rsquo;s case
-                  notes are deleted or anonymised 180 days after the case and
-                  any appeal close. If you ask us to erase them sooner, we will,
-                  unless we need them for an open case, a legal claim or a legal
-                  hold. The decision record (including its explanation), the
-                  reasons for any refund or payment hold, and payment and refund
-                  records are kept as the law requires.
+                  <strong>Erasure:</strong> files you upload to a case are
+                  deleted 1 year, and your request text, messages, any chat
+                  excerpts saved to a case and our team&rsquo;s case notes are
+                  deleted or anonymised 3 years, after the case and any appeal
+                  close. If you ask us to erase them sooner, we will, unless we
+                  need them for an open case, a legal claim or a legal hold. The
+                  decision record (including its explanation), the reasons for
+                  any refund or payment hold, and payment and refund records are
+                  kept as the law requires.
                 </li>
                 <li>
                   <strong>Appeal and grievance:</strong> you can appeal a
@@ -939,11 +942,12 @@ export default function PrivacyPolicyPage() {
               </ul>
               {/* counsel: sign-off needed on the split: request, messages, files, chat excerpts and staff case notes deleted; decision explanations and refund and payment-hold reasons kept with the payment and refund records. */}
               <p>
-                The personal content of a support case (your request text,
-                messages, uploaded files, any booking chat excerpts saved to the
-                case and our team&rsquo;s case notes) is deleted or anonymised
-                180 days after the case and any appeal close, unless a legal
-                hold applies or we need it for a legal claim. We keep the
+                Files uploaded to a support case are deleted 1 year after the
+                case and any appeal close. The rest of its personal content
+                (your request text, messages, any booking chat excerpts saved to
+                the case and our team&rsquo;s case notes) is deleted or
+                anonymised 3 years after they close. Both wait while a legal
+                hold applies or we need them for a legal claim. We keep the
                 decision record (including its explanation), the reasons for any
                 refund or payment hold, and the related payment and refund
                 records as the law requires.

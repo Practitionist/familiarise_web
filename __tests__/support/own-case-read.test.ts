@@ -4,35 +4,32 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     supportCase: { findFirst: jest.fn() },
     supportCaseMessage: { findMany: jest.fn() },
+    supportFinancialRecommendation: { findMany: jest.fn(async () => []) },
   },
 }));
 jest.mock("../../lib/support/case-access", () => ({
   ...jest.requireActual("../../lib/support/case-access"),
   visibleCaseWhere: jest.fn(async () => ({ deletedAt: null })),
   canCorrespondOnCase: jest.fn(async () => true),
-  isPresenterOnCase: jest.fn(async () => false),
 }));
 jest.mock("../../lib/support/case-workspace", () => ({
   TIMELINE_LIMIT: 200,
   readPayment: jest.fn(async () => null),
 }));
 import { readOwnSupportCase } from "../../lib/support/own-case-read";
-import {
-  canCorrespondOnCase,
-  isPresenterOnCase,
-} from "../../lib/support/case-access";
+import { canCorrespondOnCase } from "../../lib/support/case-access";
 import { readPayment } from "../../lib/support/case-workspace";
 
 const db = jest.requireMock<{
   default: {
     supportCase: { findFirst: jest.Mock };
     supportCaseMessage: { findMany: jest.Mock };
+    supportFinancialRecommendation: { findMany: jest.Mock };
   };
 }>("../../lib/prisma").default;
 const cases = db.supportCase.findFirst;
 const messages = db.supportCaseMessage.findMany;
 const access = jest.mocked(canCorrespondOnCase);
-const presenter = jest.mocked(isPresenterOnCase);
 const payment = jest.mocked(readPayment);
 const now = new Date("2026-10-19T10:00:00Z");
 const fixture = {
@@ -57,7 +54,6 @@ const fixture = {
 beforeEach(() => {
   jest.clearAllMocks();
   access.mockResolvedValue(true);
-  presenter.mockResolvedValue(false);
   messages.mockResolvedValue([]);
 });
 
@@ -70,9 +66,7 @@ it("reads only canonical rows with a private-message exclusion and returns curre
     resolvedAt: now.toISOString(),
     csatRating: 4,
     canReply: true,
-    viewerIsPresenter: false,
   });
-  expect(presenter).not.toHaveBeenCalled();
   expect(messages).toHaveBeenCalledWith(
     expect.objectContaining({
       where: { caseId: "case-1", isInternal: false },
@@ -114,6 +108,8 @@ it("returns a summary without fetching transcript for the subject of a personal 
     canReply: false,
   });
   expect(messages).not.toHaveBeenCalled();
+  expect(view?.refunds).toEqual([]);
+  expect(db.supportFinancialRecommendation.findMany).not.toHaveBeenCalled();
 });
 
 it("retains the transcript for an authorized organization successor", async () => {
@@ -126,51 +122,8 @@ it("retains the transcript for an authorized organization successor", async () =
   expect(messages).toHaveBeenCalled();
 });
 
-it("gives an accepted presenter the public thread without payment, CSAT or reopen", async () => {
+it("refuses a selected case to a viewer who neither filed it nor is its subject", async () => {
   access.mockResolvedValue(false);
-  presenter.mockResolvedValue(true);
-  cases.mockResolvedValue({ ...fixture, appointmentId: "appt-1" });
-  messages.mockResolvedValue([
-    {
-      id: "m1",
-      seq: 1,
-      sender: "USER",
-      body: "hello",
-      createdAt: now,
-      metadata: null,
-      authorUser: null,
-    },
-    {
-      id: "m2",
-      seq: 2,
-      sender: "AGENT",
-      body: "Presenter here",
-      createdAt: now,
-      metadata: { actorKind: "PRESENTER" },
-      authorUser: { name: "Dr Rao" },
-    },
-  ]);
-  const view = await readOwnSupportCase("case-1", "presenter");
-  expect(view).toMatchObject({
-    canReply: true,
-    viewerIsPresenter: true,
-    payment: null,
-    csatRating: null,
-    filedByOrganizationNotice: false,
-  });
-  expect(view?.timeline).toHaveLength(2);
-  expect(view?.timeline[1]).toMatchObject({
-    author: "AGENT",
-    authorName: "Dr Rao",
-    actorKind: "PRESENTER",
-  });
-  expect(view?.timeline[0].actorKind).toBeUndefined();
-  expect(payment).not.toHaveBeenCalled();
-});
-
-it("refuses a selected case when its presenter grant has disappeared", async () => {
-  access.mockResolvedValue(false);
-  presenter.mockResolvedValue(false);
   cases.mockResolvedValue({
     ...fixture,
     appointmentId: "appt-1",
@@ -178,7 +131,7 @@ it("refuses a selected case when its presenter grant has disappeared", async () 
   });
 
   await expect(
-    readOwnSupportCase("case-1", "removed-presenter"),
+    readOwnSupportCase("case-1", "co-presenter"),
   ).resolves.toBeNull();
   expect(payment).not.toHaveBeenCalled();
   expect(messages).not.toHaveBeenCalled();
@@ -186,7 +139,6 @@ it("refuses a selected case when its presenter grant has disappeared", async () 
 
 it("keeps requester summary access after an organization grant is lost", async () => {
   access.mockResolvedValue(false);
-  presenter.mockResolvedValue(false);
   cases.mockResolvedValue({
     ...fixture,
     ownershipScope: "ORG_OPERATIONS",
@@ -203,3 +155,66 @@ it("keeps requester summary access after an organization grant is lost", async (
   expect(payment).not.toHaveBeenCalled();
   expect(messages).not.toHaveBeenCalled();
 });
+
+it("tells the customer a reply is owed until a person replies, whatever the receipt acknowledged", async () => {
+  const receipt = new Date("2026-10-19T09:00:00Z");
+  cases.mockResolvedValue({
+    ...fixture,
+    status: "OPEN",
+    resolvedAt: null,
+    acknowledgedAt: receipt,
+    firstAgentReplyAt: null,
+  });
+  const view = await readOwnSupportCase("case-1", "user-1");
+  expect(view).toMatchObject({ firstReplyAt: null, followUpPending: false });
+  expect(view).not.toHaveProperty("acknowledgedAt");
+});
+
+it("shows a resolved case's unanswered follow-up as pending, and not once staff answer it", async () => {
+  const later = new Date(now.getTime() + 60_000);
+  cases.mockResolvedValue({
+    ...fixture,
+    activeChannel: "HUMAN",
+    lastMessageAt: later,
+    awaitingUserSinceAt: null,
+  });
+  expect(await readOwnSupportCase("case-1", "user-1")).toMatchObject({
+    followUpPending: true,
+  });
+  cases.mockResolvedValue({
+    ...fixture,
+    activeChannel: "HUMAN",
+    lastMessageAt: later,
+    awaitingUserSinceAt: later,
+  });
+  expect(await readOwnSupportCase("case-1", "user-1")).toMatchObject({
+    followUpPending: false,
+  });
+});
+
+it.each([
+  ["BANK", "pay_individual", 40_000],
+  ["ORGANISATION", "org_wallet_booking", 40_000],
+  ["CREDITS", "free_booking", 0],
+] as const)(
+  "says a refund went to %s for a payment %s",
+  async (returnedTo, paymentIntent, amountPaise) => {
+    cases.mockResolvedValue(fixture);
+    db.supportFinancialRecommendation.findMany.mockResolvedValue([
+      {
+        payment: { paymentIntent },
+        refund: {
+          id: "refund-1",
+          amountPaise,
+          status: "SUCCEEDED",
+          cascadedAt: now,
+          updatedAt: now,
+        },
+      },
+    ]);
+    const view = await readOwnSupportCase("case-1", "user-1");
+    expect(view?.refunds).toEqual([
+      expect.objectContaining({ returnedTo, state: "REFUNDED" }),
+    ]);
+  },
+);

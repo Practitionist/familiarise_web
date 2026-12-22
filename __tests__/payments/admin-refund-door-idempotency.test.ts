@@ -191,6 +191,29 @@ describe("a repeated key yields a stable dedupeKey (the second click collapses)"
   });
 });
 
+describe("a refund of ₹10,000 or more carries the typed word", () => {
+  it("is refused before any audit row without REFUND, and sent with it", async () => {
+    const refused = await issue({
+      idempotencyKey: KEY,
+      amountPaise: 1_000_000,
+    });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { code: string }).code).toBe(
+      "CONFIRM_WORD_REQUIRED",
+    );
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+
+    const sent = await issue({
+      idempotencyKey: KEY,
+      amountPaise: 1_000_000,
+      confirm: "REFUND",
+    });
+    expect(sent.status).toBe(200);
+    expect(refundBookingPayment).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the two doors namespace their keys", () => {
   it("one key string on both doors cannot collide", async () => {
     await issue({ idempotencyKey: KEY });

@@ -8,6 +8,7 @@
 
 import type { OrgRole } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { isId } from "@/schemas/common/id";
 import { payoutNoticeReason } from "@/lib/dashboard/earnings-state";
 import {
   NOVU_WORKFLOWS,
@@ -259,12 +260,21 @@ function defineOrgMemberNotifier<
 // Per-event helpers
 // ============================================================================
 
-/** Rings the invitee's own account; `inviteeUserId` is the account id, never the email. */
+/**
+ * Rings the invitee's own account; null (no account yet) rings nobody. Anything
+ * but an account id is refused before any read, so a mocked transaction fails too.
+ */
 export async function notifyOrgInviteSent(
-  inviteeUserId: string,
+  inviteeUserId: string | null,
   payload: OrgInviteSentInput,
   opts?: TriggerOptions,
 ): Promise<StagedTrigger[]> {
+  if (inviteeUserId === null) return [];
+  if (!isId(inviteeUserId)) {
+    throw new Error(
+      "org-invite-sent: the bell recipient must be an account id",
+    );
+  }
   const wire: OrgInviteSentPayload = {
     organizationId: payload.organizationId ?? null,
     scope: "org",

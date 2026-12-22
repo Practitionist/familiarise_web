@@ -54,7 +54,7 @@ import type { Tx } from "@/lib/prisma";
 import {
   prepareSeatNotice,
   seatRegisteredKey,
-  stageConsultationNoticeTx,
+  stageOneToOneNoticeTx,
   stageSeatNoticeTx,
 } from "@/lib/payments/checkout/booked-notice";
 
@@ -103,6 +103,7 @@ const stage = (joinId = "hist-join-1") =>
     appointmentType: "WEBINAR",
     join: { participantId: "part-1", joinId },
     prepared: null,
+    paidBy: null,
   });
 
 beforeEach(() => {
@@ -140,6 +141,7 @@ it("renders the email before the commit opens, from one joined read, so the comm
     appointmentType: "WEBINAR",
     eventId: "web-1",
     userId: "u-1",
+    paidBy: null,
   });
   expect(mockEvents).toEqual(["render"]);
   expect(mockGlobalAppointmentRead).toHaveBeenCalledWith(
@@ -153,6 +155,7 @@ it("renders the email before the commit opens, from one joined read, so the comm
     appointmentType: "WEBINAR",
     join: { participantId: "part-1", joinId: "hist-join-1" },
     prepared,
+    paidBy: null,
   });
   expect(mockEvents).toEqual(["render"]);
   expect(mockStageEmails).toHaveBeenCalledWith(
@@ -176,12 +179,14 @@ describe("a consultation confirmed at checkout", () => {
   const consultationTx = {
     appointment: { findUnique: (args: unknown) => consultationRead(args) },
   } as unknown as Tx;
-  const stageConsultation = () =>
-    stageConsultationNoticeTx(consultationTx, {
+  const stageConsultation = (paidBy: string | null = null) =>
+    stageOneToOneNoticeTx(consultationTx, {
       appointmentId: "appt-c",
+      appointmentType: "CONSULTATION",
       userId: "u-1",
       buyerName: "Riya",
       paymentId: "pay-1",
+      paidBy,
     });
 
   it("stages the booked bell and emails, keyed on its payment, from one joined read and no receipt", async () => {
@@ -222,5 +227,90 @@ describe("a consultation confirmed at checkout", () => {
     await expect(stageConsultation()).resolves.toEqual({});
     expect(mockStageEmails).not.toHaveBeenCalled();
     expect(mockBooked).not.toHaveBeenCalled();
+  });
+
+  it("names the paying organisation to the learner alone, and links every party to the booking", async () => {
+    consultationRead.mockResolvedValueOnce({
+      ...mockConsultation,
+      organizationId: "org-1",
+      organization: { name: "Acme Corp" },
+    });
+    await stageConsultation("Acme Corp");
+    expect(mockBooked).toHaveBeenCalledTimes(2);
+    expect(mockBooked).toHaveBeenCalledWith(
+      ["u-1"],
+      expect.objectContaining({ paidBy: "Acme Corp" }),
+      "checkout-booked:pay-1",
+      expect.anything(),
+    );
+    expect(mockBooked).toHaveBeenCalledWith(
+      ["host-1"],
+      expect.not.objectContaining({ paidBy: expect.anything() }),
+      "checkout-booked:pay-1",
+      expect.anything(),
+    );
+    expect(mockStageEmails).toHaveBeenCalledWith(
+      consultationTx,
+      expect.objectContaining({
+        paidBy: "Acme Corp",
+        dashboardUrl: expect.stringMatching(
+          /\/dashboard\/go\/auto\/appointments\/appt-c$/,
+        ),
+      }),
+      undefined,
+    );
+  });
+});
+
+describe("a subscription confirmed at checkout", () => {
+  // The placeholder booking a subscription is bought on has no session yet.
+  const subscriptionTx = {
+    appointment: {
+      findUnique: async () => ({
+        ...mockAppointment,
+        id: "appt-s",
+        occurrences: [],
+        webinar: null,
+        mentorship: {
+          mentorshipPlan: {
+            title: "Weekly coaching",
+            expertProfile: { user: { id: "host-1", name: "Arjun" } },
+          },
+        },
+      }),
+    },
+  } as unknown as Tx;
+
+  it("tells only the expert, keyed on the payment", async () => {
+    await expect(
+      stageOneToOneNoticeTx(subscriptionTx, {
+        appointmentId: "appt-s",
+        appointmentType: "MENTORSHIP",
+        userId: "u-1",
+        buyerName: "Riya",
+        paymentId: "pay-1",
+        paidBy: "Acme Corp",
+      }),
+    ).resolves.toEqual({
+      bells: [{ id: "bell-1" }],
+      emails: [{ rows: [{ id: "mail-1" }], emailType: "APPOINTMENT_BOOKED" }],
+    });
+    expect(mockBooked).toHaveBeenCalledTimes(1);
+    expect(mockBooked).toHaveBeenCalledWith(
+      ["host-1"],
+      expect.objectContaining({
+        appointmentId: "appt-s",
+        subscribed: true,
+        consulteeName: "Riya",
+        planTitle: "Weekly coaching",
+      }),
+      "subscription-bought:pay-1",
+      expect.objectContaining({ tx: subscriptionTx }),
+    );
+    expect(mockStageEmails).toHaveBeenCalledWith(
+      subscriptionTx,
+      expect.objectContaining({ subscribed: true, startsAt: null }),
+      undefined,
+    );
   });
 });

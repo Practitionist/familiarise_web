@@ -5,7 +5,11 @@ import { scheduleAfter } from "@/lib/api/after-safe";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import type { StagedSend } from "@/lib/email";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
-import { createRunReport, type SendFailure } from "@/lib/email/send-report";
+import {
+  createRunReport,
+  type RunReport,
+  type SendFailure,
+} from "@/lib/email/send-report";
 import { attemptOne } from "@/lib/email/send-to-recipients";
 import {
   credentialMailBlocked,
@@ -123,6 +127,7 @@ async function finishEntry(
   key: string,
   outcome: Exclude<IssueOutcome, { kind: "limit" }>,
   failures: SendFailure[],
+  report: RunReport,
   state: RunState,
 ): Promise<SentEntry> {
   if (outcome.kind === "failed") {
@@ -145,6 +150,7 @@ async function finishEntry(
     outcome.staged,
     EMAIL_BUDGET_MS.REQUEST,
     failures,
+    report,
   );
   if (stoppedBy) state.stopped = true;
   return { ...issued, delivery: sent ? "sent" : "not_sent" };
@@ -158,6 +164,7 @@ async function runEntries<T>(
   state: RunState,
 ): Promise<void> {
   const failures: SendFailure[] = [];
+  const report = createRunReport();
   try {
     while (
       state.next < items.length &&
@@ -176,7 +183,9 @@ async function runEntries<T>(
         state.limitRefused = true;
         state.dailyLimit = { freesAt: outcome.freesAt };
       } else {
-        state.entries.push(await finishEntry(key, outcome, failures, state));
+        state.entries.push(
+          await finishEntry(key, outcome, failures, report, state),
+        );
       }
       state.inFlight = null;
     }
@@ -187,7 +196,6 @@ async function runEntries<T>(
         : null;
     }
   } finally {
-    const report = createRunReport();
     report.addFailures("ORG_INVITATION", failures);
     report.flush();
   }

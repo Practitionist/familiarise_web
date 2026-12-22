@@ -10,22 +10,22 @@ What this proves: the migrations apply to an empty database, every object they d
 
 1. **Start Postgres 17.** With Homebrew: `brew services start postgresql@17`. Check it answers: `/opt/homebrew/opt/postgresql@17/bin/psql -h localhost -d postgres -c 'select 1'`. The commands below use `postgresql://$(whoami)@localhost:5432/postgres`, which is Homebrew's default superuser with no password; change the user, password and port to match your install.
 
-2. **Check out the pull request in its own worktree**, with the shared `node_modules` (root `AGENTS.md`, section 3), and merge `dev` in first, so the pull request's migration folder sorts after `dev`'s newest and the check runs against what will merge:
+2. **Check out the pull request in its own worktree**, with its own `node_modules` (root `AGENTS.md`, section 3), and merge `dev` in first, so the pull request's migration folder sorts after `dev`'s newest and the check runs against what will merge:
 
    ```sh
    cd ~/Desktop/familiarise_web
-   git fetch origin
-   git worktree add --detach ~/Desktop/fw-check-<number> origin/dev
+   scripts/dev/worktree.sh add check-<number> origin/dev
    cd ~/Desktop/fw-check-<number>
-   ln -s ~/Desktop/familiarise_web/node_modules node_modules
    gh pr checkout <number> --detach
    git merge origin/dev
    ```
 
-3. **Generate the Prisma client for the pull request's schema.** `npx prisma generate` in a worktree rewrites the client the main checkout shares, so run it under the heavy lock and regenerate from the main checkout when you finish (step 8):
+   If the pull request changes `package.json` or the lockfile, run `rm -rf node_modules && npm ci` here.
+
+3. **Generate the Prisma client for the pull request's schema.** It rewrites only this worktree's client:
 
    ```sh
-   /usr/bin/lockf -t 1800 /tmp/fw-heavy.lock node_modules/.bin/prisma generate
+   node_modules/.bin/prisma generate
    ```
 
 4. **Build the database.** From the worktree:
@@ -56,8 +56,8 @@ What this proves: the migrations apply to an empty database, every object they d
    ```sh
    dropdb -h localhost fw_pr_<branch>
    unset DIRECT_URL DATABASE_URL SEED_TARGET_CONFIRM
-   cd ~/Desktop/familiarise_web && /usr/bin/lockf -t 1800 /tmp/fw-heavy.lock node_modules/.bin/prisma generate
-   git worktree remove ~/Desktop/fw-check-<number>
+   git checkout --detach origin/dev
+   cd ~/Desktop/familiarise_web && scripts/dev/worktree.sh remove fw-check-<number>
    ```
 
 ## If it fails

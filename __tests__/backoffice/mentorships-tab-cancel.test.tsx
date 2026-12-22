@@ -91,6 +91,9 @@ async function cancelWithReason(confirm: string) {
     await screen.findByLabelText("Reason (kept in the audit log)"),
     { target: { value: "Learner asked for it" } },
   );
+  // The platform cancel asks for CANCEL; the no-booking cancel asks for no word.
+  const word = screen.queryByLabelText(/to confirm/);
+  if (word) fireEvent.change(word, { target: { value: "CANCEL" } });
   const button = await screen.findByRole("button", { name: confirm });
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
@@ -118,6 +121,7 @@ describe("Mentorships tab operator cancel", () => {
     expect(body).toEqual({
       cancellationReason: "OTHER",
       expectedRefundPaise: 400_000,
+      confirm: "CANCEL",
       reason: "Learner asked for it",
     });
     const plainCalls = (global.fetch as jest.Mock).mock.calls.map(

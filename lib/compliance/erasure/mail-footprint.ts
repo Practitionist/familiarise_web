@@ -17,6 +17,7 @@ import { batchMessagesSchema } from "@/lib/email/batch-payload";
 import { REDACTED_ERASED_BODY } from "@/lib/email/classify";
 import { RECIPIENT_ERASED_REFUSAL } from "@/lib/email/delivery-policy";
 import { ERASED_RECIPIENT_PREFIX } from "@/lib/email/erased-recipient";
+import { lockPersonsMail } from "@/lib/email/queue-lock";
 import { normaliseEmail } from "@/lib/email/suppression";
 import {
   lockNewsletterRows,
@@ -34,6 +35,7 @@ type MailTx = Pick<
   | "emailBatchOutbox"
   | "consentArtifact"
   | "$executeRaw"
+  | "$queryRaw"
 >;
 
 export interface MailFootprintScrub {
@@ -80,6 +82,8 @@ export async function scrubMailFootprintTx(
     subjectIds: subjects.map((row) => row.consentSubjectId),
     now,
   });
+  // Every row the statements below write, taken in the order a sending stop takes them.
+  await lockPersonsMail(tx, { userId: input.userId, email });
   // Read before the recipients below are replaced: the provider ids lead to their delivery events.
   const sent = await tx.emailOutbox.findMany({
     where: { ...theirs, resendId: { not: null } },
@@ -191,6 +195,7 @@ async function scrubBatches(
   const rows = await tx.emailBatchOutbox.findMany({
     where: { payload: { array_contains: [{ to: email }] } },
     select: { id: true, status: true, payload: true, firstAttemptAt: true },
+    orderBy: { id: "asc" },
   });
   const counts = {
     batchesNarrowed: 0,

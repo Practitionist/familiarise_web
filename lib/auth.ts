@@ -35,7 +35,10 @@ import {
 } from "@/lib/auth/account-lifecycle";
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
-import { sendingStopPolicy } from "@/lib/auth/sending-stop-policy";
+import {
+  codeRefusedLater,
+  sendingStopPolicy,
+} from "@/lib/auth/sending-stop-policy";
 import {
   SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
   sessionProfilesAndMemberships,
@@ -56,6 +59,7 @@ import {
   refreshSessionLifetime,
   sessionMaxAgeMs,
 } from "@/lib/auth/session-lifetime";
+import { refuseErasedSession } from "@/lib/auth/refuse-erased-session";
 import { supersededSessionRevocation } from "@/lib/auth/supersede-session";
 import { breachedPasswordCheck } from "@/lib/auth/password-policy";
 import { networkPrefix, signInThrottle } from "@/lib/auth/account-throttle";
@@ -506,10 +510,11 @@ export const auth = betterAuth({
           };
         },
         after: async (session, ctx) => {
-          await recordSessionStart(
+          const live = await recordSessionStart(
             sessionSnapshot(session),
             ctx?.headers ?? ctx?.request?.headers,
           );
+          await refuseErasedSession(session, live);
         },
       },
       // Every Better Auth delete (sign-out, an expired cookie, its revoke
@@ -630,10 +635,10 @@ export const auth = betterAuth({
       sendVerificationOTP: async ({ email, otp, type }) => {
         // Begins after the response, like the reset link above.
         if (type === "email-verification") {
-          void scheduleAfter(
-            () => sendVerificationCode(email, otp),
-            "auth:verification-code",
-          );
+          const refused = await codeRefusedLater();
+          void scheduleAfter(async () => {
+            if (!refused()) await sendVerificationCode(email, otp);
+          }, "auth:verification-code");
         }
       },
     }),
