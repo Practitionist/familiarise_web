@@ -197,7 +197,8 @@ describe("history", () => {
       }),
     ]);
     const seen: string[] = [];
-    let next: { createdAt: string; id: string } | null = {
+    type Cursor = { createdAt: string; id: string };
+    let next: Cursor | null = {
       createdAt: "2026-06-03T00:00:00.000Z",
       id: uuid(99),
     };
@@ -211,7 +212,7 @@ describe("history", () => {
       expect(res.headers.get("Cache-Control")).toBe("no-store");
       const body: {
         rows: { id: string; title: string }[];
-        nextCursor: typeof next;
+        nextCursor: Cursor | null;
       } = await res.json();
       seen.push(...body.rows.map((r) => r.id));
       next = body.nextCursor;
