@@ -7,7 +7,7 @@ import {
   answerFileRoute,
   parseJsonBody,
 } from "@/lib/documents/api-error";
-import { notifyDocumentAdded } from "@/lib/documents/document-notify";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   DocumentCommitSchema,
   commitDocumentUpload,
@@ -48,13 +48,12 @@ export async function POST(request: Request, { params }: RouteContext) {
     if (limited) return limited;
 
     const input = await parseJsonBody(request, DocumentCommitSchema);
-    const { document, party, replayed } = await commitDocumentUpload({
+    const { document, replayed, notice } = await commitDocumentUpload({
       appointmentId,
       userId: auth.session.user.id,
       input,
     });
-    // A replay is the same document, not a second upload: no second notice.
-    if (!replayed) await notifyDocumentAdded(party, document);
+    if (notice) await flushNotificationsAfter(notice, "document-upload notice");
 
     return NextResponse.json(
       {

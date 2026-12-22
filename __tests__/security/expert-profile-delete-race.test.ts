@@ -3,12 +3,14 @@
  */
 
 // A booking that lands between the history count and the plan deletes makes
-// the Restrict key refuse; the owner gets a 409 to retry, never a 500.
+// the Restrict key refuse; the owner gets a 409 to retry, never a 500. A close
+// that commits takes the expert's reviews off the public review strips.
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
 jest.mock("../../lib/data/public-cache", () => ({
   purgeExpertSurfaces: jest.fn(),
+  purgeReviewSurfaces: jest.fn(),
 }));
 jest.mock("../../lib/booking/active-appointments", () => ({
   checkActiveAppointments: jest.fn(async () => ({ hasActive: false })),
@@ -36,6 +38,7 @@ jest.mock("../../lib/prisma", () => {
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import { purgeReviewSurfaces } from "@/lib/data/public-cache";
 import { DELETE } from "@/app/api/user/consultants/[id]/route";
 
 const db = prisma as unknown as {
@@ -70,3 +73,21 @@ it("answers 409 when a booking made after the count makes the key refuse the pla
     code: "BOOKING_HISTORY_BLOCKS_DELETE",
   });
 });
+
+it.each([
+  ["deactivated (it has financial history)", 1],
+  ["deleted (it never moved money)", 0],
+])(
+  "purges the review strips when the profile is %s",
+  async (_case, earnings) => {
+    db.expertProfile.findUnique.mockResolvedValue({
+      userId: "u-1",
+      deletedAt: null,
+      _count: { earnings, organizationEarnings: 0, payouts: 0, tdsRecords: 0 },
+    });
+    db.$transaction.mockResolvedValueOnce([]);
+    const res = await DELETE(call(), params);
+    expect(res.status).toBe(200);
+    expect(purgeReviewSurfaces).toHaveBeenCalledWith("cp-1");
+  },
+);

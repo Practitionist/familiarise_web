@@ -992,7 +992,7 @@ describe("an erasure that commits while a send waits at the gate", () => {
     expect(batchSend.mock.calls[0][0]).toEqual([keep]);
   });
 
-  it("sends support nothing from the copy it read once the erasure redacted a contact form row it does not settle", async () => {
+  it("sends support nothing from the copy it read once the erasure redacted a contact form row", async () => {
     const visitor = `visitor@erase-${randomUUID()}.test`;
     const row = await prisma.emailOutbox.create({
       data: {
@@ -1016,18 +1016,11 @@ describe("an erasure that commits while a send waits at the gate", () => {
     });
 
     expect(send).not.toHaveBeenCalled();
-    expect((await read(row.id)).status).toBe("PENDING");
-
-    // The redacted row is a copy of its own: the next run sends that one.
-    await runEmailRetryTick({
-      prisma: erasingAtGate({ rowId: row.id }, "nobody@erase.test"),
-      resend: sender(send),
-      now: () => NOW.getTime(),
+    // Nothing is left of the message, so nothing is sent later either.
+    expect(await read(row.id)).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: "policy:recipient_erased",
     });
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(send.mock.calls[0][0])).not.toMatch(
-      /my story|visitor@/,
-    );
   });
 
   it("sends a single row nothing once the erasure dead-lettered it", async () => {
@@ -1139,7 +1132,7 @@ describe("an erasure that commits after the gate, before the last check", () => 
     expect(batchSend).not.toHaveBeenCalled();
   });
 
-  it("sends nothing inline from a copy the erasure redacted without settling its row", async () => {
+  it("sends nothing inline from a copy the erasure changed", async () => {
     const visitor = `visitor@erase-${randomUUID()}.test`;
     const message = {
       from: "Familiarise <notifications@mail.test>",
@@ -1162,7 +1155,10 @@ describe("an erasure that commits after the gate, before the last check", () => 
 
       expect(mockInlineSend.mock.calls.length).toBe(callsBefore);
       expect(result.success).toBe(false);
-      expect((await read(staged?.id ?? "")).status).toBe("PENDING");
+      // The one about the person has nothing left to send; the other only lost its reply address.
+      expect((await read(staged?.id ?? "")).status).toBe(
+        entityRef.startsWith("contact:") ? "DEAD_LETTER" : "PENDING",
+      );
     }
   });
 
@@ -1276,7 +1272,7 @@ describe("the last check and the clock", () => {
 });
 
 describe("a refusal recorded while an erasure holds the queue", () => {
-  it("takes the queued rows before the batch, as the erasure does, so neither is a deadlock's victim", async () => {
+  it("records the stop and the refused batch at once, and the erasure goes on after it", async () => {
     const domain = `order-${randomUUID()}.test`;
     const gone = `gone@${domain}`;
     const batch = await prisma.emailBatchOutbox.create({
@@ -1311,12 +1307,10 @@ describe("a refusal recorded while an erasure holds the queue", () => {
     const erasureHoldsQueue = new Promise<void>(
       (resolve) => (queuedHeld = resolve),
     );
-    const someoneWaits = async () => {
-      const [{ waiting }] = await prisma.$queryRaw<{ waiting: bigint }[]>`
-        SELECT count(*) AS waiting FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-      return Number(waiting) > 0;
-    };
+    let runEnded = () => {};
+    const refusalRecorded = new Promise<void>(
+      (resolve) => (runEnded = resolve),
+    );
     let erasure: Promise<unknown> = Promise.resolve();
     // The batch is refused while the erasure sits between the queued rows and the batches.
     const batchSend = jest.fn(async () => {
@@ -1333,9 +1327,7 @@ describe("a refusal recorded while an erasure holds the queue", () => {
                 ...tx.emailBatchOutbox,
                 findMany: async (args: Prisma.EmailBatchOutboxFindManyArgs) => {
                   queuedHeld();
-                  while (!(await someoneWaits())) {
-                    await new Promise((resolve) => setTimeout(resolve, 25));
-                  }
+                  await refusalRecorded;
                   return tx.emailBatchOutbox.findMany(args);
                 },
                 updateMany: tx.emailBatchOutbox.updateMany,
@@ -1370,6 +1362,7 @@ describe("a refusal recorded while an erasure holds the queue", () => {
       },
       now: () => NOW.getTime(),
     });
+    runEnded();
     await erasure;
 
     expect(run.errors).toEqual([]);
@@ -1381,6 +1374,20 @@ describe("a refusal recorded while an erasure holds the queue", () => {
     });
     expect(JSON.stringify(left.payload)).not.toContain(gone);
   }, 30_000);
+});
+
+/** The relay's real store, limited to one batch and no single row. */
+const batchStore = (batchId: string): FailedEmailStore => ({
+  ...scoped("@none.invalid").store,
+  $transaction: (fn) => prisma.$transaction((tx) => fn(tx)),
+  emailBatchOutbox: {
+    findMany: (args) =>
+      prisma.emailBatchOutbox.findMany({
+        ...args,
+        where: { AND: [args.where ?? {}, { id: batchId }] },
+      }),
+    updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
+  },
 });
 
 /** The Free plan set by an admin (100 a day, 3,000 a month) with `daily` already used. */
@@ -1442,10 +1449,15 @@ describe("a stop the quota limit wrote", () => {
       lastCheck: "go",
     });
 
-    await prisma.emailSendingStop.update({
-      where: { provider: "resend" },
-      data: { stopFromLimit: false },
-    });
+    // The same deadline written by a refusal instead.
+    await prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "MONTHLY_QUOTA",
+        refusal: "monthly_quota_exceeded: reached",
+        refusedAt: NOW,
+        until: MONTH_END,
+      }),
+    );
     expect(await gates()).toEqual({
       ordinary: false,
       credential: false,
@@ -1485,9 +1497,9 @@ describe("a stop the quota limit wrote", () => {
     expect(
       await prisma.emailSendingStop.findUniqueOrThrow({
         where: { provider: "resend" },
-        select: { until: true, stopFromLimit: true },
+        select: { until: true, limitUntil: true },
       }),
-    ).toEqual({ until: null, stopFromLimit: false });
+    ).toEqual({ until: null, limitUntil: null });
   });
 });
 
@@ -1548,10 +1560,7 @@ describe("a month whose reset is unknown", () => {
     }
 
     // The call's last check reads the database clock, so the hour is moved into its past.
-    await prisma.emailSendingStop.update({
-      where: { provider: "resend" },
-      data: { until: new Date(Date.now() - MINUTE) },
-    });
+    await prisma.$executeRaw`UPDATE "EmailSendingStop" SET "limitUntil" = ${new Date(Date.now() - MINUTE)}`;
     const { calls } = await relay(store, NOW.getTime() + HOUR + MINUTE, 3);
 
     expect(calls).toBe(2);
@@ -1559,7 +1568,7 @@ describe("a month whose reset is unknown", () => {
     expect((await read(ids.orgbooking)).status).toBe("SENT");
   });
 
-  it("tries one held message a run once it has waited an hour, and lets the rest go when its answer shows room", async () => {
+  it("tries one held message an hour, whatever number of runs, and lets the rest go when its answer shows room", async () => {
     await reached(195);
     const domain = `month-${randomUUID()}.test`;
     await seed(domain, [
@@ -1573,21 +1582,226 @@ describe("a month whose reset is unknown", () => {
       calls: 0,
       result: { reserved: 3 },
     });
-    const later = NOW.getTime() + HOUR + MINUTE;
-    // Still past the line: one try, and the others wait another hour.
-    expect(await relay(store, later, 196)).toMatchObject({
+    /** An hour later: the count is old enough to ask again, and the held rows are due. */
+    const anHourPasses = async () => {
+      await prisma.$executeRaw`UPDATE "EmailSendingStop" SET "monthlyCheckedAt" = "monthlyCheckedAt" - interval '61 minutes'`;
+      await rowsDue();
+    };
+    const rowsDue = () =>
+      prisma.emailOutbox.updateMany({
+        where: { recipient: { endsWith: domain }, status: "PENDING" },
+        data: { nextRetryAt: NOW },
+      });
+
+    // Still past the line: one try, and the others wait another hour, however many runs come.
+    await anHourPasses();
+    expect(await relay(store, Date.now(), 196)).toMatchObject({
       calls: 1,
       result: { sent: 1, reserved: 2 },
     });
+    await rowsDue();
+    expect(await relay(store, Date.now(), 196)).toMatchObject({
+      calls: 0,
+      result: { reserved: 2 },
+    });
     // The month has turned: the try's answer lets the other message go in the same run.
-    expect(await relay(store, later + HOUR + MINUTE, 3)).toMatchObject({
+    await anHourPasses();
+    expect(await relay(store, Date.now(), 3)).toMatchObject({
       calls: 2,
       result: { sent: 2, reserved: 0 },
     });
   });
 });
 
+describe("a legacy batch in a month whose reset is unknown", () => {
+  it("is tried once its count is an hour old, so a batch with no other mail beside it goes when the month has turned", async () => {
+    await recordQuotaUsage(
+      prisma,
+      {
+        read: false,
+        monthly: { used: 120 },
+        plan: { daily: null, monthly: 200, opsActionId: randomUUID() },
+      },
+      NOW,
+    );
+    const batch = await prisma.emailBatchOutbox.create({
+      data: {
+        idempotencyKey: `NEWSLETTER_BROADCAST/${randomUUID()}`,
+        emailType: "NEWSLETTER_BROADCAST",
+        payload: [
+          {
+            from: "news@mail.test",
+            to: `r@${randomUUID()}.test`,
+            subject: "s",
+            html: "<p/>",
+          },
+        ],
+        nextRetryAt: new Date(NOW.getTime() - MINUTE),
+      },
+      select: { id: true },
+    });
+    const batchSend = jest.fn().mockResolvedValue({
+      data: {},
+      error: null,
+      headers: { "x-resend-monthly-quota": "4" },
+    });
+    const run = (at: number) =>
+      runEmailRetryTick({
+        prisma: batchStore(batch.id),
+        resend: { emails: { send: jest.fn() }, batch: { send: batchSend } },
+        now: () => at,
+      });
+
+    expect(await run(NOW.getTime())).toMatchObject({
+      batchesSent: 0,
+      reserved: 1,
+    });
+    expect(await run(NOW.getTime() + 61 * MINUTE)).toMatchObject({
+      batchesSent: 1,
+    });
+    expect(batchSend).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a refusal while another writer holds an unrelated queued row", () => {
+  /** Holds one queued row's lock until released, longer than any transaction may wait. */
+  async function holding(id: string) {
+    let locked = () => {};
+    let release = () => {};
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "EmailOutbox" WHERE "id" = ${id}::uuid FOR UPDATE`;
+        locked();
+        await released;
+      },
+      { timeout: 25_000 },
+    );
+    await isLocked;
+    return async () => {
+      release();
+      await holder;
+    };
+  }
+
+  it.each(["the relay", "an inline send"])(
+    "keeps the stop and the refused message's outcome, and moves the rows it can: %s",
+    async (path) => {
+      const domain = `contended-${randomUUID()}.test`;
+      const ids = await seed(domain, [
+        { ...orgBooking(), name: "contended", dueMinutesAgo: -5 },
+        { ...orgBooking(), name: "free", dueMinutesAgo: -5 },
+      ]);
+      const release = await holding(ids.contended);
+      const message = {
+        from: "Familiarise <bookings@mail.test>",
+        to: `refused@${domain}`,
+        subject: "Booked",
+        html: "<p>booked</p>",
+      };
+      const staged = await stage(message, "APPOINTMENT_BOOKED");
+      const id = staged?.id ?? "";
+      try {
+        if (path === "the relay") {
+          await prisma.emailOutbox.update({
+            where: { id },
+            data: { nextRetryAt: new Date(NOW.getTime() - MINUTE) },
+          });
+          await runEmailRetryTick({
+            prisma: {
+              ...scoped(`refused@${domain}`).store,
+              $transaction: (fn) => prisma.$transaction((tx) => fn(tx)),
+            },
+            resend: sender(
+              jest.fn().mockResolvedValue(refused("daily_quota_exceeded")),
+            ),
+            now: () => NOW.getTime(),
+          });
+        } else {
+          mockInlineSend.mockResolvedValueOnce(refused("daily_quota_exceeded"));
+          await attempt(staged, message, "APPOINTMENT_BOOKED", {
+            budgetMs: 1_000,
+          });
+        }
+        expect(await readSendingStop(prisma)).toMatchObject({
+          reason: "DAILY_QUOTA",
+          until: RESET,
+        });
+        expect(await read(id)).toMatchObject({
+          status: "RETRY",
+          firstAttemptAt: null,
+          nextRetryAt: RESET,
+        });
+        expect((await read(ids.free)).nextRetryAt).toEqual(RESET);
+      } finally {
+        await release();
+      }
+    },
+    30_000,
+  );
+});
+
+describe("a refusal while a stop the quota limit wrote holds", () => {
+  const MONTH_RESET = new Date(NOW.getTime() + 10 * 24 * 60 * MINUTE);
+  const setPlan = (monthly: number) =>
+    recordQuotaUsage(
+      prisma,
+      {
+        read: false,
+        plan: { daily: null, monthly, opsActionId: randomUUID() },
+      },
+      NOW,
+    );
+  const shortRefusal = (until: Date) =>
+    prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "RATE_LIMIT",
+        refusal: "rate_limit_exceeded: slow down",
+        refusedAt: NOW,
+        until,
+      }),
+    );
+
+  it("keeps the two deadlines apart: a raised limit lifts its own, and the refusal's runs its short course", async () => {
+    await setPlan(200);
+    await recordQuotaUsage(
+      prisma,
+      { read: false, monthly: { used: 200, resetsAt: MONTH_RESET } },
+      NOW,
+    );
+    const pause = new Date(NOW.getTime() + 2 * MINUTE);
+    await shortRefusal(pause);
+    expect(await readSendingStop(prisma, NOW)).toMatchObject({
+      reason: "MONTHLY_QUOTA",
+      until: MONTH_RESET,
+    });
+
+    await setPlan(1_000);
+
+    expect(await readSendingStop(prisma, NOW)).toMatchObject({
+      reason: "RATE_LIMIT",
+      until: pause,
+    });
+    const after = new Date(pause.getTime() + 1_000);
+    expect(await passSendingGate(prisma, after, "REQUIRED")).toMatchObject({
+      open: true,
+    });
+  });
+});
+
 describe("what a send counts against the quota", () => {
+  it("takes a usage read's count as it is, also below a count recorded before it", async () => {
+    await recordQuotaUsage(prisma, freeRead(40), NOW);
+    await recordQuotaUsage(
+      prisma,
+      { read: false, daily: { used: 97, resetsAt: RESET } },
+      NOW,
+    );
+    const corrected = await recordQuotaUsage(prisma, freeRead(60), NOW);
+    expect(corrected.usage.daily.used).toBe(60);
+  });
+
   it("counts an accepted send whose answer carries no quota headers, so the next one is held at its line", async () => {
     await freePlan(94);
     const message = {

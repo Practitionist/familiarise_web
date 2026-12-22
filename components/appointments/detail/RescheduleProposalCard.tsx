@@ -25,6 +25,8 @@ import {
   rescheduleAnswerRequest,
   type RescheduleAnswer,
 } from "@/lib/appointments/reschedule-answer";
+import { timeRangeParts } from "@/lib/time/time-range";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /**
  * The open reschedule proposal on an appointment, with its answers (#1163).
@@ -229,6 +231,7 @@ export function RescheduleProposalCard({
   readOnly = false,
 }: Readonly<RescheduleProposalCardProps>) {
   const format = useZonedFormat();
+  const { zone } = useZoneClock();
   const { data: session } = useSession();
   const viewerId = session?.user?.id;
   // Before the session loads, the page's side stands in for the viewer.
@@ -274,16 +277,16 @@ export function RescheduleProposalCard({
         <ul className="mt-3 space-y-1">
           {slots.map((slot) => {
             const startsAt = new Date(slot.startsAt);
-            const endsAt = new Date(slot.endsAt);
+            const hours = timeRangeParts(startsAt, new Date(slot.endsAt), zone);
             return (
               <li
                 key={startsAt.toISOString()}
                 className="text-sm font-medium tabular-nums text-foreground"
               >
-                {format(startsAt, "EEE, d MMM yyyy · h:mm a")}
+                {format(startsAt, "EEE, d MMM yyyy")} · {hours.from}
                 <span className="font-normal text-muted-foreground">
                   {" – "}
-                  {format(endsAt, "h:mm a")}
+                  {hours.to}
                 </span>
               </li>
             );

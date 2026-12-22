@@ -26,7 +26,6 @@ jest.mock("../../lib/payments/payouts/payout-account-change", () => {
   >("../../lib/payments/payouts/payout-account-change");
   return {
     ...actual,
-    emailPayoutAccountChanged: jest.fn(async () => undefined),
     consultantDefaultSwitchStamp: async (
       ...args: Parameters<typeof actual.consultantDefaultSwitchStamp>
     ) => {

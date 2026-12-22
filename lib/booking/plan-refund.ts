@@ -1,7 +1,7 @@
 /**
- * Support partial refunds on a 1:1 plan: k sessions come off the plan along
+ * Refunds of single sessions of a 1:1 plan: k sessions come off the plan along
  * with their share of the price, so the expert never delivers a session whose
- * earnings were already reversed. `Subscription.sessionsRefunded` records them.
+ * earnings were already reversed. `Mentorship.sessionsRefunded` records them.
  */
 import type { Tx } from "@/lib/prisma";
 import {
@@ -94,6 +94,66 @@ export async function planRefundBasis(
     live,
     removable: open ? entitlement.remaining : 0,
   };
+}
+
+/** Of `occurrenceIds`, the sessions an approved support refund took off the plan: the ones its case names. */
+export async function takenOffByName(
+  tx: Pick<Tx, "supportFinancialRecommendation">,
+  paymentId: string,
+  occurrenceIds: readonly string[],
+): Promise<Set<string>> {
+  if (occurrenceIds.length === 0) return new Set();
+  const removals = await tx.supportFinancialRecommendation.findMany({
+    where: {
+      paymentId,
+      isApproved: true,
+      voidedAt: null,
+      sessionsRemoved: { gt: 0 },
+      case: { appointmentOccurrenceId: { in: [...occurrenceIds] } },
+    },
+    select: { case: { select: { appointmentOccurrenceId: true } } },
+  });
+  return new Set(removals.flatMap((r) => r.case.appointmentOccurrenceId ?? []));
+}
+
+/** Of a plan's outage voids, those a refund paid by name while the session came off the plan: support's, or an incident's cash. */
+export async function outagesRefundedByName(
+  tx: Pick<Tx, "supportFinancialRecommendation" | "incidentRemedy">,
+  paymentId: string,
+  occurrenceIds: readonly string[],
+): Promise<Set<string>> {
+  if (occurrenceIds.length === 0) return new Set();
+  const named = await takenOffByName(tx, paymentId, occurrenceIds);
+  const incidents = await tx.incidentRemedy.findMany({
+    where: {
+      paymentId,
+      occurrenceId: { in: [...occurrenceIds] },
+      kind: "REFUND_NOW",
+    },
+    select: { occurrenceId: true },
+  });
+  return new Set([...named, ...incidents.map((r) => r.occurrenceId)]);
+}
+
+/**
+ * Takes one session an incident refunds in cash off a plan still live past its
+ * end, in the transaction that stamps the refund, so a later reopening never
+ * offers it again. A plan that has closed offers nothing and is left as it is.
+ */
+export async function takeRefundedSessionOff(
+  tx: Pick<Tx, "mentorship">,
+  plan: { mentorshipId: string; sessionsTotal: number },
+): Promise<void> {
+  await tx.mentorship.updateMany({
+    where: {
+      id: plan.mentorshipId,
+      status: { in: LIVE_SUBSCRIPTION_STATUSES },
+    },
+    data: {
+      sessionsRefunded: { increment: 1 },
+      sessionsTotal: plan.sessionsTotal,
+    },
+  });
 }
 
 export type PlanSessionsChange =

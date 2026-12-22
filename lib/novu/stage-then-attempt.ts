@@ -2,11 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
-import {
-  attemptTrigger,
-  type StagedTrigger,
-  type TriggerResult,
-} from "./outbox";
+import { attemptTrigger, type StagedTrigger } from "./outbox";
 
 export type StagedEmailBundleEntry =
   | {
@@ -27,24 +23,6 @@ export interface StagedNotificationBundle {
 
 function entryRows(entry: StagedEmailBundleEntry): StagedRecipientEmail[] {
   return "rows" in entry ? entry.rows : entry.list;
-}
-
-function report(message: string, err: unknown): void {
-  console.error(message, err);
-  Sentry.captureException(err instanceof Error ? err : new Error(String(err)), {
-    tags: { subsystem: "novu" },
-  });
-}
-
-function isBundle(
-  value: TriggerResult | TriggerResult[] | StagedNotificationBundle,
-): value is StagedNotificationBundle {
-  return (
-    !Array.isArray(value) &&
-    typeof value === "object" &&
-    value !== null &&
-    ("bells" in value || "emails" in value)
-  );
 }
 
 /**
@@ -109,33 +87,4 @@ export function flushNotificationsAfter(
       );
     }
   }, op);
-}
-
-/**
- * Awaits outbox staging before the response returns and defers wire delivery
- * to `scheduleAfter`. Supports single triggers, arrays, or combined bundles.
- */
-export async function stageNowAttemptAfter(
-  label: string,
-  stage: () => Promise<
-    TriggerResult | TriggerResult[] | StagedNotificationBundle
-  >,
-): Promise<void> {
-  let produced: TriggerResult | TriggerResult[] | StagedNotificationBundle;
-  try {
-    produced = await stage();
-  } catch (err) {
-    report(`Failed to stage ${label}`, err);
-    return;
-  }
-  if (isBundle(produced)) {
-    await flushNotificationsAfter(produced, label);
-    return;
-  }
-  const results = Array.isArray(produced) ? produced : [produced];
-  const bells = results
-    .map((r) => r.staged)
-    .filter((row): row is StagedTrigger => Boolean(row));
-  if (bells.length === 0) return;
-  await flushNotificationsAfter({ bells }, label);
 }

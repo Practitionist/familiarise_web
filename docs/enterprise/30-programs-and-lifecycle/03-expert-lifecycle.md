@@ -166,18 +166,34 @@ deleting it would orphan the audit trail.
 An EXPERT's platform `ConsultantProfile` is untouched by org removal.
 They continue to operate as an independent marketplace expert.
 
-Removing or suspending an expert does not re-point the org's plans or
-bookings: they stay named on them. From then on they no longer act as
-the expert of any org-owned plan (`isNamedExpertOfPlan` in
-`lib/enterprise/membership-guards.ts`): approving or declining a request,
-allocating, the expert side of a reschedule, dropping a session and
-cancelling are refused, as are the host doors of a webinar or class.
-They can still read the booking and join a session already on their
-calendar, and a trial keeps its own expert. The booking is acted on by
-its learner (cancel with the quoted refund, ask for a move), by an
-operator of the host org through the same allocate, reschedule and
-cancel routes, and by the paying org's grant holders; there is no
-reassignment to another expert.
+**Their sessions come first.** An org cannot remove an expert, suspend
+them or take their Expert persona away, and the expert cannot leave,
+while they still host an open booking on a plan the org owns, whoever
+paid for it. The refusal is `409 EXPERT_HOSTS_SESSIONS` with the list of
+bookings (`readHostedSessions` in `lib/enterprise/hosted-sessions.ts`),
+and no role overrides it: `?force=true` passes the other obligations
+only. The members page links each booking to its appointment page, where
+an operator with `catalog.manage` cancels it and the learner is refunded.
+Letting the session finish works too. There is no reassignment to
+another expert. A trial is cancelled by its expert, its learner or
+platform staff, not by the org.
+
+**Then the plans leave sale.** The same transaction archives the
+expert's plans at that org (`lib/enterprise/expert-plans.ts`). Making a
+suspended expert active again puts those plans back; after a removal the
+org restores them from Catalog, 1:1 and mentorship plans included,
+which refuses while the expert is not active (`PLAN_EXPERT_NOT_ACTIVE`).
+
+**From then on they act for nobody there.** The plans and past bookings
+stay named on them, but they no longer act as the expert of any
+org-owned plan (`isNamedExpertOfPlan` in
+`lib/enterprise/membership-guards.ts`): approving, allocating, the
+expert side of a reschedule, dropping a session, cancelling, the host
+doors of a webinar or class and a trial are refused, and `mayHostSession`
+refuses them the room. They can still read the booking. Their own plans
+and their work for another org are untouched. The rule and the options
+not chosen are in
+[the decision record](../../decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md).
 
 ## `isIndependent` flag on `ConsultantProfile`
 

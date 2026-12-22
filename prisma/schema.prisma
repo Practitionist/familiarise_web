@@ -8573,17 +8573,20 @@ model EmailSendingStop {
   until                 DateTime?               @db.Timestamptz(3)
   /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
   trialUntil            DateTime?               @db.Timestamptz(3)
-  /// The stop was written because usage reached the limit in force, not by a refusal: a later reading below the limit lifts it.
-  stopFromLimit         Boolean                 @default(false)
+  /// The other stop: usage reached the limit in force. Its own deadline, beside the refusal's in `until`; a reading or a limit with room lifts it alone.
+  limitReason           EmailSendingStopReason?
+  limitUntil            DateTime?               @db.Timestamptz(3)
   /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
   alertedAt             DateTime?               @db.Timestamptz(3)
-  /// The Resend quota per window: used never decreases within a window; the limit is the one in force, and a null limit holds nothing.
+  /// The Resend quota per window: within a window only a usage read lowers used; the limit is the one in force, and a null limit holds nothing.
   dailyUsed             Int?
   dailyLimit            Int?
   dailyResetsAt         DateTime?               @db.Timestamptz(3)
   monthlyUsed           Int?
   monthlyLimit          Int?
   monthlyResetsAt       DateTime?               @db.Timestamptz(3)
+  /// When the month's count was last recorded, or one message last claimed the right to ask while its reset is unknown (one an hour).
+  monthlyCheckedAt      DateTime?               @db.Timestamptz(3)
   /// The limits Resend's usage read gave; in force while that read is under 24 hours old.
   dailyReadLimit        Int?
   monthlyReadLimit      Int?

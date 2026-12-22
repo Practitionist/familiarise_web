@@ -93,6 +93,7 @@ export function TrialRescheduleClient({
           usingDeviceZone={zone.usingDeviceZone}
           canSwitch={zone.canSwitch}
           onToggle={zone.toggle}
+          times={picked ? [new Date(picked.startsAt)] : undefined}
           className="mt-2"
         />
       </div>

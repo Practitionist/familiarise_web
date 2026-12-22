@@ -249,11 +249,11 @@ An announcement reaches inboxes only when the admin ticks "Also post to every us
 
 ### Disputes, Recordings
 
-| Workflow ID           | Trigger Function                               | Recipients   | Payload Type       |
-| --------------------- | ---------------------------------------------- | ------------ | ------------------ |
-| `dispute-created`     | `notifyDisputeCreated(userIds[], payload)`     | Both parties | `DisputePayload`   |
-| `dispute-resolved`    | `notifyDisputeResolved(userIds[], payload)`    | Both parties | `DisputePayload`   |
-| `recording-available` | `notifyRecordingAvailable(userIds[], payload)` | Both parties | `RecordingPayload` |
+| Workflow ID           | Trigger Function                               | Recipients                | Payload Type       |
+| --------------------- | ---------------------------------------------- | ------------------------- | ------------------ |
+| `dispute-created`     | `notifyDisputeCreated(userIds[], payload)`     | Both parties              | `DisputePayload`   |
+| `dispute-resolved`    | `notifyDisputeResolved(userIds[], payload)`    | Both parties              | `DisputePayload`   |
+| `recording-available` | `notifyRecordingAvailable(userIds[], payload)` | The seats playback admits | `RecordingPayload` |
 
 **DisputePayload**: `disputeId?`, `amount` (formatted), `amountPaise`, `currency`, `reason?`, `status?`, `consultantName?`, `consulteeName?`, `dashboardUrl`. Callers pass `DisputeInput`.
 
@@ -460,6 +460,8 @@ Booking confirmations, payment links, receipts, refunds (processed or failed), c
 | `APPOINTMENT_REMINDER`, `24h` window                                    | Every recipient who is not the host or a co-host                                                                                                                                                                                                                                                                                                                                      | The host and co-hosts; the `1h` and `15m` reminders stay switchable for everyone                                           |
 
 A co-host's copy of the booked notice and the reminder stays switchable on purpose; the host currently receives one booked notice per seat sold, which is tracked separately and not made required.
+
+A refund bell says where the money went, as its email does. `refund-processed` and `class-session-refunded` carry `returnedTo` (`ORGANISATION` or `CREDITS`, from `REFUND_RETURNED_TO` in `lib/payments/funding-rail.ts`), and their templates then name the organisation's balance or the restored credits and no bank or posting time. A payload without the field, a gateway refund or a bell staged before the field existed, reads with the bank wording. The cancel-time emails of a class session and a consultant no-show pass the rail to `refundNoticeText` for the same reason.
 
 A cancel refund that returns a session a platform problem took says so in the cancellation email, the `refund-processed` bell (`note`) and the receipt ("It includes 1 session lost to a problem on our side, returned in full."), all read from the refund's reason (`outageRefundNote`), and only when the payment is the whole refund that reason names.
 

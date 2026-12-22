@@ -138,7 +138,9 @@ describe("?status=archived never shows live rows", () => {
 });
 
 describe("CatalogClient under ?status=archived", () => {
-  const body = {
+  const body: Record<string, CatalogRow[]> = {
+    consultations: [],
+    mentorships: [],
     webinars: [{ ...row("live-webinar", null), title: "Live webinar" }],
     classes: [
       { ...row("live-class", null), title: "Live class" },
@@ -178,6 +180,41 @@ describe("CatalogClient under ?status=archived", () => {
     );
     expect(screen.queryByText("Live webinar")).toBeNull();
     expect(screen.queryByText("Live class")).toBeNull();
+  });
+
+  it("lists the organisation's own 1:1 plans and restores one by its kind", async () => {
+    const plan = { ...row("old-plan", "2026-10-01"), title: "Archived 1:1" };
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        consultations: [plan],
+        mentorships: [],
+        webinars: [],
+        classes: [],
+      }),
+    }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    mockSearch = new URLSearchParams("status=archived");
+    render(
+      catalog(
+        new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+      ),
+    );
+    await waitFor(() => expect(selectedTab()).toBe("Consultations"));
+    expect(screen.queryByRole("tab", { name: "Mentorships" })).toBeNull();
+
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Restore Archived 1:1" })[0],
+    );
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/organizations/o1/catalog?restore=true",
+        expect.objectContaining({
+          method: "DELETE",
+          body: JSON.stringify({ kind: "CONSULTATION", planIds: ["old-plan"] }),
+        }),
+      ),
+    );
   });
 
   it("follows ?status= when it changes after mount", async () => {

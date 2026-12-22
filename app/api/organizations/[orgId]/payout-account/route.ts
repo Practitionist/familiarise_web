@@ -25,7 +25,9 @@ import { transitionOrgPayoutAccount } from "@/lib/enterprise/transitions";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "@/lib/payments/payouts/payout-requirements";
 import {
-  emailPayoutAccountChanged,
+  prepareAccountChangedNotice,
+  sendAccountChangedNotice,
+  stageAccountChangedNotice,
   orgHasAccruedEarnings,
   orgPayoutFreezeUrl,
 } from "@/lib/payments/payouts/payout-account-change";
@@ -203,7 +205,16 @@ export async function PUT(
   // Bank data is reference-only: the full number goes to RazorpayX once and is never stored.
   const last4 = body.accountNumber.slice(-4);
 
-  const upserted = await prisma.$transaction(async (tx) => {
+  const owners = await prisma.orgMembership.findMany({
+    where: { organizationId: orgId, status: "ACTIVE", role: "OWNER" },
+    select: { userId: true },
+  });
+  const notice = await prepareAccountChangedNotice(
+    owners.map((o) => o.userId),
+    orgPayoutFreezeUrl(orgId),
+  );
+
+  const { upserted, emails } = await prisma.$transaction(async (tx) => {
     const existing = await tx.organizationPayoutAccount.findUnique({
       where: { organizationId: orgId },
     });
@@ -268,17 +279,12 @@ export async function PUT(
       },
     });
 
-    return next;
+    return {
+      upserted: next,
+      emails: await stageAccountChangedNotice(tx, notice),
+    };
   });
-
-  const owners = await prisma.orgMembership.findMany({
-    where: { organizationId: orgId, status: "ACTIVE", role: "OWNER" },
-    select: { userId: true },
-  });
-  await emailPayoutAccountChanged(
-    owners.map((o) => o.userId),
-    orgPayoutFreezeUrl(orgId),
-  );
+  await sendAccountChangedNotice(emails);
 
   // #1230 — wire the dormant verification loop (see helper below).
   await provisionAndVerifyOrgPayoutAccount({

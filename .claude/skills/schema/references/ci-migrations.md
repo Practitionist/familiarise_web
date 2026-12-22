@@ -28,7 +28,9 @@ history gate (`check-migrations.ts`) still prints "inert" and exits 0 when
 
 - `ci.yaml` runs `check-migrations.ts <base>` in the first `db-tests` shard whenever the
   `db` path filter is set. The base is `origin/<base branch>` on a pull request,
-  the previous tip on a push, and `origin/dev` on a manual run.
+  the last `dev` commit whose CI run succeeded on a push to `dev` (else the
+  previous tip), the previous tip on a push to `staging` or `prod`, and
+  `origin/dev` on a manual run.
 - Without a base the script cannot see that an applied migration was edited or
   deleted, so when `CI` is set and migrations exist it fails. Deleting the whole
   `prisma/migrations` folder fails too, because the base still has it.
