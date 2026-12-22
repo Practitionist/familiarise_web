@@ -2,7 +2,8 @@
  * Re-timing a published webinar: the host picks the new date in one step. The
  * session row moves in place (its Meeting and recordings stay attached) and is
  * stamped `movedAt`; the host and ACCEPTED co-hosts must be free at the new
- * time and it must sit inside each co-host's published hours; attendees busy then are flagged but never block it, and every seat
+ * time and it must sit inside each co-host's published hours; attendees busy
+ * then are flagged but never block it, and every seat
  * bought before the move may leave with a full refund until `retimeDeadlineAt`.
  *
  * Lock order: event checkout → appointment → host + co-host slot batch, then

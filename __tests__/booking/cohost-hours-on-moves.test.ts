@@ -3,10 +3,8 @@
  */
 
 /**
- * The class series move, the make-up and the webinar move each refuse a time
- * outside an accepted co-host's published hours, as the hours stand inside the
- * write transaction. The refusal names the co-host and the time, and is not
- * the one a busy co-host gives. A refused move writes and stages nothing.
+ * A class series move, a make-up and a webinar move each refuse a time outside
+ * a co-host's published hours, read in the transaction; nothing is written.
  */
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("../../utils/appointmentlock", () => ({

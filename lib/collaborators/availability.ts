@@ -154,8 +154,7 @@ function acceptedCohosts(
 
 /**
  * The first of `windows` an ACCEPTED co-host's published hours do not cover
- * whole, with that co-host's name, or null. Each co-host's hours are read once
- * over the whole span, however many windows there are.
+ * whole, with their name, or null. Each co-host's hours are read once.
  */
 export async function findWindowOutsideCohostHours(
   db: Pick<

@@ -845,9 +845,8 @@ export async function onClassVoidConfirmed(
 }
 
 /**
- * Every ACCEPTED co-host can hold every new time of a move: free of other
- * commitments (409 SCHEDULE_CONFLICT) and inside their published hours as they
- * stand now (409 COHOST_OUTSIDE_HOURS). Nobody can override a co-host's hours.
+ * Every ACCEPTED co-host is free (else SCHEDULE_CONFLICT) and has published
+ * (else COHOST_OUTSIDE_HOURS) every new time of a move; nobody can override it.
  */
 export async function verifyCohostsFreeForMove(
   tx: Tx,
