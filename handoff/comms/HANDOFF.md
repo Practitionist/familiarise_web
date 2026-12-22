@@ -1,15 +1,82 @@
 # Communications productionisation: handoff
 
-Written 21 December 2026, about 23:55 UTC, by the orchestrating session that ran this effort from 14 to 21 December.
+Written 21 December 2026, about 23:55 UTC, and updated 22 December at 00:55 UTC (section 0), by the orchestrating session that ran this effort from 14 to 22 December.
 A new session starts on a new machine and sees only what is on GitHub. This folder is everything that lived only on the old machine.
 
 Tracker issue: practitionist/familiarise_web#3583 (the checklist of record; `tracker.md` here is its body).
+
+## 0. Update of 22 December, about 01:00 UTC: read this first
+
+This section overrides sections 4, 5, 8 and 9 below wherever they differ. Sections 2, 3, 6, 7, 10 and 11 still hold.
+
+### What the owner decided on 22 December
+
+- **A new session takes over now**, on Opus 5.6 with Sonnet 5.6 workers, starting in plan mode, and does the overall productionisation from here. The old session stopped after merging the CI fix (#3721).
+- **No internal second-look review agents.** The `independent-reviewer` step is dropped from the merge gate.
+- **One outside (GPT) pass on the round-6 fix commits of the six PRs, then merge in order.** The owner runs it; the list to hand over is below.
+- This folder's branch (`claude/modest-babbage-4yhwd1`) is a carrier and is never merged.
+
+### Merge gate now, per head
+
+1. Local whole suite and the affected database tier pass.
+2. CI and SonarCloud green, 0 open threads.
+3. The orchestrator has read the fix diff.
+4. The owner's GPT pass on the fix commits has come back and its findings are fixed.
+
+Order unchanged: #3604, #3627, #3626, #3629; #3644 at any time; #3613 after #3604. After each merge the next PR merges `dev`. Known conflict between #3604 and #3627 in `__tests__/db/booking/harness-edges.ts`: keep #3627's occurrence-write pause helper and #3604's removal of the obsolete chat mock. Merging #3604, #3613 or #3640 starts a `DB Migrate` run that waits for the owner.
+
+### `dev`
+
+Twenty-one merges from this effort: the nineteen in section 4, plus #3720 (model orchestration docs and agent definitions; `pr-triager` now Sonnet, the five Razorpay agents that edit money code now Opus) and #3721 (`mysql2` 3.27.0). #3721 fixed a break that turned every PR into `dev` red from 21 December 23:48 UTC: a new high advisory on `mysql2` failed the supply-chain step, and the type check and unit tests after it were skipped. A PR head pushed before #3721 merged shows that red; it needs `dev` merged in for a real result.
+
+### The six round-6 PRs
+
+No agent is running. Every worktree was clean and every commit is pushed. `dev` is at `3b883112b` (#3721). At 00:53 UTC the old session merged that `dev` into all six branches and pushed, so each head below is the fix work plus a merge of `dev` that changes only `package.json`, the lockfile and `.claude` docs. CI on these heads had just started when the session stopped: check it first. The check numbers are from the commit before that merge.
+
+| PR | Head | Local checks on the fix | Orchestrator's read | Still owed |
+|---|---|---|---|---|
+| #3604 chat channels | `7ef0d1df5` | whole jest 2199/2200 on `ee9d78d4f` (the one red suite was a fixture from dev, fixed test-only in `a823337d2`; 118 affected suites pass after); database tier 225/225 suites | done, no finding; an internal second look also said "merge" and its three wording fixes are in `2be390607` | GPT pass |
+| #3627 mentorship cycle | `9d4eb5c6d` | whole jest 2206/2206; booking and Stream database tier 200/200 | done, no finding | GPT pass |
+| #3626 typed confirmations | `7e669179a` | whole jest 2208/2208; **database tier NOT completed** (the run was invalidated when another worktree regenerated the shared Prisma client; rerun `__tests__/db/booking __tests__/db/support`) | done, no finding | database tier, round-6 report (none written), GPT pass |
+| #3629 support fixes | `337d876f7` | whole jest 2208/2208 and 26/26 database suites on `7c65a9451`; later commits are merges of dev only | done, no finding | GPT pass |
+| #3613 quota hold and tiers | `7bff2cf41` | whole jest 2212/2212; 26/26 database suites; check-migrations and squawk clean; **local tsc ran out of memory at 6 GB and passed at 8 GB**, so watch CI's type check | structure read, no blocking finding | GPT pass (the sign-in slot reservation, `e417be643` + `88d48ee02` + `efafe479c`, has had no review by anyone but its builder) |
+| #3644 plan reviews | `2685d338b` | the earlier fix commits passed; **`a826d4699` (test) and `96dc58192` (fix) are NOT verified**: the builder was stopped right after committing them. Run `__tests__/db/reviews` and the review unit suites, then the whole suite | `96dc58192`'s predicate read: it now covers consultation, mentorship, trial, webinar and class plans. Not checked: a booking whose plan row is missing, and the cache refresh when a 1:1 or mentorship plan's visibility changes | verification, round-6 report section, GPT pass |
+
+Stacked drafts: #3649 `9a9e759b7` and #3650 `9cc05e0ba` now carry their parents' latest commits; #3632, #3639, #3638, #3640, #3641 are unchanged from section 4.
+
+### What to hand the outside review (fix commits since the round-6 reviewed heads)
+
+| PR | Reviewed head | Fix commits (tests first) | Questions worth asking |
+|---|---|---|---|
+| #3604 | `96fde0cc3` | `498742214`, `09b18e141`, `2db4aa086`, `a823337d2`, `2be390607`; dev-merge resolution in `ee9d78d4f` (`lib/cron/pending-ages.ts`, `lib/observability/betterstack-telemetry.ts`, `lib/observability/ops-digest.ts`) | lock order user row, membership rows, expert profile against every membership door; the two doors that take a user row after a membership row |
+| #3627 | `593f84cd3` | `cabe42561`, `21e54bc15`, `41a05d5bc`, `53e18d3a8` | does every caller of `setSessionOutcome` hold the booking lock before the tranche lock; is the ruling's notice deduped against a sweep that already claimed the week; can a "lost" incident void be skipped for good; can `placeableNow` suppress a notice forever |
+| #3626 | `f09913351` | `b5bde2c1a` | is any refund, payout or cancel door missing from the table in `docs/finance/70-operations/02-admin-money-doors.md` |
+| #3629 | `8e44d2682` | `ab3afd029`, `80d7596eb`, `7c65a9451` | any public reply path that does not go through `observedCaseWhere` |
+| #3613 | `c6b20b75f` | `8393b0c1c`, `b1a0def80`, `e417be643`, `88d48ee02`, `efafe479c` | (a) is the `Request` the Better Auth callback gets the same object the hook saw on sign-up and resend-code (tested only for password reset); (b) an unverified sign-in whose admission refuses for "no slot left" still has its code send scheduled; (c) the inline claim before a send checks attempts, anchor and not-settled, not recipient or payload: can a scrub change an unsettled outbox row without settling it; (d) credential sends without a slot do not count live slots; (e) between two usage recordings, can many sequential requests be admitted against the same stale usage |
+| #3644 | `ecd0dfaff` | `e7370bd83`, `7c3392812`, `8a1c0580e`, `cabaf1ba2`, `a826d4699`, `96dc58192` | the shared public-review predicate for every plan type, null plan rows, cache refresh on a visibility change of a 1:1 or mentorship plan |
+
+### Filed during the last hours
+
+- #3723: an erased person's in-flight invitation accept, SSO sign-in or organisation create can leave them a live membership (P3, small; exists on `dev` today). Fix: read `User.erasedAt` under a key-share lock first in those three transactions.
+
+### Still undecided or waiting on the owner (adds to section 9)
+
+- Video access and consent build, then the chat edit and delete window: both now belong to the new session.
+- Better Stack has no alerts for the two new chat gauges (`chatMarks`, `chatDirty`); the setup doc lists their thresholds.
+- The reworded mentorship bell reaches Novu only when the owner runs the Novu sync.
+- The check script's one allowlist entry (picomatch, expired 17 December) is dead and can be deleted in a one-line PR.
+- Effort levels chosen for the Razorpay agents in #3720: high for the five that edit money code and for the code audit, medium for setup, diagnostics and the webhook tester. The owner has not objected or confirmed.
+- The repo's pre-push script gives tsc 6 GB; #3613 needed 8 GB after merging dev.
+
+### Housekeeping the old session did on leaving
+
+Scheduled check-ins cancelled; its pull request subscriptions released so the new session can subscribe. The reminder owed at the very end (Stream call quality score for support, P3, size M) is now the new session's to give.
 
 ## 1. How to start a new session
 
 Paste this as the first message:
 
-> Continue the communications productionisation effort. Run `git fetch origin claude/modest-babbage-4yhwd1` and read `handoff/comms/HANDOFF.md` from that branch (`git show origin/claude/modest-babbage-4yhwd1:handoff/comms/HANDOFF.md`), then `carry-forward.md` in the same folder from its last section upward as needed. Follow the rules in section 3, check the state in section 4 against GitHub before acting, and give me the ask tool for anything in section 9.
+> You are taking over the communications productionisation of this repo (Stream chat and video, support, feedback and reviews, notifications) from an earlier session. Start in plan mode. Run `git fetch origin claude/modest-babbage-4yhwd1`, then read, from that branch, `handoff/comms/HANDOFF.md` in full (section 0 first: it overrides the older sections), then the last 150 lines of `handoff/comms/carry-forward.md`, then `handoff/comms/specs/_common-rules.md`, `_docs-reminder.md` and `_gpt-round6.md`, and `handoff/comms/reviews/gpt-round6.md`. Read tracker issue #3583. Do not merge or open a pull request from that branch: it only carries the handoff. Check every pull request head in section 0 against GitHub before trusting it. Then give me a plan for: getting the six round-6 PRs through CI and my GPT pass and merged in order; the stacked PRs; the video access and chat edit-window builds; and the release to prod. Follow the rules in section 3, use Opus 5.6 only for money, state, access and concurrency code and Sonnet 5.6 for the rest, and bring every doubt or design choice to me through the ask tool with your recommendation, reasoning, size and priority.
 
 If that branch does not exist on GitHub, this file was handed over on its own: paste the whole file as the first message instead. The folders named in section 11 were then not carried, and the tracker issue #3583 plus the pull requests themselves are the only other record.
 

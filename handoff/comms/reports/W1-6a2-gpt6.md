@@ -112,6 +112,7 @@ All ran once, on `53e18d3a8`, under `flock /tmp/fw-heavy.lock`.
   - The same with the seed backdated: 2 of 2 incident cases failed as the review describes.
   - The two unit copy and guard cases failed before their fixes.
 - **Before the pause:** a database tier on `41a05d5bc` passed (197 of 197 suites, 1414 of 1414 tests). One of my database runs on `21e54bc15` was stopped by me, because I had found a seed fault, and its container was removed.
+- **Shared Prisma client:** regenerated from `/home/user/familiarise_web` under the lock, rc=0.
 
 ## Docs, skills, agent files, AGENTS.md and comments
 

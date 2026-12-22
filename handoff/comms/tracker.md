@@ -9,6 +9,29 @@ Single place to resume the communications productionisation (Stream chat and vid
 5. After a context reset, the essentials are here and in the session's scratchpad (`issues/tracker.md`, `carry-forward.md`, `reviews/gpt-round3.md`, `specs/_gpt-round3.md`, `reports/*-gpt3.md`); the full session transcript is the fallback (owner's instruction, 18 December).
 6. Before any design or product question goes to the owner: a small web search of the industry standard, Indian market first, then abroad, then a recommendation for this product, with sources (owner's instruction, 18 December).
 
+## State at 00:55 UTC, 22 December (read this first; it supersedes the section below where they differ)
+
+**Owner's decisions, 22 December:** a new session on Opus 5.6 (Sonnet 5.6 for the rest), starting in plan mode, takes over the whole productionisation from here. The internal second-look review agents are dropped. The six round-6 PRs get ONE outside (GPT) pass on their fix commits, then merge in order (#3604, #3627, #3626, #3629; #3644 any time; #3613 after #3604). No agent of the old session is running.
+
+**`dev` is at `3b883112b`,** twenty-one merges from this effort: #3720 (docs and agent definitions) and #3721 (`mysql2` 3.27.0, which ended the CI break described below) are the newest.
+
+**Heads, each with `dev` `3b883112b` merged in at 00:53 UTC; CI on them had just started:**
+
+| PR | Head | Local checks on the fix | Still owed before merge |
+|---|---|---|---|
+| #3604 | `7ef0d1df5` | whole suite and 225 database suites pass | GPT pass |
+| #3627 | `9d4eb5c6d` | whole suite and 200 database suites pass | GPT pass |
+| #3626 | `7e669179a` | whole suite passes; database tier not completed | database tier (`__tests__/db/booking`, `__tests__/db/support`), round-6 report, GPT pass |
+| #3629 | `337d876f7` | whole suite and 26 database suites pass | GPT pass |
+| #3613 | `7bff2cf41` | whole suite and 26 database suites pass; tsc needed 8 GB locally | GPT pass (the sign-in slot reservation has had no outside review) |
+| #3644 | `2685d338b` | last two commits (`a826d4699`, `96dc58192`: the public-review filter now covers every plan type) not verified | verification, GPT pass |
+
+Stacked drafts #3649 `9a9e759b7` and #3650 `9cc05e0ba` carry their parents' latest commits.
+
+**The full handoff,** with the list of fix commits and questions to give the outside review, is section 0 of `handoff/comms/HANDOFF.md` on the branch `claude/modest-babbage-4yhwd1` (a carrier branch, never merged).
+
+**Filed:** #3723 (an erased person's in-flight invitation accept, SSO sign-in or organisation create can leave them a live membership; P3).
+
 ## State at 23:50 UTC, 21 December (read this first; it supersedes the head columns further down)
 
 `dev` is at `65c2519bc` with twenty merges from this effort (the sixteen above plus #3625, #3609, #3647 and, on 22 December at 00:02 UTC, the docs PR #3720). #3720 is docs and agent definitions only, so the six PRs below need no new merge of `dev` for it.
@@ -40,7 +63,7 @@ Unchanged stacked drafts: #3632 `8c0067130` (on #3626), #3639 `368ccc41f` (on #3
 
 **Other people's open PRs that share code with the six (never touch their branches; whoever is green first merges, the second merges `dev` and re-reads):** #3600 (checkout commit, no-show, booking senders, Novu templates; touches five of the six), #3716, #3611 and #3543 (`lib/payments/checkout/orchestrate.ts`, with #3604), #3713 (booking routes, with #3604), #3592 and #3660 (needs-attention and the large-action digest, with #3626 and #3613), #3612 and #3542 (class page and expert profile, with #3644). #3601, #3611 and #3592 change `prisma/schema.prisma`: re-check migration folder order when one lands.
 
-**Moving to a new session:** a new session starts on a new machine and sees only GitHub. The specs, the verbatim outside reviews, the builder reports and the running log live in the old session's scratchpad; `HANDOFF.md` there is the single entry file and was given to the owner. The builders' working memory does not move: a new builder starts from the spec, the report and the diff.
+**Moving to a new session:** a new session starts on a new machine and sees only GitHub. The specs, the verbatim outside reviews, the builder reports and the running log are on the branch `claude/modest-babbage-4yhwd1` under `handoff/comms/` (commit `a2d4b73bf`, 22 December 00:12 UTC; a carrier branch, never merged). Start with `git fetch origin claude/modest-babbage-4yhwd1` and read `handoff/comms/HANDOFF.md`. That copy is a snapshot: where it disagrees with this section, this section and GitHub are right. The builders' working memory does not move: a new builder starts from the spec, the report and the diff.
 
 **Owner's answers at 23:56 UTC, 21 December:** the move to a new session happens after the merge train (this session finishes the checks, the diff reads, the second looks and the merges of #3604, #3627, #3626, #3629 and #3644). #3720 gets the agent definitions fixed to match the worker split (`pr-triager` to Sonnet; the razorpay agents that edit money code to Opus), then the orchestrator merges it.
 
