@@ -110,7 +110,7 @@ describe("reading an organization-filed case", () => {
     ).resolves.toBeNull();
   });
 
-  it("gives an accepted presenter the thread with financial and callback data redacted", async () => {
+  it("gives the booking's co-presenter nothing from an organization-filed case", async () => {
     db.appointment.findMany.mockResolvedValue([
       {
         id: "appt-1",
@@ -130,27 +130,12 @@ describe("reading an organization-filed case", () => {
     db.expertProfile.findMany.mockResolvedValue([
       { id: "presenter-profile", user: { id: "presenter-user" } },
     ]);
-    const view = await readSupportCaseForViewer("case-1", {
-      userId: "presenter-user",
-      isStaff: false,
-    });
-    expect(view).toMatchObject({
-      viewerIsPresenter: true,
-      filedByOrganizationNotice: false,
-      callbackWindow: null,
-      csatRating: null,
-      csatAt: null,
-    });
-    expect(view?.messages).toHaveLength(1);
-    expect(view?.subjects).toEqual([
-      {
-        id: "s1",
-        subjectType: "APPOINTMENT",
-        subjectId: "appt-1",
-        isPrimary: true,
-      },
-    ]);
-    expect(JSON.stringify(view)).not.toContain("pay-1");
+    expect(
+      await readSupportCaseForViewer("case-1", {
+        userId: "presenter-user",
+        isStaff: false,
+      }),
+    ).toBeNull();
   });
 
   it("shows the full case to a current operator with the grant", async () => {

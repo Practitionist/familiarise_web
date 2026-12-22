@@ -1,5 +1,8 @@
 name: Race Condition Tests
 
+permissions:
+  contents: read
+
 concurrency:
   group: race-condition-tests
   cancel-in-progress: false
@@ -43,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
