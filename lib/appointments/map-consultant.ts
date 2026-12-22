@@ -7,8 +7,10 @@
  */
 
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
+import { placeableNow } from "@/lib/booking/entitlement";
 import type { TAppointment, TAppointmentWithSeats } from "@/types/appointment";
 import { deriveBucket } from "./bucket";
+import { classProgress, classTakesSessions } from "./class-progress";
 import {
   bucketFactsOf,
   listStatusFacts,
@@ -21,6 +23,7 @@ import {
   isOccurrenceOver,
   liveOccurrences,
 } from "./occurrences";
+import { bookingEntitlement } from "./presentation-input";
 import { normalizeStatus } from "./status";
 import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
@@ -336,11 +339,34 @@ function mapSingle(
   };
 }
 
+/**
+ * What the allocate page would place on a mentorship now. A lapsed move reads
+ * as restored in this list but stays open for that page until its sweep.
+ */
+function sessionsToPlaceOf(
+  children: TAppointmentWithSeats[],
+  moveLapsed: boolean,
+  now: Date,
+): number | undefined {
+  const first = children[0];
+  const entitlement = bookingEntitlement(
+    {
+      appointmentType: first.appointmentType,
+      mentorship: first.mentorship,
+      occurrences: children.flatMap((c) => c.occurrences ?? []),
+    },
+    now,
+  );
+  if (!entitlement) return undefined;
+  return moveLapsed ? 0 : placeableNow(entitlement);
+}
+
 function mapGroup(
   children: TAppointmentWithSeats[],
   consultantId: string,
   now: Date,
-  viewerUserId?: string | null,
+  viewerUserId: string | null | undefined,
+  moveLapsed: boolean,
 ): AppointmentVM {
   const first = children[0];
   const occurrences = sortOccurrences(
@@ -348,7 +374,22 @@ function mapGroup(
   );
   const { title, counterpart, status } = eventFacts(first, consultantId);
   const live = liveOccurrences(occurrences);
-  // A subscription counts its sold plan and held sessions; a class its live rows and elapsed ones.
+  // A parked session is over but not done: it waits on ops.
+  const completed = live.filter(
+    (s) => isOccurrenceOver(s, now) && !s.parked,
+  ).length;
+  // A class that can still take sessions counts against its plan, so a partly
+  // scheduled one shows what is missing.
+  const classPlanSessions =
+    first.appointmentType === "CLASS" &&
+    classTakesSessions(first.class, liveSeatsOf(children), now)
+      ? first.class?.classPlan?.totalSessions
+      : undefined;
+  const classPlan =
+    classPlanSessions === undefined
+      ? null
+      : classProgress(occurrences, classPlanSessions);
+  // A mentorship counts its sold plan and held sessions; a class its live rows.
   const group =
     first.appointmentType === "MENTORSHIP"
       ? planProgressOf({
@@ -357,12 +398,9 @@ function mapGroup(
           appointments: children,
           live,
         })
-      : {
-          total: live.length,
-          // A parked session is over but not done: it waits on ops.
-          completed: live.filter((s) => isOccurrenceOver(s, now) && !s.parked)
-            .length,
-        };
+      : classPlan
+        ? { total: classPlan.total, completed, scheduled: classPlan.scheduled }
+        : { total: live.length, completed };
   const target = nextActionableChild(children, now);
   const source = first.mentorship?.bookingSource ?? null;
   const facts = listStatusFacts(first, occurrences, {
@@ -393,6 +431,7 @@ function mapGroup(
     bookingSource: source,
     ...facts,
     planEnded: planEndedOf(first.mentorship, now),
+    sessionsToPlace: sessionsToPlaceOf(children, moveLapsed, now),
     parkedSessions: children.reduce((n, c) => n + (c.parkedSessions ?? 0), 0),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
@@ -494,7 +533,7 @@ function mapUnscheduledClass(
     ),
     nextAt: null,
     occurrences: [],
-    group: { total: plan.totalSessions, completed: 0 },
+    group: { total: plan.totalSessions, completed: 0, scheduled: 0 },
     meta: `${plan.sessionsPerWeek} meeting${plan.sessionsPerWeek !== 1 ? "s" : ""}/week · ${plan.totalSessions} sessions · ${plan.sessionDurationInHours}h each`,
     organizationId: null,
     pendingPaymentUrl: null,
@@ -539,6 +578,36 @@ function mapUnscheduledWebinar(
   };
 }
 
+/** The list row a stored appointment is drawn in: one per mentorship or class, else its own. */
+function listRowKeyOf(appointment: TAppointment): string {
+  if (appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId)
+    return `subscription-${appointment.mentorshipId}`;
+  if (appointment.appointmentType === "CLASS" && appointment.classId)
+    return `class-${appointment.classId}`;
+  return `single-${appointment.id}`;
+}
+
+/**
+ * The stored rows under their list rows, each read as of `now` (a lapsed move
+ * as restored); `lapsedMoves` names the list rows that held one.
+ */
+function groupListRows(
+  rows: TAppointmentWithSeats[],
+  now: Date,
+): { groups: Map<string, TAppointmentWithSeats[]>; lapsedMoves: Set<string> } {
+  const groups = new Map<string, TAppointmentWithSeats[]>();
+  const lapsedMoves = new Set<string>();
+  for (const row of rows) {
+    const appointment = withLapsedMoveRestored(row, now);
+    const key = listRowKeyOf(appointment);
+    if (appointment !== row) lapsedMoves.add(key);
+    const group = groups.get(key);
+    if (group) group.push(appointment);
+    else groups.set(key, [appointment]);
+  }
+  return { groups, lapsedMoves };
+}
+
 export function mapConsultantAppointments(
   input: ConsultantAppointmentsInput,
   now: Date = new Date(),
@@ -552,21 +621,7 @@ export function mapConsultantAppointments(
     viewerUserId,
   } = input;
 
-  // Group subscription/class children under their parent (one row per
-  // program); everything else is a row per appointment.
-  const groups = new Map<string, TAppointmentWithSeats[]>();
-  for (const row of appointments ?? []) {
-    const appointment = withLapsedMoveRestored(row, now);
-    const key =
-      appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId
-        ? `subscription-${appointment.mentorshipId}`
-        : appointment.appointmentType === "CLASS" && appointment.classId
-          ? `class-${appointment.classId}`
-          : `single-${appointment.id}`;
-    const bucket = groups.get(key);
-    if (bucket) bucket.push(appointment);
-    else groups.set(key, [appointment]);
-  }
+  const { groups, lapsedMoves } = groupListRows(appointments ?? [], now);
 
   const vms: AppointmentVM[] = [];
   for (const [key, children] of Array.from(groups.entries())) {
@@ -574,7 +629,15 @@ export function mapConsultantAppointments(
       vms.push(mapSingle(children[0], consultantId, now, viewerUserId));
     } else {
       children.sort((a, b) => firstSlotTime(a) - firstSlotTime(b));
-      vms.push(mapGroup(children, consultantId, now, viewerUserId));
+      vms.push(
+        mapGroup(
+          children,
+          consultantId,
+          now,
+          viewerUserId,
+          lapsedMoves.has(key),
+        ),
+      );
     }
   }
 

@@ -26,7 +26,7 @@ const UnifiedCalendar = dynamic(
 
 /**
  * Hands the calendar its legend so no caller can forget it (the calendar puts
- * it in the session tray), keeps a crash inside an error boundary whose retry
+ * it behind the "Key" button), keeps a crash inside an error boundary whose retry
  * remounts the grid, and code-splits the calendar out of the surrounding page.
  */
 export function SafeUnifiedCalendar({

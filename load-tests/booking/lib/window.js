@@ -17,7 +17,7 @@ export const ATOM_MS = 30 * 60 * 1000;
 /**
  * Resolved once. Deriving "tomorrow" per call would move the window under a run
  * that crosses midnight UTC, and a window that moves between booking and
- * cleanup leaves production rows behind. This memo only covers one k6 process —
+ * cleanup leaves rows behind. This memo only covers one k6 process —
  * the storm, the integrity check and the cleanup are three of them — so the
  * workflow resolves WINDOW_START once and passes the same instant to all three.
  * A standalone run must set WINDOW_START explicitly for the same reason.

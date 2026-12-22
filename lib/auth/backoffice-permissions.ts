@@ -29,8 +29,8 @@ import type { PlatformRole } from "@prisma/client";
  *     turnover; irreversible actions concentrate on the account that answers
  *     for them.
  *
- * High-value money actions require a different approver when multiple admins
- * are active; the single-admin path retains fresh-session, budget and audit guards.
+ * One admin's call is final on every money action, behind step-up, budget and the
+ * audit log; no rule depends on how many ADMIN accounts exist.
  */
 
 export type BackofficeSurface =

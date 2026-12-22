@@ -13,6 +13,7 @@ jest.mock("@/lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: jest.fn(),
 }));
 
+import { unmoved } from "../fixtures/scheduled-starts";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import type { Tx } from "@/lib/prisma";
@@ -297,6 +298,7 @@ const planQuoteFor = (
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
+    outageVoids: ctx.outageVoids,
     isSubscription: true,
     isConsultantInitiated,
     isFreeCreditFunded: false,
@@ -386,6 +388,27 @@ describe("reschedule notice floor on a plan cancel", () => {
     expect(planQuoteFor(byLearner).refundPaise).toBe(75_000);
   });
 
+  it("returns in full the session that runs last for one our problem took, and prices a nearer one at its own notice, however late the last was moved", async () => {
+    const taken = {
+      ...occurrence("taken", 3, -24, "VOIDED"),
+      outcome: "PLATFORM_OUTAGE",
+    };
+    const held = [1, 2].map((n) =>
+      occurrence(`held-${n}`, n, -24 * (6 - n), "COMPLETED"),
+    );
+    const ctx = await planContextOf(
+      [
+        ...held,
+        taken,
+        occurrence("near", 4, 3, "SCHEDULED"),
+        occurrence("last", 5, 120, "SCHEDULED"),
+      ],
+      [move(5, 1)],
+    );
+    // A quarter each: three hours out at half, and the last one in full.
+    expect(planQuoteFor(ctx).refundPaise).toBe(12_500 + 25_000);
+  });
+
   it("refunds every undelivered session in full when the expert cancels", async () => {
     const ctx = await planContextOf(
       [released("released-1", 1, 0.5), occurrence("next", 2, 144, "SCHEDULED")],
@@ -409,10 +432,9 @@ describe("reschedule notice floor on a plan cancel", () => {
     const soon = occurrence("soon", 2, 12, "SCHEDULED");
     const later = occurrence("later", 3, 144, "SCHEDULED");
     const ctx = await planContextOf([later, held, soon], []);
-    expect(ctx.scheduledStarts).toEqual([
-      soon.startsAt.getTime(),
-      later.startsAt.getTime(),
-    ]);
+    expect(ctx.scheduledStarts).toEqual(
+      unmoved(soon.startsAt.getTime(), later.startsAt.getTime()),
+    );
     // Held: nothing. Twelve hours out: half. Days out and never placed: full.
     expect(planQuoteFor(ctx).refundPaise).toBe(62_500);
   });

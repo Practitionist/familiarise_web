@@ -155,12 +155,12 @@ The two carve-outs in `payment_legs_sum_to_amount` are both deliberate and both 
 
 ### Three independent verification layers
 
-| Layer        | Mechanism                                                                                | What it catches                                           |
-| ------------ | ---------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Layer        | Mechanism                                                                                | What it catches                                              |
+| ------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | Static       | `check-migrations.ts` lints every migration's shape                                      | A migration outside one transaction, or an unpinned function |
-| Live catalog | `scripts/ci/check-db-sidecars.ts` queries `pg_constraint`, `pg_indexes` and `pg_trigger` | An object the history declares but the database lacks     |
-| Round trip   | `ci.yaml` builds a throwaway `postgres:17` with `migrate deploy`, then asserts            | An object that cannot be recreated on a fresh database    |
-| Daily drift  | `scripts/ci/check-db-live-drift.ts` runs `prisma migrate diff` read-only                 | The dev project having drifted from the schema            |
+| Live catalog | `scripts/ci/check-db-sidecars.ts` queries `pg_constraint`, `pg_indexes` and `pg_trigger` | An object the history declares but the database lacks        |
+| Round trip   | `ci.yaml` builds a throwaway `postgres:17` with `migrate deploy`, then asserts           | An object that cannot be recreated on a fresh database       |
+| Daily drift  | `scripts/ci/check-db-live-drift.ts` runs `prisma migrate diff` read-only                 | The dev project having drifted from the schema               |
 
 `check-db-sidecars.ts` exits 0 when `DATABASE_URL` is absent, which is why the `db-live-drift` workflow asserts the variable is non-empty before invoking it — otherwise the guard would skip itself and report green forever.
 
@@ -212,7 +212,7 @@ Three workflows declare a `cron:` schedule. The three fleet workflows `cron-intr
 
 The heartbeat watches only `db-live-drift` and `security-audit`, by reading the Actions API (`scripts/ci/check-cron-heartbeat.ts`); it alerts when one has stopped starting. It watches no runtime job, writes no Redis key and takes no lease, because it never touches the database. Runtime jobs are watched from outside Actions: `/api/health/jobs` (freshness budgets derived from `lib/cron/schedule.ts`, plus the digest verdicts), the ticker heartbeat and the daily `ops-digest`. The Redis key `cron:heartbeat:last` that `/api/health` exposes as `cron.stale` after 45 minutes is written only by `withCronLock` on a completed production run.
 
-Two workflows that write to the shared production database — the load gate and the load smoke test — are `workflow_dispatch`-only and refuse to self-fire.
+Two workflows that act on a deployed site and its database, the load gate and the load smoke test, are `workflow_dispatch`-only and refuse to self-fire.
 
 ## Known document-versus-code drift
 

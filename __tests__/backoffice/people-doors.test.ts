@@ -391,6 +391,7 @@ describe("what the controls send is what the doors accept", () => {
           actionType: "USER_SUSPENDED",
           reason: REASON,
           suspensionDays: 7,
+          confirm: "CANCEL",
         }),
       ),
       params("reportId"),

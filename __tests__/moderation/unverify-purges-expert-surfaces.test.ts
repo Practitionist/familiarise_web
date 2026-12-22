@@ -85,6 +85,7 @@ it("purges the rejected expert's public profile once the action has committed", 
       body: JSON.stringify({
         actionType: "PROFILE_UNVERIFIED",
         reason: "Credentials could not be confirmed",
+        confirm: "CANCEL",
       }),
     }),
     { params: Promise.resolve({ reportId: "report-1" }) },

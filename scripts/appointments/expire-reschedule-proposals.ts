@@ -109,8 +109,8 @@ const EXPIRY_SELECT = {
 
 type ExpiryOutcome = "restored" | "unrestored" | "skipped";
 
-// Shared by the cohort read and the ticker's idle probe.
-function lapsedProposalWhere(now: Date) {
+// Shared by the cohort read, the ticker's idle probe and the scheduling gauge.
+export function lapsedProposalWhere(now: Date) {
   return { status: { in: RESCHEDULE_OPEN_STATUSES }, expiresAt: { lt: now } };
 }
 

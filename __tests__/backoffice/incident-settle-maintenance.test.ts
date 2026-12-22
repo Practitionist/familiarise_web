@@ -3,7 +3,7 @@
  */
 
 // Settling an incident now refunds its seats, so the door refuses in DEGRADED,
-// OFFLINE and an unreadable phase before the settlement runs.
+// OFFLINE and an unreadable phase before the settlement runs, and always asks for REFUND.
 
 import { NextRequest } from "next/server";
 
@@ -34,26 +34,36 @@ jest.mock("../../lib/maintenance-cron", () => ({
   readMaintenancePhase: (...args: unknown[]) => mockPhase(...args),
 }));
 
-const mockSettle = jest.fn(async () => ({
+const mockSettle = jest.fn(async (..._args: unknown[]) => ({
   voided: 0,
   remediesDone: 1,
   deadLettered: 0,
   settled: true,
 }));
 jest.mock("../../scripts/appointments/settle-platform-incidents", () => ({
-  settlePlatformIncidentForOne: () => mockSettle(),
+  settlePlatformIncidentForOne: (...args: unknown[]) => mockSettle(...args),
 }));
 
 import { POST as settle } from "../../app/api/admin/incidents/[incidentId]/settle/route";
 
-const run = () =>
+const run = (body: Record<string, unknown> = { confirm: "REFUND" }) =>
   settle(
     new NextRequest("http://test/door", {
       method: "POST",
-      body: JSON.stringify({ reason: "Settle the outage refunds now" }),
+      body: JSON.stringify({
+        reason: "Settle the outage refunds now",
+        ...body,
+      }),
     }),
     { params: Promise.resolve({ incidentId: "inc-1" }) },
   );
+
+it("refuses a settle without the typed REFUND before anything runs: it refunds every affected booking", async () => {
+  mockPhase.mockResolvedValue("OFF");
+  const res = await run({});
+  expect(res.status).toBe(400);
+  expect(mockSettle).not.toHaveBeenCalled();
+});
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -74,11 +84,12 @@ it.each([
   },
 );
 
-it("settles when the phase is OFF", async () => {
+it("settles when the phase is OFF, trying the remedies that gave up again", async () => {
   mockPhase.mockResolvedValue("OFF");
 
   const res = await run();
 
   expect(res.status).toBe(200);
   expect(mockSettle).toHaveBeenCalledTimes(1);
+  expect(mockSettle).toHaveBeenCalledWith("inc-1", { replayCapped: true });
 });

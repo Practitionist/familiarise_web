@@ -33,6 +33,7 @@ import {
   parkedSessionIds,
 } from "@/lib/booking/awaiting-decision";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { isPriceFreePayment } from "@/lib/payments/funding-rail";
 import {
   bookingAnomalies,
   scheduleAnomalyReport,
@@ -246,6 +247,8 @@ async function loadAppointmentDetail(appointmentId: string) {
           capturedAt: true,
           // Read only to say whether a gateway order ever existed; never shipped.
           paymentIntent: true,
+          // Read only to tell a zero-priced order from a credit-funded one; never shipped.
+          originalAmountPaise: true,
           deletedAt: true,
           // Which rail funded the row (lib/appointments/payment-display.ts):
           // an org-funded booking shows its sponsor and no amount.
@@ -366,10 +369,18 @@ async function loadAppointmentDetail(appointmentId: string) {
       ...row,
       parkedSessions: parked.occurrences,
       occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
-      payments: appointment.payments.map(({ paymentIntent, ...p }) => ({
-        ...withSettlementCurrency(p),
-        gatewayOrderMinted: !isPreMintIntent(paymentIntent),
-      })),
+      payments: appointment.payments.map(
+        ({ paymentIntent, originalAmountPaise, ...p }) => ({
+          ...withSettlementCurrency(p),
+          gatewayOrderMinted: !isPreMintIntent(paymentIntent),
+          // Nothing was charged and no credit spent, so the order has nothing to refund.
+          priceFree: isPriceFreePayment({
+            paymentIntent,
+            amountPaise: Number(p.amountPaise),
+            listPricePaise: Number(originalAmountPaise),
+          }),
+        }),
+      ),
       consultation: consultation && {
         ...consultation,
         consultationPlan: {

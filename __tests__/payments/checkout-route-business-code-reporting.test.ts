@@ -378,6 +378,53 @@ describe("a same-key P2002 out of handleCheckout replays the winner", () => {
   });
 });
 
+describe("a class checkout under a key it has used before", () => {
+  const KEY = "class-retry-key";
+  const retry = (classSessionsShown: number[]) =>
+    POST(
+      checkoutRequest({
+        appointmentType: "CLASS",
+        eventId: "class-1",
+        classSessionsShown,
+        clientIdempotencyKey: KEY,
+      }),
+    );
+
+  it("is answered with its own order for the same sessions, and checkout is not run again", async () => {
+    const firstAttempt = {
+      success: true,
+      reused: true,
+      orderId: "order_class",
+      message: "Resuming your in-progress checkout.",
+    };
+    (replayByIdempotencyKey as jest.Mock).mockResolvedValueOnce(
+      NextResponse.json(firstAttempt),
+    );
+
+    // The page still shows sessions 2 and 4; what is on sale now is never read.
+    const res = await retry([2, 4]);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(firstAttempt);
+    expect(handleCheckout).not.toHaveBeenCalled();
+  });
+
+  it("is checked out afresh under a new key when it shows other sessions, never replayed", async () => {
+    (replayByIdempotencyKey as jest.Mock).mockResolvedValueOnce(
+      "fingerprint-mismatch",
+    );
+    handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });
+
+    const res = await retry([3, 4]);
+
+    expect(res.status).toBe(200);
+    expect(handleCheckout).toHaveBeenCalledTimes(1);
+    const [attempt] = handleCheckout.mock.calls[0];
+    expect(attempt.classSessionsShown).toEqual([3, 4]);
+    expect(attempt.clientIdempotencyKey).not.toBe(KEY);
+  });
+});
+
 it("a schema refusal out of handleCheckout answers 400 naming the field", async () => {
   handleCheckout.mockRejectedValue(
     new ZodError([

@@ -132,7 +132,7 @@ Consultant-scheduled. Consultees enroll via checkout; a full event reads as sold
 
 **Cancelling a draft**: a `DRAFT` webinar or class, including one with sessions already placed, can move to `CANCELLED` through the normal cancel door (`EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`), so the host is never stuck with it. `SCHEDULED` is still reachable from `DRAFT` only by publishing.
 
-**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), or cancels one session and schedules a make-up within 14 days with the single-session picker. A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a cancel counts as a miss toward learners' exit right.
+**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), or cancels one session and schedules a make-up within 14 days with the single-session picker; the series move and the make-up both hold the two-a-day cap in the class's scheduling zone (`assertClassDailyCap`). A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a cancel counts as a miss toward learners' exit right.
 
 ---
 
@@ -328,7 +328,7 @@ Prisma enforces:
 - Foreign key relationships (appointment -> event, slot -> appointment)
 - NOT NULL constraints on required fields
 - Enum constraints (`AppointmentsType`, `AppointmentStatus`, `DayOfWeek`)
-- All appointment creation runs inside a Prisma transaction with 60-second timeout
+- All appointment creation runs inside one Prisma transaction. On a request path its connection wait and run are cut from what is left of the 22 s request budget ([Request budgets](./12-concurrency-and-locking.md#request-budgets)), never a fixed timeout
 
 ---
 

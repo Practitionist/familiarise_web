@@ -81,11 +81,9 @@ describe("#829 — cleanup release re-states the tentative + unpaid guards", () 
           appointment: expect.objectContaining({
             payments: { none: { paymentStatus: "SUCCEEDED" } },
           }),
-          // The from-set is the optimistic lock. UNVERIFIED belongs in it:
-          // auto-complete stamps a past SCHEDULED slot UNVERIFIED without
-          // excluding tentative rows, so most 24h-old holds are already
-          // there. COMPLETED stays out — a session that happened is not a
-          // stale hold.
+          // The from-set is the optimistic lock: a stale hold is released
+          // from SCHEDULED, UNVERIFIED or RESCHEDULED. COMPLETED stays out,
+          // because a session that happened is not a stale hold.
           completionStatus: { in: ["SCHEDULED", "UNVERIFIED", "RESCHEDULED"] },
         }),
         data: expect.objectContaining({ completionStatus: "CANCELLED" }),
@@ -107,6 +105,37 @@ describe("#829 — cleanup release re-states the tentative + unpaid guards", () 
     expect(cohortRead.where).toEqual(
       expect.objectContaining({ isTentative: true, deletedAt: null }),
     );
+  });
+
+  it("reads and logs ids only, never a participant's name or email", async () => {
+    const lines: string[] = [];
+    const log = jest
+      .spyOn(console, "log")
+      .mockImplementation((...args: unknown[]) => {
+        lines.push(args.join(" "));
+      });
+    // A read that still loaded the booker would print them.
+    const booker = {
+      requestedBy: {
+        user: { name: "Priya Sharma", email: "priya@example.com" },
+      },
+    };
+    mocked.appointmentOccurrence.findMany.mockResolvedValue([
+      {
+        ...STALE_SLOT,
+        appointment: { payments: [], consultation: booker, mentorship: null },
+      },
+    ]);
+
+    await cleanupTentativeOccurrences();
+    log.mockRestore();
+
+    const printed = lines.join("\n");
+    expect(printed).toContain("slot-1");
+    expect(printed).not.toContain("Priya Sharma");
+    expect(printed).not.toContain("priya@example.com");
+    const [cohortRead] = mocked.appointmentOccurrence.findMany.mock.calls[0];
+    expect(JSON.stringify(cohortRead.include)).not.toMatch(/name|email/);
   });
 
   it("releases nothing when the scan finds nothing", async () => {

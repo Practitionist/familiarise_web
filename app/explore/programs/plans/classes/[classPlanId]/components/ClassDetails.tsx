@@ -21,6 +21,7 @@ import { ClientClassRegistration } from "./ClientClassRegistration";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
 import { FeatureItem } from "@/app/explore/programs/plans/components/FeatureItem";
+import { PlanScoreLine } from "@/app/explore/programs/plans/components/PlanScoreLine";
 import type { TClassPlanDetailsData } from "../types";
 
 interface ClassDetailsProps {
@@ -33,6 +34,8 @@ interface ClassDetailsProps {
   readonly viewerUserId: string | null;
   /** The signed-in viewer's saved zone, read by the server; null when anonymous or unset. */
   readonly profileZone: string | null;
+  /** The plan's reviews, streamed by the server under the schedule. */
+  readonly reviews?: React.ReactNode;
 }
 
 export function ClassDetails({
@@ -41,6 +44,7 @@ export function ClassDetails({
   waitingAppointmentIds,
   viewerUserId,
   profileZone,
+  reviews,
 }: ClassDetailsProps) {
   const [browserZone, setBrowserZone] = useState<string | null>(null);
   useEffect(() => {
@@ -85,6 +89,10 @@ export function ClassDetails({
               <span className="text-white/60">•</span>
               <span>{plan.durationInMonths} months</span>
             </div>
+            <PlanScoreLine
+              publishedRating={plan.publishedRating}
+              ratedReviewerCount={plan.ratedReviewerCount}
+            />
           </div>
         </div>
       </div>
@@ -157,6 +165,8 @@ export function ClassDetails({
                 />
               </CardContent>
             </Card>
+
+            {reviews}
           </motion.div>
 
           {/* Sidebar */}

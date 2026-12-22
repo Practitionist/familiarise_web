@@ -15,6 +15,7 @@
  */
 
 const mockTx = {
+  chatChannelDirtyMark: { createMany: jest.fn() },
   classPlan: { create: jest.fn(), update: jest.fn() },
   class: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
   classContent: { deleteMany: jest.fn() },

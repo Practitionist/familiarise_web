@@ -178,9 +178,12 @@ function DecisionForm({
     mutationFn: async ({
       decision,
       days,
+      typed,
     }: {
       decision: Decision;
       days?: number;
+      /** The word typed in the account dialog. */
+      typed?: string;
       /** Where to go once the decision is saved; null stays on the report. */
       next: string | null;
     }) => {
@@ -194,6 +197,7 @@ function DecisionForm({
               actionType: ACTION_TYPE[decision],
               reason: sentReason,
               suspensionDays: days,
+              confirm: typed,
             }),
           ),
         },
@@ -245,10 +249,15 @@ function DecisionForm({
     );
   };
 
-  const confirmAccountAction = async (action: AccountAction) => {
+  const confirmAccountAction = async (
+    action: AccountAction,
+    _reason: string,
+    typed: string,
+  ) => {
     await decide.mutateAsync({
       decision: action.kind,
       days: action.kind === "SUSPEND" ? action.days : undefined,
+      typed,
       next: accountDialog?.next ?? null,
     });
   };
@@ -344,6 +353,7 @@ function DecisionForm({
       <AccountActionDialog
         open={accountDialog !== null}
         onOpenChange={(open) => !open && setAccountDialog(null)}
+        userId={report.targetUser.id}
         accountName={report.targetUser.name ?? "this account"}
         canBan={canModerateUsers}
         reason={sentReason}

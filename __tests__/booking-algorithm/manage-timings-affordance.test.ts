@@ -152,6 +152,13 @@ describe("allowsManageTimings", () => {
     });
   });
 
+  it("refuses Timings on a trial whose paid time is only held, or has no time", () => {
+    // A paid trial's picked time is a tentative hold until it is captured, and
+    // the timings page has no trial to open.
+    expect(allowsManageTimings("TRIAL", tentative, 0)).toBe(false);
+    expect(allowsManageTimings("TRIAL", nothingAllocated, 0)).toBe(false);
+  });
+
   it("offers exactly one action in every settled case", () => {
     const cases: Array<[AppointmentKind, TestSlot[]]> = [
       ["WEBINAR", confirmed],

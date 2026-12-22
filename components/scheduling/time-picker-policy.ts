@@ -114,6 +114,11 @@ export interface TimePickerPolicy {
    * some, which is why the subject supplies the "is it fresh" half.
    */
   appliesInitialAllocationGuard: boolean;
+  /**
+   * Offers "Place outside my hours". True where the booking has no co-host
+   * (a 1:1 or a mentorship); the override waives the host's own hours only.
+   */
+  placesOutsideHours: boolean;
   /** One line above the grid; the only place the two roles read differently. */
   pickerHint: string;
   /** Shown instead of the release-without-time option when a moving session is under 24 hours away. */
@@ -191,6 +196,7 @@ export function allocatePolicy(
     allowReleaseWithoutTime: false,
     calendarMode: "allocate",
     appliesInitialAllocationGuard: true,
+    placesOutsideHours: true,
     pickerHint:
       "Choose the times for this booking. Green is free for both of you; anything else is already taken.",
     ...handlers,
@@ -215,6 +221,7 @@ export function rescheduleConsulteePolicy(
     allowReleaseWithoutTime: true,
     calendarMode: "select",
     appliesInitialAllocationGuard: false,
+    placesOutsideHours: false,
     pickerHint: `Green means your expert is free. A green time at least ${RESCHEDULE_MIN_LEAD_HOURS} hours away confirms straight away; anything else is sent to your expert to accept.`,
     shortNoticeHint: `This session starts within ${RESCHEDULE_MIN_LEAD_HOURS} hours, so no new time confirms by itself: your expert has to accept it at least 15 minutes before the session starts; if they don't, the session keeps its time.`,
     ...handlers,
@@ -236,6 +243,7 @@ export function rescheduleConsultantPolicy(
     allowReleaseWithoutTime: false,
     calendarMode: "select",
     appliesInitialAllocationGuard: false,
+    placesOutsideHours: false,
     pickerHint:
       "Green means you are free. Whatever you propose is sent to your client to accept; until they do, the session keeps its time.",
     shortNoticeHint: `This session starts within ${RESCHEDULE_MIN_LEAD_HOURS} hours: your client has to accept the new time at least 15 minutes before the session starts; if they don't, the session keeps its time.`,
@@ -256,6 +264,7 @@ export function rebookIncidentPolicy(
     allowReleaseWithoutTime: false,
     calendarMode: "select",
     appliesInitialAllocationGuard: false,
+    placesOutsideHours: false,
     pickerHint:
       "Green means your expert is free. Choosing a time confirms it straight away, at no charge.",
     ...handlers,
@@ -275,6 +284,7 @@ export function manageTimingsPolicy(
     allowReleaseWithoutTime: false,
     calendarMode: "allocate",
     appliesInitialAllocationGuard: false,
+    placesOutsideHours: false,
     pickerHint:
       "Choose when this runs. Green is free on your calendar; anything else is already taken.",
     ...handlers,

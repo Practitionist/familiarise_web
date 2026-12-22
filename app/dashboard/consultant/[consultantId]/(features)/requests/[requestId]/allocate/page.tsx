@@ -9,8 +9,10 @@ import {
   RESCHEDULE_OPEN_STATUSES,
 } from "@/lib/booking/transitions";
 import { readAllocationRequest } from "@/lib/data/allocation-request";
+import { nextRequestHref } from "@/lib/dashboard/requests-inbox-state";
+import { readRequestsInbox } from "@/lib/data/requests-inbox";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
-import { ALREADY_SCHEDULED_COPY } from "@/lib/scheduling/allocationMessages";
+import { AlreadyScheduledNotice } from "@/components/scheduling/AlreadyScheduledNotice";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 
@@ -68,6 +70,33 @@ function parseEventTypeParam(
     default:
       return null;
   }
+}
+
+/**
+ * Where "Next request" goes: the Requests list's own read, most urgent first,
+ * on this booking's tab and then the other. A failed read only loses the link.
+ */
+async function readNextRequestHref(
+  consultantId: string,
+  current: { id: string; eventType: AllocationPageEventType },
+): Promise<string | null> {
+  const other: AllocationPageEventType =
+    current.eventType === "subscription" ? "consultation" : "subscription";
+  try {
+    for (const type of [current.eventType, other]) {
+      const inbox = await readRequestsInbox({
+        expertProfileId: consultantId,
+        type,
+        sort: "priority",
+        page: 1,
+      });
+      const href = nextRequestHref(inbox.rows, current.id);
+      if (href) return href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /** The pinned instant, or null when `?at` is absent or not a date. */
@@ -185,19 +214,10 @@ export default async function AllocateSlotsPage({
       : null;
   if (scheduledAppointmentId) {
     return (
-      <DashboardViewportFill className="gap-4">
-        <div className="shrink-0 rounded-lg border border-border bg-card p-6">
-          <h1 className="text-lg font-semibold">{ALREADY_SCHEDULED_COPY}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            <a
-              className="underline"
-              href={`/dashboard/consultant/${encodeURIComponent(consultantId)}/appointments/${encodeURIComponent(scheduledAppointmentId)}/reschedule`}
-            >
-              Reschedule
-            </a>
-          </p>
-        </div>
-      </DashboardViewportFill>
+      <AlreadyScheduledNotice
+        consultantId={consultantId}
+        appointmentId={scheduledAppointmentId}
+      />
     );
   }
 
@@ -245,7 +265,10 @@ export default async function AllocateSlotsPage({
 
   // The same zone source as the Appointments pages (#1703 QA-1). Only a
   // profile zone travels; without one the grid falls back to the browser's.
-  const viewer = await getViewerZone();
+  const [viewer, nextHref] = await Promise.all([
+    getViewerZone(),
+    readNextRequestHref(consultantId, request),
+  ]);
 
   // The coming plan weeks' room for a subscription, counting today's bookings:
   // from the plan week being filled, never past the plan's end.
@@ -283,6 +306,7 @@ export default async function AllocateSlotsPage({
         pinnedAt={parsePinnedAt(at)}
         viewerZone={viewer.own ? viewer.zone : null}
         warnings={warnings}
+        nextRequestHref={nextHref}
         subject={{
           expertProfileId: consultantId,
           eventType: request.eventType,

@@ -26,8 +26,8 @@ async function removeDeclaredIncidents() {
 
 afterAll(removeDeclaredIncidents);
 
-/** Declares an incident inside the minute after `startsAt` and walks it to completion. */
-export async function declareOver(startsAt: Date, userId: string) {
+/** Declares an incident inside the minute after `startsAt`, not walked yet. */
+export async function incidentOver(startsAt: Date, userId: string) {
   const incident = await prisma.platformIncident.create({
     data: {
       startsAt: new Date(startsAt.getTime() + 60_000),
@@ -37,6 +37,12 @@ export async function declareOver(startsAt: Date, userId: string) {
     },
   });
   trackIncident(incident.id);
+  return incident;
+}
+
+/** Declares an incident inside the minute after `startsAt` and walks it to completion. */
+export async function declareOver(startsAt: Date, userId: string) {
+  const incident = await incidentOver(startsAt, userId);
   const failures: unknown[] = [];
   const complete = await enumerateIncident(
     incident,

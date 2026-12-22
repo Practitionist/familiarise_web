@@ -1,4 +1,5 @@
 import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
+import { PlanReviews } from "@/app/explore/programs/plans/components/PlanReviews";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
@@ -101,6 +102,14 @@ export default async function ClassDetailsPage({
         waitingAppointmentIds={waitingAppointmentIds}
         viewerUserId={viewerUserId}
         profileZone={viewerZone.own ? viewerZone.zone : null}
+        reviews={
+          <PlanReviews
+            plan={{ kind: "class", id: classPlan.id }}
+            publishedRating={classPlan.publishedRating}
+            ratedReviewerCount={classPlan.ratedReviewerCount}
+            viewerSignedIn={viewerUserId !== null}
+          />
+        }
       />
     </>
   );

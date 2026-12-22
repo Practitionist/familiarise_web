@@ -166,6 +166,19 @@ deleting it would orphan the audit trail.
 An EXPERT's platform `ConsultantProfile` is untouched by org removal.
 They continue to operate as an independent marketplace expert.
 
+Removing or suspending an expert does not re-point the org's plans or
+bookings: they stay named on them. From then on they no longer act as
+the expert of any org-owned plan (`isNamedExpertOfPlan` in
+`lib/enterprise/membership-guards.ts`): approving or declining a request,
+allocating, the expert side of a reschedule, dropping a session and
+cancelling are refused, as are the host doors of a webinar or class.
+They can still read the booking and join a session already on their
+calendar, and a trial keeps its own expert. The booking is acted on by
+its learner (cancel with the quoted refund, ask for a move), by an
+operator of the host org through the same allocate, reschedule and
+cancel routes, and by the paying org's grant holders; there is no
+reassignment to another expert.
+
 ## `isIndependent` flag on `ConsultantProfile`
 
 `ConsultantProfile.isIndependent: Boolean @default(true)` denotes that

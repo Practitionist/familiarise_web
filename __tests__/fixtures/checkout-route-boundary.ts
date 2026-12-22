@@ -20,6 +20,7 @@ jest.mock("../../lib/payments/checkout/org-funding", () => ({
   resolveOrgFunding: jest.fn(async (validatedData: unknown) => ({
     validatedData,
     organizationId: null,
+    organizationName: null,
     programAssignmentId: null,
     fundingProgramId: null,
     callerMembershipId: null,

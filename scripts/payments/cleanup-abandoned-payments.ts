@@ -48,6 +48,11 @@ import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import prisma, { type Tx, type PrismaLike } from "@/lib/prisma";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
 import { lapseApprovedRequest } from "@/lib/booking/lapse-approved-request";
 import {
   notifyConsulteeRequestExpired,
@@ -78,9 +83,22 @@ export interface CleanupResult {
 }
 
 export interface CleanupAbandonedOptions {
-  /** #1356 — caps the cohort for the Netlify ticker; undefined keeps the
-   * unbounded GitHub Actions behaviour. */
+  /** One bite's size: the pass reads bite after bite until its start deadline. Undefined reads the whole cohort once. */
   limit?: number;
+  /** When the request began (ms epoch); defaults to this call. */
+  startedAt?: number;
+}
+
+/**
+ * Where each earlier pass stops starting units, as a share of the run's start
+ * budget, so the passes after it still get a turn; the reminders take the rest.
+ */
+const HOLDS_BUDGET_SHARE = 0.6;
+const LAPSED_LINK_BUDGET_SHARE = 0.85;
+
+/** Excludes rows an earlier bite of this run read, cleaned or not, so every bite makes progress. */
+function unseen(seen: string[]): { id?: { notIn: string[] } } {
+  return seen.length > 0 ? { id: { notIn: seen } } : {};
 }
 
 /**
@@ -306,14 +324,14 @@ function abandonedAppointmentWhere(
   };
 }
 
-function findAbandonedAppointments(limit?: number) {
+function findAbandonedAppointments(limit: number | undefined, seen: string[]) {
   const lapsed = lapsedPendingPaymentWhere(new Date());
   return prisma.appointment.findMany({
     take: limit,
-    // A skipped unit's `updatedAt` is touched, so it rotates behind the rest
-    // of the cohort instead of heading every bounded run.
+    // A skipped unit's `updatedAt` is touched, so the next run reads the
+    // units this run never reached before it.
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-    where: abandonedAppointmentWhere(lapsed),
+    where: { ...abandonedAppointmentWhere(lapsed), ...unseen(seen) },
     include: abandonedInclude(lapsed),
   });
 }
@@ -957,60 +975,69 @@ async function cleanupAbandonedPaymentsUnlocked(
     errors: [],
   };
 
+  const pastDeadline = untilAborted(
+    startDeadlineShare(HOLDS_BUDGET_SHARE, opts.startedAt),
+    signal,
+  );
+
   try {
-    const abandonedAppointments = await findAbandonedAppointments(opts.limit);
-
-    result.totalProcessed = abandonedAppointments.length;
-    console.log(
-      `📊 Found ${abandonedAppointments.length} abandoned appointments to clean up`,
-    );
-
     const liveSkips: string[] = [];
-    for (const appointment of abandonedAppointments) {
-      if (signal.aborted) break;
-      // #1464 — per appointment, so the gateway failures counted below belong
-      // to this one and are not added again for the next.
-      const failures: FailureSink = {
-        messages: result.errors,
-        count: 0,
-        liveSkips,
-      };
-      try {
-        const { outcome, notice } = await cleanupAbandonedAppointment(
-          appointment,
-          failures,
-        );
+    const seen: string[] = [];
+    while (opts.limit !== 0 && !pastDeadline()) {
+      const bite = await findAbandonedAppointments(opts.limit, seen);
+      console.log(`📊 Found ${bite.length} abandoned appointments to clean up`);
 
-        // #1861 L2 — a gateway state that could not be read skipped the unit
-        // and fails the run, so an operator sees it and the next tick retries.
-        result.errorCount += failures.count;
-
-        if (outcome === "skipped") {
-          result.skippedCount++;
-          await rotateUnit(appointment.id);
-        } else {
-          result.cleanedCount++;
-          console.log(
-            `✅ Successfully cleaned up appointment: ${appointment.id}`,
+      for (const appointment of bite) {
+        if (pastDeadline()) break;
+        result.totalProcessed++;
+        // Per appointment, so the gateway failures counted below belong to
+        // this one and are not added again for the next.
+        const failures: FailureSink = {
+          messages: result.errors,
+          count: 0,
+          liveSkips,
+        };
+        try {
+          const { outcome, notice } = await cleanupAbandonedAppointment(
+            appointment,
+            failures,
           );
-          // #1703 D2 — after the commit, and only on the lapsed-link CAS win.
-          if (notice) await notifyConsulteeRequestExpired(notice);
+
+          // A gateway state that could not be read skipped the unit and fails
+          // the run, so an operator sees it and the next run retries.
+          result.errorCount += failures.count;
+
+          if (outcome === "skipped") {
+            result.skippedCount++;
+            await rotateUnit(appointment.id);
+          } else {
+            result.cleanedCount++;
+            console.log(
+              `✅ Successfully cleaned up appointment: ${appointment.id}`,
+            );
+            // After the commit, and only on the lapsed-link CAS win.
+            if (notice) await notifyConsulteeRequestExpired(notice);
+          }
+        } catch (error) {
+          // Both: a gateway cancel that failed pushed its own line into
+          // `errors`, so the count has to match or the summary contradicts
+          // the list it prints.
+          result.errorCount += failures.count + 1;
+          const errorMessage = describeError(error);
+          console.error(
+            `❌ Failed to clean up appointment ${appointment.id}:`,
+            errorMessage,
+          );
+          result.errors.push(
+            `Appointment cleanup failed for ${appointment.id}: ${errorMessage}`,
+          );
+          await rotateUnit(appointment.id);
         }
-      } catch (error) {
-        // Both: a gateway cancel that failed pushed its own line into
-        // `errors`, so the count has to match or the summary contradicts the
-        // list it prints.
-        result.errorCount += failures.count + 1;
-        const errorMessage = describeError(error);
-        console.error(
-          `❌ Failed to clean up appointment ${appointment.id}:`,
-          errorMessage,
-        );
-        result.errors.push(
-          `Appointment cleanup failed for ${appointment.id}: ${errorMessage}`,
-        );
-        await rotateUnit(appointment.id);
       }
+
+      seen.push(...bite.map((appointment) => appointment.id));
+      // A short bite is the cohort's tail; with no bite size the one read was the whole cohort.
+      if (opts.limit === undefined || bite.length < opts.limit) break;
     }
 
     await reportLiveGatewaySkips(liveSkips);
@@ -1065,71 +1092,89 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
     errors: [],
   };
 
+  const pastDeadline = untilAborted(
+    startDeadlineShare(LAPSED_LINK_BUDGET_SHARE, opts.startedAt),
+    signal,
+  );
+
   try {
     // Both request kinds stuck in APPROVED_PENDING_PAYMENT with a lapsed
-    // PENDING payment. #1732 — subscriptions used to fall through here (this
-    // read was consultations-only, and the abandoned sweep needs a tentative
-    // occurrence a placeholder subscription appointment does not have), so
-    // their pay-link lapse only ever reached the 7 d updatedAt fallback.
-    const lapsedWhere = lapsedApprovalRequestWhere(new Date());
+    // PENDING payment; a placeholder subscription appointment has no
+    // tentative occurrence, so the abandoned-holds pass never sees it.
     const lapsedAppointment = {
       include: {
         payments: { where: { paymentStatus: PaymentStatus.PENDING } },
         occurrences: true,
       },
     } as const;
-    // One `limit` bounds the run, split across the two kinds; undefined
-    // (the Actions run) stays unbounded on both.
+    // One bite size bounds each read, split across the two kinds; undefined
+    // reads both cohorts whole, once.
     const perKind =
       opts.limit === undefined ? undefined : Math.ceil(opts.limit / 2);
-    const [expiredConsultations, expiredSubscriptions] = await Promise.all([
-      prisma.consultation.findMany({
-        take: perKind,
-        // Oldest-first with an id tie-break: a bounded run drains the tail too.
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        where: lapsedWhere,
-        include: {
-          appointment: lapsedAppointment,
-          // #1703 D2 — what the consultee's expiry notice names.
-          ...LAPSED_LINK_PARTIES,
-          consultationPlan: LAPSED_LINK_PLAN_SELECT,
-        },
-      }),
-      prisma.mentorship.findMany({
-        take: perKind,
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        where: lapsedWhere,
-        include: {
-          appointment: lapsedAppointment,
-          ...LAPSED_LINK_PARTIES,
-          mentorshipPlan: LAPSED_LINK_PLAN_SELECT,
-        },
-      }),
-    ]);
+    const seenConsultations: string[] = [];
+    const seenSubscriptions: string[] = [];
+    // A zero share of the bite reads nothing; an empty page could never end the loop.
+    while (perKind !== 0 && !pastDeadline()) {
+      const lapsedWhere = lapsedApprovalRequestWhere(new Date());
+      const [expiredConsultations, expiredSubscriptions] = await Promise.all([
+        prisma.consultation.findMany({
+          take: perKind,
+          // Oldest-first with an id tie-break: a bounded run drains the tail too.
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          where: { ...lapsedWhere, ...unseen(seenConsultations) },
+          include: {
+            appointment: lapsedAppointment,
+            // What the consultee's expiry notice names.
+            ...LAPSED_LINK_PARTIES,
+            consultationPlan: LAPSED_LINK_PLAN_SELECT,
+          },
+        }),
+        prisma.mentorship.findMany({
+          take: perKind,
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          where: { ...lapsedWhere, ...unseen(seenSubscriptions) },
+          include: {
+            appointment: lapsedAppointment,
+            ...LAPSED_LINK_PARTIES,
+            mentorshipPlan: LAPSED_LINK_PLAN_SELECT,
+          },
+        }),
+      ]);
 
-    result.totalProcessed =
-      expiredConsultations.length + expiredSubscriptions.length;
-    console.log(
-      `📊 Found ${expiredConsultations.length} consultations and ${expiredSubscriptions.length} subscriptions with a lapsed pay-link`,
-    );
+      console.log(
+        `📊 Found ${expiredConsultations.length} consultations and ${expiredSubscriptions.length} subscriptions with a lapsed pay-link`,
+      );
 
-    for (const consultation of expiredConsultations) {
-      if (signal.aborted) break;
-      await expireOneLapsedRequest(
-        "consultation",
-        consultation,
-        consultation.consultationPlan,
-        result,
-      );
-    }
-    for (const subscription of expiredSubscriptions) {
-      if (signal.aborted) break;
-      await expireOneLapsedRequest(
-        "subscription",
-        subscription,
-        subscription.mentorshipPlan,
-        result,
-      );
+      for (const consultation of expiredConsultations) {
+        if (pastDeadline()) break;
+        result.totalProcessed++;
+        await expireOneLapsedRequest(
+          "consultation",
+          consultation,
+          consultation.consultationPlan,
+          result,
+        );
+      }
+      for (const subscription of expiredSubscriptions) {
+        if (pastDeadline()) break;
+        result.totalProcessed++;
+        await expireOneLapsedRequest(
+          "subscription",
+          subscription,
+          subscription.mentorshipPlan,
+          result,
+        );
+      }
+
+      seenConsultations.push(...expiredConsultations.map((row) => row.id));
+      seenSubscriptions.push(...expiredSubscriptions.map((row) => row.id));
+      if (
+        perKind === undefined ||
+        (expiredConsultations.length < perKind &&
+          expiredSubscriptions.length < perKind)
+      ) {
+        break;
+      }
     }
 
     result.success = result.errorCount === 0;
@@ -1293,10 +1338,12 @@ type ReminderCandidate = {
   };
 };
 
+/** One bite of reminder candidates, oldest first; `more` when the cohort holds rows this bite did not take. */
 async function findReminderCandidates(
   now: Date,
   limit: number | undefined,
-): Promise<ReminderCandidate[]> {
+  seen: string[],
+): Promise<{ candidates: ReminderCandidate[]; more: boolean }> {
   const paymentWhere = reminderPaymentWindowWhere(now);
   const paymentSelect = {
     where: paymentWhere,
@@ -1308,7 +1355,7 @@ async function findReminderCandidates(
     prisma.consultation.findMany({
       take: limit,
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-      where: reminderRequestWhere(paymentWhere),
+      where: { ...reminderRequestWhere(paymentWhere), ...unseen(seen) },
       select: {
         id: true,
         updatedAt: true,
@@ -1325,7 +1372,10 @@ async function findReminderCandidates(
     prisma.mentorship.findMany({
       take: limit,
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
-      where: subscriptionReminderRequestWhere(paymentWhere),
+      where: {
+        ...subscriptionReminderRequestWhere(paymentWhere),
+        ...unseen(seen),
+      },
       select: {
         id: true,
         updatedAt: true,
@@ -1370,15 +1420,22 @@ async function findReminderCandidates(
       payment: { ...payment, expiresAt: payment.expiresAt },
     });
   }
-  // Each read took `limit`; the pass is bounded by one `limit`, so the merged
-  // oldest-first list is cut once more.
+  // Each read took `limit`; a bite is one `limit`, so the merged oldest-first
+  // list is cut once more and a later bite takes what the cut left.
   candidates.sort((a, b) => {
     const byTime = a.updatedAt.getTime() - b.updatedAt.getTime();
     if (byTime !== 0) return byTime;
     if (a.requestId === b.requestId) return 0;
     return a.requestId < b.requestId ? -1 : 1;
   });
-  return limit === undefined ? candidates : candidates.slice(0, limit);
+  if (limit === undefined) return { candidates, more: false };
+  return {
+    candidates: candidates.slice(0, limit),
+    more:
+      consultations.length === limit ||
+      subscriptions.length === limit ||
+      candidates.length > limit,
+  };
 }
 
 /** The outbox rows the earlier reminders staged, by payment id. */
@@ -1412,92 +1469,30 @@ async function remindApprovalPaymentsDueUnlocked(
     errors: [],
   };
 
-  try {
-    const now = new Date();
-    const candidates = await findReminderCandidates(now, opts.limit);
-    const reminded = await alreadyReminded(candidates.map((c) => c.payment.id));
-    result.totalProcessed = candidates.length;
+  const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
 
-    for (const candidate of candidates) {
-      if (signal.aborted) break;
-      try {
-        if (reminded.has(candidate.payment.id)) {
-          result.skippedCount++;
-          continue;
-        }
-        // Re-read at send time: a capture or the sweep may have moved the row
-        // since the cohort read, and a reminder after either is wrong.
-        const fresh = await prisma.payment.findUnique({
-          where: { id: candidate.payment.id },
-          select: { paymentStatus: true, expiresAt: true },
-        });
-        if (
-          fresh?.paymentStatus !== PaymentStatus.PENDING ||
-          !fresh.expiresAt ||
-          fresh.expiresAt <= new Date()
-        ) {
-          result.skippedCount++;
-          continue;
-        }
-        if (!candidate.consultee.email) {
-          result.skippedCount++;
-          continue;
-        }
-        const sent = await sendPaymentLinkEmail({
-          email: candidate.consultee.email,
-          name: candidate.consultee.name ?? "User",
-          consultantName: candidate.consultantName,
-          appointmentType: candidate.kind,
-          amount: candidate.payment.amountPaise,
-          currency: SETTLEMENT_CURRENCY,
-          paymentUrl: candidate.pendingPaymentUrl,
-          expiresAt: candidate.payment.expiresAt,
-          paymentId: candidate.payment.id,
-          reminder: true,
-        });
-        if (sent.staged) {
-          // Sent or awaiting the relay: the row exists, so the once-guard
-          // holds. A send with no row would repeat next pass, so it is not
-          // counted as done.
-          const bellResult = await notifyPaymentLink(
-            candidate.consultee.id,
-            {
-              paymentId: candidate.payment.id,
-              appointmentId: candidate.requestId,
-              amount: candidate.payment.amountPaise,
-              currency: SETTLEMENT_CURRENCY,
-              consultantName: candidate.consultantName,
-              appointmentType:
-                candidate.kind === "consultation"
-                  ? "CONSULTATION"
-                  : "MENTORSHIP",
-              paymentUrl: candidate.pendingPaymentUrl,
-              expiresAt: candidate.payment.expiresAt,
-              reminder: true,
-            },
-            `payment-link-remind:${candidate.payment.id}:auto`,
-            { deferAttempt: true },
-          ).catch(() => null);
-          await flushNotificationsAfter(
-            { bells: [bellResult?.staged] },
-            "cleanup-abandoned-payments.remind",
-          );
-          result.cleanedCount++;
-        } else {
-          result.errorCount++;
-          result.errors.push(
-            `Reminder for ${candidate.kind} ${candidate.requestId} ${
-              sent.success ? "sent without its guard row" : "did not send"
-            }`,
-          );
-        }
-      } catch (error) {
-        result.errorCount++;
-        const errorMessage = describeError(error);
-        result.errors.push(
-          `Reminder failed for ${candidate.kind} ${candidate.requestId}: ${errorMessage}`,
-        );
+  try {
+    // Request ids of both kinds: a reminded request stays in the cohort until
+    // its link is paid or lapses, so later bites must step past it.
+    const seen: string[] = [];
+    while (!pastDeadline()) {
+      const { candidates, more } = await findReminderCandidates(
+        new Date(),
+        opts.limit,
+        seen,
+      );
+      const reminded = await alreadyReminded(
+        candidates.map((c) => c.payment.id),
+      );
+
+      for (const candidate of candidates) {
+        if (pastDeadline()) break;
+        result.totalProcessed++;
+        await remindOne(candidate, reminded, result);
       }
+
+      seen.push(...candidates.map((c) => c.requestId));
+      if (!more || candidates.length === 0) break;
     }
 
     result.success = result.errorCount === 0;
@@ -1510,6 +1505,90 @@ async function remindApprovalPaymentsDueUnlocked(
   }
 
   return result;
+}
+
+/** One candidate's reminder: skipped when already reminded, paid, lapsed or unreachable; counted on `result`. */
+async function remindOne(
+  candidate: ReminderCandidate,
+  reminded: Set<string>,
+  result: CleanupResult,
+): Promise<void> {
+  try {
+    if (reminded.has(candidate.payment.id)) {
+      result.skippedCount++;
+      return;
+    }
+    // Re-read at send time: a capture or the sweep may have moved the row
+    // since the cohort read, and a reminder after either is wrong.
+    const fresh = await prisma.payment.findUnique({
+      where: { id: candidate.payment.id },
+      select: { paymentStatus: true, expiresAt: true },
+    });
+    if (
+      fresh?.paymentStatus !== PaymentStatus.PENDING ||
+      !fresh.expiresAt ||
+      fresh.expiresAt <= new Date()
+    ) {
+      result.skippedCount++;
+      return;
+    }
+    if (!candidate.consultee.email) {
+      result.skippedCount++;
+      return;
+    }
+    const sent = await sendPaymentLinkEmail({
+      email: candidate.consultee.email,
+      name: candidate.consultee.name ?? "User",
+      consultantName: candidate.consultantName,
+      appointmentType: candidate.kind,
+      amount: candidate.payment.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
+      paymentUrl: candidate.pendingPaymentUrl,
+      expiresAt: candidate.payment.expiresAt,
+      paymentId: candidate.payment.id,
+      reminder: true,
+    });
+    if (sent.staged) {
+      // Sent or awaiting the relay: the row exists, so the once-guard
+      // holds. A send with no row would repeat next pass, so it is not
+      // counted as done.
+      const bellResult = await notifyPaymentLink(
+        candidate.consultee.id,
+        {
+          paymentId: candidate.payment.id,
+          appointmentId: candidate.requestId,
+          amount: candidate.payment.amountPaise,
+          currency: SETTLEMENT_CURRENCY,
+          consultantName: candidate.consultantName,
+          appointmentType:
+            candidate.kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
+          paymentUrl: candidate.pendingPaymentUrl,
+          expiresAt: candidate.payment.expiresAt,
+          reminder: true,
+        },
+        `payment-link-remind:${candidate.payment.id}:auto`,
+        { deferAttempt: true },
+      ).catch(() => null);
+      await flushNotificationsAfter(
+        { bells: [bellResult?.staged] },
+        "cleanup-abandoned-payments.remind",
+      );
+      result.cleanedCount++;
+    } else {
+      result.errorCount++;
+      result.errors.push(
+        `Reminder for ${candidate.kind} ${candidate.requestId} ${
+          sent.success ? "sent without its guard row" : "did not send"
+        }`,
+      );
+    }
+  } catch (error) {
+    result.errorCount++;
+    const errorMessage = describeError(error);
+    result.errors.push(
+      `Reminder failed for ${candidate.kind} ${candidate.requestId}: ${errorMessage}`,
+    );
+  }
 }
 
 /**

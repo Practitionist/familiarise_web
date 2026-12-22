@@ -11,7 +11,10 @@ import type {
   TDetailAppointment,
 } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
+import { bookingEntitlement } from "./presentation-input";
+import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
+import { classProgress, classTakesSessions } from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
 import {
   REJOIN_GRACE_MS,
@@ -143,7 +146,12 @@ export function mapAppointmentDetail(
     appointment.appointmentType === "CLASS";
   // Progress counts live rows, by the same rules as the list rows.
   const live = liveOccurrences(occurrences);
-  const progress =
+  // A parked session is over but not done; a mentorship's count is its plan's below.
+  const completed = live.filter(
+    (s) => isOccurrenceOver(s, now) && !s.parked,
+  ).length;
+  const entitlement = bookingEntitlement(appointment, now);
+  const subscriptionGroup =
     appointment.appointmentType === "MENTORSHIP"
       ? planProgressOf({
           subscription: appointment.mentorship,
@@ -151,12 +159,23 @@ export function mapAppointmentDetail(
           appointments: all,
           live,
         })
-      : {
-          total: live.length,
-          // A parked session is over but not done: it waits on ops.
-          completed: live.filter((s) => isOccurrenceOver(s, now) && !s.parked)
-            .length,
-        };
+      : null;
+
+  // A host's class that can still take sessions counts against its plan; a
+  // learner's count, and a scoped roster's, stays the sessions that exist.
+  const liveSeats = appointment.participants.filter(
+    (p) => p.role === "LEARNER",
+  ).length;
+  const classPlanSessions =
+    role === "consultant" &&
+    detail.rosterVisible !== false &&
+    classTakesSessions(appointment.class, liveSeats, now)
+      ? appointment.class?.classPlan?.totalSessions
+      : undefined;
+  const classPlan =
+    classPlanSessions === undefined
+      ? null
+      : classProgress(occurrences, classPlanSessions);
 
   const isCollaboratorViewer =
     role === "consultant" &&
@@ -250,7 +269,16 @@ export function mapAppointmentDetail(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: isGroup ? progress : null,
+    group: isGroup
+      ? (subscriptionGroup ??
+        (classPlan
+          ? {
+              total: classPlan.total,
+              completed,
+              scheduled: classPlan.scheduled,
+            }
+          : { total: live.length, completed }))
+      : null,
     meta: appointment.trial
       ? trialMeta(
           appointment.trial.mentorshipPlan?.trialPricePaise ?? null,
@@ -267,6 +295,7 @@ export function mapAppointmentDetail(
     payLapsed: paymentsLapsed(appointment.payments),
     parkedSessions: holdFacts.parkedSessions,
     planEnded: planEndedOf(appointment.mentorship, now),
+    sessionsToPlace: entitlement ? placeableNow(entitlement) : undefined,
     bookingSource:
       appointment.consultation?.bookingSource ??
       appointment.mentorship?.bookingSource ??
@@ -283,6 +312,10 @@ export function mapAppointmentDetail(
       rawOccurrences,
       groupAppointments: all as unknown as TAppointment[],
       source: detail,
+      // The read sends live seats only; the host's and co-hosts' rows are not buyers.
+      liveSeats: group
+        ? appointment.participants.filter((p) => p.role === "LEARNER").length
+        : undefined,
     },
   };
 

@@ -18,7 +18,7 @@ import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import { tentativeSlotCountOf } from "@/lib/booking/allocation/counts";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
-import { liveParticipant } from "@/lib/booking/participants";
+import { liveLearnerSeat } from "@/lib/booking/participants";
 import {
   ALREADY_SCHEDULED_COPY,
   soldEventMoveCopy,
@@ -116,10 +116,8 @@ export function mustBeUnscheduled(
 }
 
 /**
- * A webinar or class with a live seat is never re-planned: replacing its
- * sessions would move paid attendees with no notice and no free leave. Re-time
- * owns that move. Appending sessions (a top-up) is not a re-plan, so callers
- * skip this for top-ups. Runs after the event's advisory lock.
+ * Refuses a webinar or class with a live seat, after the event's advisory lock: re-time owns that
+ * move. Callers skip it only for a request that itself asks for a top-up.
  */
 export async function assertGroupEventUnsoldInTx(
   tx: Tx,
@@ -131,8 +129,7 @@ export async function assertGroupEventUnsoldInTx(
   // Buyers only: the host and co-hosts hold participant rows of their own.
   const liveSeats = await tx.appointmentParticipant.count({
     where: {
-      ...liveParticipant(),
-      role: "LEARNER",
+      ...liveLearnerSeat(),
       appointment: {
         [`${relationField}Id`]: eventId,
         deletedAt: null,

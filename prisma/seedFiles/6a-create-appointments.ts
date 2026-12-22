@@ -789,7 +789,7 @@ async function createSessionGapCohort(args: {
     const buyer = buyers[index];
     await prisma.$transaction(async (tx) => {
       const created = await tx.appointment.create({
-        data: { ...data, chatChannelEnsuredAt: args.now },
+        data,
         select: { id: true, payments: { select: { id: true } } },
       });
       await tx.appointmentParticipant.updateMany({
@@ -1000,9 +1000,7 @@ async function createAppointmentBatch(
       await prisma.$transaction(
         async (tx) => {
           const created = await tx.appointment.create({
-            // #1708 — seeded parties share no real booking link, so the chat
-            // sweep can never ensure a channel; stamp it as decided.
-            data: { ...data, chatChannelEnsuredAt: now },
+            data,
             select: { id: true, payments: { select: { id: true } } },
           });
           // #1319 A9 — a checkout hold's payment is stamped on the buyer's seat.

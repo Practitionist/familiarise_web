@@ -1,10 +1,12 @@
 /**
  * A program card shows its plan's own score once it publishes, and below the
  * gate the host's person score labelled "Instructor"; with neither it shows no star.
+ * The plan's own page shows only the plan's score, or "Not enough ratings yet".
  */
 import { render, screen } from "@testing-library/react";
 
 import ProgramCard from "@/app/explore/programs/components/ProgramCard";
+import { PlanScoreLine } from "@/app/explore/programs/plans/components/PlanScoreLine";
 import type { Program } from "@/lib/explore/programs";
 
 /** A webinar plan row as the explore programs reader returns it, with the host's selected score. */
@@ -68,4 +70,28 @@ it("shows no star when neither the plan nor the host publishes", () => {
   );
   expect(screen.queryByText(/reviewers\)/)).toBeNull();
   expect(screen.queryByText("Instructor")).toBeNull();
+});
+
+describe("the same plan on its card and on its page", () => {
+  const host = { publishedRating: 4.1, ratedReviewerCount: 30 };
+
+  it("with 4 reviewers: the card wears the host's score as Instructor, the page says not enough ratings yet", () => {
+    const plan = { publishedRating: null, ratedReviewerCount: 4 };
+    render(<ProgramCard program={webinar(plan, host)} />);
+    expect(screen.getByText("Instructor")).toBeInTheDocument();
+    render(<PlanScoreLine {...plan} />);
+    expect(screen.getByText("Not enough ratings yet")).toBeInTheDocument();
+  });
+
+  it("with 5 reviewers: the card and the page both show the plan's own score", () => {
+    const plan = { publishedRating: 4.62, ratedReviewerCount: 5 };
+    render(<ProgramCard program={webinar(plan, host)} />);
+    render(<PlanScoreLine {...plan} />);
+    expect(screen.getAllByText("4.6 (5 reviewers)")).toHaveLength(2);
+    expect(screen.queryByText("Instructor")).toBeNull();
+    expect(screen.getByRole("link", { name: /4\.6/ })).toHaveAttribute(
+      "href",
+      "#reviews",
+    );
+  });
 });
