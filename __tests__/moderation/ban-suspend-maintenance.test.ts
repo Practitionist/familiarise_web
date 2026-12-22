@@ -4,7 +4,8 @@
 
 // A ban or suspension cancels the account's bookings after commit, which can
 // refund them, so it waits out DEGRADED, OFFLINE and an unreadable phase before
-// the decision commits; every other moderation action does not.
+// the decision commits; every other moderation action does not. The same actions
+// need CANCEL typed, whatever the account has booked.
 
 import { NextRequest } from "next/server";
 
@@ -96,7 +97,7 @@ jest.mock("../../lib/moderation/side-effects", () => ({
 import { POST as reportAction } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
 import { PATCH as teamMember } from "../../app/api/admin/team/members/[userId]/route";
 
-const moderate = (actionType: string) =>
+const moderate = (actionType: string, confirm: string | null = "CANCEL") =>
   reportAction(
     new NextRequest("http://test/door", {
       method: "POST",
@@ -104,12 +105,16 @@ const moderate = (actionType: string) =>
         actionType,
         reason: "Repeated harassment in session chat",
         suspensionDays: 7,
+        ...(confirm === null ? {} : { confirm }),
       }),
     }),
     { params: Promise.resolve({ reportId: "report-1" }) },
   );
 
-const team = (action: "suspend" | "reactivate") =>
+const team = (
+  action: "suspend" | "reactivate",
+  confirm: string | null = "CANCEL",
+) =>
   teamMember(
     new NextRequest("http://test/door", {
       method: "PATCH",
@@ -117,6 +122,7 @@ const team = (action: "suspend" | "reactivate") =>
         action,
         reason: "Left the company this week",
         ...(action === "suspend" ? { suspensionDays: 30 } : {}),
+        ...(confirm === null ? {} : { confirm }),
       }),
     }),
     { params: Promise.resolve({ userId: "u-staff" }) },
@@ -155,6 +161,19 @@ describe("moderation ban and suspension", () => {
     expect(mockDb.moderationAction.create).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["USER_BANNED", "USER_SUSPENDED", "PROFILE_UNVERIFIED"])(
+    "refuses %s without the typed CANCEL before any audit row or transaction",
+    async (actionType) => {
+      for (const word of [null, "REFUND", "cancel"]) {
+        const res = await moderate(actionType, word);
+        expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+      }
+      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(mockDb.opsActionLog.create).not.toHaveBeenCalled();
+    },
+  );
+
   it("answers a STAFF ban with 403, not the maintenance refusal", async () => {
     mockRole.current = "STAFF";
     mockPhase.mockResolvedValue("DEGRADED");
@@ -168,7 +187,7 @@ describe("moderation ban and suspension", () => {
   it("records a warning in DEGRADED without reading the phase", async () => {
     mockPhase.mockResolvedValue("DEGRADED");
 
-    const res = await moderate("WARNING_ISSUED");
+    const res = await moderate("WARNING_ISSUED", null);
 
     expect(res.status).toBe(200);
     expect(mockPhase).not.toHaveBeenCalled();
@@ -192,6 +211,14 @@ describe("Team page suspension", () => {
     },
   );
 
+  it("refuses a suspension without the typed CANCEL before its transaction", async () => {
+    const res = await team("suspend", null);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
   it("reactivates in DEGRADED without reading the phase", async () => {
     mockPhase.mockResolvedValue("DEGRADED");
     mockDb.user.findUnique.mockResolvedValueOnce({
@@ -202,7 +229,7 @@ describe("Team page suspension", () => {
       banExpires: null,
     });
 
-    const res = await team("reactivate");
+    const res = await team("reactivate", null);
 
     expect(res.status).toBe(200);
     expect(mockDb.user.updateMany).toHaveBeenCalledWith(

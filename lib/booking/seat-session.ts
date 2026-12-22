@@ -79,6 +79,19 @@ export const SEAT_HELD_SESSION_SELECT = {
   payment: { select: { createdAt: true } },
 } satisfies Prisma.AppointmentParticipantSelect;
 
+/** A seat's payment that a missed session's unit is owed to: paid in money, or a list price paid in referral credit. */
+export const PAID_SEAT_PAYMENT_WHERE = {
+  paymentStatus: "SUCCEEDED",
+  deletedAt: null,
+  OR: [
+    { amountPaise: { gt: 0 } },
+    {
+      paymentIntent: { startsWith: "free_" },
+      originalAmountPaise: { gt: 0 },
+    },
+  ],
+} satisfies Prisma.PaymentWhereInput;
+
 /**
  * Only a seat that held the session is owed for it ({@link seatHeldSession}),
  * and a paid seat still HELD is a human's call.

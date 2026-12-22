@@ -45,7 +45,7 @@ WHERE "startedAt" > :windowStart ORDER BY "startedAt";
 
 **Why it matters:** an outage must make buyers whole without anyone cancelling by hand.
 
-**Setup:** AD declares an incident covering a short past window that contains one QA consultation and one QA class session (owner-approved shift of the sessions into that window; declare on the Incidents tab of System health). Don't declare an incident covering real users' sessions: keep the window narrow and check by SQL that only QA occurrences fall inside it before saving.
+**Setup:** AD declares an incident covering a short past window that contains one QA consultation and one QA class session (owner-approved shift of the sessions into that window; declare on the Incidents tab of System health, typing REFUND). Don't declare an incident covering real users' sessions: keep the window narrow and check by SQL that only QA occurrences fall inside it before saving.
 
 **Steps:** NEEDS-OWNER-RUN `settle-platform-incidents`; run again.
 

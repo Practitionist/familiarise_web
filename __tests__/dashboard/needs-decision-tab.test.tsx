@@ -1,5 +1,11 @@
 import * as React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 /**
@@ -357,4 +363,64 @@ it("badges a reported verdict by what the report does, linking each badge to its
     "href",
     "/dashboard/admin/support/c_case-learner",
   );
+});
+
+it.each([
+  ["set", /^Set outcome for/, "Set outcome", "/outcome"],
+  ["confirmed", /^Confirm outcome for/, "Confirm outcome", "/confirm"],
+])(
+  "a class session's void asks for REFUND when it is %s, and says how many paid seats it can refund",
+  async (_label, open, submit, suffix) => {
+    const row: NeedsHumanItem = {
+      ...item,
+      booking: { ...item.booking, type: "CLASS" },
+      completionStatus: "VOIDED",
+      outcome: "HOST_ABSENT",
+      canConfirm: true,
+    };
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async (): Promise<never> =>
+        (url.endsWith("/occ-1/outcome")
+          ? { paidSeats: 4 }
+          : { items: [row], total: 1, page: 1, pageSize: 20 }) as never,
+    }));
+    renderCard();
+    fireEvent.click((await screen.findAllByRole("button", { name: open }))[0]);
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      await dialog.findByText(/^4 paid seats held this session/),
+    ).toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
+      target: { value: "The host never joined" },
+    });
+    const send = dialog.getByRole("button", { name: submit });
+    expect(send).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "REFUND" },
+    });
+    fireEvent.click(send);
+    const posted = () =>
+      (fetchMock.mock.calls as unknown as [string, RequestInit?][]).find(
+        ([url, init]) => url.endsWith(suffix) && init?.method === "POST",
+      );
+    await waitFor(() => expect(posted()).toBeDefined());
+    expect(JSON.parse(String(posted()?.[1]?.body))).toEqual({
+      outcome: "HOST_ABSENT",
+      reason: "The host never joined",
+      confirm: "REFUND",
+    });
+  },
+);
+
+it("a void on a 1:1 booking acts for one learner, so it asks for no word", async () => {
+  renderCard();
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: /^Set outcome for/ }))[0],
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Outcome"), {
+    target: { value: "HOST_ABSENT" },
+  });
+  expect(dialog.queryByLabelText(/to confirm/)).toBeNull();
 });

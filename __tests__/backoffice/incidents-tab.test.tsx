@@ -228,3 +228,39 @@ it("settles only after REFUND is typed, says what cannot be undone, and sends th
     confirm: "REFUND",
   });
 });
+
+it("declares only after REFUND is typed: the settle job refunds the window unasked", async () => {
+  serve([]);
+  renderTab();
+  fireEvent.change(await screen.findByLabelText("Started (IST)"), {
+    target: { value: "2026-12-20T10:00" },
+  });
+  fireEvent.change(screen.getByLabelText("Ended (IST)"), {
+    target: { value: "2026-12-20T11:00" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Declare" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByRole("note").textContent).toMatch(
+    /voided .* refunds included.* cannot be undone/,
+  );
+  fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
+    target: { value: "Calls failed for everyone" },
+  });
+  const confirm = dialog.getByRole("button", { name: "Declare" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  fireEvent.click(confirm);
+  const post = () =>
+    (global.fetch as jest.Mock).mock.calls.find(
+      ([url, init]) => url === "/api/admin/incidents" && init?.method,
+    ) as [string, RequestInit];
+  await waitFor(() => expect(post()).toBeDefined());
+  expect(JSON.parse(String(post()[1].body))).toEqual({
+    startsAt: "2026-12-20T04:30:00.000Z",
+    endsAt: "2026-12-20T05:30:00.000Z",
+    reason: "Calls failed for everyone",
+    confirm: "REFUND",
+  });
+});

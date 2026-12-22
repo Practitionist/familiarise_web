@@ -80,6 +80,7 @@ import {
   withEventCheckoutLock,
 } from "@/utils/appointmentlock";
 import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
+import type { CancelImpact } from "@/schemas/backoffice/door-impact";
 
 export interface BulkCancelSummary {
   engagementsCancelled: number;
@@ -142,6 +143,43 @@ const captureModerationError = (error: unknown) =>
     { tags: { subsystem: "moderation" } },
   );
 
+/** Every live engagement a ban or suspension cancels: what the person booked, and what they host. */
+async function collectWork(
+  targetUserId: string,
+): Promise<{ booked: WorkItem[]; hosted: WorkItem[] }> {
+  const target = await prisma.user
+    .findUnique({
+      where: { id: targetUserId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && personaProfileIds(row));
+  const futureSlot: FutureSlotFilter = {
+    completionStatus: "SCHEDULED",
+    startsAt: { gt: new Date() },
+  };
+  return {
+    booked: target?.learnerProfileId
+      ? await collectConsulteeWork(
+          target.learnerProfileId,
+          targetUserId,
+          futureSlot,
+        )
+      : [],
+    hosted: target?.expertProfileId
+      ? await collectConsultantWork(target.expertProfileId, futureSlot)
+      : [],
+  };
+}
+
+/** What a ban or suspension would cancel now, counted from the rows the bulk cancel works on. */
+export async function readCancelImpact(
+  targetUserId: string,
+): Promise<CancelImpact> {
+  const { booked, hosted } = await collectWork(targetUserId);
+  return { booked: booked.length, hosted: hosted.length };
+}
+
 export async function cancelFutureEngagementsForUser(
   targetUserId: string,
   { initiatedByUserId, notes, budgetMs = 15_000 }: BulkCancelOptions,
@@ -158,35 +196,8 @@ export async function cancelFutureEngagementsForUser(
     refundsAlreadyOwed: [],
   };
 
-  const target = await prisma.user
-    .findUnique({
-      where: { id: targetUserId },
-      select: PERSONA_PROFILE_SELECT,
-      relationLoadStrategy: "join",
-    })
-    .then((row) => row && { ...row, ...personaProfileIds(row) });
-  if (!target) return summary;
-
-  const futureSlot: FutureSlotFilter = {
-    completionStatus: "SCHEDULED",
-    startsAt: { gt: new Date() },
-  };
-
-  const work: WorkItem[] = [];
-  if (target.learnerProfileId) {
-    work.push(
-      ...(await collectConsulteeWork(
-        target.learnerProfileId,
-        targetUserId,
-        futureSlot,
-      )),
-    );
-  }
-  if (target.expertProfileId) {
-    work.push(
-      ...(await collectConsultantWork(target.expertProfileId, futureSlot)),
-    );
-  }
+  const { booked, hosted } = await collectWork(targetUserId);
+  const work = [...booked, ...hosted];
 
   const itemWriteFailures: unknown[] = [];
   for (let i = 0; i < work.length; i++) {

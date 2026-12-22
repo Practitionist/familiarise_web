@@ -145,17 +145,22 @@ export function UserReportsTab({
     router.refresh();
   };
 
-  const act = async (action: AccountAction, reason: string) => {
+  const act = async (
+    action: AccountAction,
+    reason: string,
+    confirm: string,
+  ) => {
     if (!actFor) return;
     await postDoor(
       `/api/staff/moderation/reports/${actFor.id}/action`,
       moderationActionBody(
         action.kind === "BAN"
-          ? { actionType: "USER_BANNED", reason }
+          ? { actionType: "USER_BANNED", reason, confirm }
           : {
               actionType: "USER_SUSPENDED",
               reason,
               suspensionDays: action.days,
+              confirm,
             },
       ),
     );
@@ -196,6 +201,7 @@ export function UserReportsTab({
       <AccountActionDialog
         open={actFor !== null}
         onOpenChange={(open) => !open && setActFor(null)}
+        userId={userId}
         accountName={name}
         canBan={canModerate}
         onConfirm={act}

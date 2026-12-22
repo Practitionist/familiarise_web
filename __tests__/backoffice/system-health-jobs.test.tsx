@@ -48,7 +48,11 @@ jest.mock("@/hooks/use-toast", () => ({
 }));
 const mockFetchWithReauth = jest.fn();
 jest.mock("@/lib/auth/reauth-client", () => ({
-  fetchWithReauth: (...a: unknown[]) => mockFetchWithReauth(...a),
+  // A run goes on to the served routes; a money check answers what its test sets.
+  fetchWithReauth: (url: string, init: RequestInit) =>
+    url === "/api/admin/system-jobs/run"
+      ? fetch(url, { ...init, cache: "no-store" })
+      : mockFetchWithReauth(url, init),
 }));
 
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
@@ -530,6 +534,8 @@ describe("Run now", () => {
         expect(calls("/api/admin/system-jobs/run")).toHaveLength(1),
       );
       const [, init] = calls("/api/admin/system-jobs/run")[0];
+      // Sent through the helper that opens the sign-in dialog on REAUTH_REQUIRED.
+      expect(init.cache).toBe("no-store");
       expect(runJobSchema.parse(JSON.parse(init.body))).toMatchObject({
         jobId: id,
         confirm: word,

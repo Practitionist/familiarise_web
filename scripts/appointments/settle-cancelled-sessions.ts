@@ -57,6 +57,7 @@ import { seatLedger } from "@/lib/booking/class-series";
 import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
 import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
 import {
+  PAID_SEAT_PAYMENT_WHERE,
   seatJoinedAt,
   seatSessionClaim,
   sessionRefundSpent,
@@ -366,17 +367,8 @@ export async function settleCancelledSessionForOne(
 /** The paid seat orders a missed session's unit is owed to. */
 const paidSeatPaymentWhere = (session: CancelledSession) =>
   ({
+    ...PAID_SEAT_PAYMENT_WHERE,
     appointmentId: session.appointmentId,
-    paymentStatus: "SUCCEEDED",
-    deletedAt: null,
-    // Paid in money, or a list price paid in referral credit.
-    OR: [
-      { amountPaise: { gt: 0 } },
-      {
-        paymentIntent: { startsWith: "free_" },
-        originalAmountPaise: { gt: 0 },
-      },
-    ],
   }) satisfies Prisma.PaymentWhereInput;
 
 /**
