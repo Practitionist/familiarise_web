@@ -36,6 +36,8 @@ jest.mock("../../lib/prisma", () => ({
         .fn()
         .mockResolvedValue({ isPanVerified: true, panHolderName: "Asha Rao" }),
     },
+    // The payee's change notice has no recipient here; it has its own database suite.
+    user: { findMany: jest.fn().mockResolvedValue([]) },
     $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn(),
   },

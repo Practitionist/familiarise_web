@@ -12,6 +12,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { nextSessionAhead } from "@/lib/appointments/calendar-links";
 import { goHref } from "@/lib/dashboard/go";
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import {
   prepareAppointmentBookedEmail,
   renderPaymentFailedEmail,
@@ -193,7 +194,14 @@ export type AppointmentForEmails = NonNullable<
   Awaited<ReturnType<typeof loadAppointmentForEmails>>
 >;
 
-export function planForEmails(appointment: AppointmentForEmails) {
+/** The booking's plan, whichever kind it is, from any read that selected the five relations. */
+export function planForEmails<C, M, W, K, T>(appointment: {
+  consultation?: { consultationPlan: C } | null;
+  mentorship?: { mentorshipPlan: M } | null;
+  webinar?: { webinarPlan: W } | null;
+  class?: { classPlan: K } | null;
+  trial?: { mentorshipPlan: T } | null;
+}) {
   return (
     appointment.consultation?.consultationPlan ??
     appointment.mentorship?.mentorshipPlan ??
@@ -241,7 +249,7 @@ export async function resolveAppointmentNotificationContext(
 }
 
 const emailAppointmentTypeSchema = z
-  .enum(["consultation", "subscription", "webinar", "class"])
+  .enum(["consultation", "subscription", "webinar", "class", "trial"])
   .catch("consultation");
 
 export async function preparePaymentSuccessEmail(
@@ -258,9 +266,7 @@ export async function preparePaymentSuccessEmail(
       name: payment.user.name || "User",
       consultantName,
       appointmentType: emailAppointmentTypeSchema.parse(
-        appointmentType === "MENTORSHIP"
-          ? "subscription"
-          : appointmentType.toLowerCase(),
+        planTypeWord(appointmentType),
       ),
       amount: payment.amountPaise,
       currency: SETTLEMENT_CURRENCY,
@@ -412,12 +418,12 @@ export async function preparePaymentFailedEmail(
     ? await db.appointment.findUnique({
         where: { id: payment.appointmentId },
         select: {
-          consultation: {
-            select: { id: true, consultationPlan: consultantUserSelect },
-          },
-          mentorship: {
-            select: { id: true, mentorshipPlan: consultantUserSelect },
-          },
+          appointmentType: true,
+          consultation: { select: { consultationPlan: consultantUserSelect } },
+          mentorship: { select: { mentorshipPlan: consultantUserSelect } },
+          webinar: { select: { webinarPlan: consultantUserSelect } },
+          class: { select: { classPlan: consultantUserSelect } },
+          trial: { select: { mentorshipPlan: consultantUserSelect } },
         },
       })
     : null;
@@ -435,30 +441,22 @@ export async function preparePaymentFailedEmail(
     return null;
   }
 
-  let consultantName = "Consultant";
-  let appointmentType: "consultation" | "subscription" = "consultation";
-  let retryUrl = `${getAppUrl()}${goHref("client", "payments")}`;
-
-  if (appointment.consultation?.consultationPlan?.expertProfile?.user) {
-    consultantName =
-      appointment.consultation.consultationPlan.expertProfile.user.name ||
-      "Consultant";
-    appointmentType = "consultation";
-    retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
-  } else if (appointment.mentorship?.mentorshipPlan?.expertProfile?.user) {
-    consultantName =
-      appointment.mentorship.mentorshipPlan.expertProfile.user.name ||
-      "Consultant";
-    appointmentType = "subscription";
-    retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
-  }
+  const consultantName =
+    planForEmails(appointment)?.expertProfile?.user?.name || "Consultant";
+  // Only a 1:1 booking has a pay page to retry on; the rest open the payments list.
+  const retryUrl =
+    appointment.consultation || appointment.mentorship
+      ? `${getAppUrl()}/checkout/pay/${payment.id}`
+      : `${getAppUrl()}${goHref("client", "payments")}`;
 
   try {
     return await renderPaymentFailedEmail({
       email: payment.user.email || "",
       name: payment.user.name || "User",
       consultantName,
-      appointmentType,
+      appointmentType: emailAppointmentTypeSchema.parse(
+        planTypeWord(appointment.appointmentType),
+      ),
       amount: payment.amountPaise,
       currency: payment.currency,
       retryUrl,

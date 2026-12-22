@@ -7,6 +7,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { isCallersMalformedId } from "@/lib/observability/caller-request";
 import { isExpectedError } from "@/lib/observability/expected";
+import { isUnreportedRequestNoise } from "@/lib/observability/request-noise";
 import {
   BATCH_KINDS_EXTRA,
   BUDGET_ADMITTED_TAG,
@@ -357,9 +358,12 @@ export function initSentry(overrides?: Partial<SentryInitOptions>): void {
 
   Sentry.init({
     dsn,
-    // No DSN => Sentry fully disabled. Also gated off in local `next dev` so a
-    // developer's .env DSN doesn't flood the shared prod project with dev noise.
-    enabled: Boolean(dsn) && isNotDevelopmentEnvironment(),
+    // Off without a DSN, under `next dev`, and in a build labelled `development`
+    // (a local `next start`): none of those belongs in the shared project.
+    enabled:
+      Boolean(dsn) &&
+      isNotDevelopmentEnvironment() &&
+      process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT !== "development",
     environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
 
     // Previews report to the shared project as environment `preview`; every
@@ -447,6 +451,10 @@ export function initSentry(overrides?: Partial<SentryInitOptions>): void {
       /Non-Error promise rejection captured/,
       // A malformed client router-state header is not a server fault.
       "The router state header was sent but could not be parsed",
+      // A tab left open across a deploy calls an action the new build lacks. Next's
+      // "Invalid Server Actions request." is an origin mismatch, so it still reports.
+      /^Failed to find Server Action( "[^"]*")?\. This request might be from an older or newer deployment\./,
+      /^UnrecognizedActionError: Server Action "[^"]*" was not found on the server\./,
     ],
 
     // Events whose top stack frame originates in an injected extension script
@@ -467,7 +475,8 @@ export function initSentry(overrides?: Partial<SentryInitOptions>): void {
     // re-levels one. (FAMILIARISE_WEB-10)
     beforeSend(event, hint) {
       stripUngatedPII(event);
-      if (isTranslateDomMutationNoise(event)) return null;
+      if (isTranslateDomMutationNoise(event) || isUnreportedRequestNoise(event))
+        return null;
       // A malformed id in a caller's request is their input; in a job, webhook or erasure it stays an error.
       if (
         isExpectedError(hint?.originalException) ||
