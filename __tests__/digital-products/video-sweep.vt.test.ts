@@ -177,6 +177,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { reconcileDigitalProductStorage } from "../../lib/digital-products/storage-sweep";
+import { jobOutcome } from "../../lib/cron/job-outcome";
 import { reportSentryError } from "../../lib/observability/report";
 import { R2NoSuchUploadError } from "../../lib/storage/r2-client";
 
@@ -755,5 +756,102 @@ describe("dead uploads R2 cannot settle", () => {
       where: { id: { in: ["a_behind"] }, status: "REJECTED" },
     });
     expect(result.failed).toBe(2);
+  });
+});
+
+describe("a bucket page that looks wrong is refused", () => {
+  const OLD = 48 * HOUR;
+  /** One listed page; `named` are the keys an asset row holds. */
+  const listPage = (
+    ages: Record<string, number>,
+    named: string[],
+    truncated = false,
+  ) => {
+    const keys = Object.keys(ages);
+    mockR2.list.mockResolvedValue({
+      keys,
+      truncated,
+      objects: keys.map((key) => ({ key, lastModified: ago(ages[key]) })),
+    });
+    assetFindMany.mockImplementation(
+      async (a: { where: { storageKey?: { in: string[] } } }) =>
+        named
+          .filter((key) => a.where.storageKey?.in.includes(key))
+          .map((storageKey) => ({ storageKey })),
+    );
+  };
+  afterEach(() => assetFindMany.mockReset());
+
+  it("deletes nothing when no row names any key, records it, reports once and moves past the page", async () => {
+    listPage(
+      { "products/p/x/v.mp4": OLD, "products/p/y/v.mp4": HOUR },
+      [],
+      true,
+    );
+
+    const result = await reconcileDigitalProductStorage();
+
+    expect(mockR2.remove).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      orphansDeleted: 0,
+      orphanPageRefused:
+        "no row names any of the page's 1 old keys (the first page)",
+      checkpoint: "products/p/y/v.mp4",
+    });
+    expect(jobOutcome(result)).toBe("failure");
+    expect(reportSentryError).toHaveBeenCalledTimes(1);
+    expect(reportSentryError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "reconcile-digital-product-storage: a refused bucket page",
+      }),
+      expect.objectContaining({
+        extra: expect.objectContaining({
+          orphanPageRefused: result.orphanPageRefused,
+        }),
+      }),
+    );
+  });
+
+  it("deletes a minority of orphans", async () => {
+    listPage(
+      {
+        "products/p/a/v.mp4": OLD,
+        "products/p/b/v.mp4": OLD,
+        "products/p/x/v.mp4": OLD,
+      },
+      ["products/p/a/v.mp4", "products/p/b/v.mp4"],
+    );
+
+    const result = await reconcileDigitalProductStorage();
+
+    expect(mockR2.remove.mock.calls.map(([o]) => o.key)).toEqual([
+      "products/p/x/v.mp4",
+    ]);
+    expect(result).toMatchObject({
+      orphansDeleted: 1,
+      orphanPageRefused: null,
+    });
+    expect(jobOutcome(result)).toBe("success");
+    expect(reportSentryError).not.toHaveBeenCalled();
+  });
+
+  it("judges the majority over the old keys, so new uploads do not dilute it", async () => {
+    listPage(
+      {
+        "products/p/a/v.mp4": OLD,
+        "products/p/x/v.mp4": OLD,
+        "products/p/y/v.mp4": OLD,
+        "products/p/n1/v.mp4": HOUR,
+        "products/p/n2/v.mp4": HOUR,
+      },
+      ["products/p/a/v.mp4", "products/p/n1/v.mp4", "products/p/n2/v.mp4"],
+    );
+
+    const result = await reconcileDigitalProductStorage();
+
+    expect(mockR2.remove).not.toHaveBeenCalled();
+    expect(result.orphanPageRefused).toBe(
+      "2 of the page's 3 old keys would be deleted (the first page)",
+    );
   });
 });
