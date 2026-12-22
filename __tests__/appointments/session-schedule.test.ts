@@ -1,4 +1,3 @@
-import { formatInTimeZone } from "date-fns-tz";
 import {
   buildScheduleModel,
   lengthLabel,
