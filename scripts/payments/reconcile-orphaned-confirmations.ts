@@ -13,7 +13,8 @@
  * #827 first-confirmed-wins recheck inside it stays in force: a genuine
  * double-booking loser is NOT force-confirmed — it stays tentative with its
  * CONFIRMATION_BLOCKED_DOUBLE_BOOKING system event, and this sweep reports
- * it for the refund path instead of fighting the guard.
+ * it for the refund path instead of fighting the guard. A trial it refuses is
+ * CANCELLED there and then, and its payment marked for retry-auto-refunds.
  */
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { PaymentStatus, Prisma, RefundStatus } from "@prisma/client";
@@ -27,7 +28,12 @@ import {
   isInternalFundedIntent,
 } from "@/lib/payments/funding-rail";
 import { RefundValidationError } from "@/lib/payments/operations/refund";
-import { notSettledElsewhereWhere } from "@/lib/payments/webhooks/auto-refund-marker";
+import {
+  autoRefundPendingDescription,
+  DOUBLE_BOOKING_BLOCKED_NOTE,
+  notSettledElsewhereWhere,
+} from "@/lib/payments/webhooks/auto-refund-marker";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { claimAndNotifyOnce } from "@/lib/cron/cas-notice";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
@@ -51,12 +57,66 @@ function orphanedConfirmationWhere(
     paymentStatus: "SUCCEEDED",
     updatedAt: { lt: updatedBefore },
     appointmentId: { not: null },
+    // A capture on its way back to the payer is never turned into a booking.
+    AND: [notSettledElsewhereWhere],
     // A rescheduled-away row keeps isTentative and would be re-driven every
     // tick; only a live hold is an orphan.
     appointment: {
       occurrences: { some: { isTentative: true, ...liveOccurrenceWhere } },
     },
   };
+}
+
+/**
+ * Re-runs one confirmation. True when it refused a trial: the same commit
+ * cancelled it and marked its payment for the auto-refund sweep.
+ */
+async function redriveConfirmation(
+  payment: { id: string; userId: string },
+  appointmentId: string,
+  opts?: { holdExpired: boolean },
+): Promise<boolean> {
+  const { trialClosed } = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const result = await confirmExistingAppointment(
+          tx,
+          appointmentId,
+          payment.userId,
+          opts,
+        );
+        if (result.trialClosed) {
+          await tx.payment.updateMany({
+            where: {
+              id: payment.id,
+              paymentStatus: PaymentStatus.SUCCEEDED,
+              AND: [notSettledElsewhereWhere],
+            },
+            data: {
+              description: autoRefundPendingDescription(
+                result.sessionStarted
+                  ? "capture landed after the session started"
+                  : DOUBLE_BOOKING_BLOCKED_NOTE,
+              ),
+            },
+          });
+        }
+        return result;
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10_000,
+        timeout: 15_000,
+      },
+    ),
+  );
+  if (trialClosed?.notice) {
+    await flushNotificationsAfter(
+      trialClosed.notice,
+      "orphaned-confirmations.trial-cancelled",
+    );
+  }
+  return trialClosed !== undefined;
 }
 
 /** True when a captured payment still waits for its confirmation. */
@@ -113,31 +173,18 @@ async function reconcileOrphanedConfirmationsUnlocked(
   for (const orphan of orphans) {
     if (signal.aborted) break;
     try {
-      await withSerializableRetry(() =>
-        prisma.$transaction(
-          async (tx) => {
-            await confirmExistingAppointment(
-              tx,
-              orphan.appointmentId!,
-              orphan.userId,
-              // #1861 L1 — a capture that landed after its hold lapsed keeps
-              // yielding to a live foreign hold on re-drive (its auto-refund
-              // failed), not just on the first webhook pass.
-              {
-                holdExpired:
-                  orphan.expiresAt !== null &&
-                  orphan.capturedAt !== null &&
-                  orphan.capturedAt > orphan.expiresAt,
-              },
-            );
-          },
-          {
-            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-            maxWait: 10_000,
-            timeout: 15_000,
-          },
-        ),
-      );
+      const refused = await redriveConfirmation(orphan, orphan.appointmentId!, {
+        // A capture that landed after its hold lapsed yields to a live foreign
+        // hold on re-drive too.
+        holdExpired:
+          orphan.expiresAt !== null &&
+          orphan.capturedAt !== null &&
+          orphan.capturedAt > orphan.expiresAt,
+      });
+      if (refused) {
+        stillBlocked += 1;
+        continue;
+      }
       // Live holds only: the tentative sweeps release by status now, so a
       // released row keeps isTentative and an unfiltered count would report a
       // successful re-drive as still blocked.
@@ -471,22 +518,7 @@ async function healOneOrphan(
           data: { appointmentId },
         }),
       notify: async () => {
-        await withSerializableRetry(() =>
-          prisma.$transaction(
-            async (tx) => {
-              await confirmExistingAppointment(
-                tx,
-                appointmentId,
-                payment.userId,
-              );
-            },
-            {
-              isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-              maxWait: 10_000,
-              timeout: 15_000,
-            },
-          ),
-        );
+        await redriveConfirmation(payment, appointmentId);
       },
     });
     // A lost claim means another runner linked it; never fall through to a

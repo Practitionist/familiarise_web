@@ -375,10 +375,8 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
       10000,
     );
 
-    // #1846 SM-B13 — the CAS now rides transitionTrial's from-set.
-    expect(trialUpdateMany.mock.calls[0][0]).toMatchObject({
-      where: { id: "trial1", status: { in: ["AWAITING_PAYMENT"] } },
-    });
+    // A trial that no longer awaits payment is left as it ended.
+    expect(trialUpdateMany).not.toHaveBeenCalled();
     expect(occurrenceFindMany).not.toHaveBeenCalled();
     expect(refundBookingPayment).toHaveBeenCalledWith(
       expect.objectContaining({

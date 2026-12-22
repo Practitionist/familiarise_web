@@ -29,7 +29,9 @@ import { confirmExistingAppointment } from "@/lib/payments/webhooks/handlers";
 import { replayByIdempotencyKey } from "@/lib/payments/operations/checkout-replay";
 import { reconcileOrphanedConfirmations } from "@/scripts/payments/reconcile-orphaned-confirmations";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
+import { notSettledElsewhereWhere } from "@/lib/payments/webhooks/auto-refund-marker";
 import {
+  buildCohostCommitmentFilter,
   buildDeadHoldFilter,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
@@ -175,11 +177,18 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
       .mockResolvedValue(
         opts.conflict ? { id: "slot-other", appointmentId: "appt-2" } : null,
       );
+    const trialUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     return {
       slotUpdateMany,
       slotFindMany,
       conflictFindFirst,
+      trialUpdateMany,
       tx: {
+        $executeRaw: jest.fn().mockResolvedValue(0),
+        trial: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          updateMany: trialUpdateMany,
+        },
         expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
         appointmentParticipant: {
           createMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -192,6 +201,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           ),
         },
         appointment: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           findUnique: jest.fn().mockResolvedValue({
             id: "appt-1",
             consultation: opts.trial
@@ -205,6 +215,9 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
             mentorship: null,
             webinar: null,
             class: null,
+            trial: opts.trial
+              ? { id: "t1", expertProfileId: "trial-expert" }
+              : null,
           }),
         },
         appointmentOccurrence: {
@@ -254,6 +267,23 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     );
     expect(mockSystemError).toHaveBeenCalledWith(
       expect.objectContaining({ category: "PAYMENT" }),
+    );
+  });
+
+  it("cancels a trial whose session already started, so no re-drive leaves it holding", async () => {
+    const m = mockTx({ conflict: false, trial: true });
+    await expect(
+      confirmExistingAppointment(m.tx, "appt-1", "booker", {
+        now: new Date("2036-06-26T15:05:00Z"),
+      }),
+    ).resolves.toMatchObject({
+      sessionStarted: true,
+      trialClosed: expect.anything(),
+    });
+    expect(m.trialUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "CANCELLED" }),
+      }),
     );
   });
 
@@ -466,6 +496,8 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           appointment: { occurrences: { some: live } },
+          // A capture on its way back to the payer is never re-driven into a booking.
+          AND: [notSettledElsewhereWhere],
         }),
       }),
     );
@@ -510,23 +542,63 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     );
   });
 
-  // The overlap re-check covers consultations and mentorships only. A trial's
-  // hold must therefore keep occupying until its order is EXPIRED: no dead-hold arm frees it by the clock.
-  it("confirms a trial hold without the overlap re-check, even past its pay window with the time taken", async () => {
-    const m = mockTx({ conflict: true, trial: true });
+  // A trial's host is read off the trial itself, not a plan.
+  it("re-checks a trial hold like a consultation: a confirmed session blocks it in its window, a live hold past it", async () => {
+    const now = new Date("2036-06-26T14:50:00Z");
+    const inWindow = mockTx({ conflict: true, trial: true });
     await expect(
-      confirmExistingAppointment(m.tx, "appt-1", "booker", {
-        holdExpired: true,
-        now: new Date("2036-06-26T14:50:00Z"),
+      confirmExistingAppointment(inWindow.tx, "appt-1", "booker", { now }),
+    ).resolves.toMatchObject({
+      capturedAfterTerminal: false,
+      doubleBookingBlocked: true,
+    });
+    // The same commit ends the trial, whichever door asked for the confirmation.
+    expect(inWindow.trialUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          status: "CANCELLED",
+          pendingPaymentUrl: null,
+          paymentDueAt: null,
+        },
       }),
-    ).resolves.toEqual({ capturedAfterTerminal: false });
-    expect(m.conflictFindFirst).not.toHaveBeenCalled();
-    expect(m.slotUpdateMany).toHaveBeenCalledWith(
+    );
+    expect(inWindow.slotUpdateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({ data: { isTentative: false } }),
     );
-    expect(mockSystemError).not.toHaveBeenCalled();
-    expect(JSON.stringify(buildDeadHoldFilter(new Date()))).not.toContain(
-      "trial",
+    const [{ where }] = inWindow.conflictFindFirst.mock.calls[0];
+    expect(where).toMatchObject({
+      isTentative: false,
+      ...OCCUPYING_OCCURRENCE_WHERE,
+    });
+    // The expert's co-host seats count, not only the two seats on the trial.
+    expect(where.appointment.AND[1].OR).toEqual(
+      expect.arrayContaining(buildCohostCommitmentFilter("trial-expert")),
+    );
+
+    const lapsed = mockTx({ conflict: true, trial: true });
+    await confirmExistingAppointment(lapsed.tx, "appt-1", "booker", {
+      holdExpired: true,
+      now,
+    });
+    expect(lapsed.conflictFindFirst.mock.calls[0][0].where.OR).toEqual([
+      { isTentative: false, ...OCCUPYING_OCCURRENCE_WHERE },
+      {
+        isTentative: true,
+        ...OCCUPYING_OCCURRENCE_WHERE,
+        appointmentId: { not: "appt-1" },
+        appointment: { NOT: buildDeadHoldFilter(now) },
+      },
+    ]);
+
+    const free = mockTx({ conflict: false, trial: true });
+    await expect(
+      confirmExistingAppointment(free.tx, "appt-1", "booker", {
+        holdExpired: true,
+        now,
+      }),
+    ).resolves.toEqual({ capturedAfterTerminal: false });
+    expect(free.slotUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { isTentative: false } }),
     );
   });
 });

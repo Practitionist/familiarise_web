@@ -4,6 +4,7 @@
  */
 
 import { convertCompletedTrial } from "@/lib/trials/conversion";
+import { softCancelTrialAppointmentInTx } from "@/lib/trials/cancellation";
 import { casMiss } from "@/lib/cron/run-counters";
 import { addBreadcrumb } from "@sentry/core";
 import {
@@ -220,6 +221,8 @@ type PaymentSuccessTxResult =
       sessionStarted: boolean;
       // That consultee notice, staged in this transaction; null if staging failed.
       startedNotice: StagedRequestExpiredNotice | null;
+      /** Both parties' cancelled notice for a blocked trial, staged with its cancel. */
+      trialNotice: StagedNotificationBundle | null;
       earningsCreatedInPhase1: boolean;
       appointmentForEmails: AppointmentForEmails | null;
       successEmail: StagedOutboxEmail | null;
@@ -1028,6 +1031,9 @@ export async function handlePaymentSuccess(
             throw new Error("Failed to create or find appointment");
           }
 
+          // One instant for the started check, the hold deadline and the overlap re-check.
+          const confirmNow = new Date();
+          let trialAwaitsPayment = false;
           if (metadata.trialId) {
             // Nobody pays for a trial whose held session already started: the
             // hold is released, the trial cancelled, and the capture refunded.
@@ -1036,7 +1042,7 @@ export async function handlePaymentSuccess(
                 appointmentId: appointment.id,
                 isTentative: true,
                 deletedAt: null,
-                startsAt: { lte: new Date() },
+                startsAt: { lte: confirmNow },
               },
               select: { id: true },
             });
@@ -1082,46 +1088,25 @@ export async function handlePaymentSuccess(
                 releasedBy: `trial session started before payment (${metadata.trialId})`,
                 // Only the door that cancelled the trial announces it.
                 trialNotice: cancelledHere
-                  ? await stageTrialPaidAfterStartNotice(tx, metadata.trialId)
+                  ? await stageTrialCaptureCancelledNotice(tx, metadata.trialId)
                   : null,
               };
             }
 
-            let scheduled = { count: 0 };
-            try {
-              await transitionTrial(tx, {
-                reason: "payment captured",
-                appointmentId: appointment.id,
-                where: { id: metadata.trialId },
-                to: TrialStatus.SCHEDULED,
-                fromIn: [TrialStatus.AWAITING_PAYMENT],
-                data: {
-                  paymentId: payment.id,
-                  pendingPaymentUrl: null,
-                  paymentDueAt: null,
-                },
-              });
-              scheduled = { count: 1 };
-            } catch (err) {
-              if (!(err instanceof IllegalTransitionError)) throw err;
-            }
-
-            console.log(
-              JSON.stringify({
-                event: scheduled.count
-                  ? "webhook_trial_scheduled"
-                  : "webhook_trial_not_awaiting_payment",
-                paymentIntent: paymentIntentId,
-                trialId: metadata.trialId,
-                timestamp: new Date().toISOString(),
-              }),
-            );
-
-            if (scheduled.count === 0) {
-              const trial = await tx.trial.findUnique({
-                where: { id: metadata.trialId },
-                select: { status: true, paymentId: true },
-              });
+            const trial = await tx.trial.findUnique({
+              where: { id: metadata.trialId },
+              select: { status: true, paymentId: true },
+            });
+            trialAwaitsPayment = trial?.status === TrialStatus.AWAITING_PAYMENT;
+            if (!trialAwaitsPayment) {
+              console.log(
+                JSON.stringify({
+                  event: "webhook_trial_not_awaiting_payment",
+                  paymentIntent: paymentIntentId,
+                  trialId: metadata.trialId,
+                  timestamp: new Date().toISOString(),
+                }),
+              );
               const alreadyOurs =
                 trial?.paymentId === payment.id
                   ? trial.status === TrialStatus.SCHEDULED
@@ -1144,7 +1129,6 @@ export async function handlePaymentSuccess(
             }
           }
 
-          const confirmNow = new Date();
           const holdExpired =
             payment.paymentStatus === PaymentStatus.PENDING &&
             payment.expiresAt !== null &&
@@ -1198,7 +1182,10 @@ export async function handlePaymentSuccess(
             });
             await parkCapture();
             // The loser's hold dies with the capture commit, so no sweep can confirm it while the refund is pending.
-            if (confirmResult.doubleBookingBlocked) {
+            if (
+              confirmResult.doubleBookingBlocked &&
+              !confirmResult.trialClosed
+            ) {
               await cleanupFailedPaymentAppointment(tx, appointment.id);
             }
             if (confirmResult.sessionStarted) {
@@ -1208,6 +1195,21 @@ export async function handlePaymentSuccess(
               );
             }
           } else {
+            // After the re-check, so a blocked trial never reads as scheduled in its history.
+            if (metadata.trialId && trialAwaitsPayment) {
+              await transitionTrial(tx, {
+                reason: "payment captured",
+                appointmentId: appointment.id,
+                where: { id: metadata.trialId },
+                to: TrialStatus.SCHEDULED,
+                fromIn: [TrialStatus.AWAITING_PAYMENT],
+                data: {
+                  paymentId: payment.id,
+                  pendingPaymentUrl: null,
+                  paymentDueAt: null,
+                },
+              });
+            }
             // Outside the savepoint: the booking confirms even when earnings
             // defer, and the deferred retry must not see the cash as parked.
             if (recoverable) {
@@ -1341,6 +1343,7 @@ export async function handlePaymentSuccess(
             seatReleased: confirmResult.seatReleased ?? false,
             sessionStarted: confirmResult.sessionStarted ?? false,
             startedNotice,
+            trialNotice: confirmResult.trialClosed?.notice ?? null,
             earningsCreatedInPhase1,
             appointmentForEmails,
             successEmail,
@@ -1362,9 +1365,15 @@ export async function handlePaymentSuccess(
     if (!isExclusionViolation(err)) throw err;
     const loser = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
-      select: { id: true, paymentStatus: true, amountPaise: true },
+      select: {
+        id: true,
+        paymentStatus: true,
+        amountPaise: true,
+        appointment: { select: { id: true, trial: { select: { id: true } } } },
+      },
     });
     if (!loser) throw err;
+    let trialNotice: StagedNotificationBundle | null = null;
     const restamped = await prisma.$transaction(async (tx) => {
       const stamped = await tx.payment.updateMany({
         where: { id: loser.id, paymentStatus: PaymentStatus.PENDING },
@@ -1382,6 +1391,15 @@ export async function handlePaymentSuccess(
           paymentId: loser.id,
           capturedPaise: gatewayAmountPaise ?? loser.amountPaise,
         });
+        if (loser.appointment?.trial) {
+          trialNotice = (
+            await closeTrialAtCapture(tx, {
+              trialId: loser.appointment.trial.id,
+              appointmentId: loser.appointment.id,
+              reason: TRIAL_TIME_TAKEN_REASON,
+            })
+          ).notice;
+        }
       }
       return stamped;
     });
@@ -1403,6 +1421,9 @@ export async function handlePaymentSuccess(
       err: err instanceof Error ? err : new Error(String(err)),
       context: { paymentIntentId, paymentId: loser.id },
     });
+    if (trialNotice) {
+      await flushNotificationsAfter(trialNotice, "capture.trial-cancelled");
+    }
     try {
       const outcome = await refundPayment({
         paymentId: loser.id,
@@ -1516,10 +1537,18 @@ export async function handlePaymentSuccess(
     if (txResult.trialNotice) {
       await flushNotificationsAfter(
         txResult.trialNotice,
-        "capture.trial-paid-after-start",
+        "capture.trial-cancelled",
       );
     }
     return txResult.outcome;
+  }
+
+  // Before the refund and independent of it, as the started notice below is.
+  if (txResult.trialNotice) {
+    await flushNotificationsAfter(
+      txResult.trialNotice,
+      "capture.trial-cancelled",
+    );
   }
 
   if (txResult.capturedAfterTerminal) {
@@ -2521,6 +2550,8 @@ export async function confirmExistingAppointment(
   seatReleased?: boolean;
   /** The first session had started before the money landed: closed, refunded. */
   sessionStarted?: boolean;
+  /** Set when the refused booking was a trial, which this confirmation ended. */
+  trialClosed?: TrialClosedAtCapture;
 }> {
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
@@ -2545,6 +2576,7 @@ export async function confirmExistingAppointment(
           classPlan: { select: { expertProfileId: true } },
         },
       },
+      trial: { select: { id: true, expertProfileId: true } },
     },
   });
 
@@ -2554,7 +2586,7 @@ export async function confirmExistingAppointment(
   }
 
   // First-confirmed-wins overlap check for exclusive 1:1 booking types.
-  if (appointment.consultation || appointment.mentorship) {
+  if (appointment.consultation || appointment.mentorship || appointment.trial) {
     const mySlots = await tx.appointmentOccurrence.findMany({
       where: { appointmentId, isTentative: true, ...liveOccurrenceWhere },
       select: { id: true, startsAt: true, endsAt: true },
@@ -2571,8 +2603,7 @@ export async function confirmExistingAppointment(
     const consultantProfileId =
       appointment.consultation?.consultationPlan?.expertProfileId ??
       appointment.mentorship?.mentorshipPlan?.expertProfileId ??
-      appointment.webinar?.webinarPlan?.expertProfileId ??
-      appointment.class?.classPlan?.expertProfileId;
+      appointment.trial?.expertProfileId;
     // Co-host seats of the host, and of the payer when the payer is an expert too.
     const payerProfile = userId
       ? await tx.expertProfile.findUnique({
@@ -2591,7 +2622,14 @@ export async function confirmExistingAppointment(
     // closes (EXPIRED, holds released) in this commit and the capture takes
     // the late-capture path (parked, refunded in full), never a confirmation.
     if (mySlots.some((slot) => slot.startsAt <= now)) {
-      await closeStartedBeforePayment(tx, appointment);
+      const trialClosed = appointment.trial
+        ? await closeTrialAtCapture(tx, {
+            trialId: appointment.trial.id,
+            appointmentId,
+            reason: "PAID_AFTER_SESSION_STARTED",
+          })
+        : undefined;
+      if (!trialClosed) await closeStartedBeforePayment(tx, appointment);
       await recordSystemErrorSafe({
         organizationId: null,
         category: "PAYMENT",
@@ -2600,7 +2638,11 @@ export async function confirmExistingAppointment(
         context: { appointmentId },
         db: tx,
       });
-      return { capturedAfterTerminal: true, sessionStarted: true };
+      return {
+        capturedAfterTerminal: true,
+        sessionStarted: true,
+        ...(trialClosed && { trialClosed }),
+      };
     }
     // Same row predicate as every reader: a returned or host-cancelled row has freed its time.
     const conflictStates: Prisma.AppointmentOccurrenceWhereInput = holdExpired
@@ -2709,7 +2751,18 @@ export async function confirmExistingAppointment(
             db: tx,
           });
         }
-        return { capturedAfterTerminal: false, doubleBookingBlocked: true };
+        const trialClosed = appointment.trial
+          ? await closeTrialAtCapture(tx, {
+              trialId: appointment.trial.id,
+              appointmentId,
+              reason: TRIAL_TIME_TAKEN_REASON,
+            })
+          : undefined;
+        return {
+          capturedAfterTerminal: false,
+          doubleBookingBlocked: true,
+          ...(trialClosed && { trialClosed }),
+        };
       }
     }
   }
@@ -3153,15 +3206,49 @@ async function stageStartedBeforePaymentNotice(
   }
 }
 
+/** A trial its own capture ended; `notice` is null when it had already ended or staging failed. */
+export interface TrialClosedAtCapture {
+  notice: StagedNotificationBundle | null;
+}
+
+const TRIAL_TIME_TAKEN_REASON = "time taken before payment";
+
 /**
- * Both parties hear a trial paid after its held session started was cancelled
- * (the trial templates carry no reason line); null when staging failed.
+ * A trial whose capture cannot book it ends CANCELLED with its session, seats
+ * and appointment released, in the transaction that decides the refund.
  */
-async function stageTrialPaidAfterStartNotice(
+async function closeTrialAtCapture(
+  tx: Tx,
+  args: { trialId: string; appointmentId: string; reason: string },
+): Promise<TrialClosedAtCapture> {
+  try {
+    await transitionTrial(tx, {
+      actorUserId: null,
+      reason: args.reason,
+      appointmentId: args.appointmentId,
+      where: { id: args.trialId },
+      to: TrialStatus.CANCELLED,
+      data: { pendingPaymentUrl: null, paymentDueAt: null },
+    });
+  } catch (error) {
+    // Already ended: whoever ended it released its time and told both parties.
+    if (!(error instanceof IllegalTransitionError)) throw error;
+    return { notice: null };
+  }
+  await softCancelTrialAppointmentInTx(tx, args.appointmentId);
+  return { notice: await stageTrialCaptureCancelledNotice(tx, args.trialId) };
+}
+
+/**
+ * Both parties hear that a paid trial was cancelled by its own capture: its
+ * session had started, or its time was taken (the trial templates carry no
+ * reason line); null when staging failed.
+ */
+async function stageTrialCaptureCancelledNotice(
   tx: Tx,
   trialId: string,
 ): Promise<StagedNotificationBundle | null> {
-  await tx.$executeRaw`SAVEPOINT sp_trial_started_notice`;
+  await tx.$executeRaw`SAVEPOINT sp_trial_cancelled_notice`;
   try {
     const trial = await tx.trial.findUnique({
       where: { id: trialId },
@@ -3176,7 +3263,7 @@ async function stageTrialPaidAfterStartNotice(
       },
     });
     if (!trial) {
-      await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_started_notice`;
+      await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_cancelled_notice`;
       return null;
     }
     const consultant = trial.expertProfile.user;
@@ -3209,17 +3296,17 @@ async function stageTrialPaidAfterStartNotice(
       consulteeName,
       dashboardUrl,
     });
-    await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_started_notice`;
+    await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_cancelled_notice`;
     return {
       bells: bells.map((row) => row.staged),
       emails: [{ rows: emails, emailType: "TRIAL_CANCELLED" }],
     };
   } catch (error) {
-    await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_trial_started_notice`;
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_trial_cancelled_notice`;
     if (isWriteConflict(error) || isLockTimeout(error)) throw error;
     reportSentryError(error, {
       subsystem: "payments",
-      op: "capture.trial-paid-after-start-notice.stage",
+      op: "capture.trial-cancelled-notice.stage",
       level: "warning",
     });
     return null;

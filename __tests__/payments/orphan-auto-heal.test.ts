@@ -26,6 +26,7 @@ jest.mock("../../lib/novu/outbox", () => ({
 
 const mockPaymentFindMany = jest.fn();
 const mockPaymentUpdateMany = jest.fn();
+const mockTxPaymentUpdateMany = jest.fn();
 const mockAppointmentFindMany = jest.fn();
 const mockWalletTopUpFindUnique = jest.fn();
 const mockSystemEventFindFirst = jest.fn();
@@ -50,7 +51,13 @@ jest.mock("../../lib/prisma", () => ({
     systemEvent: {
       findFirst: (...a: unknown[]) => mockSystemEventFindFirst(...a),
     },
-    $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn({})),
+    $transaction: jest.fn((fn: (tx: unknown) => unknown) =>
+      fn({
+        payment: {
+          updateMany: (...a: unknown[]) => mockTxPaymentUpdateMany(...a),
+        },
+      }),
+    ),
   },
 }));
 jest.mock("../../lib/payments/webhooks/handlers", () => ({
@@ -123,6 +130,28 @@ describe("orphan auto-heal", () => {
     expect([first.linked, second.linked].sort()).toEqual([0, 1]);
     expect(mockConfirmExistingAppointment).toHaveBeenCalledTimes(1);
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+  });
+
+  it("marks a payment for refund in the commit that refused its trial", async () => {
+    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
+    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
+    mockConfirmExistingAppointment.mockResolvedValueOnce({
+      capturedAfterTerminal: false,
+      doubleBookingBlocked: true,
+      trialClosed: { notice: null },
+    });
+
+    await reconcileOrphanedPayments({ limit: 10 });
+
+    expect(mockTxPaymentUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "pay_orphan_1" }),
+        data: {
+          description:
+            "Auto-refund pending: double-booking blocked at confirmation. Booking NOT confirmed.",
+        },
+      }),
+    );
   });
 
   it("refunds an unlinkable orphan once under a deterministic key", async () => {

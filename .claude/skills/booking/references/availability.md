@@ -316,14 +316,9 @@ and `SCHEDULED`; `OCCUPIED_EVENT_STATUSES` is `SCHEDULED` (a published event sta
 its placed sessions (below);
 trials occupy at `SCHEDULED` and `AWAITING_PAYMENT`, because a paid trial holds
 the learner's picked time from the request until it is paid or the
-expire-unpaid-trials sweep releases it (no dead-hold arm frees it earlier, so a
-late capture never meets a rival confirmed session). The sweep is the only
-release because a trial capture confirms its hold without the overlap re-check
-that `confirmExistingAppointment` runs for a consultation or mentorship: on a
-time freed by the clock, only `occurrence_no_confirmed_overlap` would stand
-behind it, and that constraint does not see a rival hold, the learner's other
-session, a co-host seat or the expert's own booking as a client
-(`occurrence-fix-pins.test.ts` pins the missing re-check). `buildConsultantOccupancyWhere`
+expire-unpaid-trials sweep releases it. The capture re-checks that time as it does
+for a consultation, against both parties and the expert's co-host seats
+(`occurrence-fix-pins.test.ts` pins it). `buildConsultantOccupancyWhere`
 asks both questions the grid and allocator once asked separately: busy if
 connected to a live slot **or** if the appointment runs under one of their
 plans.

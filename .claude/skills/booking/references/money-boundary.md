@@ -25,8 +25,8 @@ legacy rows that carry a null `expiresAt`. `Payment` is indexed on
 A paid trial holds the learner's picked time the same way: a tentative session
 while the trial is `AWAITING_PAYMENT`, with `Trial.paymentDueAt` and the order's
 `expiresAt` both at `payWindowEnd` (24 hours, never later than 15 minutes before
-the session). The capture webhook confirms it (`transitionTrial` to `SCHEDULED`,
-then `confirmExistingAppointment`), and the expire-unpaid-trials sweep cancels
+the session). The capture webhook confirms it (`confirmExistingAppointment`, then
+`transitionTrial` to `SCHEDULED`), and the expire-unpaid-trials sweep cancels
 and tombstones a lapsed one (`bookTrialInTx` in `lib/trials/book-trial.ts`).
 The hold occupies its time until the sweep releases it.
 
@@ -391,6 +391,17 @@ A capture that arrives after the first session started never confirms: the
 capture commit closes the request as EXPIRED, releases its holds, and the payment
 takes the late-capture path and is refunded in full
 (`closeStartedBeforePayment` in `lib/payments/webhooks/handlers.ts`).
+
+**A paid trial whose time went to someone else is never booked.**
+`confirmExistingAppointment` re-checks a trial's session as it does a
+consultation's: inside the pay window it yields to a confirmed session of either
+party, past it also to another booking's live hold. A refused trial ends
+`CANCELLED` in the capture's own commit with its session, seats and appointment
+released (`closeTrialAtCapture`), both parties get the `trial-session-cancelled`
+notice, and the payment is refunded in full once through the double-booking
+marker. The orphan-confirmation sweep closes a refused trial the same way and
+leaves the refund to `retry-auto-refunds`; it never re-drives a payment that
+already carries a refund marker.
 
 **A trial converts only when the plan is paid.** `convertCompletedTrial`
 (`lib/trials/conversion.ts`) moves the consultee's COMPLETED trial with the same
