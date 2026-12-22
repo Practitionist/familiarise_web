@@ -509,7 +509,11 @@ describe("Run now", () => {
     "warns before %s and sends the typed %s in a body the route's schema takes",
     async (id, word, warning) => {
       renderPanel("all", METRICS, false, [
-        job({ id, title: "Money run", confirmPhrase: MANUAL_RUN_WORDS[id] }),
+        job({
+          id,
+          title: "Money run",
+          confirmPhrase: MANUAL_RUN_WORDS[id] ?? null,
+        }),
       ]);
       fireEvent.click(
         rowOf("Money run").getByRole("button", { name: "Run now" }),
