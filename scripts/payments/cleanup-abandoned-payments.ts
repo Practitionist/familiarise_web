@@ -1395,11 +1395,13 @@ async function findReminderCandidates(
 
   const candidates: ReminderCandidate[] = [];
   for (const row of consultations) {
-    const payment = row.appointment?.payments[0];
+    const appointment = row.appointment;
+    if (!appointment) continue;
+    const payment = appointment.payments[0];
     if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
     candidates.push({
       requestId: row.id,
-      appointmentId: row.appointment.id,
+      appointmentId: appointment.id,
       kind: "consultation",
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
@@ -1410,11 +1412,13 @@ async function findReminderCandidates(
     });
   }
   for (const row of subscriptions) {
-    const payment = row.appointment?.payments[0];
+    const appointment = row.appointment;
+    if (!appointment) continue;
+    const payment = appointment.payments[0];
     if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
     candidates.push({
       requestId: row.id,
-      appointmentId: row.appointment.id,
+      appointmentId: appointment.id,
       kind: "subscription",
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,

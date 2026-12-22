@@ -4,7 +4,7 @@
  */
 import type { StagedTrigger } from "@/lib/novu";
 import { stageBell, type StageBellTx } from "@/lib/novu/stage-bell";
-import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
+import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import { stageSubscriptionLifecycleEmailOrAbort } from "@/lib/email/senders/booking";
 import type { StagingTx } from "@/lib/email/senders/shared";
@@ -344,6 +344,7 @@ export async function settleSubscriptionCycle(
     relationLoadStrategy: "join",
     select: {
       organizationId: true,
+      organization: { select: { name: true } },
       payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
@@ -452,6 +453,7 @@ export async function settleSubscriptionCycle(
     workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,
     recipients: [consulteeUserId],
     payload: {
+      ...notificationScope(wrapper.organizationId, wrapper.organization?.name),
       subscriptionId: sub.id,
       planTitle: sub.mentorshipPlan.title,
       consultantName,
