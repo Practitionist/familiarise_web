@@ -765,6 +765,49 @@ describe("staff record a complaint on someone's behalf", () => {
     ]);
   });
 
+  it("answers a retry with the recorded case after its arrival passes the 30-day limit, and refuses the key with the arrival left out", async () => {
+    const staff = await seedUser("STAFF");
+    operator.id = staff.userId;
+    const complainant = await seedUser();
+    const HOUR = 3_600_000;
+    const stated = {
+      ...body({ userId: complainant.userId }, `limit-${complainant.userId}`),
+      receivedAt: new Date(Date.now() - 30 * 24 * HOUR + HOUR).toISOString(),
+    };
+    const recorded = await post(stated);
+    expect(recorded.status).toBe(201);
+
+    const { receivedAt: _arrival, ...unstated } = stated;
+    expect(await post(unstated)).toMatchObject({
+      status: 409,
+      body: { code: "INTAKE_KEY_REUSED" },
+    });
+
+    jest.useFakeTimers({
+      now: Date.now() + 2 * HOUR,
+      doNotFake: [
+        "hrtime",
+        "nextTick",
+        "performance",
+        "queueMicrotask",
+        "setImmediate",
+        "clearImmediate",
+        "setInterval",
+        "clearInterval",
+        "setTimeout",
+        "clearTimeout",
+      ],
+    });
+    try {
+      expect(await post(stated)).toMatchObject({
+        status: 200,
+        body: { referenceNumber: recorded.body.referenceNumber },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   /** Staff record an outside complainant's grievance; the second post is a retry of the first. */
   async function recordOutsideComplaint() {
     const staff = await seedUser("STAFF");

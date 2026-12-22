@@ -25,6 +25,13 @@ function complaintTitle(complaint: StaffComplaint): string {
     : complaint.subject;
 }
 
+/** The arrival staff stated, as one spelling of the instant; null when they said nothing. */
+function statedArrival(complaint: StaffComplaint): string | null {
+  return complaint.receivedAt
+    ? new Date(complaint.receivedAt).toISOString()
+    : null;
+}
+
 /** Whether the case an intake key already made records this same complaint, by this recorder. */
 async function sameComplaint(
   db: Pick<Tx, "supportCase">,
@@ -40,7 +47,6 @@ async function sameComplaint(
       requesterUserId: true,
       externalRequesterEmail: true,
       externalRequesterName: true,
-      receivedAt: true,
       messages: {
         where: { seq: 1 },
         select: { body: true, metadata: true },
@@ -66,9 +72,7 @@ async function sameComplaint(
     first?.body === complaint.description &&
     recorded.channel === complaint.channel &&
     recorded.recordedById === recordedById &&
-    (!complaint.receivedAt ||
-      earlier.receivedAt?.getTime() ===
-        new Date(complaint.receivedAt).getTime())
+    (recorded.receivedAt ?? null) === statedArrival(complaint)
   );
 }
 
@@ -116,8 +120,6 @@ export async function prepareStaffComplaint(ctx: {
   actor: { userId: string };
 }): Promise<void> {
   const { body: complaint } = ctx;
-  const refusal = staffComplaintRefusal(complaint);
-  if (refusal) throw new OpsRefusal("VALIDATION_FAILED", refusal, 400);
   let ownerId: string;
   if ("userId" in complaint.complainant) {
     const user = await prisma.user.findUnique({
@@ -135,6 +137,9 @@ export async function prepareStaffComplaint(ctx: {
     ownerId = await resolvePublicIntakeUserId();
   }
   await refuseRecordedIntake(prisma, ownerId, complaint, ctx.actor.userId);
+  // After the retry's answer, so a complaint recorded near the 30-day limit still answers its retry.
+  const refusal = staffComplaintRefusal(complaint);
+  if (refusal) throw new OpsRefusal("VALIDATION_FAILED", refusal, 400);
   if ("userId" in complaint.complainant) {
     prepared.set(complaint, { ownerId });
     return;
@@ -175,6 +180,9 @@ export async function recordStaffComplaintTx(
         origin: "staff-recorded",
         channel: complaint.channel,
         recordedById,
+        ...(complaint.receivedAt
+          ? { receivedAt: statedArrival(complaint) }
+          : {}),
         ...(external ? { email: external.email, name: external.name } : {}),
       },
     },
