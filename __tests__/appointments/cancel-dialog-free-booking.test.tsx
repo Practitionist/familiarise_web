@@ -68,3 +68,17 @@ it("names a trial awaiting payment as a held trial, never a request", () => {
   expect(screen.getByText(/cancels the held trial/)).toBeInTheDocument();
   expect(screen.queryByText(/request/i)).toBeNull();
 });
+
+it("says a part-delivered plan's percentage is of the sessions not held yet", async () => {
+  open({
+    ...QUOTE,
+    refundPct: 33.33,
+    estimatedRefundPaise: 100_000,
+    grossPaise: 400_000,
+    prorated: true,
+    fundingRail: "GATEWAY",
+    creditRestoresInFull: false,
+  });
+  await screen.findByText(/33.33% of the price of the sessions not held yet/);
+  expect(screen.queryByText(/% of it/)).toBeNull();
+});

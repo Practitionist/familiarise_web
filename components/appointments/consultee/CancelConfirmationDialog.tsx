@@ -395,7 +395,9 @@ export function CancelConfirmationDialog({
               {formatCurrencyAmount(preview.grossPaise, preview.currency)}
             </strong>
             . At this notice the cancellation policy returns {preview.refundPct}
-            % of it.
+            % of{" "}
+            {preview.prorated ? "the price of the sessions not held yet" : "it"}
+            .
           </p>
         )}
         {preview.fundingRail && !preview.freeBooking && (

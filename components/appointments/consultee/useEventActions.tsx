@@ -330,10 +330,10 @@ export function useEventActions({
       );
       toast({
         title: alreadyOpen
-          ? "You already have a reschedule open"
+          ? "This booking already has an open reschedule"
           : refused.title,
         description: alreadyOpen
-          ? "Your first request went through — open it to withdraw it or see the new times."
+          ? "Open it to see the new times and answer them, or to withdraw your own request."
           : refused.description,
         // NOT destructive when one is already open: nothing failed. Their first
         // click is sitting there waiting for an answer, and a red toast saying
