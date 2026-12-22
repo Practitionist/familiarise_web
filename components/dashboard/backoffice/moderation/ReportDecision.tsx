@@ -27,6 +27,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import {
   moderationReportDetailSchema,
   type ModerationReportDetail,
@@ -187,7 +188,8 @@ function DecisionForm({
       /** Where to go once the decision is saved; null stays on the report. */
       next: string | null;
     }) => {
-      const response = await fetch(
+      // A ban or suspension needs a fresh sign-in; this asks for it and sends the same decision again.
+      const response = await fetchWithReauth(
         `/api/staff/moderation/reports/${report.id}/action`,
         {
           method: "POST",
