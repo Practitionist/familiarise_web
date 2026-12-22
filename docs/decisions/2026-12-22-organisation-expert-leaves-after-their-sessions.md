@@ -28,7 +28,10 @@ Zoom answers the same question at the same moment: before an administrator delet
 4. **A booking made at the same moment cannot slip through.** The removal and the member edit are Serializable. Checkout is Serializable too, so when the two cross, Postgres aborts one and its retry sees the other. The request and trial doors are Read Committed: they write the membership row (a no-op update), so a removal that waited for one gets a serialization failure and reads again. A share lock would not do: the waiting removal would keep the snapshot it took before the booking committed.
    - `__tests__/db/enterprise/expert-offboarding.db.test.ts` runs both races on real Postgres.
 
-5. **The organisation can cancel what it is asked to clear.** The appointment page now shows Cancel to an operator with `catalog.manage` on every booking on the organisation's own plans, including a webinar or class and a booking the learner paid for. The cancel route already allowed it.
+5. **The organisation can cancel what it is asked to clear.** The appointment page now shows Cancel to an operator with `catalog.manage` on every booking on the organisation's own plans, including a webinar or class, a trial, and a booking the learner paid for. `mayCancelForOrg` (`lib/booking/org-actor.ts`) and the cancel routes apply one rule.
+   - **A trial counts as a cancel by the host's side.** The learner is refunded in full whatever the notice, by the same path as the expert's own cancel; the learner and the expert are told once each; the expert gets no strike. The trial's own door decides it (`resolveTrialCancelActor`, `lib/trials/cancel-actor.ts`). An organisation that only pays for the trial, a former or suspended member and a manager of another organisation may not.
+   - The trial's page opens in the organisation's dashboard for `catalog.manage` holders only. Trials stay out of the organisation's lists.
+   - A cancel by the learner, the expert and the organisation at the same moment gives one cancel and one refund: the status moves once in Postgres, and the others get a 409.
 
 A ban or suspension by our own administrators is a different event. It cancels and refunds by itself, and is unchanged.
 
@@ -42,10 +45,10 @@ A ban or suspension by our own administrators is a different event. It cancels a
 ## Consequences
 
 - An organisation cannot remove an expert at once while a session is booked. In an urgent case it cancels the bookings first, or asks our support team.
-- An organisation operator cannot cancel a trial: only its expert, its learner or platform staff can. The refusal says so.
 - A booking with an open payment dispute cannot be cancelled, so it holds the expert until the dispute is decided or the session is over.
 
 ## Deprecated & Superseded Approaches
 
 - **Forcing past upcoming sessions.** `?force=true` removed an expert with sessions still booked. It no longer does.
+- **Only the expert, the learner or platform staff could cancel a trial.** The organisation was asked to clear a booking it could not end. It now cancels the trial itself.
 - **`isNamedExpertOfPlan` for 1:1 and mentorship only, with trials and rooms exempt.** Both now ask.

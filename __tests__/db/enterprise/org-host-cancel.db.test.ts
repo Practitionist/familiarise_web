@@ -1,6 +1,6 @@
 /**
  * The organisation's appointment page offers Cancel for every booking on its
- * own plans, including one the learner paid for, to an operator who manages the
+ * own plans, including a trial and one the learner paid for, to an operator who manages the
  * catalog; the same page of an organisation the plan is not on offers nothing.
  */
 import type { ReactElement } from "react";
@@ -10,6 +10,7 @@ import { orgOperator } from "../booking/harness-edges";
 import prisma from "../../../lib/prisma";
 import {
   seedBookedOneToOne,
+  seedBookedTrial,
   seedOrgWithExpert,
   type SeededOrg,
 } from "./harness-org";
@@ -50,7 +51,10 @@ async function pageProps(org: SeededOrg, appointmentId: string, role: string) {
     await import("../../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/page");
   const element = (await Page({
     params: Promise.resolve({ orgId: org.orgId, appointmentId }),
-  })) as ReactElement<{ canCancel: boolean }>;
+  })) as ReactElement<{
+    canCancel: boolean;
+    trialId: string | null;
+  }>;
   return element.props;
 }
 
@@ -78,5 +82,27 @@ it("offers Cancel on a published webinar of the organisation", async () => {
 
   expect(await pageProps(org, webinar.appointmentId, "OWNER")).toMatchObject({
     canCancel: true,
+  });
+});
+
+it("opens a trial on its plan to a catalog manager only, with Cancel until the trial is over", async () => {
+  const org = await seedOrgWithExpert();
+  const other = await seedOrgWithExpert();
+  const { appointmentId, trialId } = await seedBookedTrial(org.host, org.orgId);
+
+  expect(await pageProps(org, appointmentId, "MANAGER")).toMatchObject({
+    canCancel: true,
+    canReschedule: false,
+    trialId,
+  });
+  await expect(pageProps(org, appointmentId, "SUPPORT")).rejects.toThrow();
+  await expect(pageProps(other, appointmentId, "OWNER")).rejects.toThrow();
+
+  await prisma.trial.update({
+    where: { id: trialId },
+    data: { status: "CANCELLED" },
+  });
+  expect(await pageProps(org, appointmentId, "OWNER")).toMatchObject({
+    canCancel: false,
   });
 });
