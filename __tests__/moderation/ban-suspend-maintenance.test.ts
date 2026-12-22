@@ -5,7 +5,8 @@
 // A ban or suspension cancels the account's bookings after commit, which can
 // refund them, so it waits out DEGRADED, OFFLINE and an unreadable phase before
 // the decision commits; every other moderation action does not. The same actions
-// need CANCEL typed, whatever the account has booked.
+// need CANCEL typed, whatever the account has booked, and a sign-in from the last
+// 15 minutes, as the Team page's suspension does.
 
 import { NextRequest } from "next/server";
 
@@ -14,12 +15,14 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
 const mockRole = { current: "ADMIN" };
+/** When the operator last signed in; the step-up window is 15 minutes. */
+const mockSignedInAt = { current: new Date() };
 jest.mock("../../lib/auth-helpers", () => ({
   isPrivileged: () => true,
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: "op-1", role: mockRole.current },
-      session: { createdAt: new Date() },
+      session: { createdAt: mockSignedInAt.current },
     },
   }),
 }));
@@ -131,6 +134,7 @@ const team = (
 beforeEach(() => {
   jest.clearAllMocks();
   mockRole.current = "ADMIN";
+  mockSignedInAt.current = new Date();
   mockPhase.mockResolvedValue("OFF");
 });
 
@@ -173,6 +177,43 @@ describe("moderation ban and suspension", () => {
       expect(mockDb.opsActionLog.create).not.toHaveBeenCalled();
     },
   );
+
+  describe("signed in over 15 minutes ago", () => {
+    beforeEach(() => {
+      mockSignedInAt.current = new Date(Date.now() - 20 * 60 * 1000);
+    });
+
+    it.each(["USER_BANNED", "USER_SUSPENDED"])(
+      "refuses %s with REAUTH_REQUIRED before any audit row or transaction",
+      async (actionType) => {
+        const res = await moderate(actionType);
+
+        expect(res.status).toBe(403);
+        expect((await res.json()).code).toBe("REAUTH_REQUIRED");
+        expect(mockTransaction).not.toHaveBeenCalled();
+        expect(mockDb.opsActionLog.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it("refuses a Team suspension the same way", async () => {
+      expect((await (await team("suspend")).json()).code).toBe(
+        "REAUTH_REQUIRED",
+      );
+    });
+
+    it.each(["WARNING_ISSUED", "NO_ACTION"])(
+      "records %s, which bans nobody, with nothing new asked",
+      async (actionType) => {
+        expect((await moderate(actionType, null)).status).toBe(200);
+      },
+    );
+
+    it("tells STAFF they may not ban, without asking them to sign in again", async () => {
+      mockRole.current = "STAFF";
+      const res = await moderate("USER_BANNED");
+      expect((await res.json()).code).toBe("FORBIDDEN");
+    });
+  });
 
   it("answers a STAFF ban with 403, not the maintenance refusal", async () => {
     mockRole.current = "STAFF";

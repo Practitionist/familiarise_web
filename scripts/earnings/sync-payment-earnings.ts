@@ -19,6 +19,7 @@
  */
 
 import { RETURNED_DISPUTE_WHERE } from "@/lib/payments/refundable-balance";
+import { GATEWAY_ORDER_WHERE } from "@/lib/payments/operations/mock";
 import prisma, { type PrismaLike } from "../../lib/prisma";
 import { PaymentStatus, AppointmentsType, type Prisma } from "@prisma/client";
 import { AppointmentType } from "../../lib/payments/payouts/constants";
@@ -78,8 +79,8 @@ const NO_EARNINGS = {
 /** The cohort the sweep accrues; shared with the ticker's idle probe. */
 const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   paymentStatus: PaymentStatus.SUCCEEDED,
-  // Synchronous rails carry the flag and settle earnings in their own tx.
-  isMockPayment: false,
+  // NONE-rail sales and development mocks settle earnings in checkout's own tx.
+  ...GATEWAY_ORDER_WHERE,
   // An appointment-less row is never healed here, so it must not hold a cohort slot.
   appointmentId: { not: null },
   ...NO_EARNINGS,

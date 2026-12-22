@@ -49,6 +49,7 @@ import { User360Client } from "../../app/dashboard/(backoffice)/[tree]/users/[us
 import { BackofficeCapabilityProvider } from "../../components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { resolveBackofficeCapability } from "../../lib/backoffice/capability";
 import type { User360 } from "../../lib/backoffice/user-360";
+import { refuseNextWriteAsStale } from "../fixtures/stale-sign-in";
 
 // jsdom has no media queries or ResizeObserver; the dialogs and radios read them.
 beforeAll(() => {
@@ -643,6 +644,35 @@ describe("the Reports tab", () => {
       suspensionDays: 30,
       confirm: "CANCEL",
     });
+  });
+
+  it("a suspension with an old sign-in asks to sign in once, then sends the same typed suspension again", async () => {
+    renderPage(person(), "ADMIN", "tab=reports");
+    const row = within(
+      (await (await ready()).findByText("Message · Harassment")).closest(
+        "tr",
+      ) as HTMLElement,
+    );
+    const { signIn, writes } = refuseNextWriteAsStale();
+    fireEvent.click(row.getByRole("button", { name: "Suspend or ban" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("radio", { name: /^Suspend/ }));
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "Repeated harassment in chat" },
+    });
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "CANCEL" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Suspend account" }));
+
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(writes[0]).toMatchObject({
+      actionType: "USER_SUSPENDED",
+      confirm: "CANCEL",
+    });
+    expect(writes[1]).toEqual(writes[0]);
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
   });
 
   it("gives staff the rows, linked to the report, with no account action", async () => {
