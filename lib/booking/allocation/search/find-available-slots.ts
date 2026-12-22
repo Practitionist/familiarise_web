@@ -9,6 +9,7 @@ import {
   EventType,
   ConsultantAllocationData,
   EventConfig,
+  isRecurringEventType,
 } from "@/utils/scheduling-engine/types";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import {
@@ -64,6 +65,7 @@ import {
 import {
   bestFittingBlockInRow,
   bestBlockForSingleSession,
+  singleSessionHorizon,
 } from "@/lib/booking/allocation/search/blocks";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 
@@ -98,6 +100,35 @@ export function adjacentDayKeys(start: Date, timeZone?: string): string[] {
   );
 }
 
+/** The dates a recurring event's sessions are searched over. */
+function searchPeriodOf(config: EventConfig): {
+  startDate: Date;
+  endDate: Date;
+} {
+  const startDate = config.schedulingPeriodStartsAt || new Date();
+  return {
+    startDate,
+    endDate:
+      config.schedulingPeriodEndsAt ||
+      addMonths(startDate, config.durationInMonths || 1),
+  };
+}
+
+/** The instant no session the search places can run past; a webinar's row may outlast its horizon by a day. */
+export function searchEndOf(
+  eventType: EventType,
+  config: EventConfig,
+  now: Date,
+  leadTimeMs: number,
+): Date {
+  if (isRecurringEventType(eventType)) return searchPeriodOf(config).endDate;
+  const horizon = singleSessionHorizon(
+    eventType,
+    new Date(now.getTime() + leadTimeMs),
+  );
+  return new Date(horizon.getTime() + DAY_MS);
+}
+
 export async function findAvailableSlots(
   // #908 — accepts the base client so slot discovery can run OUTSIDE the write
   // transaction (under the locks). Reads only — no writes happen here.
@@ -128,8 +159,8 @@ export async function findAvailableSlots(
   // #1554 — the tentative occurrences a reschedule replaces: left out of
   // bookedSlots and of the weekly/daily seeds while their wrapper stays.
   excludeOccurrenceIds: string[] = [],
-  // 30-minute interval starts (ISO) another writer holds right now; a re-search
-  // after a refused slot batch treats them as booked.
+  // 30-minute interval starts (ISO) no session may use, treated as booked: held
+  // by another writer after a refused slot batch, or not open to a co-host.
   heldSlotStarts: readonly string[] = [],
   // A caller that searches more than once passes one budget for all of them;
   // otherwise this search opens its own once the reads are done.
@@ -363,10 +394,7 @@ export async function findAvailableSlots(
   }
 
   // For subscriptions/classes: find distributed slots across weeks
-  const startDate = config.schedulingPeriodStartsAt || new Date();
-  const endDate =
-    config.schedulingPeriodEndsAt ||
-    addMonths(startDate, config.durationInMonths || 1);
+  const { startDate, endDate } = searchPeriodOf(config);
   const sessionsPerWeek = config.sessionsPerWeek || 1;
 
   // Build a map of existing confirmed calls per week.

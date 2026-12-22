@@ -719,7 +719,12 @@ export function useEventSlotAllocation(
               taken.map((date) => date.getTime()),
             ),
           );
-          toast(timesJustTaken(taken, options.displayZone));
+          // Closed hours were not taken by anyone: the server's sentence says whose.
+          toast(
+            result.errorCode === "COHOST_OUTSIDE_HOURS"
+              ? allocationFailedWithCode(errorMessage, result.errorCode)
+              : timesJustTaken(taken, options.displayZone),
+          );
           onStaleData?.();
           break;
         }

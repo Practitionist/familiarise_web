@@ -31,6 +31,7 @@ import {
   resolveHostOrgMembership,
 } from "@/lib/auth-helpers";
 import type { Tx } from "@/lib/prisma";
+import { describeViewerZone } from "@/lib/time/viewer-zone";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
@@ -209,6 +210,9 @@ export async function handleAllocate(
             allowPartial: body.allowPartial === true && canOverride,
             topUp: body.topUp === true && canOverride,
             actorUserId: authResult.session.user.id,
+            viewer: describeViewerZone({
+              userTimezone: authResult.session.user.timezone ?? null,
+            }),
             // The budget runs from the instant the request started.
             deadline: requestDeadline(startTime),
             inTx: async (tx, moved) => {

@@ -41,6 +41,8 @@ import {
 import { stageAllocationNotices } from "@/lib/booking/allocation/notify";
 import { checkoutInProgressError } from "@/lib/booking/request-cohort";
 import {
+  isCohostHoursRefusal,
+  sharedTimeShortage,
   slotTakenRefusal,
   validationRefusal,
 } from "@/lib/booking/allocation/refusal-copy";
@@ -80,9 +82,15 @@ import { replacementLeadMs } from "@/lib/booking/reschedule-proposals";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import {
   assertCollaboratorsFree,
+  assertInsideCohostHours,
   lockPlanForAllocation,
 } from "@/lib/booking/allocation/collaborators";
-import { findAvailableSlots } from "@/lib/booking/allocation/search/find-available-slots";
+import {
+  findAvailableSlots,
+  searchEndOf,
+} from "@/lib/booking/allocation/search/find-available-slots";
+import { loadCohostBlockedStarts } from "@/lib/collaborators/availability";
+import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { assertSlotsStillPublished } from "@/lib/booking/allocation/coverage";
 import { createSearchBudget } from "@/utils/scheduling-engine/availability-search";
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
@@ -409,7 +417,35 @@ export async function autoAllocate(
       expertProfileId: consultantProfileId,
       consulteeUserId,
     });
-    const heldSlotStarts: string[] = [];
+    // The plan has a co-host exactly when the batch of a webinar or class holds
+    // a second profile, so a plan without one reads nothing more.
+    const hasCohosts =
+      (eventType === "webinar" || eventType === "class") &&
+      batchProfiles.some((id) => id !== consultantProfileId);
+    const searchFrom = new Date(
+      Math.floor(Date.now() / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS,
+    );
+    // Read once for the first search and every re-search.
+    const cohostBlockedStarts =
+      hasCohosts && planId
+        ? await loadCohostBlockedStarts(prisma, {
+            planType: eventType === "webinar" ? "WEBINAR" : "CLASS",
+            planId,
+            span: {
+              startsAt: searchFrom,
+              endsAt: searchEndOf(eventType, config, new Date(), leadTimeMs),
+            },
+            excludeAppointmentIds: ownAppointmentIds,
+          })
+        : [];
+    const cohostHours = {
+      eventType,
+      planId,
+      slotsPerCall,
+      viewer: txOptions.viewer,
+      schedulingTimezone: config.schedulingTimezone,
+    };
+    const heldSlotStarts: string[] = [...cohostBlockedStarts];
     // One search budget for the first search and every re-search, cut from
     // what the request has left, so no re-search starts the write could not follow.
     const searchBudget = createSearchBudget(searchBudgetMs(deadline));
@@ -455,6 +491,9 @@ export async function autoAllocate(
         if (research > 0 && error instanceof SlotShortageError) {
           throw new AllocationRaceError();
         }
+        if (hasCohosts && error instanceof SlotShortageError) {
+          throw sharedTimeShortage(error);
+        }
         throw error;
       }
 
@@ -478,6 +517,12 @@ export async function autoAllocate(
       );
 
       if (!validation.isValid) {
+        if (isCohostHoursRefusal(validation.errors)) {
+          await assertInsideCohostHours(prisma, {
+            ...cohostHours,
+            slotStarts: selectedSlots,
+          });
+        }
         throw validationRefusal(validation.errors);
       }
 
@@ -599,6 +644,12 @@ export async function autoAllocate(
           selectedSlots,
           ownAppointmentIds,
         );
+        if (hasCohosts) {
+          await assertInsideCohostHours(tx, {
+            ...cohostHours,
+            slotStarts: selectedSlots,
+          });
+        }
 
         // #1012 — re-assert tentative count under the write txn before
         // delete (the advisory lock above makes this read post-winner).

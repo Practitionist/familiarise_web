@@ -13,6 +13,8 @@ import {
   windowAtoms,
 } from "@/utils/scheduling-engine/availabilityCoverage";
 import { createWeeklyCoverage } from "@/utils/schedule/weekly-projection";
+import { intervalStartsOf } from "@/lib/appointments/occurrences";
+import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
 import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
@@ -202,6 +204,105 @@ export async function findWindowOutsideCohostHours(
   return null;
 }
 
+/** The one sentence every door gives for a time outside a co-host's hours. */
+export function cohostHoursSentence(
+  closed: { name: string; window: CollaboratorWindow },
+  viewer: ViewerZone,
+): string {
+  const when = formatForViewer(
+    closed.window.startsAt,
+    viewer,
+    "EEE d MMM, h:mm a",
+  );
+  return `${closed.name}'s published hours don't cover ${when}. Pick another time.`;
+}
+
+type AcceptedCohost = Awaited<ReturnType<typeof acceptedCohosts>>[number];
+
+/** The sessions that make any of `cohosts` busy during any of `windows`, by the one definition the search and the save share. */
+function cohostCommitmentWhere(
+  cohosts: readonly AcceptedCohost[],
+  windows: readonly CollaboratorWindow[],
+  excludeAppointmentIds: readonly string[],
+  now: Date,
+): Prisma.AppointmentOccurrenceWhereInput {
+  return {
+    // Half-open overlap: existing.start < new.end AND existing.end > new.start.
+    OR: windows.map((w) => ({
+      startsAt: { lt: w.endsAt },
+      endsAt: { gt: w.startsAt },
+    })),
+    // A pending reschedule's RESCHEDULED hold occupies, as for every reader.
+    ...OCCUPYING_OCCURRENCE_WHERE,
+    ...(excludeAppointmentIds.length > 0
+      ? { appointmentId: { notIn: [...excludeAppointmentIds] } }
+      : {}),
+    appointment: {
+      deletedAt: null,
+      OR: buildOccupiedAppointmentFilter(),
+      NOT: buildDeadHoldFilter(now),
+      // Nested so the commitment clauses keep an OR of their own.
+      AND: [
+        {
+          OR: cohosts.flatMap((c) =>
+            commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
+          ),
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * Every half-hour start (ISO) of `span` that some ACCEPTED co-host has not
+ * published or is busy at: one read of the team, one of its commitments, and
+ * one of each co-host's hours.
+ */
+export async function loadCohostBlockedStarts(
+  db: Tx | typeof prisma,
+  params: {
+    planType: "WEBINAR" | "CLASS";
+    planId: string;
+    span: CollaboratorWindow;
+    /** The event's own appointments, which never clash with it. */
+    excludeAppointmentIds: readonly string[];
+  },
+): Promise<string[]> {
+  const { startsAt, endsAt } = params.span;
+  const cohosts = await acceptedCohosts(db, params.planType, params.planId);
+  if (cohosts.length === 0) return [];
+  const busy = await db.appointmentOccurrence.findMany({
+    where: cohostCommitmentWhere(
+      cohosts,
+      [params.span],
+      params.excludeAppointmentIds,
+      new Date(),
+    ),
+    select: { startsAt: true, endsAt: true },
+  });
+  const blocked = new Set(
+    busy.flatMap((session) =>
+      intervalStartsOf(session).map((start) => start.toISOString()),
+    ),
+  );
+  const atoms = windowAtoms(startsAt, endsAt);
+  for (const cohost of cohosts) {
+    const { weeklyRows, customRows } = await loadPublishedCoverage(
+      db,
+      cohost.expertProfileId,
+      startsAt,
+      endsAt,
+    );
+    const weekly = createWeeklyCoverage(weeklyRows);
+    for (const atom of atoms) {
+      if (findUncoveredAtomIn([atom], weekly, customRows)) {
+        blocked.add(atom.start.toISOString());
+      }
+    }
+  }
+  return [...blocked];
+}
+
 /**
  * Throws CollaboratorUnavailableError if any ACCEPTED co-host on the plan has a
  * live commitment overlapping ANY of `windows` — confirmed sessions and live
@@ -238,34 +339,10 @@ export async function assertCollaboratorsAvailableForWindows(
   // per-co-host resolution classify holds against the same clock.
   const now = new Date();
 
-  const overlapWhere = (
-    appointment: Prisma.AppointmentWhereInput,
-  ): Prisma.AppointmentOccurrenceWhereInput => ({
-    // Half-open overlap: existing.start < new.end AND existing.end > new.start.
-    OR: windows.map((w) => ({
-      startsAt: { lt: w.endsAt },
-      endsAt: { gt: w.startsAt },
-    })),
-    // A pending reschedule's RESCHEDULED hold occupies, as for every reader.
-    ...OCCUPYING_OCCURRENCE_WHERE,
-    ...(excluded.length > 0 ? { appointmentId: { notIn: excluded } } : {}),
-    appointment: {
-      deletedAt: null,
-      OR: buildOccupiedAppointmentFilter(),
-      NOT: buildDeadHoldFilter(now),
-      // Nested so the commitment clauses keep an OR of their own.
-      AND: [appointment],
-    },
-  });
-
   // Fast path: one query asking whether ANY co-host clashes — no N+1 on the
   // common no-conflict scheduling path.
   const anyClash = await db.appointmentOccurrence.findFirst({
-    where: overlapWhere({
-      OR: collaborators.flatMap((c) =>
-        commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
-      ),
-    }),
+    where: cohostCommitmentWhere(collaborators, windows, excluded, now),
     select: { id: true },
   });
   if (!anyClash) return;
@@ -275,9 +352,7 @@ export async function assertCollaboratorsAvailableForWindows(
   const clashing: string[] = [];
   for (const c of collaborators) {
     const conflict = await db.appointmentOccurrence.findFirst({
-      where: overlapWhere({
-        OR: commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
-      }),
+      where: cohostCommitmentWhere([c], windows, excluded, now),
       select: { id: true },
     });
     if (conflict) {

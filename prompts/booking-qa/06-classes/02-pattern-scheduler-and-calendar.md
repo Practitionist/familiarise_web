@@ -180,7 +180,23 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 - Preview: the scheduler sends the class, so H3's busy time is folded in and that Monday reads Busy (record the label); a Monday that reads Free is a **BUG** (P2).
 - Save: 409 `errorCode: "COLLABORATOR_UNAVAILABLE"` (toast "Co-host unavailable") or the conflict copy "A co-host already has a session at one of these times. Pick another time." Nothing written.
 
-**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: the preview row must read "Outside a co-host's hours" and keep the button disabled, and a save sent by hand with `override: true` must still answer 400 "One of these times is outside a co-host's available hours…". Either one passing is a **BUG** (P1).
+**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: the preview row must read "Outside a co-host's hours" and keep the button disabled, and a save sent by hand with `override: true` must still answer 409 `COHOST_OUTSIDE_HOURS`, "James Anderson's published hours don't cover …" with the session's date and time. A save that goes through is a **BUG** (P1).
+
+## CL-23a — Auto-schedule uses time shared with the co-host
+
+**Setup:** a draft four-session class of H2's, once a week, with H3 an accepted Co-Instructor. H2 publishes an early day H3 does not (host-only time), and four later weeks have at least one hour both publish.
+
+**Steps:**
+
+1. As H2, open Manage timings → calendar view and click **Auto-schedule**.
+2. As H3, remove the shared hours of two of the weeks. On a second such draft, click **Auto-schedule**.
+3. On the second draft, pick a shared time by hand and leave the page open. As H3, remove that hour, then Save as H2 with a second, still shared, pick selected.
+
+**Expect:**
+
+- Step 1: all four sessions land in shared time, at the earliest shared hour of each week. Host-only time is never used, and a 400 about a co-host's hours is a **BUG** (P1).
+- Step 2: "Only 2 of 4 sessions fit" with **Schedule 2 now** (`SLOT_SHORTAGE`, `placeableSessions: 2`, `requiredSessions: 4`). Nothing is written until it is accepted.
+- Step 3: 409 `COHOST_OUTSIDE_HOURS`, toast "Outside a co-host's hours" naming H3 and the time. Only that pick leaves the tray, and nothing is written. A toast saying the time "was just taken" is **FALSE-INFO** (P2).
 
 ## CL-23b — A draft class's scheduled sessions hold the host's time
 
