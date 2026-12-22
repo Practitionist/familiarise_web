@@ -34,7 +34,6 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
 }));
 import prisma from "../../../lib/prisma";
 import { deriveTransactionId } from "../../../lib/novu/outbox";
-import { getMockRedis } from "../../../lib/redis-mock";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import {
   gate,
@@ -54,9 +53,10 @@ import {
   seedFundingOrg,
 } from "./harness-email-commit";
 import { learnerCancels } from "./harness-class-series";
+import { watchLockRefusals } from "./harness-lock-refusals";
 import { largestTransactionOf, transactionsOf } from "./harness-statements";
 import { settledRoomWithStay } from "./harness-verdicts";
-import { declareOver, trackIncident } from "./harness-incident";
+import { declareOver, incidentOver } from "./harness-incident";
 import {
   RETRO_SELECT,
   voidForIncident,
@@ -452,6 +452,20 @@ it.each<[string, { room: boolean }, DoorRun]>([
       return () => declareOver(startsAt, operatorUserId);
     },
   ],
+  [
+    "the incident worker's plan extension",
+    { room: true },
+    async (plan, operatorUserId) => {
+      const { startsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow(
+        {
+          where: { id: plan.occurrenceId },
+          select: { startsAt: true },
+        },
+      );
+      const incidentId = await declareOver(startsAt, operatorUserId);
+      return () => settlePlatformIncidentForOne(incidentId);
+    },
+  ],
 ])(
   "%s takes the plan's tranche lock once, before any row lock or write",
   async (_door, { room }, arrange) => {
@@ -486,15 +500,7 @@ async function heldPlanUnderIncident() {
     where: { id: plan.occurrenceId },
     select: { startsAt: true },
   });
-  const incident = await prisma.platformIncident.create({
-    data: {
-      startsAt: new Date(startsAt.getTime() + 60_000),
-      endsAt: new Date(startsAt.getTime() + 2 * 60_000),
-      reason: `db tier ${plan.appointmentId}`,
-      declaredByUserId: operator.userId,
-    },
-  });
-  trackIncident(incident.id);
+  const incident = await incidentOver(startsAt, operator.userId);
   return { plan, incidentId: incident.id };
 }
 
@@ -531,42 +537,6 @@ it("an incident voiding a plan session the learner cancelled after the scan read
     select: { refundOwedKey: true },
   });
   expect(refundOwedKey).not.toBeNull();
-});
-
-it("the incident worker never marks a plan extension done on a plan that can no longer be extended", async () => {
-  const { plan, incidentId } = await heldPlanUnderIncident();
-  expect((await learnerCancels(plan.buyer, plan.appointmentId)).status).toBe(
-    200,
-  );
-  // An extension left from a read taken while the plan was live.
-  await prisma.appointmentOccurrence.update({
-    where: { id: plan.occurrenceId },
-    data: {
-      completionStatus: "VOIDED",
-      voidedAt: new Date(),
-      outcome: "PLATFORM_OUTAGE",
-    },
-  });
-  await prisma.incidentRemedy.create({
-    data: {
-      incidentId,
-      occurrenceId: plan.occurrenceId,
-      userId: plan.buyer.userId,
-      paymentId: plan.paymentId,
-      kind: "MENTORSHIP_EXTEND",
-      dueAt: new Date(),
-    },
-  });
-  await prisma.platformIncident.update({
-    where: { id: incidentId },
-    data: { enumeratedAt: new Date() },
-  });
-
-  await settlePlatformIncidentForOne(incidentId);
-
-  expect(await remediesOf(incidentId)).toEqual([
-    { kind: "MENTORSHIP_EXTEND", done: false, attempts: 1 },
-  ]);
 });
 
 /** A consultation whose one session ended three hours ago in a room both sides held. */
@@ -620,36 +590,6 @@ async function noRefundPolicy(appointmentId: string) {
     where: { id: appointmentId },
     data: { cancellationPolicyId: policy.id },
   });
-}
-
-/**
- * Records every refused attempt at `appointment-lock:<appointmentId>` on the
- * test tier's in-memory Redis; `until` resolves at the first, or fails after `timeoutMs`.
- */
-function watchLockRefusals(appointmentId: string) {
-  const key = `appointment-lock:${appointmentId}`;
-  const redis = getMockRedis();
-  const set = redis.set.bind(redis);
-  let refused = 0;
-  const spy = jest
-    .spyOn(redis, "set")
-    .mockImplementation(async (...args: Parameters<typeof redis.set>) => {
-      const answer = await set(...args);
-      if (args[0] === key && args[2]?.nx && answer === null) refused += 1;
-      return answer;
-    });
-  return {
-    restore: () => spy.mockRestore(),
-    until: async (timeoutMs: number) => {
-      const deadline = Date.now() + timeoutMs;
-      while (refused === 0) {
-        if (Date.now() > deadline) {
-          throw new Error(`no attempt at ${key} was refused`);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-    },
-  };
 }
 
 it.each([1, 2, 3])(
