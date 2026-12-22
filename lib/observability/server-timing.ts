@@ -73,12 +73,15 @@ export function formatServerTiming(work: ServerWork): string {
   ].join(", ");
 }
 
+/** Middleware writes `Server-Timing` itself and its value replaces a route's, so routes use this name. */
+export const APP_TIMING_HEADER = "x-familiarise-timing";
+
 /** Times a route handler. A cached response replays the timing of the request that filled the cache. */
 export async function withServerTiming<R extends Response>(
   handler: () => Promise<R>,
 ): Promise<R> {
   const work = startServerWork();
   const response = await runServerWork(work, handler);
-  response.headers.append("Server-Timing", formatServerTiming(work));
+  response.headers.set(APP_TIMING_HEADER, formatServerTiming(work));
   return response;
 }

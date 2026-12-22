@@ -1,4 +1,4 @@
-import { cache } from "react";
+import { renderMemo } from "@/lib/render-memo";
 
 import {
   formatServerTiming,
@@ -6,8 +6,8 @@ import {
   startServerWork,
 } from "./server-timing";
 
-// One record per render, shared by generateMetadata and the page body.
-const pageWork = cache(startServerWork);
+// One record per render, shared by the layout, generateMetadata and the page body.
+const pageWork = renderMemo(startServerWork);
 
 /** Runs a page's reads so their database time lands in its `<PageTiming />`. */
 export function timePageReads<T>(read: () => Promise<T>): Promise<T> {

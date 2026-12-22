@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 import {
+  APP_TIMING_HEADER,
   formatServerTiming,
   recordDbOperation,
   runServerWork,
@@ -56,17 +57,19 @@ describe("server timing", () => {
         return new Response("ok");
       });
     const [one, three] = await Promise.all([handler(1), handler(3)]);
-    expect(one.headers.get("Server-Timing")).toContain('desc="1 operations"');
-    expect(three.headers.get("Server-Timing")).toContain('desc="3 operations"');
+    expect(one.headers.get(APP_TIMING_HEADER)).toContain('desc="1 operations"');
+    expect(three.headers.get(APP_TIMING_HEADER)).toContain(
+      'desc="3 operations"',
+    );
   });
 
-  it("adds to a Server-Timing the handler already set", async () => {
+  it("leaves the handler's own headers alone", async () => {
     const response = await withServerTiming(
-      async () =>
-        new Response("ok", { headers: { "Server-Timing": "x;dur=1" } }),
+      async () => new Response("ok", { headers: { "Server-Timing": "x" } }),
     );
-    expect(response.headers.get("Server-Timing")).toMatch(
-      /^x;dur=1, app-instance;desc=(cold|warm), app-uptime;dur=\d+, app-db;/,
+    expect(response.headers.get("Server-Timing")).toBe("x");
+    expect(response.headers.get(APP_TIMING_HEADER)).toMatch(
+      /^app-instance;desc=(cold|warm), app-uptime;dur=\d+, app-db;/,
     );
   });
 
