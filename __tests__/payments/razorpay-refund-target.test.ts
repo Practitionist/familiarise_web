@@ -118,7 +118,13 @@ describe("order holding capture evidence", () => {
       count: 2,
       items: [
         { id: "pay_failed", status: "failed", amount: 0, currency: "INR" },
-        { id: "pay_valid", status: "captured", amount: 100, currency: "INR" },
+        {
+          id: "pay_valid",
+          status: "captured",
+          amount: 100,
+          currency: "INR",
+          created_at: 1_774_981_200,
+        },
       ],
     });
 
@@ -126,6 +132,7 @@ describe("order holding capture evidence", () => {
       kind: "captured",
       paymentId: "pay_valid",
       amountPaise: 100,
+      startedAt: new Date("2026-03-31T18:20:00.000Z"),
     });
   });
 });

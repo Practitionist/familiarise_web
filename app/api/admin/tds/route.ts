@@ -27,8 +27,12 @@ import {
   pageSizeSchema,
 } from "@/lib/backoffice/list-paging";
 import { TDS_QUARTER_CSV_COLUMNS } from "@/lib/backoffice/tds-display";
-import { readDueQuarters, readTdsQuarter } from "@/lib/backoffice/tds-quarter";
-import { tdsQuarterSchema } from "@/lib/backoffice/tds-schemas";
+import {
+  readDueQuarters,
+  readTdsQuarter,
+  readTdsReturnCoverage,
+} from "@/lib/backoffice/tds-quarter";
+import { tdsFilingShape, tdsQuarterSchema } from "@/lib/backoffice/tds-schemas";
 import { searchId } from "@/schemas/common/id";
 
 function notFoundIfGated() {
@@ -46,20 +50,6 @@ function deducteeKey(row: {
   if (row.organizationId) return `org:${row.organizationId}`;
   return "unknown";
 }
-
-const TdsFilingShape = {
-  financialYear: z
-    .string()
-    .regex(/^\d{4}-\d{2}$/, "Invalid financialYear format (expected YYYY-YY)"),
-  quarter: z.coerce.number().int().min(1).max(4),
-  recordId: z.string().trim().min(1).optional(),
-  filingDate: z.string().trim().min(1).optional(),
-  challanNumber: z.string().trim().max(64).optional(),
-  bsrCode: z.string().trim().max(32).optional(),
-  ackNumber: z.string().trim().max(64).optional(),
-  certificateNumber: z.string().trim().max(64).optional(),
-  isReportedInForm26Q: z.boolean().optional(),
-};
 
 /** The consultants view pages on the server; its filters run before the page is cut. */
 const ConsultantsQuerySchema = z.object({
@@ -339,6 +329,24 @@ export async function GET(req: NextRequest) {
       return await quarterView(fy, searchParams, showPii, session);
     }
 
+    // The return export a filing of the quarter is recorded for.
+    if (view === "export") {
+      const quarter = tdsQuarterSchema.safeParse(searchParams.get("quarter"));
+      if (!quarter.success) {
+        return NextResponse.json(
+          { error: "Invalid query parameters", details: quarter.error.issues },
+          { status: 400 },
+        );
+      }
+      const coverage = await readTdsReturnCoverage(fy, quarter.data);
+      return NextResponse.json({
+        export: coverage && {
+          exportedAt: coverage.exportedAt,
+          recordCount: coverage.recordIds.length,
+        },
+      });
+    }
+
     // Closed quarters of any year with no filing recorded, oldest first.
     if (view === "due") {
       return NextResponse.json({ quarters: await readDueQuarters() });
@@ -469,24 +477,62 @@ export async function GET(req: NextRequest) {
   }
 }
 
+type FilingBody = z.infer<z.ZodObject<typeof tdsFilingShape>>;
+
+const marksFiled = (body: FilingBody) =>
+  body.isReportedInForm26Q ?? Boolean(body.ackNumber);
+
+/** The records the filed export holds. Refuses a filing that names no export, or one that is no longer the quarter's. */
+async function filedRecordIds(body: FilingBody): Promise<string[]> {
+  if (!body.exportedAt) {
+    throw new OpsRefusal(
+      "EXPORT_REQUIRED",
+      "Name the return export that was filed.",
+      400,
+    );
+  }
+  const coverage = await readTdsReturnCoverage(
+    body.financialYear,
+    body.quarter,
+  );
+  if (!coverage) {
+    throw new OpsRefusal(
+      "EXPORT_MISSING",
+      "This quarter has no return export yet. Run the TDS return draft job, file its CSV, then record the filing.",
+    );
+  }
+  if (coverage.exportedAt !== body.exportedAt) {
+    throw new OpsRefusal(
+      "EXPORT_REPLACED",
+      "A newer return export replaced this one. Reload, check which CSV was filed, then record the filing.",
+    );
+  }
+  return coverage.recordIds;
+}
+
+function requireFilingAdmin(role: string): void {
+  if (role !== "ADMIN") {
+    throw new OpsRefusal(
+      "FORBIDDEN",
+      "Only administrators can record TDS filings",
+      403,
+    );
+  }
+  if (!ENABLE_TDS_ADMIN_VIEW) {
+    throw new OpsRefusal("NOT_FOUND", "Not found", 404);
+  }
+}
+
+/** Each request's export, read from storage in the precheck so that no transaction waits on it. */
+const exportedIds = new WeakMap<FilingBody, string[]>();
+
 export const POST = withOpsAction(
   "tds.read",
   "tds.filing.record",
-  TdsFilingShape,
+  tdsFilingShape,
   {
     mode: "tx",
-    run: async (tx, { body, actor }) => {
-      if (actor.role !== "ADMIN") {
-        throw new OpsRefusal(
-          "FORBIDDEN",
-          "Only administrators can record TDS filings",
-          403,
-        );
-      }
-      if (!ENABLE_TDS_ADMIN_VIEW) {
-        throw new OpsRefusal("NOT_FOUND", "Not found", 404);
-      }
-
+    run: async (tx, { body }) => {
       const {
         financialYear,
         quarter,
@@ -496,10 +542,9 @@ export const POST = withOpsAction(
         bsrCode,
         ackNumber,
         certificateNumber,
-        isReportedInForm26Q,
       } = body;
 
-      const markFiled = isReportedInForm26Q ?? Boolean(ackNumber);
+      const markFiled = marksFiled(body);
 
       let effectiveFilingDate: Date | null = null;
       if (filingDate) {
@@ -554,7 +599,12 @@ export const POST = withOpsAction(
         recordsUpdated = res.count;
       } else if (markFiled && effectiveFilingDate) {
         const res = await tx.tDSRecord.updateMany({
-          where: { financialYear, quarter, isReportedInForm26Q: false },
+          where: {
+            id: { in: exportedIds.get(body) ?? [] },
+            financialYear,
+            quarter,
+            isReportedInForm26Q: false,
+          },
           data: {
             isReportedInForm26Q: true,
             form26QFilingDate: effectiveFilingDate,
@@ -564,11 +614,18 @@ export const POST = withOpsAction(
         recordsUpdated = res.count;
       }
 
+      const notCovered =
+        markFiled && !recordId ? unfiledBefore - recordsUpdated : 0;
+
       return {
         target: { kind: "TDSQuarter", id: `${financialYear}-Q${quarter}` },
         status: 200,
         response: {
-          message: `Updated ${recordsUpdated} TDS record(s) for ${financialYear} Q${quarter}`,
+          message:
+            `Updated ${recordsUpdated} TDS record(s) for ${financialYear} Q${quarter}` +
+            (notCovered > 0
+              ? `. ${notCovered} record(s) are not in that export and stay due.`
+              : ""),
           financialYear,
           quarter,
           recordsUpdated,
@@ -584,11 +641,20 @@ export const POST = withOpsAction(
           reportedInForm26Q: markFiled,
           ackNumber: ackNumber ?? null,
           recordId: recordId ?? null,
+          exportedAt: body.exportedAt ?? null,
         },
       };
     },
   },
-  { strictBody: true },
+  {
+    strictBody: true,
+    precheck: async ({ body, actor }) => {
+      requireFilingAdmin(actor.role);
+      if (marksFiled(body) && !body.recordId) {
+        exportedIds.set(body, await filedRecordIds(body));
+      }
+    },
+  },
 );
 
 export const PATCH = POST;

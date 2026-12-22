@@ -243,6 +243,7 @@ describe("reconcileOrgInvoicePayments", () => {
       kind: "captured",
       paymentId: "pay_a",
       amountPaise: 100_000,
+      startedAt: new Date("2026-03-31T18:20:00.000Z"),
     });
     const settled = {
       organizationId: "org-1",
@@ -267,6 +268,10 @@ describe("reconcileOrgInvoicePayments", () => {
       gatewayPaymentId: "pay_a",
       gatewayOrderId: "order_a",
       capturedPaise: 100_000,
+      captureTime: {
+        kind: "payment_started",
+        at: new Date("2026-03-31T18:20:00.000Z"),
+      },
       notesOrganizationId: "org-1",
     });
     expect(mockReadHolding).toHaveBeenCalledWith("order_a", 5_000);

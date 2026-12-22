@@ -23,6 +23,8 @@
  * Pure module (no Prisma import) so it stays unit-testable under jsdom.
  */
 
+import { z } from "zod";
+
 import { escapeCsvField } from "@/lib/csv/keyset-export";
 
 /** Which rail a deductee sits on. The two never share an identifier space. */
@@ -144,6 +146,21 @@ export function tdsReturnCsvStoragePath(
   quarter: number,
 ): string {
   return `compliance/tds/${financialYear}-Q${quarter}.csv`;
+}
+
+/** The records one export read, stored beside its CSV: recording a filing marks these and no others. */
+export const tdsReturnCoverageSchema = z.object({
+  /** When the export read them; it names the export a filing is recorded for. */
+  exportedAt: z.string().datetime(),
+  recordIds: z.array(z.string().uuid()),
+});
+export type TdsReturnCoverage = z.infer<typeof tdsReturnCoverageSchema>;
+
+export function tdsReturnCoverageStoragePath(
+  financialYear: string,
+  quarter: number,
+): string {
+  return `compliance/tds/${financialYear}-Q${quarter}.records.json`;
 }
 
 export function buildTdsReturnDraft(

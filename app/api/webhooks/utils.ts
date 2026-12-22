@@ -102,6 +102,7 @@ import {
   applyOrgInvoiceCapture,
   attemptSettledInvoiceNotices,
 } from "@/lib/payments/billing/org-invoice-settlement";
+import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
 import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
@@ -198,6 +199,8 @@ export async function handleOrgPaymentSuccess(
   gatewayAmountPaise?: number,
   /** The gateway order the capture was taken on, recorded on a parked invoice capture. */
   gatewayOrderId?: string,
+  /** What the door knows of when the gateway took the money; it dates an invoice receipt. */
+  captureTime: CaptureTimeEvidence = { kind: "payment_started" },
 ): Promise<void> {
   // credit_purchase settles the WalletTopUp via `confirmTopUp` from
   // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
@@ -415,6 +418,7 @@ export async function handleOrgPaymentSuccess(
         gatewayPaymentId: razorpayPaymentId,
         gatewayOrderId: gatewayOrderId ?? null,
         capturedPaise: gatewayAmountPaise,
+        captureTime,
         notesOrganizationId: organizationId ?? null,
       }),
     );
