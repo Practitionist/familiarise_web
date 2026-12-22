@@ -79,6 +79,8 @@ export async function calculateAmountAndValidate(
     let amount = 0;
     let plan;
     let classSessionsQuoted: number | null = null;
+    /** The session numbers a class seat sold now would store; null for any other type. */
+    let classSessionsOnSale: number[] | null = null;
     let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
 
@@ -379,6 +381,7 @@ export async function calculateAmountAndValidate(
         );
         amount = enrolment.basePaise;
         classSessionsQuoted = enrolment.remaining;
+        classSessionsOnSale = enrolment.soldOrdinals;
         break;
       }
 
@@ -516,6 +519,7 @@ export async function calculateAmountAndValidate(
       consulteeBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
       classSessionsQuoted,
+      classSessionsOnSale,
       subscriptionSchedulingPeriod,
       attributionSource: attribution.source,
       attributionReferralId: attribution.referralId,

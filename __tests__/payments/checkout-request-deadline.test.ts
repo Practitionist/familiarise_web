@@ -72,6 +72,10 @@ jest.mock("../../lib/payments/checkout/order-reuse", () => ({
   findReusablePendingOrderPayment: (...a: unknown[]) =>
     findReusablePendingOrderPayment(...a),
   releaseSupersededHolds: (...a: unknown[]) => releaseSupersededHolds(...a),
+  ownOpenOrderSubscriptionIds: jest.fn(async () => []),
+}));
+jest.mock("../../lib/payments/checkout/handlers/webinar", () => ({
+  assertWebinarOnSale: jest.fn(),
 }));
 jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   ensurePlatformCancellationPolicy: jest.fn(async () => {

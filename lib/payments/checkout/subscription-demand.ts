@@ -1,5 +1,5 @@
 // A subscription purchase's resolved terms and the bounds on it (the buyer's
-// own live plan, the expert's demand), shared by the pre-mint check and the
+// own live plan, the expert's demand), shared by the pre-release check and the
 // authoritative check in the commit.
 
 import type { Tx } from "@/lib/prisma";
@@ -36,6 +36,8 @@ export async function resolveSubscriptionPurchase(
   data: CheckoutInput,
   learnerProfileId: string,
   precomputedSchedulingPeriod?: { startsAt: Date; endsAt: Date } | null,
+  /** The buyer's own open plans this checkout is about to release; none once they are released. */
+  replacedSubscriptionIds: readonly string[] = [],
 ) {
   const plan = await db.mentorshipPlan.findUnique({
     where: { id: data.planId },
@@ -55,6 +57,7 @@ export async function resolveSubscriptionPurchase(
     data.renewsSubscriptionId,
     learnerProfileId,
     plan.id,
+    replacedSubscriptionIds,
   );
 
   // The persisted window is the first cycle; a client end is ignored. A
@@ -87,6 +90,7 @@ export async function resolveSubscriptionPurchase(
   return {
     plan,
     priorSubscription,
+    replacedSubscriptionIds,
     schedulingTimezone,
     startDate,
     endDate,
@@ -97,21 +101,26 @@ export async function resolveSubscriptionPurchase(
 /**
  * Refuses a buyer whose live subscription to this plan still has sessions to
  * schedule (409 `SUBSCRIPTION_ALREADY_ACTIVE`); a spent one, or the one being
- * renewed, lets the plan be bought again.
+ * renewed or replaced, lets the plan be bought again.
  */
 export async function assertPlanNotHeldWithSessionsLeft(
   db: Tx,
   purchase: SubscriptionPurchase,
   learnerProfileId: string,
 ): Promise<void> {
-  const { plan, priorSubscription } = purchase;
+  const { plan, priorSubscription, replacedSubscriptionIds } = purchase;
   const liveRows = await db.mentorship.findMany({
     where: {
       mentorshipPlanId: plan.id,
       requestedById: learnerProfileId,
       deletedAt: null,
       status: { in: LIVE_SUBSCRIPTION_STATUSES },
-      ...(priorSubscription ? { id: { not: priorSubscription.id } } : {}),
+      id: {
+        notIn: [
+          ...replacedSubscriptionIds,
+          ...(priorSubscription ? [priorSubscription.id] : []),
+        ],
+      },
     },
     relationLoadStrategy: "join",
     select: {
@@ -178,10 +187,11 @@ export async function assertSubscriptionDemandRoom(
   purchase: SubscriptionPurchase,
   learnerProfileId: string,
 ): Promise<void> {
-  const { plan, priorSubscription, terms } = purchase;
+  const { plan, priorSubscription, replacedSubscriptionIds, terms } = purchase;
   await assertPlanClientRoom(db, {
     expertProfileId: plan.expertProfileId,
     learnerProfileId,
+    excludeSubscriptionIds: replacedSubscriptionIds,
   });
 
   // A thin first week still sells: the buyer was shown the room-for-N notice.
@@ -198,7 +208,10 @@ export async function assertSubscriptionDemandRoom(
     weeks: 1,
     countBookings: true,
     planDemand: {
-      excludeSubscriptionIds: priorSubscription ? [priorSubscription.id] : [],
+      excludeSubscriptionIds: [
+        ...replacedSubscriptionIds,
+        ...(priorSubscription ? [priorSubscription.id] : []),
+      ],
     },
   });
   if (firstWeekPlaceable(firstWeek) === 0) {
