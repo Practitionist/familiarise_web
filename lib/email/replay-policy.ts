@@ -36,20 +36,15 @@ export const EMAIL_REPLAY_EXPLANATIONS: Record<EmailReplayRefusal, string> = {
 /** A message whose template threw: a body-less row that records the miss and never sends. */
 export const RENDER_FAILED = "review:render_failed";
 
-/** `lastError` prefix of a credential send Resend may have accepted: dead-lettered, never replayed. */
-export const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
-
 /**
  * Expected outcomes, not failures: they never page and never count as dead
  * letters. `stopped:` is credential mail not sent while sending was stopped;
- * staff hear of the stop once, not of each message. `capped:` is an
- * organisation invitation over its organisation's daily email limit.
+ * staff hear of the stop once, not of each message.
  */
 export const EXPECTED_REFUSAL_PREFIXES = [
   "policy:",
   "suppressed:",
   "stopped:",
-  "capped:",
 ] as const;
 
 /** Why an operator may not requeue this row as-is; null when a replay is safe. */

@@ -83,8 +83,8 @@ import {
   emailPolicyRefusal,
   type EmailPolicyReader,
 } from "@/lib/email/delivery-policy";
+import { DELIVERY_UNCONFIRMED } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
-import { DELIVERY_UNCONFIRMED } from "@/lib/email/replay-policy";
 import {
   confirmDispatch,
   endSendingStop,
