@@ -22,14 +22,15 @@ import {
   buildTdsReturnCsv,
   buildTdsReturnDraft,
   closedIndianFyQuarterOf,
+  nextTdsReturnCsvPath,
   tdsDeducteeKey,
   tdsReturnCoverageStoragePath,
-  tdsReturnCsvStoragePath,
   type TdsDeducteeType,
   type TdsReturnCoverage,
   type TdsReturnSourceRow,
 } from "@/lib/compliance/tds-return";
 import { equivalentTdsSections } from "@/lib/compliance/tds";
+import { readTdsReturnCoverage } from "@/lib/backoffice/tds-quarter";
 import { decryptPAN } from "@/lib/payments/tax/pan-crypto";
 import { uploadPrivateFinanceObject } from "@/lib/storage/private-finance-object";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
@@ -525,7 +526,7 @@ export async function runTdsReturnDraftExport(
   warnings: string[];
   storagePath: string;
 }> {
-  // Fail-closed: two runs at once could pair one run's CSV with the other's record ids.
+  // Fail-closed: two runs at once would write to the same CSV.
   return await withCronLock(
     "tds-26q-draft-export",
     { failMode: "closed" },
@@ -617,7 +618,12 @@ export async function runTdsReturnDraftExport(
       }
 
       // ---- Full-PAN CSV → private bucket -----------------------------
-      const storagePath = tdsReturnCsvStoragePath(financialYear, quarter);
+      const current = await readTdsReturnCoverage(financialYear, quarter);
+      const storagePath = nextTdsReturnCsvPath(
+        financialYear,
+        quarter,
+        current?.csvPath ?? null,
+      );
       signal.throwIfAborted();
       await uploadPrivateFinanceObject({
         storagePath,
@@ -627,10 +633,11 @@ export async function runTdsReturnDraftExport(
         ),
         contentType: "text/csv; charset=utf-8",
       });
-      // After the CSV: a run that stops in between leaves the older list, so a
-      // filing marks fewer records than the CSV holds, never more.
+      // Written last: until it names the new CSV, the previous export stays the
+      // one that is downloaded and filed.
       const coverage: TdsReturnCoverage = {
         exportedAt,
+        csvPath: storagePath,
         recordIds: records.flatMap((r) =>
           r.isReportedInForm26Q || !deducteeOf(r) ? [] : [r.id],
         ),

@@ -200,7 +200,7 @@ export async function handleOrgPaymentSuccess(
   /** The gateway order the capture was taken on, recorded on a parked invoice capture. */
   gatewayOrderId?: string,
   /** What the door knows of when the gateway took the money; it dates an invoice receipt. */
-  captureTime: CaptureTimeEvidence = { kind: "payment_started" },
+  captureTime?: CaptureTimeEvidence,
 ): Promise<void> {
   // credit_purchase settles the WalletTopUp via `confirmTopUp` from
   // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
@@ -418,7 +418,7 @@ export async function handleOrgPaymentSuccess(
         gatewayPaymentId: razorpayPaymentId,
         gatewayOrderId: gatewayOrderId ?? null,
         capturedPaise: gatewayAmountPaise,
-        captureTime,
+        captureTime: captureTime ?? { kind: "payment_started" },
         notesOrganizationId: organizationId ?? null,
       }),
     );

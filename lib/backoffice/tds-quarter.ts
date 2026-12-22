@@ -442,7 +442,7 @@ export async function readDueQuarters(
   );
 }
 
-/** The records the quarter's current return export holds; null when none was made. */
+/** The quarter's current return export: its CSV and the records in it; null when none was made. */
 export async function readTdsReturnCoverage(
   financialYear: string,
   quarter: number,

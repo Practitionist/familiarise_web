@@ -283,6 +283,24 @@ async function quarterView(
   });
 }
 
+/** The return export a filing of the quarter is recorded for. */
+async function exportView(fy: string, searchParams: URLSearchParams) {
+  const quarter = tdsQuarterSchema.safeParse(searchParams.get("quarter"));
+  if (!quarter.success) {
+    return NextResponse.json(
+      { error: "Invalid query parameters", details: quarter.error.issues },
+      { status: 400 },
+    );
+  }
+  const coverage = await readTdsReturnCoverage(fy, quarter.data);
+  return NextResponse.json({
+    export: coverage && {
+      exportedAt: coverage.exportedAt,
+      recordCount: coverage.recordIds.length,
+    },
+  });
+}
+
 export async function GET(req: NextRequest) {
   const gated = notFoundIfGated();
   if (gated) return gated;
@@ -329,23 +347,7 @@ export async function GET(req: NextRequest) {
       return await quarterView(fy, searchParams, showPii, session);
     }
 
-    // The return export a filing of the quarter is recorded for.
-    if (view === "export") {
-      const quarter = tdsQuarterSchema.safeParse(searchParams.get("quarter"));
-      if (!quarter.success) {
-        return NextResponse.json(
-          { error: "Invalid query parameters", details: quarter.error.issues },
-          { status: 400 },
-        );
-      }
-      const coverage = await readTdsReturnCoverage(fy, quarter.data);
-      return NextResponse.json({
-        export: coverage && {
-          exportedAt: coverage.exportedAt,
-          recordCount: coverage.recordIds.length,
-        },
-      });
-    }
+    if (view === "export") return await exportView(fy, searchParams);
 
     // Closed quarters of any year with no filing recorded, oldest first.
     if (view === "due") {
@@ -576,6 +578,7 @@ export const POST = withOpsAction(
       });
 
       let recordsUpdated = 0;
+      let notCovered = 0;
 
       if (recordId) {
         const rowPatch: {
@@ -612,10 +615,11 @@ export const POST = withOpsAction(
           },
         });
         recordsUpdated = res.count;
+        // Read after the update, so records a filing made at the same time are not counted.
+        notCovered = await tx.tDSRecord.count({
+          where: { financialYear, quarter, isReportedInForm26Q: false },
+        });
       }
-
-      const notCovered =
-        markFiled && !recordId ? unfiledBefore - recordsUpdated : 0;
 
       return {
         target: { kind: "TDSQuarter", id: `${financialYear}-Q${quarter}` },

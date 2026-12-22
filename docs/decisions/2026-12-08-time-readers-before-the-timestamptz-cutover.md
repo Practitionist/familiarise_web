@@ -40,7 +40,7 @@ The nine calendar fields are `User.dateOfBirth`, `WorkExperience.startDate` and 
 
 Worked example: a PO valid until 31 December holds `2026-12-31T00:00Z`, or `2026-12-31` as a `DATE`. At 17:30 IST on 31 December (12:00 UTC) `istCalendarDay` is `2026-12-31T00:00Z`, so the PO draws. At 01:30 IST on 1 January (20:00 UTC on 31 December) it is `2027-01-01T00:00Z`, so the PO has lapsed.
 
-The gateway capture writes `OrganizationInvoiceReceipt.receivedOn` as `istCalendarDay` of the gateway's capture time (`captureInstant`, `lib/payments/billing/org-invoice-settlement.ts`), and `recordBankTransferReceipt` stores the typed day.
+The gateway capture writes `OrganizationInvoiceReceipt.receivedOn` as `istCalendarDay` of the gateway's time for the payment (`captureInstant`: the signed capture event, else the payment's start; `lib/payments/billing/org-invoice-settlement.ts`), and `recordBankTransferReceipt` stores the typed day.
 
 ### Reporting months are IST calendar months
 

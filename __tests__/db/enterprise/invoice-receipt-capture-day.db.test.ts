@@ -5,6 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import { newId } from "../../../lib/ids/new-id";
 import prisma from "../../../lib/prisma";
 import { seedUser } from "../seed";
 import {
@@ -68,7 +69,7 @@ beforeAll(async () => {
 
 /** An ISSUED ₹1,180 invoice whose open order the payer paid at `startedAt`. */
 async function paidOrder(startedAt: Date) {
-  const orgId = randomUUID();
+  const orgId = newId();
   const orderId = `order_${randomUUID().replaceAll("-", "").slice(0, 14)}`;
   const account = await prisma.billingAccount.create({
     data: {

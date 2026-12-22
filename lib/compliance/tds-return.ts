@@ -136,25 +136,29 @@ export function tdsDeducteeKey(
   return `${deducteeType}:${deducteeId}`;
 }
 
-/**
- * Where the quarter's full-PAN CSV lives in the private bucket. The export job
- * writes it and the admin route signs it, so the path is derived once here
- * rather than spelled out twice.
- */
-export function tdsReturnCsvStoragePath(
-  financialYear: string,
-  quarter: number,
-): string {
-  return `compliance/tds/${financialYear}-Q${quarter}.csv`;
-}
-
-/** The records one export read, stored beside its CSV: recording a filing marks these and no others. */
+/** The current return export of a quarter: written after its CSV, it names that CSV and the records in it. */
 export const tdsReturnCoverageSchema = z.object({
   /** When the export read them; it names the export a filing is recorded for. */
   exportedAt: z.string().datetime(),
+  csvPath: z.string().min(1),
   recordIds: z.array(z.string().uuid()),
 });
 export type TdsReturnCoverage = z.infer<typeof tdsReturnCoverageSchema>;
+
+/**
+ * Where a run writes the quarter's full-PAN CSV: whichever of two objects the
+ * current export does not name, so a run that stops partway leaves that export
+ * whole and no more than two files ever hold a quarter's PANs.
+ */
+export function nextTdsReturnCsvPath(
+  financialYear: string,
+  quarter: number,
+  currentCsvPath: string | null,
+): string {
+  const slot = (name: "a" | "b") =>
+    `compliance/tds/${financialYear}-Q${quarter}.${name}.csv`;
+  return currentCsvPath === slot("a") ? slot("b") : slot("a");
+}
 
 export function tdsReturnCoverageStoragePath(
   financialYear: string,
