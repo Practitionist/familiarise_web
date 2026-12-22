@@ -38,6 +38,8 @@ import { KIND_LABEL } from "./AppointmentRow";
 import { RowPrimaryAction } from "./RowPrimaryAction";
 import { SessionTimeline } from "./SessionTimeline";
 import { CounterpartAvatar } from "./CounterpartAvatar";
+import { clockTime, timeRangeParts } from "@/lib/time/time-range";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /** The note a row with no live session shows in place of its timeline. */
 const NO_SESSION_NOTE: Partial<Record<NeedsActionReason, string>> = {
@@ -103,6 +105,7 @@ export function AppointmentSheet({
 }: AppointmentSheetProps) {
   const router = useRouter();
   const format = useZonedFormat();
+  const { zone } = useZoneClock();
   if (!vm) return null;
 
   const action = adapter.primaryAction(vm);
@@ -113,6 +116,10 @@ export function AppointmentSheet({
   const anchorSession = vm.nextAt
     ? vm.occurrences.find((s) => s.startsAt.getTime() === vm.nextAt?.getTime())
     : undefined;
+  const hours =
+    vm.nextAt && anchorSession?.endsAt
+      ? timeRangeParts(vm.nextAt, anchorSession.endsAt, zone)
+      : null;
   const anchorDeliberatelyEnded = anchorSession
     ? isDeliberateEnd({
         endedAt: anchorSession.meetingEndedAt,
@@ -190,11 +197,12 @@ export function AppointmentSheet({
                 </p>
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium text-foreground tabular-nums">
-                    {format(vm.nextAt, "EEE, d MMM yyyy · h:mm a")}
-                    {anchorSession?.endsAt && (
+                    {format(vm.nextAt, "EEE, d MMM yyyy")} ·{" "}
+                    {hours?.from ?? clockTime(vm.nextAt, zone)}
+                    {hours && (
                       <span className="text-muted-foreground font-normal">
                         {" – "}
-                        {format(anchorSession.endsAt, "h:mm a")}
+                        {hours.to}
                       </span>
                     )}
                   </p>

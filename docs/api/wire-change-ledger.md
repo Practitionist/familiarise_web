@@ -907,6 +907,15 @@ Nothing is renamed and nothing is removed. The grid read counts one more kind of
 
 A client that validates slot picks against this read needs no change: the server already refused these times at save.
 
+### 6.30 Checkout ids are checked, and the mentorship checkout read names a plan the buyer already has (`claude/own-open-checkout`)
+
+Nothing is renamed. A client that sends real ids and ignores unknown keys needs no change; one that sells mentorships should show `alreadyHeld` in place of its Pay button.
+
+| Route or reader                                                                                                                                                          | Dir | Old                                                                                                                                                                 | New                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/checkout`, `POST /api/checkout/own-open-order`, `POST /api/payments/discounts/validate` (`checkout`, `expertProfileId`), `GET /api/checkout/referral-pricing` | req | any text for `planId`, `eventId`, `organizationId`, `renewsSubscriptionId`, the two availability window ids and `expertProfileId`; a malformed one could answer 500 | a uuid, otherwise 400                                                                                                                        |
+| `GET /api/plans/subscriptions/[subscriptionPlanId]/feasibility`                                                                                                          | res | (absent)                                                                                                                                                            | `alreadyHeld`: checkout's `SUBSCRIPTION_ALREADY_ACTIVE` sentence when the viewer paid for this plan and it has sessions left, otherwise null |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

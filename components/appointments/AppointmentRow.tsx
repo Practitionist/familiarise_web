@@ -12,16 +12,13 @@ import { listedAt, noSessionLabel } from "@/lib/appointments/bucket";
 import { groupProgressLabel } from "@/lib/appointments/class-progress";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
-import {
-  formatInViewerZone,
-  zoneLabel,
-  type ViewerZone,
-} from "@/lib/time/viewer-zone";
+import { type ViewerZone, formatForViewer } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
 import { formatRole } from "@/components/collaborators/format";
 import { RowPrimaryAction } from "./RowPrimaryAction";
 import { RowOverflowMenu } from "./RowOverflowMenu";
 import { CounterpartAvatar } from "./CounterpartAvatar";
+import { timeRangeParts } from "@/lib/time/time-range";
 
 export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
@@ -68,17 +65,21 @@ export function AppointmentRow({
 
   // An open move keeps its session's time until answered; the chip says "Being moved".
   const shownAt = listedAt(vm);
-  const timeLabel = shownAt
-    ? formatInViewerZone(shownAt, viewerZone.zone, "h:mm a")
-    : noSessionLabel(vm.needsActionReason);
   const endOfAnchor = shownAt
     ? vm.occurrences.find(
         (s) => s.startsAt.getTime() === shownAt.getTime() && s.endsAt,
       )?.endsAt
     : null;
-  // Labelled only when the zone is not the viewer's own (a fallback zone).
-  const zoneSuffix =
-    shownAt && !viewerZone.own ? ` ${zoneLabel(shownAt, viewerZone.zone)}` : "";
+  // Labelled when the zone is not the viewer's own (a fallback zone), or the clocks repeat this time.
+  const hours =
+    shownAt && endOfAnchor
+      ? timeRangeParts(shownAt, endOfAnchor, viewerZone.zone, {
+          named: !viewerZone.own,
+        })
+      : null;
+  const timeLabel = shownAt
+    ? (hours?.from ?? formatForViewer(shownAt, viewerZone, "h:mm a"))
+    : noSessionLabel(vm.needsActionReason);
 
   const open = onOpen ? () => onOpen(vm) : undefined;
 
@@ -170,15 +171,10 @@ export function AppointmentRow({
         <div className="text-right shrink-0">
           <p className="text-sm font-medium text-foreground tabular-nums">
             {timeLabel}
-            {endOfAnchor && (
+            {hours && (
               <span className="text-muted-foreground font-normal">
                 {" – "}
-                {formatInViewerZone(endOfAnchor, viewerZone.zone, "h:mm a")}
-              </span>
-            )}
-            {zoneSuffix && (
-              <span className="text-muted-foreground font-normal">
-                {zoneSuffix}
+                {hours.to}
               </span>
             )}
           </p>

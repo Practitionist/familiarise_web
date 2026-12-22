@@ -463,7 +463,7 @@ export function TimePicker({
       focus={focus}
       viewerZone={listZone}
       showZoneSwitch={false}
-      zoneSlot={zoneLine}
+      zoneSwitch={display}
       contextChips={gridContextChips}
       warnings={warnings}
       requestedSlots={requestedSlots}

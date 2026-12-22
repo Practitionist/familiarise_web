@@ -240,8 +240,8 @@ const orderMinted = answer(200, {
 });
 const seatCheckout = {
   appointmentType: "WEBINAR",
-  planId: "wplan-1",
-  eventId: "evt-1",
+  planId: "0196f0a0-0000-7000-8000-000000000001",
+  eventId: "0196f0a0-0000-7000-8000-000000000002",
 } as CheckoutInput;
 
 /** Two Pay presses on one mount, with `between` run after the first; returns the keys each POST sent. */

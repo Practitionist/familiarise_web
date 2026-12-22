@@ -12,8 +12,8 @@ import {
   draftEventLabel,
   type CellView,
 } from "@/lib/scheduling/week-grid-model";
-import { formatClockTime } from "@/lib/time/display";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
+import { timeRange } from "@/lib/time/time-range";
 
 /** The states drawn as blocks; every other state stays a per-cell fill. */
 export const BLOCK_STATES: ReadonlySet<SlotStatusKey> = new Set<SlotStatusKey>([
@@ -113,7 +113,12 @@ export function buildGridBlocks(
         statusKey: open.paintKey,
         isRequested: open.first.isRequested,
         label: blockLabel(open.first),
-        timeLabel: `${formatClockTime(new Date(open.first.startMs), { zone })}–${formatClockTime(new Date(open.last.endMs), { zone })}`,
+        timeLabel: timeRange(
+          new Date(open.first.startMs),
+          new Date(open.last.endMs),
+          zone,
+          { clock: "grid" },
+        ),
       });
       open = null;
     };

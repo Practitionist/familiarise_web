@@ -15,7 +15,7 @@ import DetailPageClient from "./DetailPageClient";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
 import { getSession } from "@/lib/auth-server";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
-import { DisplayZoneProvider } from "@/lib/time/zoned-format";
+import { SwitchableZoneProvider } from "@/lib/time/zoned-format";
 
 type PageProps = {
   params: Promise<{ consultantId: string; appointmentId: string }>;
@@ -86,13 +86,13 @@ export default async function AppointmentDetailPage({
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <DisplayZoneProvider zone={viewerZone.zone}>
+      <SwitchableZoneProvider zone={viewerZone.zone}>
         <DetailPageClient
           consultantId={consultantId}
           appointmentId={appointmentId}
           operatorView={access.isInspecting}
         />
-      </DisplayZoneProvider>
+      </SwitchableZoneProvider>
     </HydrationBoundary>
   );
 }

@@ -25,7 +25,7 @@ import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 import DetailPageClient from "./DetailPageClient";
 import { DelivererDetailClient } from "./DelivererDetailClient";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
-import { DisplayZoneProvider } from "@/lib/time/zoned-format";
+import { SwitchableZoneProvider } from "@/lib/time/zoned-format";
 import { OrgActorDetail, type OrgActorDetailProps } from "./OrgActorDetail";
 import { orgActorStatusFacts } from "@/lib/appointments/org-actor-status";
 
@@ -167,28 +167,28 @@ export default async function OrgAppointmentDetailPage({
       appointment.participants.some((seat) => seat.userId === userId));
   if (owns) {
     return (
-      <DisplayZoneProvider zone={viewerZone.zone}>
+      <SwitchableZoneProvider zone={viewerZone.zone}>
         <DetailPageClient
           orgId={orgId}
           appointmentId={appointmentId}
           consulteeId={profile.id}
           readOnly={suspended}
         />
-      </DisplayZoneProvider>
+      </SwitchableZoneProvider>
     );
   }
 
   // 2. The caller delivers it (plan consultant or accepted collaborator).
   if (expertProfile && appointmentViewerSides(userId, detail).asConsultant) {
     return (
-      <DisplayZoneProvider zone={viewerZone.zone}>
+      <SwitchableZoneProvider zone={viewerZone.zone}>
         <DelivererDetailClient
           orgId={orgId}
           appointmentId={appointmentId}
           consultantId={expertProfile.id}
           readOnly={suspended}
         />
-      </DisplayZoneProvider>
+      </SwitchableZoneProvider>
     );
   }
 
