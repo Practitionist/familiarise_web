@@ -9,7 +9,7 @@ Editor facts for every case here (verified in code):
 - New offerings open at `/dashboard/consultant/[cid]/offerings/{consultation|subscription|webinar|class}/new`. The footer has **Save draft** and **Publish** (Publish reads **Save changes** once published).
 - Toasts: "Offering published" / "It's now visible to buyers."; "Draft saved" / "Only you can see this until you publish it."; failures "Couldn't publish" / "Couldn't save" with the server's sentence.
 - Required on every type: Title, Description, Topics, Learning outcomes, level/language. Prefix every title with `qa-S-nn`.
-- Consultation: "Price (₹)" ("Use ₹0 for a free offering.") and "Duration (hours)" (0.5 steps, up to 8).
+- Consultation: "Price (₹)" ("The lowest price at this length is ₹999." for 60 minutes; it follows the length typed) and "Duration (hours)" (0.5 steps, up to 8).
 - Subscription: "Sessions per week" (1–7), "Session duration (hours)" (30 min–4 h), "Plan length" (presets 4/8/12/26/52 weeks or "Custom number of weeks"), Trial section ("Offer a trial session", "Trial length (minutes)" 15–120 in 15-min steps, "Trial price (₹)" in whole rupees).
 - The subscription publish path runs the feasibility gate (`planPublishFeasibility`, 4 weeks of published hours, 1 session a day, headroom 1.25×). A refusal is 422 `PLAN_NOT_FEASIBLE`; a success returns `feasibilityWarnings` in the JSON. **No editor component reads `feasibilityWarnings`**, so the expert never sees them: check the network panel on every subscription save and report the missing UI.
 
