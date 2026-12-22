@@ -95,6 +95,8 @@ function row(kind: ChatChannelKind, extra: Record<string, unknown> = {}) {
     frozenAt: null,
     frozenReason: null,
     purgedAt: null,
+    purgeStartedAt: null,
+    purgeTaskId: null,
     streamCreatedAt: null,
     createdAt: daysAgo(400),
     ...extra,

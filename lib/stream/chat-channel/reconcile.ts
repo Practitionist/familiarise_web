@@ -30,6 +30,12 @@ import {
   STREAM_BATCH_LIMIT,
   STREAM_QUERY_CHANNELS_LIMIT,
 } from "@/lib/stream/batch";
+import {
+  readStreamDeletionTask,
+  startChannelHardDelete,
+  STREAM_TASK_POLL_MS,
+  streamHoldsDeletedChannel,
+} from "@/lib/stream/deletion-task";
 import { isSupportStreamUser } from "@/lib/stream/support-user";
 import { sendSystemMessage } from "@/lib/stream/system-message";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
@@ -77,7 +83,10 @@ export interface ChatReconcileResult {
   channelsCreated: number;
   channelsFrozen: number;
   channelsUnfrozen: number;
+  /** Channels whose hard delete Stream confirmed this run. */
   channelsPurged: number;
+  /** Hard deletes Stream has accepted and not yet finished. */
+  purgesPending: number;
   /** Direct chats with an erased side that the ledger does not yet hold read-only, after the run. */
   erasedAwaitingFreeze: number;
   /** Why the run stopped before its limit, when it did. */
@@ -99,6 +108,7 @@ function emptyResult(): ChatReconcileResult {
     channelsFrozen: 0,
     channelsUnfrozen: 0,
     channelsPurged: 0,
+    purgesPending: 0,
     erasedAwaitingFreeze: 0,
     errors: [],
   };
@@ -138,8 +148,11 @@ async function requirePairLive(tx: Tx, row: ChatChannelRecord): Promise<void> {
   }
 }
 
+const sameInstant = (a: Date | null, b: Date | null) =>
+  a?.getTime() === b?.getTime();
+
 /**
- * Runs `fn` holding the row's lock at the revision this run read. Reopening a
+ * Runs `fn` holding the row's lock at the revision and delete this run read. Reopening a
  * channel and the purge's final check and delete both take it, so neither runs
  * inside the other. A DM made writable (`pairLive`) also needs both people
  * unerased. Lock order: the pair's `User` rows by id, then the `ChatChannel` row.
@@ -153,12 +166,17 @@ async function underRowLock<T>(
     async (tx) => {
       if (pairLive) await requirePairLive(tx, row);
       const [locked] = await tx.$queryRaw<
-        { revision: number; purgedAt: Date | null }[]
-      >`SELECT "revision", "purgedAt" FROM "ChatChannel" WHERE "id" = ${row.id} FOR UPDATE`;
+        Pick<
+          ChatChannelRecord,
+          "revision" | "purgedAt" | "purgeStartedAt" | "purgeTaskId"
+        >[]
+      >`SELECT "revision", "purgedAt", "purgeStartedAt", "purgeTaskId" FROM "ChatChannel" WHERE "id" = ${row.id} FOR UPDATE`;
       if (
         !locked ||
         locked.revision !== row.revision ||
-        locked.purgedAt !== null
+        !sameInstant(locked.purgedAt, row.purgedAt) ||
+        !sameInstant(locked.purgeStartedAt, row.purgeStartedAt) ||
+        locked.purgeTaskId !== row.purgeTaskId
       ) {
         throw new Moved();
       }
@@ -506,47 +524,150 @@ const lastMessageAt = (channel: Channel): Date | null => {
   return at ? new Date(String(at)) : null;
 };
 
-/** The settle of a row whose channel is gone. */
-function purgedOutcome(row: ChatChannelRecord, ctx: RunContext): Outcome {
+/** The settle of a row whose channel Stream confirmed gone. */
+function purgedOutcome(row: ChatChannelRecord): Outcome {
   return {
     streamCreatedAt: null,
-    purgedAt: row.purgedAt ?? ctx.now,
+    purgedAt: row.purgedAt,
     dueAt: null,
     frozen: null,
   };
 }
 
+/** The row at exactly the revision and delete this run read. */
+const readRowWhere = (row: ChatChannelRecord) => ({
+  id: row.id,
+  revision: row.revision,
+  purgedAt: row.purgedAt,
+  purgeStartedAt: row.purgeStartedAt,
+  purgeTaskId: row.purgeTaskId,
+});
+
+type PurgeChanges = Partial<ChatChannelRecord> & { dueAt?: Date };
+
+/** Records a step of the row's delete and returns the row as it now stands. */
+async function savePurge(
+  row: ChatChannelRecord,
+  changes: PurgeChanges,
+  db: Pick<Tx, "chatChannel"> = prisma,
+): Promise<ChatChannelRecord> {
+  const { count } = await db.chatChannel.updateMany({
+    where: readRowWhere(row),
+    data: changes,
+  });
+  if (count !== 1) throw new Moved();
+  return { ...row, ...changes };
+}
+
+const nextTaskPoll = () => new Date(Date.now() + STREAM_TASK_POLL_MS);
+
+/** Starts the hard delete and keeps the task to wait on. The caller holds the row's lock. */
+async function startPurgeTask(
+  row: ChatChannelRecord,
+  applied: PurgeChanges,
+  ctx: RunContext,
+  tx: Tx,
+): Promise<void> {
+  const purgeTaskId = await stream(ctx, () =>
+    startChannelHardDelete(cidOf(row)),
+  );
+  await savePurge(row, { ...applied, purgeTaskId, dueAt: nextTaskPoll() }, tx);
+  ctx.result.purgesPending++;
+}
+
 /**
- * Deletes a read-only channel past its retention date. Eligibility is read
- * fresh from Postgres, then the channel's state is read fresh from Stream
- * under the row lock, so a reopen or a newer message stops the delete.
+ * Finds out what became of a delete, for a channel Stream's query no longer
+ * returns or a row that started one. Returns the row to go on with, or null
+ * while Stream is still deleting. Only a completed task, or Stream holding the
+ * channel neither live nor deleted, confirms it.
  */
-async function purgeUnderLock(
+async function followPurge(
+  read: ChatChannelRecord,
+  channel: Channel | undefined,
+  ctx: RunContext,
+): Promise<ChatChannelRecord | null> {
+  let row = read;
+  const taskId = row.purgeTaskId;
+  if (taskId) {
+    const task = await stream(ctx, () => readStreamDeletionTask(taskId));
+    if (task.state === "running") {
+      await savePurge(row, { dueAt: nextTaskPoll() });
+      ctx.result.purgesPending++;
+      return null;
+    }
+    if (task.state === "completed" && !channel) return confirmPurged(row, ctx);
+    row = await savePurge(row, { purgeTaskId: null });
+    if (task.state === "failed") {
+      throw new Error(`Stream's delete task ${taskId} failed: ${task.cause}`);
+    }
+  }
+  if (channel) return row;
+  if (!row.purgeStartedAt) {
+    row = await savePurge(row, { purgeStartedAt: ctx.now });
+  }
+  const started = row;
+  // The lock waits for a delete another run is issuing, whose task this row then no longer matches.
+  const deleting = await underRowLock(started, async (tx) => {
+    const held = await stream(ctx, () =>
+      streamHoldsDeletedChannel(cidOf(started)),
+    );
+    if (held) await startPurgeTask(started, {}, ctx, tx);
+    return held;
+  });
+  return deleting ? null : confirmPurged(started, ctx);
+}
+
+async function confirmPurged(
   row: ChatChannelRecord,
   ctx: RunContext,
-): Promise<{ purged: true } | { purged: false; blockedUntil: Date | null }> {
+): Promise<ChatChannelRecord> {
+  const purged = await savePurge(row, {
+    purgedAt: ctx.now,
+    purgeStartedAt: null,
+    purgeTaskId: null,
+    streamCreatedAt: null,
+  });
+  if (row.streamCreatedAt) ctx.result.channelsPurged++;
+  return purged;
+}
+
+/**
+ * Starts the delete of a read-only channel past its retention date. Eligibility
+ * is read fresh from Postgres, then the channel's state is read fresh from
+ * Stream under the row lock, so a reopen or a newer message stops the delete.
+ * The start is committed before Stream is asked, so a lost task id is known.
+ */
+async function purgeUnderLock(
+  read: ChatChannelRecord,
+  ctx: RunContext,
+): Promise<
+  | { started: true }
+  | { started: false; row: ChatChannelRecord; blockedUntil: Date }
+> {
   const now = new Date();
-  const fresh = (await desiredChatChannelStates([row], now)).get(row.id);
+  const fresh = (await desiredChatChannelStates([read], now)).get(read.id);
   if (!fresh?.purgeAt || now < fresh.purgeAt) throw new Moved();
+  const row = await savePurge(read, {
+    purgeStartedAt: read.purgeStartedAt ?? now,
+    purgedAt: null,
+  });
   return underRowLock(row, async (tx) => {
     const current = (await readStreamChannels([row], ctx)).get(cidOf(row));
-    if (current) {
-      if (current.data?.frozen !== true) throw new Moved();
-      const blockedUntil = purgeBlockedUntil(lastMessageAt(current), now);
-      if (blockedUntil) return { purged: false as const, blockedUntil };
-      try {
-        await stream(ctx, () =>
-          getStreamChatClient().deleteChannels([cidOf(row)], {
-            hard_delete: true,
-          }),
-        );
-        ctx.result.channelsPurged++;
-      } catch (error) {
-        if (!isExpectedStreamError(error)) throw error;
-      }
-    }
-    await settle(row, fresh, purgedOutcome(row, ctx), ctx, tx);
-    return { purged: true as const };
+    if (current?.data?.frozen !== true) throw new Moved();
+    const blockedUntil = purgeBlockedUntil(lastMessageAt(current), now);
+    if (blockedUntil) return { started: false as const, row, blockedUntil };
+    const frozenReason = fresh.frozen ?? "DORMANT";
+    await startPurgeTask(
+      row,
+      {
+        dirtyAt: null,
+        frozenReason,
+        frozenAt: frozenSince(row, frozenReason, now),
+      },
+      ctx,
+      tx,
+    );
+    return { started: true as const };
   });
 }
 
@@ -645,10 +766,9 @@ async function settle(
   state: DesiredChatChannelState,
   outcome: Outcome,
   ctx: RunContext,
-  db: Pick<Tx, "chatChannel"> = prisma,
 ): Promise<boolean> {
-  const { count } = await db.chatChannel.updateMany({
-    where: { id: row.id, revision: row.revision },
+  const { count } = await prisma.chatChannel.updateMany({
+    where: readRowWhere(row),
     data: {
       dirtyAt: null,
       attempts: 0,
@@ -659,6 +779,8 @@ async function settle(
       frozenReason: outcome.frozen,
       frozenAt: frozenSince(row, outcome.frozen, ctx.now),
       purgedAt: outcome.purgedAt,
+      purgeStartedAt: null,
+      purgeTaskId: null,
       dueAt: outcome.dueAt,
       ...(row.kind === "DIRECT"
         ? {}
@@ -693,24 +815,31 @@ async function recordFailure(
 }
 
 async function reconcileOne(
-  row: ChatChannelRecord,
+  read: ChatChannelRecord,
   state: DesiredChatChannelState,
   channel: Channel | undefined,
   keep: Set<string>,
   ctx: RunContext,
 ): Promise<boolean> {
   const due = state.purgeAt !== null && ctx.now >= state.purgeAt;
+  let row = read;
+  // A delete in progress ends first: a channel created under its id could be deleted with the old one.
+  if (row.purgeStartedAt || (due && !channel && !row.purgedAt)) {
+    const followed = await followPurge(row, channel, ctx);
+    if (!followed) return true;
+    row = followed;
+  }
   // Past retention the channel is read-only whatever else holds, and its roster still applies now.
   const target: DesiredChatChannelState = due
     ? { ...state, frozen: state.frozen ?? "DORMANT" }
     : state;
   const live = await reconcileLive(row, channel, target, keep, ctx);
   if (!due || live.lastError) return settle(row, target, live, ctx);
-  if (!channel) return settle(row, target, purgedOutcome(row, ctx), ctx);
+  if (!channel) return settle(row, target, purgedOutcome(row), ctx);
   const purge = await purgeUnderLock(row, ctx);
-  if (purge.purged) return true;
+  if (purge.started) return true;
   // Only the delete waits for the newest message; the roster and the freeze are applied.
-  return settle(row, target, { ...live, dueAt: purge.blockedUntil }, ctx);
+  return settle(purge.row, target, { ...live, dueAt: purge.blockedUntil }, ctx);
 }
 
 async function keptByRow(
@@ -1024,6 +1153,8 @@ function pendingRecord(seed: ChatChannelSeed): ChatChannelRecord {
     frozenAt: null,
     frozenReason: null,
     purgedAt: null,
+    purgeStartedAt: null,
+    purgeTaskId: null,
     streamCreatedAt: null,
     createdAt: new Date(),
   };

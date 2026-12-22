@@ -68,6 +68,7 @@ import {
   desired,
   fakeChannel,
   fakes,
+  lockedRow,
   NOW,
   record,
   resetFakes,
@@ -98,7 +99,7 @@ describe("reconcileChatChannels", () => {
     expect(result.membersAdded).toBe(2);
     expect(mockUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "dm1", revision: 3 },
+        where: expect.objectContaining({ id: "dm1", revision: 3 }),
         data: expect.objectContaining({ dirtyAt: null, attempts: 0 }),
       }),
     );
@@ -318,10 +319,10 @@ describe("reconcileChatChannels", () => {
     expect(mockDeleteChannels).toHaveBeenCalledWith(["messaging:dm-old"], {
       hard_delete: true,
     });
-    expect(result.channelsPurged).toBe(1);
-    const youngSettle = mockUpdateMany.mock.calls.find(
-      ([a]) => a.where.id === "dm-young",
-    )![0];
+    expect(result).toMatchObject({ purgesPending: 1, channelsPurged: 0 });
+    const youngSettle = mockUpdateMany.mock.calls
+      .filter(([a]) => a.where.id === "dm-young")
+      .at(-1)![0];
     expect(youngSettle.data.purgedAt).toBeNull();
     expect(youngSettle.data.dueAt.getTime()).toBeGreaterThan(NOW + 178 * DAY);
   });
@@ -350,9 +351,7 @@ describe("deletion past 180 days", () => {
     expect(ch.removeMembers).toHaveBeenCalledWith([A, B]);
     expect(ch.data.frozen).toBe(true);
     expect(mockDeleteChannels).not.toHaveBeenCalled();
-    const settled = mockUpdateMany.mock.calls.find(
-      ([a]) => a.where.id === "dm1",
-    )![0];
+    const settled = mockUpdateMany.mock.calls.at(-1)![0];
     expect(settled.data.dueAt.getTime()).toBeGreaterThan(NOW + 178 * DAY);
   });
 
@@ -393,7 +392,7 @@ describe("deletion past 180 days", () => {
       last_message_at: new Date(NOW - 200 * DAY).toISOString(),
     });
     world([record("dm1")], { dm1: pastPurge() }, [old]);
-    fakes.lock.mockResolvedValue([{ revision: 4, purgedAt: null }]);
+    fakes.lock.mockResolvedValue([lockedRow("dm1", 4)]);
 
     await reconcileChatChannels();
 
@@ -414,7 +413,35 @@ describe("deletion past 180 days", () => {
     expect(mockDeleteChannels).toHaveBeenCalledWith(["messaging:dm1"], {
       hard_delete: true,
     });
-    expect(result.channelsPurged).toBe(1);
+    expect(result).toMatchObject({ purgesPending: 1, channelsPurged: 0 });
+  });
+});
+
+describe("a delete Stream reports failed", () => {
+  it("reaches the run's one reporter for every row, and the reporter once a run", async () => {
+    const waiting = { purgeStartedAt: new Date(NOW - DAY) };
+    const past = desired({ purgeAt: new Date(NOW - 1), exists: false });
+    world(
+      [
+        record("dm1", { ...waiting, purgeTaskId: "task-1" }),
+        record("dm2", { ...waiting, purgeTaskId: "task-2" }),
+      ],
+      { dm1: past, dm2: past },
+      [],
+    );
+    fakes.getTask.mockResolvedValue({ status: "failed" });
+
+    const result = await reconcileChatChannels();
+
+    const [reporter] = fakes.breakerReporters as {
+      add: jest.Mock;
+      flush: jest.Mock;
+    }[];
+    expect(reporter.add).toHaveBeenCalledTimes(2);
+    expect(reporter.flush).toHaveBeenCalledTimes(1);
+    expect(mockSentry).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ rowsFailed: 2, channelsPurged: 0 });
+    expect(mockDeleteChannels).not.toHaveBeenCalled();
   });
 });
 
@@ -430,7 +457,7 @@ describe("reopening", () => {
       { dm1: desired() },
       [ch],
     );
-    fakes.lock.mockResolvedValue([{ revision: 4, purgedAt: null }]);
+    fakes.lock.mockResolvedValue([lockedRow("dm1", 4)]);
 
     await reconcileChatChannels();
 
