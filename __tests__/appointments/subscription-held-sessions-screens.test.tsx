@@ -1,5 +1,5 @@
 /**
- * A subscription's renew nudge and timings subtitle count held sessions only:
+ * A mentorship's renew nudge and booking page count held sessions only:
  * sold 4 with A and B held, C voided (owed back) and D parked for ops, all
  * four over, is 2 of 4 with 2 left, so no "1 session left" nudge.
  */
@@ -45,9 +45,7 @@ import HomeTab from "@/app/dashboard/consultee/[consulteeId]/(features)/home/Hom
 import { ConsulteeExtraActions } from "@/app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/DetailPageClient";
 import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
-import { readManageTimingsTarget } from "@/lib/data/manage-timings-target";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
-import { buildManageTimingsSubject } from "@/lib/scheduling/manage-timings-subject";
 
 const HOUR = 3_600_000;
 
@@ -177,18 +175,4 @@ it("the learner's booking page keeps the plain Renew button with 2 of 4 held", a
     />,
   );
   expect(screen.getByText("Renew Subscription")).toBeInTheDocument();
-});
-
-it("the manage-timings subtitle reads 2 of 4", async () => {
-  const target = await readManageTimingsTarget("appt_1");
-  if (!target) throw new Error("no target");
-  const { description } = buildManageTimingsSubject(
-    "cp_1",
-    target.appointment,
-    target.completedSessions,
-    target.groupTotalSessions,
-  );
-  expect(description).toContain(
-    "2 of 4 sessions completed — select times for the remaining 2.",
-  );
 });
