@@ -1196,7 +1196,7 @@ function unchangedSince(row: {
 
 /**
  * The single row's anchor, written right before its call and only on the copy
- * this run read (same recipient, attempts and anchor, still unsettled): an
+ * this run read (same message, attempts and anchor, still unsettled): an
  * erasure or another attempt since leaves it unwritten and the row unsent.
  * The anchor this call set, or null for one an earlier attempt set.
  */
@@ -1206,7 +1206,13 @@ async function anchorRow(
   at: Date,
 ): Promise<{ anchoredAt: Date | null } | null> {
   const { count } = await db.emailOutbox.updateMany({
-    where: { ...unchangedSince(row), recipient: row.recipient },
+    where: {
+      ...unchangedSince(row),
+      // An erasure can redact a row without settling it: each redaction changes one of these.
+      recipient: row.recipient,
+      subject: row.subject,
+      replyTo: row.replyTo,
+    },
     data: { firstAttemptAt: row.firstAttemptAt ?? at },
   });
   if (count === 0) return null;

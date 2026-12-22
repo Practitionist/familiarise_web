@@ -628,6 +628,11 @@ function retriesCredential(
 /** The outbox row states that are settled; an anchor is never written on one. */
 const SETTLED_STATUSES: ("SENT" | "DEAD_LETTER")[] = ["SENT", "DEAD_LETTER"];
 
+/** Resend accepted the message, or may have: a definite refusal uses no quota. */
+function mayHaveUsedQuota(outcome: SendOutcome): boolean {
+  return outcome.ok || !outcome.definite;
+}
+
 /** What the last check before a call found, for the caller to act on. */
 type BeforeCall =
   | { go: true }
@@ -639,7 +644,7 @@ type BeforeCall =
  * The last step before each provider call ({@link confirmDispatch}): the
  * admission this send holds, then the row's anchor written only on the copy
  * this send holds (still unsettled, unattempted by the relay, with the anchor
- * it knows). An admission that is gone passes the gate once more; a stop or a
+ * it knows and the message it was staged with). An admission that is gone passes the gate once more; a stop or a
  * reserve that holds now, or a changed row, makes no call.
  */
 async function beforeCall(target: SendTarget): Promise<BeforeCall> {
@@ -657,6 +662,10 @@ async function beforeCall(target: SendTarget): Promise<BeforeCall> {
               id: target.staged.id,
               attempts: 0,
               firstAttemptAt: target.anchor.at,
+              // An erasure can redact a row without settling it: each redaction changes one of these.
+              recipient: target.payload.to,
+              subject: target.payload.subject,
+              replyTo: target.payload.replyTo ?? null,
               NOT: { status: { in: SETTLED_STATUSES } },
             },
             data: { firstAttemptAt: target.anchor.at ?? at },
@@ -1149,7 +1158,8 @@ export async function attempt(
   const trial = target.trial;
   const { outcome, refused: refusedRetry } = await sendWithRetry(target);
   // Every answer may carry the quota counts; a missing header changes nothing.
-  await noteSendQuota(prisma, outcome.headers);
+  const recorded = await noteSendQuota(prisma, outcome.headers);
+  if (slot && !recorded && mayHaveUsedQuota(outcome)) slot.awaitingUsage = true;
   if (refusedRetry) return refusedRetry;
   if (!outcome.ok) {
     const stopAlert =

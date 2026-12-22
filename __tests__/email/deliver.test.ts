@@ -654,12 +654,15 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
 
     expect(order).toEqual(["stamp", "send"]);
     expect(mockUpdateMany).toHaveBeenCalledTimes(1);
-    // Only on the copy this send holds: unsettled, unattempted by the relay, its anchor unset.
+    // Only on the copy this send holds: unsettled, unattempted by the relay, its anchor unset, the message as staged.
     expect(mockUpdateMany).toHaveBeenCalledWith({
       where: {
         id: "fe-p",
         attempts: 0,
         firstAttemptAt: null,
+        recipient: guarded.to,
+        subject: guarded.subject,
+        replyTo: expect.any(String),
         NOT: { status: { in: ["SENT", "DEAD_LETTER"] } },
       },
       data: { firstAttemptAt: expect.any(Date) },

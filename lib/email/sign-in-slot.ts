@@ -21,6 +21,8 @@ export const SIGN_IN_SLOT_MS = 10 * 60_000;
 /** A slot an admitted request holds, passed through the send that uses it. */
 export interface SignInSlot {
   token: string;
+  /** Its send may have used quota that no recording counted: the slot stands for it until it expires. */
+  awaitingUsage?: boolean;
 }
 
 const admissionSchema = z.array(
@@ -113,11 +115,16 @@ export async function admitSignInMail(
   };
 }
 
-/** Gives a slot back: its mail was sent or tried, or there was none to send. Best-effort; an unreturned slot expires. */
+/**
+ * Gives a slot back once its mail's usage is recorded, or there was none to
+ * send; otherwise the recorded use is stale and the same room would be given
+ * twice. Best-effort; an unreturned slot expires.
+ */
 export async function releaseSignInSlot(
   db: Pick<SendingStopTx, "$queryRaw">,
   slot: SignInSlot,
 ): Promise<void> {
+  if (slot.awaitingUsage) return;
   try {
     await db.$queryRaw`
       UPDATE "EmailSendingStop" SET "signInSlots" = "signInSlots" - ${slot.token}::text
