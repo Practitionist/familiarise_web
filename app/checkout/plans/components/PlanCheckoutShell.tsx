@@ -83,6 +83,7 @@ export type CheckoutPlanFields = Omit<
   | "useReferralCredits"
   | "organizationId"
   | "consumerStateCode"
+  | "shownTotalPaise"
 >;
 
 export interface CheckoutHeaderUser {
@@ -617,6 +618,8 @@ export function PlanCheckoutShell({
           ? undefined
           : (selectedOrganizationId ?? undefined),
         ...(isFree ? {} : billingState.bodyField),
+        // The page's figure can carry fractional paise; the buyer saw it rounded to whole paise.
+        shownTotalPaise: Math.round(pricing.total),
       });
     },
     [
@@ -626,6 +629,7 @@ export function PlanCheckoutShell({
       selectedOrganizationId,
       useReferralCredits,
       billingState.bodyField,
+      pricing.total,
     ],
   );
 
@@ -735,7 +739,18 @@ export function PlanCheckoutShell({
   );
 
   // Always declared, even when it will not render, so hook order is stable.
-  const razorpayData = buildCheckoutData("RAZORPAY");
+  const razorpayData = useMemo(
+    () => buildCheckoutData("RAZORPAY"),
+    [buildCheckoutData],
+  );
+  // The confirm sends the total the buyer agreed to, while the page's own pricing may still be re-read.
+  const confirmData = useMemo(
+    () =>
+      razorpayData && requoted
+        ? { ...razorpayData, shownTotalPaise: requoted.newTotalPaise }
+        : razorpayData,
+    [razorpayData, requoted],
+  );
   const { beforePay } = adapter;
   const onBeforeCheckout = useCallback(async () => {
     if (!isFree && !validateBillingState()) return false;
@@ -892,12 +907,14 @@ export function PlanCheckoutShell({
                   <p>
                     {awaitingConfirm.discountRemoved
                       ? "Your discount code can no longer be used, so it was removed. Nothing has been charged."
-                      : "Your discount code now gives a different discount. Nothing has been charged."}
+                      : appliedDiscount
+                        ? "Your discount code now gives a different discount. Nothing has been charged."
+                        : "The price was updated since this page loaded. Nothing has been charged."}
                   </p>
-                  {razorpayData && (
+                  {confirmData && (
                     <div className="flex justify-end">
                       <RazorpayCheckout
-                        checkoutData={razorpayData}
+                        checkoutData={confirmData}
                         onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
                         onPaymentError={onPaymentError}
                         onBeforeCheckout={onBeforeCheckout}

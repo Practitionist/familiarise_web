@@ -142,6 +142,8 @@ export const checkoutSchema = z
     // #1743 — optional renewal link to an APPROVED or COMPLETED subscription
     // for the same plan and consultee.
     renewsSubscriptionId: z.string().optional(),
+    // The total the page showed next to Pay; a higher fresh price is refused with the new total.
+    shownTotalPaise: z.number().int().nonnegative().optional(),
   })
   .superRefine((data, ctx) => {
     // === CONSULTATION validation ===
@@ -391,6 +393,7 @@ export const createCheckoutData = (params: {
   organizationId?: string;
   consumerStateCode?: string;
   renewsSubscriptionId?: string;
+  shownTotalPaise?: number;
 }): CheckoutInput => {
   return {
     appointmentType: params.appointmentType,
@@ -409,5 +412,6 @@ export const createCheckoutData = (params: {
     organizationId: params.organizationId,
     consumerStateCode: params.consumerStateCode,
     renewsSubscriptionId: params.renewsSubscriptionId,
+    shownTotalPaise: params.shownTotalPaise,
   };
 };
