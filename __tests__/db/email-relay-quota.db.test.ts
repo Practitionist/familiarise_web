@@ -1637,6 +1637,56 @@ describe("a month whose reset is unknown", () => {
       result: { sent: 2, reserved: 0 },
     });
   });
+
+  it("forgets a full count once Resend takes the hourly try and says no count, so the stop does not renew itself", async () => {
+    await reached(200);
+    const domain = `month-${randomUUID()}.test`;
+    await seed(domain, [orgBooking(), coPresenter()]);
+    const { store } = scoped(domain);
+    await prisma.$executeRaw`UPDATE "EmailSendingStop" SET "limitUntil" = ${new Date(Date.now() - MINUTE)}`;
+
+    const { calls } = await relay(store, NOW.getTime() + HOUR + MINUTE);
+
+    expect(calls).toBe(2);
+    expect(await readSendingStop(prisma)).toBeNull();
+    expect(
+      await prisma.emailSendingStop.findUniqueOrThrow({
+        where: { provider: "resend" },
+        select: { monthlyUsed: true, limitUntil: true, alertedAt: true },
+      }),
+    ).toEqual({ monthlyUsed: null, limitUntil: null, alertedAt: null });
+  });
+
+  it("lets one message an hour past its line, also when a refusal's short stop has just run out", async () => {
+    await reached(195);
+    await prisma.$executeRaw`UPDATE "EmailSendingStop" SET "monthlyCheckedAt" = "monthlyCheckedAt" - interval '61 minutes'`;
+    const domain = `month-${randomUUID()}.test`;
+    await seed(domain, [
+      orgBooking(),
+      coPresenter(),
+      { ...orgBooking(), name: "third" },
+    ]);
+    const { store } = scoped(domain);
+    expect(await relay(store, Date.now(), 196)).toMatchObject({ calls: 1 });
+
+    await prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "RATE_LIMIT",
+        refusal: "rate_limit_exceeded: slow down",
+        refusedAt: NOW,
+        until: new Date(Date.now() - 1_000),
+      }),
+    );
+    await prisma.emailOutbox.updateMany({
+      where: { recipient: { endsWith: domain }, status: "PENDING" },
+      data: { nextRetryAt: NOW },
+    });
+
+    expect(await relay(store, Date.now(), 197)).toMatchObject({
+      calls: 0,
+      result: { reserved: 2 },
+    });
+  });
 });
 
 describe("a legacy batch in a month whose reset is unknown", () => {
@@ -1813,6 +1863,53 @@ describe("a refusal while a stop the quota limit wrote holds", () => {
     expect(await passSendingGate(prisma, after, "REQUIRED")).toMatchObject({
       open: true,
     });
+  });
+
+  it("keeps the limit's stop when the limit is lowered while a trial for the refusal is in flight", async () => {
+    await setPlan(1_000);
+    await recordQuotaUsage(
+      prisma,
+      {
+        read: true,
+        monthly: { used: 200, limit: 200, resetsAt: MONTH_RESET },
+      },
+      NOW,
+    );
+    // The read is a day old, so the plan's 1,000 is in force: only the refusal's stop is left, and it has run out.
+    await prisma.emailSendingStop.update({
+      where: { provider: "resend" },
+      data: { usageReadAt: new Date(NOW.getTime() - 25 * 60 * MINUTE) },
+    });
+    await shortRefusal(new Date(Date.now() - 1_000));
+    mockInlineSend.mockImplementationOnce(async () => {
+      await setPlan(200);
+      return accepted();
+    });
+    const message = {
+      from: "Familiarise <bookings@mail.test>",
+      to: `trial@${randomUUID()}.test`,
+      subject: "Booked",
+      html: "<p>booked</p>",
+    };
+
+    const sent = await attempt(
+      await stage(message, "APPOINTMENT_BOOKED"),
+      message,
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 1_000 },
+    );
+
+    expect(sent.success).toBe(true);
+    expect(await readSendingStop(prisma)).toMatchObject({
+      reason: "MONTHLY_QUOTA",
+      until: MONTH_RESET,
+    });
+    expect(
+      await prisma.emailSendingStop.findUniqueOrThrow({
+        where: { provider: "resend" },
+        select: { until: true, trialUntil: true },
+      }),
+    ).toEqual({ until: null, trialUntil: null });
   });
 });
 
