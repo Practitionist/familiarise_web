@@ -53,7 +53,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** CO-54 (a second reschedule while one is open).
 
-**Expect:** "A reschedule request is already open for this booking." Card title "You already have a reschedule open". Inbox map: same sentence.
+**Expect:** "A reschedule request is already open for this booking." Card title "This booking already has an open reschedule". Inbox map: same sentence.
 
 **Probe further:** does it link to the open request or say who must answer it?
 

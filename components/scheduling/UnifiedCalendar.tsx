@@ -1984,10 +1984,19 @@ export function UnifiedCalendar({
     pickedSessions > 0 &&
     selectedSlots.length === pickedSessions * slotsPerSession;
   const owedSessions = Math.round(requiredSlots / slotsPerSession);
+  const nothingFits = openHoursFit === 0 && owedSessions > 0;
   const shortage =
     openHoursFit !== null && owedSessions > 0 && openHoursFit < owedSessions
       ? `${openHoursFit} of ${owedSessions} fit in your open hours`
       : null;
+  const autoScheduleHint = (() => {
+    if (isAllocating)
+      return "Saving times — wait for the current attempt to finish.";
+    if (nothingFits) return "None of these sessions fit in your open hours.";
+    return classAdds
+      ? "Automatically place the sessions still missing on free times."
+      : "Automatically place every session on free times.";
+  })();
   const manualBlockedReason = (() => {
     if (isAllocating)
       return "Saving times — wait for the current attempt to finish.";
@@ -2536,14 +2545,8 @@ export function UnifiedCalendar({
                     variant="outline"
                     size="sm"
                     onClick={() => autoAllocate(availableSlots)}
-                    disabled={isAllocating}
-                    title={
-                      isAllocating
-                        ? "Saving times — wait for the current attempt to finish."
-                        : classAdds
-                          ? "Automatically place the sessions still missing on free times."
-                          : "Automatically place every session on free times."
-                    }
+                    disabled={isAllocating || nothingFits}
+                    title={autoScheduleHint}
                   >
                     <Zap className="mr-2 h-4 w-4" />
                     {eventType === "subscription"

@@ -121,6 +121,20 @@ describe("allocate() — outage reporting and copy", () => {
     mockAutoAllocate.mockReset();
   });
 
+  it.each([
+    ["the learner's calendar", new ConsulteeBookingBusyError(), /learner's/],
+    ["this booking", new AppointmentBusyError("appt-1"), /this booking/],
+  ])("says %s is what is busy", async (_what, error, copy) => {
+    mockAutoAllocate.mockRejectedValue(error);
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "c-1",
+      mode: "auto",
+    });
+    expect(result).toMatchObject({ errorCode: "LOCK_CONTENTION" });
+    expect(result.error).toMatch(copy);
+  });
+
   it("answers a Redis outage with 503, plain retry copy and a Sentry warning", async () => {
     mockAutoAllocate.mockRejectedValue(
       new BookingLockUnavailableError("auto-allocate"),
