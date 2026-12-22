@@ -7,8 +7,13 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import prisma from "@/lib/prisma";
-import { seatLedgerFrom, seriesLedgerFrom } from "@/lib/booking/class-series";
-import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
+import {
+  refundPaidForPaise,
+  seatLedgerFrom,
+  seriesLedgerFrom,
+  type SessionRefund,
+} from "@/lib/booking/class-series";
+import { sessionKeyOccurrence } from "@/lib/booking/session-number-refunds";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
 import { isReliabilityClear } from "@/lib/booking/reliability-flag";
 import type { ClassSeriesView } from "./class-series-types";
@@ -129,6 +134,18 @@ function seatValuePaise(
   );
 }
 
+/** What a payment's live refunds returned for its sessions, a hand refund's recorded share included, counted as the session refund doors count it. */
+export function sessionRefundedPaise(pay: {
+  id: string;
+  refunds: readonly SessionRefund[];
+}): number {
+  const ofSession = (key: string) => sessionKeyOccurrence(key, pay.id) !== null;
+  return pay.refunds.reduce(
+    (sum, r) => sum + refundPaidForPaise(r, pay.id, ofSession),
+    0,
+  );
+}
+
 async function readSeats(
   appointmentId: string,
   N: number,
@@ -154,14 +171,8 @@ async function readSeats(
           createdAt: true,
           creditUsages: { select: { originalAmountPaise: true } },
           refunds: {
-            where: {
-              status: { in: ["SUCCEEDED", "PENDING"] },
-              OR: [
-                { dedupeKey: { startsWith: "occ:" } },
-                { dedupeKey: { startsWith: INCIDENT_REFUND_KEY_PREFIX } },
-              ],
-            },
-            select: { amountPaise: true },
+            where: { status: { in: ["SUCCEEDED", "PENDING"] } },
+            select: { dedupeKey: true, amountPaise: true, metadata: true },
           },
         },
       },
@@ -190,8 +201,7 @@ async function readSeats(
       unitPaise: Number(ledger.unitPaise),
       delivered: ledger.deliveredHeld,
       held: ledger.heldCount,
-      occRefundedPaise:
-        pay?.refunds.reduce((s, r) => s + Number(r.amountPaise), 0) ?? 0,
+      occRefundedPaise: pay ? sessionRefundedPaise(pay) : 0,
     };
   });
 }
