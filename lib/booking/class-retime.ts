@@ -26,10 +26,8 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
-import { MAX_CLASS_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
-import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
-import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { BookingRuleError } from "./booking-rule-error";
+import { assertClassDailyCap } from "./class-daily-cap";
 import { RETIMED_REASON } from "./event-retime";
 import { eventTimeRefusal } from "./event-time-rules";
 import { RESCHEDULE_LEAD_TIME_MS } from "./lead-time";
@@ -118,35 +116,6 @@ async function assertSnapshotCurrent(
     );
   if (!unchanged) throw refuse(CHANGED_MEANWHILE);
   return { schedulingTimezone: cls.schedulingTimezone };
-}
-
-/** No scheduling-zone day may hold more sessions of the class than the allocator allows. */
-async function assertDailyCap(
-  tx: Tx,
-  appointmentId: string,
-  windows: readonly SeriesWindow[],
-  zone: string,
-): Promise<void> {
-  const moving = new Set(windows.map(({ session }) => session.id));
-  const rows = await tx.appointmentOccurrence.findMany({
-    where: { appointmentId, deletedAt: null, isTentative: false },
-    select: { id: true, startsAt: true, completionStatus: true },
-  });
-  const staying = rows.filter(
-    (row) => !moving.has(row.id) && !isDeadOccurrence(row),
-  );
-  const perDay = new Map<string, number>();
-  for (const { startsAt } of [...staying, ...windows]) {
-    const day = ScheduleCalculationService.dayKey(startsAt, zone);
-    perDay.set(day, (perDay.get(day) ?? 0) + 1);
-  }
-  if ([...perDay.values()].some((n) => n > MAX_CLASS_SESSIONS_PER_DAY)) {
-    throw new BookingRuleError(
-      "EVENT_TIME_INVALID",
-      `A class can meet at most ${MAX_CLASS_SESSIONS_PER_DAY} times a day. Spread the sessions across more days.`,
-      400,
-    );
-  }
 }
 
 /**
@@ -296,6 +265,10 @@ export async function retimeClassSeries(args: {
     to: w.startsAt,
   }));
   const firstOld = movable[0].startsAt;
+  const movedSessions = {
+    movingIds: windows.map(({ session }) => session.id),
+    starts: windows.map(({ startsAt }) => startsAt),
+  };
   const firstNew = windows[0].startsAt;
 
   // Both lock tiers share one deadline, minted when the door starts acquiring.
@@ -339,11 +312,12 @@ export async function retimeClassSeries(args: {
                   });
                 }
               }
-              await assertDailyCap(
+              await assertClassDailyCap(
                 tx,
                 appointmentId,
-                windows,
+                movedSessions,
                 schedulingTimezone,
+                "Spread the sessions across more days.",
               );
               await confirmMovedSessions(tx, appointmentId, windows, now, {
                 actorUserId,

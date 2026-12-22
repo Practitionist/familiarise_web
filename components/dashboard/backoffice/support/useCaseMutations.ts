@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { freshCaseUpdatedAt } from "@/components/support/resolution/resolution-data";
 import { useToast } from "@/hooks/use-toast";
 import { isStaleCaseError, throwSupportError } from "@/lib/support/error-copy";
+import { resolveCaseBody } from "@/lib/support/resolve-body";
 import { invalidateSupportCase } from "@/lib/support/support-keys";
 import type { CaseWorkspace } from "@/types/support-case";
 
@@ -94,15 +95,20 @@ export function useCaseMutations(c: CaseWorkspace | undefined) {
     }),
   });
 
+  // Resolving goes through `resolve`, which carries the customer's note.
   const setStatus = useMutation({
-    mutationFn: async (
-      status: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED",
-    ) =>
+    mutationFn: async (status: "OPEN" | "IN_PROGRESS" | "CLOSED") =>
       send(caseUrl, "PATCH", {
         status,
         expectedUpdatedAt: await expectedUpdatedAt(),
       }),
     ...settle("Status updated"),
+  });
+
+  const resolve = useMutation({
+    mutationFn: async (note: string) =>
+      send(caseUrl, "PATCH", resolveCaseBody(note, await expectedUpdatedAt())),
+    ...settle("Resolved"),
   });
 
   const update = useMutation({
@@ -118,5 +124,5 @@ export function useCaseMutations(c: CaseWorkspace | undefined) {
     ...settle("Case updated"),
   });
 
-  return { reply, setStatus, update };
+  return { reply, setStatus, resolve, update };
 }

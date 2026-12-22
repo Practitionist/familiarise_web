@@ -106,7 +106,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 - [ ] Calendar renders overnight slots correctly (split across two days if needed)
 - [ ] Main UI save paths (onboarding + settings) create single overnight weekly records (not split at midnight)
 - [ ] Frontend validator (`isValidTimeRange`, `validateTimeSlot` in `utils/scheduling-engine/interval-validation.ts`) accepts overnight slots
-- [ ] Timezone handling uses `minuteUtcToDate()` for weekly slot display
+- [ ] The hours editor reads weekly rows from their local columns (`weeklyRowsToSlots`) and names the zone of each arm
 - [ ] Slot selection UI prevents selecting past slots
 - [ ] The availability grid polls every 60 seconds while its tab is visible (`lib/scheduling/availabilityPolling.ts`) so a slot someone else just booked stops reading as free; the post-allocation refetch requests `cache: "no-store"` so the consultant sees the slots they just booked
 - [ ] Loading states shown during slot fetch operations
@@ -206,6 +206,6 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 | Frontend selection/validation | `lib/scheduling/intervalSelectionValidation.ts`, `lib/scheduling/allocationAlgorithms.ts` (manual/requested pre-submission only), `lib/scheduling/availabilityPolling.ts` |
 | Stream cleanup                | `actions/stream/chat/event-channel.action.ts`                                                                                                                             |
 | Appointments page             | `app/dashboard/consultant/[consultantId]/(features)/appointments/page.tsx`                                                                                                |
-| Onboarding                    | `app/form/onboarding/components/ConsultantPreferredScheduleForm.tsx`                                                                                                      |
+| Onboarding                    | `app/form/onboarding/components/ConsultantAvailabilityStep.tsx`                                                                                                           |
 
 See `docs/booking/README.md` for the full source map and `docs/booking/00-architecture-decisions.md` / `docs/booking/05-troubleshooting-and-changelog.md` for the history behind these rules.

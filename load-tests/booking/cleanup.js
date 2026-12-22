@@ -1,7 +1,7 @@
 // Undo what the run created, through the same HTTP routes it used.
 //
-// This is not optional housekeeping. ONE Supabase project serves both dev and
-// production, so every row a load run writes is a production row: a real
+// This is not optional housekeeping. A preview or branch-deploy target writes to
+// familiarise-dev, which other people use, so every row it leaves is a real
 // appointment on a real consultant's calendar, a real seat on a real event, and
 // — because a mock purchase commits as SUCCEEDED and creates ConsultantEarnings
 // in the same request — a real earnings line. The run is not finished until this
@@ -52,7 +52,7 @@ export const options = {
   vus: 1,
   iterations: 1,
   // A run that cannot clean up must fail loudly; the alternative is silently
-  // leaving production rows behind.
+  // leaving rows behind.
   thresholds: { cleanup_failures: ["count==0"] },
   // Cancels can be slow: a whole-event cancel refunds every participant.
   setupTimeout: "2m",
@@ -72,7 +72,7 @@ function selfId(cookie) {
 /**
  * How many pages of a hundred the discovery sweep will read before giving up.
  * Reaching it is a cleanup failure, not a ceiling: the rows past it are still
- * in the shared production database.
+ * in the target's database.
  */
 const MAX_PAGES = 5;
 

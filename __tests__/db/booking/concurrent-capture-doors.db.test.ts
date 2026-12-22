@@ -41,10 +41,6 @@ jest.mock("../../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
   mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
 }));
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-}));
 
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 

@@ -5,7 +5,7 @@
 > anchor (e.g. "See `mcp-recipes.md` §Login-as-OWNER") rather than
 > copy-pasting the snippet.
 
-**Supabase project ID:** `pzmbxqdgibfkhjwzeprf`
+**Supabase project:** `familiarise-dev` (take its id from `list_projects`; ids are not written in the repository). The `supabase` server in `.mcp.json.example` is tied, read-only, to the production project, so do not use it for this suite.
 
 > **Read-only:** the Supabase MCP is configured with `--read-only` and
 > `--project-ref`, so every write recipe below must be run by an operator in the
@@ -19,7 +19,7 @@
 ### SELECT-assert
 ```ts
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<familiarise-dev-project-id>",
   query: `
     SELECT id, status, "canSponsor", "canHost"
     FROM "Organization"
@@ -36,7 +36,7 @@ are mixed-case Prisma defaults). When in doubt, check `shared-setup.md`
 
 ### INSERT-seed (fresh test org — operator-run)
 ```sql
--- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
+-- operator-run in the Supabase SQL editor; project familiarise-dev
     INSERT INTO "Organization"
       (id, slug, name, status, "canSponsor", "canHost", "createdAt", "updatedAt")
     VALUES (
@@ -52,7 +52,7 @@ are mixed-case Prisma defaults). When in doubt, check `shared-setup.md`
 
 ### DELETE-cleanup (operator-run)
 ```sql
--- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
+-- operator-run in the Supabase SQL editor; project familiarise-dev
 DELETE FROM "Organization" WHERE slug LIKE 'test-2026-%' AND "createdAt" < NOW() - INTERVAL '2 hours';
 ```
 
@@ -89,7 +89,7 @@ mcp__supabase__execute_sql({
 ### Audit log assertion
 ```ts
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<familiarise-dev-project-id>",
   query: `
     SELECT category, action, description, details, "createdAt"
     FROM "OrgAuditLog"
@@ -105,7 +105,7 @@ mcp__supabase__execute_sql({
 ### Migration / schema confirmation
 ```ts
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<familiarise-dev-project-id>",
   query: `SELECT migration_name, applied_steps_count, finished_at
           FROM "_prisma_migrations" ORDER BY started_at DESC LIMIT 5;`
 })
@@ -147,7 +147,7 @@ moves; uids from a stale snapshot are fragile.
 Then verify membership via Supabase:
 ```ts
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<familiarise-dev-project-id>",
   query: `
     SELECT m.role, m.status, u.email, o.slug
     FROM "OrgMembership" m

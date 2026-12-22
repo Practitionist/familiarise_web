@@ -127,6 +127,7 @@ it("leaves a linked appeal with no decision open and linked, while a decided app
     actorId: staff.userId,
     expectedUpdatedAt: await caseVersion(problem.id),
     status: "RESOLVED",
+    closingMessage: "The video provider fixed the outage",
   });
   expect(resolved.ok).toBe(true);
 

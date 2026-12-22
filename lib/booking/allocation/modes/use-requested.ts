@@ -1,10 +1,7 @@
 // REQUESTED mode: confirms the consultee's stored times under the same lock
 // envelope as AUTO and MANUAL.
 
-import prisma, {
-  ALLOCATION_TX_MAX_WAIT_MS,
-  ALLOCATION_TX_TIMEOUT_MS,
-} from "@/lib/prisma";
+import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
   AllocationResult,
@@ -17,7 +14,6 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  ALLOCATOR_LOCK_RETRY_CONFIG,
   lockConsulteeBooking,
   renewConsulteeBooking,
   unlockConsulteeBooking,
@@ -68,6 +64,12 @@ import {
   lockPlanForAllocation,
 } from "@/lib/booking/allocation/collaborators";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
+import {
+  ALLOCATION_GRANT_TTL_MS,
+  ALLOCATION_WRITE,
+  allocationDeadline,
+  allocatorLockWait,
+} from "@/lib/booking/allocation/budget";
 
 /**
  * REQUESTED SLOTS: Use pre-selected slots from consultee
@@ -125,7 +127,13 @@ export async function useRequestedSlots(
     // same however it was reached.
     throw new AllocationNotFoundError(`${eventType} not found`);
   }
-  const lock = await lockAutoAllocate(consultantProfileId);
+  // One deadline for this run: every lock wait, the search and the write end by it.
+  const deadline = allocationDeadline(txOptions.deadline);
+  const lock = await lockAutoAllocate(
+    consultantProfileId,
+    ALLOCATION_GRANT_TTL_MS,
+    allocatorLockWait(deadline),
+  );
 
   // Serialize on the consultee too: the GiST overlap guard is consultant-keyed,
   // so it cannot see a cross-consultant double-booking. The key is held from
@@ -285,8 +293,8 @@ export async function useRequestedSlots(
     if (consulteeLockUserId) {
       consulteeLock = await lockConsulteeBooking(
         consulteeLockUserId,
-        undefined,
-        ALLOCATOR_LOCK_RETRY_CONFIG,
+        ALLOCATION_GRANT_TTL_MS,
+        allocatorLockWait(deadline),
       );
     }
     // Lock order: consultant → consultee → slot batch over every busy profile.
@@ -499,11 +507,10 @@ export async function useRequestedSlots(
       {
         // Shared with the auto/manual paths rather than a local literal, so
         // all three allocation transactions age out the same way.
-        maxWait: ALLOCATION_TX_MAX_WAIT_MS,
-        timeout: ALLOCATION_TX_TIMEOUT_MS,
+        budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock);
+          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },

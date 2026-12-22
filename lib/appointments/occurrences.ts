@@ -334,13 +334,15 @@ export function occurrencesAllowReschedule(
  * Whether the host may re-plan this booking's times without anyone's consent.
  * A webinar or class only while no seat is live: once sold, it is re-timed
  * (notice plus free leave), never re-planned. The allocator enforces the same
- * rule in its transaction (`assertGroupEventUnsoldInTx`).
+ * rule in its transaction (`assertGroupEventUnsoldInTx`). A trial never: its
+ * learner picked the time, and it moves only by Reschedule.
  */
 export function allowsManageTimings(
   kind: AppointmentKind,
   occurrences: Array<{ isTentative?: boolean | null }>,
   liveSeats: number,
 ): boolean {
+  if (kind === "TRIAL") return false;
   if (kind === "WEBINAR" || kind === "CLASS") return liveSeats === 0;
   if (occurrences.length === 0) return true;
   return occurrences.every((row) => Boolean(row.isTentative));

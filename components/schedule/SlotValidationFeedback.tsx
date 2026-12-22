@@ -21,8 +21,7 @@ interface SlotValidationFeedbackProps {
 
 /**
  * Displays a summary banner with slot count, total duration, and any validation
- * errors. Renders nothing when no slots exist. Used in both the onboarding
- * schedule form and the dashboard settings form.
+ * errors. Renders nothing when no slots exist. Part of the shared hours editor.
  */
 export function SlotValidationFeedback({
   slots,
@@ -92,23 +91,4 @@ export function SlotValidationFeedback({
       )}
     </div>
   );
-}
-
-/**
- * Hook to get validation feedback for slots.
- * Useful when you need the feedback data without rendering the component.
- */
-export function useSlotValidationFeedback(
-  slots: SlotsType,
-): ValidationFeedback {
-  return useMemo(() => {
-    const validation = validateAllSlotsDetailed(slots);
-    const stats = getSlotStatistics(slots);
-
-    return {
-      ...validation,
-      ...stats,
-      hasSlots: Object.keys(slots).length > 0,
-    };
-  }, [slots]);
 }

@@ -5,7 +5,7 @@ import { supportTicketStatusLabel } from "@/lib/novu/humanize";
 import { supportRequestHref } from "@/lib/novu/resolve-href";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { notificationScope } from "@/lib/novu/workflows";
-import { caseThreadPartyIds } from "@/lib/support/case-access";
+import { caseCorrespondentIds } from "@/lib/support/case-access";
 import { caseKeyOf } from "@/lib/support/case-key";
 import {
   patchSupportCaseLifecycle,
@@ -44,7 +44,7 @@ async function notifyStatusChange(updated: PatchedCase) {
     );
     return;
   }
-  const recipients = await caseThreadPartyIds(current);
+  const recipients = await caseCorrespondentIds(current);
   const dashboardUrl = supportRequestHref(
     caseKeyOf({ kind: "case", id: updated.id }),
     updated.organizationId,
@@ -106,7 +106,11 @@ export async function patchCaseAndNotify(
   now: Date = new Date(),
 ): Promise<PatchResult> {
   const result = await patchSupportCaseLifecycle(input, now, grant);
-  if (result.ok && result.previousStatus !== result.supportCase.status)
+  if (
+    result.ok &&
+    !result.resolutionNoticed &&
+    result.previousStatus !== result.supportCase.status
+  )
     await notifyStatusChange(result.supportCase);
   return result;
 }

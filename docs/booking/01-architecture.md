@@ -71,7 +71,7 @@ sequenceDiagram
 
 **Directory**: `lib/booking/allocation/`. Callers import one function, `allocate`, from `@/lib/booking/allocation` (`index.ts`). There is no allocator class.
 
-The allocator picks or confirms the concrete times of a booking and writes them. `allocate()` in `allocate.ts` is the only entry point. It routes by mode through `dispatch()`, classifies any error into a typed answer (`classify.ts`), and, after a successful commit, attempts the notices that were staged inside the transaction (`notify.ts`).
+The allocator picks or confirms the concrete times of a booking and writes them. `allocate()` in `allocate.ts` is the only entry point. It routes by mode through `dispatch()`, classifies any error into a typed answer (`classify.ts`), and, after a successful commit, attempts the notices that were staged inside the transaction (`notify.ts`: the booked notices, and on a plan's first approval the learner's started bell and required email from `lib/booking/subscription-started.ts`).
 
 Each mode file owns its whole lock envelope and its write transaction. That is deliberate: a mode reads and validates under its locks, then opens one short write transaction, so each file can be read top to bottom as a single story.
 
@@ -104,7 +104,7 @@ flowchart TD
     T2 --> U
 ```
 
-**Lock envelope.** All three modes take the same Redis locks from `utils/appointmentlock.ts`, always in the same order: first the consultant lock (`lockAutoAllocate`), then the consultee lock (`lockConsulteeBooking`). Only consultation and subscription allocations have a single consultee, so only they take the consultee lock; webinar and class allocations skip it (`getConsulteeUserId` in `identity.ts` returns null for them). They release in the `finally` block. The consultant key is consultant-wide, except for a manual allocation of a one-off event with no weekly cap, which uses a per-day key. Recurring events always take the consultant-wide key because a weekly cap spans days. The write transaction runs with `ALLOCATION_TX_MAX_WAIT_MS` and `ALLOCATION_TX_TIMEOUT_MS` from `lib/prisma.ts`.
+**Lock envelope.** All three modes take the same Redis locks from `utils/appointmentlock.ts`, always in the same order: first the consultant lock (`lockAutoAllocate`), then the consultee lock (`lockConsulteeBooking`). Only consultation and subscription allocations have a single consultee, so only they take the consultee lock; webinar and class allocations skip it (`getConsulteeUserId` in `identity.ts` returns null for them). They release in the `finally` block. The consultant key is consultant-wide, except for a manual allocation of a one-off event with no weekly cap, which uses a per-day key. Recurring events always take the consultant-wide key because a weekly cap spans days. The lock waits, auto mode's search and the write transaction all end by one request deadline, 22 s from the start of the request (`lib/booking/allocation/budget.ts`; see [Request budgets](./12-concurrency-and-locking.md#request-budgets)), and every grant lives `ALLOCATION_GRANT_TTL_MS` (30 s).
 
 **What the database enforces.** Two confirmed sessions of one expert never overlap: Postgres refuses the second with `occurrence_no_confirmed_overlap` (`prisma/sql/check-constraints.sql`). The Redis locks keep two allocations from racing to that point, and `guardAllocationInTx` (`guards.ts`) re-checks the replay and held-session conditions inside the transaction.
 

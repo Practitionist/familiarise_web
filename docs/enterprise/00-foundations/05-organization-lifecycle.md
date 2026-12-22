@@ -200,7 +200,10 @@ The transition to `ERASED` is triggered by the DPDP §12 erasure pipeline when a
 exercises their right to erasure. It can be reached from `ACTIVE`, `SUSPENDED`, or
 `REMOVED`, and like `REMOVED` it keeps the row for financial-trail integrity while
 scrubbing the user identifiers to pseudonymous values (the partner timestamp is
-`User.erasedAt`).
+`User.erasedAt`). A person cannot come back through a request already under way:
+accepting an invitation, a first SSO sign-in and creating an organisation each
+lock the person's `User` row first and refuse once it is erased
+([DPDP and privacy](../../compliance/02-dpdp-and-privacy.md)).
 
 ## Deletion
 

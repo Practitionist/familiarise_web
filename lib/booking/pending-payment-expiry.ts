@@ -63,12 +63,15 @@ export async function expirePendingPaymentsInTx(
 /**
  * Best-effort, post-commit: a gateway that refuses to cancel never revives the
  * booking; a capture that still lands is refunded by the capture-after-release path.
+ * Once `outOfTime` answers true no further order is started; one left open lapses at the gateway.
  */
 export async function cancelGatewayOrders(
   cancels: GatewayCancel[],
   context: { op: string; appointmentId: string },
+  outOfTime: () => boolean = () => false,
 ): Promise<void> {
   for (const cancel of cancels) {
+    if (outOfTime()) return;
     try {
       await cancelPaymentIntent(cancel.paymentIntent, cancel.gateway);
     } catch (error) {

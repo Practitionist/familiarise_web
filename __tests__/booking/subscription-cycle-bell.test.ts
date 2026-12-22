@@ -3,15 +3,16 @@
  */
 
 /**
- * #1766 — the consultee's "your cycle is done" bell is staged from the
- * completion path when the last live occurrence completes with entitlement
- * left, keyed on the cycle so a second pass over the same state (the
- * UNVERIFIED sweep after the webhook) reuses the outbox row.
+ * The consultee's "your cycle is done" bell and required email are staged in
+ * the settling transaction when the last live occurrence is decided with
+ * entitlement left; the bell is keyed on the cycle, so a second pass over the
+ * same state reuses its outbox row.
  */
 
+const novu = { configured: true };
 jest.mock("../../lib/novu/client", () => ({
   __esModule: true,
-  isNovuConfigured: () => true,
+  isNovuConfigured: () => novu.configured,
   getNovuClient: () => {
     throw new Error("never sent in-tx");
   },
@@ -22,6 +23,13 @@ jest.mock("@sentry/nextjs", () => ({
   captureMessage: jest.fn(),
 }));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+const stageRenewedEmail = jest.fn(async (..._a: unknown[]) => [
+  { id: "email-1" },
+]);
+jest.mock("../../lib/email/senders/booking", () => ({
+  stageSubscriptionLifecycleEmailOrAbort: (...a: unknown[]) =>
+    stageRenewedEmail(...a),
+}));
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -113,6 +121,10 @@ function makeTx(statuses: string[]) {
       },
       notificationOutbox: { upsert },
       orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
+      // The plan week's notice claim: won unless a test says otherwise.
+      idempotencyRecord: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       user: { findUnique: jest.fn().mockResolvedValue(null) },
     },
     rows,
@@ -131,9 +143,9 @@ it("stages one row when the last live occurrence completes with 8 left", async (
     "COMPLETED",
   ]);
 
-  const staged = await settle(tx);
+  const { bells } = await settle(tx);
 
-  expect(staged).toHaveLength(1);
+  expect(bells).toHaveLength(1);
   const { create } = upsert.mock.calls[0][0];
   expect(create.workflowId).toBe("subscription-renewed");
   expect(create.payload).toEqual(
@@ -144,6 +156,84 @@ it("stages one row when the last live occurrence completes with 8 left", async (
       planTitle: "Intensive",
     }),
   );
+});
+
+it("stages the subscriber's required email on the settling transaction, and no one else's", async () => {
+  const { tx } = makeTx(["COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED"]);
+
+  const { emails } = await settle(tx);
+
+  expect(emails).toEqual([{ id: "email-1" }]);
+  expect(stageRenewedEmail).toHaveBeenCalledTimes(1);
+  expect(stageRenewedEmail).toHaveBeenCalledWith(tx, {
+    subscriptionId: "sub-1",
+    userIds: ["consultee-user"],
+    kind: "SUBSCRIPTION_RENEWED",
+    planTitle: "Intensive",
+    consultantName: "Asha",
+    nextBatch: 4,
+    remainingSessions: 8,
+    dashboardUrl: expect.any(String),
+  });
+});
+
+it("stages the bell in the settling transaction alone, with no Sentry message, while Novu is not configured", async () => {
+  const sentry = jest.requireMock("@sentry/nextjs") as {
+    captureMessage: jest.Mock;
+  };
+  const env = process.env.NODE_ENV;
+  novu.configured = false;
+  Object.assign(process.env, { NODE_ENV: "production" });
+  try {
+    const { tx, upsert } = makeTx([
+      "COMPLETED",
+      "COMPLETED",
+      "COMPLETED",
+      "COMPLETED",
+    ]);
+    const { bells } = await settle(tx);
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(bells).toHaveLength(1);
+    expect(sentry.captureMessage).not.toHaveBeenCalled();
+  } finally {
+    novu.configured = true;
+    Object.assign(process.env, { NODE_ENV: env });
+  }
+});
+
+it("a closing verdict whose plan week's notice another verdict already claimed stages no bell and no email, and still settles the tranches", async () => {
+  const { tx, upsert } = makeTx([
+    "COMPLETED",
+    "COMPLETED",
+    "COMPLETED",
+    "COMPLETED",
+  ]);
+  tx.idempotencyRecord.createMany.mockResolvedValueOnce({ count: 0 });
+
+  expect(await settle(tx)).toEqual({ bells: [], emails: [] });
+  expect(tx.idempotencyRecord.createMany).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      scope: "subscription-cycle-notice",
+      key: "sub:sub-1:cycle:1",
+      userId: "consultee-user",
+    }),
+    skipDuplicates: true,
+  });
+  expect(upsert).not.toHaveBeenCalled();
+  expect(stageRenewedEmail).not.toHaveBeenCalled();
+  // The money half still ran before the claim.
+  expect(tx.expertEarnings.findMany).toHaveBeenCalled();
+});
+
+it("stages no cycle notice while a released session waits for its new time, which the allocate page places first", async () => {
+  const { tx, upsert } = makeTx(["COMPLETED", "COMPLETED", "COMPLETED"]);
+  const wrapper = wrapperWith(["COMPLETED", "COMPLETED", "COMPLETED"]);
+  wrapper.occurrences.push({ ...row(3, "RESCHEDULED"), isTentative: true });
+  tx.appointment.findUnique.mockResolvedValue(wrapper);
+
+  expect(await settle(tx)).toEqual({ bells: [], emails: [] });
+  expect(upsert).not.toHaveBeenCalled();
+  expect(stageRenewedEmail).not.toHaveBeenCalled();
 });
 
 it("a second pass (UNVERIFIED) over the same state reuses the dedupe key — no second row", async () => {
@@ -159,23 +249,24 @@ it("a second pass (UNVERIFIED) over the same state reuses the dedupe key — no 
 
 it("stays silent while a session is still live or the plan is spent", async () => {
   const live = makeTx(["COMPLETED", "COMPLETED", "COMPLETED", "SCHEDULED"]);
-  expect(await settle(live.tx)).toEqual([]);
+  expect(await settle(live.tx)).toEqual({ bells: [], emails: [] });
   const spent = makeTx(Array(12).fill("COMPLETED"));
-  expect(await settle(spent.tx)).toEqual([]);
+  expect(await settle(spent.tx)).toEqual({ bells: [], emails: [] });
   expect(live.upsert).not.toHaveBeenCalled();
   expect(spent.upsert).not.toHaveBeenCalled();
+  expect(stageRenewedEmail).not.toHaveBeenCalled();
 });
 
-// The notice can fire mid-week (a session of that week not yet placed), so
-// neither the bell nor the email claims a week is done.
-it("words the cycle-done notice without a week claim", () => {
+// A parking verdict closes the cycle while its session is still unverified, and a notice can fire
+// mid-week, so neither the bell nor the email claims the sessions are done or a week is over.
+it("words the cycle notice as the next batch being ready to book, with no completion or week claim", () => {
   const bell = B2C_TEMPLATES.find(
     (t) => t.workflowId === NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,
   );
   expect(bell?.inApp.body).toContain(
-    "Your latest {{payload.planTitle}} sessions are done",
+    "{{payload.consultantName}} can now schedule your next",
   );
-  expect(bell?.inApp.body).not.toMatch(/Week/);
+  expect(bell?.inApp.body).not.toMatch(/done|complete|Week/i);
 
   const html = renderToStaticMarkup(
     React.createElement(TrialAndSubscriptionEmail, {
@@ -188,7 +279,7 @@ it("words the cycle-done notice without a week claim", () => {
     }),
   );
   expect(html).toContain(
-    "Your latest sessions of <strong>Intensive</strong> are complete",
+    "<strong>Intensive</strong> is ready for its next sessions: Asha can now schedule your next 2 sessions (6 remaining)",
   );
-  expect(html).not.toMatch(/Week \d/);
+  expect(html).not.toMatch(/done|complete|Week \d/i);
 });

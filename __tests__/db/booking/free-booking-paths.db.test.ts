@@ -59,10 +59,6 @@ jest.mock("../../../lib/email/render", () => ({
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
 // Chat channels are made after the response; they are not on the counted path.
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => undefined),
-}));
 
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { POST as requestTrial } from "../../../app/api/trials/route";

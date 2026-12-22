@@ -28,6 +28,7 @@ import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { gatewayLabel } from "@/lib/labels/money-labels";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
+import { isDevelopmentMockPayment } from "@/lib/payments/operations/mock";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** Allowlist: the payer instrument hashes, metadata and refund-owed notes never leave the server. */
@@ -38,6 +39,7 @@ const PAYMENT_LIST_SELECT = {
   gatewayPaymentId: true,
   paymentGateway: true,
   paymentStatus: true,
+  paymentMethod: true,
   isMockPayment: true,
   createdAt: true,
   user: { select: { id: true, name: true, email: true } },
@@ -81,7 +83,7 @@ function toPaymentListItem(p: PaymentRow): PaymentListItem {
     gatewayPaymentId: p.gatewayPaymentId,
     paymentGateway: p.paymentGateway,
     paymentStatus: p.paymentStatus,
-    isMockPayment: p.isMockPayment,
+    isMockPayment: isDevelopmentMockPayment(p),
     createdAt: p.createdAt.toISOString(),
     buyer: p.user && {
       id: p.user.id,

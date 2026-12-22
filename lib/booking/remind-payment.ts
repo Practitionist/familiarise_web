@@ -12,6 +12,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { remindLimiter } from "@/lib/rate-limit";
 import { refuseMalformedEventId } from "@/lib/booking/request-route-guards";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
@@ -63,6 +64,7 @@ const REMIND_PLAN_SELECT = {
   select: {
     title: true,
     expertProfileId: true,
+    organizationId: true,
     expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
@@ -100,6 +102,7 @@ export async function remindApprovedPayment(args: {
   const row = await prisma.consultation.findUnique({
     where: { id: args.id },
     select: { ...REMIND_SELECT, consultationPlan: REMIND_PLAN_SELECT },
+    relationLoadStrategy: "join",
   });
   if (!row)
     throw new Refusal({
@@ -108,9 +111,12 @@ export async function remindApprovedPayment(args: {
       userMessage: "This request no longer exists.",
     });
   const plan = row.consultationPlan;
-  const owns =
-    !!args.actor.expertProfileId &&
-    plan?.expertProfileId === args.actor.expertProfileId;
+  // On an organisation's plan the named expert owns the request only while its active expert.
+  const owns = await isNamedExpertOfPlan(
+    prisma,
+    plan,
+    args.actor.expertProfileId,
+  );
   if (!owns && !args.actor.privileged)
     throw new Refusal({
       code: "FORBIDDEN",

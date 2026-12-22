@@ -10,6 +10,11 @@ import {
   type CollaboratorNotices,
 } from "./notifications";
 import type { PlanRef } from "./team";
+import {
+  markChatDirty,
+  planChatMark,
+} from "@/lib/stream/chat-channel/dirty-mark";
+import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 
 // Loaded on first use: ban, erasure and member removal import this module and
 // must not load the Stream and auth graph until a collaboration really ends.
@@ -93,6 +98,7 @@ export async function endCollaboration(
           await accessRevocation()
         ).persistCollaboratorRevocationInTx(tx, ref, profile.userId)
       : null;
+  await markChatDirty(tx, [planChatMark(ref, profile.userId)]);
   const notices = await stageCollaboratorNotifications(
     tx,
     args.notice?.event ?? args.to,
@@ -170,6 +176,9 @@ export async function afterCollaborationEnded(
       for (const e of owed) {
         await revokeCollaboratorAccess(e.ref, e.userId, e.revocationGeneration);
       }
+    }
+    for (const e of list.filter((ended) => ended.wasOnTeam)) {
+      await scheduleChatPass(planChatMark(e.ref).scope, e.ref.planId);
     }
   } catch (error) {
     reportSentryError(error, {

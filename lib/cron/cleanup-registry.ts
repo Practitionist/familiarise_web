@@ -55,8 +55,8 @@ export interface CleanupJobEntry {
 
 // Per-run defaults for the per-row booking sweeps the ticker drives. `?limit=`
 // overrides them (clamped to LIMIT_CAP); no caller gets an unbounded cohort.
-/** Sessions per reminder window; each costs a bell and an email. */
-const MAX_REMINDER_SESSIONS_PER_WINDOW = 25;
+/** Sessions per page of a reminder window; each costs a bell and an email, and a window pages until the drain deadline. */
+const REMINDER_SESSIONS_PER_PAGE = 25;
 /** Parents and slot outcomes per bite; one Stream report each, bites until the drain deadline. */
 const MAX_AUTO_COMPLETE_PER_PASS = 25;
 /** Candidates per bite; each is checked against a Stream call report. */
@@ -267,12 +267,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "cleanup-abandoned-payments",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const {
             cleanupAbandonedPayments,
             cleanupExpiredApprovalPendingPayments,
             remindApprovalPaymentsDue,
           } = await import("@/scripts/payments/cleanup-abandoned-payments");
+          // The limit is one round's bite, split across the three passes; each pass loops its bite until its share of the start budget.
           const limit = parseLimitParam(req);
           const perPass: Array<number | undefined> =
             limit === undefined
@@ -284,11 +285,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
                 })();
           const paymentResult = await cleanupAbandonedPayments({
             limit: perPass[0],
+            startedAt,
           });
           const consultationResult =
-            await cleanupExpiredApprovalPendingPayments({ limit: perPass[1] });
+            await cleanupExpiredApprovalPendingPayments({
+              limit: perPass[1],
+              startedAt,
+            });
           const reminderResult = await remindApprovalPaymentsDue({
             limit: perPass[2],
+            startedAt,
           });
           const overallSuccess =
             paymentResult.success &&
@@ -422,14 +428,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "appointment-reminders",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { sendAppointmentReminders } =
             await import("@/scripts/appointments/send-appointment-reminders");
           return sendAppointmentReminders({
-            maxPerWindow: parseLimitParamOrDefault(
-              req,
-              MAX_REMINDER_SESSIONS_PER_WINDOW,
-            ),
+            pageSize: parseLimitParamOrDefault(req, REMINDER_SESSIONS_PER_PAGE),
+            startedAt,
           });
         },
         summarize: (r) => ({
@@ -933,33 +937,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           });
         },
         failureMessage: "Failed to expire contracts",
-      }),
-  },
-
-  // @cleanup-twin expire-event-channels
-  "expire-event-channels": {
-    meta: {
-      title: "Expire event channels",
-      description: "Queue ended event and dormant conversation cleanup",
-      operatorDescription:
-        "Makes chat read-only after a webinar or class ends or a direct message goes quiet, then deletes it once its retention period passes",
-      category: "Messaging",
-      manualRun: "inline",
-    },
-    idle: {
-      alwaysRun:
-        "Due three times a day in its window; a probe would save at most 90 calls a month.",
-    },
-    build: () =>
-      cleanupRoute({
-        job: "expire-event-channels",
-        run: async () => {
-          const { dispatchBackgroundJob } =
-            await import("@/lib/cron/dispatch-background");
-          return dispatchBackgroundJob("expire-event-channels");
-        },
-        status: () => 202,
-        failureMessage: "Stream lifecycle dispatch failed",
       }),
   },
 
@@ -1985,13 +1962,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           scanned: r.scanned,
           confirmed: r.confirmed,
           stillBlocked: r.stillBlocked,
-          channelsEnsured: r.channelsEnsured,
-          channelsFailed: r.channelsFailed,
-          channelsSkipped: r.channelsSkipped,
-          channelBuyerOps: r.channelBuyerOps,
-          channelsDeferred: r.channelsDeferred,
         }),
-        status: (r) => statusFor(r, r.channelsFailed > 0),
+        status: (r) => statusFor(r),
         failureMessage: "Failed to reconcile orphaned confirmations",
       }),
   },
@@ -2591,45 +2563,54 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin reconcile-stream-memberships
-  "reconcile-stream-memberships": {
+  // @cleanup-twin reconcile-chat-channels
+  "reconcile-chat-channels": {
     meta: {
-      title: "Reconcile chat memberships",
-      description: "Align Stream channel members with database access",
+      title: "Reconcile chat channels",
+      description:
+        "Fold chat dirty marks, then align due Stream channels with the database",
       operatorDescription:
-        "Makes sure each chat channel has exactly the members who should have access",
+        "Keeps every chat's members, read-only state and deletion in line with bookings, collaborators and organisations",
       category: "Messaging",
       manualRun: "inline",
     },
     idle: {
-      alwaysRun:
-        "Compares Stream channel members with database access; vendor state.",
+      hasWork: async (db, now, outOfTime) => {
+        const { hasChatChannelWork } =
+          await import("@/lib/stream/chat-channel/reconcile");
+        return hasChatChannelWork(db, now, outOfTime);
+      },
     },
     build: () =>
       cleanupRoute({
-        job: "reconcile-stream-memberships",
+        job: "reconcile-chat-channels",
         run: async (req, { startedAt }) => {
-          const { reconcileStreamMemberships, DEFAULT_CHANNELS_PER_RUN } =
-            await import("@/lib/stream/membership-reconciler");
-          return reconcileStreamMemberships({
-            limit: parseLimitParamOrDefault(req, DEFAULT_CHANNELS_PER_RUN),
+          const { reconcileChatChannels, DEFAULT_CHAT_CHANNELS_PER_RUN } =
+            await import("@/lib/stream/chat-channel/reconcile");
+          return reconcileChatChannels({
+            limit: parseLimitParamOrDefault(req, DEFAULT_CHAT_CHANNELS_PER_RUN),
             startedAt,
           });
         },
         summarize: (r) => ({
-          channelsScanned: r.channelsScanned,
-          channelsSkipped: r.channelsSkipped,
-          channelsSkippedSuspicious: r.channelsSkippedSuspicious,
+          marksFolded: r.marksFolded,
+          rowsCreated: r.rowsCreated,
+          rowsReconciled: r.rowsReconciled,
+          rowsFailed: r.rowsFailed,
+          rowsBraked: r.rowsBraked,
+          membersAdded: r.membersAdded,
           membersRemoved: r.membersRemoved,
-          failures: r.failures,
-          checkpoint: r.checkpoint,
+          channelsFrozen: r.channelsFrozen,
+          channelsUnfrozen: r.channelsUnfrozen,
+          channelsPurged: r.channelsPurged,
+          stopped: r.stopped ?? null,
         }),
-        status: (r) => (r.failures > 0 ? 207 : 200),
+        status: (r) => (r.rowsFailed > 0 ? 207 : 200),
         items: (r) => ({
-          processed: r.channelsScanned,
-          errors: r.failures,
+          processed: r.rowsReconciled,
+          errors: r.rowsFailed,
         }),
-        failureMessage: "Failed to reconcile Stream channel memberships",
+        failureMessage: "Failed to reconcile chat channels",
       }),
   },
 
@@ -2890,6 +2871,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           drifted: r.drifted,
           findings: r.findings.length,
+          plannedRemovals: r.plannedRemovals.length,
           unverified: r.unverified.length,
         }),
         // Drift is already reported once to Sentry by the detector; 207 only marks the run.

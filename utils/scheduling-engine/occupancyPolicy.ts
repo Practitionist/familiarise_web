@@ -15,6 +15,7 @@ import {
   CollaboratorStatus,
   OccurrenceCompletionStatus,
   PaymentStatus,
+  ScheduledEventStatus,
   TrialStatus,
   Prisma,
 } from "@prisma/client";
@@ -35,7 +36,7 @@ export const OCCUPIED_REQUEST_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.APPROVED_PENDING_PAYMENT,
 ];
 
-/** Webinar/Class statuses that count as "slot occupied": a published event stays SCHEDULED until it completes. */
+/** Webinar/Class statuses that count as "slot occupied" whatever their sessions: a published event stays SCHEDULED until it completes. */
 export const OCCUPIED_EVENT_STATUSES = ["SCHEDULED"] as const;
 
 /**
@@ -47,6 +48,14 @@ export const OCCUPYING_OCCURRENCE_WHERE = {
   hostCancelledAt: null,
   completionStatus: { not: OccurrenceCompletionStatus.CANCELLED },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/**
+ * A draft webinar or class holds time only through a session the allocator confirmed, the rows the
+ * overlap constraint arbitrates; its tentative sessions hold nothing until publishing re-checks them.
+ */
+const DRAFT_EVENT_HOLDS_THROUGH = {
+  some: { isTentative: false, ...OCCUPYING_OCCURRENCE_WHERE },
+} satisfies Prisma.AppointmentOccurrenceListRelationFilter;
 
 /**
  * Build a Prisma OR clause for filtering appointments by occupied status.
@@ -90,6 +99,24 @@ export function buildOccupiedAppointmentFilter(
           : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
+    },
+    {
+      webinar: {
+        ...(consultantProfileId
+          ? { webinarPlan: { expertProfileId: consultantProfileId } }
+          : {}),
+        status: ScheduledEventStatus.DRAFT,
+      },
+      occurrences: DRAFT_EVENT_HOLDS_THROUGH,
+    },
+    {
+      class: {
+        ...(consultantProfileId
+          ? { classPlan: { expertProfileId: consultantProfileId } }
+          : {}),
+        status: ScheduledEventStatus.DRAFT,
+      },
+      occurrences: DRAFT_EVENT_HOLDS_THROUGH,
     },
   ];
 

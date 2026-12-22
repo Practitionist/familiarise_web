@@ -1,6 +1,6 @@
 # ADR: CI before and at launch
 
-- **Status**: Accepted (owner decision, 2026-11-07)
+- **Status**: Superseded by [CI in parallel jobs on free public runners](2026-12-22-ci-parallel-on-free-public-runners.md). The launch billing steps apply again only if the repository becomes private.
 - **Date**: 2026-11-07
 - **Author**: Platform engineering
 - **Related**: [CI on GitHub-hosted runners with cuts](2026-10-31-ci-on-github-hosted-with-cuts.md), the workflows `.github/workflows/release-checks.yml` and `.github/workflows/ci.yaml`, [GitHub Actions billing reference](../../.claude/skills/billing-guardrails/references/github-actions.md)
