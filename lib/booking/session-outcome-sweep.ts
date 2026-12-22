@@ -122,6 +122,8 @@ import {
   type PreparedOutcomeNotices,
 } from "./outcome-notices";
 import { isId } from "@/schemas/common/id";
+import { lockBookingPayments } from "./plan-advances";
+import { oweReleasedSeats } from "./released-seat-outage";
 import {
   lockPlanTranches,
   settleSubscriptionCycle,
@@ -370,6 +372,10 @@ async function writeSlotOutcomeTransaction(
     async (tx) => {
       // A plan's tranche writers take turns on its advisory lock, taken before any row lock.
       if (plan) await lockPlanTranches(tx, slot.appointmentId);
+      const classOutage =
+        slot.appointment.classId !== null &&
+        verdict.outcome === "PLATFORM_OUTAGE";
+      if (classOutage) await lockBookingPayments(tx, slot.appointmentId);
       if (
         fence.room &&
         (await roomChangedSinceRead(tx, slot.id, fence.room, requireUnsettled))
@@ -450,6 +456,9 @@ async function writeSlotOutcomeTransaction(
               seatEmail: emails.seat,
             })
           : null;
+      if (count > 0 && classOutage) {
+        await oweReleasedSeats(tx, { ...slot, voidedAt: null });
+      }
       // A plan's cycle settles with the verdict that may close it: its tranche dates, bell and required email.
       const cycle =
         count > 0 && plan

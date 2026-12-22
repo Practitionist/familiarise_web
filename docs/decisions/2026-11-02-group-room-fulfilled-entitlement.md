@@ -51,6 +51,7 @@ The seed row is therefore inconsistent seed data, not a product path. A Postgres
 - A buyer whose capture is under refund, refunded, stuck or awaiting manual recovery sees "You are not authorized to join this meeting" until an operator recovers the booking, which confirms the seat.
 - A seat confirmed on a failed, expired or pending payment is refused, including the `patrick` seed row.
 - The no-gateway rails, comp and free seats, re-seated learners and a recovered booking keep their access.
+- The run's recordings follow the same seat rule (`holdsRecordingSeat`, `lib/stream/recording-seat.ts`); a learner who left keeps them while part of their payment is kept.
 - The predicate's cases are pinned in `__tests__/booking/paid-participant.test.ts`. `__tests__/payments/capture-amount-parity.test.ts` runs the real handler on a rejected capture and then the real gate on the payment it left.
 
 ## Deprecated & Superseded Approaches

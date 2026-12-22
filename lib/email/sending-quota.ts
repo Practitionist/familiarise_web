@@ -73,6 +73,8 @@ export interface QuotaReading {
   read: boolean;
   /** Messages Resend accepted in this answer: added to a window whose own count it did not carry. */
   accepted?: number;
+  /** The trial claim the accepted send held: it ends the refusal that claim was for. */
+  trialUntil?: Date | null;
   /** The plan limits an admin set on System health, with the audit row that names who; null clears a window's. */
   plan?: { daily: number | null; monthly: number | null; opsActionId: string };
 }
@@ -239,7 +241,11 @@ function usedSql(
  * limit changes only on a usage read and a plan limit only when an admin sets
  * it, the limit in force follows, a window's first line is announced by the one
  * write that first sees it crossed, and a window used up writes the limit's own
- * stop until its reset. A refusal's stop on the same row is never touched.
+ * stop until its reset, which lifts here and only here, once no window is at its
+ * limit. A month still full past that stop's deadline whose reset is unknown is
+ * forgotten when Resend takes a message without naming a count: the old count is
+ * stale, and an unknown one holds nothing. An accepted trial ends the refusal it
+ * was claimed for while it still holds the claim.
  */
 export async function recordQuotaUsage(
   db: Pick<SendingStopTx, "$queryRaw">,
@@ -250,7 +256,9 @@ export async function recordQuotaUsage(
   const m = windowSql("monthly", reading, now);
   const readCurrent = readCurrentSql(reading, now);
   const fallback = new Date(now.getTime() + MONTHLY_TRIAL_INTERVAL_MS);
-  const counted = reading.monthly !== undefined || (reading.accepted ?? 0) > 0;
+  const accepted = (reading.accepted ?? 0) > 0;
+  const counted = reading.monthly !== undefined || accepted;
+  const uncounted = accepted && reading.monthly === undefined;
   const record = () => db.$queryRaw`
     WITH cur AS (
       SELECT * FROM "EmailSendingStop" WHERE "provider" = ${RESEND_ACCOUNT} FOR UPDATE
@@ -258,14 +266,19 @@ export async function recordQuotaUsage(
       SELECT cur."provider", ${readCurrent} AS from_read,
         ${d.used} AS d_used, ${d.resetsAt} AS d_reset,
         ${d.readLimit} AS d_read_limit, ${d.planLimit} AS d_plan_limit,
-        ${m.used} AS m_used, ${m.resetsAt} AS m_reset,
+        ${m.used} AS m_counted, ${m.resetsAt} AS m_reset,
+        cur."monthlyUsed" AS m_before,
+        ${uncounted}::boolean AND cur."monthlyResetsAt" IS NULL AND cur."limitUntil" <= ${now}::timestamptz AS m_asked,
         ${m.readLimit} AS m_read_limit, ${m.planLimit} AS m_plan_limit
       FROM cur
-    ), nums AS (
+    ), limits AS (
       SELECT lims.*,
         CASE WHEN from_read THEN d_read_limit ELSE d_plan_limit END AS d_limit,
         CASE WHEN from_read THEN m_read_limit ELSE m_plan_limit END AS m_limit
       FROM lims
+    ), nums AS (
+      SELECT limits.*, CASE WHEN m_asked AND m_before >= m_limit THEN NULL ELSE m_counted END AS m_used
+      FROM limits
     ), flags AS (
       SELECT nums.*,
         COALESCE(d_used::bigint * 100 >= ${FIRST_LINE_PERCENT}::int * d_limit::bigint
@@ -286,8 +299,8 @@ export async function recordQuotaUsage(
     ), nxt AS (
       SELECT quota.*,
         COALESCE(q_until > COALESCE(cur."limitUntil", '-infinity'::timestamptz), false) AS extended,
-        -- The limit's stop lifts once no window is at its limit in force.
-        COALESCE(cur."limitUntil" > ${now}::timestamptz AND q_until IS NULL, false) AS lifted,
+        cur."limitUntil" IS NOT NULL AND q_until IS NULL AS lifted,
+        COALESCE(${accepted}::boolean AND cur."trialUntil" = ${reading.trialUntil ?? null}::timestamptz, false) AS ended,
         COALESCE(cur."until" > ${now}::timestamptz, false) AS refused,
         d_line AND cur."dailyLineAlertedFor" IS DISTINCT FROM COALESCE(d_reset, 'infinity'::timestamptz) AS d_cross,
         m_line AND cur."monthlyLineAlertedFor" IS DISTINCT FROM COALESCE(m_reset, 'infinity'::timestamptz) AS m_cross
@@ -307,8 +320,15 @@ export async function recordQuotaUsage(
       "reserveAlertedAt" = CASE WHEN nxt.d_cross OR nxt.m_cross THEN ${now}::timestamptz ELSE s."reserveAlertedAt" END,
       "limitReason" = CASE WHEN nxt.extended THEN nxt.q_reason::"EmailSendingStopReason" WHEN nxt.lifted THEN NULL ELSE s."limitReason" END,
       "limitUntil" = CASE WHEN nxt.extended THEN nxt.q_until WHEN nxt.lifted THEN NULL ELSE s."limitUntil" END,
-      "trialUntil" = CASE WHEN nxt.extended OR nxt.lifted THEN NULL ELSE s."trialUntil" END,
-      "alertedAt" = CASE WHEN nxt.extended THEN COALESCE(s."alertedAt", ${now}::timestamptz) WHEN nxt.lifted AND NOT nxt.refused THEN NULL ELSE s."alertedAt" END,
+      "reason" = CASE WHEN nxt.ended THEN NULL ELSE s."reason" END,
+      "refusal" = CASE WHEN nxt.ended THEN NULL ELSE s."refusal" END,
+      "refusedAt" = CASE WHEN nxt.ended THEN NULL ELSE s."refusedAt" END,
+      "until" = CASE WHEN nxt.ended THEN NULL ELSE s."until" END,
+      "trialUntil" = CASE WHEN nxt.ended THEN NULL ELSE s."trialUntil" END,
+      "alertedAt" = CASE
+        WHEN nxt.extended THEN COALESCE(s."alertedAt", ${now}::timestamptz)
+        WHEN nxt.q_until IS NULL AND (nxt.ended OR nxt.lifted AND NOT nxt.refused) THEN NULL
+        ELSE s."alertedAt" END,
       "monthlyCheckedAt" = CASE WHEN ${counted}::boolean THEN ${now}::timestamptz ELSE s."monthlyCheckedAt" END,
       "updatedAt" = ${now}::timestamptz
     FROM nxt
@@ -444,21 +464,22 @@ export async function announceQuota(
 }
 
 /**
- * Records what a send response says of the quota and announces a crossing;
- * never throws, since the send it follows has already happened. `accepted` is
- * how many messages Resend took: they count even when its answer carried no
- * quota headers. An answer with neither changes nothing.
+ * Records what a send response says of the quota, ends the refusal an accepted
+ * trial was for, and announces a crossing; never throws, since the send it
+ * follows has already happened. `accepted` is how many messages Resend took:
+ * they count even when its answer carried no quota headers. An answer with
+ * neither changes nothing.
  */
 export async function noteSendQuota(
   db: Pick<SendingStopTx, "$queryRaw">,
   headers: Record<string, string> | null | undefined,
-  accepted: number,
+  { accepted, trialUntil }: { accepted: number; trialUntil: Date | null },
   report?: Pick<RunReport, "add">,
 ): Promise<void> {
   const now = new Date();
   const read = quotaFromHeaders(headers, now);
   if (!read && accepted === 0) return;
-  const reading = { ...(read ?? { read: false }), accepted };
+  const reading = { ...(read ?? { read: false }), accepted, trialUntil };
   try {
     await announceQuota(await recordQuotaUsage(db, reading, now), now, report);
   } catch (error) {

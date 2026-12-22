@@ -15,6 +15,7 @@ import {
   seedHost,
   seedOneToOne,
 } from "./harness";
+import { seedCase } from "../seed";
 import { seedCardPayment } from "./harness-plans";
 import { banLearner } from "./harness-ban";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
@@ -123,14 +124,31 @@ async function seedPlan(shape: {
   }
   if (shape.sessionsRefunded) {
     // The support refund that took those sessions off the plan, already cascaded.
-    await prisma.refund.create({
+    const amountPaise = BigInt(shape.sessionsRefunded * UNIT);
+    const supportCase = await seedCase(buyer.userId);
+    const refund = await prisma.refund.create({
       data: {
         paymentId: payment.id,
-        amountPaise: BigInt(shape.sessionsRefunded * UNIT),
+        amountPaise,
         status: "SUCCEEDED",
         refundId: `rfnd_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         cascadedAt: new Date(),
+      },
+    });
+    await prisma.supportFinancialRecommendation.create({
+      data: {
+        caseId: supportCase.id,
+        paymentId: payment.id,
+        proposedById: host.userId,
+        clientActionId: randomUUID(),
+        amountPaise,
+        reason: "two sessions the expert missed",
+        sessionsRemoved: shape.sessionsRefunded,
+        isApproved: true,
+        decidedAt: new Date(),
+        decidedById: host.userId,
+        refundId: refund.id,
       },
     });
   }

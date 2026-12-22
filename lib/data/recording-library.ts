@@ -20,7 +20,7 @@ import {
   type LoadedRecordingView,
   type RecordingBookingView,
 } from "@/lib/stream/recording-slots";
-import { ENTITLED_SEAT } from "@/lib/stream/recording-seat";
+import { paidParticipant } from "@/lib/booking/participants";
 import {
   slotHasMedia,
   timelineOf,
@@ -47,7 +47,7 @@ function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
     { trial: { learnerProfile: { userId } } },
     {
       participants: {
-        some: { userId, role: "LEARNER", status: { in: [...ENTITLED_SEAT] } },
+        some: { ...paidParticipant(userId), role: "LEARNER" },
       },
     },
   ];
