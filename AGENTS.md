@@ -41,8 +41,9 @@
 
 ## 3. Cloudtop Worktree & Dependency Hygiene
 
-1. **Single Canonical `node_modules`**:
-   - In secondary git worktrees, always symlink the main checkout's `node_modules` (`ln -s <main-checkout>/node_modules node_modules`) and remove the worktree cleanly when finished. Never run standalone `npm ci` copies across worktrees. A worktree shares `node_modules`, so `npx prisma generate` in a worktree rewrites the main checkout's generated client; regenerate from the main checkout when finished (see `.claude/skills/booking/references/verification.md` §3).
+1. **Own `node_modules` per Worktree**:
+   - Create and remove worktrees with `scripts/dev/worktree.sh add <branch> [base]` and `remove <name>`: each gets its own copy of the main checkout's `node_modules` (hard links on Linux, clones on macOS) and its own `.prisma`, so `npx prisma generate` there touches no other. Never symlink `node_modules`. A hard-linked tree must never be written in place: a branch that changes `package.json` or the lockfile deletes its `node_modules` and runs `npm ci` in that worktree.
+   - Run `tsc`, a wide `jest` run and other heavy commands through `scripts/dev/heavy.sh --mem <MB> -- <command>`, which queues them against this machine's memory; `scripts/dev/heavy.sh --machine` prints its size. The two check scripts queue their own steps.
 2. **Minimum Patched Versions**:
    - Never downgrade `next` (`>= 15.5.27`) or `sharp` (`>= 0.35.5`).
 3. **Verification Commands**:

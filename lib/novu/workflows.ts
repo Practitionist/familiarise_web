@@ -194,6 +194,13 @@ export type AppointmentPayloadInput = Omit<
   "appointmentTypeCode" | "dateTimeIso"
 >;
 
+/** `paidBy` names the paying organisation to the learner; `subscribed` is a plan bought before any session, told to its expert. */
+type BookedFields = { paidBy?: string; subscribed?: boolean };
+
+export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
+
+export type AppointmentBookedInput = AppointmentPayloadInput & BookedFields;
+
 export type AppointmentPartiallyScheduledPayload = AppointmentPayload & {
   placedSessions: number;
   requiredSessions: number;

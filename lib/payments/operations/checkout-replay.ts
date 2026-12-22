@@ -15,6 +15,7 @@ import {
   REFUND_STATUSES_RETURNING_MONEY,
 } from "@/lib/payments/webhooks/auto-refund-marker";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { sessionNumberSet } from "@/lib/booking/class-enrolment";
 
 type CheckoutInput = z.infer<typeof checkoutSchema>;
 
@@ -214,8 +215,8 @@ export async function replayByIdempotencyKey(
 
 /**
  * The priced inputs behind one checkout attempt. A replay under the same key
- * with a different fingerprint (a coupon, credits, org or window changed) is a
- * new attempt, never the old order at the old price.
+ * with a different fingerprint (a coupon, credits, org, window or a class's
+ * shown sessions changed) is a new attempt, never the old order.
  */
 export function checkoutRequestFingerprint(input: CheckoutInput): string {
   const priced = [
@@ -230,6 +231,10 @@ export function checkoutRequestFingerprint(input: CheckoutInput): string {
     input.organizationId ?? "",
     input.renewsSubscriptionId ?? "",
   ];
+  // A class attempt is also the session numbers its page showed.
+  if (input.classSessionsShown) {
+    priced.push(sessionNumberSet(input.classSessionsShown).join(","));
+  }
   return createHash("sha256").update(JSON.stringify(priced)).digest("hex");
 }
 

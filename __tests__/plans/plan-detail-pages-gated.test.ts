@@ -75,6 +75,9 @@ jest.mock(
   "../../app/explore/programs/plans/classes/[classPlanId]/components/ClassDetails",
   () => ({ ClassDetails: () => null }),
 );
+jest.mock("../../app/explore/programs/plans/components/PlanReviews", () => ({
+  PlanReviews: () => null,
+}));
 
 /** An ORG_ONLY, archived plan — hidden under every rule the gate applies. */
 const hiddenPlan = {

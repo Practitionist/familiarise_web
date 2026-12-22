@@ -12,6 +12,10 @@ jest.mock("../../../lib/auth-server", () => ({
   getSession: async () =>
     mockSession.current ? { user: mockSession.current } : null,
 }));
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
 jest.mock("../../../utils/contentValidation", () =>
   jest.requireActual("../../fixtures/content-validation-stub"),
 );

@@ -1,7 +1,7 @@
 /**
- * One B2C recording notice goes to the host and the attendees with a single
- * href; the go resolver must send each recipient to their own side of the
- * booking, never a host to the buyer Library.
+ * One recording notice goes to the host and the attendees with a single href;
+ * the go resolver must send each recipient to their own side of the booking,
+ * or an organisation member to its view, never a host to a Library.
  */
 
 import { resolveGoHref, type GoViewer } from "@/lib/dashboard/go";
@@ -19,9 +19,7 @@ function landing(
   viewer: GoViewer,
   sides: { asConsultant: boolean; asConsultee: boolean },
 ): string {
-  const { facet, path } = goTarget(
-    appointmentRecordingsHref(null, APPOINTMENT),
-  );
+  const { facet, path } = goTarget(appointmentRecordingsHref(APPOINTMENT));
   return resolveGoHref(facet, path, viewer, {
     ...sides,
     organizationId: null,
@@ -31,9 +29,9 @@ function landing(
 const HOST = { asConsultant: true, asConsultee: false };
 const ATTENDEE = { asConsultant: false, asConsultee: true };
 
-describe("B2C recording notice deep link", () => {
+describe("recording notice deep link", () => {
   it("names the booking, not the Library", () => {
-    const href = appointmentRecordingsHref(null, APPOINTMENT);
+    const href = appointmentRecordingsHref(APPOINTMENT);
     expect(href).toMatch(
       /\/dashboard\/go\/auto\/appointments\/appt-1\/recordings$/,
     );
@@ -78,9 +76,30 @@ describe("B2C recording notice deep link", () => {
     ).toBe(`/dashboard/consultee/ce-3/appointments/${APPOINTMENT}/recordings`);
   });
 
-  it("keeps an org-hosted notice on the org Library", () => {
-    expect(appointmentRecordingsHref("org-1", APPOINTMENT)).toMatch(
-      /\/dashboard\/organization\/org-1\/library\?tab=recordings$/,
+  it("opens an organisation's booking on its recordings tab for a member, and on the hosted side for a host outside it", () => {
+    const { facet, path } = goTarget(appointmentRecordingsHref(APPOINTMENT));
+    const orgBooking = { organizationId: "org-1" };
+    expect(
+      resolveGoHref(
+        facet,
+        path,
+        {
+          role: "LEARNER",
+          learnerProfileId: "ce-1",
+          organizationIds: ["org-1"],
+        },
+        { ...ATTENDEE, ...orgBooking },
+      ),
+    ).toBe(
+      `/dashboard/organization/org-1/appointments/${APPOINTMENT}/recordings`,
     );
+    expect(
+      resolveGoHref(
+        facet,
+        path,
+        { role: "CONSULTANT", expertProfileId: "cp-1" },
+        { ...HOST, ...orgBooking },
+      ),
+    ).toBe(`/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`);
   });
 });

@@ -1,11 +1,11 @@
 ---
 name: model-orchestration
-description: Choose which Claude tier runs which part of a large multi-agent effort — the advisor/teacher/student split, the rule that Opus builds only the hard code and Sonnet builds the rest, current model prices and context windows, what each effort level does, per-role effort, how to brief Fable 5.2, session-budget economics, running a fleet on one machine (plan mode, heavy-command mutex, memory reaper, worktrees, git stash), and the resume-from-worktree pattern for surviving usage limits. Load when planning any fleet of subagents, when a session keeps hitting usage walls, or when deciding between Fable/Opus/Sonnet/Haiku for a task.
+description: Choose which Claude tier runs which part of a large multi-agent effort — the advisor/teacher/student split, the rule that Opus builds only the hard code and Sonnet builds the rest, current model prices and context windows, what each effort level does, per-role effort, how to brief Fable 5.2, session-budget economics, running a fleet on one machine (plan mode, heavy-command queue, memory reaper, worktrees, git stash), and the resume-from-worktree pattern for surviving usage limits. Load when planning any fleet of subagents, when a session keeps hitting usage walls, or when deciding between Fable/Opus/Sonnet/Haiku for a task.
 ---
 
 # Model orchestration: advisor, teacher, student
 
-One model tier does not fit a whole engineering campaign. Split the work by the kind of thinking it needs, not by who happened to start the session. The advisor writes specs and verifies claims, the teacher builds and triages the code where a mistake is expensive, and the student does everything else: mechanical breadth, UI, docs and small low-risk PRs. This page also holds the rules for running several agents at once on one small machine.
+One model tier does not fit a whole engineering campaign. Split the work by the kind of thinking it needs, not by who happened to start the session. The advisor writes specs and verifies claims, the teacher builds and triages the code where a mistake is expensive, and the student does everything else: mechanical breadth, UI, docs and small low-risk PRs. This page also holds the rules for running several agents at once on one machine.
 
 ## 1. The current family (researched 2026-12-21)
 
@@ -65,7 +65,18 @@ In a subagent definition, `effort:` overrides the session level while that agent
 
 Escalate on evidence, not vibes. When a student or teacher report contradicts the spec, the advisor re-verifies the claim in code before acting (see section 6, rule g).
 
-### 3.1 Role table
+### 3.1 Who builds what
+
+Take the first row that fits.
+
+| The work                                                                                    | Who                       |
+| ------------------------------------------------------------------------------------------- | ------------------------- |
+| A script or codemod can make the change                                                     | Run it; no builder        |
+| Mechanical: a decided rename, a base-branch merge, a doc from a written verdict, check runs | Sonnet, `low` or `medium` |
+| UI, docs, tooling, tests that need judgment, other small low-risk PRs                       | Sonnet, `high`            |
+| Money, state, access-control or concurrency code, and only that                             | Opus, `high`              |
+
+### 3.2 Role table
 
 | Role                                                            | Model           | Effort | Why                                                                                                                                                                                                                                                                                       |
 | --------------------------------------------------------------- | --------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -88,7 +99,7 @@ Escalate on evidence, not vibes. When a student or teacher report contradicts th
 
 Choose the lowest effort that passes your checks. It is the biggest cost lever you control.
 
-### 3.2 Briefing Fable 5.2
+### 3.3 Briefing Fable 5.2
 
 Anthropic's Fable 5.2 prompting guide reports four behaviours that change how an advisor session and its briefs should be written.
 
@@ -132,38 +143,35 @@ The weekly Opus limit is the scarce resource of a fleet, so the split of builder
 
 1. **Opus builds only the hard code.** Opus 5.6 builds and triages money, state, access-control and concurrency code, and runs the independent second-look reviewer. Nothing else defaults to Opus.
 2. **Sonnet builds the rest.** Sonnet 5.6 takes UI, docs, merging the base branch into a PR, the final check runs, and small low-risk PRs. The orchestrator reads every Sonnet-built diff before the PR is called ready, because the cheaper tier is the one that gets the second look.
-3. **At most four Opus builders run at once, and heavy commands run one at a time under the heavy lock** (section 6, rule b). The cap counts Opus builders only; the machine has 4 cores and 16 GB of RAM.
-4. **A builder keeps its model for the task.** A builder that is mid-task finishes on the model it started on, and new work starts on the new model. This matches the rule against switching `/model` mid-thought (section 1): a switch can drop the builder's reasoning, so the change of model waits for the next task.
+3. **As many builders as have disjoint file sets and as the plan's Opus allowance permits, with at most four Opus builders at once.** Four is a quota rule, not a machine limit; how many heavy commands run together is decided by `scripts/dev/heavy.sh` (section 6, rule b).
+4. **All builders of one effort run in one session** (the owner's rule), because coordination is lost across sessions. Use a separate session only for work that shares no file and needs no coordination, such as converting tests.
+5. **A builder keeps its model for the task.** A builder that is mid-task finishes on the model it started on, and new work starts on the new model. This matches the rule against switching `/model` mid-thought (section 1): a switch can drop the builder's reasoning, so the change of model waits for the next task.
 
 Settings to decide per campaign:
 
 - Advisor, teacher and student models (defaults: fable for the advisor, opus for money, state, access-control and concurrency code, sonnet for everything else).
 - Session effort default (suggest `high`; `xhigh` for audit or design days; `max` only for a ceiling run).
-- Parallel Opus builder cap (the owner's rule is four, section 5.1).
+- Parallel Opus builder cap (the owner's quota rule is four, section 5.1).
 - The finish-and-limit clause pasted into every agent prompt.
 - Which findings force advisor re-verification (suggest anything touching payments, locks, auth or data deletion).
 
 ## 6. Running a fleet on one machine
 
-This machine has 4 cores and 16 GB of RAM, one `node_modules`, one browser profile and one `git stash`. These rules come from the 2026-11-08 multi-agent session.
+Machines differ, so read this one when you start: `scripts/dev/heavy.sh --machine` prints its memory, free memory and cores. Agents share it, one browser profile and one `git stash`. These rules come from the 2026-11-08 multi-agent session.
 
 a. **Plan mode.** Background subagents launched while the main session is in plan mode inherit plan mode and only plan. Exit plan mode before launching builders and QA agents, or resume them with a message afterwards.
 
-b. **One heavy command at a time.** When two or more agents build at once, run heavy commands (`tsc`, `jest`, `eslint`, `codex`) one at a time behind a shared mutex:
+b. **Heavy commands queue for memory.** Run `tsc`, a wide `jest` run, `eslint` over many files and `codex` through the queue, with `--mem` set to the command's expected peak in MB (1024 when omitted; the type check peaks near 7168):
 
 ```bash
-bash -c 'until mkdir /tmp/fw-heavy.lock 2>/dev/null; do sleep 15; done; trap "rmdir /tmp/fw-heavy.lock" EXIT; <cmd>'
+scripts/dev/heavy.sh --mem 7168 --label tsc -- env NODE_OPTIONS=--max-old-space-size=8192 node_modules/.bin/tsc --noEmit
 ```
 
-Always release the lock, even when the command fails: put the whole thing in one `bash -c` and use `trap 'rmdir /tmp/fw-heavy.lock' EXIT` as `.claude/skills/workflow/SKILL.md` does. After a killed run or a reboot, check for a stale `/tmp/fw-heavy.lock` (and `/tmp/fw-browser.lock`) and remove it before resuming agents.
+Every worktree on the machine shares the queue. A job starts, first come first served, when its peak fits beside what running jobs have reserved and not yet used, with a margin, and one job per two cores at most; on an idle machine it always starts. The reservation ends with the command, and a killed job's is cleared by the next in line. The two repo-owned scripts queue each heavy step themselves, so never wrap them: `scripts/dev/pre-push-checks.sh <log-dir>` (every pre-push step, see c below) and `scripts/dev/db-tier-local.sh [--log-statements] <log-file> [jest args…]` (the database tier on a disposable Postgres, `.claude/skills/booking/references/verification.md` section 11). The `check-runner` agent runs them and returns only the numbers and the failures.
 
-This snippet is the one definition of the lock. The two repo-owned check scripts take it the same way, for their whole run, and release it in an `EXIT` trap: `scripts/dev/pre-push-checks.sh <log-dir>` (every pre-push step, see c below) and `scripts/dev/db-tier-local.sh [--log-statements] <log-file> [jest args…]` (the database tier on a disposable Postgres, `.claude/skills/booking/references/verification.md` section 11). The `check-runner` agent runs them and returns only the numbers and the failures.
+c. **Memory reaper.** Claude Code's low-memory reaper can kill idle background shells, and a repo-wide `jest --changedSince` was killed that way. Run a targeted suite list: the tests the branch touched, committed or not (`git diff --name-only origin/dev -- '__tests__/*'` covers commits plus staged and unstaged edits; add `git ls-files --others --exclude-standard -- __tests__` for new untracked suites) plus the suites that import the changed modules. CI runs the whole suite (section 7). Where the whole suite has to run locally, use `scripts/dev/pre-push-checks.sh <log-dir>`, detached with `nohup`, which survives the reaper. It takes one jest worker per two cores (fewer when memory is short) and `--workerIdleMemoryLimit=1200MB`: jest checks a worker's memory after each suite and replaces one found above the limit, so it is not a cap on a single suite. A UI suite that times out at 5 seconds while Chrome or a second jest is running is re-run alone before it is called a failure.
 
-c. **Memory reaper.** On this machine, Claude Code's low-memory reaper kills idle background shells, and a repo-wide `jest --changedSince` was killed that way. While iterating, prefer a targeted suite list: the tests the branch touched, committed or not (`git diff --name-only origin/dev -- '__tests__/*'` covers commits plus staged and unstaged edits; add `git ls-files --others --exclude-standard -- __tests__` for new untracked suites) plus the suites that import the changed modules. CI does not run everything on every PR: a PR into `dev` runs only `jest --changedSince` (`ci.yaml`), and the full sharded suite runs only on release runs (PRs into `prod`, pushes to `staging` or `prod`). So a change with wide reach (a shared helper, a fixture, a dependency bump) needs its importers run locally or it is first fully tested on the release PR.
-
-On the final head, before a push, run the WHOLE suite once all the same: `npx jest --coverage=false --maxWorkers=2 --workerIdleMemoryLimit=1200MB`, detached with `nohup` and behind the heavy lock, takes about 12 minutes on an idle machine, longer beside another job, and survives the reaper. The limit recycles a worker: jest checks a worker's memory after each suite and replaces one found above 1200 MB before it takes the next. It is not a cap, so a single suite can still use more than that while it runs. `scripts/dev/pre-push-checks.sh` runs it as its last step, after `prisma generate`, a cold `tsc`, eslint and Prettier on the changed files, the comment-archaeology guard and a check that no commit carries a session trailer, and prints one `name rc=N Ns` line per step. In the 2026-11-13 trains a named-directory run missed a real failure three times, each in a suite outside the directories that looked relevant. A UI suite that times out at 5 seconds while Chrome or a second jest is running is re-run alone before it is called a failure.
-
-d. **Separate worktrees.** Parallel builders get separate worktrees and branches with disjoint file sets. Give them a rule for shared files, for example each builder adds its own block in a shared label file instead of editing common lines. The orchestrator merges the branches afterwards with `git merge --no-ff`. Symlink the main checkout's `node_modules` into each worktree (AGENTS.md section 3.1).
+d. **Separate worktrees.** Parallel builders get separate worktrees and branches with disjoint file sets. Give them a rule for shared files, for example each builder adds its own block in a shared label file instead of editing common lines. The orchestrator merges the branches afterwards with `git merge --no-ff`. Create each with `scripts/dev/worktree.sh add <branch> [base]`, which gives it its own `node_modules` (AGENTS.md section 3).
 
 e. **No `git stash`.** The stash is shared across all worktrees, so one builder's stash can be popped by another. Builders commit work in progress instead of stashing.
 
@@ -181,11 +189,21 @@ h. **A QA run pins the head.** While a preview QA run is in progress, nobody pus
 
 The hold is enforced by a hook, not only by this rule. `qa-preview` (and `sweeper` on a preview re-check) takes the hold with `scripts/dev/qa-hold.sh take <branch> <PR> <head>` before the first case. That writes `/tmp/fw-qa-hold/<key>` (the branch with `%` as `%25` and `/` as `%2F`) holding `<PR> <head> <UTC ISO time>`, never overwrites another run's fresh hold, and prints the line. The agent releases it with `scripts/dev/qa-hold.sh release <branch> "<line>"` when the run ends, which removes the file only if the file still holds that line. `.claude/hooks/qa-push-hold.sh`, a `PreToolUse` hook on every Bash call, blocks a `git push` to a held branch with a message naming the PR, the head and the hold's age, ending "wait for the QA run to end, or for the orchestrator to remove the hold file". That message means a QA run is still reading the preview: do not retry or work around it; wait for the orchestrator. The rule is deliberately conservative, because a false block is cheap and a missed one is not. The hook checks the branch checked out in every directory the command involves (the call's cwd and each absolute `cd` or `-C` directory, quoted or not) and every plain word after any `push`, and it blocks on `--all`, `--mirror`, `--branches`, `--repo`, a `*` refspec, a bare `:` or any relative `cd` or `-C` directory while any fresh hold exists. A push of another branch from a held checkout is therefore blocked too: run it from another worktree, or ask the orchestrator. A hold older than 3 hours is stale and lets the push through with a note, and any error inside the hook allows the push. It is a guard, not a boundary. Its known limits are `remote.*.push` and `push.default` configuration, git aliases, and shell functions and variables that hide the word push; a quoted string that merely contains `git push` is blocked, harmlessly. A QA agent that died without cleaning up leaves its hold behind: the orchestrator removes it with `rm -f` once it knows the run is over. With no hold directory the hook exits before reading its input, so it costs every other Bash call about 2 ms.
 
-i. **How many at once.** At most four Opus builders (section 5.1), and heavy commands one at a time under the lock (rule b). A QA agent in the browser counts as the heavy job's neighbour, so expect UI test timeouts while it runs.
+i. **How many at once.** Builders by disjoint files and quota (section 5.1), heavy commands by the queue (rule b). A QA agent in the browser is not in the queue, so expect UI test timeouts while it runs.
 
 j. **Reports go to files.** Each agent writes its result to a named file under `temp/` and returns a short summary. The orchestrator's context is summarised in a long session, and a result that lived only in a notification is lost with it.
 
 k. **An independent review is a gate.** Clean suites and passing previews did not catch what a second reviewer found on three PRs in a row. After a fix in access or money code, the builder sweeps the same class (every caller, every path that can throw between a write and its check) before the next review pass, instead of fixing the one line the reviewer named. The `independent-reviewer` agent can be that second pass before the owner's external review, but only when the owner says yes: the orchestrator offers it for a money, state or access PR that is otherwise ready, never runs it on its own, and runs it at most once per head.
+
+## 7. Keeping many workers moving
+
+- A builder runs only the affected suites, eslint, Prettier and the few database suites that prove its fix, then pushes, because CI runs the whole unit suite, a cold type check and, when the change can break it, the database tier on every ready pull request in about 8 minutes; the full local scripts are for a machine without CI or for finding out why CI failed.
+- Add workers only while their files do not overlap, because after that the limits are the Opus quota, merge conflicts and reading the diffs.
+- Keep pull requests small and merge each once it is green and read, because finished work that waits for a bigger bundle goes stale.
+- A reviewed pull request that waits only for CI may use auto-merge once the required check is on (`pulls/{n}/ccr/auto_merge` from a cloud session), so nobody has to watch it; never before review, never on `prod`, never with a migration the owner has not agreed to.
+- Batch questions and approvals for the owner, because each interruption stalls the work behind it.
+- Never merge past a red check, and never cut a test that fails first, database tests for money code, reading each diff or the owner's approval of migrations, because speed is worth nothing on a broken `dev`.
+- Set each worker's effort on purpose: an agent type with its own `effort:` uses that and a general-purpose worker takes the session's, so choose the agent type, or name the effort when the owner asks for one.
 
 ## Sources
 
@@ -214,7 +232,7 @@ Not verified: why a session started before the 5.6 release kept resolving `opus`
 - **Sonnet at `high` by default.** Sonnet 5.5 defaulted to `high` on the API and Sonnet 5.6 defaults to `medium`, so an API request that omits effort runs one level lower than before. Claude Code defaults to `medium` for both generations. Always set effort explicitly.
 - **Every builder on Opus.** The earlier default sent every PR builder to Opus at high effort, and the fleet size was capped at two or three executors until the pool was measured. A fleet of six to ten Opus builders then exhausted the weekly Opus limit. Opus now builds only money, state, access-control and concurrency code (section 5.1), and the cap is four Opus builders.
 - **"Only Fable and Mythos read Fable's thinking."** Opus 5.6 now also reads Fable 5.2's thinking blocks. A switch to Sonnet 5.6, Haiku 5.5 or any 5.5 model still drops them.
-- **Two builders on 8 GB.** An earlier rule capped a fleet at two builders plus one heavy job on an 8 GB machine. The machine has 4 cores and 16 GB, and the limits are four Opus builders at once and one heavy command at a time.
+- **A lock, a shared `node_modules` and fixed machine sizes.** One `mkdir` lock ran one heavy command at a time whatever its size, every worktree symlinked the main checkout's `node_modules` so one `prisma generate` broke the others, and rules named the machine's RAM and cores. The queue, a copy per worktree and reading the machine replaced them.
 - **`pr-triager` on Opus and the money-editing `razorpay-*` agents on Sonnet.** Non-money triage is Sonnet work now, and the Razorpay agents that edit money code pin Opus.
 - **Fable 5.1 as the advisor.** `fable` resolved to Fable 5.1 from Claude Code v2.1.257 until v2.1.321, and `best` used to follow `fable`. Fable 5.1 is now legacy; do not pin `claude-fable-5-1`.
 - **`max` on audit and design days.** The advisor audit row used `max`. Anthropic's Fable 5.2 guidance puts most of the gain at `high` and calls `max` slow for a small gain, so audit days now run at `xhigh` and `max` is a rare ceiling run.
