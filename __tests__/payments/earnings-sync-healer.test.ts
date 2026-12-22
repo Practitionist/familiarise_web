@@ -262,6 +262,7 @@ describe("the cohort has no age window", () => {
       paymentMethod,
       isMockPayment,
       description: null,
+      goodwillCoveredPaise: 0,
       earnings: [],
       organizationEarnings: [],
       refunds: [],

@@ -229,6 +229,7 @@ jest.mock("../../lib/prisma", () => {
         {
           id: "pay-1",
           ...state.payment,
+          goodwillCoveredPaise: 0,
           currency: "INR",
           userId: "u-1",
           refunds: state.refunds,

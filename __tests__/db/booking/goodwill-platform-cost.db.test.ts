@@ -212,7 +212,7 @@ const CLOSES: Record<string, (p: SeededPlan) => Promise<unknown>> = {
       where: { id: p.mentorshipId },
       data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
     });
-    await settleCancelledSessions();
+    await settleCancelledSessions({ limit: 200 });
   },
   "a ban": async (p) =>
     expect((await banLearner(p.host.userId)).failures).toEqual([]),
@@ -320,7 +320,8 @@ it.each(["the learner's cancel", "the plan's end"])(
     const once = await kept(p);
     expect(once).toEqual({ expert: SPLIT.expert, org: SPLIT.org });
 
-    if (close === "the plan's end") await settleCancelledSessions();
+    if (close === "the plan's end")
+      await settleCancelledSessions({ limit: 200 });
     else await learnerCancels(p.learner, p.appointmentId);
 
     expect(await kept(p)).toEqual(once);
