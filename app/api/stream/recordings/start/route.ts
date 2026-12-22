@@ -292,7 +292,9 @@ export async function POST(req: NextRequest) {
       meeting.streamCallId,
       userId,
     );
-    if (result.success && (await confirmRecordingStart(claim))) {
+    const confirmed =
+      result.success && (await confirmRecordingStart(claim).catch(() => false));
+    if (confirmed) {
       return NextResponse.json({ success: true, message: "Recording started" });
     }
 
