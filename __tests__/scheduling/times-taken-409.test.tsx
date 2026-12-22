@@ -87,6 +87,17 @@ const refusals = [
       ),
     },
   },
+  {
+    name: "409 COHOST_OUTSIDE_HOURS, in the server's own words",
+    title: "Outside a co-host's hours",
+    answer: {
+      httpStatus: 409,
+      errorCode: "COHOST_OUTSIDE_HOURS",
+      error:
+        "Arjun Mehta's published hours don't cover Wed 12 Jun, 10:00 AM. Pick another time.",
+      takenSlotStarts: [new Date(FIRST).toISOString()],
+    },
+  },
 ];
 
 describe("a refusal naming only the second half-hour of a picked session", () => {
