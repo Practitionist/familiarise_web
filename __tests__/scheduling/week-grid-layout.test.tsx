@@ -740,6 +740,21 @@ describe("UnifiedCalendar ways forward", () => {
       );
     });
 
+    it("keeps auto-schedule on while something fits, and off when nothing does", () => {
+      const auto = () =>
+        screen.getByRole("button", { name: "Auto-schedule this week" });
+      const { unmount } = renderGrid(PLAN_WEEK);
+      expect(auto()).toBeEnabled();
+      unmount();
+
+      calendarData.serverCells = new Map();
+      renderGrid(PLAN_WEEK);
+      expect(screen.getByTestId("tray-shortage").textContent).toBe(
+        "0 of 3 fit in your open hours",
+      );
+      expect(auto()).toBeDisabled();
+    });
+
     it("stays the same as the expert picks", () => {
       pick(2);
       renderGrid(PLAN_WEEK);
