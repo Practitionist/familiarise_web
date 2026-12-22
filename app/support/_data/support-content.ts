@@ -768,13 +768,14 @@ export const supportArticles: SupportArticle[] = [
         paragraphs: [
           "Your expert can record only if you choose Allow recording before joining or during the call. If you choose Don't record me, or do not answer, you can still join and nothing is recorded.",
           "You can choose Stop recording me at any time in the call. The recording stops for everyone, everything captured so far is discarded, and the session can't be recorded again.",
+          "If your organisation's session has two hosts, each host is asked as well. A host who says no is muted while the recording runs, and your recording is kept.",
         ],
       },
       {
         heading: "Group sessions, classes, webinars",
         paragraphs: [
           "If you only watch, you are not heard or seen in the recording, whatever you answer. If you ask to speak, you are asked to allow recording first, because your voice and video can then be part of it.",
-          "Hosts and speakers are asked too, and the recording starts only once each of them has allowed it. If you stop being recorded during the session, you go off the stage and the recording continues without you. What was recorded earlier is kept.",
+          "Hosts and speakers are asked too. The recording starts once each of them in the room has allowed it, and one who joins later can't be heard until they allow it. If you stop being recorded during the session, you go off the stage and the recording continues without you. What was recorded earlier is kept.",
         ],
       },
     ],

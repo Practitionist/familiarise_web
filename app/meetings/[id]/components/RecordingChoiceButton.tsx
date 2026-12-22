@@ -38,6 +38,15 @@ const ALLOW: Omit<ChoiceCopy, "description"> = {
   done: "You allowed recording",
 };
 
+const WITHDRAW_VOICE: ChoiceCopy = {
+  trigger: "Stop recording me",
+  title: "Stop recording you?",
+  description:
+    "You are muted and off camera from now on, and the recording goes on without you. What was recorded earlier is kept. You stay in the call, and can speak again once you allow recording, or rejoin after it stops.",
+  confirm: "Stop recording me",
+  done: "You are not being recorded",
+};
+
 const WITHDRAW: Record<ConsentAudience, ChoiceCopy> = {
   LEARNER: {
     trigger: "Stop recording me",
@@ -47,14 +56,8 @@ const WITHDRAW: Record<ConsentAudience, ChoiceCopy> = {
     confirm: "Stop and discard",
     done: "Recording stopped",
   },
-  SPEAKER: {
-    trigger: "Stop recording me",
-    title: "Stop recording you?",
-    description:
-      "You are muted and off camera from now on, and the recording goes on without you. What was recorded earlier is kept. You stay in the call, and can speak again once you allow recording, or rejoin after it stops.",
-    confirm: "Stop recording me",
-    done: "You are not being recorded",
-  },
+  HOST: WITHDRAW_VOICE,
+  SPEAKER: WITHDRAW_VOICE,
   VIEWER: {
     trigger: "Stop recording me",
     title: "Stop recording you?",

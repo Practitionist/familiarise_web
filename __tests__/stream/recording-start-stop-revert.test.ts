@@ -20,7 +20,11 @@ jest.mock("../../lib/stream/recording-service", () => ({
   },
 }));
 jest.mock("../../lib/stream/recording-consent", () => ({
-  recordingConsentRefusal: jest.fn(async () => null),
+  checkRecordingConsent: jest.fn(async () => ({
+    streamCallId: "occurrence-1",
+    refusal: null,
+    absentWithoutYes: [],
+  })),
   recordRecordingConsent: jest.fn(async () => undefined),
 }));
 jest.mock("../../lib/stream/recording-utils", () => ({
@@ -43,7 +47,7 @@ jest.mock("../../lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
-import { recordingConsentRefusal } from "../../lib/stream/recording-consent";
+import { checkRecordingConsent } from "../../lib/stream/recording-consent";
 import { RecordingService } from "../../lib/stream/recording-service";
 import { POST as start } from "../../app/api/stream/recordings/start/route";
 import { POST as stop } from "../../app/api/stream/recordings/stop/route";
@@ -116,11 +120,12 @@ describe("recording start/stop reverts", () => {
         appointment: {},
       },
     });
-    (recordingConsentRefusal as jest.Mock)
-      .mockResolvedValueOnce(null)
+    const check = { streamCallId: "occurrence-1", absentWithoutYes: [] };
+    (checkRecordingConsent as jest.Mock)
+      .mockResolvedValueOnce({ ...check, refusal: null })
       .mockResolvedValueOnce({
-        code: "RECORDING_CONSENT_MISSING",
-        waiting: 1,
+        ...check,
+        refusal: { code: "RECORDING_CONSENT_MISSING", waiting: 1 },
       });
 
     const res = await start(post("/api/stream/recordings/start"));

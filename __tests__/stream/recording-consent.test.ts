@@ -32,8 +32,10 @@ it.each([
     ["a"],
     { code: "RECORDING_DECLINED", waiting: 0 },
   ],
-])("a 1:1 with %s", (_label, answers, required, refusal) => {
-  expect(consentRefusal("ONE_TO_ONE", answers, required)).toEqual(refusal);
+])("a 1:1 with %s", (_label, answers, learners, refusal) => {
+  expect(
+    consentRefusal("ONE_TO_ONE", answers, { learners, speakers: [] }),
+  ).toEqual(refusal);
 });
 
 it.each([
@@ -41,6 +43,19 @@ it.each([
   ["a speaker's no", [answer("s", "DECLINED")], ["s"], missing(1)],
   ["a viewer's no", [answer("v", "DECLINED")], [], null],
   ["every speaker's yes", [answer("s", "GRANTED")], ["s"], null],
-])("a group with %s", (_label, answers, required, refusal) => {
-  expect(consentRefusal("GROUP", answers, required)).toEqual(refusal);
+])("a group with %s", (_label, answers, speakers, refusal) => {
+  expect(consentRefusal("GROUP", answers, { learners: [], speakers })).toEqual(
+    refusal,
+  );
+});
+
+it("a second host's no in a 1:1 is not the learner's: it reads as missing, and only while that host counts", () => {
+  const answers = [answer("learner", "GRANTED"), answer("host", "DECLINED")];
+  const parties = { learners: ["learner"], hosts: new Set(["host"]) };
+  expect(
+    consentRefusal("ONE_TO_ONE", answers, { ...parties, speakers: ["host"] }),
+  ).toEqual(missing(1));
+  expect(
+    consentRefusal("ONE_TO_ONE", answers, { ...parties, speakers: [] }),
+  ).toBeNull();
 });

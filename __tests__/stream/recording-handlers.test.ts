@@ -19,6 +19,9 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
+      findUniqueOrThrow: async () => ({
+        occurrence: { expertProfileId: null, appointment: {} },
+      }),
       count: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -33,7 +36,7 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(),
       updateManyAndReturn: jest.fn(),
     },
-    recordingConsent: { count: jest.fn() },
+    recordingConsent: { findMany: jest.fn() },
   },
 }));
 
@@ -48,6 +51,7 @@ jest.mock("../../lib/stream-logger", () => ({
 
 jest.mock("../../lib/stream/recording-utils", () => ({
   generateRecordingTitle: jest.fn().mockReturnValue("Session Recording"),
+  hostProfileIds: () => [],
   getEventAttendeeIds: jest.fn().mockResolvedValue([]),
   getConsultantUserId: jest.fn().mockResolvedValue(null),
   streamCopyExpiresAt: jest.requireActual("../../lib/stream/recording-utils")
@@ -107,7 +111,7 @@ const mockRecordingFindMany = prisma.recording.findMany as jest.Mock;
 const mockRecordingUpdateManyAndReturn = prisma.recording
   .updateManyAndReturn as jest.Mock;
 const mockDeleteRecordingAssets = deleteRecordingAssets as jest.Mock;
-const mockConsentCount = prisma.recordingConsent.count as jest.Mock;
+const mockDeclines = prisma.recordingConsent.findMany as jest.Mock;
 const mockGetEventAttendeeIds = getEventAttendeeIds as jest.Mock;
 
 describe("Stream recording webhook handlers & syncSessionRecordings", () => {
@@ -118,7 +122,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     global.fetch = jest.fn() as unknown as typeof fetch;
     mockGetEventAttendeeIds.mockResolvedValue([]);
     mockNotifyRecordingAvailable.mockResolvedValue([]);
-    mockConsentCount.mockResolvedValue(0);
+    mockDeclines.mockResolvedValue([]);
     mockErasedPartyCount.mockResolvedValue(0);
     mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
     mockRecordingUpdateMany.mockResolvedValue({ count: 1 });
@@ -488,7 +492,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
       },
     });
-    mockConsentCount.mockResolvedValue(1);
+    mockDeclines.mockResolvedValue([{ userId: "learner-1" }]);
     mockRecordingUpdateManyAndReturn.mockResolvedValueOnce([
       {
         id: "rec-placeholder",
@@ -512,12 +516,13 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       created_at: "2026-10-03T10:31:00.000Z",
     });
 
-    expect(mockConsentCount).toHaveBeenCalledWith({
+    expect(mockDeclines).toHaveBeenCalledWith({
       where: {
         meetingId: "m-4",
         decision: "DECLINED",
         decidedAt: { lte: new Date("2026-10-03T10:30:00.000Z") },
       },
+      select: { userId: true },
     });
     expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -571,7 +576,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
       },
     });
-    mockConsentCount.mockResolvedValue(1);
+    mockDeclines.mockResolvedValue([{ userId: "learner-1" }]);
     mockRecordingFindMany.mockResolvedValue([
       {
         id: "rec-copied",

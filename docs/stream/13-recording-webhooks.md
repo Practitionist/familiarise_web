@@ -540,7 +540,7 @@ recordings/{recordingId}/attempt-{attempt}.mp4
 
 ### Mid-session decline
 
-For a 1:1 meeting where a participant's `DECLINED` consent was decided at or
+For a 1:1 meeting where a learner's `DECLINED` consent was decided at or
 before the recording's end time, `recording_ready` and the sync path delete the
 recording from Stream (`call.deleteRecording({ session, filename })`) and
 CAS-expire any row instead of creating a playable one
@@ -733,43 +733,44 @@ Both handlers are gated by `resolveMeetingAccess`, the resolver the join gate us
 }
 ```
 
-- `required` is false when the plan has recording off, for a 1:1 host, and for a webinar or class host whom nobody else could record.
+- `required` is false when the plan has recording off, and for a host whom nobody else could record.
 - `regime` is `ONE_TO_ONE` or `GROUP`.
-- `audience` picks the words: `LEARNER` in a 1:1, `SPEAKER` for anyone whose role can be heard, `VIEWER` for anyone who watches.
+- `audience` picks the words: `LEARNER` in a 1:1, `HOST` for one of two hosts of a 1:1, `SPEAKER` for anyone in a group whose role can be heard, `VIEWER` for anyone who watches.
 - `decision` is null when the person never answered, or answered an older notice.
-- `canChange` is false after a no in a 1:1 that had been recorded.
+- `canChange` is false after a learner's no in a 1:1 that had been recorded.
 
 #### POST /api/meetings/[meetingId]/recording-consent
 
 Takes `{ "decision": "GRANTED" | "DECLINED" }`. It saves the answer first, then reads the room, and answers with the notice plus `recordingStopped`.
 
-| Who                        | `DECLINED`                                                                       | `GRANTED`                                        |
-| -------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------ |
-| 1:1 learner                | A running recording stops and is discarded ([below](#mid-session-decline))       | Saved. 409 once a recorded session was declined. |
-| Speaker in a group         | If a recording runs, their publish rights are revoked. The recording goes on.    | Publish rights are granted again.                |
-| Viewer or learner on stage | Publish rights are revoked and they leave the stage list. The recording goes on. | Saved. A host may now bring them on stage.       |
+| Who                                      | `DECLINED`                                                                       | `GRANTED`                                        |
+| ---------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 1:1 learner                              | A running recording stops and is discarded ([below](#mid-session-decline))       | Saved. 409 once a recorded session was declined. |
+| Second host of a 1:1, speaker in a group | If a recording runs, their publish rights are revoked. The recording goes on.    | Publish rights are granted again.                |
+| Viewer or learner on stage               | Publish rights are revoked and they leave the stage list. The recording goes on. | Saved. A host may now bring them on stage.       |
 
 It answers 400 when the person is not asked, and 502 when Stream could not be told and the person may be heard or recorded; a failed write for someone still in the lobby is only logged, because joining sets their rights again. The answer is saved with a 502 too, and the message tells the person to leave the call, because they may still be recorded.
 
 #### Who a recording waits for
 
-`POST /api/stream/recordings/start` answers 409 `RECORDING_CONSENT_MISSING` with `waiting`, the number of people without a yes, or `RECORDING_DECLINED` after a no in a 1:1. In a group a no is reported as missing, so nobody learns who refused.
+`POST /api/stream/recordings/start` answers 409 `RECORDING_CONSENT_MISSING` with `waiting`, the number of people without a yes, or `RECORDING_DECLINED` after a learner's no in a 1:1. Any other no is reported as missing, so nobody learns who refused. A 1:1 learner is waited for in or out of the room. Everyone else is waited for only while Stream's `queryCallParticipants` says they are in it; if Stream does not answer, the start answers 502 `VENDOR_UNAVAILABLE`.
 
 ```mermaid
 flowchart TD
-    R["A host presses Record"] --> K{"1:1 or group?"}
-    K -- "1:1" --> L["Wait for: every live learner seat"]
-    K -- "Webinar or class" --> G["Wait for: owner, occurrence host, presenters, speaking crew, anyone on stage; not the person who pressed"]
-    L --> C{"Does each one have a GRANTED row for notice version 2?"}
-    G --> C
-    C -- "No" --> X["409 with the count"]
-    C -- "Yes" --> S["Save the host's own yes and claim the room"]
-    S --> A{"Read the answers again: still a yes from each?"}
-    A -- "No" --> U["Give the claim back, 409"]
-    A -- "Yes" --> V["Stream starts recording"]
+    R["A host presses Record"] --> L{"Did every 1:1 learner say yes?"}
+    L -- "No" --> X["409 with the count"]
+    L -- "Yes, or it is a group" --> P["Who can be heard and has not said yes? Hosts, presenters, speaking crew, anyone on stage; not the person who pressed"]
+    P --> Q{"Is one of them in the room, by Stream's word?"}
+    Q -- "Stream does not answer" --> V["502"]
+    Q -- "Yes" --> X
+    Q -- "No" --> S["Save the host's own yes and claim the room"]
+    S --> A{"Read the answers and the room again: the same?"}
+    A -- "No" --> U["Give the claim back, 409 or 502"]
+    A -- "Yes" --> M["Take the voice of each absent person without a yes"]
+    M --> G["Stream starts recording"]
 ```
 
-Two more routes hold the rule while a recording runs. The stage route refuses a grant with 409 `RECORDING_CONSENT_REQUIRED` in any room whose plan may be recorded, and checks again after the grant. The join route lets in a team member without a yes and revokes their publish rights until they give one (`mustStaySilent`).
+Two more routes hold the rule while a recording runs. The stage route refuses a grant with 409 `RECORDING_CONSENT_REQUIRED` in any room whose plan may be recorded, and checks again after the grant. The join route lets in a host or speaker without a yes and keeps them silent until they give one (`mustStaySilent`); it looks once more after granting a voice, so a recording claimed in between is seen. In a 1:1 this applies only when the session has two hosts.
 
 **Client.** `useRecordingNotice` (`app/meetings/[id]/hooks/`) reads and saves the answer, one request at a time. `RecordingConsentNotice` asks in the lobby with two equal buttons and never blocks Join; when the question does not load it says so. In the call, `RecordingControls` shows REC, "You are not being recorded" to anyone without a yes, and `RecordingChoiceButton`, which gives or takes back the yes after one confirmation. `StageControls` asks a viewer before raising their hand.
 

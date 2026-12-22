@@ -578,7 +578,9 @@ describe("RecordingUploadControl", () => {
       screen.queryByRole("button", { name: /upload a recording/i }),
     ).toBeNull();
     expect(
-      screen.getByText(/agreed to recording in the session lobby/i),
+      screen.getByText(
+        /only when the learner, and any other host who took part, allowed/i,
+      ),
     ).toBeInTheDocument();
   });
 });

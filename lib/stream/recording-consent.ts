@@ -1,8 +1,8 @@
 /**
  * Recording consent is opt-in: a person's voice or picture may be recorded only on their own
  * standing yes to the current notice, and no answer means no. A 1:1 needs a yes from every
- * learner. A webinar or class needs one from everyone who can be heard; a learner who only
- * watches is not in the recording and needs none.
+ * learner. A host or anyone else who can be heard is waited for only while they are in the
+ * room; out of it, they are silenced until they say yes. A viewer is not in the recording.
  */
 
 import { RecordingConsentDecision } from "@prisma/client";
@@ -10,6 +10,7 @@ import { RecordingConsentDecision } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
+import { connectedAmong } from "@/lib/stream/live-voices";
 import type { RoomStanding } from "@/lib/meetings/call-roles";
 import { readStageHolders } from "@/lib/meetings/stage-holders";
 import type {
@@ -18,6 +19,7 @@ import type {
   RecordingNotice,
 } from "@/lib/stream/recording-consent-contract";
 import {
+  hostProfileIds,
   isRecordingEnabledForAppointment,
   type AppointmentWithOwnership,
 } from "@/lib/stream/recording-utils";
@@ -47,40 +49,58 @@ export interface ConsentRefusal {
   waiting: number;
 }
 
+interface ConsentParties {
+  /** The learners of a 1:1; none in a group, where a learner is a speaker or a viewer. */
+  learners: readonly string[];
+  /** Everyone else the recording would capture without their own act. */
+  speakers: Iterable<string>;
+  /** The hosts of a 1:1, whose no concerns only themselves. */
+  hosts?: ReadonlySet<string>;
+}
+
 /**
- * The one consent rule for recording a session, live or uploaded. Only a 1:1 says that
- * someone declined; in a group a no reads like no answer, so refusing stays private.
+ * The one consent rule for recording a session, live or uploaded. Only a 1:1 says that its
+ * learner declined; a no from anyone else reads like no answer, so refusing stays private.
  */
 export function consentRefusal(
   regime: ConsentRegime,
   answers: readonly ConsentAnswer[],
-  requiredUserIds: Iterable<string>,
+  { learners, speakers, hosts = new Set() }: ConsentParties,
 ): ConsentRefusal | null {
   const yes = new Set(answers.filter(isStandingYes).map((a) => a.userId));
-  const required = new Set(requiredUserIds);
-  const waiting = [...required].filter((id) => !yes.has(id)).length;
-  if (
-    regime === "ONE_TO_ONE" &&
-    answers.some((a) => a.decision === RecordingConsentDecision.DECLINED)
-  ) {
-    return { code: "RECORDING_DECLINED", waiting };
+  const required = new Set([...learners, ...speakers]);
+  const missing = [...required].filter((id) => !yes.has(id)).length;
+  if (regime === "GROUP") {
+    return missing > 0
+      ? { code: "RECORDING_CONSENT_MISSING", waiting: missing }
+      : null;
   }
-  if (waiting > 0) return { code: "RECORDING_CONSENT_MISSING", waiting };
+  const declined = answers.some(
+    (a) =>
+      a.decision === RecordingConsentDecision.DECLINED && !hosts.has(a.userId),
+  );
+  if (declined) return { code: "RECORDING_DECLINED", waiting: missing };
   // A 1:1 with nobody seated has nobody whose yes would allow it.
-  return regime === "ONE_TO_ONE" && required.size === 0
-    ? { code: "RECORDING_CONSENT_MISSING", waiting: 1 }
-    : null;
+  const waiting = missing + (learners.length === 0 ? 1 : 0);
+  return waiting > 0 ? { code: "RECORDING_CONSENT_MISSING", waiting } : null;
 }
 
+const planSelect = {
+  select: { expertProfileId: true, recordingEnabled: true },
+} as const;
 const groupPlanSelect = {
   select: {
-    expertProfile: { select: { id: true, userId: true } },
+    ...planSelect.select,
     collaborators: {
       where: {
         status: "ACCEPTED" as const,
         expertProfile: { deletedAt: null },
       },
-      select: { role: true, expertProfile: { select: { userId: true } } },
+      select: {
+        expertProfileId: true,
+        role: true,
+        expertProfile: { select: { userId: true } },
+      },
     },
   },
 };
@@ -103,6 +123,11 @@ function loadConsentRoom(meetingId: string) {
                 where: liveLearnerSeat(),
                 select: { userId: true },
               },
+              consultation: { select: { consultationPlan: planSelect } },
+              mentorship: { select: { mentorshipPlan: planSelect } },
+              trial: {
+                select: { expertProfileId: true, mentorshipPlan: planSelect },
+              },
               webinar: { select: { webinarPlan: groupPlanSelect } },
               class: { select: { classPlan: groupPlanSelect } },
             },
@@ -115,71 +140,102 @@ function loadConsentRoom(meetingId: string) {
 
 type ConsentRoom = Awaited<ReturnType<typeof loadConsentRoom>>;
 
-const groupPlanOf = (room: ConsentRoom) =>
-  room.occurrence.appointment.webinar?.webinarPlan ??
-  room.occurrence.appointment.class?.classPlan ??
-  null;
+const collaboratorsOf = ({ occurrence: { appointment } }: ConsentRoom) =>
+  (appointment.webinar?.webinarPlan ?? appointment.class?.classPlan)
+    ?.collaborators ?? [];
 
-/** The user ids that may press Record in a webinar or class: its owner, the occurrence's host and the presenters. */
-async function groupHostIds(room: ConsentRoom): Promise<Set<string>> {
-  const plan = groupPlanOf(room);
-  const hosts = new Set<string>();
-  if (plan?.expertProfile) hosts.add(plan.expertProfile.userId);
-  const assigned = room.occurrence.expertProfileId;
-  if (assigned && assigned !== plan?.expertProfile?.id) {
-    const profile = await prisma.expertProfile.findUnique({
-      where: { id: assigned },
-      select: { userId: true },
-    });
-    if (profile) hosts.add(profile.userId);
-  }
-  for (const { role, expertProfile } of plan?.collaborators ?? []) {
-    if (isPresenterRole(role)) hosts.add(expertProfile.userId);
-  }
-  return hosts;
+export async function userIdsOfProfiles(
+  profileIds: readonly string[],
+): Promise<string[]> {
+  if (profileIds.length === 0) return [];
+  const profiles = await prisma.expertProfile.findMany({
+    where: { id: { in: [...profileIds] } },
+    select: { userId: true },
+  });
+  return profiles.map((p) => p.userId);
 }
 
-/** Everyone who can be heard in a webinar or class: its hosts, its speaking crew and whoever is on stage. */
-async function audibleGroupIds(room: ConsentRoom): Promise<Set<string>> {
-  const audible = await groupHostIds(room);
-  for (const { role, expertProfile } of groupPlanOf(room)?.collaborators ??
-    []) {
-    if (isSpeakingCrew(role)) audible.add(expertProfile.userId);
+/** The people who host the session itself: its plan's owner and whoever the occurrence is assigned to. */
+async function sessionHostIds({ occurrence }: ConsentRoom) {
+  return new Set(
+    await userIdsOfProfiles(
+      hostProfileIds(occurrence.appointment, occurrence.expertProfileId),
+    ),
+  );
+}
+
+/** The user ids behind a meeting's hosts, whose no never discards a 1:1 recording. */
+export async function meetingHostIds(meetingId: string): Promise<Set<string>> {
+  return sessionHostIds(await loadConsentRoom(meetingId));
+}
+
+/** Everyone who may press Record: the session's hosts and, in a webinar or class, its presenters. */
+async function recorderIds(room: ConsentRoom): Promise<Set<string>> {
+  const recorders = await sessionHostIds(room);
+  for (const { role, expertProfile } of collaboratorsOf(room)) {
+    if (isPresenterRole(role)) recorders.add(expertProfile.userId);
   }
-  // An unreadable stage list throws, so a recording never starts on a guess.
-  for (const id of await readStageHolders(room.streamCallId)) audible.add(id);
-  return audible;
+  return recorders;
+}
+
+export interface RecordingConsentCheck {
+  streamCallId: string;
+  /** Why the room may not be recorded now, or null when everyone in it who would be captured has said yes. */
+  refusal: ConsentRefusal | null;
+  /** People outside the room without a yes, who must be silenced before a recording starts. */
+  absentWithoutYes: string[];
 }
 
 /**
- * Why `startedByUserId` may not record this room now, or null when everyone it would
- * capture has said yes. Pressing Record is that person's own yes.
+ * Whether `startedByUserId` may record this room now. Pressing Record is that person's own yes.
+ * A learner of a 1:1 is waited for in or out of the room; everyone else only while Stream says they are in it.
  */
-export async function recordingConsentRefusal(
+export async function checkRecordingConsent(
   meetingId: string,
   startedByUserId: string,
-): Promise<ConsentRefusal | null> {
+): Promise<RecordingConsentCheck> {
   const room = await loadConsentRoom(meetingId);
-  const { appointment } = room.occurrence;
-  const regime = consentRegimeFor(appointment);
-  if (regime === "ONE_TO_ONE") {
-    return consentRefusal(
-      regime,
-      room.recordingConsents,
-      appointment.participants.map((p) => p.userId),
-    );
+  const { streamCallId, recordingConsents: answers, occurrence } = room;
+  const regime = consentRegimeFor(occurrence.appointment);
+  const audible = await recorderIds(room);
+  const hosts = new Set(audible);
+  if (regime === "GROUP") {
+    for (const { role, expertProfile } of collaboratorsOf(room)) {
+      if (isSpeakingCrew(role)) audible.add(expertProfile.userId);
+    }
+    // An unreadable stage list throws, so a recording never starts on a guess.
+    for (const id of await readStageHolders(streamCallId)) audible.add(id);
   }
-  const required = await audibleGroupIds(room);
-  required.delete(startedByUserId);
-  return consentRefusal(regime, room.recordingConsents, required);
+  audible.delete(startedByUserId);
+  for (const answer of answers) {
+    if (isStandingYes(answer)) audible.delete(answer.userId);
+  }
+  const withoutYes = [...audible];
+  const connected = await connectedAmong(streamCallId, withoutYes);
+  return {
+    streamCallId,
+    refusal: consentRefusal(regime, answers, {
+      learners:
+        regime === "ONE_TO_ONE"
+          ? occurrence.appointment.participants.map((p) => p.userId)
+          : [],
+      speakers: connected,
+      hosts,
+    }),
+    absentWithoutYes: withoutYes.filter((id) => !connected.has(id)),
+  };
 }
 
 function audienceOf(
   regime: ConsentRegime,
   standing: RoomStanding,
 ): ConsentAudience {
-  if (standing.role === "host" || standing.speakingCrew) return "SPEAKER";
-  return regime === "GROUP" ? "VIEWER" : "LEARNER";
+  if (regime === "ONE_TO_ONE") {
+    return standing.role === "host" ? "HOST" : "LEARNER";
+  }
+  return standing.role === "host" || standing.speakingCrew
+    ? "SPEAKER"
+    : "VIEWER";
 }
 
 /** What the lobby and the room show this person about recording. */
@@ -203,20 +259,20 @@ export async function getRecordingNotice(
   };
   if (!isRecordingEnabledForAppointment(appointment)) return notAsked;
   if (standing.role === "host") {
-    if (regime === "ONE_TO_ONE") return notAsked;
     // A host is asked only when someone else could press Record.
-    const hosts = await groupHostIds(await loadConsentRoom(meetingId));
-    hosts.delete(userId);
-    if (hosts.size === 0) return notAsked;
+    const recorders = await recorderIds(await loadConsentRoom(meetingId));
+    recorders.delete(userId);
+    if (recorders.size === 0) return notAsked;
   }
   const decision = await currentAnswer(meetingId, userId);
-  const recorded =
-    regime === "ONE_TO_ONE" && decision === RecordingConsentDecision.DECLINED
+  const discarded =
+    notice.audience === "LEARNER" &&
+    decision === RecordingConsentDecision.DECLINED
       ? await prisma.meeting.count({
           where: { id: meetingId, recordingStartedAt: { not: null } },
         })
       : 0;
-  return { ...notice, required: true, decision, canChange: recorded === 0 };
+  return { ...notice, required: true, decision, canChange: discarded === 0 };
 }
 
 /** Saves a person's answer to the current notice; changing it moves the one row and its `decidedAt`. */

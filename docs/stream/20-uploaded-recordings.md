@@ -58,7 +58,7 @@ The gates are checked when the upload opens and read again on `tx` at verify, un
 
 ### The consent gate
 
-A recording for enrolled learners and a recording that is resold or shown to others are different purposes. A group file may come from any tool and show anyone, so the host attests that everyone on it was told. In a 1:1 session the learner's own row is the proof. For a 1:1 session (consultation, subscription or trial) every live learner seat on the booking must have a `GRANTED` `RecordingConsent` for the current notice version on that meeting (`consentRefusal`, the same rule a live start uses), and a `DECLINED` row from anyone refuses the upload. If a 1:1 session has no `Meeting` row, there is no consent row, and the upload is refused with a reason that says the learner must have agreed to recording in the session lobby.
+A recording for enrolled learners and a recording that is resold or shown to others are different purposes. A group file may come from any tool and show anyone, so the host attests that everyone on it was told. In a 1:1 session each person's own row is the proof. For a 1:1 session (consultation, subscription or trial) every live learner seat on the booking must have a `GRANTED` `RecordingConsent` for the current notice version on that meeting (`consentRefusal`, the same rule a live start uses), and a `DECLINED` row from a learner refuses the upload. A second host (the plan's owner when an organisation assigned another expert, or the reverse) needs a yes too when `MeetingPresence` shows they took part; while that record is not stored yet, the answer is `SESSION_OUTCOME_PENDING`. The uploader's own yes is the upload. If a 1:1 session has no `Meeting` row, there is no consent row, and the upload is refused with a reason that says who must have allowed recording in the session.
 
 ```mermaid
 flowchart TD
@@ -68,10 +68,12 @@ flowchart TD
     A -- "No" --> NA["Refused: the host must attest"]
     K -- "1:1 consultation, subscription or trial" --> M{"Does a Meeting row exist?"}
     M -- "No" --> NM["Refused: the learner must have agreed to recording in the lobby"]
-    M -- "Yes" --> D{"Has anyone DECLINED?"}
+    M -- "Yes" --> D{"Has a learner DECLINED?"}
     D -- "Yes" --> ND["Refused: declined"]
     D -- "No" --> C{"Does every live learner seat hold a GRANTED RecordingConsent?"}
-    C -- "Yes" --> G2["Gate passes"]
+    C -- "Yes" --> H{"Did another host take part without a yes?"}
+    H -- "No" --> G2["Gate passes"]
+    H -- "Yes" --> NC
     C -- "No, never decided" --> NC["Refused"]
 ```
 

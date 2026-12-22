@@ -372,6 +372,8 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
         id: "m-1",
         isRecording: false,
         endedAt: endsAt,
+        attendanceSettledAt: endsAt,
+        presences: [],
         recordings: [],
         _count: { recordings: 0 },
         recordingConsents: [

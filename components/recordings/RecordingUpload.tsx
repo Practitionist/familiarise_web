@@ -218,8 +218,8 @@ export function RecordingUploadControl({
             )}
             {!group && (
               <p className="text-xs text-muted-foreground">
-                The learner agreed to recording in the session lobby, so you can
-                add this session&apos;s recording.
+                The learner allowed this session to be recorded, so you can add
+                this session&apos;s recording.
               </p>
             )}
             <UploadDropzone

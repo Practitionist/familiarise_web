@@ -87,7 +87,13 @@ jest.mock("@/lib/prisma", () => ({
       findMany: async (args: unknown) =>
         db.findMany ? db.findMany(args) : db.rows,
     },
-    expertProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    expertProfile: {
+      findUnique: async () => ({ id: "cp-1" }),
+      findMany: async () => [
+        { id: "cp-1", userId: "host-1" },
+        { id: "cp-2", userId: "host-2" },
+      ],
+    },
     mentorship: { findUnique: async () => null },
     multipartUpload: {
       create: (a: never) => db.create(a),
@@ -131,6 +137,8 @@ function oneToOne(over: Record<string, unknown> = {}) {
       id: "m-1",
       isRecording: false,
       endedAt: ago(60 * 60 * 1000),
+      attendanceSettledAt: ago(30 * 60 * 1000),
+      presences: [],
       recordings: [],
       _count: { recordings: 0 },
       recordingConsents: [
@@ -937,3 +945,41 @@ describe("an expired live upload at open", () => {
     expect(r2.deleteR2Object).toHaveBeenCalledTimes(1);
   });
 });
+
+/** The occurrence is assigned to another expert than the plan's owner, who is uploading. */
+it.each<[string, Record<string, unknown>, number, string | null]>([
+  ["did not take part", {}, 201, null],
+  [
+    "took part and never answered",
+    { presences: [{ userId: "host-2" }] },
+    409,
+    "RECORDING_CONSENT_MISSING",
+  ],
+  [
+    "may have taken part, before Stream's record is stored",
+    { attendanceSettledAt: null },
+    409,
+    "SESSION_OUTCOME_PENDING",
+  ],
+  [
+    "took part and agreed",
+    {
+      presences: [{ userId: "host-2" }],
+      recordingConsents: [
+        { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+        { userId: "host-2", decision: "GRANTED", noticeVersion: 2 },
+      ],
+    },
+    201,
+    null,
+  ],
+])(
+  "a 1:1 upload where the second host %s",
+  async (_l, meeting, status, code) => {
+    const res = await open(
+      withMeeting({ ...oneToOne(), expertProfileId: "cp-2" } as never, meeting),
+    );
+    expect(res.status).toBe(status);
+    expect(res.json.code).toBe(code ?? undefined);
+  },
+);

@@ -32,7 +32,7 @@ import {
   assertValidUpdateUserPermissions,
   STREAM_PUBLISH_PERMISSIONS,
 } from "@/lib/stream/video-contracts";
-import { setPublishRights } from "@/lib/stream/publish-rights";
+import { setPublishRights } from "@/lib/stream/live-voices";
 import { allowsRecording } from "@/lib/stream/recording-consent";
 import { RECORDING_CONSENT_REQUIRED } from "@/lib/stream/recording-consent-contract";
 import { isRecordingEnabledForAppointment } from "@/lib/stream/recording-utils";

@@ -113,6 +113,7 @@ function session(
     endsAt,
     completionStatus: endedDaysAgo > 0 ? "COMPLETED" : "SCHEDULED",
     voidedAt: voided ? endsAt : null,
+    expertProfileId: null,
     meeting: {
       endedAt: null,
       recordingConsents: [],

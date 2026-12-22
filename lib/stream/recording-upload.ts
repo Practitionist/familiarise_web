@@ -65,6 +65,7 @@ import {
 import {
   generateRecordingTitle,
   getMeetingOwnershipInfo,
+  hostProfileIds,
 } from "@/lib/stream/recording-utils";
 import { newId } from "@/lib/ids/new-id";
 
@@ -152,6 +153,8 @@ const uploadGateSelect = {
       recordingConsents: {
         select: { userId: true, decision: true, noticeVersion: true },
       },
+      attendanceSettledAt: true,
+      presences: { select: { userId: true } },
     },
   },
   multipartUploads: {
@@ -193,22 +196,44 @@ const uploadGateSelect = {
         },
       },
       trial: {
-        select: { id: true, mentorshipPlan: { select: planSelect } },
+        select: {
+          id: true,
+          expertProfileId: true,
+          mentorshipPlan: { select: planSelect },
+        },
       },
       participants: { where: liveLearnerSeat(), select: { userId: true } },
     },
   },
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
-function loadUploadGates(
+async function loadUploadGates(
   db: PrismaLike,
   where: { id: string } | { appointmentId: string },
 ) {
-  return db.appointmentOccurrence.findMany({
+  const rows = await db.appointmentOccurrence.findMany({
     where,
     select: uploadGateSelect,
     orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
   });
+  const profileIds = rows.map((row) =>
+    consentRegimeFor(row.appointment) === "ONE_TO_ONE"
+      ? hostProfileIds(row.appointment, row.expertProfileId)
+      : [],
+  );
+  const shared = profileIds.filter((ids) => ids.length > 1).flat();
+  const profiles =
+    shared.length > 0
+      ? await db.expertProfile.findMany({
+          where: { id: { in: shared } },
+          select: { id: true, userId: true },
+        })
+      : [];
+  // The hosts of a 1:1 that has more than one; empty for any other session.
+  return rows.map((row, i) => ({
+    ...row,
+    hosts: profiles.filter((p) => profileIds[i].includes(p.id)),
+  }));
 }
 
 type UploadGateRow = Awaited<ReturnType<typeof loadUploadGates>>[number];
@@ -263,12 +288,29 @@ export function uploadGateRefusal(
   }
   if (row.endsAt > input.now) return "SESSION_NOT_ENDED";
   if (consentRegimeFor(row.appointment) === "ONE_TO_ONE") {
-    const refusal = consentRefusal(
-      "ONE_TO_ONE",
-      row.meeting?.recordingConsents ?? [],
-      row.appointment.participants.map((p) => p.userId),
+    const answers = row.meeting?.recordingConsents ?? [];
+    const parties = {
+      learners: row.appointment.participants.map((p) => p.userId),
+      hosts: new Set(row.hosts.map((h) => h.userId)),
+    };
+    // Uploading is the uploader's own yes; another host counts when they took part.
+    const others = row.hosts.flatMap((h) =>
+      h.id === input.expertProfileId ? [] : h.userId,
     );
+    const tookPart = new Set(row.meeting?.presences.map((p) => p.userId));
+    const refusal = consentRefusal("ONE_TO_ONE", answers, {
+      ...parties,
+      speakers: others.filter((id) => tookPart.has(id)),
+    });
     if (refusal) return refusal.code;
+    // Until Stream's record of the room is stored, nobody knows whether they did.
+    if (
+      row.meeting &&
+      !row.meeting.attendanceSettledAt &&
+      consentRefusal("ONE_TO_ONE", answers, { ...parties, speakers: others })
+    ) {
+      return "SESSION_OUTCOME_PENDING";
+    }
   } else if (!input.attested) {
     return "RECORDING_ATTESTATION_REQUIRED";
   }

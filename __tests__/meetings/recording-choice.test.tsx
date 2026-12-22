@@ -85,7 +85,7 @@ beforeEach(() => {
     posted.push(decision);
     server = { ...(server ?? LEARNER), decision };
     const recordingStopped =
-      server.regime === "ONE_TO_ONE" &&
+      server.audience === "LEARNER" &&
       decision === "DECLINED" &&
       mockCall.state.recording;
     return {
@@ -179,6 +179,17 @@ describe("in the call", () => {
       description: "It will be discarded at your request.",
     });
     expect(screen.queryByText("Allow recording")).toBeNull();
+  });
+
+  it("the second host of a 1:1 leaves the recording without discarding it", async () => {
+    server = { ...LEARNER, audience: "HOST", decision: "GRANTED" };
+    render(<Room isHost />);
+    fireEvent.click(await screen.findByText("Stop recording me"));
+    expect(screen.queryByText(/discarded/)).toBeNull();
+    await press("Stop recording me");
+    expect(posted).toEqual(["DECLINED"]);
+    expect(toast).toHaveBeenCalledWith({ title: "You are not being recorded" });
+    expect(await screen.findByText("Allow recording")).toBeInTheDocument();
   });
 
   it("shows the server's reason when the recording could not be changed", async () => {

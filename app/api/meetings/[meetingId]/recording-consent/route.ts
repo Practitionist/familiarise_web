@@ -8,7 +8,7 @@ import {
   readStageHolders,
 } from "@/lib/meetings/stage-holders";
 import prisma from "@/lib/prisma";
-import { setPublishRights } from "@/lib/stream/publish-rights";
+import { setPublishRights } from "@/lib/stream/live-voices";
 import {
   getRecordingNotice,
   recordRecordingConsent,
@@ -80,10 +80,10 @@ const STILL_RECORDED =
   "Your choice is saved, but the recording could not be changed. Please leave the call while we investigate.";
 
 /**
- * Makes one person's voice in a webinar or class follow their answer. Returns the error only when
+ * Makes one person's voice follow their answer, for everyone but a 1:1 learner. Returns the error only when
  * it matters: someone answering from the lobby has no voice yet, and joining sets it.
  */
-async function applyGroupAnswer({
+async function applyVoice({
   notice,
   userId,
   declined,
@@ -108,7 +108,7 @@ async function applyGroupAnswer({
     if (!onStage && notice.decision !== "GRANTED") return null;
     mustApply ||= onStage;
   } else if (declined && !isRecording) {
-    // A speaker is silent only while a recording they refused runs.
+    // A host or speaker is silent only while a recording they refused runs.
     return null;
   }
   try {
@@ -171,7 +171,7 @@ export async function POST(
 
     const declined = decision === RecordingConsentDecision.DECLINED;
     let recordingStopped = false;
-    if (notice.regime === "ONE_TO_ONE") {
+    if (notice.audience === "LEARNER") {
       if (declined && room.isRecording) {
         const stop = await RecordingService.stopRecording(
           room.streamCallId,
@@ -191,7 +191,7 @@ export async function POST(
         recordingStopped = true;
       }
     } else {
-      const failure = await applyGroupAnswer({
+      const failure = await applyVoice({
         notice,
         userId,
         declined,

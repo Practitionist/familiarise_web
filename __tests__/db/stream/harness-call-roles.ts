@@ -22,6 +22,15 @@ class FakeCall {
   recording = false;
   /** Refuses a permission write for someone who has not joined, as Stream may. */
   refusesStrangers = false;
+  /** Who is in the room now, by Stream's word. */
+  readonly connected = new Set<string>();
+  /** Makes Stream fail when asked who is in the room. */
+  presenceUnreadable = false;
+  /** Everyone who could be heard at the instant Stream began to record. */
+  heardAtStart: string[] = [];
+  /** Runs once, just after Stream answered who is in the room / just before it applies a grant. */
+  afterPresenceRead: (() => void) | null = null;
+  beforeGrant: (() => Promise<unknown>) | null = null;
   constructor(readonly createdBy: string) {}
 
   publishes(userId: string): boolean {
@@ -80,10 +89,31 @@ const videoCall = (id: string) => ({
     }
     return {};
   },
-  queryMembers: async (req: { filter_conditions: { user_id: string } }) => {
-    const userId = req.filter_conditions.user_id;
-    const role = fakeRooms.call(id).roles.get(userId);
-    return { members: role ? [{ user_id: userId, role }] : [] };
+  queryMembers: async (req: {
+    filter_conditions: { user_id: string | { $in: string[] } };
+  }) => {
+    const asked = req.filter_conditions.user_id;
+    const { roles } = fakeRooms.call(id);
+    const members = (typeof asked === "string" ? [asked] : asked.$in).flatMap(
+      (user_id) => {
+        const role = roles.get(user_id);
+        return role ? [{ user_id, role }] : [];
+      },
+    );
+    return { members };
+  },
+  queryCallParticipants: async (req: {
+    filter_conditions: { user_id: { $in: string[] } };
+  }) => {
+    const call = fakeRooms.call(id);
+    if (call.presenceUnreadable) {
+      throw Object.assign(new Error("gateway timeout"), { status: 504 });
+    }
+    const participants = req.filter_conditions.user_id.$in
+      .filter((userId) => call.connected.has(userId))
+      .map((userId) => ({ user: { id: userId } }));
+    call.afterPresenceRead?.();
+    return { participants, total_participants: call.connected.size };
   },
   updateUserPermissions: async (payload: {
     user_id: string;
@@ -92,6 +122,11 @@ const videoCall = (id: string) => ({
   }) => {
     assertValidUpdateUserPermissions(payload);
     const call = fakeRooms.call(id);
+    if (payload.grant_permissions && call.beforeGrant) {
+      const race = call.beforeGrant;
+      call.beforeGrant = null;
+      await race();
+    }
     if (call.refusesStrangers && !call.roles.has(payload.user_id)) {
       throw Object.assign(new Error("not a member"), { status: 400 });
     }
@@ -105,7 +140,9 @@ const videoCall = (id: string) => ({
   kickUser: async () => ({}),
   sendCallEvent: async () => ({}),
   startRecording: async () => {
-    fakeRooms.call(id).recording = true;
+    const call = fakeRooms.call(id);
+    call.recording = true;
+    call.heardAtStart = [...call.roles.keys()].filter((u) => call.publishes(u));
     return {};
   },
   stopRecording: async () => {

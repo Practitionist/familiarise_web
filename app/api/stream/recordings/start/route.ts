@@ -7,9 +7,13 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import {
+  LiveRoomUnavailableError,
+  silenceMembers,
+} from "@/lib/stream/live-voices";
 import { RecordingService } from "@/lib/stream/recording-service";
 import {
-  recordingConsentRefusal,
+  checkRecordingConsent,
   recordRecordingConsent,
   type ConsentRefusal,
 } from "@/lib/stream/recording-consent";
@@ -205,8 +209,20 @@ export async function POST(req: NextRequest) {
       });
       return fileApiError(code, { fields: { waiting } });
     };
-    const refusal = await recordingConsentRefusal(meetingId, userId);
-    if (refusal) return refuse(refusal);
+    const roomUnavailable = (error: unknown) => {
+      if (!(error instanceof LiveRoomUnavailableError)) throw error;
+      streamLogger.warn("Recording refused: the live room was not readable", {
+        meetingId,
+        error: error.cause instanceof Error ? error.cause.message : undefined,
+      });
+      return fileApiError("VENDOR_UNAVAILABLE");
+    };
+    try {
+      const { refusal } = await checkRecordingConsent(meetingId, userId);
+      if (refusal) return refuse(refusal);
+    } catch (error) {
+      return roomUnavailable(error);
+    }
 
     if (!isRecordableRoom(meeting)) return fileApiError("APPOINTMENT_TERMINAL");
     // Pressing Record is the host's own yes, saved before anything is captured.
@@ -242,17 +258,18 @@ export async function POST(req: NextRequest) {
         },
       });
 
-    // A withdrawal saved before the claim is seen here; one saved after it sees the claim and stops the recording.
-    let withdrawn: ConsentRefusal | null;
+    // Read the answers and the room again: whoever withdrew or arrived before the claim is seen here, and later ones
+    // see the claim. Everyone outside without a yes loses their voice before Stream begins, so arriving now captures nobody.
     try {
-      withdrawn = await recordingConsentRefusal(meetingId, userId);
+      const check = await checkRecordingConsent(meetingId, userId);
+      if (check.refusal) {
+        await releaseClaim();
+        return refuse(check.refusal);
+      }
+      await silenceMembers(check.streamCallId, check.absentWithoutYes);
     } catch (error) {
       await releaseClaim();
-      throw error;
-    }
-    if (withdrawn) {
-      await releaseClaim();
-      return refuse(withdrawn);
+      return roomUnavailable(error);
     }
 
     // Start recording via Stream API (use DB-stored call ID, never trust client)

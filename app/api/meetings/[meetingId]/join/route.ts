@@ -26,7 +26,9 @@ import {
   assertValidUpdateCallMembers,
   assertValidUpdateUserPermissions,
 } from "@/lib/stream/video-contracts";
+import { setPublishRights } from "@/lib/stream/live-voices";
 import { mustStaySilent } from "@/lib/stream/recording-consent";
+import { hostProfileIds } from "@/lib/stream/recording-utils";
 import { reportSentryError } from "@/lib/observability/report";
 import {
   fenceCollaboratorGrant,
@@ -69,6 +71,23 @@ async function heldCallRole(
 }
 
 /**
+ * Gives a joining host or speaker their voice, or keeps them silent while a recording they have not
+ * allowed runs. The grant clears an older revoke; the second look catches a recording claimed while it was written.
+ */
+async function settleVoice(
+  meetingId: string,
+  callId: string,
+  userId: string,
+): Promise<void> {
+  if (!(await mustStaySilent(meetingId, userId))) {
+    await setPublishRights(callId, userId, true);
+    if (!(await mustStaySilent(meetingId, userId))) return;
+  }
+  await setPublishRights(callId, userId, false);
+  await markStageHolder(callId, userId, false);
+}
+
+/**
  * POST /api/meetings/[meetingId]/join
  * Verifies meeting access and DPDP consent, upserts the caller on Stream, and grants call membership
  * under the role `callRoleFor` gives their access. It never creates the call; provisioning is the only
@@ -101,11 +120,12 @@ export async function POST(
     const isOneToMany = isOneToManyAppointmentType(appointmentType);
     const role = callRoleFor(access, isOneToMany);
 
-    // Someone who has not allowed a running recording is let in, and not heard until they do.
-    const silent =
-      isOneToMany &&
-      role !== VIEWER_CALL_ROLE &&
-      (await mustStaySilent(access.meetingId, userId));
+    // Whoever is heard here by role and can be recorded by someone else: their voice follows their answer.
+    const voiceFollowsAnswer = isOneToMany
+      ? role !== VIEWER_CALL_ROLE
+      : access.role === "host" &&
+        hostProfileIds(access.appointment, access.occurrence?.expertProfileId)
+          .length > 1;
 
     await upsertUsersToStream([userId]);
     const appointmentId = access.appointment?.id;
@@ -129,7 +149,7 @@ export async function POST(
       const mayHoldFormerGrant =
         role === VIEWER_CALL_ROLE && heldRole !== role && heldRole !== null;
       try {
-        if (mayHoldFormerGrant || silent) {
+        if (mayHoldFormerGrant) {
           const revokePayload = {
             user_id: userId,
             revoke_permissions: [...PUBLISH_PERMISSIONS],
@@ -161,20 +181,14 @@ export async function POST(
         throw error;
       }
 
-      // A revoke outlives the role it was written under, so a publishing role is granted publish again on joining.
-      if (isOneToMany && role !== VIEWER_CALL_ROLE && !silent) {
-        const grantPayload = {
-          user_id: userId,
-          grant_permissions: [...PUBLISH_PERMISSIONS],
-        };
-        assertValidUpdateUserPermissions(grantPayload);
-        await call.updateUserPermissions(grantPayload);
-      }
       return true;
     });
     let admitted: boolean;
     try {
       admitted = await grant;
+      if (admitted && voiceFollowsAnswer) {
+        await settleVoice(access.meetingId, resolvedCallId, userId);
+      }
     } catch (error) {
       // A membership that landed before a later write threw is re-checked like any other grant.
       if (appointmentId) await fenceSeatGrants(appointmentId, [userId]);

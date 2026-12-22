@@ -430,12 +430,12 @@ export function friendlyFileError(
       if (viewer.waiting) {
         return copy(
           `Waiting for consent from ${viewer.waiting} ${viewer.waiting === 1 ? "person" : "people"}`,
-          "You can record once everyone who can be heard has allowed it. They can choose Allow recording in the call.",
+          "You can record once everyone here who can be heard has allowed it. They can choose Allow recording in the call.",
         );
       }
       return copy(
-        "Learner consent needed",
-        "You can upload a recording only when the learner agreed to recording in the session lobby.",
+        "Consent needed",
+        "You can upload a recording only when the learner, and any other host who took part, allowed recording in the session.",
       );
     case "RECORDING_ATTESTATION_REQUIRED":
       return copy(

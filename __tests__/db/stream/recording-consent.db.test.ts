@@ -13,6 +13,7 @@ import {
 } from "../../../app/api/meetings/[meetingId]/recording-consent/route";
 import { POST as stageRoute } from "../../../app/api/meetings/[meetingId]/stage/route";
 import { POST as startRoute } from "../../../app/api/stream/recordings/start/route";
+import { recordingDiscardReason } from "../../../lib/stream/recording-decline";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
 import {
   HOUR_MS,
@@ -103,6 +104,13 @@ async function openRoom(appointmentId: string, hostId: string) {
     join: async (userId: string) => {
       await actAs(userId);
       return (await joinRoute(request(), params)).status;
+    },
+    /** Joins, and is then in the room by Stream's word. */
+    enter: async (userId: string) => {
+      await actAs(userId);
+      const { status } = await joinRoute(request(), params);
+      fakeRooms.call(callId).connected.add(userId);
+      return status;
     },
     notice: async (userId: string) => {
       await actAs(userId);
@@ -257,7 +265,7 @@ it("a 1:1 is recorded only on the organisation-funded learner's own yes to the c
   expect((await room.standing(client.userId))?.decision).toBe("DECLINED");
 });
 
-it("a webinar waits for everyone who will be heard, and never for a silent learner", async () => {
+it("a webinar waits for everyone in the room who can be heard, and never for a silent learner", async () => {
   const org = await seedOrg();
   const { appointmentId, planId, host } = await recordableWebinar();
   const room = await openRoom(appointmentId, host.userId);
@@ -283,6 +291,9 @@ it("a webinar waits for everyone who will be heard, and never for a silent learn
   // A learner may say no and stay; it changes nothing for the recording.
   expect((await room.decide(refuser, "DECLINED")).status).toBe(200);
 
+  for (const id of [host.userId, coHost, speaker, moderator, silent, refuser]) {
+    await room.enter(id);
+  }
   expect(await room.record()).toMatchObject({ status: 409, waiting: 2 });
   await room.decide(coHost, "GRANTED");
   await room.decide(speaker, "DECLINED");
@@ -303,6 +314,7 @@ it("a co-host who presses Record says yes for themselves only", async () => {
   const coHost = await teamMember(planId, "CO_HOST");
   const room = await openRoom(appointmentId, host.userId);
 
+  for (const id of [host.userId, coHost]) await room.enter(id);
   expect(await room.record(coHost)).toMatchObject({ status: 409, waiting: 1 });
   await room.decide(host.userId, "GRANTED");
   expect((await room.record(coHost)).status).toBe(200);
@@ -350,7 +362,7 @@ it("a learner comes on stage in a recordable room only with a yes, and leaves it
   const { appointmentId, planId, host } = await recordableWebinar();
   const room = await openRoom(appointmentId, host.userId);
   const learner = await learnerOn(appointmentId);
-  await room.join(learner);
+  await room.enter(learner);
 
   expect(await room.stage(learner, "grant")).toMatchObject({
     status: 409,
@@ -403,4 +415,155 @@ it("an answer from the lobby is saved even when Stream does not know the person 
   room.call.roles.delete(speaker);
   expect((await room.decide(speaker, "DECLINED")).status).toBe(502);
   expect((await room.standing(speaker))?.decision).toBe("DECLINED");
+});
+
+/** A webinar with a co-host who may record, both sides' own room handles, and nobody's answer yet. */
+async function webinarWithCoHost() {
+  const { appointmentId, planId, host } = await recordableWebinar();
+  const coHost = await teamMember(planId, "CO_HOST");
+  const room = await openRoom(appointmentId, host.userId);
+  await room.enter(host.userId);
+  return { room, host: host.userId, coHost, planId };
+}
+
+it("a co-host who is not in the room holds up nothing, and is silent when they arrive without a yes", async () => {
+  const { room, coHost, planId } = await webinarWithCoHost();
+  const neverMember = await teamMember(planId, "GUEST_SPEAKER");
+  // They had joined earlier and left, so their publish rights are still written at Stream.
+  await room.join(coHost);
+  expect(room.call.publishes(coHost)).toBe(true);
+
+  expect((await room.record()).status).toBe(200);
+  expect(room.call.heardAtStart).not.toContain(coHost);
+  // Stream refuses nobody's reconnect, so the silence is already there before they knock.
+  expect(room.call.publishes(coHost)).toBe(false);
+
+  for (const late of [coHost, neverMember]) {
+    expect(await room.enter(late)).toBe(200);
+    expect(room.call.publishes(late)).toBe(false);
+    await room.decide(late, "GRANTED");
+    expect(room.call.publishes(late)).toBe(true);
+  }
+});
+
+it("a co-host who arrives while the room is being claimed is never captured without a yes", async () => {
+  const { room, coHost } = await webinarWithCoHost();
+  await room.join(coHost);
+
+  // Between the first look at the room and the claim: the second look finds them.
+  room.call.afterPresenceRead = () => {
+    room.call.afterPresenceRead = null;
+    room.call.connected.add(coHost);
+  };
+  expect(await room.record()).toMatchObject({
+    status: 409,
+    code: "RECORDING_CONSENT_MISSING",
+    waiting: 1,
+  });
+  expect(room.call.recording).toBe(false);
+  expect(room.call.publishes(coHost)).toBe(true);
+  await expect(
+    prisma.meeting.findUnique({
+      where: { id: room.meetingId },
+      select: { isRecording: true },
+    }),
+  ).resolves.toEqual({ isRecording: false });
+
+  // After the second look: they lose their voice before Stream begins to record.
+  room.call.connected.delete(coHost);
+  let looks = 0;
+  room.call.afterPresenceRead = () => {
+    if (++looks === 2) room.call.connected.add(coHost);
+  };
+  expect((await room.record()).status).toBe(200);
+  expect(looks).toBe(2);
+  expect(room.call.heardAtStart).not.toContain(coHost);
+});
+
+it("a join in flight while the recording starts does not bring a voice into it", async () => {
+  const { room, host, coHost } = await webinarWithCoHost();
+  // The join found no recording; the host records just before Stream applies its grant.
+  room.call.beforeGrant = async () => {
+    expect((await room.record(host)).status).toBe(200);
+  };
+  expect(await room.enter(coHost)).toBe(200);
+  expect(room.call.recording).toBe(true);
+  expect(room.call.publishes(coHost)).toBe(false);
+});
+
+it("a start is refused when Stream cannot say who is in the room", async () => {
+  const { room } = await webinarWithCoHost();
+  room.call.presenceUnreadable = true;
+  expect(await room.record()).toMatchObject({
+    status: 502,
+    code: "VENDOR_UNAVAILABLE",
+  });
+  expect(room.call.recording).toBe(false);
+});
+
+it("the second host of a 1:1 is asked, and their no mutes them without discarding the learner's recording", async () => {
+  const org = await seedOrg();
+  const owner = await seedHost();
+  const assigned = await seedHost();
+  const client = await seedConsultee();
+  const startsAt = inFiveMinutes();
+  const booking = await seedOneToOne(
+    "consultation",
+    owner,
+    client,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    { status: "APPROVED", isTentative: false },
+  );
+  await prisma.appointment.update({
+    where: { id: booking.appointmentId },
+    data: { organizationId: org.id },
+  });
+  await prisma.appointmentOccurrence.updateMany({
+    where: { appointmentId: booking.appointmentId },
+    data: { expertProfileId: assigned.expertProfileId },
+  });
+  await prisma.consultationPlan.update({
+    where: { id: booking.planId },
+    data: { recordingEnabled: true },
+  });
+  const room = await openRoom(booking.appointmentId, assigned.userId);
+  for (const id of [assigned.userId, client.userId]) await room.enter(id);
+  await room.decide(client.userId, "GRANTED");
+  expect(await room.notice(owner.userId)).toMatchObject({
+    required: true,
+    regime: "ONE_TO_ONE",
+    audience: "HOST",
+    canChange: true,
+  });
+
+  // In the room without an answer, the owner is waited for.
+  await room.enter(owner.userId);
+  expect(await room.record()).toMatchObject({
+    status: 409,
+    code: "RECORDING_CONSENT_MISSING",
+    waiting: 1,
+  });
+  // Out of it, they are not, and they come back silent.
+  room.call.connected.delete(owner.userId);
+  expect((await room.record()).status).toBe(200);
+  expect(room.call.heardAtStart).not.toContain(owner.userId);
+  await room.enter(owner.userId);
+  expect(room.call.publishes(owner.userId)).toBe(false);
+
+  await room.decide(owner.userId, "GRANTED");
+  expect(room.call.publishes(owner.userId)).toBe(true);
+  expect(await room.decide(owner.userId, "DECLINED")).toMatchObject({
+    status: 200,
+    recordingStopped: false,
+    canChange: true,
+  });
+  expect(room.call.recording).toBe(true);
+  expect(room.call.publishes(owner.userId)).toBe(false);
+  // The recording stays when it lands, and a learner's no still discards it.
+  const appointment = { consultation: {} };
+  const landed = () =>
+    recordingDiscardReason(room.meetingId, appointment, new Date());
+  await expect(landed()).resolves.toBeNull();
+  await room.decide(client.userId, "DECLINED");
+  await expect(landed()).resolves.toBe("DECLINED");
 });

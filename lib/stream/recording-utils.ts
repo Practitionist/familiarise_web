@@ -33,7 +33,10 @@ export interface AppointmentWithOwnership {
   // what the plan said.
   consultation?: { consultationPlan?: OwnedPlan | null } | null;
   mentorship?: { mentorshipPlan?: OwnedPlan | null } | null;
-  trial?: { mentorshipPlan?: OwnedPlan | null } | null;
+  trial?: {
+    expertProfileId?: string | null;
+    mentorshipPlan?: OwnedPlan | null;
+  } | null;
 }
 
 /**
@@ -53,6 +56,19 @@ export function resolveAppointmentPlan(
     appointment.trial?.mentorshipPlan ??
     null
   );
+}
+
+/** The expert profiles that host a session: the plan's owner, a trial's expert and whoever the occurrence is assigned to. */
+export function hostProfileIds(
+  appointment: AppointmentWithOwnership | null | undefined,
+  occurrenceExpertProfileId: string | null | undefined,
+): string[] {
+  const ids = [
+    resolveAppointmentPlan(appointment)?.expertProfileId,
+    appointment?.trial?.expertProfileId,
+    occurrenceExpertProfileId,
+  ];
+  return [...new Set(ids.flatMap((id) => id ?? []))];
 }
 
 /**

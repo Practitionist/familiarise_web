@@ -16,6 +16,7 @@ import { useRecordingNotice } from "../hooks/useRecordingNotice";
 export const CONSENT_COPY: Record<ConsentAudience, string> = {
   LEARNER:
     "Your expert can record this session, with your voice and video, only if you allow it. You can join either way.",
+  HOST: "The recording is shared with the learner. You can be heard and seen in it only if you allow it. If you say no you can still join, but you can't speak while a recording is running.",
   SPEAKER:
     "The recording is shared with everyone enrolled. You can be heard and seen in it only if you allow it. If you say no you can still join, but you can't speak while a recording is running.",
   VIEWER:
