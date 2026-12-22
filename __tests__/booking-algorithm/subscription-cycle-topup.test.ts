@@ -141,7 +141,10 @@ const mockTx = {
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     findMany: jest.fn().mockResolvedValue([{ userId: "consultee-1" }]),
   },
-  bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+  bookingStatusHistory: {
+    create: jest.fn().mockResolvedValue({}),
+    findMany: jest.fn().mockResolvedValue([]),
+  },
   rescheduleRequest: { findMany: jest.fn().mockResolvedValue([]) },
   appointmentOccurrence: {
     findMany: jest.fn().mockResolvedValue([]),

@@ -513,7 +513,7 @@ export type TrialPayload = {
 
 export type TrialInput = Omit<TrialPayload, "dateTimeIso" | "statusCode">;
 
-export type SubscriptionPayload = {
+export type SubscriptionPayload = Partial<NotificationScope> & {
   subscriptionId?: string;
   planTitle: string;
   consultantName: string;
