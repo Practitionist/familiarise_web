@@ -33,9 +33,9 @@ jest.mock("../../lib/redis", () => ({
   isMockRedis: () => false,
   checkRedisHealth: async () => true,
 }));
-jest.mock("../../lib/email/senders/security", () => ({
-  sendSecurityNoticeEmail: async () => undefined,
-}));
+jest.mock("../../lib/email/render", () =>
+  jest.requireActual("./booking/harness-edges").markupEmailMock(),
+);
 jest.mock("../../lib/feature-flags", () => ({
   ...jest.requireActual("../../lib/feature-flags"),
   ENABLE_LIVE_PAYOUTS: true,

@@ -760,9 +760,11 @@ Never create the channel or add the member from the browser or a script: the
 chat reconciler is the only writer of managed chats, and its next pass undoes
 any other write.
 
-1. Find the row: `SELECT "kind", "dirtyAt", "dueAt", "attempts", "lastError", "frozenReason", "purgedAt" FROM "ChatChannel" WHERE "streamChannelId" = '<id>'`.
+1. Find the row: `SELECT "kind", "dirtyAt", "dueAt", "attempts", "lastError", "frozenReason", "purgedAt", "purgeStartedAt", "purgeTaskId" FROM "ChatChannel" WHERE "streamChannelId" = '<id>'`.
    No row means no booking, seat or collaboration has made the chat yet; a
-   `purgedAt` means it was deleted at 180 days and a new booking recreates it.
+   `purgedAt` means Stream confirmed its deletion at 180 days and a new booking
+   recreates it; a `purgeStartedAt` means a deletion Stream has not confirmed yet,
+   and a new booking's chat waits for it.
 2. A row with `attempts > 0` names its Stream failure in `lastError`; a row
    `dirtyAt` in the past is waiting for the next run of `reconcile-chat-channels`.
 3. Opening the chat (`POST /api/stream/channels/open`) reconciles the row inline

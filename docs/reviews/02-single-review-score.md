@@ -98,6 +98,10 @@ CHECKs on all three tables hold `publishedRating` to `NULL` or 1 to 5 and `rated
 
 The organisation quality number is unchanged: it reads private `AppointmentFeedback` with its own cohort floor. No page emits `aggregateRating`.
 
+## Digital product ratings
+
+A digital product's rating is a separate number with the same gate: its page and cards publish the average of its live reviews, to one decimal, only once `MIN_DISTINCT_REVIEWERS` buyers have reviewed it. A buyer holds one review per product (unique on `productId` and `buyerId`), so the review count is the buyer count. Below the gate `productRating` (`lib/digital-products/review-display.ts`) returns no average, a card reads "Not enough ratings yet", and the product page adds how many reviews it lists ("Not enough ratings yet · 3 reviews"); every review is listed either way. Unlike an expert's score, the reviews of a free claim and of a refunded purchase count, and only a removed review is left out. Nothing is stored, so a change of the constant takes effect at the next read. Product pages carry no rating in structured data, and no product sort or search uses it. See [the digital products page](../digital-products/01-architecture.md).
+
 ## What the seed produces
 
 The review seed writes one review per held (expert, client) pair for 1:1 work and one per attendee per run for group work, with replies, low-score causes, anonymous reviews and a few revisions, plus private `AppointmentFeedback` rows. About 70 percent of group reviewers get their own settled seat payment at the plan's price, so their reviews count and a plan with five or more of them publishes. The seed ends by running `recomputeAllConsultantRatings` and prints how many experts, webinar plans and class plans publish. The 1:1 reviews are written before the payment seed runs, so they show "Free session" until the payment seed and a later recompute.

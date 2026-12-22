@@ -9,12 +9,17 @@ export function refundStartedText(
   return `Your ${formatCurrencyAmount(amountPaise, currency)} refund has started and usually reaches you in 5–7 working days.`;
 }
 
-/** The line a cancel-time notice carries: started while pending, on its way once settled. */
+/** The line a cancel-time notice carries: started while pending; once settled, by where the money went. */
 export function refundNoticeText(
   amountPaise: number,
   currency: string,
   pending: boolean,
+  rail: FundingRail,
 ): string {
+  if (rail === "INTERNAL") {
+    return "The amount has been returned to the sponsoring organisation's balance.";
+  }
+  if (rail === "CREDITS") return "Your credits have been restored.";
   return pending
     ? refundStartedText(amountPaise, currency)
     : `A refund of ${formatCurrencyAmount(amountPaise, currency)} is on its way`;

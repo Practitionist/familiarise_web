@@ -166,6 +166,43 @@ describe("requested-times approval conflicts", () => {
   });
 });
 
+describe("what the dialog says after an approval", () => {
+  it("says the times are held, and until when, while the learner has to pay", async () => {
+    allocateSlots.mockResolvedValue({
+      success: true,
+      data: [{ id: "appt-1" }],
+      awaitingPayment: true,
+      payExpiresAt: new Date("2030-03-04T09:30:00.000Z"),
+    });
+    mount();
+    await openAndConfirm();
+
+    expect(
+      await screen.findByRole("heading", { name: "Times held" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^The learner has until .*4 Mar.* to pay\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("The learner has been told.")).toBeNull();
+    expect(screen.queryByText("Times confirmed")).toBeNull();
+  });
+
+  it("says Booked when nothing is left to pay", async () => {
+    allocateSlots.mockResolvedValue({
+      success: true,
+      data: [{ id: "appt-1" }],
+      awaitingPayment: false,
+    });
+    mount();
+    await openAndConfirm();
+
+    expect(
+      await screen.findByRole("heading", { name: "Booked" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The learner has been told.")).toBeInTheDocument();
+  });
+});
+
 describe("proposal-answer conflicts", () => {
   it("keeps an allocator refusal of the proposed times open", () => {
     for (const code of ["TIMES_TAKEN", "LOCK_BUSY", "COHOST_CONFLICT"]) {

@@ -82,6 +82,9 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => mockBuyer.profile),
     },
     appointmentOccurrence: {
+      findFirst: jest.fn(async () => ({
+        startsAt: new Date("2031-01-01T10:00:00.000Z"),
+      })),
       findMany: jest.fn(async () => [
         {
           startsAt: new Date("2031-01-01T10:00:00.000Z"),
@@ -337,6 +340,7 @@ function webinarRow() {
       occurrences: [
         {
           id: "slot-1",
+          startsAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
           endsAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           user: [],
         },
@@ -402,6 +406,9 @@ beforeEach(() => {
         organizationId: null,
       })),
     },
+    // The buyer's own calendar: free.
+    expertProfile: { findUnique: jest.fn(async () => mockBuyer.profile) },
+    appointment: { findMany: jest.fn(async () => []) },
     webinar: {
       findUnique: jest.fn(async () => webinarRow()),
       count: jest.fn(async () => 1),

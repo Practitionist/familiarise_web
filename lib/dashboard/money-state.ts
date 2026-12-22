@@ -234,6 +234,8 @@ export interface BookingPresentationInput {
   entitlement?: {
     remaining: number;
     nextBatch: number;
+    /** The plan week being filled, or the one before it, holds a session that took place or is over. */
+    weekHeld?: boolean;
     /** Sessions of the plan that were never delivered. */
     notHeld?: number;
     /** The plan's end has passed. */
@@ -520,6 +522,7 @@ function statusFacts(
     planWait: allocationWait(input, live, paid, now),
     allocateBy: allocateDeadline(input.payments),
     nextBatch: input.entitlement?.nextBatch ?? 0,
+    weekHeld: input.entitlement?.weekHeld,
     history: input.history,
     parkedSessions: input.parkedSessions,
     completedNote: planEndedShortWhy(input),

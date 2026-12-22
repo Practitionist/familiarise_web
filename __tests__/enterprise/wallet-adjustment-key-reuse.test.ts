@@ -14,6 +14,7 @@ import {
   adjustWallet,
   WalletAdjustmentKeyReusedError,
 } from "@/lib/api/organizations/wallet";
+import { reportSentryError } from "@/lib/observability/report";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
 import type { Tx } from "@/lib/prisma";
 
@@ -59,11 +60,11 @@ function txWithStoredAdjustment() {
   };
 }
 
-const adjust = (tx: unknown, amountPaise: number) =>
+const adjust = (tx: unknown, amountPaise: number, idempotencyKey = "k1") =>
   adjustWallet(tx as Tx, {
     billingAccountId: "ba_1",
     amountPaise,
-    idempotencyKey: "k1",
+    idempotencyKey,
     description: "operator correction, retried",
   });
 
@@ -90,3 +91,22 @@ it.each([
     expect(tx.ledgerTransaction.create).not.toHaveBeenCalled();
   },
 );
+
+it("reports a reused key as an expected refusal, not a fault", async () => {
+  jest.mocked(reportSentryError).mockClear();
+
+  // The poster reports each key once per process, so this case has its own.
+  await expect(
+    adjust(txWithStoredAdjustment(), 500, "k-reported"),
+  ).rejects.toBeInstanceOf(WalletAdjustmentKeyReusedError);
+
+  expect(reportSentryError).toHaveBeenCalledTimes(1);
+  expect(reportSentryError).toHaveBeenCalledWith(
+    expect.any(Error),
+    expect.objectContaining({
+      op: "ledger.replay-conflict",
+      expected: true,
+      level: "info",
+    }),
+  );
+});

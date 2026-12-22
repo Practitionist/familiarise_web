@@ -1,5 +1,6 @@
 import { Star } from "lucide-react";
 
+import { NOT_ENOUGH_RATINGS } from "@/lib/reviews-display";
 import { cn } from "@/utils/tailwind";
 
 /** Five stars, filled to the nearest whole star, read out as "4.6 out of 5 stars". */
@@ -30,10 +31,17 @@ export function StarRating({
   );
 }
 
-/** A card's compact rating: "★ 4.6 (12)". */
+/** A card's compact rating: "★ 4.6 (12)", or that it has not published yet. */
 export function RatingBadge({
   rating,
-}: Readonly<{ rating: { average: number; count: number } }>) {
+}: Readonly<{ rating: { average: number; count: number } | null }>) {
+  if (!rating) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        {NOT_ENOUGH_RATINGS}
+      </span>
+    );
+  }
   return (
     <span
       role="img"

@@ -1,6 +1,8 @@
 // A subscription purchase's resolved terms and the bounds on it (the buyer's
-// own live plan, the expert's demand), shared by the pre-mint check and the
+// own live plan, the expert's demand), shared by the pre-release check and the
 // authoritative check in the commit.
+
+import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
@@ -36,6 +38,8 @@ export async function resolveSubscriptionPurchase(
   data: CheckoutInput,
   learnerProfileId: string,
   precomputedSchedulingPeriod?: { startsAt: Date; endsAt: Date } | null,
+  /** The buyer's own open plans this checkout is about to release; none once they are released. */
+  replacedSubscriptionIds: readonly string[] = [],
 ) {
   const plan = await db.mentorshipPlan.findUnique({
     where: { id: data.planId },
@@ -55,6 +59,7 @@ export async function resolveSubscriptionPurchase(
     data.renewsSubscriptionId,
     learnerProfileId,
     plan.id,
+    replacedSubscriptionIds,
   );
 
   // The persisted window is the first cycle; a client end is ignored. A
@@ -87,6 +92,7 @@ export async function resolveSubscriptionPurchase(
   return {
     plan,
     priorSubscription,
+    replacedSubscriptionIds,
     schedulingTimezone,
     startDate,
     endDate,
@@ -94,27 +100,20 @@ export async function resolveSubscriptionPurchase(
   };
 }
 
-/**
- * Refuses a buyer whose live subscription to this plan still has sessions to
- * schedule (409 `SUBSCRIPTION_ALREADY_ACTIVE`); a spent one, or the one being
- * renewed, lets the plan be bought again.
- */
-export async function assertPlanNotHeldWithSessionsLeft(
-  db: Tx,
-  purchase: SubscriptionPurchase,
-  learnerProfileId: string,
-): Promise<void> {
-  const { plan, priorSubscription } = purchase;
-  const liveRows = await db.mentorship.findMany({
+/** The buyer's live plans of one offering, paid or on an open checkout hold, with the sessions each still has to schedule. */
+async function readLivePlansOf(
+  db: Pick<Tx, "mentorship">,
+  where: Prisma.MentorshipWhereInput & { mentorshipPlanId: string },
+): Promise<{ id: string; paid: boolean; sessionsLeft: number }[]> {
+  const rows = await db.mentorship.findMany({
     where: {
-      mentorshipPlanId: plan.id,
-      requestedById: learnerProfileId,
+      ...where,
       deletedAt: null,
       status: { in: LIVE_SUBSCRIPTION_STATUSES },
-      ...(priorSubscription ? { id: { not: priorSubscription.id } } : {}),
     },
     relationLoadStrategy: "join",
     select: {
+      id: true,
       sessionsTotal: true,
       sessionsPerWeek: true,
       sessionsRefunded: true,
@@ -130,6 +129,10 @@ export async function assertPlanNotHeldWithSessionsLeft(
       },
       appointment: {
         select: {
+          payments: {
+            where: { paymentStatus: "SUCCEEDED" },
+            select: { id: true },
+          },
           occurrences: {
             select: {
               startsAt: true,
@@ -143,28 +146,79 @@ export async function assertPlanNotHeldWithSessionsLeft(
       },
     },
   });
-  const sessionsLeft = liveRows.reduce(
-    (max, row) =>
-      Math.max(
-        max,
-        subscriptionEntitlement({
-          ...soldTermsOf(row),
-          occurrences: row.appointment?.occurrences ?? [],
-          schedulingPeriodStartsAt: row.schedulingPeriodStartsAt,
-          schedulingTimezone: row.schedulingTimezone,
-          planEndsAt: row.planEndsAt,
-        }).remaining,
-      ),
-    0,
+  return rows.map((row) => ({
+    id: row.id,
+    paid: (row.appointment?.payments ?? []).length > 0,
+    sessionsLeft: subscriptionEntitlement({
+      ...soldTermsOf(row),
+      occurrences: row.appointment?.occurrences ?? [],
+      schedulingPeriodStartsAt: row.schedulingPeriodStartsAt,
+      schedulingTimezone: row.schedulingTimezone,
+      planEndsAt: row.planEndsAt,
+    }).remaining,
+  }));
+}
+
+/** The sentence that refuses a second purchase while a held plan has sessions left; null when none has. */
+function planHeldMessage(
+  held: readonly { sessionsLeft: number }[],
+): string | null {
+  const left = Math.max(0, ...held.map((plan) => plan.sessionsLeft));
+  if (left === 0) return null;
+  return `You already have this plan with ${left} session${left === 1 ? "" : "s"} left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.`;
+}
+
+/**
+ * Refuses a buyer whose live subscription to this plan still has sessions to
+ * schedule (409 `SUBSCRIPTION_ALREADY_ACTIVE`); a spent one, or the one being
+ * renewed or replaced, lets the plan be bought again.
+ */
+export async function assertPlanNotHeldWithSessionsLeft(
+  db: Tx,
+  purchase: SubscriptionPurchase,
+  learnerProfileId: string,
+): Promise<void> {
+  const { plan, priorSubscription, replacedSubscriptionIds } = purchase;
+  const message = planHeldMessage(
+    await readLivePlansOf(db, {
+      mentorshipPlanId: plan.id,
+      requestedById: learnerProfileId,
+      id: {
+        notIn: [
+          ...replacedSubscriptionIds,
+          ...(priorSubscription ? [priorSubscription.id] : []),
+        ],
+      },
+    }),
   );
-  if (sessionsLeft > 0) {
-    throw Object.assign(
-      new Error(
-        `You already have this plan with ${sessionsLeft} session${sessionsLeft === 1 ? "" : "s"} left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.`,
-      ),
-      { httpStatus: 409, code: "SUBSCRIPTION_ALREADY_ACTIVE" },
-    );
+  if (message) {
+    throw Object.assign(new Error(message), {
+      httpStatus: 409,
+      code: "SUBSCRIPTION_ALREADY_ACTIVE",
+    });
   }
+}
+
+/**
+ * Checkout settles a viewer's own live plans of this offering before it counts demand, so none counts
+ * against them. `alreadyHeld` is its refusal for a paid one; an unpaid hold stays payable.
+ */
+export async function ownPlansAtCheckout(
+  db: Pick<Tx, "mentorship">,
+  viewer: { userId: string; planId: string; renewsSubscriptionId?: string },
+): Promise<{ subscriptionIds: string[]; alreadyHeld: string | null }> {
+  const own = await readLivePlansOf(db, {
+    mentorshipPlanId: viewer.planId,
+    requestedBy: { userId: viewer.userId },
+  });
+  return {
+    subscriptionIds: own.map((plan) => plan.id),
+    alreadyHeld: planHeldMessage(
+      own.filter(
+        (plan) => plan.paid && plan.id !== viewer.renewsSubscriptionId,
+      ),
+    ),
+  };
 }
 
 /**
@@ -178,10 +232,11 @@ export async function assertSubscriptionDemandRoom(
   purchase: SubscriptionPurchase,
   learnerProfileId: string,
 ): Promise<void> {
-  const { plan, priorSubscription, terms } = purchase;
+  const { plan, priorSubscription, replacedSubscriptionIds, terms } = purchase;
   await assertPlanClientRoom(db, {
     expertProfileId: plan.expertProfileId,
     learnerProfileId,
+    excludeSubscriptionIds: replacedSubscriptionIds,
   });
 
   // A thin first week still sells: the buyer was shown the room-for-N notice.
@@ -198,7 +253,10 @@ export async function assertSubscriptionDemandRoom(
     weeks: 1,
     countBookings: true,
     planDemand: {
-      excludeSubscriptionIds: priorSubscription ? [priorSubscription.id] : [],
+      excludeSubscriptionIds: [
+        ...replacedSubscriptionIds,
+        ...(priorSubscription ? [priorSubscription.id] : []),
+      ],
     },
   });
   if (firstWeekPlaceable(firstWeek) === 0) {

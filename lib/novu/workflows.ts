@@ -3,6 +3,8 @@
  * All workflow IDs match their counterparts in the Novu template manifest.
  */
 
+import type { RefundReturnedTo } from "@/lib/payments/funding-rail";
+
 // ============================================================================
 // Workflow ID Constants
 // ============================================================================
@@ -411,6 +413,8 @@ export type RefundPayload = NotificationScope & {
   reason?: string;
   /** What the refund covers, when its cause needs saying. */
   note?: string;
+  /** Where the money went; absent on a gateway refund, which goes to a bank or card. */
+  returnedTo?: RefundReturnedTo;
   appointmentType?: string;
   appointmentTypeCode?: string;
   consultantName?: string;

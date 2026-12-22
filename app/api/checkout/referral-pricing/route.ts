@@ -11,9 +11,10 @@ import {
   parseViaToken,
 } from "@/lib/referrals/attribution-token-shape";
 import type { ReferralPricing } from "@/lib/referrals/promo-math";
+import { idSchema } from "@/schemas/common/id";
 
 const querySchema = z.object({
-  expertProfileId: z.string().min(1).max(64),
+  expertProfileId: idSchema,
 });
 
 /**

@@ -8,6 +8,11 @@ import {
   PAID_SEAT_PAYMENT_WHERE,
   seatsOfPayments,
 } from "@/lib/booking/seat-session";
+import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
+import {
+  paymentReturnsSession,
+  SESSION_RETURNS_SELECT,
+} from "@/lib/booking/session-number-refunds";
 import type { VoidImpact } from "@/schemas/backoffice/door-impact";
 
 /** What a void of this session leaves the settle job to do, by the job's own seat match and claim. */
@@ -27,21 +32,39 @@ export async function readVoidImpact(
   const { appointmentId } = session;
   const payments = await prisma.payment.findMany({
     where: { ...PAID_SEAT_PAYMENT_WHERE, appointmentId },
-    select: { id: true, userId: true, createdAt: true, paymentIntent: true },
+    select: {
+      id: true,
+      userId: true,
+      createdAt: true,
+      paymentIntent: true,
+      ...SESSION_RETURNS_SELECT,
+    },
   });
   const seats = await seatsOfPayments(prisma, appointmentId, payments);
+  const isClass = !!session.appointment.classId;
+  // A class seat's sold session is refunded once, whichever occurrence of its number the refund named.
+  const carriers = await prisma.appointmentOccurrence.findMany({
+    where: { appointmentId, ordinal: session.ordinal },
+    select: { id: true },
+  });
+  const carried = new Set(carriers.map((o) => o.id));
   const impact: VoidImpact = { refundedSeats: 0, reviewSeats: 0 };
   for (const payment of payments) {
     const seat = seats.get(payment.id);
     const claim = seat
-      ? missedSessionClaim(
-          { ...session, isClass: !!session.appointment.classId },
-          seat,
-          payment,
-        )
+      ? missedSessionClaim({ ...session, isClass }, seat, payment)
       : "none";
-    if (claim === "refund") impact.refundedSeats += 1;
-    else if (claim !== "none") impact.reviewSeats += 1;
+    if (claim === "none") continue;
+    if (claim !== "refund") impact.reviewSeats += 1;
+    else if (
+      !isClass ||
+      !paymentReturnsSession(
+        payment,
+        carried,
+        occurrenceRefundKey(occurrenceId, payment.id),
+      )
+    )
+      impact.refundedSeats += 1;
   }
   return impact;
 }

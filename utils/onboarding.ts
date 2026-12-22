@@ -7,6 +7,7 @@ import {
   AchievementType,
 } from "@prisma/client";
 import { experienceValidation } from "@/schemas/shared";
+import { timeZoneSchema } from "@/schemas/common/time-zone";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { MAX_OUTSTANDING_UPLOADS } from "@/lib/verification/documents";
@@ -188,7 +189,7 @@ export const OnboardingBaseSchema = z.object({
   email: z.string().email("Invalid email address").max(320),
   phone: optionalE164PhoneSchema,
   address: z.string().optional(),
-  timezone: z.string().max(64).optional(),
+  timezone: timeZoneSchema.optional(),
   onlineStatus: z.boolean().optional().default(false),
   onboardingCompleted: z.boolean().optional().default(false),
   dateOfBirth: DateOfBirthSchema,
@@ -513,7 +514,7 @@ export function transformOnboardingFormToServerData(
 export const OrgOnboardingSchema = OnboardingGateSchema.extend({
   name: z.string().trim().min(1, "Name is required").max(200),
   phone: optionalE164PhoneSchema,
-  timezone: z.string().trim().min(1).max(64).optional(),
+  timezone: timeZoneSchema.optional(),
 }).strict();
 
 export type OrgOnboardingInput = z.infer<typeof OrgOnboardingSchema>;

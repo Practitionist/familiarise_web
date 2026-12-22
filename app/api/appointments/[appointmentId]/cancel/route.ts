@@ -26,12 +26,17 @@ import { NextRequest, NextResponse } from "next/server";
 import type { z } from "zod";
 import { type AppointmentStatus, CancellationReason } from "@prisma/client";
 import { notifyAppointmentCancelled } from "@/lib/novu";
+import type { TriggerOptions } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { refundOnItsWay } from "@/lib/email";
 import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
+import {
+  appointmentItemHref,
+  bookingNoticeLink,
+  notificationHref,
+} from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
 
@@ -61,6 +66,7 @@ import {
   RefundGatewayError,
 } from "@/lib/payments/operations/refund";
 import { reportSentryError } from "@/lib/observability/report";
+import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
 import { recordActForOrg } from "@/lib/booking/org-actor";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
 import {
@@ -1027,9 +1033,9 @@ export async function POST(
               }
               // The quote is pure and runs before the CAS, so a click bound to a
               // stale figure is refused with nothing committed.
-              const quoted =
+              const quoteInput =
                 bookingCtx && paidPayment
-                  ? quoteBookingRefund({
+                  ? {
                       policy: bookingCtx.policy,
                       hoursUntilNextSession: bookingCtx.hoursUntilNextSession,
                       slotsTotal: bookingCtx.slotsTotal,
@@ -1051,8 +1057,9 @@ export async function POST(
                         paidPayment.paymentIntent.startsWith("free_"),
                       grossPaise: paidPayment.amountPaise,
                       refundablePaise: paidPayment.refundablePaise,
-                    })
+                    }
                   : null;
+              const quoted = quoteInput ? quoteBookingRefund(quoteInput) : null;
               // A plan with no referral credit still consumed (a 100% discount,
               // or credit already returned) has nothing for a human to return.
               const quote =
@@ -1198,6 +1205,20 @@ export async function POST(
                       cancelSide,
                     )
                   : null;
+              // An outage found after this cancel is priced against what it paid.
+              if (
+                appointment.mentorship &&
+                quoteInput &&
+                paidPayment &&
+                !isConsultantInitiated
+              ) {
+                await recordPlanCancelQuote(tx, {
+                  appointmentId,
+                  paymentId: paidPayment.id,
+                  outageVoidIds: bookingCtx?.outageVoidIds ?? [],
+                  quote: quoteInput,
+                });
+              }
               // Only the door that owns the marker drives it; a payment already
               // owing another door's refund refuses the cancel with nothing
               // committed, so this cancel's debt is never left undurable.
@@ -1596,15 +1617,42 @@ export async function POST(
       const outageNote =
         refundText &&
         outageRefundNote(owed?.reason, refund?.amountRefundedPaise ?? 0);
+      const listUrl = notificationHref(
+        appointment.organizationId,
+        "appointments",
+      );
+      const bellPayload = {
+        ...notificationScope(appointment.organizationId),
+        appointmentType: notificationMeta.appointmentType,
+        consultantName: notificationMeta.consultantName || "Consultant",
+        consulteeName: notificationMeta.consulteeName || "Consultee",
+        planTitle: planTitleOrSessionLabel(
+          notificationMeta.planTitle,
+          notificationMeta.appointmentType,
+        ),
+        dateTime: notificationMeta.dateTime,
+        reason: validatedData.reason || undefined,
+        cancelledBy: hostCancelled
+          ? ("consultant" as const)
+          : notificationMeta.cancelledBy === consulteeUserId
+            ? ("consultee" as const)
+            : ("system" as const),
+      };
+      const requiredBell: TriggerOptions | undefined =
+        bookedUserIds.length > 0
+          ? {
+              required: {
+                kind: staffCancel ? "CANCELLED_BY_STAFF" : "CANCELLED_BY_HOST",
+                recipients: bookedUserIds,
+              },
+            }
+          : undefined;
       const emailArgs = {
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
         cancelledBy: cancellerName(notificationMeta, consulteeUserId),
         reason: validatedData.reason || undefined,
-        dashboardUrl: notificationHref(
-          appointment.organizationId,
-          "appointments",
-        ),
+        dashboardUrl: listUrl,
       };
       const attendeeGroups =
         attendees && eventRefund
@@ -1620,47 +1668,42 @@ export async function POST(
             )
           : [];
       const [bellResults, ...stagedEmailBatches] = await Promise.all([
-        notifyAppointmentCancelled(
-          userIds,
-          {
-            ...notificationScope(appointment.organizationId),
-            appointmentId,
-            appointmentType: notificationMeta.appointmentType,
-            consultantName: notificationMeta.consultantName || "Consultant",
-            consulteeName: notificationMeta.consulteeName || "Consultee",
-            planTitle: planTitleOrSessionLabel(
-              notificationMeta.planTitle,
-              notificationMeta.appointmentType,
-            ),
-            dateTime: notificationMeta.dateTime,
-            dashboardUrl: notificationHref(
-              appointment.organizationId,
-              "appointments",
-            ),
-            reason: validatedData.reason || undefined,
-            cancelledBy: hostCancelled
-              ? "consultant"
-              : notificationMeta.cancelledBy === consulteeUserId
-                ? "consultee"
-                : "system",
-          },
-          bookedUserIds.length > 0
-            ? {
-                required: {
-                  kind: staffCancel
-                    ? "CANCELLED_BY_STAFF"
-                    : "CANCELLED_BY_HOST",
-                  recipients: bookedUserIds,
+        // One bell per link, matching the emails: an event's attendees lost the booking with their seats.
+        Promise.all(
+          [
+            {
+              recipients: userIds.filter((id) => !attendeeUserIds.includes(id)),
+              openable: appointmentId,
+            },
+            {
+              recipients: userIds.filter((id) => attendeeUserIds.includes(id)),
+              openable: null,
+            },
+          ]
+            .filter((group) => group.recipients.length > 0)
+            .map((group) =>
+              notifyAppointmentCancelled(
+                group.recipients,
+                {
+                  ...bellPayload,
+                  ...bookingNoticeLink(group.openable, listUrl),
                 },
-              }
-            : undefined,
-        ).catch((err) => {
-          console.error(
-            "Failed to send appointment cancellation notification:",
-            err,
-          );
-          return [];
-        }),
+                // A list-link bell still names its booking on the outbox row.
+                group.openable
+                  ? requiredBell
+                  : {
+                      ...requiredBell,
+                      entityRef: `appointment:${appointmentId}`,
+                    },
+              ).catch((err) => {
+                console.error(
+                  "Failed to send appointment cancellation notification:",
+                  err,
+                );
+                return [];
+              }),
+            ),
+        ).then((results) => results.flat()),
         // Email is required only for buyers and attendees (`attendeeUserIds`);
         // unlike the bell, the host side's copies follow their switches.
         ...attendeeGroups.map((group) =>
