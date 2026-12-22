@@ -91,6 +91,8 @@ export type WholeEventRefundSummary = {
   refundedPaise: number;
   /** What the plan owed in cash when it ran: the most the run and the sweep after it can send. */
   plannedPaise: number;
+  /** The part of `plannedPaise` this action newly owes: a seat already owed under this door's key was committed before. */
+  committedPaise: number;
   childRefundIds: string[];
   /** `waitsForDispute`: the seat's refund is owed and waits for its payment dispute. */
   failures: { paymentId: string; error: string; waitsForDispute?: true }[];
@@ -130,7 +132,8 @@ function errMsg(e: unknown): string {
 }
 
 export type EventSeatPlan =
-  | { kind: "owe"; marker: RefundOwedMarker }
+  /** `alreadyOwed`: an earlier run of this door stamped the seat and its refund has not settled. */
+  | { kind: "owe"; marker: RefundOwedMarker; alreadyOwed?: true }
   | { kind: "settled"; free?: true }
   | { kind: "escalate"; delivered: number; partlyReturned: boolean }
   /** A refund on the payment does not record what it paid for: nothing is stamped and a person sizes the seat. */
@@ -220,6 +223,7 @@ async function planEventSeats(
       amountPaise: true,
       originalAmountPaise: true,
       paymentIntent: true,
+      refundOwedKey: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
   });
@@ -350,15 +354,25 @@ async function planEventSeats(
         plans.set(payment.id, { kind: "parked" });
     }
   }
+  for (const { id, refundOwedKey } of payments) {
+    const plan = plans.get(id);
+    if (plan?.kind === "owe" && refundOwedKey === plan.marker.key) {
+      plans.set(id, { ...plan, alreadyOwed: true });
+    }
+  }
   // Settlement is INR-only by design, so the seats of one event share a currency.
   return { plans, currency: SETTLEMENT_CURRENCY };
 }
 
-/** The cash a plan owes: every owed marker's amount; a credit restoration carries none. */
-function plannedCashPaise(plans: ReadonlyMap<string, EventSeatPlan>): number {
+/** The cash a plan owes, or only what it newly owes: every owed marker's amount; a credit restoration carries none. */
+function plannedCashPaise(
+  plans: ReadonlyMap<string, EventSeatPlan>,
+  opts: { newOnly?: boolean } = {},
+): number {
   let total = 0;
   for (const plan of plans.values()) {
-    if (plan.kind === "owe") total += plan.marker.amountPaise ?? 0;
+    if (plan.kind !== "owe" || (opts.newOnly && plan.alreadyOwed)) continue;
+    total += plan.marker.amountPaise ?? 0;
   }
   return total;
 }
@@ -534,6 +548,7 @@ export async function refundWholeEventPayments(
     refundsIssued: 0,
     refundedPaise: 0,
     plannedPaise: 0,
+    committedPaise: 0,
     childRefundIds: [],
     failures: [],
     skippedAlreadyRefunded: 0,
@@ -557,6 +572,7 @@ export async function refundWholeEventPayments(
           { timeout: STAMP_TX_TIMEOUT_MS },
         );
   summary.plannedPaise = plannedCashPaise(plans);
+  summary.committedPaise = plannedCashPaise(plans, { newOnly: true });
   if (plans.size === 0) return summary;
 
   const owing: string[] = [];

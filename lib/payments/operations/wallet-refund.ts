@@ -19,7 +19,10 @@ import {
   createRazorpayRefund,
   listRazorpayRefunds,
 } from "@/lib/payments/core/razorpay";
-import { RefundError } from "@/lib/payments/core/types";
+import {
+  isDefinitiveRefundRefusal,
+  RefundError,
+} from "@/lib/payments/core/types";
 import { reportSentryError } from "@/lib/observability/report";
 import { TOPUP_REFUND_SHORTFALL_KEY_PREFIX } from "@/lib/labels/money-labels";
 
@@ -156,6 +159,13 @@ export interface RefundRemainingResult {
   balanceAfterPaise: number;
   /** Refunds still PENDING at the gateway; the refund webhook books them. */
   pendingPaise: number;
+  /**
+   * What this run newly sent to the gateway, settled or not. A refund whose answer was lost counts, because it may
+   * have gone out; one an earlier run or another door sent never does.
+   */
+  committedPaise: number;
+  /** The part of `committedPaise` the gateway has not reported settled. */
+  committedPendingPaise: number;
   refunds: WalletRefundLine[];
   /** The top-up whose gateway call failed and stopped the walk, if any. */
   stoppedOn: { topUpId: string; code: string } | null;
@@ -260,22 +270,24 @@ const lineOf = (
   reused,
 });
 
-/** Issues one new refund of `min(available, top-up refundable)`; null when there is nothing to send. */
-async function issueTopUpRefund(
-  listed: ListedTopUp,
+/** What a new refund of the top-up would send: `min(available, top-up refundable)`, zero or less when nothing is left. */
+function sendablePaise(
+  { topUp, existing }: ListedTopUp,
   availablePaise: number,
-  reason: string,
-  options: { keySuffix?: string; failureReportedByCaller?: boolean } = {},
-): Promise<WalletRefundLine | null> {
-  const { topUp, existing } = listed;
+): number {
   const refundedPaise = sumAmounts(
     existing.filter((r) => r.status === "SUCCEEDED" || r.status === "PENDING"),
   );
-  const amountPaise = Math.min(
-    availablePaise,
-    topUp.amountPaise - refundedPaise,
-  );
-  if (amountPaise <= 0) return null;
+  return Math.min(availablePaise, topUp.amountPaise - refundedPaise);
+}
+
+/** Issues one new refund of `amountPaise`. */
+async function issueTopUpRefund(
+  topUp: RefundableTopUp,
+  amountPaise: number,
+  reason: string,
+  options: { keySuffix?: string; failureReportedByCaller?: boolean } = {},
+): Promise<WalletRefundLine> {
   const created = await createRazorpayRefund({
     paymentIntentId: topUp.gatewayPaymentId,
     amount: amountPaise,
@@ -314,17 +326,19 @@ export async function returnLateCapture(
     const failedCount = existing.filter(
       (r) => r.status !== "SUCCEEDED" && r.status !== "PENDING",
     ).length;
-    const sent = await issueTopUpRefund(
+    const amountPaise = sendablePaise(
       { topUp, existing, prior: undefined },
       topUp.amountPaise,
-      reason,
-      {
-        keySuffix: failedCount > 0 ? `_${failedCount}` : "",
-        // Retried every 15 minutes: the sweep's run result is the one report.
-        failureReportedByCaller: true,
-      },
     );
-    if (sent) lines.push(sent);
+    if (amountPaise > 0) {
+      lines.push(
+        await issueTopUpRefund(topUp, amountPaise, reason, {
+          keySuffix: failedCount > 0 ? `_${failedCount}` : "",
+          // Retried every 15 minutes: the sweep's run result is the one report.
+          failureReportedByCaller: true,
+        }),
+      );
+    }
   }
   const refunds = lines.filter((l) => l.status === "SUCCEEDED");
   const returnedPaise = refunds.reduce((sum, l) => sum + l.amountPaise, 0);
@@ -343,8 +357,16 @@ type WalkState = {
   grantedCreditPaise: number;
   /** Gateway refunds still in flight; each debits the wallet when it lands. */
   pendingPaise: number;
+  committedPaise: number;
+  committedPendingPaise: number;
   refunds: WalletRefundLine[];
 };
+
+/** Counts a refund this run sent, before it is booked: a booking that fails does not bring the money back. */
+function commit(state: WalkState, amountPaise: number, pending: boolean) {
+  state.committedPaise += amountPaise;
+  if (pending) state.committedPendingPaise += amountPaise;
+}
 
 /** Every top-up's gateway refunds, read before anything is sized. */
 async function listTopUpRefunds(
@@ -394,15 +416,26 @@ async function issueNewRefunds(
     const availablePaise =
       snapshot.balancePaise - snapshot.grantedCreditPaise - state.pendingPaise;
     if (availablePaise <= 0) break;
+    const amountPaise = sendablePaise(l, availablePaise);
+    if (amountPaise <= 0) continue;
+    let line: WalletRefundLine;
     try {
-      const line = await issueTopUpRefund(l, availablePaise, state.reason);
-      if (!line) continue;
+      line = await issueTopUpRefund(l.topUp, amountPaise, state.reason);
+    } catch (error) {
+      if (!isDefinitiveRefundRefusal(error)) commit(state, amountPaise, true);
+      return stoppedAt(l.topUp, error);
+    }
+    const pending = line.status === "PENDING";
+    if (pending || line.status === "SUCCEEDED") {
+      commit(state, line.amountPaise, pending);
+    }
+    try {
       await bookIfSucceeded(line, l.topUp);
-      if (line.status === "PENDING") state.pendingPaise += line.amountPaise;
-      state.refunds.push(line);
     } catch (error) {
       return stoppedAt(l.topUp, error);
     }
+    if (pending) state.pendingPaise += line.amountPaise;
+    state.refunds.push(line);
   }
   return null;
 }
@@ -446,6 +479,8 @@ export async function refundRemainingWalletBalance(params: {
     reason: params.reason,
     grantedCreditPaise,
     pendingPaise: 0,
+    committedPaise: 0,
+    committedPendingPaise: 0,
     refunds: [],
   };
   const { listed, stoppedOn: listStop } = await listTopUpRefunds(topUps);
@@ -463,6 +498,8 @@ export async function refundRemainingWalletBalance(params: {
     grantedCreditPaise: state.grantedCreditPaise,
     balanceAfterPaise: await cachedBalance(billingAccountId),
     pendingPaise: state.pendingPaise,
+    committedPaise: state.committedPaise,
+    committedPendingPaise: state.committedPendingPaise,
     refunds: state.refunds,
     stoppedOn,
   };

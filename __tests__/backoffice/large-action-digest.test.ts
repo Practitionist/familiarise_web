@@ -219,6 +219,91 @@ it.each([
   },
 );
 
+const htmlSent = () =>
+  (mockStage.mock.calls[0][0] as unknown as { html: string }).html;
+
+it.each([
+  [
+    "a wallet refund that is all pending",
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 3_000_000,
+      committedPaise: 3_000_000,
+      committedPendingPaise: 3_000_000,
+    },
+    /₹30,000\.00.{1,5}Wallet balance refunded<\/strong>, still pending/,
+  ],
+  [
+    "a wallet refund that is part pending",
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 1_200_000,
+      committedPaise: 3_000_000,
+      committedPendingPaise: 1_200_000,
+    },
+    /₹30,000\.00.{1,5}Wallet balance refunded<\/strong>, ₹12,000\.00 of it still pending/,
+  ],
+  [
+    "a wallet refund that settled",
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 0,
+      committedPaise: 3_000_000,
+      committedPendingPaise: 0,
+    },
+    /₹30,000\.00.{1,5}Wallet balance refunded<\/strong><br/,
+  ],
+  [
+    "a wallet row from before the committed amount was recorded, by what its balance moved",
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 1_000_000,
+      pendingPaise: 1_000_000,
+    },
+    /₹20,000\.00.{1,5}Wallet balance refunded<\/strong><br/,
+  ],
+  [
+    "a whole class whose later seats the refund sweep still sends",
+    "refund.event",
+    { ...eventRefundAfter, committedPaise: 4_000_000 },
+    /₹40,000\.00.{1,5}Whole class or webinar refunded<\/strong>, ₹25,000\.00 of it still pending/,
+  ],
+  [
+    "a cancelled series whose later seats the refund sweep still sends",
+    "class.cancel-series",
+    { eventRefund: { refundedPaise: 1_500_000, committedPaise: 4_000_000 } },
+    /₹40,000\.00.{1,5}Class series cancelled<\/strong>, ₹25,000\.00 of it still pending/,
+  ],
+])("says what is still pending: %s", async (_label, action, after, line) => {
+  mockOps.push(op(action, { after }));
+
+  expect(await runLargeActionDigest(NOW)).toMatchObject({ actions: 1 });
+  expect(htmlSent()).toMatch(line);
+});
+
+it.each([
+  [
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 0,
+      committedPaise: 0,
+      committedPendingPaise: 0,
+    },
+  ],
+  ["refund.event", { ...eventRefundAfter, committedPaise: 0 }],
+])(
+  "leaves out a repeat of %s that only settled what an earlier action committed",
+  async (action, after) => {
+    mockOps.push(op(action, { after }));
+    expect(await runLargeActionDigest(NOW)).toMatchObject({ actions: 0 });
+  },
+);
+
 it("leaves out a parked-capture refund in another currency", async () => {
   mockOps.push(
     op("refund.parked-capture", {

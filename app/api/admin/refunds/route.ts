@@ -483,6 +483,7 @@ const refundDoor = withOpsAction(
         after: {
           refundsIssued: summary.refundsIssued,
           refundedPaise: summary.refundedPaise,
+          committedPaise: summary.committedPaise,
           alreadyRefunded,
           nothingToRefund,
         },

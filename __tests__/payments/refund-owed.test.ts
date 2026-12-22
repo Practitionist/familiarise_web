@@ -716,6 +716,24 @@ describe("whole-event refunds", () => {
     expect((await retryAutoRefunds({ limit: 10 })).owed.scanned).toBe(0);
   });
 
+  it("commits every seat it stamps, sent now or left to the sweep, and a repeat commits none of them again", async () => {
+    for (let i = 1; i <= 25; i += 1) seat(`s${i}`, 1_000);
+    const run = () =>
+      refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
+      });
+
+    expect(await run()).toMatchObject({
+      refundedPaise: 10_000,
+      deferred: 15,
+      committedPaise: 25_000,
+    });
+    expect(await run()).toMatchObject({
+      refundedPaise: 10_000,
+      committedPaise: 0,
+    });
+  });
+
   it("a caller out of its request budget drives no seat inline: every stamped seat is deferred and the sweep pays each once", async () => {
     for (let i = 1; i <= 3; i += 1) seat(`s${i}`, 1_000);
     const plans = await mockDb.$transaction((tx) =>
