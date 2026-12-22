@@ -36,7 +36,7 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 **What to do instead.** After every `migrate deploy`, check the result and not the exit code. Run `npx tsx scripts/ci/check-db-sidecars.ts` with `DATABASE_URL` set to the same direct URL you migrated (`db-migrate.yml` sets both `DATABASE_URL` and `DIRECT_URL` to the environment's `DIRECT_URL`), which asserts that every sidecar object (each constraint, trigger and index that `prisma/sql/*.sql` declares) exists in the database, so an empty database fails it. `db-migrate.yml` runs it right after `prisma migrate status` for this reason. The rehearsal scripts have a second guard: they take their root from `git rev-parse --show-toplevel` of the directory they run in (`scripts/dev/cutover-rehearsals/lib.sh`), and `reh_assert_history` stops when `prisma/migrations/migration_lock.toml` is missing. So start a rehearsal from the checkout that holds the history you mean to test.
 
-**Where the guard lives.** `scripts/ci/check-db-sidecars.ts` in the `db-guards` job and in `db-migrate.yml`; `reh_assert_history` in the rehearsal helpers.
+**Where the guard lives.** `scripts/ci/check-db-sidecars.ts` in the `db-tests` job and in `db-migrate.yml`; `reh_assert_history` in the rehearsal helpers.
 
 ## 4. The seed confirmed a host, and Supabase pooler hosts are shared
 
@@ -77,7 +77,7 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 **Why.** `dotenv` keeps the last value for a repeated key, so what is written after `ENV_FILE`'s contents overrides it, and what is written before does not. And no hosted database can hold a pull request's schema before the pull request merges.
 
-**What to do instead.** The Build job builds its own database: a throwaway `postgres:17` container, filled by `prisma migrate deploy` from the pull request's migrations, as the `checks` job does. It writes `ENV_FILE` with every `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line removed, then appends the container's two URLs. No repository database secret reaches the job. Any new job that needs a different value from `ENV_FILE` must override it the same way, after the file is written. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
+**What to do instead.** The Build job builds its own database: a throwaway `postgres:17` container, filled by `prisma migrate deploy` from the pull request's migrations, as the `db-tests` job does. It writes `ENV_FILE` with every `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line removed, then appends the container's two URLs. No repository database secret reaches the job. Any new job that needs a different value from `ENV_FILE` must override it the same way, after the file is written. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
 
 **Where the guard lives.** The "Build the database from the migration history" and "Load environment" steps of the Build job in `.github/workflows/ci.yaml`.
 

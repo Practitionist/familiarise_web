@@ -1,11 +1,10 @@
 # The #874 load gate — the exit gate for the #837 and #1169 hardening trains.
 #
-# workflow_dispatch ONLY. There is no schedule and no pull-request trigger, for
-# two reasons. Actions minutes are tight (#866), and — the one that matters —
-# ONE Supabase project serves both dev and production, so every run of this
-# workflow writes production rows: real appointments on real calendars, real
-# seats on real events, and real earnings lines. A gate that fired on its own
-# would be a recurring production incident.
+# workflow_dispatch ONLY, with no schedule and no pull-request trigger. A run writes real
+# rows (appointments, seats, earnings lines) over HTTP into whatever database the
+# deployment at `base_url` uses. The host check below admits only Netlify preview and
+# branch-deploy hosts, which are set up to use familiarise-dev, not familiarise-prod;
+# that setting lives in Netlify, so confirm it there before dispatching.
 #
 # Read docs/enterprise/50-operations/09-load-gate-runbook.md before dispatching.
 # The cleanup job runs after every scenario and its failure fails the workflow.
@@ -124,7 +123,7 @@ jobs:
         # Two inputs are typed by hand at dispatch time and both are dangerous
         # if taken on trust.
         #
-        # base_url receives pre-minted PRODUCTION session cookies on every
+        # base_url receives pre-minted session cookies on every
         # request, so any host it names can harvest them. A denylist on the
         # production hostname is not enough: it leaves every other host in the
         # world allowed, and `case` matches case-sensitively, so an uppercase
@@ -157,7 +156,7 @@ jobs:
           case "$host" in
             *--*.netlify.app) ;;
             *)
-              echo "::error::base_url must be a Netlify deploy-preview or branch-deploy host (<context>--<site>.netlify.app); got '${host}'. Editing this allowlist is a deliberate act: the run replays production session cookies against whatever it names."
+              echo "::error::base_url must be a Netlify deploy-preview or branch-deploy host (<context>--<site>.netlify.app); got '${host}'. Editing this allowlist is a deliberate act: the run replays real session cookies against whatever it names."
               exit 1
               ;;
           esac
@@ -243,7 +242,7 @@ jobs:
       - name: Clean up what the run created
         id: cleanup
         if: always() && !inputs.skip_cleanup
-        # The target shares the production database. This is not optional.
+        # The rows are real and the database is shared. This is not optional.
         env:
           WINDOW_START: ${{ steps.window.outputs.value }}
         run: |
@@ -339,15 +338,15 @@ jobs:
             fail=1
           fi
           if [ "${CLEANUP_OUTCOME}" = "failure" ]; then
-            echo "::error::cleanup left rows behind — the shared production database needs manual attention"
+            echo "::error::cleanup left rows behind — the target database needs manual attention"
             fail=1
           fi
-          # A skipped cleanup is a green run with production rows still in the
+          # A skipped cleanup is a green run with its rows still in the
           # database, which is the one outcome this workflow must never report
           # as success. skip_cleanup stays available for debugging a broken
           # cleanup — it just costs a red X until a human unwinds the rows.
           if [ "${CLEANUP_OUTCOME}" = "skipped" ]; then
-            echo "::error::cleanup was skipped (skip_cleanup=true) — the appointments, seats and earnings this run created are still in the shared production database. Run load-tests/booking/cleanup.js by hand."
+            echo "::error::cleanup was skipped (skip_cleanup=true) — the appointments, seats and earnings this run created are still in the target database. Run load-tests/booking/cleanup.js by hand."
             fail=1
           fi
           exit $fail
