@@ -7,7 +7,6 @@ const mockExpire = jest.fn();
 const mockRecover = jest.fn();
 const mockWindDown = jest.fn();
 const mockSync = jest.fn();
-const mockChannels = jest.fn();
 const mockRunCreate = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -24,9 +23,6 @@ jest.mock("../../jobs/stream/wind-down-deactivated-orgs", () => ({
 }));
 jest.mock("../../scripts/stream/stream-sync", () => ({
   performStreamUserSync: mockSync,
-}));
-jest.mock("../../jobs/stream/expire-event-channels", () => ({
-  expireEventChannels: mockChannels,
 }));
 jest.mock("../../lib/maintenance-cron", () => ({
   assertNotInMaintenance: jest.fn(),
@@ -55,7 +51,6 @@ const mocks = new Map([
   ["reconcile-orphaned-recordings", mockRecover],
   ["wind-down-deactivated-orgs", mockWindDown],
   ["stream-sync", mockSync],
-  ["expire-event-channels", mockChannels],
 ]);
 // Jest cannot import an .mts entry, so it runs the CommonJS transpile against these mocks.
 function loadWorker() {

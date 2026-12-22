@@ -46,7 +46,7 @@ standby alone does not supply those adapters. Keep the standby configuration.
 ## Cadence and capacity
 
 Daily windows are 00:00–03:00 UTC for retention/orphan recovery, 03:00–06:00
-for wind-down, and 08:00–11:00 for principal/channel lifecycle. Each daily job runs
+for wind-down, and 08:00–11:00 for principal sync. Each daily job runs
 three bounded slices. These are dispatch cadences, not a guarantee that a backlog
 has drained. The catalog is shared with documentation and tested over every tick
 of a week and 400 days, including monthly/quarterly collisions; no tick exceeds
@@ -60,7 +60,6 @@ eleven targets (the cap is twelve). Existing Stream membership and control-plane
 | `scripts/stream/reconcile-orphaned-recordings.ts` | 00:25, 01:25, 02:25 | At most 25 meetings aged 2h–14d with a durable recording-start witness, including both zero-row and partial deliveries; five-minute start budget; ID continuation.                                                                                              |
 | `jobs/stream/wind-down-deactivated-orgs.ts`       | 03:55, 04:55, 05:55 | At most two organizations and ten removed memberships with separate ID cursors; related database scans cap at 5,000 plus one sentinel; five-minute start budget through vendor loops; ten recording purges per organization; incomplete markers stay unwritten. |
 | `scripts/stream/stream-sync.ts`                   | 08:50, 09:50, 10:50 | At most five pages of 100 principals; persist the last ID; wrap at the end; preserve the starting cursor on dry runs.                                                                                                                                           |
-| `jobs/stream/expire-event-channels.ts`            | 08:55, 09:55, 10:55 | At most 25 event appointments plus shared collaborator channels and ten DM channels per slice; separate appointment-ID and DM-channel continuation.                                                                                                             |
 
 ID bounds use `id > checkpoint`, so deleting the last processed row does not break
 continuation. A finished failed slice can still save its progress. Retried rows
@@ -70,18 +69,12 @@ resolution stops on its time/hop bound rather than treating an incomplete chain
 as proof of expiry. A full retention scan exposes its checkpoint and warning;
 monitor age and backlog independently of successful slice completion.
 
-Channel expiry derives each collaborator channel's lifetime from the latest live
-occurrence across its whole plan, including future-only event appointments. A
-page-local maximum is insufficient. Event freeze stamps do not prove that a
-shared collaborator channel was frozen: its bounded idempotent freeze is retried
-independently, including after an earlier collaborator freeze failed. DM dormancy uses the latest booking across
-its funding context. The DM discovery scans cap at 5,000 consultations and 5,000
-subscriptions; deletion is withheld and the run fails if either input is
-truncated, because incomplete aggregation can misclassify an active relationship.
-This safety ceiling needs a separately reviewed discovery repair before higher
-volumes; increasing vendor work is not a safe workaround. Freeze calls remain
-paced and reversible. Bulk channel/user deletion acknowledges asynchronous tasks;
-accepted requests are not proof of physical deletion.
+Chat channel membership, read-only state and deletion are not a background
+lifecycle job. `reconcile-chat-channels` runs inline on the ticker every 90
+minutes, at most 30 channels a run, and owns every chat channel through the
+`ChatChannel` table; see [channel lifecycle](./17-channel-lifecycle.md#the-one-reconciler).
+Wind-down no longer freezes chats itself: it counts the organisation's
+`ChatChannel` rows the reconciler has not yet settled before it writes completion.
 
 ## Failure and concurrency rules
 
@@ -106,21 +99,14 @@ that touch the same recording. They do not provide exactly-once delivery.
   completion. Failed known-pointer cleanup stays retryable. Active copies and a
   full purge slice withhold the retention-complete marker. Organization/channel
   scan failures cannot be hidden by a later empty recording scan.
-- Dormancy never unfreezes an erased person's DM, or an already-deactivated
-  organization's. If wind-down
-  commits during an unfreeze, the post-write organization read re-freezes it and
-  retains a frozen ledger. These compensations address overlapping effects;
-  status reads do not atomically transact with Stream.
 - Confirmed Stream 404/code 16 on an individual lazy channel is absence, without
   a false frozen stamp. Authentication, quota, transport and server failures stay
   failed and retain bounded diagnostics. One invocation reporter aggregates
   failures, including those caught by shared helpers.
 
-Wind-down's vendor pager still has Stream's offset ceiling (up to 1,020 channels).
-Frozen messaging prefixes leave its filter, permitting later progress; unchanged
-non-messaging prefixes or persistent failures can still conceal the tail. Such
-scans remain failed and cannot write completion markers. This is a documented
-scale limitation, not proof of full tenant cleanup. See
+Wind-down reads at most `ORG_STREAM_SURFACE_LIMIT` active calls per organisation
+and withholds completion past that bound, and while any of the organisation's
+chat channels is unsettled. See
 [channel lifecycle](./17-channel-lifecycle.md#organisation-wind-down-completion).
 Removed-member retries retain their removal cutoff and skip rejoined memberships.
 The user-sync job exempts support/system principals, soft-deletes absent database
@@ -179,4 +165,7 @@ previously indistinguishable from completion, and its risk alarm repeated every
 15 minutes for expired sources; queue/completion separation and conditional
 six-hour alert claims replace that behavior. Page-local collaborator lifetimes
 and delete-before-claim organization recording purges are superseded by the
-whole-plan read and claim-first cleanup described above.
+whole-plan read and claim-first cleanup described above. The daily
+`expire-event-channels` slice and the `reconcile-stream-memberships` sweep, which
+froze, unfroze and deleted chats from Stream reads alone, are replaced by the
+`ChatChannel` table and its one reconciler.

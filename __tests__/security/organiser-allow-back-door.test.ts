@@ -44,9 +44,6 @@ jest.mock("../../lib/rate-limit", () => ({
 jest.mock("../../lib/booking/seat-removal-lift", () => ({
   liftSeatRemovalAsOrganiser: (args: unknown) => mockLift(args),
 }));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  removeUserFromEventChannel: jest.fn(),
-}));
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
   refundRemovedAttendeeSeat: jest.fn(),
 }));

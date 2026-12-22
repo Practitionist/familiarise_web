@@ -94,17 +94,8 @@ describe("bookingOrgId — the one resolver every DM key goes through", () => {
 
 describe("no site re-types the precedence chain", () => {
   const CONSUMERS: [string, string][] = [
-    ["creators", "actions/stream/chat/channel.action.ts"],
-    ["reconcile", "actions/stream/chat/event-channel.action.ts"],
-    ["webhook", "lib/payments/webhooks/ensure-channels.ts"],
-    [
-      "consultation approval",
-      "app/api/bookings/consultations/[consultationId]/route.ts",
-    ],
-    [
-      "subscription approval",
-      "app/api/bookings/subscriptions/[subscriptionId]/route.ts",
-    ],
+    ["chat marks", "lib/stream/chat-channel/marks.ts"],
+    ["chat desired state", "lib/stream/chat-channel/desired-state.ts"],
     ["search", "app/api/stream/channels/search-appointments/route.ts"],
   ];
 
@@ -124,14 +115,9 @@ describe("no site re-types the precedence chain", () => {
   );
 
   it.each([
-    ["creators", "actions/stream/chat/channel.action.ts"],
-    ["reconcile", "actions/stream/chat/event-channel.action.ts"],
+    ["chat marks", "lib/stream/chat-channel/marks.ts"],
+    ["chat desired state", "lib/stream/chat-channel/desired-state.ts"],
     ["search", "app/api/stream/channels/search-appointments/route.ts"],
-    ["webhook", "lib/payments/webhooks/ensure-channels.ts"],
-    [
-      "subscription approval",
-      "app/api/bookings/subscriptions/[subscriptionId]/route.ts",
-    ],
   ])("%s reads the one wrapper, not a list", (_label, rel) => {
     // #1554 — a subscription is ONE appointment. The old `take: 1` over a
     // filtered, ordered list was how two callers could see two rows; a site
