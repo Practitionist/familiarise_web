@@ -180,4 +180,37 @@ describe("POST …/withdraw-approval (B-2)", () => {
     expect(db.consultation.updateMany).not.toHaveBeenCalled();
     expect(mockLockCalls).toEqual([]);
   });
+
+  describe("the expert named on an organisation's plan", () => {
+    beforeEach(() => {
+      db.consultation.findUnique.mockResolvedValue(
+        consultationRow("APPROVED_PENDING_PAYMENT", "org-1"),
+      );
+      db.consultation.updateMany.mockResolvedValue({ count: 1 });
+    });
+
+    it("cannot withdraw the approval once no longer its active expert → 403, no writes", async () => {
+      db.orgMembership.count.mockResolvedValue(0);
+      const res = await post(withdrawConsultation, { consultationId: C_ID });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ code: "FORBIDDEN" });
+      expect(db.consultation.updateMany).not.toHaveBeenCalled();
+      expect(mockLockCalls).toEqual([]);
+    });
+
+    it("withdraws while its active expert, on one membership read", async () => {
+      db.orgMembership.count.mockResolvedValue(1);
+      const res = await post(withdrawConsultation, { consultationId: C_ID });
+      expect(res.status).toBe(200);
+      expect(db.orgMembership.count).toHaveBeenCalledTimes(1);
+      expect(db.orgMembership.count).toHaveBeenCalledWith({
+        where: {
+          organizationId: "org-1",
+          expertProfileId: "cp-1",
+          status: "ACTIVE",
+          persona: "EXPERT",
+        },
+      });
+    });
+  });
 });

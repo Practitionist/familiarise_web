@@ -263,6 +263,13 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
           expertProfileId: null, // legacy NULL row
         }),
         create: createSpy,
+        // The daily cap's read: the class meets on no other day.
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      class: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ schedulingTimezone: "Asia/Kolkata" }),
       },
       collaborator: {
         findMany: jest.fn().mockResolvedValue([]),

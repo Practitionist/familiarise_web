@@ -37,6 +37,9 @@ const seats = {
 };
 
 const mockRevocationPrisma = {
+  // A re-admitted seat's chat is marked for the chat reconciler in its own transaction.
+  chatChannelDirtyMark: { createMany: jest.fn() },
+  $transaction: (fn: (tx: unknown) => unknown) => fn(mockRevocationPrisma),
   streamRevocationOutbox: {
     updateMany: jest.fn(async (args: unknown) => {
       const { where, data } = args as {
@@ -691,7 +694,6 @@ describe("sweep redrive", () => {
     userId: kind === "SEAT_ACCESS_REVOKE" ? "attendee-1" : "payer-1",
     planId: kind === "SEAT_ACCESS_REVOKE" ? "appt-1" : "refund-1",
     planType: null,
-    counterpartUserId: null,
     createdAt: new Date(),
   });
 
@@ -900,7 +902,6 @@ describe("grant fence when the seat check cannot be read", () => {
           userId,
           planId: "appt-1",
           planType: null,
-          counterpartUserId: null,
           createdAt: new Date(),
         }),
       ).resolves.toBeNull();
@@ -916,7 +917,6 @@ describe("room progress across sweep attempts", () => {
     userId: "attendee-1",
     planId: "appt-1",
     planType: null,
-    counterpartUserId: null,
     createdAt: new Date(),
   };
   const openIntent = (resumeAfter: string | null): RetryRow => ({
@@ -1043,6 +1043,7 @@ describe("room progress across sweep attempts", () => {
 describe("refund intent written inside the refund's transaction", () => {
   it("writes through the transaction client only, and the drive settles that generation without re-persisting", async () => {
     const tx = {
+      chatChannelDirtyMark: { createMany: jest.fn() },
       streamRevocationOutbox: {
         updateMany: jest.fn(async () => ({ count: 0 })),
         createMany: jest.fn(async () => ({ count: 1 })),
@@ -1149,7 +1150,6 @@ describe("refund intent keyed by the Refund row", () => {
         userId: "payer-1",
         planId: "refund-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(),
       }),
     ).resolves.toBeNull();
@@ -1196,224 +1196,12 @@ describe("refund intent keyed by the Refund row", () => {
         userId: "payer-1",
         planId: "refund-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(),
       }),
     ).resolves.toBe("Refund row not found");
     expect(
       mockRevocationPrisma.appointmentParticipant.findMany,
     ).not.toHaveBeenCalled();
-  });
-});
-
-// An openable webinar whose live seats are attendee-keep and attendee-2.
-const openableWebinar = ({ where }: { where: { id: string } }) =>
-  Promise.resolve({
-    webinarPlan: {
-      organization: null,
-      expertProfile: {
-        userId: "0190a000-0000-7000-8000-000000000001",
-        deletedAt: null,
-      },
-      collaborators: [],
-    },
-    appointment: {
-      deletedAt: null,
-      organization: null,
-      occurrences: [{ endsAt: new Date(Date.now() + 86_400_000) }],
-      _count: { occurrences: 1 },
-      participants: (where.id === "0190a000-0000-7000-8000-000000000011"
-        ? [
-            "0190a000-0000-7000-8000-000000000002",
-            "0190a000-0000-7000-8000-000000000003",
-          ]
-        : []
-      ).map((userId) => ({ userId })),
-    },
-  });
-
-describe("event access predicate", () => {
-  it("admits exactly the users the single-user check admits", async () => {
-    mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
-    const { eventParticipantsAmong, isEventParticipant } =
-      await import("../../lib/stream/event-channel-service");
-    const users = [
-      "0190a000-0000-7000-8000-000000000001",
-      "0190a000-0000-7000-8000-000000000002",
-      "stranger",
-    ];
-
-    const batched = await eventParticipantsAmong(
-      "webinar",
-      "0190a000-0000-7000-8000-000000000011",
-      users,
-    );
-    const single = await Promise.all(
-      users.map((u) =>
-        isEventParticipant(
-          "webinar",
-          "0190a000-0000-7000-8000-000000000011",
-          u,
-        ),
-      ),
-    );
-
-    expect(users.map((u) => batched?.has(u))).toEqual(single);
-    expect(single).toEqual([true, true, false]);
-  });
-
-  it("asks for paid seats only, so an unpaid HELD seat is not a chat member", async () => {
-    mockRevocationPrisma.webinar.findFirst.mockClear();
-    mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
-    const { eventParticipantsAmong } =
-      await import("../../lib/stream/event-channel-service");
-    const { paidParticipant } = await import("../../lib/booking/participants");
-
-    await eventParticipantsAmong(
-      "webinar",
-      "0190a000-0000-7000-8000-000000000011",
-      ["0190a000-0000-7000-8000-000000000002"],
-    );
-
-    const query = mockRevocationPrisma.webinar.findFirst.mock.calls[0][0];
-    expect(query.select.appointment.select.participants.where).toEqual({
-      ...paidParticipant(),
-      role: { not: "COLLABORATOR" },
-      userId: { in: ["0190a000-0000-7000-8000-000000000002"] },
-    });
-  });
-});
-
-describe("daily membership reconciler", () => {
-  const channel = (id: string, createdAt: string, members: string[]) => ({
-    id,
-    type: "team",
-    data: { created_at: createdAt, member_count: members.length },
-    state: { members: Object.fromEntries(members.map((m) => [m, {}])) },
-    removeMembers: (ids: string[]) => mockRemoveMembers("team", id, ids),
-  });
-
-  beforeEach(() => {
-    mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
-    mockRevocationPrisma.webinarPlan.findUnique.mockResolvedValue({
-      organizationId: "org-1",
-      organization: { status: "ACTIVE" },
-      expertProfile: { userId: "0190a000-0000-7000-8000-000000000001" },
-      collaborators: [
-        { expertProfile: { userId: "0190a000-0000-7000-8000-000000000004" } },
-      ],
-    });
-    mockRevocationPrisma.orgMembership.findFirst.mockImplementation(
-      async ({ where }: { where: { userId: string } }) =>
-        where.userId === "0190a000-0000-7000-8000-000000000005"
-          ? { role: "MANAGER" }
-          : null,
-    );
-  });
-
-  it("removes only whom the access predicates refuse, keeps org admins, skips DMs, brakes and stops at the bound", async () => {
-    mockRevocationQueryChannels.mockResolvedValueOnce([
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000011",
-        "2026-10-01T00:00:00Z",
-        [
-          "0190a000-0000-7000-8000-000000000001",
-          "0190a000-0000-7000-8000-000000000002",
-          "0190a000-0000-7000-8000-000000000003",
-          "attendee-gone",
-          "familiarise-support",
-        ],
-      ),
-      channel("webinar_legacy", "2026-10-02T00:00:00Z", ["anyone"]),
-      channel(
-        "collab-webinar-0190a000-0000-7000-8000-000000000020",
-        "2026-10-03T00:00:00Z",
-        [
-          "0190a000-0000-7000-8000-000000000001",
-          "0190a000-0000-7000-8000-000000000004",
-          "0190a000-0000-7000-8000-000000000005",
-          "stranger",
-        ],
-      ),
-      channel("dm-a-b", "2026-10-04T00:00:00Z", ["a", "b"]),
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000012",
-        "2026-10-05T00:00:00Z",
-        ["0190a000-0000-7000-8000-000000000001", "x", "y"],
-      ),
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000013",
-        "2026-10-06T00:00:00Z",
-        ["0190a000-0000-7000-8000-000000000001", "z"],
-      ),
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000014",
-        "2026-10-07T00:00:00Z",
-        ["0190a000-0000-7000-8000-000000000001", "q"],
-      ),
-    ]);
-    const { reconcileStreamMemberships } =
-      await import("../../lib/stream/membership-reconciler");
-
-    const result = await reconcileStreamMemberships({ limit: 4 });
-
-    expect(mockRemoveMembers.mock.calls).toEqual([
-      [
-        "team",
-        "webinar-0190a000-0000-7000-8000-000000000011",
-        ["attendee-gone"],
-      ],
-      [
-        "team",
-        "collab-webinar-0190a000-0000-7000-8000-000000000020",
-        ["stranger"],
-      ],
-      ["team", "webinar-0190a000-0000-7000-8000-000000000013", ["z"]],
-    ]);
-    expect(result).toMatchObject({
-      channelsScanned: 4,
-      channelsSkipped: 1,
-      channelsSkippedSuspicious: 1,
-      membersRemoved: 3,
-      checkpoint: "2026-10-06T00:00:00Z",
-    });
-    expect(mockRevocationPrisma.user.findMany).toHaveBeenCalledTimes(4);
-    expect(mockRevocationQueryChannels.mock.calls[0][0]).not.toHaveProperty(
-      "created_at",
-    );
-    // Removals and brakes are a console finding, not a Sentry event.
-    expect(mockReport).not.toHaveBeenCalled();
-    expect(mockRecordSystemEvent).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves a cancelled or expired event's channel to the lifecycle jobs", async () => {
-    mockRevocationPrisma.webinar.findFirst.mockResolvedValue(null);
-    mockRevocationQueryChannels.mockResolvedValueOnce([
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000019",
-        "2026-10-01T00:00:00Z",
-        [
-          "0190a000-0000-7000-8000-000000000001",
-          "0190a000-0000-7000-8000-000000000006",
-        ],
-      ),
-    ]);
-    mockRevocationPrisma.user.findMany.mockResolvedValueOnce([
-      { id: "0190a000-0000-7000-8000-000000000001", role: "USER" },
-      { id: "0190a000-0000-7000-8000-000000000006", role: "STAFF" },
-    ] as never);
-    const { reconcileStreamMemberships } =
-      await import("../../lib/stream/membership-reconciler");
-
-    const result = await reconcileStreamMemberships();
-
-    expect(mockRemoveMembers).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
-      channelsScanned: 1,
-      channelsSkipped: 1,
-      channelsSkippedSuspicious: 0,
-      membersRemoved: 0,
-    });
   });
 });
 
@@ -1597,7 +1385,6 @@ describe("Stream keys missing or refused", () => {
       userId: "attendee-1",
       planId: "appt-1",
       planType: null,
-      counterpartUserId: null,
       createdAt: new Date(),
     };
     mockStreamConfigured = false;
@@ -1677,7 +1464,6 @@ describe("an earlier revocation generation and a later valid booking", () => {
         userId: "attendee-1",
         planId: "appt-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(0),
       }),
     ).resolves.toBeNull();

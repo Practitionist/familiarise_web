@@ -28,14 +28,14 @@ export class BackgroundDispatchRefusedError extends ProductionOnlyRefusal {
   }
 }
 
-/** A preview or branch deploy refused to run a job against the database it shares with production. */
+/** A preview or branch deploy refused to run a job: only production runs them. */
 export class JobRunRefusedError extends ProductionOnlyRefusal {
   readonly code = "JOB_RUN_PRODUCTION_ONLY" as const;
   readonly reason = "job-run-production-only" as const;
   constructor(jobName: string) {
     super(
       jobName,
-      `${jobName} runs only on the production deploy; previews and branch deploys share its database`,
+      `${jobName} runs only on the production deploy; previews and branch deploys do not run jobs`,
     );
     this.name = "JobRunRefusedError";
   }
@@ -43,7 +43,7 @@ export class JobRunRefusedError extends ProductionOnlyRefusal {
 
 /**
  * Jobs run on production, and in a local `development` or `test` process on no
- * host; every other deploy shares production's database and refuses.
+ * host; every other deploy refuses.
  */
 export function jobsMayRunHere(): boolean {
   const local =

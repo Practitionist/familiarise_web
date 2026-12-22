@@ -53,6 +53,17 @@ export function slaDeadlinesFor(
 }
 
 /**
+ * The receipt staged with a human case's intake is its acknowledgement, written
+ * with the clocks it satisfies; a system-filed case gets no receipt and none.
+ */
+export function receiptAcknowledgement(
+  initialSender: "USER" | "AGENT" | "SYSTEM" | undefined,
+  now: Date,
+): { acknowledgedAt?: Date } {
+  return initialSender === "SYSTEM" ? {} : { acknowledgedAt: now };
+}
+
+/**
  * A reopen restarts the resolution clock from `now` at the case's priority, no later than a
  * statutory date still ahead, drops the banked pause and stamps `reopenedAt`. A case nobody
  * has replied to also restarts its first-reply deadline; `statutoryDueAt` stands.

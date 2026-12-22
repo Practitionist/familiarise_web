@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import { assertTypedConfirm } from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { assertMoneyDoorsOpen } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
@@ -20,6 +22,23 @@ import {
 } from "./case-actions";
 
 const Params = z.object({ caseId: z.string().min(1).max(64) });
+
+/** An approval that sends a cash refund at or above the typed-confirm line carries REFUND. */
+async function assertReviewConfirmed(
+  tx: Pick<Tx, "supportFinancialRecommendation">,
+  caseId: string,
+  body: { recommendationId: string; confirm?: string },
+): Promise<void> {
+  const recommendation = await tx.supportFinancialRecommendation.findFirst({
+    where: { id: body.recommendationId, caseId },
+    select: { amountPaise: true },
+  });
+  assertTypedConfirm(
+    body.confirm,
+    TYPED_CONFIRM_WORDS.refund,
+    recommendation !== null && needsTypedConfirm(recommendation.amountPaise),
+  );
+}
 
 export function rethrowCaseRefusal(error: unknown): never {
   if (error instanceof CaseActionError)
@@ -166,7 +185,13 @@ export const reviewSupportRefundDoor = withOpsAction(
             !(await canCorrespondOnCase(supportCase, reviewer, tx))
           )
             throw new OpsRefusal("NOT_FOUND", "Support case not found.", 404);
-          await assertCaseRefundReviewable(tx, caseId, reviewer, body);
+          const moving = await assertCaseRefundReviewable(
+            tx,
+            caseId,
+            reviewer,
+            body,
+          );
+          if (moving > 0) await assertReviewConfirmed(tx, caseId, body);
         })
         .catch(rethrowCaseRefusal);
     },

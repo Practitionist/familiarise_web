@@ -1,13 +1,15 @@
 /**
  * An in-memory `EmailSendingStop` table for unit tests: the reads, the
  * conditional claim, release and end of a trial, and the atomic upsert that
- * records a refusal, with the same match rules as the SQL.
+ * records a refusal, with the same match rules as the SQL. The quota numbers
+ * are set by the test; the statement that records them runs on the database tier.
  */
 import type { EmailSendingStopReason, Prisma } from "@prisma/client";
 import type {
   FailedEmailStore,
   RelayStopTx,
 } from "@/jobs/email/retry-failed-emails";
+import { ACTIONABLE_STOP_MS } from "@/lib/email/sending-stop";
 
 export interface FakeStop {
   reason: EmailSendingStopReason;
@@ -15,9 +17,36 @@ export interface FakeStop {
   refusedAt: Date;
   until: Date;
   trialUntil?: Date | null;
+  alertedAt?: Date | null;
 }
 
-type Row = FakeStop & { trialUntil: Date | null };
+/** The quota columns a test sets; any left out are null. */
+export interface FakeUsage {
+  dailyUsed?: number | null;
+  dailyLimit?: number | null;
+  dailyResetsAt?: Date | null;
+  monthlyUsed?: number | null;
+  monthlyLimit?: number | null;
+  monthlyResetsAt?: Date | null;
+  dailyReadLimit?: number | null;
+  monthlyReadLimit?: number | null;
+  dailyPlanLimit?: number | null;
+  monthlyPlanLimit?: number | null;
+  limitsFromRead?: boolean;
+  usageReadAt?: Date | null;
+  planLimitSetAt?: Date | null;
+  planLimitOpsActionId?: string | null;
+  stopFromLimit?: boolean;
+}
+
+type Row = FakeStop & { trialUntil: Date | null; alertedAt: Date | null };
+/** A row whose stop was ended keeps the row with its stop columns null. */
+type StoredRow = Omit<Row, "reason" | "refusal" | "refusedAt" | "until"> & {
+  reason: EmailSendingStopReason | null;
+  refusal: string | null;
+  refusedAt: Date | null;
+  until: Date | null;
+};
 type Where = Prisma.EmailSendingStopWhereInput;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -36,7 +65,7 @@ function instantMatches(value: Date | null, filter: unknown): boolean {
   return true;
 }
 
-function matches(row: Row, where: Where): boolean {
+function matches(row: StoredRow, where: Where): boolean {
   const or = Array.isArray(where.OR) ? where.OR : undefined;
   return (
     instantMatches(row.until, where.until) &&
@@ -45,49 +74,124 @@ function matches(row: Row, where: Where): boolean {
   );
 }
 
-export function fakeStopStore(initial: FakeStop | null = null) {
-  let row: Row | null = initial
-    ? { ...initial, trialUntil: initial.trialUntil ?? null }
+const NO_USAGE: Required<FakeUsage> = {
+  dailyUsed: null,
+  dailyLimit: null,
+  dailyResetsAt: null,
+  monthlyUsed: null,
+  monthlyLimit: null,
+  monthlyResetsAt: null,
+  dailyReadLimit: null,
+  monthlyReadLimit: null,
+  dailyPlanLimit: null,
+  monthlyPlanLimit: null,
+  limitsFromRead: false,
+  usageReadAt: null,
+  planLimitSetAt: null,
+  planLimitOpsActionId: null,
+  stopFromLimit: false,
+};
+
+/** The stop columns of a row while sending runs. */
+const NO_STOP = {
+  reason: null,
+  refusal: null,
+  refusedAt: null,
+  until: null,
+  trialUntil: null,
+};
+
+export function fakeStopStore(
+  initial: FakeStop | null = null,
+  usage: FakeUsage = {},
+  /** The database clock the admission read compares against. */
+  dbNow: () => number = () => Date.now(),
+) {
+  let row: StoredRow | null = initial
+    ? {
+        ...initial,
+        trialUntil: initial.trialUntil ?? null,
+        alertedAt: initial.alertedAt ?? null,
+      }
     : null;
+  // A limit given as `dailyLimit` / `monthlyLimit` stands for the one in force: stored as the plan limit.
+  const quota = {
+    ...NO_USAGE,
+    ...usage,
+    dailyPlanLimit: usage.dailyPlanLimit ?? usage.dailyLimit ?? null,
+    monthlyPlanLimit: usage.monthlyPlanLimit ?? usage.monthlyLimit ?? null,
+  };
+  const hasUsage = Object.keys(usage).length > 0;
   const emailSendingStop = {
-    findUnique: jest.fn(async () => (row ? { ...row } : null)),
+    findUnique: jest.fn(async () =>
+      row ? { ...row, ...quota } : hasUsage ? { ...NO_STOP, ...quota } : null,
+    ),
     updateMany: jest.fn(
-      async (args: { where: Where; data: { trialUntil: Date | null } }) => {
+      async (args: {
+        where: Where;
+        data: Partial<Record<keyof StoredRow, unknown>>;
+      }) => {
         if (!row || !matches(row, args.where)) return { count: 0 };
-        row = { ...row, ...args.data };
+        row = { ...row, ...(args.data as Partial<StoredRow>) };
         return { count: 1 };
       },
     ),
-    deleteMany: jest.fn(async (args: { where: Where }) => {
-      if (!row || !matches(row, args.where)) return { count: 0 };
-      row = null;
-      return { count: 1 };
-    }),
   };
   /**
-   * The recording upsert: its parameters are the provider, reason, refusal,
-   * refusedAt and until, in that order. A later deadline wins; a refusal
-   * always ends a trial in flight.
+   * The recording upsert: its parameters start with the provider, reason,
+   * refusal, refusedAt, until and the write's own instant, in that order. A
+   * later deadline wins, a refusal always ends a trial in flight, and the
+   * write that first makes the stop actionable (a quota, or more than
+   * `ACTIONABLE_STOP_MS` left) stamps `alertedAt` and reports `alert`.
    */
   const $queryRaw = jest.fn(
-    async (_sql: TemplateStringsArray, ...values: unknown[]) => {
-      const [, reason, refusal, refusedAt, until] = values as [
+    async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      const text = sql.join("?");
+      // The admission read around a claim: the locked row with the database clock.
+      if (text.includes("FOR SHARE")) {
+        return [{ ...NO_STOP, ...row, ...quota, now: new Date(dbNow()) }];
+      }
+      // Row locks answer nothing, and recorded counts are database arithmetic: only a refusal is played here.
+      if (!text.includes('"refusal", "refusedAt", "until", "createdAt"')) {
+        return [];
+      }
+      const [, reason, refusal, refusedAt, until, now] = values as [
         string,
         EmailSendingStopReason,
         string,
         Date,
         Date,
+        Date,
       ];
-      const started = row === null;
-      if (!row || until > row.until) {
-        row = { reason, refusal, refusedAt, until, trialUntil: null };
-      } else {
-        row = { ...row, trialUntil: null };
-      }
-      return [{ ...row, started }];
+      const kept: Row =
+        !row?.until || !row.reason || until > row.until
+          ? {
+              reason,
+              refusal,
+              refusedAt,
+              until,
+              trialUntil: null,
+              alertedAt: row?.alertedAt ?? null,
+            }
+          : {
+              ...row,
+              reason: row.reason,
+              refusal: row.refusal ?? "",
+              refusedAt: row.refusedAt ?? row.until,
+              until: row.until,
+              trialUntil: null,
+            };
+      const actionable =
+        kept.reason !== "RATE_LIMIT" ||
+        kept.until.getTime() - now.getTime() > ACTIONABLE_STOP_MS;
+      const alert = kept.alertedAt === null && actionable;
+      row = { ...kept, alertedAt: alert ? now : kept.alertedAt };
+      return [{ ...row, alert }];
     },
   );
-  return { emailSendingStop, $queryRaw, current: () => row };
+  /** The stop as stored; null once it has ended. */
+  const current = (): StoredRow | null => (row?.until ? row : null);
+  return { emailSendingStop, $queryRaw, current };
 }
 
 export const STOP_UNTIL = new Date("2026-06-17T00:00:00Z");

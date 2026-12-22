@@ -3,10 +3,18 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { HOUR_MS, seedHost, type SeededHost } from "./harness";
+import { GET as preview } from "../../../app/api/appointments/[appointmentId]/cancel/preview/route";
+import { CancelRefundPreviewSchema } from "../../../schemas/appointments";
+import {
+  HOUR_MS,
+  seedHost,
+  type SeededConsultee,
+  type SeededHost,
+} from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
 import { sessionUser } from "./harness-session";
 import { grantPlatformCancel } from "../../../lib/booking/platform-cancel";
+import { classEnrolmentFrom } from "../../../lib/booking/class-enrolment";
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -139,6 +147,7 @@ async function cancelAs(
   session: Record<string, unknown>,
   appointmentId: string,
   door?: (request: NextRequest) => void,
+  shown: { expectedRefundPaise?: number } = {},
 ) {
   sessionUser.current = session;
   sessionUser.privileged = door !== undefined;
@@ -146,7 +155,7 @@ async function cancelAs(
     `http://localhost/api/appointments/${appointmentId}/cancel`,
     {
       method: "POST",
-      body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
+      body: JSON.stringify({ reason: "SCHEDULE_CONFLICT", ...shown }),
       headers: { "Content-Type": "application/json" },
     },
   );
@@ -169,6 +178,39 @@ export function hostCancels(host: SeededHost, appointmentId: string) {
     },
     appointmentId,
   );
+}
+
+const learnerSession = (learner: SeededConsultee) => ({
+  id: learner.userId,
+  role: "LEARNER",
+  learnerProfileId: learner.learnerProfileId,
+  expertProfileId: null,
+  name: "Learner",
+});
+
+/** The learner cancels their booking through the real cancel route, bound to the figure they were `shown`. */
+export function learnerCancels(
+  learner: SeededConsultee,
+  appointmentId: string,
+  shown?: { expectedRefundPaise?: number },
+) {
+  return cancelAs(learnerSession(learner), appointmentId, undefined, shown);
+}
+
+/** What the real cancel preview shows the learner before they confirm. */
+export async function learnerPreviews(
+  learner: SeededConsultee,
+  appointmentId: string,
+) {
+  sessionUser.current = learnerSession(learner);
+  sessionUser.privileged = false;
+  const res = await preview(
+    new Request(
+      `http://localhost/api/appointments/${appointmentId}/cancel/preview`,
+    ),
+    { params: Promise.resolve({ appointmentId }) },
+  );
+  return CancelRefundPreviewSchema.parse(await res.json());
 }
 
 /** An admin who is not a party cancels the whole class through the audited platform door. */
@@ -209,8 +251,33 @@ export async function seedLateJoinClass(host: SeededHost, price: number) {
   return { ...cls, classPlanId };
 }
 
-/** The checkout body that buys a seat on `cls`. */
-export function classCheckoutInput(
+/** The session numbers the class checkout page shows now; none while enrolment is not open. */
+export async function classSessionsOnOffer(classId: string) {
+  const cls = await prisma.class.findUniqueOrThrow({
+    where: { id: classId },
+    select: {
+      classPlan: {
+        select: {
+          pricePaise: true,
+          totalSessions: true,
+          lateJoinUntilSession: true,
+        },
+      },
+      appointment: { select: { occurrences: true } },
+    },
+  });
+  const enrolment = classEnrolmentFrom({
+    pricePaise: cls.classPlan.pricePaise,
+    N: cls.classPlan.totalSessions,
+    lateJoinUntilSession: cls.classPlan.lateJoinUntilSession,
+    sessions: cls.appointment?.occurrences ?? [],
+    now: new Date(),
+  });
+  return enrolment.state === "open" ? enrolment.soldOrdinals : [];
+}
+
+/** The checkout body that buys a seat on `cls`, naming the sessions its page shows now. */
+export async function classCheckoutInput(
   cls: { classPlanId: string; classId: string },
   key: string,
 ) {
@@ -221,5 +288,6 @@ export function classCheckoutInput(
     paymentGateway: "RAZORPAY" as const,
     clientIdempotencyKey: key,
     consumerStateCode: "29",
+    classSessionsShown: await classSessionsOnOffer(cls.classId),
   };
 }

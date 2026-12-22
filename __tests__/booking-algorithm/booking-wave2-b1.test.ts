@@ -149,7 +149,32 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
 });
 
 describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
-  it("flags [COLLABORATOR_SCHEDULE] and [COLLABORATOR_CONFLICT] when co-host is unavailable or busy", async () => {
+  const at = (time: string) => new Date(`2027-06-01T${time}:00.000Z`);
+  const window = (id: string, from: string, to: string) => ({
+    id,
+    startsAt: at(from),
+    endsAt: at(to),
+  });
+  const proposed = [at("10:00"), at("10:30")];
+  const config = { durationInHours: 1, schedulingTimezone: "UTC" };
+  const coHostBooking = {
+    id: "cohost-apt-1",
+    occurrences: [{ startsAt: at("10:00"), endsAt: at("10:30") }],
+    consultation: {
+      consultationPlan: { title: "1:1 Consultation" },
+      requestedBy: { user: { id: "u-9", name: "Alice" } },
+    },
+    mentorship: null,
+    webinar: null,
+    class: null,
+    participants: [],
+  };
+
+  /** A webinar whose one accepted co-host published `coHostHours` and holds `coHostBusy`. */
+  function validatorFor(
+    coHostHours: ReturnType<typeof window>[],
+    coHostBusy: unknown[] = [],
+  ) {
     const mockPrisma = {
       webinar: {
         findUnique: jest.fn().mockResolvedValue({
@@ -165,14 +190,7 @@ describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
                   },
                   scheduleType: "CUSTOM",
                   availabilityWindowsWeekly: [],
-                  // Co-host has no custom availability covering 10:00-11:00
-                  availabilityWindowsCustom: [
-                    {
-                      id: "custom-1",
-                      startsAt: new Date("2027-06-01T14:00:00.000Z"),
-                      endsAt: new Date("2027-06-01T16:00:00.000Z"),
-                    },
-                  ],
+                  availabilityWindowsCustom: coHostHours,
                 },
               },
             ],
@@ -180,81 +198,95 @@ describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
         }),
       },
       appointment: {
+        // The host's calendar is read first and is empty; the co-host's is read second.
         findMany: jest
           .fn()
-          // 1st call (schedule check fails before co-host conflict): primary host conflicts -> none
           .mockResolvedValueOnce([])
-          // 2nd call (with overrideAvailabilityWindow: true): primary host conflicts -> none
-          .mockResolvedValueOnce([])
-          // 3rd call (with overrideAvailabilityWindow: true): co-host conflicts -> has conflict at 10:00
-          .mockResolvedValueOnce([
-            {
-              id: "cohost-apt-1",
-              occurrences: [
-                {
-                  startsAt: new Date("2027-06-01T10:00:00.000Z"),
-                  endsAt: new Date("2027-06-01T10:30:00.000Z"),
-                },
-              ],
-              consultation: {
-                consultationPlan: { title: "1:1 Consultation" },
-                requestedBy: { user: { id: "u-9", name: "Alice" } },
-              },
-              mentorship: null,
-              webinar: null,
-              class: null,
-              participants: [],
-            },
-          ]),
+          .mockResolvedValueOnce(coHostBusy)
+          .mockResolvedValue([]),
       },
     } as unknown as ConstructorParameters<typeof ScheduleValidationService>[0];
+    return new ScheduleValidationService(mockPrisma);
+  }
 
-    const validator = new ScheduleValidationService(mockPrisma);
-    const hostData = {
-      userId: "host-u-1",
-      scheduleType: "CUSTOM" as const,
-      availabilityWindowsWeekly: [],
-      availabilityWindowsCustom: [
-        {
-          id: "host-c-1",
-          startsAt: new Date("2027-06-01T09:00:00.000Z"),
-          endsAt: new Date("2027-06-01T12:00:00.000Z"),
-        },
-      ],
-      timezone: "UTC",
-    };
-    const proposed = [
-      new Date("2027-06-01T10:00:00.000Z"),
-      new Date("2027-06-01T10:30:00.000Z"),
-    ];
+  const hostWith = (hours: ReturnType<typeof window>[]) => ({
+    userId: "host-u-1",
+    scheduleType: "CUSTOM" as const,
+    availabilityWindowsWeekly: [],
+    availabilityWindowsCustom: hours,
+    timezone: "UTC",
+  });
+  const hostOpen = hostWith([window("host-c-1", "09:00", "12:00")]);
+  const coHostElsewhere = [window("custom-1", "14:00", "16:00")];
+  const coHostOpen = [window("custom-1", "09:00", "12:00")];
+  const errorsOf = (result: { errors: string[] }, tag: string) =>
+    result.errors.filter((error) => error.includes(tag));
 
-    const scheduleRes = await validator.validate(
+  it("refuses a time the co-host has not published", async () => {
+    const result = await validatorFor(coHostElsewhere).validate(
       "webinar",
       "web-1",
       proposed,
-      hostData,
-      { durationInHours: 1, schedulingTimezone: "UTC" },
+      hostOpen,
+      config,
     );
 
-    expect(scheduleRes.isValid).toBe(false);
-    expect(
-      scheduleRes.errors.some((e) => e.includes("[COLLABORATOR_SCHEDULE]")),
-    ).toBe(true);
+    expect(result.isValid).toBe(false);
+    expect(errorsOf(result, "[COLLABORATOR_SCHEDULE]")).toHaveLength(1);
+  });
 
-    const conflictRes = await validator.validate(
+  it("refuses a time the co-host has not published even when the host overrides", async () => {
+    const result = await validatorFor(coHostElsewhere).validate(
       "webinar",
       "web-1",
       proposed,
-      hostData,
-      { durationInHours: 1, schedulingTimezone: "UTC" },
+      hostOpen,
+      config,
       [],
       { overrideAvailabilityWindow: true },
     );
 
-    expect(conflictRes.isValid).toBe(false);
-    expect(
-      conflictRes.errors.some((e) => e.includes("[COLLABORATOR_CONFLICT]")),
-    ).toBe(true);
+    expect(result.isValid).toBe(false);
+    expect(errorsOf(result, "[COLLABORATOR_SCHEDULE]")).toHaveLength(1);
+  });
+
+  it("refuses a time the co-host published but is busy at, under the host's override", async () => {
+    const result = await validatorFor(coHostOpen, [coHostBooking]).validate(
+      "webinar",
+      "web-1",
+      proposed,
+      hostOpen,
+      config,
+      [],
+      { overrideAvailabilityWindow: true },
+    );
+
+    expect(result.isValid).toBe(false);
+    expect(errorsOf(result, "[COLLABORATOR_CONFLICT]")).toHaveLength(1);
+  });
+
+  it("lets the host's override waive the host's own hours when the co-host has published the time", async () => {
+    const hostElsewhere = hostWith([window("host-c-1", "14:00", "16:00")]);
+    const refused = await validatorFor(coHostOpen).validate(
+      "webinar",
+      "web-1",
+      proposed,
+      hostElsewhere,
+      config,
+    );
+    const waived = await validatorFor(coHostOpen).validate(
+      "webinar",
+      "web-1",
+      proposed,
+      hostElsewhere,
+      config,
+      [],
+      { overrideAvailabilityWindow: true },
+    );
+
+    expect(refused.isValid).toBe(false);
+    expect(waived.errors).toEqual([]);
+    expect(waived.isValid).toBe(true);
   });
 });
 

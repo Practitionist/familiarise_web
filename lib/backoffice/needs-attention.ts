@@ -1,3 +1,8 @@
+import {
+  TYPED_CONFIRM_WORDS,
+  needsTypedConfirmIn,
+  type TypedConfirmWord,
+} from "@/lib/ui/typed-confirm";
 import { Prisma, type PrismaPromise } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
@@ -6,7 +11,10 @@ import {
   PENDING_AGE_LIMITS_MS,
 } from "@/lib/cron/pending-ages";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
-import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
+import type {
+  PendingAges,
+  SchedulingAges,
+} from "@/lib/observability/betterstack-telemetry";
 import {
   EMAIL_REPLAY_EXPLANATIONS,
   emailReplayRefusal,
@@ -48,8 +56,10 @@ const UNGAUGED_LIMITS_MS = {
   uncreditedTopUps: 0,
 } as const;
 
+/** A scheduling gauge has no queue here: its sweep clears it, and no row waits on an operator. */
 export type AttentionQueueKey =
-  keyof PendingAges | keyof typeof UNGAUGED_LIMITS_MS;
+  | Exclude<keyof PendingAges, keyof SchedulingAges>
+  | keyof typeof UNGAUGED_LIMITS_MS;
 
 const LIMITS_MS: Readonly<Record<AttentionQueueKey, number>> = {
   ...PENDING_AGE_LIMITS_MS,
@@ -74,6 +84,8 @@ export interface ParkedCaptureRefundAction {
   heldText: string;
   /** What a click does, by the rule the refund door decides with; "waiting" disables the button. */
   step: Exclude<ConsoleRefundStep, "refunded">;
+  /** The word the door requires for this capture, judged on its captured amount and currency. */
+  confirmWord?: TypedConfirmWord;
 }
 
 /** Puts a gateway event the retries gave up on back in line. */
@@ -214,6 +226,9 @@ function parkedCaptureAction(
     gatewayPaymentId: c.gatewayPaymentId,
     heldText: capturedAmountText(minor, c.currency),
     step: actionStep,
+    ...(needsTypedConfirmIn(c.amountMinor, c.currency)
+      ? { confirmWord: TYPED_CONFIRM_WORDS.refund }
+      : {}),
   });
   if (step === "first_attempt" || step === "refunded") {
     return {
@@ -377,7 +392,7 @@ const retryDue = (cutoff: Date) => [
   },
 ];
 
-/** Each queue the gauges watch, in the order the page lists them; reads are bounded and read-only. */
+/** Each money and delivery queue the gauges watch, in the order the page lists them; reads are bounded and read-only. */
 const SOURCES: readonly AttentionSource[] = [
   {
     key: "refundsOwed",
@@ -507,7 +522,7 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "unappliedCaptures",
-    label: "Captures no booking can take",
+    label: "Captures no booking or invoice can take",
     todo: "Refund each one to the card or UPI it came from.",
     ...tableQueue({
       where: (): Prisma.ParkedCaptureWhereInput => ({

@@ -10,6 +10,8 @@ export function moderationActionBody(input: {
   actionType: ModerationActionType;
   reason: string;
   suspensionDays?: number;
+  /** The word as typed, for an action that cancels bookings. */
+  confirm?: string;
 }) {
   return {
     actionType: input.actionType,
@@ -18,6 +20,7 @@ export function moderationActionBody(input: {
     ...(input.actionType === "USER_SUSPENDED" && input.suspensionDays
       ? { suspensionDays: input.suspensionDays }
       : {}),
+    ...(input.confirm ? { confirm: input.confirm } : {}),
   };
 }
 

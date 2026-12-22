@@ -57,6 +57,7 @@ const mockPrisma = {
     findFirst: jest.fn().mockResolvedValue(null),
     findMany: jest.fn(),
   },
+  chatChannel: { count: jest.fn(async () => 0) },
   orgAuditLog: {
     findFirst: jest.fn(),
     create: jest.fn(),
@@ -194,8 +195,9 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
       const { upsertUserToStream } =
         await import("../../actions/stream/chat/user.action");
-      const { STREAM_SERVER_TRUSTED } =
-        await import("../../lib/stream/event-channel-service");
+      const STREAM_SERVER_TRUSTED = Symbol.for(
+        "familiarise.stream.serverTrusted",
+      );
 
       const response = await upsertUserToStream("target-u1", {
         serverTrusted: STREAM_SERVER_TRUSTED,
@@ -210,78 +212,6 @@ describe("Stream security, consent gates, and organization boundaries", () => {
         response as { users?: Record<string, Record<string, unknown>> }
       )?.users;
       expect("email" in (returnedUsers?.["target-u1"] ?? {})).toBe(false);
-    });
-  });
-
-  describe("event-channel.action session authorization", () => {
-    it("refuses unauthenticated addUserToEventChannel server action calls", async () => {
-      mockGetSession.mockResolvedValueOnce(null);
-
-      const { addUserToEventChannel } =
-        await import("../../actions/stream/chat/event-channel.action");
-
-      const result = await addUserToEventChannel("webinar", "web-1", "u-1");
-      expect(result.success).toBe(false);
-      expect(result.refusal).toEqual(
-        expect.objectContaining({
-          code: "UNAUTHENTICATED",
-        }),
-      );
-    });
-
-    it("rejects self-join addUserToEventChannel when caller is not enrolled in the event", async () => {
-      mockGetSession.mockResolvedValueOnce({
-        user: { id: "stranger-1", role: "LEARNER" },
-      });
-      mockPrisma.webinar.findFirst.mockResolvedValueOnce(null);
-
-      const { addUserToEventChannel } =
-        await import("../../actions/stream/chat/event-channel.action");
-
-      await expect(
-        addUserToEventChannel("webinar", "web-1", "stranger-1"),
-      ).rejects.toThrow("Forbidden: not a participant in this event");
-    });
-
-    it("rejects non-host/non-self removeUserFromEventChannel calls and allows event host", async () => {
-      mockGetSession.mockResolvedValueOnce({
-        user: { id: "stranger-1", role: "LEARNER" },
-      });
-      mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-        webinarPlan: {
-          title: "Security Webinar",
-          expertProfile: { user: { id: "host-1" } },
-          collaborators: [],
-        },
-        appointment: { participants: [] },
-      });
-
-      const { removeUserFromEventChannel } =
-        await import("../../actions/stream/chat/event-channel.action");
-
-      await expect(
-        removeUserFromEventChannel("webinar", "web-1", "victim-1"),
-      ).rejects.toThrow("Forbidden");
-
-      mockGetSession.mockResolvedValueOnce({
-        user: { id: "host-1", role: "CONSULTANT" },
-      });
-      mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-        webinarPlan: {
-          title: "Security Webinar",
-          expertProfile: { user: { id: "host-1" } },
-          collaborators: [],
-        },
-        appointment: { participants: [] },
-      });
-
-      const hostResult = await removeUserFromEventChannel(
-        "webinar",
-        "web-1",
-        "victim-1",
-      );
-      expect(hostResult.success).toBe(true);
-      expect(mockChannelRemoveMembers).toHaveBeenCalledWith(["victim-1"]);
     });
   });
 
@@ -462,7 +392,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       expect(res.complete).toBe(false);
     });
 
-    it("winds down deactivated organizations and freezes event channels without revoking member global tokens", async () => {
+    it("winds down deactivated organizations, leaving chats to the reconciler, without revoking member global tokens", async () => {
       mockPrisma.organization.findMany.mockResolvedValueOnce([
         {
           id: "org-winddown-1",
@@ -471,27 +401,25 @@ describe("Stream security, consent gates, and organization boundaries", () => {
           streamRecordingRetentionDays: 30,
         },
       ]);
-      mockPrisma.webinar.findMany.mockResolvedValueOnce([{ id: "web-org-1" }]);
-      mockPrisma.webinar.updateMany.mockResolvedValueOnce({ count: 1 });
-
       const { windDownDeactivatedOrgs } =
         await import("../../jobs/stream/wind-down-deactivated-orgs");
 
       const summary = await windDownDeactivatedOrgs();
       expect(summary.orgsScanned).toBe(1);
-      expect(summary.eventChannelsFrozen).toBe(1);
+      expect(mockPrisma.chatChannel.count).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ organizationId: "org-winddown-1" }),
+        }),
+      );
       expect(mockRevokeUserToken).not.toHaveBeenCalled();
     });
   });
 
   describe("Rate-limit pacing constants", () => {
-    it("enforces 10_000ms pacing on deleteChannels and deleteUsers batches", async () => {
-      const { DELETE_CHANNELS_PACING_MS } =
-        await import("../../jobs/stream/expire-event-channels");
+    it("enforces 10_000ms pacing on deleteUsers batches", async () => {
       const { DELETE_USERS_PACING_MS } =
         await import("../../scripts/stream/stream-sync");
 
-      expect(DELETE_CHANNELS_PACING_MS).toBe(10_000);
       expect(DELETE_USERS_PACING_MS).toBe(10_000);
     });
   });

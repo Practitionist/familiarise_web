@@ -8,21 +8,9 @@ import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { AvailabilitySection } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/sections/AvailabilitySection";
-import {
-  customDateKey,
-  customWindowRefusalMessage,
-} from "@/app/dashboard/consultant/[consultantId]/(features)/settings/settings";
+import { customWindowRefusalMessage } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/settings";
 import { ApiResponseError } from "@/lib/fetch-helpers";
 import type { SlotsType } from "@/utils/schedule/types";
-
-describe("customDateKey", () => {
-  it("is the calendar day of the instant in the given zone", () => {
-    const instant = new Date("2026-01-05T20:00:00.000Z");
-    expect(customDateKey(instant, "Asia/Kolkata")).toBe("2026-01-06");
-    expect(customDateKey(instant, "America/Los_Angeles")).toBe("2026-01-05");
-    expect(customDateKey(instant, "UTC")).toBe("2026-01-05");
-  });
-});
 
 describe("customWindowRefusalMessage", () => {
   // 10:00 to 12:00 and 18:00 to 19:00 on Tuesday 6 January 2026 in Kolkata.
@@ -142,14 +130,15 @@ describe("the custom-date calendar", () => {
         weeklySlots={{}}
         customSlots={customSlots}
         customTodayKey={TODAY}
-        currentDate={new Date(2026, 10, 1)}
+        calendarMonth={{ year: 2026, month: 11 }}
         onPrevMonth={noop}
         onNextMonth={noop}
         onToggleCustomDate={onToggleCustomDate}
         onAddSlot={noop}
         onUpdateSlot={noop}
         onDeleteSlot={noop}
-        weeklyTimezone="Asia/Kolkata"
+        onCopyDay={noop}
+        timezone="Asia/Kolkata"
         profileTimezone="Asia/Kolkata"
         browserTimezone="Asia/Kolkata"
       />,

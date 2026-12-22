@@ -44,6 +44,8 @@ declare module "stream-chat" {
     dm_consultee_user_id?: string;
     // Org scope stamped on org-context channels
     organization_id?: string;
+    // Why a read-only channel is frozen (a ChatFrozenReason value)
+    frozen_reason?: string;
   }
 
   /**

@@ -53,10 +53,6 @@ jest.mock("../../../utils/appointmentlock", () => ({
     ) => fn({}),
   }),
 }));
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-}));
 jest.mock("../../../lib/redis", () => ({
   ...jest.requireActual("../../../lib/redis"),
   acquireLock: jest.fn(async () => "tok"),

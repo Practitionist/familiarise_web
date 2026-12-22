@@ -14,7 +14,20 @@ export interface SlotType {
 /** Map of day/date keys to arrays of time slots (e.g., { "monday": [...], "2024-01-15": [...] }). */
 export type SlotsType = Record<string, SlotType[]>;
 
-import { DayOfWeek } from "@prisma/client";
+import { DayOfWeek, ScheduleType } from "@prisma/client";
+
+/** One whole schedule as the editor holds it. */
+export interface AvailabilityEditorHours {
+  scheduleType: ScheduleType;
+  weeklySlots: SlotsType;
+  customSlots: SlotsType;
+}
+
+/** A calendar month as plain numbers, in no zone; `month` is 1 to 12. */
+export interface CalendarMonth {
+  year: number;
+  month: number;
+}
 
 /** Weekly slot in UTC-minute format — consumed by the onboarding server action. */
 export interface WeeklySlot {

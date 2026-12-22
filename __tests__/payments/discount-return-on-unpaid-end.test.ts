@@ -43,7 +43,11 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { expirePendingPaymentsInTx } from "@/lib/booking/pending-payment-expiry";
+import {
+  cancelGatewayOrders,
+  expirePendingPaymentsInTx,
+} from "@/lib/booking/pending-payment-expiry";
+import { cancelPaymentIntent } from "@/scripts/payments/cleanup-abandoned-payments";
 import { releaseDeclinedRequestHold } from "@/lib/booking/request-route-guards";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import {
@@ -151,4 +155,24 @@ describe("discount use on an unpaid end", () => {
     await returnDiscountUse(tx, "pay-1");
     expect(discountUpdates).toEqual([]);
   });
+});
+
+it("post-commit gateway cancels stop starting once the caller is out of time", async () => {
+  jest.clearAllMocks();
+  const orders = ["order_1", "order_2", "order_3"].map((paymentIntent) => ({
+    paymentIntent,
+    gateway: "RAZORPAY" as const,
+  }));
+  // Out of time once the first cancel has gone out.
+  const outOfTime = () =>
+    jest.mocked(cancelPaymentIntent).mock.calls.length > 0;
+
+  await cancelGatewayOrders(
+    orders,
+    { op: "cancel.gateway-cancel", appointmentId: "appt-1" },
+    outOfTime,
+  );
+
+  expect(cancelPaymentIntent).toHaveBeenCalledTimes(1);
+  expect(cancelPaymentIntent).toHaveBeenCalledWith("order_1", "RAZORPAY");
 });

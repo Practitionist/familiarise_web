@@ -382,7 +382,7 @@ describe("maker and checker", () => {
     await performCaseAction(
       "case-1",
       admin,
-      review(true, { expectedRefundablePaise: 8_000_000 }),
+      review(true, { expectedRefundablePaise: 8_000_000, confirm: "REFUND" }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
   });

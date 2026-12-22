@@ -179,6 +179,7 @@ const db = {
     findUniqueOrThrow: jest.fn(),
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   orgAuditLog: {
     create: jest.fn(async () => ({})),
     findFirst: jest.fn(async () => null),
@@ -278,17 +279,23 @@ it("keeps an over-threshold payout PENDING after the org approves, and only a th
   });
   expect(payout.platformApprovalRequiredAt).toBeInstanceOf(Date);
 
+  const typed = { reason: "checked the bank proof", confirm: "APPROVE" };
   for (const self of ["user_maker", "user_owner"]) {
     actorId = self;
-    const refused = await door(approve, { id: "op_1" });
+    const refused = await door(approve, { id: "op_1" }, typed);
     expect(refused.status).toBe(403);
     expect(payout.status).toBe("PENDING");
   }
   actorId = "admin_1";
-  expect((await door(approve, { id: "op_1" })).status).toBe(200);
+  // ₹60,000 is past the typed-confirm line: without the word nothing moves.
+  const unconfirmed = await door(approve, { id: "op_1" });
+  expect(unconfirmed.status).toBe(400);
+  expect((await unconfirmed.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+  expect(payout.status).toBe("PENDING");
+  expect((await door(approve, { id: "op_1" }, typed)).status).toBe(200);
   expect(payout).toMatchObject({ status: "APPROVED", approvedBy: "admin_1" });
   actorId = "admin_2";
-  expect((await door(approve, { id: "op_1" })).status).toBe(409);
+  expect((await door(approve, { id: "op_1" }, typed)).status).toBe(409);
   expect(payout.approvedBy).toBe("admin_1");
 });
 

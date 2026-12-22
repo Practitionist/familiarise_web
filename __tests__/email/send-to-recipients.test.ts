@@ -83,7 +83,12 @@ it("delivers to allowed recipients with one-click headers and skips the rest", a
       },
     }),
     "TEST_EMAIL",
-    { entityRef: "test:1", budgetMs: 1000 },
+    // The call's one report, which a quota line this send crosses joins.
+    expect.objectContaining({
+      entityRef: "test:1",
+      budgetMs: 1000,
+      report: expect.anything(),
+    }),
   );
 });
 

@@ -55,6 +55,10 @@ A time can stop being buyable between the pick and the payment. Checkout sends t
 - **Not refused for good.** Lock contention, a busy or serialization conflict and payment failures keep the buyer on the checkout page with a toast, because the same time may still succeed.
 - **Gone before the page opens.** A time that has passed or starts inside the 15-minute lead still loads the plan, then shows "This time can't be booked" with one action, "Choose another time", linking to the same address. The minute-by-minute check shows the same view when the time passes while the page is open. The grid re-ask before Pay, when it finds the time no longer offered for any reason, toasts "That time is no longer available — pick another." and returns the buyer to the dialog.
 
+## The plan card
+
+The card "Book Now" sits on lists what a consultation includes from the plan's own `whatsIncluded` and nothing else (`formatPricingOptions` in `components/ExpertPricing.tsx`); a plan that lists none shows no list.
+
 ## Pins
 
 | Pin                                                                                             | File                                                           |
@@ -68,9 +72,11 @@ A time can stop being buyable between the pick and the payment. Checkout sends t
 | A pick's checkout URL, request body and trial body parse at their doors                         | `__tests__/booking/picked-time-contract.test.ts`               |
 | The request door's refusal for an instant-booking expert                                        | `__tests__/booking-algorithm/consultant-request-gate.test.ts`  |
 | The route's 32-day window cap                                                                   | `__tests__/schedule/availability-grid-conditional-get.test.ts` |
+| A consultation card lists only the plan's own inclusions                                        | `__tests__/explore/expert-pricing-inclusions.test.tsx`         |
 
 ## Deprecated & Superseded Approaches
 
+- **Features asserted from a consultation's length.** A plan with no `whatsIncluded` was shown "Document verification", "1 on 1 call", "Extended chat facility" and "Priority support" by its number of hours, whether or not the expert offered them. The card now shows only what the plan lists.
 - **The dialog's own calendar and slot list** (`renderCalendar` in `ExpertProfileClient`, `day-state.ts`, `SlotList.tsx`, `slot-list-policy.ts`, a week read beside the month read). Replaced by `SingleTimePicker` over one month read.
 - **A contended time offered as a request on an instant-booking expert** (the "Request" tag and the second arm of `consultationCtaFor`). A held time is taken with "Notify me"; the request door refuses instant-booking experts.
 - **"N times on this day are already taken" counting past and too-soon times**, and then the count line itself (`takenTimesLine`). Replaced by the "Show N taken times" disclosure.

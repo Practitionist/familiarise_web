@@ -33,7 +33,7 @@
 | Component | Identifier / Endpoint |
 | :--- | :--- |
 | **Target App URL** | `https://deploy-preview-<PR>--familiarise.netlify.app` |
-| **Supabase Project ID** | `pzmbxqdgibfkhjwzeprf` |
+| **Supabase project** | `familiarise-dev` (take its id from `list_projects`; ids are not written in the repository). The `supabase` server in `.mcp.json.example` is tied, read-only, to the production project, so do not use it for this suite. |
 | **Stream IO App ID** | `1366319` (`gcp-us-east5.c1`) |
 | **Stream Call Type** | `default` (`call_id = "occurrence-" || appointmentOccurrenceId`) |
 | **Stream Chat Channel Types** | `messaging` (1:1 DMs), `team` (`webinar-<id>`, `class-<id>`) |

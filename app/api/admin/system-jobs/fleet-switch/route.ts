@@ -1,8 +1,8 @@
 /**
  * GET/POST /api/admin/system-jobs/fleet-switch — read and set the fleet switch
  * `ops:active_cron_platform`, which decides whether the Netlify ticker runs the
- * job fleet. A set needs a reason, runs only on the production deploy (the key
- * is shared), and leaves one `OpsActionLog` row: REQUESTED before the write,
+ * job fleet. A set needs a reason, runs only on the production deploy (only
+ * production's ticker reads the key), and leaves one `OpsActionLog` row: REQUESTED before the write,
  * then settled SUCCEEDED, with the value the write replaced, or FAILED.
  */
 
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       { status: 400, headers: HEADERS },
     );
   }
-  // Another deploy would flip production's fleet: the key is shared.
+  // Only production's ticker reads this key, so only production sets it.
   if (!mayWriteProductionState(ACTIVE_PLATFORM_KEY)) {
     return NextResponse.json(
       {

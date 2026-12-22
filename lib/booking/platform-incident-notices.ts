@@ -25,6 +25,7 @@ import {
   MAX_REMEDY_ATTEMPTS,
   isRebookableParent,
 } from "./incident-keys";
+import { planIsExtendable } from "./platform-incidents";
 
 const DIGEST_LEARNERS_PER_RUN = 500;
 const PLATFORM_INCIDENT_REPORT = "platform-incident-report";
@@ -57,6 +58,7 @@ const DIGEST_SELECT = {
           mentorship: {
             select: {
               status: true,
+              deletedAt: true,
               planEndsAt: true,
               schedulingPeriodStartsAt: true,
               schedulingTimezone: true,
@@ -109,12 +111,8 @@ function digestItem(row: DigestRow): IncidentDigestItem {
     startsAt: row.occurrence.startsAt,
     dueAt: row.dueAt,
     planEndsAt:
-      sub &&
-      planEnd &&
-      ["APPROVED", "SCHEDULED"].includes(sub.status) &&
-      planEnd > new Date()
-        ? planEnd
-        : null,
+      sub && planEnd && planIsExtendable(sub, new Date()) ? planEnd : null,
+    oneSession: !!sub || !!appt.class,
   };
 }
 
@@ -197,7 +195,7 @@ function buildIncidentReport(
     `Reason: ${incident.reason}`,
     `Remedies by kind: ${lines.join(", ") || "none"}.`,
     counts.deadLettered > 0
-      ? `${counts.deadLettered} remedy row(s) were dead-lettered ("${DEAD_LETTER_PREFIX}") and must be settled by hand; see Money → Incidents.`
+      ? `${counts.deadLettered} remedy row(s) were dead-lettered ("${DEAD_LETTER_PREFIX}") and need a person: Settle now on System health → Incidents tries them again, or refund by hand from the payment.`
       : "Every remedy was applied.",
   ].join("\n");
   return { subject, text };

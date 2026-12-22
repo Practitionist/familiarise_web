@@ -4,6 +4,11 @@ import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
+import {
   applyBestEffortEffects,
   applyTransactionalEffects,
   restoreStreamAccess,
@@ -56,6 +61,7 @@ export const PATCH = withOpsAction(
      * because "until someone remembers" is not a duration.
      */
     suspensionDays: z.number().int().min(1).max(365).optional(),
+    ...typedConfirmShape,
   },
   {
     mode: "tx",
@@ -217,10 +223,11 @@ export const PATCH = withOpsAction(
   },
   {
     stepUp: true,
-    // A suspension cancels the operator's own bookings after commit, which can refund them.
+    // A suspension cancels the operator's own bookings after commit, which can refund them, so it needs CANCEL.
     precheck: async ({ body }) => {
-      if (body.action === "suspend")
-        await assertMoneyEffectMayRun("team-member-suspend");
+      if (body.action !== "suspend") return;
+      await assertMoneyEffectMayRun("team-member-suspend");
+      assertTypedConfirm(body.confirm, TYPED_CONFIRM_WORDS.cancel, true);
     },
   },
 );

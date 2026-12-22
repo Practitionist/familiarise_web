@@ -16,7 +16,7 @@ import {
 import { LARGE_ACTION_DIGEST_EMAIL_TYPE } from "@/lib/email/delivery-policy";
 import { loadEmailRecipients } from "@/lib/email/preferences";
 import { prepareRecipientEmails } from "@/lib/email/send-to-recipients";
-import { reportSentryError } from "@/lib/observability/report";
+import { createRunReport, type SendFailure } from "@/lib/email/send-report";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import prisma from "@/lib/prisma";
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "@/lib/support/staff-refund-limits";
@@ -388,6 +388,9 @@ async function sendLargeActionDigest(
       firstError ??= new Error("Large-action digest could not be staged");
     }
   }
+  // One report for the run: messages not rendered or staged, failed sends, and a quota line a send crossed.
+  const report = createRunReport();
+  const sendFailures: SendFailure[] = [];
   for (const { row, message } of owedRows) {
     const outcome = await attempt(
       row,
@@ -395,19 +398,24 @@ async function sendLargeActionDigest(
       LARGE_ACTION_DIGEST_EMAIL_TYPE,
       {
         budgetMs: EMAIL_BUDGET_MS.JOB,
+        report,
       },
     );
     if (outcome.success) result.sent += 1;
+    else if (outcome.failure) sendFailures.push(outcome.failure);
   }
   if (result.failed > 0) {
-    reportSentryError(
-      firstError ?? new Error("Large-action digest could not be rendered"),
-      {
-        subsystem: "jobs",
-        op: LARGE_ACTION_DIGEST_JOB,
-        extra: { day: day.key, failed: result.failed },
-      },
-    );
+    const first =
+      firstError ?? new Error("Large-action digest could not be rendered");
+    report.add({
+      message: `${LARGE_ACTION_DIGEST_JOB}: ${result.failed} digest(s) not rendered or staged: ${first instanceof Error ? first.message : String(first)}`,
+      fingerprint: [LARGE_ACTION_DIGEST_JOB, "not_staged"],
+      emailType: LARGE_ACTION_DIGEST_EMAIL_TYPE,
+      rank: 5,
+      extra: { day: day.key, failed: result.failed },
+    });
   }
+  report.addFailures(LARGE_ACTION_DIGEST_EMAIL_TYPE, sendFailures);
+  report.flush();
   return result;
 }
