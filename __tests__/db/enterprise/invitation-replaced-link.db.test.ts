@@ -130,6 +130,24 @@ describe("an expired invitation sent again", () => {
     expect(await joined()).toBe(1);
   });
 
+  it("replaces an invitation whose time runs out while the re-send waits for its row", async () => {
+    const { old, sendAgain, joined } = await invited(1_500);
+    let resent: ReturnType<typeof sendAgain> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "id" = ${old.id}::uuid FOR UPDATE`;
+        resent = sendAgain();
+        await waitForLockWaiters(1);
+        await pause(1_600);
+      },
+      { timeout: 20_000 },
+    );
+
+    expect((await resent)?.token).not.toBe(old.token);
+    expect(await accept(old.token)).toBe(410);
+    expect(await joined()).toBe(0);
+  }, 30_000);
+
   it.each([
     ["ran out", false],
     ["ran out and was replaced", true],

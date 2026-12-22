@@ -349,6 +349,36 @@ describe("what counts against the day", () => {
   });
 });
 
+describe("the rolling day of a send", () => {
+  it("runs from the moment the send started, not from its staging", async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      const DAY = 24 * 60 * 60 * 1000;
+      const now = new Date();
+      const sent = async (stagedAgo: number, startedAgo: number) => {
+        const { invitation } = await issueInvitation(tx, w.base(address()));
+        const firstAttemptAt = new Date(now.getTime() - startedAgo);
+        await tx.emailOutbox.updateMany({
+          where: { entityRef: `orgInvite:${invitation.id}` },
+          data: {
+            status: "SENT",
+            createdAt: new Date(now.getTime() - stagedAgo),
+            firstAttemptAt,
+          },
+        });
+        return firstAttemptAt;
+      };
+      const started = await sent(DAY + 1_000, DAY - 1_000);
+      await sent(DAY + 3_000, DAY + 1_000);
+
+      expect(await orgInvitationEmailUse(tx, w.orgId, now)).toEqual({
+        used: 1,
+        freesAt: new Date(started.getTime() + DAY),
+      });
+    });
+  });
+});
+
 describe("one email for one intent, under concurrency", () => {
   const orgs: string[] = [];
   afterAll(async () => {

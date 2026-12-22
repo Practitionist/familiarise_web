@@ -1921,3 +1921,73 @@ describe("what a send counts against the quota", () => {
     ).toEqual({ dailyUsed: 50 });
   });
 });
+
+describe("a credential email Resend refused", () => {
+  const rateLimited = () => ({
+    ...refused("rate_limit_exceeded"),
+    headers: { "retry-after": "1" },
+  });
+  const stopLands = () =>
+    prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "DAILY_QUOTA",
+        refusal: "daily_quota_exceeded: reached",
+        refusedAt: new Date(),
+        until: RESET,
+      }),
+    );
+  const suppressionLands = (email: string) =>
+    prisma.emailSuppression.create({ data: { email, reason: "COMPLAINT" } });
+
+  it.each([
+    ["a quota", "stopped:", async () => refused("daily_quota_exceeded"), false],
+    [
+      "a pause, and the address is suppressed before the retry",
+      "suppressed:",
+      async (to: string) => {
+        await suppressionLands(to);
+        return rateLimited();
+      },
+      false,
+    ],
+    [
+      "a pause, and sending stops before the retry",
+      "stopped:",
+      async () => {
+        await stopLands();
+        return rateLimited();
+      },
+      false,
+    ],
+    [
+      "nothing: the call timed out and sending stops before the retry",
+      "review:delivery_unconfirmed",
+      async () => {
+        await stopLands();
+        throw new DOMException("aborted", "AbortError");
+      },
+      true,
+    ],
+  ] as const)(
+    "keeps its first-attempt mark only while Resend may have taken it: refused for %s",
+    async (_, lastError, answer, marked) => {
+      const message = {
+        from: "Familiarise <bookings@mail.test>",
+        to: `invitee@${randomUUID()}.test`,
+        subject: "Join",
+        html: "<p>join</p>",
+      };
+      mockInlineSend.mockImplementationOnce(() => answer(message.to));
+      const before = mockInlineSend.mock.calls.length;
+      const staged = await stage(message, "ORG_INVITATION");
+
+      await attempt(staged, message, "ORG_INVITATION", { budgetMs: 1_000 });
+
+      expect(mockInlineSend.mock.calls.length).toBe(before + 1);
+      const row = await read(staged!.id);
+      expect(row).toMatchObject({ status: "DEAD_LETTER" });
+      expect(row.lastError).toMatch(new RegExp(`^${lastError}`));
+      expect(row.firstAttemptAt !== null).toBe(marked);
+    },
+  );
+});
