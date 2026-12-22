@@ -1,12 +1,15 @@
 import { registerReauthHandler } from "@/lib/auth/reauth-client";
 
 /** A door's 403 for a sign-in older than 15 minutes, as `fetchWithReauth` reads it. */
-const reauthRequired = () => ({
+export const reauthRequired = () => ({
   ok: false,
   status: 403,
   clone: () => ({ json: async () => ({ code: "REAUTH_REQUIRED" }) }),
   json: async () => ({ code: "REAUTH_REQUIRED" }),
 });
+
+// The handler is module-wide, so a stub left behind would approve a later test's sign-in.
+afterEach(() => registerReauthHandler(null));
 
 /**
  * Refuses the page's next write for a stale sign-in, then answers as before. The sign-in dialog
