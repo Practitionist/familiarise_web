@@ -17,6 +17,11 @@ import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { ERASED_REPORT_TEXT } from "@/lib/support/erasure";
 import { UserRoleEnum } from "@/schemas/user";
 import {
@@ -63,6 +68,7 @@ const moderationActionShape = {
   notes: z.string().max(5000).optional(),
   suspensionDays: z.number().int().min(1).max(365).optional(),
   feedbackId: z.string().min(1).max(64).optional(),
+  ...typedConfirmShape,
 };
 
 async function validateActionTargetBinding(
@@ -356,14 +362,22 @@ export const POST = withOpsAction(
     },
   },
   {
-    // A ban or suspension cancels the account's bookings after commit, which can refund them;
-    // a caller who may not ban is refused inside the door instead.
+    // The Team page's rule for the same act. A caller who may not ban is told so, not asked to sign in.
+    stepUp: ({ body, actor }) =>
+      ACCOUNT_DESTRUCTIVE.has(body.actionType) && mayModerateUsers(actor.role),
+    // A ban or suspension cancels the account's bookings after commit, which can refund them, and
+    // unverifying an expert ends their unpaid sales: both need CANCEL. It is asked whatever is booked
+    // now, since a booking can arrive before the commit. A caller who may not ban is refused inside the door.
     precheck: async ({ body, actor }) => {
-      if (
-        ACCOUNT_DESTRUCTIVE.has(body.actionType) &&
-        mayModerateUsers(actor.role)
-      )
+      const destructive = ACCOUNT_DESTRUCTIVE.has(body.actionType);
+      if (destructive && !mayModerateUsers(actor.role)) return;
+      if (destructive)
         await assertMoneyEffectMayRun("moderation-account-action");
+      assertTypedConfirm(
+        body.confirm,
+        TYPED_CONFIRM_WORDS.cancel,
+        destructive || body.actionType === "PROFILE_UNVERIFIED",
+      );
     },
   },
 );

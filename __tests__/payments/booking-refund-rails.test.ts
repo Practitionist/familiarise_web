@@ -108,6 +108,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockRefundFindMany(...a),
       findUnique: (...a: unknown[]) => mockRefundFindUnique(...a),
     },
+    chatChannelDirtyMark: { createMany: jest.fn() },
     streamRevocationOutbox: {
       updateMany: (...a: unknown[]) => mockGlobalRetryWrite(...a),
       createMany: (...a: unknown[]) => mockGlobalRetryWrite(...a),
@@ -132,6 +133,7 @@ jest.mock("../../lib/prisma", () => ({
             return { count: 1 };
           },
         },
+        chatChannelDirtyMark: { createMany: jest.fn() },
         streamRevocationOutbox: {
           updateMany: async () => ({ count: 0 }),
           createMany: async (args: { data: unknown[] }) => {
@@ -545,7 +547,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
   });
 
-  it("a partial refund tells the payer the requested amount, not the payment's", async () => {
+  it("a partial refund tells the payer the requested amount, not the payment's, and which sessions our own problem took", async () => {
     mockPaymentFindUnique.mockResolvedValue({
       ...orgFundedPayment("org_wallet_1_a"),
       userId: "user-1",
@@ -555,14 +557,22 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     await refundBookingPayment({
       paymentId: PAYMENT_ID,
       amountPaise: 40_000,
-      reason: "late cancellation, 40% tier",
+      reason: cancelRefundReason(40, "consultee", {
+        sessions: 2,
+        refundPaise: 40_000,
+      }),
     });
 
     expect(mockNotifyRefundProcessed.mock.calls[0][1]).toMatchObject({
       amount: 40_000,
+      note: "It includes 2 sessions lost to a problem on our side, returned in full.",
     });
     expect(mockStageRefundProcessedEmail.mock.calls[0][1]).toMatchObject({
       amountPaise: 40_000,
+      reason: cancelRefundReason(40, "consultee", {
+        sessions: 2,
+        refundPaise: 40_000,
+      }),
     });
   });
 

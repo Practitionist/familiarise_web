@@ -95,7 +95,7 @@ import { withCircuitBreaker, checkRedisHealth } from "@/lib/redis";
 | `lockSlotBooking`          | Lock time slot for booking              | 60s                                                                                                        | `ApprovalLock`                 |
 | `unlockSlotBooking`        | Release slot booking lock               | N/A                                                                                                        | `void`                         |
 | `lockEventCheckout`        | Lock event for checkout                 | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | `ApprovalLock`                 |
-| `lockAutoAllocate`         | Lock auto-allocation (consultant-level) | 150s                                                                                                       | `ApprovalLock`                 |
+| `lockAutoAllocate`         | Lock auto-allocation (consultant-level) | 30s                                                                                                        | `ApprovalLock`                 |
 | `unlockAutoAllocate`       | Release auto-allocate lock              | N/A                                                                                                        | `void`                         |
 | `unlockEventCheckout`      | Release event checkout lock             | N/A                                                                                                        | `void`                         |
 | `acquireEventSlot`         | Reserve slot (semaphore)                | 5min                                                                                                       | `EventSlotReservation \| null` |
@@ -1069,7 +1069,7 @@ Redis Namespace
 | Subscription Approval     | 60 seconds                                                                                                 | 59.4 seconds                   | Subscription processing             |
 | Slot Booking              | 60 seconds                                                                                                 | 59.4 seconds                   | Time slot allocation                |
 | Event Checkout            | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | varies                         | Webinar/class/subscription checkout |
-| Auto-Allocate             | 150 seconds (consultant-level; NOT narrowed per slot — #860 tracks that)                                   | ~148.5 seconds                 | Auto-allocation serialization       |
+| Auto-Allocate             | 30 seconds (`ALLOCATION_GRANT_TTL_MS`: the request budget plus 8 s; consultant-level)                      | ~29.7 seconds                  | Auto-allocation serialization       |
 | Event Slot (Semaphore)    | 5 minutes                                                                                                  | 4.95 minutes                   | Multi-participant payment window    |
 | Appointment Lock (Legacy) | 5 minutes                                                                                                  | 4.95 minutes                   | Complex time slot allocation        |
 | Payout Batch Creation     | 2 minutes (`lock:payout_batch_creation`)                                                                   | ~1.98 minutes                  | Consultant payout batch cron        |

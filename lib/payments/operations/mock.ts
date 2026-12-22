@@ -1,5 +1,5 @@
 import { PaymentIntentParams, PaymentIntent } from "../core/types";
-import { PaymentGateway } from "@prisma/client";
+import type { PaymentGateway, PaymentMethod, Prisma } from "@prisma/client";
 
 /**
  * Mock Payment Operations
@@ -54,6 +54,28 @@ function generateMockPaymentId(gateway: PaymentGateway): string {
 export function isMockPaymentId(paymentIntentId: string): boolean {
   return paymentIntentId.includes("_mock_");
 }
+
+// A development mock is the flag on a gateway instrument; a NONE-rail sale
+// (wallet, invoice, licence, ₹0) is real even where it carries the flag.
+
+/** Whether a stored payment is a development mock order. */
+export function isDevelopmentMockPayment(payment: {
+  isMockPayment: boolean;
+  paymentMethod: PaymentMethod;
+}): boolean {
+  return payment.isMockPayment && payment.paymentMethod !== "NONE";
+}
+
+/** Payments that are not a development mock, as a Payment filter. */
+export const NOT_DEVELOPMENT_MOCK_WHERE = {
+  OR: [{ isMockPayment: false }, { paymentMethod: "NONE" }],
+} satisfies Prisma.PaymentWhereInput;
+
+/** Payments with a real gateway order: no mock, and not a NONE-rail sale checkout confirmed. */
+export const GATEWAY_ORDER_WHERE = {
+  isMockPayment: false,
+  paymentMethod: { not: "NONE" },
+} satisfies Prisma.PaymentWhereInput;
 
 /**
  * Mock cancel payment (no-op for mock payments)

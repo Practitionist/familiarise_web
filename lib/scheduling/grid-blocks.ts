@@ -8,7 +8,10 @@ import {
   isOccupiedStatusKey,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
-import type { CellView } from "@/lib/scheduling/week-grid-model";
+import {
+  draftEventLabel,
+  type CellView,
+} from "@/lib/scheduling/week-grid-model";
 import { formatClockTime } from "@/lib/time/display";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 
@@ -48,7 +51,7 @@ export interface GridBlock {
   statusKey: SlotStatusKey;
   /** Every atom of the run is one the client asked for. */
   isRequested: boolean;
-  /** The overlapping booking's title when the route sent one, else the state's label. */
+  /** "Draft class" for the host's own draft, else the overlapping booking's title when the route sent one, else the state's label. */
   label: string;
   /** "10:00 am–11:30 am" in the grid's zone. */
   timeLabel: string;
@@ -60,11 +63,17 @@ function ownerOf(cell: BlockCell): string {
 }
 
 function blockLabel(cell: BlockCell): string {
-  const title =
-    isOccupiedStatusKey(cell.statusKey) || cell.statusKey === "partiallyBooked"
-      ? cell.overlapping[0]?.title
-      : undefined;
-  return title || cell.stateLabel;
+  if (!isOccupiedStatusKey(cell.statusKey)) {
+    return (
+      (cell.statusKey === "partiallyBooked" && cell.overlapping[0]?.title) ||
+      cell.stateLabel
+    );
+  }
+  return (
+    draftEventLabel(cell.overlapping) ||
+    cell.overlapping[0]?.title ||
+    cell.stateLabel
+  );
 }
 
 /**

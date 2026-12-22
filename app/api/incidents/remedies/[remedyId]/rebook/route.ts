@@ -35,6 +35,8 @@ export async function POST(
     {
       scope: `booking.incident-rebook:${remedyId}`,
       userId: session.user.id,
+      // A second run finds the remedy already claimed and refuses.
+      rerunSafe: true,
     },
     async (body) => {
       const parsed = IncidentRebookSchema.safeParse(body ?? {});

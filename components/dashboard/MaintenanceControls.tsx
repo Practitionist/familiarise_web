@@ -1,5 +1,6 @@
 "use client";
 
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { Loader2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
@@ -135,19 +136,32 @@ export default function MaintenanceControls() {
                   description={OFFLINE_EFFECT}
                   confirmLabel="Go offline"
                   tone="destructive"
-                  requireTyped="OFFLINE"
-                  onConfirm={() => maintenance.update("OFFLINE")}
+                  requireTyped={TYPED_CONFIRM_WORDS.offline}
+                  warning={OFFLINE_EFFECT}
+                  onConfirm={({ typed }) =>
+                    maintenance.update("OFFLINE", typed)
+                  }
                 />
               )}
               {state.phase === "OFFLINE" && (
                 <>
-                  <Button
-                    variant="outline"
-                    onClick={() => void maintenance.update("OFFLINE")}
-                    disabled={blocked}
-                  >
-                    Retry offline setup
-                  </Button>
+                  {/* A retry can land after the site moved to DEGRADED, so it is typed like any step into OFFLINE. */}
+                  <ConfirmDialog
+                    trigger={
+                      <Button variant="outline" disabled={blocked}>
+                        Retry offline setup
+                      </Button>
+                    }
+                    title="Retry taking the site offline?"
+                    description={OFFLINE_EFFECT}
+                    confirmLabel="Go offline"
+                    tone="destructive"
+                    requireTyped={TYPED_CONFIRM_WORDS.offline}
+                    warning={OFFLINE_EFFECT}
+                    onConfirm={({ typed }) =>
+                      maintenance.update("OFFLINE", typed)
+                    }
+                  />
                   <Button
                     variant="secondary"
                     onClick={() => void maintenance.update("DEGRADED")}
@@ -196,8 +210,9 @@ export default function MaintenanceControls() {
                 description={OFFLINE_EFFECT}
                 confirmLabel="Go offline"
                 tone="destructive"
-                requireTyped="OFFLINE"
-                onConfirm={() => maintenance.start("OFFLINE")}
+                requireTyped={TYPED_CONFIRM_WORDS.offline}
+                warning={OFFLINE_EFFECT}
+                onConfirm={({ typed }) => maintenance.start("OFFLINE", typed)}
               />
             </div>
           )}

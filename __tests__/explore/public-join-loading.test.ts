@@ -49,8 +49,19 @@ import { GET as consultationDetail } from "@/app/api/plans/consultations/[consul
 import { GET as subscriptionDetail } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
 import {
   getConsultantDetail,
+  getConsultantReviewSummary,
   getConsultantReviews,
 } from "@/lib/data/consultant-detail";
+import { GET as expertList } from "@/app/api/user/consultants/route";
+import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
+import { getSession } from "@/lib/auth-server";
+import {
+  getCuratedExperts,
+  getDefaultConsultantsPage,
+  getRecentReviews,
+  getTopExpertsInDomain,
+} from "@/lib/data/explore-experts";
+import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import {
   getFeaturedReviews,
   getHomeExperts,
@@ -252,14 +263,27 @@ it("orders each list a consumer reads first or truncates", async () => {
       }),
     );
   }
-  // The landing strip and the sign-in panel show selected reviews: 4 stars and up.
+  // The landing strip and the sign-in panel quote selected reviews: 4 stars and up,
+  // with text, and never an organisation-only plan's. All three hold at once.
   for (const call of calls.slice(1)) {
     expect(call.args).toEqual(
       expect.objectContaining({
-        where: expect.objectContaining({ rating: { gte: 4 } }),
+        where: expect.objectContaining({
+          rating: { gte: 4 },
+          AND: expect.arrayContaining([
+            { reviewDescription: { not: null } },
+            { reviewDescription: { not: "" } },
+            PUBLIC_REVIEW_WHERE,
+          ]),
+        }),
       }),
     );
   }
+
+  // A review of only spaces reaches neither list, so an empty strip is never shown.
+  rows["expertReview.findMany"] = [{ id: "r1", reviewDescription: "   " }];
+  expect(await getHomeReviews()).toEqual([]);
+  expect(await getFeaturedReviews()).toEqual([]);
 
   calls.length = 0;
   await getHomeExperts();
@@ -283,4 +307,87 @@ it("orders each list a consumer reads first or truncates", async () => {
   ]) {
     expect(org.select[list].orderBy).toEqual([{ createdAt: "asc" }, tieBreak]);
   }
+});
+
+it("every expert-level public review reader, and the profile's review count, leaves out organisation-only plans", async () => {
+  const expertId = "0190a000-0000-7000-8000-000000000001";
+  resetRecording();
+  await getConsultantDetail(expertId);
+  await getConsultantReviews(expertId);
+  await getConsultantReviewSummary(expertId);
+  await getHomeReviews();
+  await getFeaturedReviews();
+  await getRecentReviews();
+  const predicate = JSON.stringify(PUBLIC_REVIEW_WHERE);
+  const reviewReads = calls.filter((c) => c.model === "expertReview");
+  expect(reviewReads.map((c) => c.method)).toEqual([
+    "findMany",
+    "groupBy",
+    "findMany",
+    "findMany",
+    "findMany",
+  ]);
+  for (const call of reviewReads) {
+    expect(JSON.stringify(call.args.where)).toContain(predicate);
+  }
+  const detail = calls.find((c) => c.model === "expertProfile")!.args as {
+    select: { _count: { select: { reviews: { where: unknown } } } };
+  };
+  expect(JSON.stringify(detail.select._count.select.reviews.where)).toContain(
+    predicate,
+  );
+});
+
+describe("the star samples nested in an expert row", () => {
+  const EXPERT = "0190a000-0000-7000-8000-000000000001";
+  const predicate = JSON.stringify(PUBLIC_REVIEW_WHERE);
+  const readProfile = () =>
+    expertProfile(req(`/api/user/consultants/${EXPERT}`), {
+      params: Promise.resolve({ id: EXPERT }),
+    });
+  const sampleFilters = () =>
+    calls
+      .filter((c) => c.model === "expertProfile")
+      .map((c) => {
+        const { select, include } = c.args as Record<
+          "select" | "include",
+          { reviews?: { where: unknown } } | undefined
+        >;
+        return (select ?? include)?.reviews?.where;
+      })
+      .filter(Boolean);
+
+  beforeEach(() => {
+    resetRecording();
+    rows["expertProfile.findUnique"] = {
+      userId: "owner",
+      verificationStatus: "VERIFIED",
+    };
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["home expert cards", () => getHomeExperts()],
+    ["curated expert rows", () => getCuratedExperts("rating")],
+    ["a category's top experts", () => getTopExpertsInDomain("d1")],
+    [
+      "the default expert page",
+      () => getDefaultConsultantsPage("recommended", 10),
+    ],
+    [
+      "the filtered expert list route",
+      () => expertList(req("/api/user/consultants?search=design")),
+    ],
+    ["the expert profile route, signed out", readProfile],
+  ])("%s leave out organisation-only plans", async (_name, read) => {
+    await read();
+    const filters = sampleFilters();
+    expect(filters).toHaveLength(1);
+    expect(JSON.stringify(filters[0])).toContain(predicate);
+  });
+
+  it("the expert's own profile read keeps every live review", async () => {
+    (getSession as jest.Mock).mockResolvedValueOnce({ user: { id: "owner" } });
+    await readProfile();
+    expect(sampleFilters()).toEqual([{ deletedAt: null }]);
+  });
 });

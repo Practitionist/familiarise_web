@@ -7,6 +7,7 @@
 
 import type { AppointmentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
+import type { RequestDeadline } from "@/lib/api/request-budget";
 import type { ApprovalLock } from "@/utils/appointmentlock";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
@@ -114,14 +115,8 @@ export interface AllocationRequest {
    */
   allowPartial?: boolean;
   /**
-   * #1206 — place ONLY the sessions an earlier partial allocation left
-   * unplaced, treating every confirmed appointment as fixed. Off by default
-   * because the ordinary auto path is a re-plan: it deletes what exists and
-   * lays the whole schedule out again. That is right for a reschedule and
-   * catastrophic for an event whose earlier sessions are already booked and
-   * paid. Honoured only for a recurring event that already has confirmed
-   * sessions and no reschedule in flight; every other shape falls through to
-   * today's behaviour unchanged.
+   * Add to the confirmed sessions instead of re-planning. The server derives it for a mentorship and
+   * an unsold class; only an append to a sold class, or beyond the plan's total, needs the flag.
    */
   topUp?: boolean;
   /**
@@ -150,12 +145,17 @@ export interface AllocationRequest {
   actorUserId?: string | null;
   /** Manual mode: run every check before the locks' write and stop; nothing is written. */
   checkOnly?: boolean;
+  /**
+   * The caller's request deadline: every lock wait, the search and the write
+   * end by it. Absent, the budget runs from the allocator's own entry.
+   */
+  deadline?: RequestDeadline;
 }
 
 /** The per-call extras every allocation mode threads into its transaction. */
 export type AllocationTxOptions = Pick<
   AllocationRequest,
-  "approvableFrom" | "inTx" | "actorUserId" | "checkOnly"
+  "approvableFrom" | "inTx" | "actorUserId" | "checkOnly" | "deadline"
 > & {
   /** The `reason` the approval's history row records (`scheduleReason`). */
   historyReason?: string;
@@ -299,7 +299,10 @@ export interface AllocationResult {
    * COULD have placed. Zero means offering a partial allocation is pointless.
    */
   placeableSessions?: number;
-  /** On TIMES_TAKEN: the 30-minute interval starts (ISO) another writer holds. */
+  /**
+   * The picked 30-minute interval starts (ISO) that are not free: held by
+   * another writer on TIMES_TAKEN, already booked on a pre-save refusal.
+   */
   takenSlotStarts?: string[];
   /** On ALLOCATION_RACE: when a retry may succeed. */
   retryAfterSeconds?: number;

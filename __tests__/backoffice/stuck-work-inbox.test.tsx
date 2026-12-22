@@ -457,7 +457,7 @@ describe("the tab", () => {
     await queueCard(/^Emails that failed or are overdue \(60\)/);
     await queueCard(/^Disputes inside their response window \(2\)/);
     await queueCard(/^Gateway webhooks not processed \(2\)/);
-    await queueCard(/^Captures no booking can take \(1\)/);
+    await queueCard(/^Captures no booking or invoice can take \(1\)/);
     expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(4);
     expect(screen.queryByText(/Refunds the bookings owe/)).toBeNull();
     expect(screen.queryByText("Nothing is stuck.")).toBeNull();
@@ -681,7 +681,7 @@ describe("the tab", () => {
 
   it("keeps Refund to source on a parked capture", async () => {
     renderBacklog();
-    const parked = await queueCard(/^Captures no booking can take/);
+    const parked = await queueCard(/^Captures no booking or invoice can take/);
     expect(
       parked.getAllByRole("button", { name: "Refund to source" }).length,
     ).toBeGreaterThan(0);

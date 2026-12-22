@@ -1,10 +1,7 @@
 // AUTO mode. Owns its whole envelope: consultant then consultee lock, reads
 // and search outside the write transaction, the short write, then release.
 
-import prisma, {
-  ALLOCATION_TX_MAX_WAIT_MS,
-  ALLOCATION_TX_TIMEOUT_MS,
-} from "@/lib/prisma";
+import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
   AllocationResult,
@@ -17,7 +14,6 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  ALLOCATOR_LOCK_RETRY_CONFIG,
   lockConsulteeBooking,
   renewConsulteeBooking,
   unlockConsulteeBooking,
@@ -27,7 +23,6 @@ import {
   type SlotBatchGrant,
 } from "@/utils/appointmentlock";
 import {
-  ALLOCATION_SLOT_BATCH_TTL_MS,
   AllocationRaceError,
   MAX_ALLOCATION_RESEARCHES,
   allocationBatchEntries,
@@ -89,15 +84,22 @@ import {
 } from "@/lib/booking/allocation/collaborators";
 import { findAvailableSlots } from "@/lib/booking/allocation/search/find-available-slots";
 import { assertSlotsStillPublished } from "@/lib/booking/allocation/coverage";
-import { ALLOCATOR_SEARCH_TIME_BUDGET_MS } from "@/lib/booking/allocation/search/constants";
 import { createSearchBudget } from "@/utils/scheduling-engine/availability-search";
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
 import { deleteExistingAppointments } from "@/lib/booking/allocation/commit/release-tentative";
+import { numberClassSessionsInTx } from "@/lib/booking/allocation/commit/number-class-sessions";
 import {
   reconnectEnrolledUsers,
   collectEventParticipantIds,
 } from "@/lib/booking/allocation/commit/reconnect-enrolled";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
+import {
+  ALLOCATION_GRANT_TTL_MS,
+  ALLOCATION_WRITE,
+  allocationDeadline,
+  allocatorLockWait,
+  searchBudgetMs,
+} from "@/lib/booking/allocation/budget";
 
 export async function autoAllocate(
   eventType: EventType,
@@ -146,7 +148,13 @@ export async function autoAllocate(
   }
 
   // Acquire consultant-level distributed lock before the transaction
-  const lock = await lockAutoAllocate(consultantProfileId);
+  // One deadline for this run: every lock wait, the search and the write end by it.
+  const deadline = allocationDeadline(txOptions.deadline);
+  const lock = await lockAutoAllocate(
+    consultantProfileId,
+    ALLOCATION_GRANT_TTL_MS,
+    allocatorLockWait(deadline),
+  );
   // Lock order: consultant → consultee → slot batch. The consultee key (one
   // person is never booked with two experts at once) is held only from the
   // batch to the write, so the buyer's own checkout is never refused while a
@@ -256,6 +264,7 @@ export async function autoAllocate(
       existingNonTentativeSlotCount,
       isReschedule,
       topUp,
+      { config, slotsPerCall, pickedAtoms: null },
     );
 
     const topUpPlanSessions = isTopUp
@@ -401,9 +410,9 @@ export async function autoAllocate(
       consulteeUserId,
     });
     const heldSlotStarts: string[] = [];
-    // One search budget for the first search and every re-search, so the
-    // whole request stays inside the edge limit however often it re-searches.
-    const searchBudget = createSearchBudget(ALLOCATOR_SEARCH_TIME_BUDGET_MS);
+    // One search budget for the first search and every re-search, cut from
+    // what the request has left, so no re-search starts the write could not follow.
+    const searchBudget = createSearchBudget(searchBudgetMs(deadline));
     let selectedSlots: Date[];
     let validation: Awaited<ReturnType<ScheduleValidationService["validate"]>>;
     for (let research = 0; ; research++) {
@@ -475,14 +484,14 @@ export async function autoAllocate(
       if (consulteeLockUserId) {
         consulteeLock = await lockConsulteeBooking(
           consulteeLockUserId,
-          undefined,
-          ALLOCATOR_LOCK_RETRY_CONFIG,
+          ALLOCATION_GRANT_TTL_MS,
+          allocatorLockWait(deadline),
         );
       }
       // Never waits: a held time is excluded and searched around instead.
       const batch = await tryLockSlotBatch(
         allocationBatchEntries(selectedSlots, batchProfiles),
-        ALLOCATION_SLOT_BATCH_TTL_MS,
+        ALLOCATION_GRANT_TTL_MS,
       );
       if (batch.ok) {
         slotGrant = batch.grant;
@@ -547,8 +556,8 @@ export async function autoAllocate(
         // and before any read of the team, so a co-host accept and this write
         // queue on one plan.
         await lockPlanForAllocation(tx, eventType, planId, batchProfiles);
-        // A sold webinar or class is re-timed, never re-planned.
-        if (!isTopUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
+        // A sold webinar or class takes only a top-up the request asks for.
+        if (!topUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
         // #1766 — a stale tab must not append a second cycle: re-count the
         // held sessions under the advisory lock before writing.
         if (isTopUp) {
@@ -657,6 +666,12 @@ export async function autoAllocate(
           { isReschedule, freedWindows }, // #1780 decision 9 — moves
         );
 
+        // A class is numbered in date order after every save; the numbering
+        // step itself leaves a class that ever had a learner seat alone.
+        if (eventType === "class") {
+          await numberClassSessionsInTx(tx, appointments[0]);
+        }
+
         // Reconnect enrolled users to new slots (for group events like classes)
         if (enrolledUserIds.length > 0) {
           await reconnectEnrolledUsers(
@@ -732,11 +747,10 @@ export async function autoAllocate(
         };
       },
       {
-        maxWait: ALLOCATION_TX_MAX_WAIT_MS,
-        timeout: ALLOCATION_TX_TIMEOUT_MS,
+        budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock);
+          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },

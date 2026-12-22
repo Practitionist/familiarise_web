@@ -84,7 +84,7 @@ describe("Stream Chat Types", () => {
 
     // NOTE: the two blocks below are the same decoy shape — they assert against
     // locally-declared lambdas rather than production code. Left as-is only
-    // because neither `getChannelId` (private to event-channel.action.ts) nor
+    // because neither an event channel id builder nor
     // the type-inference logic has an exported equivalent to call. Anything
     // relying on them for regression cover should not.
     it("should generate event channel IDs", () => {

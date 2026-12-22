@@ -1,8 +1,8 @@
 /**
  * GET  /api/admin/fee-schedules — the take-rate schedule history, paged, the active rates and one
  * session priced at them (STAFF + ADMIN).
- * POST /api/admin/fee-schedules — ADMIN proposes a schedule; another ADMIN approves it (a sole
- * ADMIN may approve their own after 24 hours).
+ * POST /api/admin/fee-schedules — ADMIN proposes a schedule; any ADMIN, its author included,
+ * approves it at once after typing APPROVE.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";

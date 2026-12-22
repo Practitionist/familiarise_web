@@ -19,8 +19,15 @@ import {
   allowsAgreedShortNotice,
   rescheduleReleasable,
 } from "@/lib/booking/reschedule-proposals";
-import { newTimeDoor } from "@/lib/appointments/new-time-door";
-import { isConfirmedStatus, isInactiveStatus } from "@/lib/appointments/status";
+import {
+  allocatePageHref,
+  newTimeDoor,
+} from "@/lib/appointments/new-time-door";
+import {
+  isApprovedStatus,
+  isConfirmedStatus,
+  isInactiveStatus,
+} from "@/lib/appointments/status";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { rescheduleStatusOk } from "@/lib/appointments/consultee-affordances";
 import type { ConsultantTrialLike } from "@/lib/appointments/map-consultant";
@@ -109,6 +116,21 @@ function canOfferTimings(vm: AppointmentVM, timingsOk: boolean): boolean {
   );
 }
 
+/**
+ * "Schedule remaining sessions": an approved mentorship whose open plan week
+ * has room, for the plan's own expert, as the allocate page admits it.
+ */
+function canPlaceRemaining(vm: AppointmentVM, consultantId: string): boolean {
+  return (
+    vm.kind === "MENTORSHIP" &&
+    isApprovedStatus(vm.status) &&
+    vm.bucket !== "cancelled" &&
+    vm.needsActionReason !== "NEEDS_RESCHEDULING" &&
+    vm.expertProfileId === consultantId &&
+    (vm.sessionsToPlace ?? 0) > 0
+  );
+}
+
 function canOfferReschedule(
   vm: AppointmentVM,
   lifecycleOk: boolean,
@@ -156,9 +178,15 @@ function canOfferDocuments(vm: AppointmentVM): boolean {
   );
 }
 
+/** The expert's adapter, with the clock tick its time-gated actions read. */
+export type ConsultantAppointmentsAdapter = AppointmentActionAdapter & {
+  /** The list maps its rows at this instant, so rows and actions agree on the time. */
+  now: Date;
+};
+
 export function useConsultantAppointmentsAdapter(
   consultantId: string,
-): AppointmentActionAdapter {
+): ConsultantAppointmentsAdapter {
   const router = useRouter();
   const joinMeeting = useLazyJoinMeeting();
   const now = useNowTick();
@@ -314,7 +342,18 @@ export function useConsultantAppointmentsAdapter(
     if (!navigating) setJoiningId(null);
   };
 
+  /**
+   * Where Timings leads: the timings page plans a webinar or class; a
+   * consultation or mentorship gets its times on the allocate page.
+   */
   const timingsHref = (vm: AppointmentVM): string | null => {
+    if (vm.kind === "CONSULTATION" || vm.kind === "MENTORSHIP") {
+      return allocatePageHref({
+        consultantId,
+        consultationId: vm.raw.appointment?.consultationId,
+        mentorshipId: vm.raw.appointment?.mentorshipId,
+      });
+    }
     const targetId =
       vm.id.startsWith("unscheduled-class-") ||
       vm.id.startsWith("unscheduled-webinar-")
@@ -322,12 +361,6 @@ export function useConsultantAppointmentsAdapter(
         : vm.appointmentId;
     if (!targetId) return null;
     return `/dashboard/consultant/${consultantId}/appointments/${targetId}/timings`;
-  };
-
-  const openTimings = (vm: AppointmentVM) => {
-    const href = timingsHref(vm);
-    if (!href) return;
-    router.push(href);
   };
 
   const trialJoinable = (vm: AppointmentVM) => {
@@ -392,11 +425,14 @@ export function useConsultantAppointmentsAdapter(
       vm.raw.liveSeats ?? 0,
     );
 
-    if (lifecycleOk && canOfferTimings(vm, timingsOk)) {
+    const timingsTarget =
+      lifecycleOk && canOfferTimings(vm, timingsOk) ? timingsHref(vm) : null;
+    if (timingsTarget) {
       items.push({
         key: "timings",
         label: "Timings",
-        onClick: () => openTimings(vm),
+        href: timingsTarget,
+        onClick: () => router.push(timingsTarget),
       });
     }
     const participantsUrl =
@@ -467,6 +503,22 @@ export function useConsultantAppointmentsAdapter(
         label: next.label,
         href: next.href,
         onClick: () => router.push(next.href),
+      });
+    }
+    // Never beside Timings, which leads a mentorship to the same page.
+    const placeHref =
+      !timingsTarget && !opsHref && canPlaceRemaining(vm, consultantId)
+        ? allocatePageHref({
+            consultantId,
+            mentorshipId: vm.raw.appointment?.mentorshipId,
+          })
+        : null;
+    if (placeHref) {
+      items.push({
+        key: "place-remaining",
+        label: "Schedule remaining sessions",
+        href: placeHref,
+        onClick: () => router.push(placeHref),
       });
     }
     if (canOfferRetime(vm, lifecycleOk, inactive, rawOccurrences)) {
@@ -571,6 +623,7 @@ export function useConsultantAppointmentsAdapter(
 
   return {
     role: "consultant",
+    now,
     detailHref: (vm) =>
       vm.appointmentId
         ? `/dashboard/consultant/${consultantId}/appointments/${vm.appointmentId}`

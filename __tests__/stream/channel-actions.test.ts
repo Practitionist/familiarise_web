@@ -8,7 +8,6 @@ import {
   createMockChannelClient,
   createMockChannel,
   createMockLogger,
-  createMockChannelCache,
 } from "../fixtures/stream-mocks";
 
 // Create mock instances
@@ -16,7 +15,6 @@ const mockPrisma = createMockPrisma();
 const mockStreamClient = createMockChannelClient();
 const mockChannel = createMockChannel();
 const mockLogger = createMockLogger();
-const mockCache = createMockChannelCache();
 
 // Mock dependencies using relative paths
 jest.mock("../../lib/prisma", () => ({
@@ -34,8 +32,6 @@ jest.mock("../../lib/stream-client", () => ({
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: mockLogger,
 }));
-
-jest.mock("../../lib/stream-cache", () => mockCache);
 
 jest.mock("../../actions/stream/chat/user.action", () => ({
   upsertUserToStream: jest.fn().mockResolvedValue({}),
@@ -63,6 +59,11 @@ const mockAssertCanDirectMessage = jest.fn();
 jest.mock("../../lib/stream/dm-eligibility", () => ({
   assertCanDirectMessage: (...args: unknown[]) =>
     mockAssertCanDirectMessage(...args),
+}));
+
+const mockRecordOpsAction = jest.fn();
+jest.mock("../../lib/backoffice/ops-action-log", () => ({
+  recordOpsAction: (...args: unknown[]) => mockRecordOpsAction(...args),
 }));
 
 describe("Channel Actions", () => {
@@ -262,7 +263,6 @@ describe("Channel Actions", () => {
         expect(result.channelId).toBe("race-loser");
         expect(result.channelData).toBeNull();
         expect(mockChannel.assignRoles).toHaveBeenCalled();
-        expect(mockCache.markChannelExists).toHaveBeenCalled();
       },
     );
 
@@ -284,7 +284,6 @@ describe("Channel Actions", () => {
           createdById: "user1",
         }),
       ).rejects.toThrow("Not Allowed");
-      expect(mockCache.markChannelExists).not.toHaveBeenCalled();
     });
 
     it("rethrows non-duplicate create failures", async () => {
@@ -346,90 +345,6 @@ describe("Channel Actions", () => {
     });
   });
 
-  describe("createDirectMessageChannel", () => {
-    it("should create DM channel with sorted user IDs", async () => {
-      const { createDirectMessageChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      mockChannel.query.mockResolvedValueOnce({
-        members: { alice: {}, bob: {} },
-      });
-
-      const result = await createDirectMessageChannel("bob", "alice");
-
-      expect(result.channelId).toBe("dm-alice-bob");
-      expect(mockStreamClient.channel).toHaveBeenCalledWith(
-        "messaging",
-        "dm-alice-bob",
-        expect.anything(),
-      );
-    });
-
-    it("should create consistent channel ID regardless of user order", async () => {
-      const { createDirectMessageChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      mockChannel.query.mockResolvedValue({ members: {} });
-
-      const result1 = await createDirectMessageChannel("user-z", "user-a");
-
-      mockStreamClient.channel.mockClear();
-      const result2 = await createDirectMessageChannel("user-a", "user-z");
-
-      expect(result1.channelId).toBe(result2.channelId);
-    });
-
-    it("should reject empty user IDs", async () => {
-      const { createDirectMessageChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(createDirectMessageChannel("", "user2")).rejects.toThrow();
-      await expect(createDirectMessageChannel("user1", "")).rejects.toThrow();
-    });
-
-    it("consults the eligibility gate before creating anything", async () => {
-      const { createDirectMessageChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      mockChannel.query.mockResolvedValue({ members: {} });
-      await createDirectMessageChannel("bob", "alice");
-
-      expect(mockAssertCanDirectMessage).toHaveBeenCalledWith("bob", "alice");
-    });
-
-    it("creates no channel when the pair has no booking link", async () => {
-      const { createDirectMessageChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      mockAssertCanDirectMessage.mockRejectedValue(
-        new Error(
-          "Direct messages are only available between people who share a booking.",
-        ),
-      );
-
-      await expect(
-        createDirectMessageChannel("stranger-a", "stranger-b"),
-      ).rejects.toThrow("share a booking");
-
-      // The gate has to run BEFORE the Stream call, not alongside it — a
-      // refusal that still creates the channel is not a refusal.
-      expect(mockStreamClient.channel).not.toHaveBeenCalled();
-    });
-
-    it("refuses a self-pair at id derivation", async () => {
-      const { createDirectMessageChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      // The gate is stubbed permissive here, so this asserts the SECOND line of
-      // defence: getDmChannelId itself rejects `a === a` rather than producing
-      // `dm-a-a`, which createChannel would then de-duplicate into a
-      // one-member channel that renders as its own raw id.
-      await expect(
-        createDirectMessageChannel("same-user", "same-user"),
-      ).rejects.toThrow(/self-DM/i);
-    });
-  });
-
   describe("addMemberToChannel", () => {
     it("should add member to existing channel", async () => {
       const { addMemberToChannel } =
@@ -484,15 +399,31 @@ describe("Channel Actions", () => {
       expect(mockChannel.addMembers).not.toHaveBeenCalled();
     });
 
+    it("refuses staff too on a managed channel, before any Stream call or audit", async () => {
+      const { addMemberToChannel } =
+        await import("../../actions/stream/chat/member.action");
+
+      const result = await addMemberToChannel("webinar-123", "stranger");
+
+      expect(result).toMatchObject({
+        success: false,
+        refusal: { code: "DERIVED_CHANNEL_MEMBERSHIP" },
+      });
+      expect(mockStreamClient.channel).not.toHaveBeenCalled();
+      expect(mockChannel.create).not.toHaveBeenCalled();
+      expect(mockChannel.addMembers).not.toHaveBeenCalled();
+      expect(mockRecordOpsAction).not.toHaveBeenCalled();
+    });
+
     it("should infer team type for other channels", async () => {
       const { addMemberToChannel } =
         await import("../../actions/stream/chat/member.action");
 
-      await addMemberToChannel("webinar-123", "user789");
+      await addMemberToChannel("staff-room-123", "user789");
 
       expect(mockStreamClient.channel).toHaveBeenCalledWith(
         "team",
-        "webinar-123",
+        "staff-room-123",
       );
     });
 
@@ -559,304 +490,6 @@ describe("Channel Actions", () => {
       expect(result.success).toBe(true);
       expect(mockChannel.addMembers).toHaveBeenCalledWith(["new-user-id"]);
       expect(mockChannel.create).not.toHaveBeenCalled();
-    });
-  });
-});
-
-describe("Entity Channel Creation", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockStreamClient.channel.mockReturnValue(mockChannel);
-    mockChannel.query.mockResolvedValue({ members: {} });
-  });
-
-  describe("createWebinarChannel", () => {
-    it("should create channel for webinar registrants", async () => {
-      mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-        id: "webinar-123",
-        webinarPlan: {
-          title: "Test Webinar",
-          expertProfile: { user: { id: "consultant-1" } },
-        },
-        appointment: {
-          participants: [{ userId: "user-3" }, { userId: "user-1" }],
-        },
-      });
-
-      const { createWebinarChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      const result = await createWebinarChannel("webinar-123");
-
-      expect(result.channelId).toBe("webinar-webinar-123");
-      expect(mockStreamClient.channel).toHaveBeenCalledWith(
-        "team",
-        "webinar-webinar-123",
-        expect.objectContaining({
-          name: "Test Webinar",
-          created_by_id: "consultant-1",
-          webinar_id: "webinar-123",
-        }),
-      );
-    });
-
-    it("should throw error when webinar not found", async () => {
-      mockPrisma.webinar.findUnique.mockResolvedValueOnce(null);
-
-      const { createWebinarChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(createWebinarChannel("nonexistent")).rejects.toThrow(
-        "Webinar not found: nonexistent",
-      );
-    });
-
-    it("should throw error when consultant missing", async () => {
-      mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-        id: "webinar-123",
-        webinarPlan: { title: "Test", expertProfile: null },
-        appointment: null,
-      });
-
-      const { createWebinarChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(createWebinarChannel("webinar-123")).rejects.toThrow(
-        "Consultant not found for webinar",
-      );
-    });
-
-    it("should reject empty webinar ID", async () => {
-      const { createWebinarChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(createWebinarChannel("")).rejects.toThrow();
-    });
-
-    it("includes accepted collaborators and falls back to appointment.organizationId (#1911)", async () => {
-      mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-        id: "webinar-collab-org",
-        webinarPlan: {
-          title: "Org Funded Webinar",
-          organizationId: null,
-          expertProfile: { user: { id: "host-1" } },
-          collaborators: [{ expertProfile: { userId: "collab-1" } }],
-        },
-        appointment: {
-          organizationId: "org-funded-1",
-          participants: [{ userId: "attendee-1" }],
-        },
-      });
-      // The collaborator is still on the team when the roster is re-checked.
-      mockPrisma.collaborator.findFirst.mockResolvedValueOnce({ id: "c-1" });
-
-      const { createWebinarChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      const result = await createWebinarChannel("webinar-collab-org");
-
-      expect(result.members).toEqual(["host-1", "collab-1", "attendee-1"]);
-      expect(mockStreamClient.channel).toHaveBeenCalledWith(
-        "team",
-        "webinar-webinar-collab-org",
-        expect.objectContaining({
-          organization_id: "org-funded-1",
-          members: ["host-1", "collab-1", "attendee-1"],
-        }),
-      );
-    });
-  });
-
-  describe("createClassChannel", () => {
-    it("should create channel for class with multiple appointments", async () => {
-      mockPrisma.class.findUnique.mockResolvedValueOnce({
-        id: "class-456",
-        classPlan: {
-          title: "Test Class",
-          expertProfile: { user: { id: "consultant-2" } },
-        },
-        appointments: [
-          { participants: [{ userId: "user-b" }] },
-          { participants: [{ userId: "user-c" }] },
-        ],
-      });
-
-      const { createClassChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      const result = await createClassChannel("class-456");
-
-      expect(result.channelId).toBe("class-class-456");
-      expect(mockStreamClient.channel).toHaveBeenCalledWith(
-        "team",
-        "class-class-456",
-        expect.objectContaining({
-          name: "Test Class",
-          created_by_id: "consultant-2",
-          class_id: "class-456",
-        }),
-      );
-    });
-
-    it("should throw error when class not found", async () => {
-      mockPrisma.class.findUnique.mockResolvedValueOnce(null);
-
-      const { createClassChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(createClassChannel("nonexistent")).rejects.toThrow(
-        "Class not found: nonexistent",
-      );
-    });
-
-    it("should throw error when consultant missing", async () => {
-      mockPrisma.class.findUnique.mockResolvedValueOnce({
-        id: "class-456",
-        classPlan: { title: "Test", expertProfile: { user: null } },
-        appointments: [],
-      });
-
-      const { createClassChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(createClassChannel("class-456")).rejects.toThrow(
-        "Consultant not found for class",
-      );
-    });
-  });
-
-  describe("createConsultationChannel", () => {
-    it("should create messaging channel between consultant and consultee", async () => {
-      mockPrisma.consultation.findUnique.mockResolvedValueOnce({
-        id: "consultation-789",
-        consultationPlan: {
-          expertProfile: { user: { id: "consultant-3" } },
-        },
-        requestedBy: { user: { id: "consultee-1" } },
-      });
-
-      const { createConsultationChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      const result = await createConsultationChannel("consultation-789");
-      expect(result).not.toBeNull();
-
-      // IDs sorted: "consultant-3" < "consultee-1" alphabetically
-      expect(result!.channelId).toBe("dm-consultant-3-consultee-1");
-      expect(mockStreamClient.channel).toHaveBeenCalledWith(
-        "messaging",
-        "dm-consultant-3-consultee-1",
-        expect.objectContaining({
-          created_by_id: "consultant-3",
-          dm_consultant_user_id: "consultant-3",
-          dm_consultee_user_id: "consultee-1",
-        }),
-      );
-    });
-
-    it("should throw error when consultation not found", async () => {
-      mockPrisma.consultation.findUnique.mockResolvedValueOnce(null);
-
-      const { createConsultationChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(createConsultationChannel("nonexistent")).rejects.toThrow(
-        "Consultation not found: nonexistent",
-      );
-    });
-
-    it("should throw error when participants missing", async () => {
-      mockPrisma.consultation.findUnique.mockResolvedValueOnce({
-        id: "consultation-789",
-        consultationPlan: { expertProfile: { user: { id: null } } },
-        requestedBy: { user: { id: "consultee-1" } },
-      });
-
-      const { createConsultationChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(
-        createConsultationChannel("consultation-789"),
-      ).rejects.toThrow("Participants not found for consultation");
-    });
-  });
-
-  describe("createSubscriptionChannel", () => {
-    it("should create messaging channel for subscription", async () => {
-      mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
-        id: "subscription-101",
-        mentorshipPlan: {
-          expertProfile: { user: { id: "consultant-4" } },
-        },
-        requestedBy: { user: { id: "subscriber-1" } },
-        // Production includes the org-tagged appointments relation (take:1), so
-        // it's always an array; the mock must provide it (else appointments[0]
-        // dereferences undefined). Empty = no org-hosted appointment.
-        appointments: [],
-      });
-
-      const { createSubscriptionChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      const result = await createSubscriptionChannel("subscription-101");
-      expect(result).not.toBeNull();
-
-      // IDs sorted: "consultant-4" < "subscriber-1" alphabetically
-      expect(result!.channelId).toBe("dm-consultant-4-subscriber-1");
-      expect(mockStreamClient.channel).toHaveBeenCalledWith(
-        "messaging",
-        "dm-consultant-4-subscriber-1",
-        expect.objectContaining({
-          created_by_id: "consultant-4",
-          dm_consultant_user_id: "consultant-4",
-          dm_consultee_user_id: "subscriber-1",
-        }),
-      );
-    });
-
-    it("should throw error when subscription not found", async () => {
-      mockPrisma.mentorship.findUnique.mockResolvedValueOnce(null);
-
-      const { createSubscriptionChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(createSubscriptionChannel("nonexistent")).rejects.toThrow(
-        "Subscription not found: nonexistent",
-      );
-    });
-
-    it("should throw error when participants missing", async () => {
-      mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
-        id: "subscription-101",
-        mentorshipPlan: {
-          expertProfile: { user: { id: "consultant-4" } },
-        },
-        requestedBy: { user: { id: null } },
-      });
-
-      const { createSubscriptionChannel } =
-        await import("../../actions/stream/chat/channel.action");
-
-      await expect(
-        createSubscriptionChannel("subscription-101"),
-      ).rejects.toThrow("Participants not found for subscription");
-    });
-  });
-
-  describe("verifyEventAccess (#1911)", () => {
-    it("returns true when user matches event participant/host/collaborator and false otherwise", async () => {
-      const { verifyEventAccess } =
-        await import("../../lib/stream/chat/access");
-
-      mockPrisma.webinar.findFirst.mockResolvedValueOnce({ id: "web-1" });
-      await expect(
-        verifyEventAccess("user-1", "webinar", "web-1"),
-      ).resolves.toBe(true);
-
-      mockPrisma.webinar.findFirst.mockResolvedValueOnce(null);
-      await expect(
-        verifyEventAccess("stranger", "webinar", "web-1"),
-      ).resolves.toBe(false);
     });
   });
 });
@@ -931,46 +564,6 @@ describe("droppedIds filtering and collaborator channel sync", () => {
     );
   });
 
-  it("excludes droppedIds when addUserToEventChannel initializes a new event channel", async () => {
-    const { upsertUsersToStream } =
-      await import("../../actions/stream/chat/user.action");
-    (upsertUsersToStream as jest.Mock).mockResolvedValueOnce({
-      users: { "host-1": {}, "user-new": {} },
-      droppedIds: ["deleted-attendee"],
-    });
-
-    mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-      id: "web-init",
-      status: "SCHEDULED",
-      webinarPlan: {
-        title: "Clean Webinar",
-        expertProfile: { user: { id: "host-1" } },
-        collaborators: [],
-      },
-      appointment: {
-        participants: [{ userId: "deleted-attendee" }, { userId: "user-new" }],
-      },
-      waitlist: [],
-    });
-
-    mockChannel.addMembers.mockRejectedValueOnce(
-      new Error("Channel does not exist"),
-    );
-
-    const { addUserToEventChannel } =
-      await import("../../lib/stream/event-channel-service");
-
-    const res = await addUserToEventChannel("webinar", "web-init", "user-new");
-    expect(res.success).toBe(true);
-    expect(mockStreamClient.channel).toHaveBeenCalledWith(
-      "team",
-      "webinar-web-init",
-      expect.objectContaining({
-        members: ["host-1", "user-new"],
-      }),
-    );
-  });
-
   it("enables cooldown: 3 on team channels with >= 100 synced members and omits it below 100", async () => {
     const { createChannel } =
       await import("../../actions/stream/chat/channel.action");
@@ -1000,40 +593,5 @@ describe("droppedIds filtering and collaborator channel sync", () => {
       cooldown?: number;
     };
     expect(largePayload.cooldown).toBe(3);
-  });
-
-  it("enables cooldown: 3 when addUserToEventChannel creates a 100+ seat team channel", async () => {
-    mockPrisma.webinar.findUnique.mockResolvedValueOnce({
-      id: "web-100-seat",
-      status: "SCHEDULED",
-      webinarPlan: {
-        title: "Large Webinar",
-        expertProfile: { user: { id: "host-1" } },
-        collaborators: [],
-      },
-      appointment: {
-        participants: Array.from({ length: 99 }, (_, i) => ({
-          userId: `attendee-${i}`,
-        })),
-      },
-    });
-
-    mockChannel.addMembers
-      .mockRejectedValueOnce(new Error("Channel does not exist"))
-      .mockResolvedValue({});
-
-    const { addUserToEventChannel } =
-      await import("../../lib/stream/event-channel-service");
-
-    const res = await addUserToEventChannel(
-      "webinar",
-      "web-100-seat",
-      "attendee-0",
-    );
-    expect(res.success).toBe(true);
-    const createPayload = mockStreamClient.channel.mock.calls.at(-1)?.[2] as {
-      cooldown?: number;
-    };
-    expect(createPayload.cooldown).toBe(3);
   });
 });

@@ -83,7 +83,9 @@ A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's singl
 **Probe further:**
 
 - Does the public page explain late join before checkout (the editor's "A late joiner pays only for the sessions left.")?
-- Shift session 3 into the past while B4's checkout page is open, then pay: 409 `CLASS_PRICE_CHANGED`, "A session of this batch started while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged."
+- Set `lateJoinUntilSession = 4` so the batch stays open, then shift session 3 into the past while B4's checkout page is open (it shows "Sessions 3–8 of 8") and pay: 409 `CLASS_PRICE_CHANGED`, "The sessions on offer for this batch changed while you were checking out. Please check the sessions and the price, then confirm again. You have not been charged." No seat, no `Payment` row and no gateway order exist for B4. The page reads the plan again without a reload: the details show "Sessions 4–8 of 8", the price drops to ₹625 (+ tax), and a notice says "The sessions on offer changed. Check the sessions and the price, then confirm again. You have not been charged." Pay again: the seat stores `sessionsSold = [4,5,6,7,8]`. With the cutoff left at 3 the same shift closes enrolment instead (CL-32).
+- Same count, different sessions (hand-set, cutoff 4): swap one sold session number for another while the page is open, for example a voided session's verdict confirmed against the host, so its miss becomes owed and is sold again, while the next session starts. The count and the total are unchanged, and checkout still answers 409 `CLASS_PRICE_CHANGED`; the seat is sold only after the page shows the new numbers.
+- A make-up alone does not refuse: place the make-up of a missed session the page already showed as sold, then pay. The seat is sold with the same numbers.
 
 ## CL-32 — Enrolment closes after the cutoff
 

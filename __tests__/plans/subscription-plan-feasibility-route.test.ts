@@ -25,6 +25,13 @@ jest.mock("../../lib/booking/plan-demand", () => ({
   ...jest.requireActual("../../lib/booking/plan-demand"),
   planBuyBlockedFor: (...a: unknown[]) => mockPlanBuyBlockedFor(...(a as [])),
 }));
+const mockOwnOpenSubscriptionIds = jest.fn(
+  async (..._checkout: unknown[]): Promise<string[]> => [],
+);
+jest.mock("../../lib/payments/checkout/own-open-order", () => ({
+  ownOpenSubscriptionIdsForCheckout: (...a: unknown[]) =>
+    mockOwnOpenSubscriptionIds(...a),
+}));
 jest.mock("../../lib/booking/feasibility", () => {
   const actual = jest.requireActual("../../lib/booking/feasibility");
   return { ...actual, assessExpertFeasibility: jest.fn() };
@@ -141,6 +148,30 @@ it("tells a buyer the expert's plan-client limit turns them away, before they pa
     expect.anything(),
     "profile-1",
     "buyer",
+  );
+});
+
+it("leaves the buyer's own open checkout for this plan out of the expert's demand, as checkout does", async () => {
+  (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+    verdict: "ok",
+    weeks: [week(3), week(3), week(3), week(3)],
+    longestWindowMinutes: 240,
+    bestWeekPublishedSessions: 5,
+    reasons: [],
+  });
+  mockOwnOpenSubscriptionIds.mockResolvedValueOnce(["sub-own-open"]);
+  const res = await read("?startsAt=2026-11-16T00:00:00.000Z");
+  expect(res.status).toBe(200);
+  expect(mockOwnOpenSubscriptionIds).toHaveBeenCalledWith("buyer", {
+    planId: "plan-1",
+    schedulingPeriodStartsAt: "2026-11-16T00:00:00.000Z",
+    renewsSubscriptionId: undefined,
+  });
+  expect(assessExpertFeasibility).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      planDemand: { excludeSubscriptionIds: ["sub-own-open"] },
+    }),
   );
 });
 

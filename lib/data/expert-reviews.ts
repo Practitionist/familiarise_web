@@ -1,4 +1,4 @@
-/** The public review list of an expert, newest first in keyset pages, and the counts its header shows. */
+/** A public review list (an expert's, or a class or webinar plan's), newest first in keyset pages, and the counts its header shows. */
 import type { Prisma } from "@prisma/client";
 import type { PrismaLike } from "@/lib/prisma";
 import {
@@ -28,8 +28,10 @@ export interface PublicReviewsPage {
 const STARS: ReadonlySet<number> = new Set(STAR_VALUES);
 const isStar = (rating: number): rating is StarValue => STARS.has(rating);
 
-export interface ExpertReviewSummary {
+export interface PublicReviewSummary {
   breakdown: StarBreakdown;
+  /** How many of the matching reviews are anonymous, counted in `breakdown` or not. */
+  anonymous: number;
 }
 
 function afterCursor(cursor: ReviewCursor): Prisma.ExpertReviewWhereInput {
@@ -66,19 +68,26 @@ export async function readPublicReviewsPage(
   };
 }
 
-/** The live reviews by stars, from one grouped read. */
-export async function readExpertReviewSummary(
+/**
+ * The live reviews matching `where` by stars, and how many are anonymous, from
+ * one grouped read. `withholdAnonymous` leaves the anonymous ones out of the stars.
+ */
+export async function readPublicReviewSummary(
   db: PrismaLike,
-  expertProfileId: string,
-): Promise<ExpertReviewSummary> {
+  where: Prisma.ExpertReviewWhereInput,
+  withholdAnonymous = false,
+): Promise<PublicReviewSummary> {
   const groups = await db.expertReview.groupBy({
-    by: ["rating"],
-    where: { expertProfileId, deletedAt: null },
+    by: ["rating", "isAnonymous"],
+    where: { AND: [where, { deletedAt: null }] },
     _count: { _all: true },
   });
   const breakdown: StarBreakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  let anonymous = 0;
   for (const group of groups) {
+    if (group.isAnonymous) anonymous += group._count._all;
+    if (group.isAnonymous && withholdAnonymous) continue;
     if (isStar(group.rating)) breakdown[group.rating] += group._count._all;
   }
-  return { breakdown };
+  return { breakdown, anonymous };
 }

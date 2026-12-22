@@ -9,7 +9,6 @@ import * as React from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { TConsultantProfile } from "@/types/consultant";
-import { consultantPublicApiSchema } from "@/lib/data/consultant-public";
 import {
   AVAILABILITY_CHANGED,
   consultantSettingsSaveSchema,
@@ -33,48 +32,14 @@ import {
   useConsultantSettingsForm,
 } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-consultant-settings-form";
 import { ConsultantSettingsLoader } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/ConsultantSettingsLoader";
+import {
+  jsonResponse as json,
+  ownerRead,
+  ownerReadCustom,
+} from "../fixtures/consultant-owner-read";
 
 const LOADED = "a".repeat(64);
 const LATEST = "b".repeat(64);
-const DOMAIN = "6f1d8a52-3b8e-4c34-9a55-0b6f3d1c2e10";
-
-/** The owner GET's `data` as the browser receives it (JSON, dates as strings). */
-function ownerRead(
-  digest: string,
-  window: { start: number; end: number },
-): TConsultantProfile {
-  const row = {
-    id: "cp-1",
-    userId: "u-1",
-    domainId: DOMAIN,
-    description: "Coach",
-    experience: 5,
-    scheduleType: "WEEKLY",
-    domain: { id: DOMAIN, name: "Careers" },
-    subDomains: [],
-    tags: [],
-    user: { id: "u-1", timezone: "Asia/Kolkata", linkedinUrl: null },
-    availabilityWindowsWeekly: [
-      {
-        id: "w-1",
-        expertProfileId: "cp-1",
-        timezone: "Asia/Kolkata",
-        localStartDay: "TUESDAY",
-        localEndDay: "TUESDAY",
-        localStartMinutes: window.start,
-        localEndMinutes: window.end,
-        startDay: "TUESDAY",
-        endDay: "TUESDAY",
-        startTimeUtc: window.start - 330,
-        endTimeUtc: window.end - 330,
-        utcOffsetMinutes: 330,
-      },
-    ],
-    availabilityWindowsCustom: [],
-    availabilityDigest: digest,
-  };
-  return JSON.parse(JSON.stringify(consultantPublicApiSchema.parse(row)));
-}
 
 const loaded = ownerRead(LOADED, { start: 600, end: 720 });
 const latest = ownerRead(LATEST, { start: 1080, end: 1200 });
@@ -105,15 +70,6 @@ const HOURS_CHANGED_409 = {
     code: AVAILABILITY_CHANGED.code,
   },
 };
-
-/** The parts of a fetch Response the hook reads; jsdom has no Response. */
-const json = (status: number, body: unknown) =>
-  ({
-    ok: status >= 200 && status < 300,
-    status,
-    headers: new Headers({ "Content-Type": "application/json" }),
-    json: async () => body,
-  }) as unknown as Response;
 
 beforeEach(() => {
   calls = [];
@@ -627,21 +583,12 @@ it("a save whose follow-up read fails keeps saving blocked until the saved hours
 });
 
 it("a save refused over one custom date names its date and time, not its place in the list", async () => {
-  const customLoaded: TConsultantProfile = {
-    ...loaded,
-    scheduleType: "CUSTOM",
-    availabilityWindowsWeekly: [],
-    availabilityWindowsCustom: JSON.parse(
-      JSON.stringify([
-        {
-          id: "c-1",
-          expertProfileId: "cp-1",
-          startsAt: "2099-01-06T10:00:00.000Z",
-          endsAt: "2099-01-06T12:00:00.000Z",
-        },
-      ]),
-    ),
-  };
+  const customLoaded = ownerReadCustom(LOADED, [
+    {
+      startsAt: "2099-01-06T10:00:00.000Z",
+      endsAt: "2099-01-06T12:00:00.000Z",
+    },
+  ]);
   saveAnswer = {
     status: 400,
     body: { error: "Window 1 has already ended", code: "PAST", index: 0 },
