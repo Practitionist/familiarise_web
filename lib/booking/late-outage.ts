@@ -178,9 +178,10 @@ const PLAN_REFUND_SELECT = {
   createdAt: true,
   supportRecommendation: { select: { sessionsRemoved: true } },
 } satisfies Prisma.RefundSelect;
-type PlanRefund = Prisma.RefundGetPayload<{
-  select: typeof PLAN_REFUND_SELECT;
-}>;
+type PlanRefund = Omit<
+  Prisma.RefundGetPayload<{ select: typeof PLAN_REFUND_SELECT }>,
+  "amountPaise"
+> & { amountPaise: number | bigint };
 
 /**
  * What a refund sent by hand gave back beyond any obligation its key or its record names, with no session taken

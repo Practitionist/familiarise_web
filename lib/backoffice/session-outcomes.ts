@@ -52,7 +52,6 @@ import {
   settleOccurrenceAttendance,
   type AttendanceSettlement,
 } from "@/lib/meetings/settle-attendance";
-import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import {
   isAgedNeedsHuman,
   isNegativeMoneyOutcome,
