@@ -22,22 +22,22 @@ Find out whether an expert can run several mentorships and classes at once, and 
 
 **New problems** (no existing issue found by searching)
 
-| # | Priority | Problem | Where | Evidence |
-| --- | --- | --- | --- | --- |
-| 1 | P2 | No screen shows the total shortage: 6 paid sessions had no time, 4 free hours were left, and Home, Requests, Appointments and Availability showed nothing wrong | Expert dashboard | Browser |
-| 2 | P2 | Appointment details counts plan weeks from the first session, not the plan's start, so sessions appear in the wrong week | `lib/appointments/session-schedule.ts`, `buildScheduleModel` | Browser |
-| 3 | P2 | "Sessions this week" counts bookings: it showed 4 when there were 8 in the next 7 days | `components/appointments/AppointmentsShell.tsx` | Browser |
-| 4 | P2 | A class with an empty curriculum cannot be published, and nothing says why | `components/offerings/editor/OfferingEditor.tsx`, `ContentItemsEditor.tsx` | Browser |
-| 5 | P2 | A deploy during onboarding leaves a "try again" message that only a page reload can fix | `app/form/onboarding/OnboardingWizard.tsx` | Browser |
-| 6 | P2 | Auto skips the rest of an open weekly window that crosses midnight UTC | `lib/booking/allocation/search/find-available-slots.ts` | Function run |
-| 7 | P2 | Auto's choice depends on when the button is pressed; a class can move from 09:00 to 19:00 for its whole term | `lib/booking/allocation/search/recurrence.ts` | Function run |
-| 8 | P2 | "N of the next 8 weeks can't fit" counts the plan's own sessions as other bookings | `hostFeasibilityWarnings` in `lib/booking/feasibility.ts` | Function run |
-| 9 | P3 | "Next request" can loop between the first two requests | `nextRequestHref` in `lib/dashboard/requests-inbox-state.ts` | Function run |
-| 10 | P3 | The Requests badge stays stale after times are saved | `AllocateClient.tsx` | Browser |
-| 11 | P3 | "All sessions were placed" appears when 3 of 6 were, and the chosen times are not shown | `lib/scheduling/allocationMessages.ts`, `AllocateClient.tsx` | Browser |
-| 12 | P3 | 2-week plans are labelled "1 Month" on the expert's public page | `ExpertPricing.tsx` | Browser |
-| 13 | P3 | The learner's booking drawer does not say that a session still has no time | Appointments drawer | Browser |
-| 14 | P3 | The checkout room check leaves out events the expert co-hosts | `readFeasibilitySpans` in `lib/booking/feasibility.ts` | Code read only |
+| #   | Priority | Problem                                                                                                                                                         | Where                                                                      | Evidence       |
+| --- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------- |
+| 1   | P2       | No screen shows the total shortage: 6 paid sessions had no time, 4 free hours were left, and Home, Requests, Appointments and Availability showed nothing wrong | Expert dashboard                                                           | Browser        |
+| 2   | P2       | Appointment details counts plan weeks from the first session, not the plan's start, so sessions appear in the wrong week                                        | `lib/appointments/session-schedule.ts`, `buildScheduleModel`               | Browser        |
+| 3   | P2       | "Sessions this week" counts bookings: it showed 4 when there were 8 in the next 7 days                                                                          | `components/appointments/AppointmentsShell.tsx`                            | Browser        |
+| 4   | P2       | A class with an empty curriculum cannot be published, and nothing says why                                                                                      | `components/offerings/editor/OfferingEditor.tsx`, `ContentItemsEditor.tsx` | Browser        |
+| 5   | P2       | A deploy during onboarding leaves a "try again" message that only a page reload can fix                                                                         | `app/form/onboarding/OnboardingWizard.tsx`                                 | Browser        |
+| 6   | P2       | Auto skips the rest of an open weekly window that crosses midnight UTC                                                                                          | `lib/booking/allocation/search/find-available-slots.ts`                    | Function run   |
+| 7   | P2       | Auto's choice depends on when the button is pressed; a class can move from 09:00 to 19:00 for its whole term                                                    | `lib/booking/allocation/search/recurrence.ts`                              | Function run   |
+| 8   | P2       | "N of the next 8 weeks can't fit" counts the plan's own sessions as other bookings                                                                              | `hostFeasibilityWarnings` in `lib/booking/feasibility.ts`                  | Function run   |
+| 9   | P3       | "Next request" can loop between the first two requests                                                                                                          | `nextRequestHref` in `lib/dashboard/requests-inbox-state.ts`               | Function run   |
+| 10  | P3       | The Requests badge stays stale after times are saved                                                                                                            | `AllocateClient.tsx`                                                       | Browser        |
+| 11  | P3       | "All sessions were placed" appears when 3 of 6 were, and the chosen times are not shown                                                                         | `lib/scheduling/allocationMessages.ts`, `AllocateClient.tsx`               | Browser        |
+| 12  | P3       | 2-week plans are labelled "1 Month" on the expert's public page                                                                                                 | `ExpertPricing.tsx`                                                        | Browser        |
+| 13  | P3       | The learner's booking drawer does not say that a session still has no time                                                                                      | Appointments drawer                                                        | Browser        |
+| 14  | P3       | The checkout room check leaves out events the expert co-hosts                                                                                                   | `readFeasibilitySpans` in `lib/booking/feasibility.ts`                     | Code read only |
 
 **Already tracked, so not new**
 
