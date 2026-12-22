@@ -75,6 +75,8 @@ describe("ops overturn to VOIDED on a plan", () => {
     return {
       // The plan's advisory lock, taken before the void re-reads its sessions.
       $executeRaw: async () => 1,
+      // The lock on the plan's payments.
+      $queryRaw: async () => [],
       appointment: {
         findUnique: async () => ({
           payments: [{ id: "pay-1" }],
