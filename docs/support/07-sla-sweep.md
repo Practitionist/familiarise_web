@@ -24,7 +24,7 @@ There is no second scheduler, no Redis lock and no `jobs/` wrapper (AGENTS.md §
 | Result      | HTTP 200 when every row succeeded, 500 if any row errored (the body lists `errors`), 409 if a run is in flight.                                                                                                 | `lib/cron/cleanup-route.ts`                                            |
 | Errors      | Collected as strings and reported to Sentry once per run (`support-sla-sweep completed with N error(s)`).                                                                                                       | `runSupportSlaSweep()`                                                 |
 
-The job is not in the admin "run now" list (`app/api/admin/system-jobs/run/route.ts` answers 400 `Unknown job ID`). To re-run by hand, see the [runbook](12-runbooks.md#re-running-the-support-sweep).
+An admin can run it from the All jobs tab of System health, with a reason and the typed word REFUND, because a lapsed conduct removal is refunded (`POST /api/admin/system-jobs/run`). To re-run it from a terminal, see the [runbook](12-runbooks.md#re-running-the-support-sweep).
 
 ## The arms, in order
 

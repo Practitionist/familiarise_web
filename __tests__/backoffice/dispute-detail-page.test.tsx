@@ -3,9 +3,8 @@
  */
 
 /**
- * A dispute's page: the header first, the owner only when a second admin
- * exists, the evidence as a list of what was sent, one deadline, and the links
- * out to Razorpay and the trace.
+ * A dispute's page: the header first, the owner, the evidence as a list of
+ * what was sent, one deadline, and the links out to Razorpay and the trace.
  */
 
 import * as React from "react";

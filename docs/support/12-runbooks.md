@@ -254,7 +254,7 @@ Derived holds need no action: a live chargeback on a linked payment or an open o
 
 ## Re-running the support sweep
 
-The admin "run job" route does not list `support-sla-sweep`. Re-run it through the cleanup route with the cron secret:
+Run it from the All jobs tab of System health (a reason, and REFUND typed, since it can refund a lapsed conduct removal), or through the cleanup route with the cron secret:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cleanup/support-sla-sweep?limit=20"

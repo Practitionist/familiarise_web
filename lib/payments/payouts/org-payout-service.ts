@@ -682,7 +682,7 @@ export async function approveOrgPayout(
       })))
   ) {
     throw new PayoutMakerCheckerError(
-      "Maker-checker violation: whoever created or approved this payout for the organisation cannot also co-approve it.",
+      "You approved this payout for the organisation, or created it as one of its members, so you cannot also approve it for Familiarise.",
     );
   }
 
