@@ -77,22 +77,28 @@ describe("publicCacheHeaders", () => {
 });
 
 describe("GET /api/user/reviews", () => {
-  it("keys the CDN cache on every query key it reads", async () => {
-    const res = await GET(
-      new NextRequest(
-        "http://localhost/api/user/reviews?consultantId=0190a000-0000-7000-8000-000000000001",
-      ),
-    );
-    expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe(
-      "public, s-maxage=120, stale-while-revalidate=300",
-    );
-    expect(res.headers.get("netlify-vary")).toBe(
-      "query=rating|consultantId|webinarPlanId|classPlanId|search|cursor",
-    );
-  });
+  it.each([
+    ["by expert", "consultantId=0190a000-0000-7000-8000-000000000001"],
+    ["unfiltered", ""],
+    ["by rating", "rating=4"],
+    ["by search", "search=clear"],
+    [
+      "a later page",
+      "cursor=1766275200000~0190a000-0000-7000-8000-000000000002",
+    ],
+  ])(
+    "the list %s is never stored by a shared cache, so it cannot outlive a plan's visibility",
+    async (_case, query) => {
+      const res = await GET(
+        new NextRequest(`http://localhost/api/user/reviews?${query}`),
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(res.headers.get("netlify-vary")).toBeNull();
+    },
+  );
 
-  it("refuses an unbounded filter value instead of caching it", async () => {
+  it("refuses an unbounded filter value", async () => {
     const res = await GET(
       new NextRequest(
         `http://localhost/api/user/reviews?consultantId=${"x".repeat(65)}`,

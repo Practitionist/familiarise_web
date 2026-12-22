@@ -18,6 +18,10 @@ import {
 } from "../../../lib/data/expert-reviews";
 import { readPlanReviews } from "../../../lib/data/plan-reviews";
 import {
+  consultantCardInclude,
+  toConsultantCard,
+} from "../../../lib/data/explore-experts";
+import {
   planListWhere,
   publicExpertReviewsWhere,
 } from "../../../lib/reviews-plan";
@@ -394,6 +398,12 @@ describe("an organisation-only plan's reviews on the expert's public readers", (
         ids,
         list: await readPublicReviewsPage(tx, where),
         summary: await readPublicReviewSummary(tx, where),
+        card: toConsultantCard(
+          await tx.expertProfile.findUniqueOrThrow({
+            where: { id: hostId },
+            include: consultantCardInclude,
+          }),
+        ),
         count: await tx.expertReview.count({
           where: { AND: [where, { deletedAt: null }] },
         }),
@@ -419,6 +429,10 @@ describe("an organisation-only plan's reviews on the expert's public readers", (
     );
     expect(out.summary.breakdown).toEqual({ 5: 2, 4: 1, 3: 1, 2: 1, 1: 0 });
     expect(out.count).toBe(5);
+    // The explore card's star sample is the same five, never an organisation-only 1.
+    expect(
+      (out.card.reviews ?? []).map((r) => r.rating).sort((x, y) => x - y),
+    ).toEqual([2, 3, 4, 5, 5]);
     // Every paid reviewer counts, the four organisation-only ones (webinar, consultation, mentorship, trial) included; the plan-less review has no booking.
     expect(out.person.ratedReviewerCount).toBe(8);
     // Past the plan page's own gate a member still reads it.

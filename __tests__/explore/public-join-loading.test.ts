@@ -52,7 +52,15 @@ import {
   getConsultantReviewSummary,
   getConsultantReviews,
 } from "@/lib/data/consultant-detail";
-import { getRecentReviews } from "@/lib/data/explore-experts";
+import { GET as expertList } from "@/app/api/user/consultants/route";
+import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
+import { getSession } from "@/lib/auth-server";
+import {
+  getCuratedExperts,
+  getDefaultConsultantsPage,
+  getRecentReviews,
+  getTopExpertsInDomain,
+} from "@/lib/data/explore-experts";
 import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import {
   getFeaturedReviews,
@@ -315,4 +323,58 @@ it("every expert-level public review reader, and the profile's review count, lea
   expect(JSON.stringify(detail.select._count.select.reviews.where)).toContain(
     predicate,
   );
+});
+
+describe("the star samples nested in an expert row", () => {
+  const EXPERT = "0190a000-0000-7000-8000-000000000001";
+  const predicate = JSON.stringify(PUBLIC_REVIEW_WHERE);
+  const readProfile = () =>
+    expertProfile(req(`/api/user/consultants/${EXPERT}`), {
+      params: Promise.resolve({ id: EXPERT }),
+    });
+  const sampleFilters = () =>
+    calls
+      .filter((c) => c.model === "expertProfile")
+      .map((c) => {
+        const { select, include } = c.args as Record<
+          "select" | "include",
+          { reviews?: { where: unknown } } | undefined
+        >;
+        return (select ?? include)?.reviews?.where;
+      })
+      .filter(Boolean);
+
+  beforeEach(() => {
+    resetRecording();
+    rows["expertProfile.findUnique"] = {
+      userId: "owner",
+      verificationStatus: "VERIFIED",
+    };
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["home expert cards", () => getHomeExperts()],
+    ["curated expert rows", () => getCuratedExperts("rating")],
+    ["a category's top experts", () => getTopExpertsInDomain("d1")],
+    [
+      "the default expert page",
+      () => getDefaultConsultantsPage("recommended", 10),
+    ],
+    [
+      "the filtered expert list route",
+      () => expertList(req("/api/user/consultants?search=design")),
+    ],
+    ["the expert profile route, signed out", readProfile],
+  ])("%s leave out organisation-only plans", async (_name, read) => {
+    await read();
+    const filters = sampleFilters();
+    expect(filters).toHaveLength(1);
+    expect(JSON.stringify(filters[0])).toContain(predicate);
+  });
+
+  it("the expert's own profile read keeps every live review", async () => {
+    (getSession as jest.Mock).mockResolvedValueOnce({ user: { id: "owner" } });
+    await readProfile();
+    expect(sampleFilters()).toEqual([{ deletedAt: null }]);
+  });
 });
