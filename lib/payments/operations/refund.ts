@@ -92,13 +92,11 @@ import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpe
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
-import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 // Late-bound cycle: reversal-engine imports applyRefundCascade from here.
-import { clawBackCompletedOrgPayout } from "./reversal-engine";
 import {
   retireSupersededPlaceholderTx,
   settleAdoptedLateSuccess,
@@ -109,14 +107,8 @@ import {
   storedSeatIntent,
   type SeatDecision,
 } from "./refund-seat";
-import {
-  accumulatePaidConsultantClawback,
-  applyPaidConsultantClawbacks,
-  type PendingConsultantClawback,
-} from "@/lib/payments/payouts/paid-consultant-clawback";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
-import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { generateOrgCreditNoteNumber } from "@/lib/payments/billing/credit-note-numbering";
 import { restorePurchaseOrderForCredit } from "@/lib/payments/billing/purchase-order-draw";
 import { invoiceVoidedKey } from "@/lib/payments/billing/org-invoice-journal";
@@ -167,6 +159,7 @@ import {
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
+import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 import { paysTopUpsTx } from "./top-up-attribution";
 import {
   refundMetadataObject,
@@ -174,10 +167,6 @@ import {
   type PaidTopUp,
 } from "@/schemas/refund-metadata";
 
-import {
-  applyCappedEarningReversal,
-  applyCappedOrgEarningReversal,
-} from "@/lib/payments/payouts/earning-reversal-cas";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // ============================================================================
@@ -1296,19 +1285,7 @@ export async function applyRefundCascade(
     where: { id: input.paymentId },
     include: {
       legs: { orderBy: { createdAt: "asc" } },
-      earnings: {
-        include: {
-          payout: {
-            select: {
-              status: true,
-              amountPaise: true,
-              tdsAmountPaise: true,
-              clawbackInitiatedAt: true,
-            },
-          },
-        },
-      },
-      organizationEarnings: { include: { orgPayout: true } },
+      ...PAYMENT_SHARES_INCLUDE,
       bookingUtilization: true,
       appointment: {
         select: {
@@ -1475,15 +1452,9 @@ export async function applyRefundCascade(
 
   const proportion = (original: number): number =>
     prorate(original, input.amountPaise, payment.amountPaise);
-  // A share's floored part of the sale reversed once this refund lands, with the
-  // earlier refunds and losses, less what it already gave back, so split events round as one.
+  // The sale reversed once this refund lands, with the earlier refunds and losses, so split events round as one.
   const reversedAfterPaise =
     Math.min(payment.amountPaise, takenBeforePaise) + input.amountPaise;
-  const shareReversal = (total: number, reversed: number): number =>
-    Math.max(
-      0,
-      prorate(total, reversedAfterPaise, payment.amountPaise) - reversed,
-    );
 
   // -----------------------------------------------------------------------
   // Step 4: Reverse PaymentLegs proportionally with last-leg-absorbs-remainder.
@@ -1668,199 +1639,23 @@ export async function applyRefundCascade(
   }
 
   // -----------------------------------------------------------------------
-  // Step 6: ConsultantEarnings reversal.
+  // Steps 6 and 7: the experts' and the host organisations' shares.
   // -----------------------------------------------------------------------
-  // #1766 — a subscription's rows are one tranche per cycle, and the refund
-  // is the UNDELIVERED sessions, so the clawback (one proportion of the
-  // summed share) is consumed newest-tranche-first rather than pro rata per
-  // row. Rows with no ordinal keep the per-row proportion below; the ledger
-  // debits in Step 9 read what each row actually absorbed.
-  const trancheRows = payment.earnings.filter(
-    (e) => typeof e.cycleOrdinal === "number",
-  );
-  const trancheAbsorb = new Map(
-    allocateCycleClawback(
-      trancheRows,
-      shareReversal(
-        trancheRows.reduce((s, e) => s + e.expertSharePaise, 0),
-        trancheRows.reduce((s, e) => s + e.refundedSharePaise, 0),
-      ),
-    ).map((a) => [a.id, a.absorbPaise] as const),
-  );
-  const reversalOf = (earnings: (typeof payment.earnings)[number]): number =>
-    typeof earnings.cycleOrdinal !== "number"
-      ? shareReversal(earnings.expertSharePaise, earnings.refundedSharePaise)
-      : (trancheAbsorb.get(earnings.id) ?? 0);
-
-  let consultantEarningsReversed = 0;
-  // What each row ACTUALLY absorbed, by earning id (absent = 0). Step 9's
-  // debits and the TDS filing read this, never `reversalOf(row)`: booking the
-  // request is the EARNINGS_LEDGER_DRIFT that reconcile-ledgers raises.
-  const appliedByEarning = new Map<string, number>();
-  let clawbackInitiated = false;
-  const consultantClawbacks = new Map<string, PendingConsultantClawback>();
-  for (const earnings of payment.earnings) {
-    const shareReversal = reversalOf(earnings);
-    if (shareReversal <= 0) continue;
-    // #785 — cap at the share (mirrors the credit-note Math.min + earnings-service):
-    // a second reversal (e.g. app refund THEN a lost-dispute chargeback creates a
-    // new Refund → new cascadedAt → Step 6 re-runs) would otherwise inflate
-    // refundedSharePaise past consultantSharePaise and corrupt readyAmount/over-refund math.
-    // #CASC — the cap and status predicate live in the WHERE
-    // (applyCappedEarningReversal), which also asserts the transition.
-    const reversal = await applyCappedEarningReversal(
-      tx,
-      earnings,
-      shareReversal,
-      { cause: "REFUND", refundId: input.refundId },
-    );
-    appliedByEarning.set(earnings.id, reversal.reversedPaise);
-    if (reversal.lostRace) {
-      // Someone else owns this row's reversal now (or we only got the residual
-      // after a re-read). Report it — and do NOT count the row as reversed by
-      // this cascade unless this call actually moved paise.
-      console.warn(
-        `Earnings ${earnings.id}: refund cascade CAS lost, ` +
-          `${reversal.reversedPaise} paise applied of ${shareReversal} ` +
-          `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
-      );
-    }
-    if (reversal.reversedPaise > 0) consultantEarningsReversed++;
-
-    // #813 — refund-driven TDS reversal for an already-paid-out earning, so the
-    // quarterly 26Q nets the withholding back out. Previously only admin
-    // forceRefund (earnings-service.ts) did this; a normal gateway/cron refund
-    // left the TDS un-reversed. The shared helper owns the integer proportion,
-    // the dedup/cap against double-reversal, and the filed-aware FY/quarter
-    // policy (pending CA sign-off).
-    //
-    // Skipped when the CAS applied 0; the tax given back is what the payout withheld on the slice applied.
-    const tdsBack =
-      earnings.payoutId && reversal.reversedPaise > 0
-        ? await recordTdsReversal(tx, {
-            payoutId: earnings.payoutId,
-            expertProfileId: earnings.expertProfileId,
-            earning: {
-              id: earnings.id,
-              reversedSharePaise: reversal.reversedPaise,
-            },
-            refundId: input.refundId,
-          })
-        : null;
-
-    // Decided from the earning and its payout alone: whoever funded the
-    // payment, a share already paid out is owed back by the consultant.
-    accumulatePaidConsultantClawback(
-      consultantClawbacks,
-      earnings,
-      reversal.reversedPaise,
-      tdsBack?.reversedPaise ?? 0,
-    );
-  }
-
-  if (
-    await applyPaidConsultantClawbacks(tx, consultantClawbacks, {
-      refundId: input.refundId,
-      reason: input.reason,
-      onApplied: async (consultantPayoutId, claw) => {
-        await recordSystemEventSafe({
-          db: tx,
-          organizationId: null,
-          category: "PAYOUT",
-          severity: "WARN",
-          message: `Consultant payout clawback initiated: ${claw.netAmountPaise} paise from payout ${consultantPayoutId}`,
-          context: {
-            paymentId: payment.id,
-            refundId: input.refundId,
-            consultantPayoutId,
-            consultantProfileId: claw.expertProfileId,
-            clawbackPaise: claw.netAmountPaise,
-          },
-        });
-      },
-    })
-  ) {
-    clawbackInitiated = true;
-  }
-
-  // -----------------------------------------------------------------------
-  // Step 7: OrganizationEarnings reversal + clawback.
-  // -----------------------------------------------------------------------
-  let organizationEarningsReversed = 0;
-  // Only an organisation payout clawback writes the organisation's own audit
-  // row; a consultant clawback does not stand in for it.
-  let orgClawbackAudited = false;
-  // What each ORG row ACTUALLY absorbed, keyed by earning id — the org twin of
-  // `appliedByEarning` above, for the identical reason.
-  const appliedByOrgEarning = new Map<string, number>();
-
-  for (const orgEarn of payment.organizationEarnings) {
-    // #776 — `refundedAmountPaise` tracks the ORG-SHARE portion only. The
-    // org-payout readyAmount nets it against `orgSharePaise`
-    // (org-payout-service.ts), and the consultant slice is tracked separately on
-    // `ConsultantEarnings.refundedSharePaise`. Incrementing by org+consultant
-    // here double-counts the consultant slice and under-pays the org (or drives
-    // readyAmount negative, blocking the whole batch). `floor` proportion
-    // matches the leg/consultant reversals to the paise.
-    const orgShareRev = shareReversal(
-      orgEarn.orgSharePaise,
-      orgEarn.refundedAmountPaise,
-    );
-    if (orgShareRev <= 0) continue;
-
-    // #789 review — cap at the org share, mirroring the ConsultantEarnings
-    // Math.min above. A second reversal against the same row (e.g. an app refund
-    // followed by a lost-dispute chargeback that mints a fresh Refund) would
-    // otherwise inflate refundedAmountPaise past orgSharePaise and drive the
-    // payout readyAmount negative, blocking the whole batch.
-    //
-    // #CASC — that cap and the legal-source predicate live in the shared CAS
-    // writer's WHERE, which also asserts the transition before writing.
-    const orgReversal = await applyCappedOrgEarningReversal(
-      tx,
-      orgEarn,
-      orgShareRev,
-    );
-    if (orgReversal.lostRace) {
-      // Someone else owns this row's reversal now (or we only got the residual
-      // after a re-read). Report it — and do NOT count the row as reversed by
-      // this cascade unless this call actually moved paise.
-      console.warn(
-        `Org earnings ${orgEarn.id}: refund cascade CAS lost, ` +
-          `${orgReversal.reversedPaise} paise applied of ${orgShareRev} ` +
-          `(${orgReversal.refundedAmountPaise}/${orgEarn.orgSharePaise}).`,
-      );
-    }
-    // What this row ACTUALLY absorbed; everything below reads it, never
-    // `orgShareRev`. 0 means post nothing (`postLedgerTxn` throws on 0).
-    const orgApplied = orgReversal.reversedPaise;
-    appliedByOrgEarning.set(orgEarn.id, orgApplied);
-    if (orgApplied > 0) organizationEarningsReversed++;
-
-    // Clawback: if this earnings row was already rolled into a payout
-    // and that payout is COMPLETED (bank wire left), record the
-    // clawback on the payout itself; the next payout nets it.
-    if (
-      orgEarn.orgPayoutId &&
-      orgEarn.orgPayout?.status === "COMPLETED" &&
-      orgApplied > 0
-    ) {
-      await clawBackCompletedOrgPayout(tx, {
-        orgPayout: { ...orgEarn.orgPayout, id: orgEarn.orgPayoutId },
-        organizationId: orgEarn.organizationId,
-        orgEarningsId: orgEarn.id,
-        paymentId: payment.id,
-        refundId: input.refundId,
-        grossPaise: orgApplied,
-        amountPaise: input.amountPaise,
-        label: "Refund clawback initiated",
-        initiatedByUserId: input.initiatedByUserId ?? null,
-      });
-
-      clawbackInitiated = true;
-      orgClawbackAudited = true;
-    }
-  }
+  const {
+    appliedByEarning,
+    appliedByOrgEarning,
+    consultantEarningsReversed,
+    organizationEarningsReversed,
+    clawbackInitiated,
+    orgClawbackAudited,
+  } = await reverseShares(tx, payment, reversedAfterPaise, {
+    source: { cause: "REFUND", refundId: input.refundId },
+    refundId: input.refundId,
+    key: input.refundId,
+    amountPaise: input.amountPaise,
+    reason: input.reason,
+    initiatedByUserId: input.initiatedByUserId,
+  });
 
   // -----------------------------------------------------------------------
   // Step 7.5 (#776 / #778 §D): mint a GST credit note for the invoiced portion.
