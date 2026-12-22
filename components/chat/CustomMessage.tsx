@@ -240,10 +240,9 @@ export const CustomMessage = () => {
     const tooLate = seconds
       ? `${windowSentence(seconds)}.`
       : "It is too long since this message was sent.";
+    const failed = action === "edit" ? "Edit failed" : "Delete failed";
     toast({
-      title: late
-        ? `Too late to ${action}`
-        : `${action === "edit" ? "Edit" : "Delete"} failed`,
+      title: late ? `Too late to ${action}` : failed,
       description: late
         ? tooLate
         : `Could not ${action} the message. Please try again.`,
