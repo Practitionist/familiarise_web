@@ -13,6 +13,7 @@ import {
 } from "@/utils/appointmentlock";
 import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
 import { apiError } from "@/lib/errors/api-error";
+import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
 const RetimeSchema = z.object({
   startsAt: z.string().datetime({ offset: true }),
@@ -76,6 +77,7 @@ export async function POST(
       appointmentId,
       startsAt: new Date(body.data.startsAt),
       actorUserId: session.user.id,
+      viewer: await getViewerZone(),
     });
     return NextResponse.json(result);
   } catch (error) {

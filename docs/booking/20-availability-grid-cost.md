@@ -232,6 +232,17 @@ and the class pattern scheduler send the event through
 `lib/scheduling/use-availability-window.ts`, so their grids carry this
 behaviour.
 
+Those two pickers let a host place a session outside the host's own hours, where
+the grid has no cell to flag. They send `coHostClosed=1`, and the answer then
+also carries each unbroken stretch some co-host has not published, as one entry
+with `outsideCoHostHours` and `hostClosed`. The pickers show such a time as
+"Outside a co-host's hours" and never let it be picked. For example, a host
+publishes 09:00 to noon and the co-host 10:00 to 14:00: 09:00 cannot be picked,
+12:30 can (the host waives their own hours) and 13:30 for an hour cannot. The
+move's write asks the same question again (`findWindowOutsideCohostHours`), so a
+picker left open while the co-host removes hours is refused. The calendar grid
+does not send the parameter, and its answer is unchanged.
+
 ### A host planning their class again
 
 The weekly pattern form (`ClassPatternScheduler`) in its schedule mode replaces
@@ -325,3 +336,7 @@ removes outright. A read model would also introduce a second source of truth
 for occupancy that must be kept in step with every booking write, which is
 exactly the kind of machinery worth deferring until a load measurement demands
 it. Revisit under #874 when capacity work provides one.
+
+## Deprecated & Superseded Approaches
+
+- **Pickers that dropped the co-host flag.** The single-time picker and the class pattern form read only whether a cell was booked, so a time a co-host had not published read "Open".

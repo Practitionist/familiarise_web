@@ -25,6 +25,7 @@ import {
   HostTimeHeldError,
   lockPlanForMove,
 } from "../../../lib/booking/host-slot-batch";
+import { publishEveryHour } from "./harness-host";
 import { currentTeam, lockPlanRow } from "../../../lib/collaborators/team";
 
 const invite = (planId: string, consultantProfileId: string) =>
@@ -53,6 +54,7 @@ describe("a webinar re-time", () => {
       startsAt: futureAt(6, 9),
     });
     const member = await seedHost();
+    await publishEveryHour(member);
     await accept((await invite(webinar.planId, member.expertProfileId)).id);
     const newStart = futureAt(9, 14);
     jest.mocked(notifyAppointmentRescheduled).mockClear();
