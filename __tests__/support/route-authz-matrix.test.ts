@@ -253,6 +253,10 @@ jest.mock("../../lib/support/create-ticket", () => ({
   findRecentOpenEscalation: jest.fn(async () => null),
   raiseReusedTicketToHigh: jest.fn(async () => undefined),
   createOutboundStaffSupportTicket: jest.fn(async () => ({ id: "ticket-2" })),
+  createGrievanceCaseTx: jest.fn(async () => ({
+    id: "ticket-3",
+    referenceNumber: "FAM-2026-000101",
+  })),
 }));
 
 import { NextRequest } from "next/server";
@@ -279,6 +283,7 @@ import * as platform from "../../app/api/support/platform/route";
 import * as ownRequest from "../../app/api/support/requests/[caseKey]/route";
 import * as requests from "../../app/api/support/requests/route";
 import * as tickets from "../../app/api/support/tickets/route";
+import * as complaints from "../../app/api/support/complaints/route";
 
 // ---------------------------------------------------------------------------
 // In-memory Prisma: every model is an array of rows; `where` is evaluated.
@@ -1550,6 +1555,40 @@ const HANDLERS: HandlerCase[] = [
       staff: "pass",
       admin: "pass",
     },
+  },
+  {
+    name: "POST /api/support/complaints",
+    call: () =>
+      complaints.POST(
+        request("POST", "/api/support/complaints", {
+          category: "GRIEVANCE",
+          channel: "PHONE",
+          complainant: { userId: "u-owner" },
+          subject: "Called about a late refund",
+          description: "The caller says the refund has not arrived.",
+          reason: "Complaint taken by phone",
+          clientIntakeId: "matrix-complaint-1",
+        }),
+        { params: Promise.resolve({}) },
+      ),
+    matrix: {
+      ...AUTHED,
+      owner: 403,
+      expert: 403,
+      orgOwner: 403,
+      staff: "pass",
+      admin: "pass",
+    },
+  },
+  {
+    name: "POST /api/support/complaints (malformed body)",
+    call: () =>
+      complaints.POST(
+        request("POST", "/api/support/complaints", { category: "GENERAL" }),
+        { params: Promise.resolve({}) },
+      ),
+    // Authorization runs before the body is read.
+    matrix: { ...AUTHED, owner: 403, staff: 400, admin: 400 },
   },
   {
     name: "POST /api/support/tickets (malformed body)",

@@ -41,20 +41,17 @@ import {
   getStreamVideoClient,
   isStreamConfigured,
 } from "../../lib/stream-client";
+import { CALL_MEMBER_ROLE, STREAM_CALL_TYPE } from "../../lib/stream/call-cid";
 import {
-  CALL_MEMBER_ROLE,
-  CO_PRESENTER_CALL_ROLE,
-  STREAM_CALL_TYPE,
-} from "../../lib/stream/call-cid";
+  CALL_ROLE_GRANTS,
+  JOIN_CALL,
+} from "../../lib/stream/control-plane-contract";
 
 type StreamVideoClient = ReturnType<typeof getStreamVideoClient>;
 
-/** `co_presenter` also holds `join-call`, so it counts as covered only when the join role is `call_member`. */
-function holdsJoinRole(role: string | null, joinRole: string): boolean {
-  return (
-    role === joinRole ||
-    (joinRole === CALL_MEMBER_ROLE && role === CO_PRESENTER_CALL_ROLE)
-  );
+/** Every role the contract lets join counts as covered, so the backfill never turns a viewer or a host into a plain member. */
+function canJoin(role: string | null): boolean {
+  return role !== null && (CALL_ROLE_GRANTS[role] ?? []).includes(JOIN_CALL);
 }
 
 /**
@@ -78,7 +75,7 @@ function holdsJoinRole(role: string | null, joinRole: string): boolean {
  * never be used from here.
  *
  * The old size of 25 therefore guaranteed the failure: 84 open calls meant a
- * second page, and the second page always throws. `anyOpenCallMemberHolds`
+ * second page, and the second page always throws. `openCallMembersCanJoin`
  * fails closed, so `ensure-call-type-grants.ts --apply` was IMPOSSIBLE TO RUN —
  * the whole call-type hardening rollout was blocked and the refusal read like a
  * transient Stream problem.
@@ -149,7 +146,7 @@ export async function* iterateOpenCalls(
 /**
  * More open calls than one page can hold, and no way to page further.
  *
- * A distinct type so `anyOpenCallMemberHolds` can refuse specifically, instead
+ * A distinct type so `openCallMembersCanJoin` can refuse specifically, instead
  * of the caller seeing an opaque Stream error and assuming an outage. If this
  * ever fires, the fix is upstream: reconcile the orphaned sessions so the open
  * count comes back under 100 (most of the current 84 are unreconciled rows, not
@@ -191,49 +188,28 @@ async function readAllMembers(
 }
 
 /**
- * Does anyone, anywhere, hold this role on a call that is still open?
- *
- * The question `ensure-call-type-grants.ts` has to answer before it strips
- * `join-call` from `user`. Its own post-apply guard checks that the GRANT
- * landed on the role, which it always will — and says nothing about whether a
- * single human being holds that role, which is the condition that decides
- * between a security fix and a total video outage.
- *
- * #1270 review — EVERY member of EVERY open call, not merely one. An earlier
- * version stopped at the first hit, which defeated the whole point: a call with
- * three members where only one held `call_member` passed pre-flight, the apply
- * path then stripped `join-call` from `user` and `guest`, and the other two
- * were locked out of a call they were entitled to join. A guard against a
- * partial outage must not itself be satisfied by a partial result.
- *
- * Memberless open calls stay valid. They have no one to lock out, and the join
- * route is their only way in by design.
- *
- * Scans every open call, so this is O(open calls) rather than O(1) — acceptable
- * for a one-shot pre-flight run by a human before an irreversible grant change.
+ * Whether every member of every open call holds a role that can join, which the
+ * grants script asks before it takes `join-call` off every other role. One member
+ * without such a role fails the check; a call with no members passes, since the join
+ * route is its only way in.
  */
-export async function anyOpenCallMemberHolds(
+export async function openCallMembersCanJoin(
   client: StreamVideoClient,
-  role: string = CALL_MEMBER_ROLE,
   opts: { createdSince?: Date } = {},
 ): Promise<{
-  found: boolean;
+  allCanJoin: boolean;
   callsScanned: number;
-  /** Calls holding at least one member WITHOUT the role — the lockout set. */
+  /** Calls holding at least one member who could not join: the lockout set. */
   callsWithUncoveredMembers: string[];
   membersMissingRole: number;
 }> {
   let callsScanned = 0;
-  let membersWithRole = 0;
   let membersMissingRole = 0;
   const callsWithUncoveredMembers: string[] = [];
 
   for await (const call of iterateOpenCalls(client, opts)) {
     callsScanned++;
-    const missing = call.members.filter(
-      (member) => !holdsJoinRole(member.role, role),
-    );
-    membersWithRole += call.members.length - missing.length;
+    const missing = call.members.filter((member) => !canJoin(member.role));
     if (missing.length > 0) {
       membersMissingRole += missing.length;
       callsWithUncoveredMembers.push(call.id);
@@ -241,10 +217,7 @@ export async function anyOpenCallMemberHolds(
   }
 
   return {
-    // Nobody is locked out only when no member anywhere lacks the role. A run
-    // that saw no members at all is vacuously fine — see the note above.
-    found:
-      membersMissingRole === 0 && (membersWithRole > 0 || callsScanned > 0),
+    allCanJoin: membersMissingRole === 0,
     callsScanned,
     callsWithUncoveredMembers,
     membersMissingRole,
@@ -298,9 +271,7 @@ export async function backfillCallMemberRole(
       continue;
     }
 
-    const stale = call.members.filter(
-      (member) => !holdsJoinRole(member.role, CALL_MEMBER_ROLE),
-    );
+    const stale = call.members.filter((member) => !canJoin(member.role));
     if (stale.length === 0) continue;
 
     result.callsChanged++;

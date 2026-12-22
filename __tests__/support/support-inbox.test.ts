@@ -15,12 +15,14 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+import type { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { readInboxPage } from "@/lib/support/case-read";
 import { caseKeyOf } from "@/lib/support/case-key";
 import {
   averageFirstResponseMs,
   compareCasesBySla,
+  followUpPendingWhere,
   inboxCaseWhere,
   parseInboxFilters,
 } from "@/lib/support/inbox-query";
@@ -57,6 +59,34 @@ describe("inbox views", () => {
         inboxCaseWhere(filters({ view: "all", scope: "platform" })),
       ),
     ).toContain('"appointmentId":null');
+  });
+});
+
+describe("follow-ups stay in the queue", () => {
+  // The column reference the server reader passes, as Prisma's client builds it.
+  const resolvedAt: Prisma.DateTimeFieldRefInput<"SupportCase"> = {
+    modelName: "SupportCase",
+    name: "resolvedAt",
+    typeName: "DateTime",
+    isList: false,
+  };
+  const followUp = followUpPendingWhere(resolvedAt);
+  it.each(["needs-reply", "mine", "unassigned"])(
+    "keeps a resolved case's unanswered follow-up in %s",
+    (view) => {
+      const json = JSON.stringify(
+        inboxCaseWhere(filters({ view }), new Date(), { followUp }),
+      );
+      expect(json).toContain('"status":"RESOLVED"');
+      expect(json).toContain('"name":"resolvedAt"');
+    },
+  );
+  it("keeps an approved refund that has not settled under the refund chip", () => {
+    const json = JSON.stringify(
+      inboxCaseWhere(filters({ view: "financial-pending" })),
+    );
+    expect(json).toContain('"isApproved":true');
+    expect(json).toContain('"status":{"in":["PENDING","FAILED"]}');
   });
 });
 

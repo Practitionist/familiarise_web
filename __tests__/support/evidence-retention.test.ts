@@ -41,14 +41,16 @@ const db = prisma as unknown as {
     supportCaseEvent: { create: jest.Mock; updateMany: jest.Mock };
   };
 };
-const DAY = 24 * 3_600_000;
 const now = new Date("2026-10-22T00:00:00Z");
-const cutoff = new Date(now.getTime() - 180 * DAY);
+// Case text is kept 3 years and files 1 year after the last close.
+const textCutoff = new Date("2023-10-22T00:00:00Z");
+const fileCutoff = new Date("2025-10-22T00:00:00Z");
 let files: Record<string, string[]> = {};
 
+/** Seeds the text stage's scan, which runs first; the files stage then finds nothing. */
 function seedCases(byCase: Record<string, string[]>) {
   files = byCase;
-  db.supportCase.findMany.mockResolvedValue(
+  db.supportCase.findMany.mockResolvedValueOnce(
     Object.keys(byCase).map((id) => ({ id })),
   );
 }
@@ -74,32 +76,116 @@ function lockedCaseIds(): string[] {
   return db.tx.$executeRaw.mock.calls.map((call) => call[1]);
 }
 
-it("selects cases closed 180+ days ago with no hold, no recent appeal and no purge yet, overscanned and oldest first", async () => {
-  await purgeExpiredSupportEvidence({ limit: 4, now, errors: [] });
-  const args = db.supportCase.findMany.mock.calls[0][0];
-  expect(args.take).toBe(16);
-  expect(args.orderBy).toEqual([{ closedAt: "asc" }, { id: "asc" }]);
-  expect(args.where).toMatchObject({
-    closedAt: { lte: cutoff },
-    legalHoldAt: null,
-    events: { none: { kind: "EVIDENCE_PURGED" } },
-    decisions: {
-      none: {
-        appeals: {
-          some: { OR: [{ closedAt: null }, { closedAt: { gt: cutoff } }] },
+const LIVE_FILE = { attachments: { some: { deletedAt: null } } };
+const PURGED_TEXT = "[deleted after the retention period]";
+// A stage is due while content it removes is still there, so content added after a reopen is due again.
+const UNSCRUBBED_TEXT = {
+  OR: [
+    { title: { not: "Support case" } },
+    { description: { not: PURGED_TEXT } },
+    { callbackPhone: { not: null } },
+    { externalRequesterEmail: { not: null } },
+    LIVE_FILE,
+    { messages: { some: { body: { not: PURGED_TEXT } } } },
+    {
+      evidenceRequests: {
+        some: {
+          OR: [
+            { prompt: { not: PURGED_TEXT } },
+            {
+              AND: [
+                { responseBody: { not: null } },
+                { responseBody: { not: PURGED_TEXT } },
+              ],
+            },
+          ],
         },
       },
     },
-    AND: [
-      {
-        OR: [
-          { appealOfDecisionId: null },
-          { appealOfDecision: { case: { closedAt: { lte: cutoff } } } },
-        ],
+    {
+      events: {
+        some: {
+          note: { not: null },
+          kind: { notIn: expect.arrayContaining(["DECISION_RECORDED"]) },
+        },
       },
-    ],
+    },
+  ],
+};
+
+const stageWhere = (cutoff: Date, due: Prisma.SupportCaseWhereInput) => ({
+  closedAt: { lte: cutoff },
+  legalHoldAt: null,
+  decisions: {
+    none: {
+      appeals: {
+        some: { OR: [{ closedAt: null }, { closedAt: { gt: cutoff } }] },
+      },
+    },
+  },
+  AND: [
+    due,
+    {
+      OR: [
+        { appealOfDecisionId: null },
+        { appealOfDecision: { case: { closedAt: { lte: cutoff } } } },
+      ],
+    },
+  ],
+});
+
+it("scans text 3 years and files 1 year after the last close, while that stage's content remains, oldest first", async () => {
+  await purgeExpiredSupportEvidence({ limit: 4, now, errors: [] });
+  const [text, filesScan] = db.supportCase.findMany.mock.calls.map(
+    ([args]) => args,
+  );
+  for (const args of [text, filesScan]) {
+    expect(args.take).toBe(16);
+    expect(args.orderBy).toEqual([{ closedAt: "asc" }, { id: "asc" }]);
+    expect(args.where).not.toHaveProperty("subjects");
+    expect(args.where).not.toHaveProperty("events");
+  }
+  expect(text.where).toEqual(stageWhere(textCutoff, UNSCRUBBED_TEXT));
+  expect(filesScan.where).toEqual(stageWhere(fileCutoff, LIVE_FILE));
+});
+
+it("deletes a case's files a year after it closes and keeps its text", async () => {
+  files = { "case-1": ["c1/a.png"] };
+  db.supportCase.findMany
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: "case-1" }]);
+  const result = await purgeExpiredSupportEvidence({
+    limit: 4,
+    now,
+    errors: [],
   });
-  expect(args.where).not.toHaveProperty("subjects");
+
+  expect(result).toEqual({ casesPurged: 1, filesDeleted: 1 });
+  // Only files still live are deleted and counted; earlier tombstones stay out of the tally.
+  expect(db.tx.supportCaseAttachment.findMany).toHaveBeenCalledWith({
+    where: { caseId: "case-1", deletedAt: null },
+    select: { storagePath: true },
+  });
+  expect(mockRemoveObjects).toHaveBeenCalledWith("support-attachments", [
+    "c1/a.png",
+  ]);
+  expect(db.tx.supportCaseAttachment.updateMany).toHaveBeenCalledWith({
+    where: { caseId: "case-1", deletedAt: null },
+    data: { deletedAt: now },
+  });
+  expect(db.tx.supportCase.update).not.toHaveBeenCalled();
+  expect(db.tx.supportCaseMessage.updateMany).not.toHaveBeenCalled();
+  expect(db.tx.supportCaseEvidenceRequest.updateMany).not.toHaveBeenCalled();
+  expect(db.tx.supportCaseEvent.updateMany).not.toHaveBeenCalled();
+  expect(db.tx.supportCaseEvent.create).toHaveBeenCalledWith({
+    data: {
+      caseId: "case-1",
+      kind: "EVIDENCE_PURGED",
+      fromValue: "FILES",
+      toValue: "1",
+      createdAt: now,
+    },
+  });
 });
 
 it("excludes cases linked to a payment under a live dispute (derived hold)", async () => {
@@ -221,6 +307,7 @@ it("locks the case row, re-checks eligibility, deletes the files and scrubs in t
     data: expect.objectContaining({
       caseId: "case-1",
       kind: "EVIDENCE_PURGED",
+      fromValue: "TEXT",
       toValue: "2",
       createdAt: now,
     }),

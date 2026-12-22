@@ -116,7 +116,7 @@ sequenceDiagram
 - **Confirm.** `PUT` is idempotent for completed live evidence, including after case/request closure. Pending evidence still fails on closure. An unreadable head returns 503 and can be retried; a mismatch claims the pending row before removing bytes. A finaliser that loses ownership to cleanup returns 409.
 - **Listing.** Only completed, non-deleted files are listed; customers never see files on internal notes.
 - **Delete.** An uploader may withdraw only a pending upload. Submitted evidence stays with the case (409 once the file is completed, the case is decided or closed).
-- **Retention.** Confirmed files are deleted only by the [180-day purge](08-privacy-and-retention.md#the-180-day-evidence-purge), never on erasure; [erasure](08-privacy-and-retention.md#erasure) tombstones only the person's unconfirmed uploads. The daily storage reconciliation (`scripts/cleanup/reconcile-document-storage.ts`) protects only objects whose row is live (not tombstoned, and completed or pending for under 24 hours) and removes other objects older than 7 days.
+- **Retention.** Confirmed files are deleted only by the [evidence purge](08-privacy-and-retention.md#the-evidence-purge), 1 year after the case closes, never on erasure; [erasure](08-privacy-and-retention.md#erasure) tombstones only the person's unconfirmed uploads. The daily storage reconciliation (`scripts/cleanup/reconcile-document-storage.ts`) protects only objects whose row is live (not tombstoned, and completed or pending for under 24 hours) and removes other objects older than 7 days.
 
 ### Finalisation and cleanup ownership
 
