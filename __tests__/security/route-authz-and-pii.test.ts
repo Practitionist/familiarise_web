@@ -80,8 +80,6 @@ describe("consultant statutory PII is never returned by a bare include", () => {
   // user. Write handlers in the same files include the caller's OWN profile, so
   // only the GET slice is asserted.
   const PLAN_READS = [
-    "app/api/plans/classes/route.ts",
-    "app/api/plans/webinars/route.ts",
     "app/api/plans/consultations/route.ts",
     "app/api/plans/subscriptions/route.ts",
     "app/api/plans/consultations/[consultationPlanId]/route.ts",
@@ -100,6 +98,30 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     expect(get).not.toMatch(/expertProfile: true/);
     expect(get).not.toMatch(/expertProfile\s*:\s*\{\s*include\s*:/);
   });
+
+  it.each([
+    ["app/api/plans/classes/route.ts", "classPlanListInclude("],
+    ["app/api/plans/webinars/route.ts", "webinarPlanListInclude("],
+  ])(
+    "%s GET projects the consultant through the shared list",
+    (rel, include) => {
+      const stripped = (file: string) =>
+        read(file)
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/^\s*\/\/.*$/gm, "");
+      const route = stripped(rel);
+      const shared = stripped("app/api/plans/shared/plan-lists.ts");
+      expect(route).toContain(include);
+      // Both lists read the owner through the allowlist, and neither file has another way in.
+      expect(
+        shared.match(/expertProfile: \{ select: planConsultantSelect \}/g),
+      ).toHaveLength(2);
+      for (const src of [route, shared]) {
+        expect(src).not.toMatch(/expertProfile: true/);
+        expect(src).not.toMatch(/expertProfile\s*:\s*\{\s*include\s*:/);
+      }
+    },
+  );
 
   it("the plan projection is built on the public allowlist", () => {
     const src = read("lib/api/plans/consultant-projection.ts");

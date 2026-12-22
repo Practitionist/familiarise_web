@@ -8,6 +8,22 @@ Every Netlify function instance holds exactly one Postgres connection, because `
 
 The consequence is that a request's database time is roughly the number of statements multiplied by the round-trip cost. Row counts and column widths barely register until a payload grows past a few hundred kilobytes. A reader that touches twenty relation nodes costs about two seconds on Netlify even when every table holds ten rows.
 
+## Reading a page's own timing
+
+The landing, explore and plan detail pages carry `<meta name="server-timing">` in their HTML, and the class, webinar and expert lists and the availability grid send an `x-familiarise-timing` header. Both come from `lib/observability/server-timing.ts` and use `Server-Timing` syntax. A page uses a meta tag because a streamed page has sent its headers before its reads finish; a route uses its own header name because the middleware's `Server-Timing` replaces a route's.
+
+| Entry          | Meaning                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `app-instance` | `cold` on the first measured work of a function instance, when its route code was still loading                      |
+| `app-uptime`   | Milliseconds since the process started; a few thousand means the visitor waited for the boot                         |
+| `app-db`       | Wall time with at least one Prisma operation in flight, and how many operations; raw SQL is not counted              |
+| `app-total`    | Time from the first measured work to the point it was written                                                        |
+| `app-rendered` | Pages only: when this HTML was rendered. On a cached page every entry describes that render, not the current request |
+
+A page adds itself by wrapping its reads in `timePageReads()`, in the layout as well when the layout reads first, and rendering `<PageTiming />` after them. Content that streams in later, such as plan reviews, is not counted.
+
+A read that returns a large row costs more than one round trip even as a single statement: the class detail read is one operation, about 5 ms of execution in Postgres and about 200 ms on the wire.
+
 ## How Prisma turns a nested read into statements
 
 By default Prisma uses the `query` relation load strategy. It sends the parent `SELECT`, then one further `SELECT ... WHERE fk IN (...)` for every relation node in the `include` or `select` tree, and merges the results in the application. The statements are batched by relation, so this is not a per-row N+1, but it is one round trip per relation node.
