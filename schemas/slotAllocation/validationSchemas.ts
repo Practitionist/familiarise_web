@@ -18,6 +18,7 @@
 
 import { z } from "zod";
 import { isId } from "@/schemas/common/id";
+import { timeZoneSchema } from "@/schemas/common/time-zone";
 
 /**
  * The most 30-minute atoms one allocation can need: the largest plan the plan
@@ -109,6 +110,10 @@ export const allocationRequestSchema = z
         error: "'override' must be a boolean",
       })
       .optional(),
+
+    // The zone the page shows times in, for naming one in a refusal. It is only
+    // a label, so a name this runtime does not know is dropped, never refused.
+    displayZone: timeZoneSchema.optional().catch(undefined),
 
     // #1206 — the consultant's explicit "place what fits now, the rest when
     // availability opens". Default false: a partial schedule is never chosen

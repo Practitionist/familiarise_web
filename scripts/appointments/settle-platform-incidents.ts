@@ -15,6 +15,7 @@ import type { PrismaLike, Tx } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
+import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { lockPlanTranches } from "@/lib/booking/subscription-cycle";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { queuePartialCreditReturn } from "@/lib/booking/plan-late-no-show-refund";
@@ -425,7 +426,7 @@ async function claimRemedy(
 
 /**
  * The trial re-offer or the plan's remedy and its stamp, in one commit: the
- * plan's tranche lock, then the verdict read again, then rows. The caller
+ * plan's tranche lock and its payments, then the verdict read again, then rows. The caller
  * holds the booking's lock.
  */
 async function applyInTx(remedy: DueRemedy): Promise<Step> {
@@ -435,6 +436,7 @@ async function applyInTx(remedy: DueRemedy): Promise<Step> {
     return await prisma.$transaction(async (tx): Promise<Step> => {
       if (mentorshipId) {
         await lockPlanTranches(tx, remedy.occurrence.appointmentId);
+        await lockBookingPayments(tx, remedy.occurrence.appointmentId);
       }
       const occ = await tx.appointmentOccurrence.findUnique({
         where: { id: remedy.occurrenceId },
@@ -579,8 +581,15 @@ async function settleSessionIfLastSeat(
   occurrenceId: string,
   now: Date,
 ): Promise<void> {
+  // A learner still in the class is owed a make-up or, at its deadline, their refund: the class sweep settles that.
   const left = await prisma.incidentRemedy.count({
-    where: { occurrenceId, doneAt: null, kind: { in: MONEY_KINDS } },
+    where: {
+      occurrenceId,
+      OR: [
+        { doneAt: null, kind: { in: MONEY_KINDS } },
+        { kind: "CLASS_EXISTING" },
+      ],
+    },
   });
   if (left > 0) return;
   await prisma.appointmentOccurrence.updateMany({

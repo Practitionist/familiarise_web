@@ -15,6 +15,8 @@ import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
 import type { PaymentDetail } from "@/types/payments";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useToast } from "@/hooks/use-toast";
+import type { RefundPurposeChoice } from "@/schemas/refund-purpose";
+import { RefundPurposeField } from "../RefundPurposeField";
 import { callOpsDoor } from "./ops-door";
 import { DownloadEvidence } from "./DownloadEvidence";
 
@@ -98,10 +100,11 @@ export function RefundDoorDialog({
   const [paymentId, setPaymentId] = useState(presetPaymentId ?? "");
   const [value, setValue] = useState(presetAmountRupees ?? "");
   const [full, setFull] = useState(false);
+  const [purpose, setPurpose] = useState<RefundPurposeChoice | null>(null);
   const id = (presetPaymentId ?? paymentId).trim();
   // One key per set of inputs: a double-click or a retry of the same refund
   // reuses it, while a corrected payment or amount is a new refund.
-  const inputs = `${door}|${id}|${full ? "full" : value}`;
+  const inputs = `${door}|${id}|${full ? "full" : value}|${purpose ?? ""}`;
   const [keyed, setKeyed] = useState(() => ({
     inputs,
     // Random v4, not newId(): an idempotency key.
@@ -127,6 +130,12 @@ export function RefundDoorDialog({
   const remainder = p ? refundableBalancePaise(Number(p.amountPaise), p) : null;
   const money = (paise: number) =>
     formatCurrencyAmount(paise, p?.currency ?? "INR");
+  // An amount on a plan that pays no named session or top-up says what it is for.
+  const asksPurpose =
+    p?.appointment?.appointmentType === "MENTORSHIP" &&
+    (door === "override" || (door === "issue" && !full)) &&
+    !presetOccurrenceId &&
+    !presetTopUpRef;
   const num = Number(value);
   const paise = rupeesToPaise(value);
 
@@ -155,6 +164,9 @@ export function RefundDoorDialog({
       : "Waiting for the payment to load.";
   };
 
+  const purposeError = (): string | null =>
+    asksPurpose && !purpose ? "Say what this refund is for." : null;
+
   const validationError = (): string | null => {
     if (!id) return "Enter the payment id.";
     if (door === "issue") {
@@ -163,13 +175,13 @@ export function RefundDoorDialog({
         return "Enter an amount, or tick the full refund.";
       if (remainder !== null && paise > remainder)
         return `At most ${money(remainder)} is still refundable.`;
-      return null;
+      return purposeError();
     }
     if (door === "override")
       return (
         remainderUnknownError() ??
         (value !== "" && num >= 0 && num <= 100
-          ? null
+          ? purposeError()
           : "Enter a percentage from 0 to 100.")
       );
     return Number.isInteger(num) && num >= 1
@@ -182,11 +194,19 @@ export function RefundDoorDialog({
       ? { occurrenceId: presetOccurrenceId }
       : {};
     const topUp = presetTopUpRef ? { paysTopUp: presetTopUpRef } : {};
+    const saysFor = asksPurpose && purpose ? { purpose } : {};
     if (door === "issue")
       return full
         ? { paymentId: id, ...session, ...topUp }
-        : { paymentId: id, amountPaise: paise, ...session, ...topUp };
-    if (door === "override") return { paymentId: id, tierOverridePct: num };
+        : {
+            paymentId: id,
+            amountPaise: paise,
+            ...session,
+            ...topUp,
+            ...saysFor,
+          };
+    if (door === "override")
+      return { paymentId: id, tierOverridePct: num, ...saysFor };
     return { paymentId: id, sessions: Math.round(num) };
   };
   const valueLabel = {
@@ -290,6 +310,9 @@ export function RefundDoorDialog({
             onChange={(e) => setValue(e.target.value)}
           />
         </div>
+      )}
+      {asksPurpose && (
+        <RefundPurposeField value={purpose} onChange={setPurpose} />
       )}
     </ConfirmDialog>
   );

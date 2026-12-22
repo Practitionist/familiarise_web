@@ -30,11 +30,9 @@ async function sizeShareRefund(
   row: UnrecordedShareRow,
   amountPaise: number,
 ): Promise<{ replay: boolean }> {
-  const replay = await assertRefundDoorOpen(
-    row.paymentId,
-    row.refundKey,
+  const replay = await assertRefundDoorOpen(row.paymentId, row.refundKey, {
     amountPaise,
-  );
+  });
   if (replay) return { replay: true };
   await assertNotClosedNothingOwed(prisma, row);
   await assertNoOwedRefund(prisma, row.paymentId);

@@ -21,6 +21,11 @@ import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
 import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
+import {
+  FREE_OFFERING_HINT,
+  mentorshipPriceLead,
+  sessionPriceLead,
+} from "./price-lead";
 import type { FieldSpec, OfferingManifest, SectionSpec } from "./manifest";
 
 /** Identity and framing. Identical for all four types. */
@@ -186,13 +191,16 @@ const supportLevelField = {
  * blocks (Sonar flags the copy past 30 lines), so the common fields live
  * here once: span varies, so these are factories, not consts.
  */
-const priceField = (span: 2 | 3, payNote?: string): FieldSpec => ({
+const priceField = (
+  span: 2 | 3,
+  copy: Pick<FieldSpec, "description" | "leadFor"> = {
+    description: FREE_OFFERING_HINT,
+  },
+): FieldSpec => ({
   name: "price",
   kind: "price",
   label: "Price (₹)",
-  description: payNote
-    ? `Use ₹0 for a free offering. ${payNote}`
-    : "Use ₹0 for a free offering.",
+  ...copy,
   required: true,
   span,
 });
@@ -365,7 +373,10 @@ export const CONSULTATION_MANIFEST: OfferingManifest = {
       id: "pricing",
       title: "Pricing",
       icon: IndianRupee,
-      fields: [priceField(3), durationHoursField(3)],
+      fields: [
+        priceField(3, { leadFor: sessionPriceLead }),
+        durationHoursField(3),
+      ],
     },
     contentSection("consultation"),
     extrasSection(),
@@ -384,7 +395,10 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
       title: "Pricing & cadence",
       icon: IndianRupee,
       fields: [
-        priceField(2, SUBSCRIPTION_PAY_NOTE),
+        priceField(2, {
+          description: SUBSCRIPTION_PAY_NOTE,
+          leadFor: mentorshipPriceLead,
+        }),
         sessionsPerWeekField,
         sessionDurationField("Hours per session, from 30 minutes to 4 hours."),
         planLengthField,

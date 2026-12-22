@@ -168,3 +168,77 @@ it("forgets the typed REFUND when a ladder override's percentage changes, though
   expect(screen.getByLabelText(/to confirm/)).toHaveValue("");
   global.fetch = originalFetch;
 });
+
+describe("an amount refunded on a plan says what it is for", () => {
+  const PLAN_PAYMENT = "0192f0c1-0000-7000-8000-0000000000aa";
+  /** The dialog on a ₹6,000 payment of a booking of `type`, its reason and amount filled in. */
+  async function openOn(type: "MENTORSHIP" | "CLASS", props: object = {}) {
+    mockFetchWithReauth
+      .mockReset()
+      .mockReturnValue(new Promise(() => undefined));
+    globalThis.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        id: PLAN_PAYMENT,
+        amountPaise: 600_000,
+        currency: "INR",
+        refunds: [],
+        disputes: [],
+        appointment: { id: "a-1", appointmentType: type },
+      }),
+    })) as unknown as typeof fetch;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RefundDoorDialog
+          door="issue"
+          presetPaymentId={PLAN_PAYMENT}
+          presetAmountRupees="500"
+          onClose={jest.fn()}
+          {...props}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(/Still refundable/);
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "sorry for the delay" },
+    });
+  }
+  const send = (name: string | RegExp = "Refund") =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  const sent = () =>
+    JSON.parse(
+      (mockFetchWithReauth.mock.calls[0][1] as { body: string }).body,
+    ) as Record<string, unknown>;
+
+  it("chooses nothing for the operator, sends nothing until they choose, then sends the choice", async () => {
+    await openOn("MENTORSHIP");
+    for (const option of screen.getAllByRole("radio"))
+      expect(option).not.toBeChecked();
+    send();
+    expect(
+      await screen.findByText("Say what this refund is for."),
+    ).toBeInTheDocument();
+    expect(mockFetchWithReauth).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText("Goodwill, on top"));
+    send();
+
+    await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+    expect(sent()).toMatchObject({ amountPaise: 50_000, purpose: "GOODWILL" });
+  });
+
+  it.each([
+    ["a class seat", "CLASS" as const, {}],
+    [
+      "a held top-up's row",
+      "MENTORSHIP" as const,
+      { presetTopUpRef: `owed-already-held:${PLAN_PAYMENT}:k` },
+    ],
+  ])("asks nothing for %s, and sends no choice", async (_case, type, props) => {
+    await openOn(type, props);
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    send();
+    await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+    expect(sent()).not.toHaveProperty("purpose");
+  });
+});

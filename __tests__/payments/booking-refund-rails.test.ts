@@ -221,6 +221,7 @@ const PAYMENT_ID = "pay-1";
 function orgFundedPayment(intent: string) {
   return {
     id: PAYMENT_ID,
+    refunds: [],
     amountPaise: 100_000,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
