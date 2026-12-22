@@ -1,0 +1,604 @@
+/**
+ * @vitest-environment node
+ */
+
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/stream/recording-retention", () => ({
+  recordingRetentionLabels: vi.fn(async () => new Map()),
+}));
+vi.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    appointment: { findMany: vi.fn(), findFirst: vi.fn() },
+    recording: { findMany: vi.fn(), count: vi.fn(async () => 1) },
+    $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
+    appointmentOccurrence: { findMany: vi.fn(async () => []) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return {
+          expertProfile: null,
+          learnerProfile: { id: "cp-l" },
+        };
+      }),
+      findMany: vi.fn(async () => [
+        {
+          id: "u-host",
+          name: "Ananya Anderson",
+          expertProfile: { id: "host" },
+          learnerProfile: null,
+        },
+      ]),
+    },
+  },
+}));
+
+import type { RecordingStatus } from "@prisma/client";
+
+import prisma from "@/lib/prisma";
+import { listRecordingsScoped } from "@/lib/api/scope/list-recordings";
+import { renderedGroups } from "@/lib/data/recording-library";
+import type { RecordingRetentionLabel } from "@/lib/stream/recording-retention";
+import { recordingRetentionLabels } from "@/lib/stream/recording-retention";
+import {
+  buildRecordingView,
+  catchUpOrdinals,
+  loadRecordingViews,
+  pickCatchUpSources,
+  viewerPlaybackAccess,
+  recordingViewerOf,
+  type BookingRow,
+  type RunRow,
+  type RecordingBookingView,
+  type SessionRow,
+} from "@/lib/stream/recording-slots";
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = new Date("2026-10-12T12:00:00Z");
+const ago = (days: number) => new Date(NOW.getTime() - days * DAY);
+const LEARNER = {
+  expertProfileId: null,
+  learnerProfileId: "cp-l",
+};
+
+function classBooking(id: string, planId = "plan-1"): BookingRow {
+  return {
+    id,
+    appointmentType: "CLASS",
+    consultation: null,
+    mentorship: null,
+    trial: null,
+    webinar: null,
+    class: {
+      id: `class-${id}`,
+      schedulingPeriodStartsAt: ago(30),
+      sharedRecordingsFromId: null,
+      classPlan: {
+        id: planId,
+        title: "Beginner Class",
+        lateJoinersGetPastRecordings: false,
+        expertProfileId: "host",
+        organizationId: null,
+        collaborators: [],
+        classContents: [{ order: 2, title: "Conditions" }],
+      },
+    },
+  };
+}
+
+function oneToOneBooking(id = "b1"): BookingRow {
+  return {
+    id,
+    appointmentType: "CONSULTATION",
+    consultation: {
+      requestedById: "cp-l",
+      consultationPlan: { title: "1:1", expertProfileId: "host" },
+    },
+    mentorship: null,
+    trial: null,
+    webinar: null,
+    class: null,
+  };
+}
+
+function session(
+  ordinal: number,
+  endedDaysAgo: number,
+  recordings: { id: string; minute?: number; status?: RecordingStatus }[] = [],
+  voided = false,
+): SessionRow {
+  const endsAt = ago(endedDaysAgo);
+  const startsAt = new Date(endsAt.getTime() - 3600_000);
+  return {
+    id: `occ-${ordinal}-${endedDaysAgo}`,
+    ordinal,
+    startsAt,
+    endsAt,
+    completionStatus: endedDaysAgo > 0 ? "COMPLETED" : "SCHEDULED",
+    voidedAt: voided ? endsAt : null,
+    meeting: {
+      endedAt: null,
+      recordingConsents: [],
+      recordings: recordings.map((r) => ({
+        id: r.id,
+        title: r.id,
+        status: r.status ?? "AVAILABLE",
+        durationInMinutes: 30,
+        recordedAt: new Date(startsAt.getTime() + (r.minute ?? 0) * 60_000),
+        removedAt: r.status === "EXPIRED" ? ago(1) : null,
+        removalReason: r.status === "EXPIRED" ? "EXPERT_DELETED" : null,
+      })),
+    },
+  };
+}
+
+function otherRun(
+  appointmentId: string,
+  base: SessionRow,
+  planId = "plan-1",
+): RunRow {
+  return {
+    ...base,
+    appointmentId,
+    appointment: {
+      webinar: null,
+      class: {
+        id: `class-${appointmentId}`,
+        classPlanId: planId,
+        schedulingPeriodStartsAt: ago(60),
+      },
+      occurrences: [],
+    },
+  };
+}
+
+function view(
+  sessions: SessionRow[],
+  opts: {
+    floor?: Date | null;
+    rows?: RunRow[];
+    labels?: Map<string, RecordingRetentionLabel>;
+  } = {},
+): RecordingBookingView {
+  const viewer = recordingViewerOf(classBooking("b2"), LEARNER, true)!;
+  const floor = opts.floor ?? null;
+  const ordinals = catchUpOrdinals(viewer, sessions, floor, NOW);
+  const sources = viewer.groupPlan
+    ? pickCatchUpSources(viewer.groupPlan, "b2", ordinals, opts.rows ?? [])
+    : new Map();
+  const labels = opts.labels ?? new Map();
+  return buildRecordingView(viewer, { sessions, floor, sources, labels }, NOW);
+}
+
+describe("the slot rule", () => {
+  it("matches hosts by consultant profile and group learners by an entitled seat", () => {
+    const host = { ...LEARNER, expertProfileId: "host" };
+    expect(recordingViewerOf(classBooking("b2"), host, false)?.role).toBe(
+      "host",
+    );
+    expect(recordingViewerOf(classBooking("b2"), LEARNER, false)).toBeNull();
+  });
+
+  it("revokes a 1:1 learner after a full refund but keeps the host and a partial refund", () => {
+    const host = { expertProfileId: "host", learnerProfileId: null };
+    const booking = oneToOneBooking();
+    expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
+    expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
+    expect(recordingViewerOf(booking, host, true, true)?.role).toBe("host");
+  });
+
+  it("revokes a group learner after a full refund whatever the seat, but keeps the host", () => {
+    const host = { expertProfileId: "host", learnerProfileId: null };
+    const booking = classBooking("b2");
+    expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
+    expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
+    expect(recordingViewerOf(booking, host, false, true)?.role).toBe("host");
+  });
+
+  it("shows the own batch's recordings as ordered parts", () => {
+    const { slots } = view([
+      session(1, 5, [
+        { id: "late", minute: 30 },
+        { id: "early", minute: 0 },
+      ]),
+    ]);
+    expect(slots[0]).toMatchObject({
+      state: "recorded",
+      source: { kind: "own" },
+    });
+    expect(slots[0]!.parts.map((p) => [p.recordingId, p.partNo])).toEqual([
+      ["early", 1],
+      ["late", 2],
+    ]);
+  });
+
+  it("groups a voided session and its make-up as parts of one slot", () => {
+    const { slots } = view([
+      session(1, 6, [{ id: "voided-part" }], true),
+      session(1, 2, [{ id: "makeup-part" }]),
+    ]);
+    expect(slots).toHaveLength(1);
+    expect(slots[0]!.parts.map((p) => [p.recordingId, p.makeUp])).toEqual([
+      ["voided-part", false],
+      ["makeup-part", true],
+    ]);
+  });
+
+  it("catches up from the most recent other batch of the same plan only", () => {
+    const rows = [
+      otherRun("b9", session(2, 1, [{ id: "other-plan" }]), "plan-2"),
+      otherRun("b2", session(2, 2, [{ id: "own-run" }])),
+      otherRun("b1", session(2, 20, [{ id: "b1-rec" }])),
+      otherRun("b0", session(2, 40, [{ id: "older" }])),
+    ];
+    const { slots } = view(
+      [session(1, 5, [{ id: "own-1" }]), session(2, 3), session(3, -2)],
+      { rows },
+    );
+    expect(slots.map((s) => s.state)).toEqual([
+      "recorded",
+      "catch_up",
+      "upcoming",
+    ]);
+    expect(slots[1]).toMatchObject({
+      title: "Conditions",
+      missingReason: "not_recorded",
+      source: { kind: "catch_up" },
+    });
+    expect(slots[1]!.parts.map((p) => p.recordingId)).toEqual(["b1-rec"]);
+    // The label dates the source session, not the start of its batch.
+    expect(slots[1]!.source).toMatchObject({
+      recordedAt: slots[1]!.parts[0]!.recordedAt,
+    });
+    expect(slots[1]!.parts[0]!.recordedAt).not.toBe(ago(60).toISOString());
+  });
+
+  it("reads a session cancelled with nothing recorded as Cancelled, not Not recorded", () => {
+    const cancelled = {
+      ...session(1, 3),
+      completionStatus: "CANCELLED" as const,
+    };
+    expect(view([cancelled]).slots[0]!.state).toBe("cancelled");
+  });
+
+  it("hides sessions before a late joiner's seat and offers them no catch-up", () => {
+    const viewer = recordingViewerOf(classBooking("b2"), LEARNER, true)!;
+    const sessions = [session(1, 5), session(2, 1)];
+    expect(catchUpOrdinals(viewer, sessions, ago(4), NOW)).toEqual([2]);
+    expect(view(sessions, { floor: ago(4) }).slots.map((s) => s.state)).toEqual(
+      ["before_you_joined", "not_recorded"],
+    );
+  });
+
+  it("keeps a removed part beside the remaining ones, numbered with them", () => {
+    const { slots } = view(
+      [
+        session(1, 5, [
+          { id: "kept", minute: 0 },
+          { id: "gone", minute: 30, status: "EXPIRED" },
+        ]),
+      ],
+      { labels: new Map([["gone", { kind: "WHILE_ACTIVE" }]]) },
+    );
+    expect(slots[0]!.parts.map((p) => [p.partNo, p.partCount])).toEqual([
+      [1, 2],
+    ]);
+    expect(slots[0]!.removedParts).toMatchObject([
+      { partNo: 2, partCount: 2, removedBy: "expert" },
+    ]);
+  });
+
+  it("reads an expert-removed recording as Removed until its retention date, then expired", () => {
+    const gone = [session(1, 60, [{ id: "gone", status: "EXPIRED" }])];
+    const at = (label: RecordingRetentionLabel) =>
+      view(gone, { labels: new Map([["gone", label]]) }).slots[0]!;
+    expect(
+      at({ kind: "DATE", until: new Date(NOW.getTime() + DAY) }),
+    ).toMatchObject({ state: "removed", missingReason: "removed" });
+    expect(at({ kind: "WHILE_ACTIVE" }).state).toBe("removed");
+    expect(at({ kind: "DATE", until: ago(1) }).missingReason).toBe("expired");
+  });
+});
+
+describe("the batched loader and library pages", () => {
+  it("reads a page of bookings in a fixed number of queries", async () => {
+    const bookings = ["b1", "b2", "b3"].map((id) => ({
+      ...classBooking(id),
+      participants: [
+        {
+          status: "CONFIRMED",
+          createdAt: ago(id === "b1" ? 4 : 30),
+          payment: null,
+        },
+      ],
+      payments: [],
+      occurrences: [session(1, 5), session(2, 3, [{ id: `${id}-rec` }])],
+    }));
+    (prisma.appointment.findMany as Mock)
+      .mockResolvedValueOnce([{ appointmentType: "CLASS" }])
+      .mockResolvedValueOnce(bookings);
+    const loaded = await loadRecordingViews(["b1", "b2", "b3"], "learner", NOW);
+    expect(loaded.size).toBe(3);
+    expect(prisma.appointment.findMany).toHaveBeenCalledTimes(2);
+    const { select } = (prisma.appointment.findMany as Mock).mock.calls[1][0];
+    expect(select).not.toHaveProperty("consultation");
+    // b1's seat came after its session 1, which it then does not see.
+    expect(loaded.get("b1")!.view.slots[0]!.state).toBe("before_you_joined");
+    expect(loaded.get("b2")!.view.slots[0]!.state).toBe("not_recorded");
+    expect(prisma.appointmentOccurrence.findMany).toHaveBeenCalledTimes(1);
+    expect(recordingRetentionLabels).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+    expect(loaded.get("b2")!.view.expertName).toBe("Ananya Anderson");
+  });
+
+  it("dates a re-bought seat's floor from its paid hold, not its first attempt's rows", async () => {
+    // The first attempt's rows predate session 1; the hold that was paid began after it.
+    const rebought = {
+      ...classBooking("b4"),
+      participants: [
+        {
+          status: "CONFIRMED",
+          createdAt: ago(30),
+          holdStartedAt: ago(4),
+          payment: { createdAt: ago(30) },
+        },
+      ],
+      payments: [],
+      occurrences: [session(1, 5), session(2, 3, [{ id: "b4-rec" }])],
+    };
+    (prisma.appointment.findMany as Mock)
+      .mockResolvedValueOnce([{ appointmentType: "CLASS" }])
+      .mockResolvedValueOnce([rebought]);
+    const loaded = await loadRecordingViews(["b4"], "learner", NOW);
+    expect(loaded.get("b4")!.view.slots[0]!.state).toBe("before_you_joined");
+    const { select } = (prisma.appointment.findMany as Mock).mock.calls[1][0];
+    expect(select.participants.select).toMatchObject({ holdStartedAt: true });
+  });
+
+  it("keeps the payment relation on a 1:1-only page and revokes a fully refunded learner", async () => {
+    const row = {
+      ...oneToOneBooking("b1"),
+      participants: [],
+      payments: [
+        {
+          amountPaise: 50_000,
+          refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
+        },
+      ],
+      occurrences: [session(1, 5, [{ id: "rec" }])],
+    };
+    (prisma.appointment.findMany as Mock)
+      .mockResolvedValueOnce([{ appointmentType: "CONSULTATION" }])
+      // Honour the select like Prisma: a dropped relation comes back undefined,
+      // so the refund check fails if the loader stops asking for payments.
+      .mockImplementationOnce(
+        async (args: { select: Record<string, unknown> }) => [
+          Object.fromEntries(
+            Object.entries(args.select).map(([key]) => [
+              key,
+              (row as Record<string, unknown>)[key],
+            ]),
+          ),
+        ],
+      );
+
+    const loaded = await loadRecordingViews(["b1"], "learner", NOW);
+
+    const { select } = (prisma.appointment.findMany as Mock).mock.calls[1][0];
+    expect(select).toHaveProperty("payments");
+    expect(select).not.toHaveProperty("participants");
+    expect(loaded.size).toBe(0);
+  });
+
+  it("counts and pages only the bookings that render a row", () => {
+    const empty = view([session(1, -1)]);
+    const recorded = view([session(1, 5, [{ id: "rec" }])]);
+    const views = new Map([
+      ["a", recorded],
+      ["b", empty],
+      ["c", recorded],
+    ]);
+    expect(
+      renderedGroups(["a", "b", "c", "x"], views, "").map(
+        (g) => g.appointmentId,
+      ),
+    ).toEqual(["a", "c"]);
+    expect(renderedGroups(["a", "c"], views, "nothing")).toEqual([]);
+  });
+});
+
+describe("playback follows the list", () => {
+  it("plays a catch-up from another of the learner's batches that started before their seat there", async () => {
+    // b1 is the source batch (seat taken after its session 1); b2 is the learner's other batch.
+    const row = (
+      id: string,
+      seatDaysAgo: number,
+      occurrences: SessionRow[],
+    ) => ({
+      ...classBooking(id),
+      participants: [
+        { status: "CONFIRMED", createdAt: ago(seatDaysAgo), payment: null },
+      ],
+      payments: [],
+      occurrences,
+    });
+    const source = session(1, 20, [
+      { id: "b1-part-1" },
+      { id: "b1-part-2", minute: 30 },
+    ]);
+    const bookings = {
+      b1: row("b1", 10, [source]),
+      b2: row("b2", 30, [session(1, 5)]),
+    };
+    (prisma.appointment.findMany as Mock).mockImplementation(
+      async (args: { where: { id: { in?: string[]; not?: string } } }) => {
+        if (args.where.id.not) return [{ id: "b2" }];
+        const ids = args.where.id.in ?? [];
+        if ("distinct" in args) return [{ appointmentType: "CLASS" }];
+        return ids.map((id) => bookings[id as "b1" | "b2"]);
+      },
+    );
+    (prisma.appointment.findFirst as Mock).mockResolvedValue(
+      classBooking("b1"),
+    );
+    (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValue([
+      otherRun("b1", source),
+    ]);
+    const play = (id: string) =>
+      viewerPlaybackAccess("learner", {
+        id,
+        appointmentId: "b1",
+        ordinal: 1,
+        expired: false,
+      });
+
+    const listed = await loadRecordingViews(["b2"], "learner", NOW);
+    const slot = listed.get("b2")!.view.slots[0]!;
+    expect(slot.state).toBe("catch_up");
+    expect(slot.parts.map((p) => p.recordingId)).toEqual([
+      "b1-part-1",
+      "b1-part-2",
+    ]);
+    await expect(play("b1-part-1")).resolves.toEqual({ allowed: true });
+    await expect(play("b1-part-2")).resolves.toEqual({ allowed: true });
+    // Same source run and ordinal, but not a part the catch-up slot lists.
+    await expect(play("b1-unlisted")).resolves.toEqual({
+      allowed: false,
+      code: "LATE_JOIN_HIDDEN",
+    });
+  });
+});
+
+describe("co-host playback scope", () => {
+  it("asks only for accepted PRESENTER co-hosts, never a removed collaborator", async () => {
+    (prisma.appointment.findMany as Mock).mockReset().mockResolvedValue([]);
+    (prisma.user.findUnique as Mock).mockResolvedValue({
+      expertProfile: { id: "host" },
+      learnerProfile: { id: "cp-l" },
+    });
+
+    const webinarBooking = {
+      id: "b-web",
+      appointmentType: "WEBINAR",
+      consultation: null,
+      mentorship: null,
+      trial: null,
+      class: null,
+      webinar: {
+        id: "web-1",
+        sharedRecordingsFromId: null,
+        webinarPlan: {
+          id: "plan-web",
+          title: "Webinar",
+          shareRecordingsWithAllAttendees: true,
+          expertProfileId: "host",
+          organizationId: null,
+          collaborators: [],
+        },
+      },
+      participants: [],
+      payments: [],
+      occurrences: [],
+    };
+
+    (prisma.appointment.findMany as Mock)
+      .mockResolvedValueOnce([{ appointmentType: "WEBINAR" }])
+      .mockResolvedValueOnce([webinarBooking])
+      .mockResolvedValue([]);
+
+    await loadRecordingViews(["b-web"], "host", NOW);
+
+    const bookingCall = (prisma.appointment.findMany as Mock).mock.calls.find(
+      ([args]) => args.select?.webinar,
+    );
+    if (!bookingCall) throw new Error("booking query was not issued");
+    const { select } = bookingCall[0];
+    // A removed or withdrawn collaborator must never be treated as a host.
+    expect(select.webinar.select.webinarPlan.select.collaborators).toEqual({
+      where: { status: "ACCEPTED", tier: "PRESENTER" },
+      select: { expertProfileId: true },
+    });
+  });
+
+  it("treats an accepted co-host as a host", () => {
+    const booking = classBooking("b-cohost");
+    if (!booking.class) throw new Error("classBooking must include a class");
+    booking.class.classPlan.collaborators = [{ expertProfileId: "cohost" }];
+
+    expect(
+      recordingViewerOf(
+        booking,
+        { expertProfileId: "cohost", learnerProfileId: null },
+        false,
+      )?.role,
+    ).toBe("host");
+  });
+});
+
+describe("the recordings list's 1:1 previews", () => {
+  const refunded = (amountPaise: number) => ({
+    amountPaise: 50_000,
+    paymentIntent: "order_1",
+    refunds: [{ amountPaise, status: "SUCCEEDED", metadata: null }],
+  });
+
+  async function previewShown(amountPaise: number) {
+    const row = {
+      ...oneToOneBooking("b1"),
+      participants: [],
+      payments: [refunded(amountPaise)],
+      occurrences: [session(1, 5, [{ id: "rec" }])],
+    };
+    // Earlier tests leave answers on these reads: the viewer here is a learner, never a consultant.
+    (prisma.appointment.findMany as Mock).mockReset();
+    (prisma.appointment.findFirst as Mock).mockReset();
+    (prisma.user.findUnique as Mock).mockResolvedValue({
+      expertProfile: null,
+      learnerProfile: { id: "cp-l" },
+    });
+    (prisma.appointment.findMany as Mock).mockImplementation(
+      async (args: { distinct?: unknown; select: Record<string, unknown> }) =>
+        args.distinct
+          ? [{ appointmentType: "CONSULTATION" }]
+          : [
+              Object.fromEntries(
+                Object.keys(args.select).map((key) => [
+                  key,
+                  (row as Record<string, unknown>)[key],
+                ]),
+              ),
+            ],
+    );
+    (prisma.appointment.findFirst as Mock).mockResolvedValue(
+      oneToOneBooking("b1"),
+    );
+    (prisma.recording.findMany as Mock).mockResolvedValue([
+      {
+        id: "rec",
+        status: "AVAILABLE",
+        thumbnailUrl: "https://cdn.example/rec.jpg",
+        meeting: {
+          id: "m-1",
+          occurrence: {
+            ordinal: 1,
+            appointment: {
+              id: "b1",
+              appointmentType: "CONSULTATION",
+              organizationId: null,
+            },
+          },
+        },
+      },
+    ]);
+    const { items } = await listRecordingsScoped({
+      scope: { kind: "personal" },
+      userId: "learner",
+    });
+    return Boolean(items[0]?.thumbnailUrl);
+  }
+
+  it("hides a fully refunded 1:1 learner's preview and keeps a partially refunded one's, as before", async () => {
+    await expect(previewShown(50_000)).resolves.toBe(false);
+    await expect(previewShown(10_000)).resolves.toBe(true);
+  });
+});
