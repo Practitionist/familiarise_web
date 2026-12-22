@@ -6,9 +6,9 @@
  */
 
 import {
-  formatClockTime,
   formatDateLabel,
-  formatDateTimeLabel,
+  formatDayLabel,
+  gridClock,
   type DisplayOpts,
 } from "./display";
 import {
@@ -83,9 +83,12 @@ export function zoneClock(zone: string): ZoneClock {
     canonical === UTC_ZONE ? " UTC" : ` ${zoneLabel(d, canonical)}`;
   return {
     zone: canonical,
-    dateTime: guard((d) => `${formatDateTimeLabel(d, opts)}${suffix(d)}`),
+    dateTime: guard(
+      (d) =>
+        `${formatDayLabel(d, opts)}, ${gridClock(d, canonical)}${suffix(d)}`,
+    ),
     date: guard((d) => formatDateLabel(d, opts)),
-    time: guard((d) => `${formatClockTime(d, opts)}${suffix(d)}`),
+    time: guard((d) => `${gridClock(d, canonical)}${suffix(d)}`),
     dayMonth,
     dayKey,
     exactTitle: () => null,

@@ -19,7 +19,6 @@ import {
   type ServerCell,
 } from "@/lib/scheduling/week-grid-model";
 import {
-  formatClockTime,
   formatDayLabel,
   formatDayOfMonth,
   formatWeekdayShort,
@@ -30,6 +29,7 @@ import {
   calendarDayOf,
   dayRangeBounds,
 } from "@/lib/time/grid-zone";
+import { timeRange } from "@/lib/time/time-range";
 
 /** The part of a grid atom the day list reads. */
 export interface DayListAtom {
@@ -253,7 +253,9 @@ function sessionEnd(startMs: number, sessionMinutes: number): Date {
 
 /** "9:30 am – 10:30 am". */
 export function timeRangeLabel(pick: DayListPick, zone: string): string {
-  return `${formatClockTime(new Date(pick.startsAt), { zone })} – ${formatClockTime(new Date(pick.endsAt), { zone })}`;
+  return timeRange(new Date(pick.startsAt), new Date(pick.endsAt), zone, {
+    clock: "grid",
+  });
 }
 
 /** "Thu 24 Sep, 9:30 am – 10:30 am". */

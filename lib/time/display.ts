@@ -7,6 +7,8 @@
  * browser print the same string.
  */
 
+import { repeatsClock, zoneLabel } from "./viewer-zone";
+
 /**
  * #1527 QA — the runtime locale differs between Netlify (en-US: "Thu, Sep 24")
  * and the browser (en-IN: "Thu, 24 Sept"), a hydration mismatch (#418) on
@@ -29,9 +31,24 @@ function formatter(
   });
 }
 
-/** "7:30 pm" (en-IN), "19:30" (en-GB), "7:30 PM" (en-US). */
-export function formatClockTime(date: Date, opts?: DisplayOpts): string {
+function bareClock(date: Date, opts?: DisplayOpts): string {
   return formatter({ hour: "numeric", minute: "2-digit" }, opts).format(date);
+}
+
+/** The clock alone, for a caller that names the zone itself. */
+export function gridClock(date: Date, zone: string): string {
+  return bareClock(date, { zone });
+}
+
+/**
+ * "7:30 pm" (en-IN), "19:30" (en-GB), "7:30 PM" (en-US). In a named zone, a time
+ * the clocks repeat that night says which one it is: "1:30 am EST".
+ */
+export function formatClockTime(date: Date, opts?: DisplayOpts): string {
+  const clock = bareClock(date, opts);
+  return opts?.zone && repeatsClock(date, opts.zone)
+    ? `${clock} ${zoneLabel(date, opts.zone)}`
+    : clock;
 }
 
 /** "Thu 24 Sep". */

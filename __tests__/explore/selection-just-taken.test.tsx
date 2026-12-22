@@ -405,7 +405,7 @@ describe("the booking dialog's steps", () => {
     const summary = screen.getByRole("region", { name: "Booking summary" });
     expect(summary).toHaveTextContent("B");
     expect(summary).toHaveTextContent("₹500");
-    expect(summary).toHaveTextContent(/Wed,? 4 Nov, 11:00 am to 11:30 am/);
+    expect(summary).toHaveTextContent(/Wed,? 4 Nov, 11:00 am – 11:30 am/);
     expect(summary).toHaveTextContent("Times in UTC");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(currentStep()).toMatch(/Time$/);
@@ -439,7 +439,7 @@ describe("the booking dialog's steps", () => {
     expect(currentStep()).toMatch(/Review$/);
     expect(
       screen.getByRole("region", { name: "Booking summary" }),
-    ).toHaveTextContent(/11:00 am to 11:30 am/);
+    ).toHaveTextContent(/11:00 am – 11:30 am/);
     expect(
       screen.getByRole("button", { name: "Continue to Checkout" }),
     ).toBeEnabled();
@@ -459,7 +459,7 @@ it("a waitlist link keeps its time when the page applies the plan a render later
   act(() => jest.runOnlyPendingTimers());
   expect(
     screen.getByRole("region", { name: "Booking summary" }),
-  ).toHaveTextContent(/11:00 am to 11:30 am/);
+  ).toHaveTextContent(/11:00 am – 11:30 am/);
   fireEvent.click(screen.getByRole("button", { name: "Continue to Checkout" }));
   expect(mockBook).toHaveBeenCalledWith(
     "plan-b",
