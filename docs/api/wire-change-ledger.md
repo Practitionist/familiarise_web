@@ -894,8 +894,6 @@ Nothing is renamed. A class checkout body gains one required key, and the class 
 | `POST /api/checkout` on a class, 409 `CLASS_PRICE_CHANGED`                                         | res | only when the count priced in the request moved before its commit    | also when the sessions on sale at commit are not the set in `classSessionsShown`, at any count; that `error` text says the sessions on offer changed. The code is unchanged                                                             |
 | `POST /api/checkout` on a class, under a `clientIdempotencyKey` already used                       | req | replayed the first attempt's order whatever sessions the page showed | replayed only for the same `classSessionsShown` (as a set); another list is a new attempt under a server-minted key, and the buyer's open order is resumed only when its seat stores that list, otherwise expired and its seat released |
 
-### 6.28 A draft class or webinar holds its host's time (`fix/draft-class-holds-time`)
-
 ### 6.29 A draft class or webinar holds its host's time (`fix/draft-class-holds-time`)
 
 Nothing is renamed and nothing is removed. The grid read counts one more kind of busy time, and a detail viewer's booking entry gains one optional key.
