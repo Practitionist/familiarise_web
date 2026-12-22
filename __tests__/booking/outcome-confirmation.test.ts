@@ -14,6 +14,7 @@ jest.mock("../../lib/prisma", () => {
     maintenanceWindow: memTable([], "mw"),
     platformIncident: memTable([], "pi"),
     refund: memTable([], "rf"),
+    payment: memTable([], "pay"),
     bookingStatusHistory: memTable([], "h"),
     systemEvent: memTable([], "se"),
   };

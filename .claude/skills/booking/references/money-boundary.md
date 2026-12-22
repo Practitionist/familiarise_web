@@ -152,10 +152,12 @@ hours, 0% below.
 An expert, admin or host-org cancel refunds 100 % on every ladder
 (`CONSULTANT_INITIATED_PCT`); the org policy route pins it and the engine ignores
 any stored value below it. A subscription quote nets out per-session refunds
-already paid (a void, an incident) before it applies the tier
-(`alreadyRefundedPaise`). A plan session voided as `PLATFORM_OUTAGE` that the
-plan has not made up is priced at 100 % on every ladder: `outageVoids` less the
-sessions support refunded, never more than the sessions still undelivered, so it
+already paid under `occ:` keys and money-only support refunds
+(`alreadyRefundedPaise`); a session support or an incident refunded by count is in
+`sessionsRefunded` instead, never both. A plan session voided as `PLATFORM_OUTAGE` that the
+plan has not made up is priced at 100 % on every ladder: the outage voids not
+refunded by name (an incident's cash, or a support removal whose case names that
+session: `takenOffByName`), never more than the sessions still undelivered, so it
 re-prices sessions the quote already counts and cannot add one. Unplaced ones
 go first, then the placed one that really runs last (`startsAt` beside
 `noticeAt` in `scheduledStarts`), never the one with the most notice. Every caller of
@@ -498,7 +500,8 @@ refund. A payment that already owes a different key is a marker conflict: the
 remedy counts an attempt and, at `MAX_REMEDY_ATTEMPTS` (3), is dead-lettered
 with the `dead-letter:` prefix for an operator, whose Settle now on the incident
 (`replayCapped`) tries it again. The refund re-checks under the
-appointment lock that the session is still `VOIDED`, so an ops un-void wins.
+appointment lock that the session is still lost (`standsLost`), and the un-void is
+refused while a marker or a refund names the session (`assertUnvoidable`).
 
 A plan session is extended only while `planIsExtendable`
 (`lib/booking/platform-incidents.ts`) says so; the void that records the remedy
@@ -506,10 +509,15 @@ and the worker that applies it both ask it, under the appointment lock and then
 the tranche lock. On a plan past its end or closed, the session's one-session
 share is stamped under the same incident key in the transaction that records
 `REFUND_NOW`, and `refundIncidentSeat` drives only that marker (`oneSession`): a
-missing one was settled by hand, never re-stamped as the whole balance. A void
-older than the plan's close is owed nothing more, since the close returns its full share
-(`closePricedVoid`), and the
-plan-end settlement nets the incident's refund. A plan session's refund keeps the
+missing one was settled by hand, never re-stamped as the whole balance. That
+commit also takes the session off a plan still approved (`takeRefundedSessionOff`),
+so a reopened plan never offers it. A void older than the plan's close is owed
+nothing more, since a plan end or an expert-side cancel returns its full share
+(`closePricedVoid`); a learner's cancel stores its quote (`recordPlanCancelQuote`),
+and `lateOutageShortfall` (`lib/booking/late-outage.ts`) pays what that quote left
+short once a session void or not judged at the cancel is named an outage. Any new
+door that ends a plan on its own terms stores its quote too. The plan-end
+settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
 `occurrenceRefundsPaise` and `voidRefundExists` read the `incident:` prefix, so
 never add a new refund-key family without teaching those two scans.

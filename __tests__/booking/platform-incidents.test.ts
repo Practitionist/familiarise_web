@@ -17,6 +17,7 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
+      count: jest.fn(async () => 0),
       updateMany: jest.fn(),
       updateManyAndReturn: jest.fn(),
     },
@@ -41,6 +42,9 @@ jest.mock("../../lib/prisma", () => ({
     },
     refund: { findFirst: jest.fn(), findMany: jest.fn() },
     systemEvent: { findMany: jest.fn(), create: jest.fn() },
+    // Support took no session off any plan.
+    supportFinancialRecommendation: { findMany: jest.fn(async () => []) },
+    mentorship: { updateMany: jest.fn(async () => ({ count: 0 })) },
     trial: { findUnique: jest.fn(), updateMany: jest.fn() },
   },
 }));
@@ -558,6 +562,7 @@ describe("the retroactive void", () => {
         ...openEndedPlan,
         status: "COMPLETED",
         sessionsTotal: 4,
+        sessionsRefunded: 0,
         mentorshipPlan: { totalSessions: 4, durationInMonths: 3 },
       },
     });
@@ -735,8 +740,8 @@ describe("notices", () => {
   });
 });
 
-describe("readers that must count incident refunds and skip incident strikes", () => {
-  it("counts incident refunds in a payment's per-session refunds", async () => {
+describe("readers of incident refunds and incident strikes", () => {
+  it("leaves incident refunds out of a payment's per-session refunds: their session left the plan", async () => {
     db.refund.findMany.mockResolvedValue([
       {
         paymentId: "pay-1",
@@ -744,9 +749,7 @@ describe("readers that must count incident refunds and skip incident strikes", (
         amountPaise: BigInt(10_000),
       },
     ]);
-    await expect(occurrenceRefundsPaise(db as never, "pay-1")).resolves.toBe(
-      10_000,
-    );
+    await expect(occurrenceRefundsPaise(db as never, "pay-1")).resolves.toBe(0);
     expect(db.refund.findMany.mock.calls[0][0].where).toMatchObject({
       paymentId: { in: ["pay-1"] },
       status: { in: ["SUCCEEDED", "PENDING"] },

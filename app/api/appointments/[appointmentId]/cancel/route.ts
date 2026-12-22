@@ -61,6 +61,7 @@ import {
   RefundGatewayError,
 } from "@/lib/payments/operations/refund";
 import { reportSentryError } from "@/lib/observability/report";
+import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
 import { recordActForOrg } from "@/lib/booking/org-actor";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
 import {
@@ -1027,9 +1028,9 @@ export async function POST(
               }
               // The quote is pure and runs before the CAS, so a click bound to a
               // stale figure is refused with nothing committed.
-              const quoted =
+              const quoteInput =
                 bookingCtx && paidPayment
-                  ? quoteBookingRefund({
+                  ? {
                       policy: bookingCtx.policy,
                       hoursUntilNextSession: bookingCtx.hoursUntilNextSession,
                       slotsTotal: bookingCtx.slotsTotal,
@@ -1051,8 +1052,9 @@ export async function POST(
                         paidPayment.paymentIntent.startsWith("free_"),
                       grossPaise: paidPayment.amountPaise,
                       refundablePaise: paidPayment.refundablePaise,
-                    })
+                    }
                   : null;
+              const quoted = quoteInput ? quoteBookingRefund(quoteInput) : null;
               // A plan with no referral credit still consumed (a 100% discount,
               // or credit already returned) has nothing for a human to return.
               const quote =
@@ -1198,6 +1200,20 @@ export async function POST(
                       cancelSide,
                     )
                   : null;
+              // An outage found after this cancel is priced against what it paid.
+              if (
+                appointment.mentorship &&
+                quoteInput &&
+                paidPayment &&
+                !isConsultantInitiated
+              ) {
+                await recordPlanCancelQuote(tx, {
+                  appointmentId,
+                  paymentId: paidPayment.id,
+                  outageVoidIds: bookingCtx?.outageVoidIds ?? [],
+                  quote: quoteInput,
+                });
+              }
               // Only the door that owns the marker drives it; a payment already
               // owing another door's refund refuses the cancel with nothing
               // committed, so this cancel's debt is never left undurable.
