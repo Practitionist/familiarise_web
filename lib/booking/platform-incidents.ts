@@ -63,10 +63,7 @@ import {
   lockPlanTranches,
   redateTranchesAfterVoid,
 } from "./subscription-cycle";
-import {
-  transitionOccurrenceCompletion,
-  transitionTrial,
-} from "./transitions";
+import { transitionOccurrenceCompletion, transitionTrial } from "./transitions";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
