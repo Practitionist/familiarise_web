@@ -73,10 +73,15 @@ Inside checkout it feeds `skipPayment = isMockPayment || isZeroAmountPayment ||
 isOrgSponsoredPayment`, and that one flag drives the whole bypass: the payment
 is written `SUCCEEDED` rather than `PENDING`, `expiresAt` is null, slots are
 created non-tentative (`isTentative: !skipPayment`), the gateway call is skipped
-and earnings are created inline instead of by webhook. Note the trap: the
-persisted `Payment.isMockPayment` column is set true for all three cases, so the
-column does **not** mean "a developer's mock" — do not filter production
-analytics on it expecting only test rows.
+and earnings are created inline instead of by webhook. `skipPayment` is not the
+column: `writeCheckoutPayment` stores `Payment.isMockPayment` only for a
+development mock order (a `CARD` row with an `order_mock_` id), and a zero-amount
+or org-funded sale stores `paymentMethod: NONE` with the flag false, even under
+Mock Pay. Rows written before that rule carry the flag on `NONE` too, so read
+"is a development mock" through `isDevelopmentMockPayment` (or
+`NOT_DEVELOPMENT_MOCK_WHERE`) and "has a real gateway order" through
+`GATEWAY_ORDER_WHERE`, all in `lib/payments/operations/mock.ts`; never the bare
+column.
 
 A zero-amount order is one with nothing left to charge after credits, a full
 discount or both (`isZeroAmountOrder` in `lib/payments/checkout/zero-amount.ts`).
@@ -875,6 +880,10 @@ and reverses the refunded share.
 
 ## Deprecated & Superseded Approaches
 
+- **`Payment.isMockPayment` as "confirmed at checkout".** Checkout once stored
+  the flag for every zero-amount and org-funded sale, so the back office labelled
+  them "Mock" and readers used it as the no-capture signal. The flag now means a
+  development mock only; the rail is `paymentMethod: NONE`.
 - **The notice floor from history.** The floor once read `BookingStatusHistory`
   timed from `updatedAt`, counted expert reschedules, and was used when no live
   session remained, which let a delivered booking quote 100 %. It now reads the
