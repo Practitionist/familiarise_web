@@ -445,6 +445,10 @@ export const AUTH_ERROR_COPY = {
     "Your authenticator app is already set up. Refresh the page to see your settings.",
     "retry",
   ),
+  TWO_FACTOR_SECRET_UNREADABLE: entry(
+    "Your two-factor setup can't be read",
+    "Ask another administrator to reset it from the Team page.",
+  ),
   ACCOUNT_TEMPORARILY_LOCKED: entry(
     "Too many wrong codes",
     "For your security, two-factor sign-in is paused. Wait 15 minutes, then try again.",

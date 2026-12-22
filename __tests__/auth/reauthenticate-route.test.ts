@@ -136,6 +136,23 @@ describe("step-up two-factor lockout", () => {
     );
   });
 
+  it("does not count an unreadable two-factor secret as a wrong code", async () => {
+    signedIn("STAFF");
+    mockVerifyTOTP.mockRejectedValue(
+      new APIError("UNPROCESSABLE_ENTITY", {
+        code: "TWO_FACTOR_SECRET_UNREADABLE",
+      }),
+    );
+    const res = await call({ password: "pw", totpCode: "123456" });
+    expect(res.status).toBe(422);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "TWO_FACTOR_SECRET_UNREADABLE",
+      error: expect.stringContaining("Ask another administrator"),
+    });
+    expect(mockDb.twoFactor.update).not.toHaveBeenCalled();
+    expect(mockDb.session.updateMany).not.toHaveBeenCalled();
+  });
+
   it("resets the failure count after a correct code", async () => {
     signedIn("STAFF");
     const res = await call({ password: "pw", totpCode: "123456" });

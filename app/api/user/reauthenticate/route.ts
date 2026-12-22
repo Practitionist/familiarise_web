@@ -7,12 +7,14 @@ import { requireApiAuth } from "@/lib/auth-helpers";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, reauthLimiter } from "@/lib/rate-limit";
+import { AUTH_ERROR_COPY } from "@/lib/labels/auth-errors";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
 import {
   isTwoFactorLocked,
   recordTwoFactorFailure,
   resetTwoFactorFailures,
 } from "@/lib/auth/two-factor-lockout";
+import { TWO_FACTOR_SECRET_UNREADABLE } from "@/lib/auth/two-factor-policy";
 
 const bodySchema = z.object({
   password: z.string().min(1).max(128),
@@ -93,6 +95,16 @@ export async function POST(req: NextRequest) {
       });
     } catch (err) {
       if (err instanceof APIError) {
+        // No code can be right here, so it must not count toward the lockout.
+        if (err.body?.code === TWO_FACTOR_SECRET_UNREADABLE) {
+          const { title, description } =
+            AUTH_ERROR_COPY.TWO_FACTOR_SECRET_UNREADABLE;
+          return refuse(
+            422,
+            TWO_FACTOR_SECRET_UNREADABLE,
+            `${title}. ${description}`,
+          );
+        }
         await recordTwoFactorFailure(prisma, user.id);
         if (await isTwoFactorLocked(prisma, user.id)) {
           const lock = await prisma.twoFactor.findUnique({
