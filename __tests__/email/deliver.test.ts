@@ -435,7 +435,7 @@ describe("quota reserves", () => {
 
     expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(mockCaptureMessage.mock.calls[0])).toMatch(
-      /invalid_api_key.*daily quota 50 of 100/s,
+      /invalid_api_key.*daily quota 50 of 100/,
     );
   });
 });
