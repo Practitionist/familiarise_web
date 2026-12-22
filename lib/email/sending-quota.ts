@@ -438,22 +438,19 @@ export async function announceQuota(
 
 /**
  * Records a send response's quota headers and announces a crossing; never
- * throws, since the send it follows has already happened. True when counts were
- * recorded; missing headers change nothing.
+ * throws, since the send it follows has already happened. Missing headers change nothing.
  */
 export async function noteSendQuota(
   db: Pick<SendingStopTx, "$queryRaw">,
   headers: Record<string, string> | null | undefined,
   report?: Pick<RunReport, "add">,
-): Promise<boolean> {
+): Promise<void> {
   const now = new Date();
   const reading = quotaFromHeaders(headers, now);
-  if (!reading) return false;
+  if (!reading) return;
   try {
     await announceQuota(await recordQuotaUsage(db, reading, now), now, report);
-    return true;
   } catch (error) {
     console.error("[email] quota headers not recorded:", error);
-    return false;
   }
 }

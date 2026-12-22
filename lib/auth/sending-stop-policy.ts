@@ -4,19 +4,15 @@ import {
   hasRequestState,
 } from "@better-auth/core/context";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
-import { scheduleAfter } from "@/lib/api/after-safe";
 import prisma from "@/lib/prisma";
-import { newId } from "@/lib/ids/new-id";
+import {
+  credentialMailBlocked,
+  readSendingStop,
+} from "@/lib/email/sending-stop";
 import {
   EMAIL_SENDING_STOPPED,
   sendingStoppedMessage,
-  type SendingStopNotice,
 } from "@/lib/email/sending-stop-copy";
-import {
-  admitSignInMail,
-  releaseSignInSlot,
-  type SignInSlot,
-} from "@/lib/email/sign-in-slot";
 
 /** Requests whose answer promises a sign-up code or a reset link. */
 const CREDENTIAL_MAIL_PATHS = new Set([
@@ -25,67 +21,33 @@ const CREDENTIAL_MAIL_PATHS = new Set([
   "/email-otp/send-verification-otp",
 ]);
 
-/** One auth request's admission, shared by its hooks and its credential callback. */
-interface Handoff {
-  slot: SignInSlot | null;
-  /** A credential callback took over the slot: its send gives it back. */
-  claimed: boolean;
-  /** The person was told to wait, so the send this request scheduled makes none. */
-  refused: boolean;
-}
-
-const HANDOFF = {};
+/**
+ * Sign-ins whose person was told to wait, by Better Auth's per-request state:
+ * the hooks and the callbacks share it, while sign-in hands its callback a
+ * clone of the `Request`.
+ */
+const refusedSignIns = new WeakSet<object>();
 
 /**
- * Kept in Better Auth's per-request state, not by the `Request`: sign-up and
- * sign-in hand their callbacks a clone. Read and created in one step, so two
- * readers of one request share it. Null outside an auth request.
+ * Called while a request runs; answers, once its response is sent, whether it
+ * refused the code its callback was asked to mail. An unverified sign-in is
+ * decided after that callback starts.
  */
-async function currentHandoff(): Promise<Handoff | null> {
-  if (!(await hasRequestState())) return null;
-  const store: WeakMap<object, Handoff> = await getCurrentRequestState();
-  const known = store.get(HANDOFF);
-  if (known) return known;
-  const fresh: Handoff = { slot: null, claimed: false, refused: false };
-  store.set(HANDOFF, fresh);
-  return fresh;
+export async function codeRefusedLater(): Promise<() => boolean> {
+  if (!(await hasRequestState())) return () => false;
+  const request: object = await getCurrentRequestState();
+  return () => refusedSignIns.has(request);
 }
 
 /**
- * How a credential callback sends: after the response, on the slot its request
- * was admitted with, which it gives back; not at all when the request was
- * refused. An unverified sign-in is decided after this is scheduled, so both
- * are read when the send starts.
+ * The refusal while the account's sending is stopped, the same for every
+ * address so it reveals no account; null when the mail can go.
  */
-export async function scheduleCredentialMail(
-  send: (slot: SignInSlot | null) => Promise<unknown>,
-  op: string,
-): Promise<void> {
-  const handoff = await currentHandoff();
-  if (handoff) handoff.claimed = true;
-  void scheduleAfter(async () => {
-    if (handoff?.refused) return;
-    const slot = handoff?.slot ?? null;
-    try {
-      await send(slot);
-    } finally {
-      if (slot) await releaseSignInSlot(prisma, slot);
-    }
-  }, op);
-}
-
-/** Gives back, after the response, the slot of a request that has no credential mail to send. */
-export async function returnSignInSlot(): Promise<void> {
-  const handoff = await currentHandoff();
-  if (!handoff?.slot) return;
-  void scheduleAfter(async () => {
-    if (handoff.slot && !handoff.claimed) {
-      await releaseSignInSlot(prisma, handoff.slot);
-    }
-  }, "auth:sign-in-slot");
-}
-
-function refusal(notice: SendingStopNotice): APIError {
+async function sendingStoppedError(): Promise<APIError | null> {
+  const stop = await readSendingStop(prisma);
+  const now = new Date();
+  if (!stop || !credentialMailBlocked(stop, now)) return null;
+  const notice = { reason: stop.reason, until: stop.until.toISOString() };
   return new APIError("SERVICE_UNAVAILABLE", {
     code: EMAIL_SENDING_STOPPED,
     message: sendingStoppedMessage(notice, (at) => `${at.toISOString()} UTC`),
@@ -94,41 +56,10 @@ function refusal(notice: SendingStopNotice): APIError {
 }
 
 /**
- * Admission for credential mail, the same one statement for every address so
- * it reveals no account: refused honestly while sending is stopped or no
- * sign-in slot is left; otherwise a slot is taken for the request. The request
- * counts as refused until it is admitted, so a failed admission sends nothing.
- */
-async function admit(): Promise<APIError | null> {
-  const handoff = await currentHandoff();
-  if (handoff) handoff.refused = true;
-  const admission = await admitSignInMail(prisma, handoff ? newId() : null);
-  if (!admission.admitted) return refusal(admission.notice);
-  if (handoff) {
-    handoff.refused = false;
-    handoff.slot = admission.slot;
-  }
-  return null;
-}
-
-/**
- * Whether the request may still claim its slot once its endpoint has answered:
- * an accepted sign-up issues its code in the background. Its code or
- * existing-account callback settles the slot; every other request's callback
- * has run by then.
- */
-function mayStillClaim(path: string | undefined, returned: unknown): boolean {
-  return (
-    path === "/sign-up/email" &&
-    !isAPIError(returned) &&
-    !(returned instanceof Response)
-  );
-}
-
-/**
- * Sign-up, a new verification code and a reset link are admitted before
- * anything is created or sent. An unverified sign-in, whose answer says a code
- * was sent, is admitted the same way or turned into the same refusal.
+ * Sign-up, a new verification code and a reset link are refused honestly
+ * while sending is stopped, before anything is created or sent. An unverified
+ * sign-in, whose answer says a code was sent, is turned into the same refusal
+ * and its code is not mailed.
  */
 export const sendingStopPolicy = {
   id: "sending-stop-policy",
@@ -137,19 +68,12 @@ export const sendingStopPolicy = {
       {
         matcher: (ctx) => CREDENTIAL_MAIL_PATHS.has(ctx.path ?? ""),
         handler: createAuthMiddleware(async () => {
-          const error = await admit();
+          const error = await sendingStoppedError();
           if (error) throw error;
         }),
       },
     ],
     after: [
-      {
-        matcher: (ctx) => CREDENTIAL_MAIL_PATHS.has(ctx.path ?? ""),
-        handler: createAuthMiddleware(async (ctx) => {
-          if (mayStillClaim(ctx.path, ctx.context.returned)) return;
-          await returnSignInSlot();
-        }),
-      },
       {
         matcher: (ctx) => ctx.path === "/sign-in/email",
         handler: createAuthMiddleware(async (ctx) => {
@@ -160,10 +84,11 @@ export const sendingStopPolicy = {
           ) {
             return;
           }
-          const error = await admit();
+          const error = await sendingStoppedError();
+          if (!error) return;
+          refusedSignIns.add(await getCurrentRequestState());
           // A Response, because a thrown error here keeps the endpoint's 403 status.
-          if (error)
-            return Response.json(error.body, { status: error.statusCode });
+          return Response.json(error.body, { status: error.statusCode });
         }),
       },
     ],

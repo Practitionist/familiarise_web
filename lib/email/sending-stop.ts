@@ -85,7 +85,6 @@ const STATE_SELECT = {
   monthlyPlanLimit: true,
   usageReadAt: true,
   stopFromLimit: true,
-  signInSlots: true,
 } as const;
 
 /** The account's row as read: a stop while `until` is set, and the quota numbers. */
@@ -107,30 +106,6 @@ export interface SendingState {
   monthlyPlanLimit: number | null;
   usageReadAt: Date | null;
   stopFromLimit: boolean;
-  signInSlots: Prisma.JsonValue;
-}
-
-/** The number of sign-in slots live at `now` in a stored `signInSlots` value. */
-export function liveSlots(
-  stored: Prisma.JsonValue | undefined,
-  now: Date,
-): number {
-  const parsed = z.record(z.string(), z.string()).safeParse(stored ?? {});
-  if (!parsed.success) return 0;
-  return Object.values(parsed.data).filter(
-    (expiry) => new Date(expiry).getTime() > now.getTime(),
-  ).length;
-}
-
-/** Whether `token` is a sign-in slot still live at `now` in a stored `signInSlots` value. */
-export function liveSlotHeld(
-  stored: Prisma.JsonValue | undefined,
-  token: string,
-  now: Date,
-): boolean {
-  const parsed = z.record(z.string(), z.string()).safeParse(stored ?? {});
-  const expiry = parsed.success ? parsed.data[token] : undefined;
-  return expiry !== undefined && new Date(expiry).getTime() > now.getTime();
 }
 
 /** The reads and conditional writes outside a transaction; the Prisma client satisfies it. */
@@ -221,9 +196,7 @@ export function limitInForce(
 
 /** The quota numbers in a state row, with the limits in force at `now`; no row means no reading and so no reserve. */
 export function usageOf(state: SendingState | null, now: Date): QuotaUsage {
-  const reserved = liveSlots(state?.signInSlots, now);
   const window = (name: "daily" | "monthly") => ({
-    reserved,
     used: (name === "daily" ? state?.dailyUsed : state?.monthlyUsed) ?? null,
     limit: state ? limitInForce(state, name, now).limit : null,
     resetsAt:
@@ -416,8 +389,6 @@ const admissionRowsSchema = z.array(
     trialUntil: z.date().nullable(),
     leaseLive: z.boolean().nullable(),
     elapsed: z.boolean().nullable(),
-    fromLimit: z.boolean().nullable(),
-    slotLive: z.boolean().nullable(),
   }),
 );
 
@@ -430,16 +401,11 @@ const admissionRowsSchema = z.array(
 export async function admissionHolds(
   tx: Pick<SendingStopTx, "$queryRaw">,
   trialUntil: Date | null,
-  slot: string | null = null,
 ): Promise<boolean> {
   const rows = admissionRowsSchema.parse(
-    await tx.$queryRaw`SELECT "until", "trialUntil", ("trialUntil" > now()) AS "leaseLive", ("until" <= now()) AS "elapsed", "stopFromLimit" AS "fromLimit", (("signInSlots"->>${slot}::text)::timestamptz > now()) AS "slotLive" FROM "EmailSendingStop" WHERE "provider" = ${RESEND_ACCOUNT} FOR SHARE`,
+    await tx.$queryRaw`SELECT "until", "trialUntil", ("trialUntil" > now()) AS "leaseLive", ("until" <= now()) AS "elapsed" FROM "EmailSendingStop" WHERE "provider" = ${RESEND_ACCOUNT} FOR SHARE`,
   );
   const row = rows[0];
-  // A live sign-in slot was counted into room when its request was admitted: only a refusal's stop closes it.
-  if (trialUntil === null && slot !== null && row?.slotLive === true) {
-    return row.until === null || row.fromLimit === true;
-  }
   if (trialUntil === null) return !row || row.until === null;
   return (
     row !== undefined &&
@@ -465,10 +431,9 @@ export function confirmDispatch<Tx extends SendingStopTx>(
   db: SendingStopWriter<Tx>,
   trialUntil: Date | null,
   claim: (tx: Tx) => Promise<boolean>,
-  slot: string | null = null,
 ): Promise<Dispatch> {
   return db.$transaction(async (tx) => {
-    if (!(await admissionHolds(tx, trialUntil, slot))) return "closed";
+    if (!(await admissionHolds(tx, trialUntil))) return "closed";
     return (await claim(tx)) ? "go" : "changed";
   });
 }

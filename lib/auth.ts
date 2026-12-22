@@ -36,8 +36,7 @@ import {
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
 import {
-  returnSignInSlot,
-  scheduleCredentialMail,
+  codeRefusedLater,
   sendingStopPolicy,
 } from "@/lib/auth/sending-stop-policy";
 import {
@@ -242,7 +241,6 @@ export const auth = betterAuth({
     requireEmailVerification: true,
     // Scheduled like the code a new address gets, so both answers cost the same.
     onExistingUserSignUp: async ({ user }) => {
-      await returnSignInSlot();
       void scheduleAfter(
         () => notifyExistingAccountSignUp(user),
         "auth:existing-account",
@@ -264,19 +262,16 @@ export const auth = betterAuth({
       };
       // Better Auth starts this callback before the response; the send itself
       // begins only after it, so timing cannot reveal the account.
-      await scheduleCredentialMail(async (slot) => {
+      void scheduleAfter(async () => {
         // Loaded on send so the email stack stays out of every route's auth graph.
         const { sendPasswordResetEmail } = await import("@/lib/email");
-        await sendPasswordResetEmail(
-          {
-            email: user.email,
-            name: user.name || "User",
-            token,
-            userId: user.id,
-            invite: isBackofficeRole(role) && twoFactorEnabled !== true,
-          },
-          slot ? { signInSlot: slot } : {},
-        );
+        await sendPasswordResetEmail({
+          email: user.email,
+          name: user.name || "User",
+          token,
+          userId: user.id,
+          invite: isBackofficeRole(role) && twoFactorEnabled !== true,
+        });
       }, "auth:reset-password");
     },
     resetPasswordTokenExpiresIn: 1800, // 30 minutes
@@ -638,10 +633,10 @@ export const auth = betterAuth({
       sendVerificationOTP: async ({ email, otp, type }) => {
         // Begins after the response, like the reset link above.
         if (type === "email-verification") {
-          await scheduleCredentialMail(
-            (slot) => sendVerificationCode(email, otp, slot),
-            "auth:verification-code",
-          );
+          const refused = await codeRefusedLater();
+          void scheduleAfter(async () => {
+            if (!refused()) await sendVerificationCode(email, otp);
+          }, "auth:verification-code");
         }
       },
     }),

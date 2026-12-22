@@ -1,7 +1,6 @@
 -- One row per provider account holds the refusal that stops every send until its deadline,
 -- and the account's quota used and limit per window, from which lower mail tiers are held early.
 -- The limit in force is Resend's usage read while it is current, else the one an admin set.
--- Admitted sign-in requests hold expiring slots on the same row, so room counts them.
 -- A campaign recipient whose send may have been accepted too long ago to resend is UNCONFIRMED. Additive.
 
 BEGIN;
@@ -19,7 +18,6 @@ CREATE TABLE "EmailSendingStop" (
     "until" TIMESTAMPTZ(3),
     "trialUntil" TIMESTAMPTZ(3),
     "stopFromLimit" BOOLEAN NOT NULL DEFAULT false,
-    "signInSlots" JSONB NOT NULL DEFAULT '{}',
     "alertedAt" TIMESTAMPTZ(3),
     "dailyUsed" INTEGER,
     "dailyLimit" INTEGER,

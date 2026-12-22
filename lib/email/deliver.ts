@@ -35,10 +35,7 @@ import {
   EmailSendingStoppedError,
   confirmDispatch,
   endSendingStop,
-  liveSlotHeld,
   passCredentialGate,
-  readSendingState,
-  stopOf,
   passSendingGate,
   releaseTrial,
   retryAfterMs,
@@ -49,7 +46,6 @@ import {
   type SendingStop,
 } from "./sending-stop";
 import { mailTier, type MailTier, type TierHold } from "./mail-tier";
-import type { SignInSlot } from "./sign-in-slot";
 import {
   EmailReservedError,
   noteSendQuota,
@@ -134,8 +130,6 @@ export interface DeliverOptions {
   budgetMs?: number;
   /** Persist to outbox (`stage`) and return immediately so `attempt()` runs post-response. */
   deferAttempt?: boolean;
-  /** The sign-in slot the request for this credential mail was admitted with. */
-  signInSlot?: SignInSlot;
 }
 
 // A send with no key fails loudly instead of returning silently; the row
@@ -609,8 +603,6 @@ interface SendTarget {
   trial: { until: Date | null };
   /** The row's anchor as this send holds it, and whether this send set it. */
   anchor: { at: Date | null; set: boolean };
-  /** The sign-in slot this credential send was admitted with, if any. */
-  slot: SignInSlot | null;
   /** A refusal recorded before the retry started a stop staff must hear of. */
   stopAlert: boolean;
 }
@@ -627,11 +619,6 @@ function retriesCredential(
 
 /** The outbox row states that are settled; an anchor is never written on one. */
 const SETTLED_STATUSES: ("SENT" | "DEAD_LETTER")[] = ["SENT", "DEAD_LETTER"];
-
-/** Resend accepted the message, or may have: a definite refusal uses no quota. */
-function mayHaveUsedQuota(outcome: SendOutcome): boolean {
-  return outcome.ok || !outcome.definite;
-}
 
 /** What the last check before a call found, for the caller to act on. */
 type BeforeCall =
@@ -672,7 +659,6 @@ async function beforeCall(target: SendTarget): Promise<BeforeCall> {
           });
           return count === 1;
         },
-        target.slot?.token ?? null,
       );
     } catch (error) {
       return { go: false, failed: error };
@@ -691,7 +677,6 @@ async function beforeCall(target: SendTarget): Promise<BeforeCall> {
       gate = await gateFor(
         target.emailType,
         tierOf(target.payload, target.emailType),
-        target.slot,
       );
     } catch (error) {
       return { go: false, failed: error };
@@ -944,30 +929,10 @@ const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** The gate for this message: credential mail by its request's rule, everything else by the trial rule and its tier's reserve line. */
-function gateFor(
-  emailType: string,
-  tier: MailTier,
-  slot: SignInSlot | null = null,
-): Promise<SendingGate> {
-  if (!carriesCredential(emailType)) {
-    return passSendingGate(prisma, new Date(), tier);
-  }
-  return slot ? passSlotGate(slot) : passCredentialGate(prisma, sleep);
-}
-
-/**
- * Credential mail whose request holds a sign-in slot was counted into room when
- * it was admitted: a stop the quota limit wrote since does not close it; a
- * refusal's stop, or no live slot, follows the credential rule.
- */
-async function passSlotGate(slot: SignInSlot): Promise<SendingGate> {
-  const state = await readSendingState(prisma);
-  const stop = stopOf(state);
-  const live = liveSlotHeld(state?.signInSlots, slot.token, new Date());
-  if (live && (!stop || stop.fromLimit === true)) {
-    return { open: true, trialUntil: null };
-  }
-  return passCredentialGate(prisma, sleep);
+function gateFor(emailType: string, tier: MailTier): Promise<SendingGate> {
+  return carriesCredential(emailType)
+    ? passCredentialGate(prisma, sleep)
+    : passSendingGate(prisma, new Date(), tier);
 }
 
 function tierOf(payload: RenderedEmail, emailType: string): MailTier {
@@ -1038,11 +1003,10 @@ async function openGate(
   staged: StagedEmail | null,
   payload: RenderedEmail,
   emailType: string,
-  slot: SignInSlot | null,
 ): Promise<{ trialUntil: Date | null } | { result: DeliverResult }> {
   let gate: SendingGate;
   try {
-    gate = await gateFor(emailType, tierOf(payload, emailType), slot);
+    gate = await gateFor(emailType, tierOf(payload, emailType));
   } catch (error) {
     return {
       result: await failBeforeSend(
@@ -1077,7 +1041,7 @@ export async function attempt(
   staged: StagedEmail | null,
   message: RenderedEmail,
   emailType: string,
-  opts: { budgetMs: number; signInSlot?: SignInSlot },
+  opts: { budgetMs: number },
 ): Promise<DeliverResult> {
   // The row is already DEAD_LETTER; the refusal is the intended outcome, so
   // no send and no row write.
@@ -1116,8 +1080,7 @@ export async function attempt(
       "not_configured",
     );
   }
-  const slot = opts.signInSlot ?? null;
-  const gate = await openGate(staged, payload, emailType, slot);
+  const gate = await openGate(staged, payload, emailType);
   if ("result" in gate) return gate.result;
   const target: SendTarget = {
     client,
@@ -1128,7 +1091,6 @@ export async function attempt(
     budgetMs: opts.budgetMs,
     trial: { until: gate.trialUntil },
     anchor: { at: null, set: false },
-    slot,
     stopAlert: false,
   };
   // Inline attempts follow staging in the same request, so no window check here.
@@ -1158,8 +1120,7 @@ export async function attempt(
   const trial = target.trial;
   const { outcome, refused: refusedRetry } = await sendWithRetry(target);
   // Every answer may carry the quota counts; a missing header changes nothing.
-  const recorded = await noteSendQuota(prisma, outcome.headers);
-  if (slot && !recorded && mayHaveUsedQuota(outcome)) slot.awaitingUsage = true;
+  await noteSendQuota(prisma, outcome.headers);
   if (refusedRetry) return refusedRetry;
   if (!outcome.ok) {
     const stopAlert =
@@ -1240,7 +1201,6 @@ async function deliverStaged(
   }
   return attempt(staged, message, emailType, {
     budgetMs: opts.budgetMs ?? EMAIL_BUDGET_MS.AUTH,
-    ...(opts.signInSlot ? { signInSlot: opts.signInSlot } : {}),
   });
 }
 

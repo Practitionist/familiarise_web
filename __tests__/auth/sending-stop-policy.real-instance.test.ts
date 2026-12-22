@@ -13,58 +13,27 @@ import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { emailOTP } from "better-auth/plugins";
 import {
-  returnSignInSlot,
-  scheduleCredentialMail,
+  codeRefusedLater,
   sendingStopPolicy,
 } from "../../lib/auth/sending-stop-policy";
 import { humanizeAuthError } from "../../lib/labels/auth-errors";
 import type { SendingStop } from "../../lib/email/sending-stop";
 
 const mockStop: { current: SendingStop | null } = { current: null };
-/** With no slot left the admission refuses though no stop is written. */
-const mockRoom = { left: true, unreadable: false };
-/** The admission statement: each call is the one database round trip a request awaits. */
 const mockStopReads = jest.fn();
-const mockReleased = jest.fn();
-jest.mock("../../lib/email/sign-in-slot", () => {
-  const { credentialMailBlocked } = jest.requireActual(
-    "../../lib/email/sending-stop",
-  );
-  return {
-    admitSignInMail: async (_db: unknown, token: string | null) => {
-      mockStopReads(token);
-      const stop = mockStop.current;
-      if (stop && credentialMailBlocked(stop, new Date())) {
-        return {
-          admitted: false,
-          notice: { reason: stop.reason, until: stop.until.toISOString() },
-        };
-      }
-      if (mockRoom.unreadable) throw new Error("database unreachable");
-      if (!mockRoom.left) {
-        return {
-          admitted: false,
-          notice: {
-            reason: "DAILY_QUOTA",
-            until: new Date(Date.now() + 3_600_000).toISOString(),
-          },
-        };
-      }
-      return { admitted: true, slot: token ? { token } : null };
-    },
-    releaseSignInSlot: async (_db: unknown, slot: unknown) =>
-      mockReleased(slot),
-  };
-});
-
-/** `after()` as Next runs it: a task starts only once the response is ready, and a task may add more. */
-const mockAfterTasks: (() => unknown)[] = [];
-jest.mock("../../lib/api/after-safe", () => ({
-  scheduleAfter: (task: () => unknown) => {
-    mockAfterTasks.push(task);
-    return Promise.resolve();
+jest.mock("../../lib/email/sending-stop", () => ({
+  ...jest.requireActual("../../lib/email/sending-stop"),
+  readSendingStop: async () => {
+    mockStopReads();
+    return mockStop.current;
   },
 }));
+
+/** `after()` as Next runs it: a task starts only once the response is ready, and may add more. */
+const mockAfterTasks: (() => unknown)[] = [];
+const runAfterResponse = async () => {
+  while (mockAfterTasks.length > 0) await mockAfterTasks.shift()?.();
+};
 
 const APP = "http://localhost:3000";
 const PASSWORD = "correct-horse-battery-1";
@@ -74,9 +43,8 @@ const db = {
   account: [] as Record<string, unknown>[],
   verification: [] as Record<string, unknown>[],
 };
-/** Each mail with the token of the sign-in slot its send held. */
-const sent: { mail: string; slot: string | null; otp?: string }[] = [];
-const mails = () => sent.map(({ mail }) => mail);
+const mailed: string[] = [];
+const codes: string[] = [];
 
 const auth = betterAuth({
   secret: "test-secret-that-is-at-least-32-characters",
@@ -85,31 +53,16 @@ const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
-    // The callbacks are lib/auth.ts's, with the send itself recorded.
-    onExistingUserSignUp: async () => {
-      await returnSignInSlot();
+    sendResetPassword: async ({ user }) => {
+      mailed.push(`reset:${user.email}`);
     },
-    sendResetPassword: ({ user }) =>
-      scheduleCredentialMail(async (slot) => {
-        sent.push({ mail: `reset:${user.email}`, slot: slot?.token ?? null });
-      }, "test:reset"),
   },
   emailVerification: { sendOnSignUp: true, sendOnSignIn: true },
+  // As lib/auth.ts: background work is not awaited, so the hooks can finish before a code is issued.
   advanced: {
-    // As lib/auth.ts: background work is not awaited, so a code is issued while the after hooks run.
     backgroundTasks: {
       handler: (promise) => {
         mockAfterTasks.push(() => promise);
-      },
-    },
-  },
-  databaseHooks: {
-    verification: {
-      create: {
-        // A database round trip: longer than the hooks take, so the code's callback starts after them.
-        before: async () => {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        },
       },
     },
   },
@@ -119,24 +72,32 @@ const auth = betterAuth({
       overrideDefaultEmailVerification: true,
       sendVerificationOnSignUp: true,
       storeOTP: "hashed",
-      sendVerificationOTP: ({ email, otp }) =>
-        scheduleCredentialMail(async (slot) => {
-          sent.push({ mail: `code:${email}`, slot: slot?.token ?? null, otp });
-        }, "test:code"),
+      // The callback in lib/auth.ts, with the send itself recorded.
+      sendVerificationOTP: async ({ email, otp }) => {
+        const refused = await codeRefusedLater();
+        mockAfterTasks.push(() => {
+          if (refused()) return;
+          mailed.push(`code:${email}`);
+          codes.push(otp);
+        });
+      },
     }),
   ],
 });
 
-/** One request, answered, then its after-response work run to the end. */
-const call = async (path: string, body: unknown) => {
-  const res = await auth.handler(
+const answer = (path: string, body: unknown) =>
+  auth.handler(
     new Request(`${APP}/api/auth${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: APP },
       body: JSON.stringify(body),
     }),
   );
-  while (mockAfterTasks.length > 0) await mockAfterTasks.shift()?.();
+
+/** One request, answered, then its after-response work run to the end. */
+const call = async (path: string, body: unknown) => {
+  const res = await answer(path, body);
+  await runAfterResponse();
   return res;
 };
 
@@ -157,12 +118,10 @@ beforeAll(async () => {
   });
 });
 beforeEach(() => {
-  sent.length = 0;
+  mailed.length = 0;
 });
 afterEach(() => {
   mockStop.current = null;
-  mockRoom.left = true;
-  mockRoom.unreadable = false;
 });
 
 describe("with sending open", () => {
@@ -182,127 +141,30 @@ describe("with sending open", () => {
     expect(answers[0]).toEqual(answers[1]);
     expect(answers[0]).toMatchObject({ status: 200, reads: 1 });
   });
-
-  // Every path, through the callback Better Auth really makes: sign-up and an unverified sign-in
-  // hand it a clone of the request, and issue the code in the background, after the hooks ran.
-  it.each<[string, string, Record<string, unknown>, string | null]>([
-    [
-      "a sign-up",
-      "/sign-up/email",
-      { email: "fresh@example.test", password: PASSWORD, name: "Fresh" },
-      "code:fresh@example.test",
-    ],
-    [
-      "a sign-up for an address that has an account",
-      "/sign-up/email",
-      { email: "known@example.test", password: PASSWORD, name: "Known" },
-      null,
-    ],
-    [
-      "a sign-up the endpoint refuses",
-      "/sign-up/email",
-      { email: "short@example.test", password: "short", name: "Short" },
-      null,
-    ],
-    [
-      "a new code",
-      "/email-otp/send-verification-otp",
-      { email: "known@example.test", type: "email-verification" },
-      "code:known@example.test",
-    ],
-    [
-      "a new code for an unknown address",
-      "/email-otp/send-verification-otp",
-      { email: "nobody@example.test", type: "email-verification" },
-      null,
-    ],
-    [
-      "a reset link",
-      "/request-password-reset",
-      { email: "known@example.test" },
-      "reset:known@example.test",
-    ],
-    [
-      "a reset link for an unknown address",
-      "/request-password-reset",
-      { email: "nobody@example.test" },
-      null,
-    ],
-    [
-      "an unverified sign-in",
-      "/sign-in/email",
-      { email: "known@example.test", password: PASSWORD },
-      "code:known@example.test",
-    ],
-  ])(
-    "takes one slot for %s, sends its mail on it, and gives it back once",
-    async (_name, path, body, mail) => {
-      mockStopReads.mockClear();
-      mockReleased.mockClear();
-
-      await call(path, body);
-
-      expect(mockStopReads).toHaveBeenCalledTimes(1);
-      const [token] = mockStopReads.mock.calls[0] as [string];
-      expect(token).toEqual(expect.any(String));
-      expect(sent.map(({ mail: to, slot }) => [to, slot])).toEqual(
-        mail ? [[mail, token]] : [],
-      );
-      expect(mockReleased.mock.calls).toEqual([[{ token }]]);
-    },
-  );
-
-  it("takes a slot for a server call that has no request, such as an operator's setup link", async () => {
-    mockStopReads.mockClear();
-    await auth.api.requestPasswordReset({
-      body: { email: "known@example.test" },
-    });
-    while (mockAfterTasks.length > 0) await mockAfterTasks.shift()?.();
-
-    const [token] = mockStopReads.mock.calls[0] as [string];
-    expect(token).toEqual(expect.any(String));
-    expect(sent).toEqual([{ mail: "reset:known@example.test", slot: token }]);
-  });
 });
 
-describe("with no sign-in slot left and no stop", () => {
-  it("never mails the code of an unverified sign-in it refused, and a later request issues one that works", async () => {
-    mockRoom.left = false;
-    const refused = await call("/sign-in/email", {
-      email: "known@example.test",
-      password: PASSWORD,
-    });
+describe("while sending is stopped", () => {
+  it("never mails the code of an unverified sign-in it refused, though the stop ended before the send; the next one works", async () => {
+    const signIn = { email: "known@example.test", password: PASSWORD };
+    mockStop.current = stop("RATE_LIMIT", new Date(Date.now() + 4_000));
+    const refused = await answer("/sign-in/email", signIn);
+    mockStop.current = null;
+    await runAfterResponse();
     expect(refused.status).toBe(503);
-    expect((await refused.json()).code).toBe("EMAIL_SENDING_STOPPED");
-    expect(sent).toEqual([]);
+    expect(mailed).toEqual([]);
 
-    mockRoom.left = true;
-    await call("/sign-in/email", {
-      email: "known@example.test",
-      password: PASSWORD,
-    });
-    const otp = sent[0]?.otp;
+    codes.length = 0;
+    await call("/sign-in/email", signIn);
+    expect(mailed).toEqual(["code:known@example.test"]);
     const verified = await call("/email-otp/verify-email", {
       email: "known@example.test",
-      otp,
+      otp: codes[0],
     });
     expect(verified.status).toBe(200);
     // Later cases sign in to an unverified account.
     db.user[0].emailVerified = false;
   });
 
-  it("mails nothing for an unverified sign-in whose admission failed", async () => {
-    mockRoom.unreadable = true;
-    const failed = await call("/sign-in/email", {
-      email: "known@example.test",
-      password: PASSWORD,
-    });
-    expect(failed.status).toBe(500);
-    expect(sent).toEqual([]);
-  });
-});
-
-describe("while sending is stopped", () => {
   it("refuses sign-up, a new code, a reset link and an unverified sign-in the same way for every address", async () => {
     mockStop.current = stop("DAILY_QUOTA");
     const requests: Array<[string, Record<string, unknown>]> = [
@@ -339,7 +201,7 @@ describe("while sending is stopped", () => {
     expect(answers).toEqual(requests.map(() => refusal));
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
     expect(db.user.map((u) => u.email)).not.toContain("new@example.test");
-    expect(sent).toEqual([]);
+    expect(mailed).toEqual([]);
   });
 
   it("shows the person the daily stop's time in their own locale, and 'later' for a monthly stop", async () => {
@@ -373,6 +235,6 @@ describe("while sending is stopped", () => {
     const admitted = await reset();
 
     expect([refused.status, admitted.status]).toEqual([503, 200]);
-    expect(mails()).toEqual(["reset:known@example.test"]);
+    expect(mailed).toEqual(["reset:known@example.test"]);
   });
 });
