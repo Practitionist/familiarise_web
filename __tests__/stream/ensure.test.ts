@@ -36,7 +36,6 @@ jest.mock("../../lib/stream-client", () => ({
     updateAppSettings: (...a: unknown[]) => mockUpdateAppSettings(...a),
   })),
   getStreamVideoClient: jest.fn(() => ({
-    listRoles: async () => ({ roles: [{ name: "co_presenter" }] }),
     video: {
       getCallType: (...a: unknown[]) => mockGetCallType(...a),
       updateCallType: (...a: unknown[]) => mockUpdateCallType(...a),
@@ -44,10 +43,7 @@ jest.mock("../../lib/stream-client", () => ({
   })),
 }));
 
-import {
-  CO_PRESENTER_GRANTS,
-  TARGET_INACTIVITY_TIMEOUT_SECONDS,
-} from "../../lib/stream/control-plane-contract";
+import { TARGET_INACTIVITY_TIMEOUT_SECONDS } from "../../lib/stream/control-plane-contract";
 import {
   ensureDefaultCallTypeSettings,
   ensureStreamConfig,
@@ -60,10 +56,6 @@ beforeEach(() => {
   mockHardenUnusedTypes.mockResolvedValue(0);
   mockEnsureChatTypeGrants.mockResolvedValue(0);
   mockGetCallType
-    .mockResolvedValue({
-      name: "default",
-      grants: { co_presenter: CO_PRESENTER_GRANTS },
-    })
     .mockResolvedValueOnce({
       name: "default",
       settings: { session: { inactivity_timeout_seconds: 60 } },
@@ -92,6 +84,7 @@ describe("scripts/stream/ensure", () => {
   it("runs all six ensure steps in sequence", async () => {
     const code = await ensureStreamConfig({
       apply: true,
+      additive: false,
       deployConfirmed: true,
     });
 
@@ -99,6 +92,7 @@ describe("scripts/stream/ensure", () => {
     expect(mockEnsureAppSettings).toHaveBeenCalledWith({ apply: true });
     expect(mockEnsureCallTypeGrants).toHaveBeenCalledWith({
       apply: true,
+      additive: false,
       restore: false,
       deployConfirmed: true,
     });
@@ -140,6 +134,7 @@ describe("scripts/stream/ensure", () => {
 
     const code = await ensureStreamConfig({
       apply: true,
+      additive: false,
       deployConfirmed: true,
     });
 

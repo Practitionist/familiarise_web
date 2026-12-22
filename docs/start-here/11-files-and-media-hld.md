@@ -271,7 +271,7 @@ These cannot be done by a pull request, and none of them can be seen from code. 
 3. Set a lifecycle rule on both R2 buckets to abort incomplete multipart uploads after 3 days. Add no object-expiry rule: retention is the app's job.
 4. In Supabase, confirm the project's upload limit is at least 50 MB and let the app create the `profile-media` and `upload-staging` buckets. Nothing new is needed in a dashboard for staging: the app creates the private bucket on first use.
 5. Confirm the tax code for the `VIDEO` product category with the accountant. The repo uses the code of the other non-text categories until then (`DIGITAL_PRODUCT_SAC_CODES`).
-6. At go-live, resume the job fleet (see [pausing scheduled jobs before launch](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md)) and run `scripts/stream/ensure-call-type-grants.ts --apply`.
+6. At go-live, resume the job fleet (see [pausing scheduled jobs before launch](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md)). No client role may list or start a recording on Stream; which grants the live app still holds, and the run that removes them, are in [Stream setup](../stream/02-setup-configuration.md).
 
 ## Glossary
 

@@ -267,7 +267,7 @@ function LegalHoldToggle({
             retention period.
           </>
         ) : (
-          "No legal hold: evidence is deleted 180 days after the case closes."
+          "No legal hold: files are deleted 1 year and case text 3 years after the case closes."
         )}
       </p>
       <Button
