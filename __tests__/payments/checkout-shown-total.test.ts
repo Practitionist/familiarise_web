@@ -33,7 +33,7 @@ const LIST_PAISE = 200_000;
 
 const checkout: CheckoutInput = {
   appointmentType: "MENTORSHIP",
-  planId: "plan-1",
+  planId: "0196f0a0-0000-7000-8000-000000000001",
   paymentGateway: "RAZORPAY",
   schedulingPeriodStartsAt: new Date(Date.now() - 2 * 60_000).toISOString(),
   discountCode: "SAVE",

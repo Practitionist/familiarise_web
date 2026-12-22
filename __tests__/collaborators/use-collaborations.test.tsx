@@ -295,7 +295,7 @@ it("a refused accept names the plan's session that clashed, in the zone its scre
     throw new Error("the accept was not refused");
   }
   expect(describeRefusal(refusal).sentence).toBe(
-    "This plan's session on Wed, 18 Nov 2026, 6:15 PM – 7:45 PM IST overlaps another session on your calendar.",
+    "This plan's session on Wed, 18 Nov 2026, 6:15 – 7:45 PM IST overlaps another session on your calendar.",
   );
 });
 

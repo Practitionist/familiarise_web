@@ -8,6 +8,8 @@ export const planFeasibilitySchema = z.object({
   notice: z.string().nullable(),
   /** The expert's plan-client limit turns this buyer away; never the limit itself. */
   fullyBooked: z.boolean(),
+  /** The refusal a buyer who already has this plan with sessions left gets at checkout; null when they may buy it. */
+  alreadyHeld: z.string().nullish(),
   /** The expert's scheduling zone, which the server cuts the first cycle in. */
   zone: z.string().min(1),
   /** A renewal's start as checkout will store it; null when not a renewal. */
@@ -22,7 +24,7 @@ export const NOT_PLACEABLE_MESSAGE =
 
 /**
  * Checkout's pay button is off when the server's read turns this viewer away
- * (fully booked) or finds no free time in the first week (NOT_PLACEABLE).
+ * (fully booked, or they already have the plan) or finds no free time in the first week (NOT_PLACEABLE).
  * A renewal skips the first-week block: this read checks the current week, not the renewal's.
  */
 export function subscriptionCheckoutBlocked(
@@ -31,15 +33,17 @@ export function subscriptionCheckoutBlocked(
 ): boolean {
   return (
     feasibility?.fullyBooked === true ||
+    !!feasibility?.alreadyHeld ||
     (!renewal && feasibility?.firstWeekPlaceable === 0)
   );
 }
 
-/** The disabled pay button's label, naming which of the two blocks applies. */
+/** The disabled pay button's label, naming which of the blocks applies. */
 export function subscriptionCheckoutBlockedLabel(
   feasibility: PlanFeasibility | null,
 ): string {
-  return feasibility?.fullyBooked === true
-    ? "Fully booked"
+  if (feasibility?.fullyBooked === true) return "Fully booked";
+  return feasibility?.alreadyHeld
+    ? "You already have this plan"
     : "No free time in the first week";
 }
