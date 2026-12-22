@@ -99,6 +99,7 @@ const plan = (id: string, title: string) => ({
 });
 
 const mockBook = jest.fn();
+const mockRefreshSlots = jest.fn();
 
 function Dialog({
   mode = "INSTANT",
@@ -129,6 +130,7 @@ function Dialog({
         ],
       }}
       handleConsultationBooking={mockBook}
+      onRefreshSlots={mockRefreshSlots}
       displayZone={{
         zone,
         usingDeviceZone: false,
@@ -152,6 +154,7 @@ beforeEach(() => {
   mockPush.mockReset();
   window.history.replaceState(null, "", "/");
   mockBook.mockReset();
+  mockRefreshSlots.mockReset();
   jest.useFakeTimers();
   jest.setSystemTime(new Date("2026-11-02T09:00:00.000Z"));
   mockMonth = { "2026-11-04": atoms() };
@@ -200,9 +203,7 @@ it("books the second card's plan, and reads a held time as taken", async () => {
   });
   render(<Dialog mode="REQUEST" />);
   bookNow(1);
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   fireEvent.click(time(/^11:00 am to 11:30 am, free/));
   fireEvent.click(continueToReview());
   fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
@@ -225,15 +226,46 @@ it("books the second card's plan, and reads a held time as taken", async () => {
   expect(continueToReview()).toBeDisabled();
 });
 
+it("a sent request is confirmed inside the dialog and the times are read again", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    status: 201,
+    headers: { get: () => "application/json" },
+    json: async () => ({ id: "c-1" }),
+  });
+  render(<Dialog mode="REQUEST" />);
+  bookNow(1);
+  fireEvent.click(time(/^11:00 am to 11:30 am, free/));
+  fireEvent.click(continueToReview());
+  fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
+
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() =>
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      /Request sent.*4 Nov, 11:00 am – 11:30 am.*You pay only once they confirm/,
+    ),
+  );
+  expect(mockRefreshSlots).toHaveBeenCalledTimes(1);
+  expect(
+    within(dialog).queryByRole("button", { name: /^11:00 am/ }),
+  ).toBeNull();
+  expect(screen.queryByRole("list", { name: "Booking progress" })).toBeNull();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // Opened again, the dialog starts over.
+  bookNow(1);
+  expect(screen.queryByText("Request sent")).toBeNull();
+  expect(continueToReview()).toBeDisabled();
+});
+
 it("checkout's choose-another-time link opens that plan's dialog with nothing picked", () => {
   mockSearch = new URL(
     chooseAnotherTimeHref("cp-1", "plan-b"),
     "https://x.test",
   ).searchParams;
   render(<Dialog />);
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   expect(time(/^11:00 am to 11:30 am, free/)).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -267,9 +299,7 @@ it.each([
       mockSession = { user: { id: "buyer-1", role: "consultee" } };
       act(() => rerender(<Dialog />));
     }
-    expect(
-      screen.getByRole("heading", { name: /Book B Consultation/ }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
     expect(continueToReview()).toBeDisabled();
     expect(mockBook).not.toHaveBeenCalled();
   },
@@ -307,9 +337,7 @@ it("a time requested from the recovery link survives the sign-in round trip", ()
   fireEvent.click(continueToReview());
   fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
   returnFromSignIn(unmount, "REQUEST");
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   expect(time(/^10:00 am to 10:30 am, free/)).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -323,9 +351,7 @@ it("a Notify me pressed on the recovery link survives the sign-in round trip", (
   fireEvent.click(screen.getByRole("button", { name: /taken time/ }));
   fireEvent.click(screen.getByRole("button", { name: "Notify me" }));
   returnFromSignIn(unmount, "INSTANT");
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   expect(mockToast).toHaveBeenCalledWith(
     expect.objectContaining({
       description: "Press Notify me on the time you wanted.",
@@ -342,9 +368,7 @@ it("a link naming another expert's plan opens no dialog", () => {
     "https://x.test",
   ).searchParams;
   render(<Dialog />);
-  expect(
-    screen.queryByRole("heading", { name: /Book . Consultation/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: /^Book [AB]$/ })).toBeNull();
 });
 
 it("a waitlist notice link opens its plan's dialog on that time, ready for checkout", () => {
@@ -357,9 +381,7 @@ it("a waitlist notice link opens its plan's dialog on that time, ready for check
   });
   mockSearch = new URL(href, "https://x.test").searchParams;
   render(<Dialog />);
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   expect(time(/^11:00 am to 11:30 am, free/)).toHaveAttribute(
     "aria-pressed",
     "true",

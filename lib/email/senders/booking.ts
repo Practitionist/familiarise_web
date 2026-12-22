@@ -105,7 +105,7 @@ function serviceSpec(
 }
 
 export function refundOnItsWay(amountPaise: number, currency: string): string {
-  return refundNoticeText(amountPaise, currency, false);
+  return refundNoticeText(amountPaise, currency, false, "GATEWAY");
 }
 
 function humanType(appointmentType: string): string {
