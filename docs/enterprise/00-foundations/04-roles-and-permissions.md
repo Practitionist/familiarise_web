@@ -346,7 +346,7 @@ The table below names, for every key in the matrix above, the surface it belongs
 |                     | `members.read`                                                                | View detailed member roster & obligations                                                                                                                                                                |
 |                     | `members.manage` / `members.role.grant.operational`                           | Grant/change/remove `MANAGER`, `SUPPORT`, `EXPERT`, `LEARNER`                                                                                                                                            |
 |                     | `members.role.grant.governance`                                               | Grant/change/remove `OWNER`, `MAINTAINER`, `BILLING_ADMIN`                                                                                                                                               |
-|                     | `members.remove.force`                                                        | Force-remove member with active obligations (`?force=true`)                                                                                                                                              |
+|                     | `members.remove.force`                                                        | Force-remove member with active obligations (`?force=true`), never past sessions they host                                                                                                               |
 |                     | `members.payoutRecipient.change`                                              | Flip `EXPERT` between `SELF` and `ORGANIZATION`                                                                                                                                                          |
 | **Messaging**       | `messaging.read`                                                              | Read org-level channel metadata                                                                                                                                                                          |
 | **Member Views**    | `myArrangement.read`                                                          | Expert's `/compensation` view (shows only their effective RateCard)                                                                                                                                      |
@@ -383,7 +383,7 @@ Nobody changes their own role or status or removes themselves (`SELF_CHANGE`), a
 
 The page-by-page projection of these keys, including the Collaborations route (operators with `catalog.manage` see every hosted plan; delivering members see their own) and the Library Mine and Everyone scopes, is the Route × Role matrix in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
 
-Three more changes are finance or governance decisions rather than roster edits, and each has its own key. Changing where an EXPERT's organization share is paid needs `members.payoutRecipient.change` (OWNER or BILLING_ADMIN) and writes a `PAYOUT_RECIPIENT_CHANGED` audit row in the PAYOUT category. Changing a program seat's period needs `programs.seat.period` (OWNER or MAINTAINER), because extending a seat re-arms sponsored spend, while a MANAGER keeps seat assign and unassign through `programs.assign`. Removing a member who still has obligations needs `members.remove.force`, which only the OWNER holds.
+Three more changes are finance or governance decisions rather than roster edits, and each has its own key. Changing where an EXPERT's organization share is paid needs `members.payoutRecipient.change` (OWNER or BILLING_ADMIN) and writes a `PAYOUT_RECIPIENT_CHANGED` audit row in the PAYOUT category. Changing a program seat's period needs `programs.seat.period` (OWNER or MAINTAINER), because extending a seat re-arms sponsored spend, while a MANAGER keeps seat assign and unassign through `programs.assign`. Removing a member who still has obligations needs `members.remove.force`, which only the OWNER holds; it does not pass sessions an expert still hosts on the organization's plans.
 
 ## The ownership principle
 
@@ -553,13 +553,21 @@ demoting or suspending each other cannot both succeed.
 
 Removing a member checks their obligations first. The Remove dialog reads
 `GET /api/organizations/[orgId]/members/[memberId]/obligations`, which
-counts upcoming org sessions as learner or deliverer, live program seats
+counts upcoming org sessions they attend (or deliver on a plan of their
+own), live program seats
 and money still moving at this organization, and a non-OWNER is refused
 with `MEMBER_HAS_OBLIGATIONS` while any of them is open. An OWNER can
 force the removal, which the dialog confirms by having the OWNER type the
 member's email, and the route receives it as `?force=true`; live seats
 then close at once and the audit row records the forced removal and the
 obligations it overrode.
+
+Sessions an EXPERT hosts on the organization's own plans are the one
+obligation nobody forces. Removing or suspending the expert, taking the
+Expert persona away and leaving are all refused with
+`EXPERT_HOSTS_SESSIONS` and the list of bookings until each one is
+cancelled or over
+([decision record](../../decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md)).
 
 A member created by SSO JIT has not
 agreed to the sign-up terms, so the org dashboard shows a first sign-in

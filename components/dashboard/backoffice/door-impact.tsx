@@ -25,7 +25,14 @@ export function cancelImpactText(impact: CancelImpact | undefined): string {
   const total = impact.booked + impact.hosted;
   if (total === 0)
     return "They have no upcoming bookings of their own, so nothing is cancelled or refunded.";
-  return `This cancels ${counted(total, "upcoming booking")}: ${impact.booked} they booked and ${impact.hosted} they host, for everyone in them. ${CANCEL_REFUNDS}`;
+  const scope = [
+    impact.booked > 0 &&
+      "In a class or webinar they booked, only their own seat ends.",
+    impact.hosted > 0 && "What they host is cancelled for everyone in it.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `This cancels ${counted(total, "upcoming booking")}: ${impact.booked} they booked and ${impact.hosted} they host. ${scope} ${CANCEL_REFUNDS}`;
 }
 
 /** What voiding a class or webinar session does for its paid seats, in words. */

@@ -98,10 +98,6 @@ jest.mock("../../lib/novu/stage-bell", () => ({
 jest.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (bundle: unknown, label: string) =>
     mockFlushNotificationsAfter(bundle, label),
-  stageNowAttemptAfter: async (label: string, fn: () => Promise<unknown>) => {
-    await fn();
-    mockFlushNotificationsAfter({}, label);
-  },
 }));
 
 jest.mock("../../lib/novu/service", () => ({

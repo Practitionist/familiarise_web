@@ -1,15 +1,17 @@
 /**
- * The public pricing panel lists what a consultation plan includes only from
- * the plan's own `whatsIncluded`: a plan that lists nothing shows no list, and
- * no feature is asserted from its length.
+ * The public pricing panel names a plan by its own title, and lists what it
+ * includes only from `whatsIncluded`: a plan that lists nothing shows no list,
+ * and no feature is asserted from its length.
  */
 import { render, screen } from "@testing-library/react";
 
 interface Option {
   id: string;
+  title: string;
+  description: string;
   features?: string[];
 }
-// The toggle prints each option's feature list as the panel hands it over.
+// The toggle prints each option's words and feature list as the panel hands them over.
 jest.mock(
   "@/app/explore/experts/[consultantId]/components/ConsultationPricingToggle",
   () => ({
@@ -17,8 +19,12 @@ jest.mock(
     default: ({ consultationOptions }: { consultationOptions: Option[] }) => (
       <ul>
         {consultationOptions.map((option) => (
-          <li key={option.id} data-testid={`features-${option.id}`}>
-            {(option.features ?? []).join(" | ")}
+          <li key={option.id}>
+            <span data-testid={`title-${option.id}`}>{option.title}</span>
+            <span data-testid={`about-${option.id}`}>{option.description}</span>
+            <span data-testid={`features-${option.id}`}>
+              {(option.features ?? []).join(" | ")}
+            </span>
           </li>
         ))}
       </ul>
@@ -40,7 +46,7 @@ const plan = (
 ) => ({
   id,
   title: `Plan ${id}`,
-  subtitle: null,
+  subtitle: null as string | null,
   description: null,
   durationInHours,
   pricePaise: 100_000 * durationInHours,
@@ -100,5 +106,26 @@ it("lists exactly what the plan lists", () => {
   panel([plan("listed", 1, ["A written action plan", "Notes after the call"])]);
   expect(screen.getByTestId("features-listed").textContent).toBe(
     "A written action plan | Notes after the call",
+  );
+});
+
+it("names two plans of one length by their titles, with the length under each", () => {
+  panel([
+    { ...plan("basic", 1, []), title: "Basic Consultation" },
+    {
+      ...plan("deep", 1, []),
+      title: "Career review",
+      subtitle: "Bring your CV",
+    },
+  ]);
+  expect(screen.getByTestId("title-basic").textContent).toBe(
+    "Basic Consultation",
+  );
+  expect(screen.getByTestId("title-deep").textContent).toBe("Career review");
+  expect(screen.getByTestId("about-basic").textContent).toBe(
+    "1 Hour consultation",
+  );
+  expect(screen.getByTestId("about-deep").textContent).toBe(
+    "1 Hour · Bring your CV",
   );
 });

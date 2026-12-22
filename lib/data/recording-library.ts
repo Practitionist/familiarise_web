@@ -20,6 +20,7 @@ import {
   type LoadedRecordingView,
   type RecordingBookingView,
 } from "@/lib/stream/recording-slots";
+import { ENTITLED_SEAT } from "@/lib/stream/recording-seat";
 import {
   slotHasMedia,
   timelineOf,
@@ -35,7 +36,6 @@ import type { LibraryOwner } from "./document-library";
  * The org Everyone view returns counts only.
  */
 
-const ENTITLED_SEAT = ["CONFIRMED", "ATTENDED"] as const;
 /** Whether a booking renders is decided in memory over at most this many newest candidates. */
 const CANDIDATE_CAP = 200;
 const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });

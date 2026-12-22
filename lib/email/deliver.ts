@@ -604,6 +604,8 @@ interface SendTarget {
   budgetMs: number;
   /** Set when this attempt holds the trial send; its success ends the stop. */
   trial: { until: Date | null };
+  /** Set when the gate let this send past a line to learn whether the month has turned. */
+  probe: boolean;
   /** The row's anchor as this send holds it, and whether this send set it. */
   anchor: { at: Date | null; set: boolean };
   /** A refusal recorded before the retry started a stop staff must hear of. */
@@ -662,7 +664,11 @@ async function beforeCall(target: SendTarget): Promise<BeforeCall> {
           });
           return count === 1;
         },
-        { tier: tierOf(target.payload, target.emailType), count: 1 },
+        {
+          tier: tierOf(target.payload, target.emailType),
+          count: 1,
+          probe: target.probe,
+        },
       );
     } catch (error) {
       return { go: false, failed: error };
@@ -687,6 +693,7 @@ async function beforeCall(target: SendTarget): Promise<BeforeCall> {
     }
     if (!gate.open) return { go: false, closed: gate };
     target.trial.until = gate.trialUntil;
+    target.probe = gate.probe === true;
   }
   return { go: false, failed: new Error("the sending gate kept changing") };
 }
@@ -1007,7 +1014,9 @@ async function openGate(
   staged: StagedEmail | null,
   payload: RenderedEmail,
   emailType: string,
-): Promise<{ trialUntil: Date | null } | { result: DeliverResult }> {
+): Promise<
+  { trialUntil: Date | null; probe: boolean } | { result: DeliverResult }
+> {
   let gate: SendingGate;
   try {
     gate = await gateFor(emailType, tierOf(payload, emailType));
@@ -1022,7 +1031,9 @@ async function openGate(
       ),
     };
   }
-  if (gate.open) return { trialUntil: gate.trialUntil };
+  if (gate.open) {
+    return { trialUntil: gate.trialUntil, probe: gate.probe === true };
+  }
   return { result: await holdFor(staged, payload, emailType, gate) };
 }
 
@@ -1095,6 +1106,7 @@ export async function attempt(
     idempotencyKey,
     budgetMs: opts.budgetMs,
     trial: { until: gate.trialUntil },
+    probe: gate.probe,
     anchor: { at: null, set: false },
     stopAlert: false,
   };

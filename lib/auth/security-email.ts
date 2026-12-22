@@ -1,5 +1,6 @@
 import type { SecurityEvent } from "@/lib/email";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
+import type { Tx } from "@/lib/prisma";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { goHref } from "@/lib/dashboard/go";
 import { getAppUrl } from "@/lib/url";
@@ -50,8 +51,29 @@ function securityBellMessage(event: SecurityEvent): string | undefined {
   }
 }
 
+/** Rings the event's bell; the key's instant makes one event one bell. */
+export function securityBell(
+  userId: string,
+  event: SecurityEvent,
+  occurredAt: Date,
+  opts: { tx: Tx } | { deferAttempt: true },
+) {
+  const message = securityBellMessage(event);
+  return notifyAccountSecurityNotice(
+    userId,
+    {
+      kind: securityBellKind(event),
+      ...(message ? { message } : {}),
+      dashboardUrl: `${getAppUrl()}${goHref("auto", "settings/account")}`,
+    },
+    `security-event:${event.kind}:${userId}:${occurredAt.getTime()}`,
+    opts,
+  );
+}
+
 /**
  * Sends the account-security notice for `event` across both Novu bell and email.
+ * Only for a change Better Auth commits itself; one of ours stages with `stageSecurityEvent`.
  * The sender re-reads address, name and zone from the user row; this never throws.
  */
 export async function sendSecurityEventEmail(
@@ -60,8 +82,6 @@ export async function sendSecurityEventEmail(
 ): Promise<void> {
   try {
     const occurredAt = new Date();
-    const bellKind = securityBellKind(event);
-    const message = securityBellMessage(event);
     const [, bellResults] = await Promise.all([
       // Loaded on send so the email stack stays out of every route's auth graph.
       import("@/lib/email")
@@ -72,19 +92,12 @@ export async function sendSecurityEventEmail(
           console.error("[auth] Failed to send security notice email:", err);
           return undefined;
         }),
-      notifyAccountSecurityNotice(
-        user.id,
-        {
-          kind: bellKind,
-          ...(message ? { message } : {}),
-          dashboardUrl: `${getAppUrl()}${goHref("auto", "settings/account")}`,
+      securityBell(user.id, event, occurredAt, { deferAttempt: true }).catch(
+        (err) => {
+          console.error("[auth] Failed to stage security notice bell:", err);
+          return [];
         },
-        `security-event:${event.kind}:${user.id}:${occurredAt.getTime()}`,
-        { deferAttempt: true },
-      ).catch((err) => {
-        console.error("[auth] Failed to stage security notice bell:", err);
-        return [];
-      }),
+      ),
     ]);
     if (bellResults.length > 0) {
       await flushNotificationsAfter(

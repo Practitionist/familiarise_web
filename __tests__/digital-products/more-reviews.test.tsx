@@ -97,6 +97,7 @@ const mount = (managesProduct: boolean) =>
       managesProduct={managesProduct}
       view={{
         rating: { average: 4, count: 21 },
+        reviewCount: 21,
         reviews: [review("01a25518-8500-7000-8000-000000000020")],
         nextCursor: firstCursor,
       }}
@@ -211,6 +212,7 @@ it("starts the continuation again when a refresh moves the first page's boundary
   mockManager = false;
   const view = (ids: string[]) => ({
     rating: { average: 4, count: ids.length + 1 },
+    reviewCount: ids.length + 1,
     reviews: ids.map(review),
     nextCursor: `${at.getTime()}~${ids.at(-1)}`,
   });
