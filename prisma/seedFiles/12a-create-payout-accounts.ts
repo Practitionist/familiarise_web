@@ -15,7 +15,8 @@ import {
 // Configuration
 const MIN_ACCOUNTS_PER_CONSULTANT = 1;
 const MAX_ACCOUNTS_PER_CONSULTANT = 2;
-const VERIFICATION_RATE = 0.8; // 80% verified
+// 80% validated by the bank; none verified, since the seed confirms no PAN to check the name against.
+const VALIDATION_RATE = 0.8;
 
 interface PayoutAccountData {
   expertProfileId: string;
@@ -28,7 +29,7 @@ interface PayoutAccountData {
   upiId?: string;
   razorpayContactId?: string;
   razorpayFundAccId?: string;
-  isVerified: boolean;
+  validated: boolean;
   isDefault: boolean;
 }
 
@@ -97,7 +98,7 @@ function generatePayoutAccountData(
 
   return {
     expertProfileId: consultantProfileId,
-    isVerified: faker.datatype.boolean({ probability: VERIFICATION_RATE }),
+    validated: faker.datatype.boolean({ probability: VALIDATION_RATE }),
     isDefault,
     ...accountDetails,
   };
@@ -192,7 +193,10 @@ export async function createPayoutAccounts(): Promise<void> {
           upiId: account.upiId,
           razorpayContactId: account.razorpayContactId,
           razorpayFundAccId: account.razorpayFundAccId,
-          isVerified: account.isVerified,
+          ...(account.validated && {
+            nameCheck: "AWAITING_PAN_NAME" as const,
+            bankRegisteredName: account.accountHolderName,
+          }),
           isDefault: account.isDefault,
         })),
         skipDuplicates: true,
@@ -223,10 +227,10 @@ export async function createPayoutAccounts(): Promise<void> {
   const defaultAccounts = await prisma.payoutAccount.count({
     where: { isDefault: true },
   });
-  const verifiedAccounts = await prisma.payoutAccount.count({
-    where: { isVerified: true },
+  const validatedAccounts = await prisma.payoutAccount.count({
+    where: { nameCheck: { not: null } },
   });
 
   console.log(`  Default accounts: ${defaultAccounts}`);
-  console.log(`  Verified accounts: ${verifiedAccounts}`);
+  console.log(`  Validated accounts awaiting a PAN: ${validatedAccounts}`);
 }

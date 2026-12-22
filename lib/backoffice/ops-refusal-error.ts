@@ -10,6 +10,8 @@ export class OpsRefusal extends Error {
     readonly httpStatus = 409,
     /** Extra fields merged into the refusal body, e.g. the row that blocked the door. */
     readonly detail?: Record<string, unknown>,
+    /** Fields a gateway door's FAILED audit row records, e.g. a reservation it releases. */
+    readonly auditAfter?: Record<string, number | string | boolean | null>,
   ) {
     super(message);
     this.name = "OpsRefusal";

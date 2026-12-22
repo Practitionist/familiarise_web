@@ -148,6 +148,7 @@ jest.mock("@/lib/novu/humanize", () => ({
 }));
 jest.mock("@/lib/novu/resolve-href", () => ({
   notificationHref: () => "/appointments",
+  appointmentItemHref: (id: string) => `/appointments/${id}`,
 }));
 jest.mock("@/lib/email/senders/booking", () => ({}));
 
@@ -267,6 +268,8 @@ const mockDb = {
   },
   // The seat was released by the ban before the figure arrived.
   appointmentParticipant: { findFirst: async () => null },
+  // The session-number check reads the session a key names; none is stored here.
+  appointmentOccurrence: { findUnique: async () => null },
   $queryRaw: async () => [],
   expertEarnings: { findMany: async () => [{ id: "ce-1" }] },
   organizationEarnings: { findMany: async () => [] },

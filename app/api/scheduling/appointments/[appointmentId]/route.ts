@@ -42,11 +42,13 @@ async function appointmentAccess(
   appointmentId: string,
 ): Promise<AppointmentAccess | null> {
   const appointment = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       participants: {
         select: { id: true },
         take: 1,
+        orderBy: { id: "asc" },
         where: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
       },
       consultation: {
@@ -128,6 +130,7 @@ export async function GET(
     const ownId = session.user.id;
 
     const appointment = await prisma.appointment.findUnique({
+      relationLoadStrategy: "join",
       where: { id: appointmentId },
       include: {
         occurrences: {

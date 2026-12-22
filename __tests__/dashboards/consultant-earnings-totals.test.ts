@@ -22,6 +22,11 @@ jest.mock("../../lib/prisma", () => ({
     expertEarnings: { groupBy: jest.fn() },
     expertPayout: { findMany: jest.fn() },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    ledgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
+    platformPayoutConfig: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: {
+      findUnique: jest.fn().mockResolvedValue({ payoutsPausedAt: null }),
+    },
   },
 }));
 jest.mock("../../lib/payments/payouts", () => ({
@@ -33,6 +38,7 @@ jest.mock("../../lib/payments/payouts", () => ({
 }));
 jest.mock("../../lib/payments/payouts/payout-service", () => ({
   getConsultantPayouts: jest.fn().mockResolvedValue([]),
+  nextBatchTakesPaise: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
   ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),

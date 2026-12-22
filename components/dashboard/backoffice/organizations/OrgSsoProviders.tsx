@@ -13,6 +13,8 @@ import {
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 
+import { setSsoApproval } from "./sso-approval";
+
 type Provider = OrgDetail["ssoProviders"][number];
 
 const yesNo = (ok: boolean, yes: string, no: string) => (
@@ -78,11 +80,10 @@ export function OrgSsoProviders({
     router.refresh();
   };
 
-  const setApproval = (p: Provider, approve: boolean, reason = "") =>
-    post(`sso-providers/${encodeURIComponent(p.providerId)}/approval`, {
-      approve,
-      reason,
-    });
+  const setApproval = async (p: Provider, approve: boolean, reason = "") => {
+    await setSsoApproval({ orgId, providerId: p.providerId, approve, reason });
+    router.refresh();
+  };
 
   return (
     <Section

@@ -1,7 +1,7 @@
 import { requireBackofficePage } from "@/lib/auth-guard";
 import { VerificationPageClient } from "./VerificationPageClient";
 
-/** #1527 — one verification queue (was split across Users and Moderation). */
+/** The verification queues: expert applications and organizations. */
 export default async function BackofficeVerificationPage({
   params,
 }: Readonly<{ params: Promise<{ tree: string }> }>) {

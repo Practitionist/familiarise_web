@@ -72,8 +72,8 @@ jest.mock("../../lib/trials/pricing-config", () => ({
   PRICING_CONFIG_ID: "singleton",
   getMinTrialPriceInPaise: async () => 0,
 }));
-jest.mock("../../lib/data/admin-stats", () => ({
-  getAdminStats: async () => ({}),
+jest.mock("../../lib/backoffice/today-money", () => ({
+  readTodayMoney: async () => ({}),
 }));
 jest.mock("../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF", bypassSecret: null }),
@@ -120,6 +120,13 @@ jest.mock("../../lib/support/case-service", () => ({
 }));
 jest.mock("../../lib/support/deflection", () => ({
   supportHealthMetrics: async () => ({}),
+  deflectionSince: async () => ({
+    resolved: 0,
+    escalated: 0,
+    total: 0,
+    resolvedUsers: 0,
+    recontactedUsers: 0,
+  }),
 }));
 jest.mock("../../lib/newsletter/service", () => ({
   listMailingListMembers: async () => ({ subscribers: [], total: 0 }),
@@ -170,17 +177,17 @@ import { GET as settlementLinesGet } from "../../app/api/admin/settlements/lines
 import { GET as complianceReportGet } from "../../app/api/admin/support/compliance-report/route";
 import { GET as supportHealthGet } from "../../app/api/admin/support/health/route";
 import { GET as systemEventsGet } from "../../app/api/admin/system-events/route";
+import { GET as incidentsGet } from "../../app/api/admin/incidents/route";
 import { GET as newsletterGet } from "../../app/api/admin/newsletter/route";
 import { POST as broadcastPost } from "../../app/api/admin/newsletter/broadcast/route";
 import { GET as organizationsGet } from "../../app/api/admin/organizations/route";
+import { GET as organizationSectionGet } from "../../app/api/admin/organizations/[orgId]/sections/[section]/route";
 import { GET as documentsGet } from "../../app/api/admin/documents/route";
 import { GET as usersGet } from "../../app/api/admin/users/route";
 import { GET as verificationsGet } from "../../app/api/admin/verification/route";
-import {
-  GET as verificationGet,
-  PATCH as verificationPatch,
-} from "../../app/api/admin/verification/[verificationId]/route";
+import { PATCH as verificationPatch } from "../../app/api/admin/verification/[verificationId]/route";
 import { GET as feedbacksGet } from "../../app/api/staff/feedbacks/route";
+import { POST as feedbackBatchPost } from "../../app/api/staff/feedbacks/batch/route";
 import {
   GET as feedbackGet,
   PATCH as feedbackPatch,
@@ -192,13 +199,17 @@ import {
 } from "../../app/api/staff/moderation/reports/[reportId]/route";
 import { POST as reportAction } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
 import { POST as reportUnban } from "../../app/api/staff/moderation/reports/[reportId]/unban/route";
-import { GET as reviewsGet } from "../../app/api/staff/moderation/reviews/route";
 import { DELETE as reviewDelete } from "../../app/api/staff/moderation/reviews/[reviewId]/route";
-import { GET as moderationStatsGet } from "../../app/api/staff/moderation/stats/route";
 import { GET as feeSchedulesGet } from "../../app/api/admin/fee-schedules/route";
+import {
+  GET as discountCodesGet,
+  POST as discountCodesPost,
+} from "../../app/api/admin/discount-codes/route";
+import { PATCH as discountCodePatch } from "../../app/api/admin/discount-codes/[codeId]/route";
 import { GET as announcementsManageGet } from "../../app/api/announcements/manage/route";
 
 const APPOINTMENT_ID = "3b0a1b7c-42cd-465e-8b4d-8dccba7f8820";
+const ORG_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 
 const floorPatch = () =>
   trialPricingPatch(
@@ -220,7 +231,9 @@ const send = (method: string, path: string, body: unknown) =>
   });
 const REASON = "Checked against the submitted documents";
 const idParams = <K extends string>(key: K) => ({
-  params: Promise.resolve({ [key]: "row-1" } as Record<K, string>),
+  params: Promise.resolve({
+    [key]: "0193a8b2-0000-7000-8000-0000000000c1",
+  } as Record<K, string>),
 });
 
 /** A permitted call reaches its read; a missing row or file answers 404 there. */
@@ -240,7 +253,11 @@ const routes: Array<
   ["PATCH /api/admin/trial-pricing", "trialPricing.manage", floorPatch],
   ["GET /api/admin/maintenance", "maintenance.manage", maintenanceGet],
   ["GET /api/admin/maintenance/preflight", "maintenance.manage", preflightGet],
-  ["GET /api/staff/metrics", "analytics.read", metricsGet],
+  [
+    "GET /api/staff/metrics",
+    "analytics.read",
+    () => metricsGet(new NextRequest("http://test/api/staff/metrics")),
+  ],
   [
     "GET /api/staff/appointments",
     "appointments.manage",
@@ -276,7 +293,11 @@ const routes: Array<
   [
     "GET /api/admin/payments/[id]",
     "payments.read",
-    () => paymentGet(get("/api/admin/payments/row-1"), idParams("paymentId")),
+    () =>
+      paymentGet(
+        get("/api/admin/payments/0193a8b2-0000-7000-8000-0000000000c1"),
+        idParams("paymentId"),
+      ),
     404,
   ],
   [
@@ -292,7 +313,11 @@ const routes: Array<
   [
     "GET /api/admin/disputes/[id]",
     "disputes.read",
-    () => disputeGet(get("/api/admin/disputes/row-1"), idParams("disputeId")),
+    () =>
+      disputeGet(
+        get("/api/admin/disputes/0193a8b2-0000-7000-8000-0000000000c1"),
+        idParams("disputeId"),
+      ),
     404,
   ],
   [
@@ -322,7 +347,7 @@ const routes: Array<
     () =>
       erasureProcess(
         new NextRequest(
-          "http://test/api/admin/erasure-requests/row-1/process",
+          "http://test/api/admin/erasure-requests/0193a8b2-0000-7000-8000-0000000000c1/process",
           {
             method: "POST",
           },
@@ -336,10 +361,13 @@ const routes: Array<
     "compliance.manage",
     () =>
       erasureReject(
-        new NextRequest("http://test/api/admin/erasure-requests/row-1/reject", {
-          method: "POST",
-          body: JSON.stringify({ reason: "Open dispute on the account" }),
-        }),
+        new NextRequest(
+          "http://test/api/admin/erasure-requests/0193a8b2-0000-7000-8000-0000000000c1/reject",
+          {
+            method: "POST",
+            body: JSON.stringify({ reason: "Open dispute on the account" }),
+          },
+        ),
         idParams("id"),
       ),
     404,
@@ -365,6 +393,12 @@ const routes: Array<
     () => systemEventsGet(get("/api/admin/system-events")),
   ],
   [
+    // The one read behind System health's Incidents tab, which staff are shown.
+    "GET /api/admin/incidents",
+    "incidents.read",
+    () => incidentsGet(get("/api/admin/incidents")),
+  ],
+  [
     "GET /api/admin/newsletter",
     "newsletter.manage",
     () => newsletterGet(get("/api/admin/newsletter")),
@@ -379,9 +413,31 @@ const routes: Array<
       ),
   ],
   [
+    "POST /api/admin/newsletter/broadcast (render)",
+    "newsletter.send",
+    () =>
+      broadcastPost(
+        send("POST", "/api/admin/newsletter/broadcast", {
+          mode: "render",
+          htmlBody: "<p>Hello</p>",
+        }),
+        { params: Promise.resolve({}) },
+      ),
+  ],
+  [
     "GET /api/admin/organizations",
     "organizations.manage",
     () => organizationsGet(get("/api/admin/organizations")),
+  ],
+  [
+    "GET /api/admin/organizations/[orgId]/sections/[section]",
+    "organizations.manage",
+    () =>
+      organizationSectionGet(
+        get(`/api/admin/organizations/${ORG_ID}/sections/members`),
+        { params: Promise.resolve({ orgId: ORG_ID, section: "members" }) },
+      ),
+    404,
   ],
   [
     "GET /api/admin/documents",
@@ -399,24 +455,18 @@ const routes: Array<
     () => verificationsGet(get("/api/admin/verification")),
   ],
   [
-    "GET /api/admin/verification/[id]",
-    "users.verify",
-    () =>
-      verificationGet(
-        get("/api/admin/verification/row-1"),
-        idParams("verificationId"),
-      ),
-    404,
-  ],
-  [
     "PATCH /api/admin/verification/[id]",
     "users.verify",
     () =>
       verificationPatch(
-        send("PATCH", "/api/admin/verification/row-1", {
-          status: "APPROVED",
-          reason: REASON,
-        }),
+        send(
+          "PATCH",
+          "/api/admin/verification/0193a8b2-0000-7000-8000-0000000000c1",
+          {
+            status: "APPROVED",
+            reason: REASON,
+          },
+        ),
         idParams("verificationId"),
       ),
     404,
@@ -430,7 +480,10 @@ const routes: Array<
     "GET /api/staff/feedbacks/[id]",
     "feedback.manage",
     () =>
-      feedbackGet(get("/api/staff/feedbacks/row-1"), idParams("feedbackId")),
+      feedbackGet(
+        get("/api/staff/feedbacks/0193a8b2-0000-7000-8000-0000000000c1"),
+        idParams("feedbackId"),
+      ),
     404,
   ],
   [
@@ -438,10 +491,25 @@ const routes: Array<
     "feedback.manage",
     () =>
       feedbackPatch(
-        send("PATCH", "/api/staff/feedbacks/row-1", { status: "ACKNOWLEDGED" }),
+        send(
+          "PATCH",
+          "/api/staff/feedbacks/0193a8b2-0000-7000-8000-0000000000c1",
+          { status: "ACKNOWLEDGED" },
+        ),
         idParams("feedbackId"),
       ),
     404,
+  ],
+  [
+    "POST /api/staff/feedbacks/batch",
+    "feedback.manage",
+    () =>
+      feedbackBatchPost(
+        send("POST", "/api/staff/feedbacks/batch", {
+          ids: ["0191a1b2-0000-7000-8000-000000000001"],
+          status: "ACKNOWLEDGED",
+        }),
+      ),
   ],
   [
     "GET /api/staff/moderation/reports",
@@ -453,7 +521,9 @@ const routes: Array<
     "moderation.manage",
     () =>
       reportGet(
-        get("/api/staff/moderation/reports/row-1"),
+        get(
+          "/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000c1",
+        ),
         idParams("reportId"),
       ),
     404,
@@ -463,12 +533,16 @@ const routes: Array<
     "moderation.manage",
     () =>
       reportPatch(
-        send("PATCH", "/api/staff/moderation/reports/row-1", {
-          status: "UNDER_REVIEW",
-          expectedStatus: "PENDING",
-          expectedAssignedToId: null,
-          reason: REASON,
-        }),
+        send(
+          "PATCH",
+          "/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000c1",
+          {
+            status: "UNDER_REVIEW",
+            expectedStatus: "PENDING",
+            expectedAssignedToId: null,
+            reason: REASON,
+          },
+        ),
         idParams("reportId"),
       ),
     404,
@@ -478,10 +552,14 @@ const routes: Array<
     "moderation.manage",
     () =>
       reportAction(
-        send("POST", "/api/staff/moderation/reports/row-1/action", {
-          actionType: "WARNING_ISSUED",
-          reason: REASON,
-        }),
+        send(
+          "POST",
+          "/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000c1/action",
+          {
+            actionType: "WARNING_ISSUED",
+            reason: REASON,
+          },
+        ),
         idParams("reportId"),
       ),
     404,
@@ -491,34 +569,32 @@ const routes: Array<
     "users.moderate",
     () =>
       reportUnban(
-        send("POST", "/api/staff/moderation/reports/row-1/unban", {
-          reason: REASON,
-        }),
+        send(
+          "POST",
+          "/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000c1/unban",
+          {
+            reason: REASON,
+          },
+        ),
         idParams("reportId"),
       ),
     404,
-  ],
-  [
-    "GET /api/staff/moderation/reviews",
-    "moderation.manage",
-    () => reviewsGet(get("/api/staff/moderation/reviews")),
   ],
   [
     "DELETE /api/staff/moderation/reviews/[id]",
     "users.moderate",
     () =>
       reviewDelete(
-        send("DELETE", "/api/staff/moderation/reviews/row-1", {
-          reason: REASON,
-        }),
+        send(
+          "DELETE",
+          "/api/staff/moderation/reviews/0193a8b2-0000-7000-8000-0000000000c1",
+          {
+            reason: REASON,
+          },
+        ),
         idParams("reviewId"),
       ),
     404,
-  ],
-  [
-    "GET /api/staff/moderation/stats",
-    "moderation.manage",
-    () => moderationStatsGet(get("/api/staff/moderation/stats")),
   ],
   [
     "GET /api/admin/fee-schedules",
@@ -529,6 +605,43 @@ const routes: Array<
     "GET /api/announcements/manage",
     "announcements.manage",
     () => announcementsManageGet(get("/api/announcements/manage")),
+  ],
+  [
+    "GET /api/admin/discount-codes",
+    "discounts.manage",
+    () => discountCodesGet(get("/api/admin/discount-codes")),
+  ],
+  [
+    "POST /api/admin/discount-codes",
+    "discounts.manage",
+    () =>
+      discountCodesPost(
+        send("POST", "/api/admin/discount-codes", {
+          code: "WELCOME10",
+          discountType: "PERCENTAGE",
+          percentBps: 1000,
+          reason: REASON,
+        }),
+        { params: Promise.resolve({}) },
+      ),
+    201,
+  ],
+  [
+    "PATCH /api/admin/discount-codes/[id]",
+    "discounts.manage",
+    () =>
+      discountCodePatch(
+        send(
+          "PATCH",
+          "/api/admin/discount-codes/0193a8b2-0000-7000-8000-0000000000c1",
+          {
+            isActive: false,
+            reason: REASON,
+          },
+        ),
+        idParams("codeId"),
+      ),
+    404,
   ],
 ];
 
@@ -547,9 +660,30 @@ const cases = routes.flatMap(([name, surface, call, ok = 200]) =>
 
 beforeEach(() => jest.clearAllMocks());
 
+it("puts the newsletter list, with its subscriber emails, on an ADMIN-only key", () => {
+  expect(hasBackofficePermission("ADMIN", "newsletter.manage")).toBe(true);
+  expect(hasBackofficePermission("STAFF", "newsletter.manage")).toBe(false);
+  expect(
+    cases.find(
+      ([name, role]) =>
+        name === "GET /api/admin/newsletter" && role === "STAFF",
+    )?.[4],
+  ).toBe(403);
+});
+
 it("puts the trial-price floor on an ADMIN-only key", () => {
   expect(hasBackofficePermission("ADMIN", "trialPricing.manage")).toBe(true);
   expect(hasBackofficePermission("STAFF", "trialPricing.manage")).toBe(false);
+});
+
+it("puts discount codes, read and write, on an ADMIN-only key", () => {
+  expect(hasBackofficePermission("ADMIN", "discounts.manage")).toBe(true);
+  expect(hasBackofficePermission("STAFF", "discounts.manage")).toBe(false);
+  const staff = cases.filter(
+    ([name, role]) => name.includes("/discount-codes") && role === "STAFF",
+  );
+  expect(staff).toHaveLength(3);
+  for (const [, , , , status] of staff) expect(status).toBe(403);
 });
 
 it.each(cases)(

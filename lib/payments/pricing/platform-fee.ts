@@ -149,6 +149,11 @@ async function resolveSource(
   return owned?.source ?? "MARKETPLACE";
 }
 
+/** The platform's take on `grossPaise` at `bps`, rounded down as every settlement rounds it. */
+export function platformFeePaise(grossPaise: number, bps: number): number {
+  return prorate(grossPaise, bps, 10_000);
+}
+
 /** Pre-transaction estimate of the B2C platform fee (no waiver is spent here). */
 export async function planB2cPlatformFeePaise(
   db: PrismaLike,
@@ -162,7 +167,7 @@ export async function planB2cPlatformFeePaise(
       await readActiveFeeSchedule(db),
       await resolveSource(db, payment, consultantProfileId),
     );
-  return prorate(grossAmount, bps, 10_000);
+  return platformFeePaise(grossAmount, bps);
 }
 
 /**
@@ -198,27 +203,5 @@ export async function settleB2cPlatformFeePaise(
       );
     }
   }
-  return prorate(grossAmount, bps, 10_000);
-}
-
-/** A sole ADMIN may approve their own fee schedule once it has stood this long. */
-export const SELF_APPROVAL_WAIT_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Why this checker may not approve this schedule now, or null when they may: a different
- * ADMIN always may; the maker may only while they are the one active ADMIN and only once
- * the schedule is SELF_APPROVAL_WAIT_MS old.
- */
-export function feeScheduleApprovalRefusal(input: {
-  makerUserId: string;
-  checkerUserId: string;
-  createdAt: Date;
-  activeAdmins: number;
-  now: Date;
-}): "SAME_PERSON" | "SELF_APPROVAL_TOO_SOON" | null {
-  if (input.makerUserId !== input.checkerUserId) return null;
-  if (input.activeAdmins !== 1) return "SAME_PERSON";
-  return input.now.getTime() - input.createdAt.getTime() < SELF_APPROVAL_WAIT_MS
-    ? "SELF_APPROVAL_TOO_SOON"
-    : null;
+  return platformFeePaise(grossAmount, bps);
 }

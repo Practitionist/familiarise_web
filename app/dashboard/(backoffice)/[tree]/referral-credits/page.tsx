@@ -1,9 +1,11 @@
+import { PricingReferralsPage } from "@/components/dashboard/backoffice/pricing/PricingReferralsPage";
 import { requireBackofficePage } from "@/lib/auth-guard";
-import ReferralCreditsPageClient from "@/components/dashboard/backoffice/referrals/ReferralCreditsPageClient";
+import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
 
-export default async function BackofficeReferralCreditsPage({
+/** Pricing & referrals: open to anyone who is shown at least one of its tabs. */
+export default async function BackofficePricingReferralsPage({
   params,
 }: Readonly<{ params: Promise<{ tree: string }> }>) {
-  await requireBackofficePage("referrals.read", (await params).tree);
-  return <ReferralCreditsPageClient />;
+  await requireBackofficePage(opensPricingReferrals, (await params).tree);
+  return <PricingReferralsPage />;
 }

@@ -14,12 +14,23 @@ jest.mock("../../lib/rate-limit", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { mentorshipPlan: { findUnique: jest.fn() } },
+  default: {
+    mentorshipPlan: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
+  },
 }));
 const mockPlanBuyBlockedFor = jest.fn(async () => false);
 jest.mock("../../lib/booking/plan-demand", () => ({
   ...jest.requireActual("../../lib/booking/plan-demand"),
   planBuyBlockedFor: (...a: unknown[]) => mockPlanBuyBlockedFor(...(a as [])),
+}));
+const mockOwnOpenSubscriptionIds = jest.fn(
+  async (..._checkout: unknown[]): Promise<string[]> => [],
+);
+jest.mock("../../lib/payments/checkout/own-open-order", () => ({
+  ownOpenSubscriptionIdsForCheckout: (...a: unknown[]) =>
+    mockOwnOpenSubscriptionIds(...a),
 }));
 jest.mock("../../lib/booking/feasibility", () => {
   const actual = jest.requireActual("../../lib/booking/feasibility");
@@ -34,6 +45,8 @@ import { GET } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/feasibil
 
 const db = prisma as unknown as {
   mentorshipPlan: { findUnique: jest.Mock };
+  learnerProfile: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
 };
 
 const read = (qs = "") =>
@@ -93,6 +106,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
       "This expert currently has room for about 1 of 3 sessions a week. Sessions that can't be scheduled before the plan ends are refunded.",
     fullyBooked: false,
     zone: "Asia/Kolkata",
+    renewalStartsAt: null,
   });
   expect(assessExpertFeasibility).toHaveBeenCalledWith(
     expect.anything(),
@@ -137,6 +151,127 @@ it("tells a buyer the expert's plan-client limit turns them away, before they pa
   );
 });
 
+it("leaves the buyer's own open checkout for this plan out of the expert's demand, as checkout does", async () => {
+  (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+    verdict: "ok",
+    weeks: [week(3), week(3), week(3), week(3)],
+    longestWindowMinutes: 240,
+    bestWeekPublishedSessions: 5,
+    reasons: [],
+  });
+  mockOwnOpenSubscriptionIds.mockResolvedValueOnce(["sub-own-open"]);
+  const res = await read("?startsAt=2026-11-16T00:00:00.000Z");
+  expect(res.status).toBe(200);
+  expect(mockOwnOpenSubscriptionIds).toHaveBeenCalledWith("buyer", {
+    planId: "plan-1",
+    schedulingPeriodStartsAt: "2026-11-16T00:00:00.000Z",
+    renewsSubscriptionId: undefined,
+  });
+  expect(assessExpertFeasibility).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      planDemand: { excludeSubscriptionIds: ["sub-own-open"] },
+    }),
+  );
+});
+
 it("rejects a malformed start", async () => {
   expect((await read("?startsAt=tomorrow")).status).toBe(400);
+});
+
+describe("a renewal's start", () => {
+  const PRIOR_ID = "0190f5d2-7c1a-7b3e-9a4f-2d6c8e1b5a70";
+  const DAY_MS = 86_400_000;
+  const prior = (overrides: Record<string, unknown> = {}) => ({
+    planEndsAt: new Date(Date.now() + 40 * DAY_MS),
+    schedulingPeriodStartsAt: new Date(Date.now() - 50 * DAY_MS),
+    schedulingTimezone: "Asia/Kolkata",
+    mentorshipPlan: { durationInMonths: 3 },
+    status: "APPROVED",
+    deletedAt: null,
+    requestedById: "learner-1",
+    mentorshipPlanId: "plan-1",
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+      verdict: "ok",
+      weeks: [week(3), week(3), week(3), week(3)],
+      longestWindowMinutes: 240,
+      bestWeekPublishedSessions: 5,
+      reasons: [],
+    });
+    db.learnerProfile.findUnique.mockResolvedValue({ id: "learner-1" });
+  });
+
+  it("is the end of the buyer's own renewed plan", async () => {
+    const owned = prior();
+    db.mentorship.findUnique.mockResolvedValue(owned);
+    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
+    expect(body.renewalStartsAt).toBe(owned.planEndsAt.toISOString());
+    expect(db.mentorship.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: PRIOR_ID } }),
+    );
+  });
+
+  it.each([
+    ["someone else owns", { requestedById: "learner-2" }],
+    ["is on another plan", { mentorshipPlanId: "plan-2" }],
+    ["has not run yet", { status: "PENDING" }],
+    ["was deleted", { deletedAt: new Date() }],
+  ])(
+    "answers like no renewal for a subscription that %s",
+    async (_why, over) => {
+      db.mentorship.findUnique.mockResolvedValue(prior(over));
+      const body = await (
+        await read(`?renewsSubscriptionId=${PRIOR_ID}`)
+      ).json();
+      expect(body.renewalStartsAt).toBeNull();
+    },
+  );
+
+  it("answers like no renewal once the subscription has a live renewal, which checkout refuses", async () => {
+    db.mentorship.findUnique.mockResolvedValue(
+      prior({ renewal: { status: "APPROVED", deletedAt: null } }),
+    );
+    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
+    expect(body.renewalStartsAt).toBeNull();
+  });
+
+  it("still starts after the plan when its only renewal was cancelled", async () => {
+    const owned = prior({ renewal: { status: "CANCELLED", deletedAt: null } });
+    db.mentorship.findUnique.mockResolvedValue(owned);
+    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
+    expect(body.renewalStartsAt).toBe(owned.planEndsAt.toISOString());
+  });
+
+  it("judges the renewal's own weeks, with the plan it renews left out of the demand, as checkout does", async () => {
+    const owned = prior();
+    db.mentorship.findUnique.mockResolvedValue(owned);
+    await read(`?renewsSubscriptionId=${PRIOR_ID}`);
+    expect(assessExpertFeasibility).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        notBeforeMs: owned.planEndsAt.getTime(),
+        planDemand: { excludeSubscriptionIds: [PRIOR_ID] },
+      }),
+    );
+  });
+
+  it("leaves both the buyer's own open checkout and the renewed plan out of the demand", async () => {
+    db.mentorship.findUnique.mockResolvedValue(prior());
+    mockOwnOpenSubscriptionIds.mockResolvedValueOnce(["sub-own-open"]);
+    await read(`?renewsSubscriptionId=${PRIOR_ID}`);
+    expect(assessExpertFeasibility).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        planDemand: { excludeSubscriptionIds: ["sub-own-open", PRIOR_ID] },
+      }),
+    );
+  });
+
+  it("rejects a renewal id that is not a uuid", async () => {
+    expect((await read("?renewsSubscriptionId=abc")).status).toBe(400);
+  });
 });

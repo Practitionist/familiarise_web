@@ -203,18 +203,29 @@ What happens next depends on which kind of build it is:
 | A pull request preview           | Warn loudly, then build     | A pull request's own migration is applied only after it merges, so refusing would block every migration PR from ever being previewed. Expand migrations are additive, so only the pages that read the new schema fail on the preview. |
 | Unknown or missing build context | Refuse                      | Fail closed.                                                                                                                                                                                                                          |
 
-The check must be inert until the migration history exists: guard it in the
-build command on the presence of the tool's lock file, so nothing new runs
-before the cutover.
+Run the check unconditionally in the build command, and make it refuse a
+checkout without the tool's lock file, so a missing history can never switch it
+off.
 
 ## 4. The migration workflow
 
-A `workflow_dispatch` workflow with two jobs:
+The rule: a merge that changes the migration history starts the migration
+run, and the run waits for one human approval per database before it touches
+anything; a destructive (contract) step is started by hand and named. So the
+workflow has two triggers, a push to a deploy branch that changes the
+migrations folder, and a hand start (`workflow_dispatch`) whose one input names
+the pending contract folders. It has two jobs:
 
 1. **Preflight, with no environment.** Refuse unless the migration history
    exists; pick the target from the branch it runs on (`prod` is production,
-   `dev` is development); refuse any other branch. Because this job has no
-   environment, nothing is created or touched before the cutover.
+   `dev` is development); refuse any other branch. On a push, end the run when
+   a contract folder was added since the last commit a run migrated (the head
+   of the last run whose migrate job succeeded), with a notice naming it and
+   the input for the hand start: an automatic run has no input, so the gate
+   would refuse it after an approval that achieves nothing. Reading from the
+   last migrated commit, not from the previous push, also catches a contract
+   whose own run was cancelled in the queue. Because this job has no
+   environment, a refused or ended run creates and touches nothing.
 2. **Migrate, in the picked environment.** Then, in order:
    1. Check the database URL belongs to this environment: an environment secret
       falls back to a repository secret of the same name, so a missing one
@@ -234,9 +245,12 @@ A `workflow_dispatch` workflow with two jobs:
       half-applied migration can make it worse.
 
 Settings: `contents: read`, one concurrency group per database with
-`cancel-in-progress: false`, and a timeout.
+`cancel-in-progress: false`, and a timeout. A run waiting for approval holds the
+group, and only the newest run queued behind it is kept; that is safe because
+each run applies everything pending at its own commit, which includes the
+cancelled runs' folders.
 
-## 5. Approvals: environments, or dispatch only
+## 5. Approvals: environments, or hand starts only
 
 **Recommended: one environment per database.** Each environment has:
 
@@ -246,11 +260,13 @@ Settings: `contents: read`, one concurrency group per database with
   identifier variable used by step 2.1.
 
 Every run waits for approval and leaves an audit record (who approved which run,
-against which database). A dispatch from any other branch gets no secrets. On
+against which database). A run from any other branch gets no secrets. On
 GitHub Free, Pro and Team, required reviewers exist only on public
 repositories; a private repository needs GitHub Enterprise.
 
-**Alternative: dispatch only, no environments.** Keep the secrets at the
+**Alternative: hand starts only, no environments.** Drop the push trigger
+first: without a required reviewer it would apply every merge unattended. Keep
+the secrets at the
 repository level (one pair per database, for example `PROD_DATABASE_URL` and
 `DEV_DATABASE_URL`, picked by branch in the preflight job) and drop the
 `environment:` line.
@@ -280,7 +296,7 @@ sequenceDiagram
   H->>DB: status (read-only)
   DB-->>H: pending
   H-->>H: build refused
-  B->>W: dispatch (owner approves)
+  B->>W: push starts the run (owner approves)
   W->>DB: gate, deploy, status, object check
   W->>H: build hook
   H->>DB: status: up to date
@@ -295,7 +311,7 @@ sequenceDiagram
    throwaway Postgres for the shadow diff.
 3. Guard the build command on the lock file, and map your host's build-context
    variable to the preview policy in section 3.
-4. Create the environments (or choose the dispatch-only alternative) and their
+4. Create the environments (or choose the hand-starts-only alternative) and their
    secrets: the database URL, the build hook, and the identifier variable.
 5. Write the first migration as the baseline of the existing schema, wrapped
    like every other file. If the database also carries hand-applied SQL the
@@ -347,6 +363,9 @@ keep it true in CI, so cutover day is a render rather than an audit.
 - **Placing by the old applier's chunks.** A chunk can hold two statements from
   different domains, which splits a drop from its re-create. Section 8 places
   by statement.
+- **A hand start for every run.** Starting each run by hand after every merge
+  added a step that a push trigger and the required reviewer make redundant;
+  the hand start remains for contract folders and reruns.
 - **Classifying a `DO` body as raw text.** Words inside a `RAISE` message or a
   comment were read as DDL, so an index-validity check that told the operator to
   "drop the invalid index" failed the gate. The gate now blanks literals and

@@ -133,6 +133,11 @@ import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
 }));
+const mockReportSentryError = jest.fn();
+jest.mock("../../lib/observability/report", () => ({
+  ...jest.requireActual("../../lib/observability/report"),
+  reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
+}));
 import type { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
@@ -148,6 +153,8 @@ import {
   AppointmentNotFoundError,
 } from "@/utils/errors/RescheduleErrors";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
+import { Refusal } from "@/lib/errors/refusal";
+import { RequestBudgetSpentError } from "@/lib/api/request-budget";
 import { cleanupTentativeOccurrences } from "../../scripts/appointments/cleanup-tentative-occurrences";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -318,6 +325,38 @@ function makeClassAppointment(overrides: Record<string, unknown> = {}) {
 
 function makeMockTx() {
   return cancelRescheduleTx();
+}
+
+// ─── Request Clock ──────────────────────────────────────────────────────────
+
+let restoreClock: (() => void) | null = null;
+afterEach(() => {
+  restoreClock?.();
+  restoreClock = null;
+});
+
+/** `Date.now()` answers `clock.now` until the test ends; it starts at the real time. */
+function requestClock() {
+  const startedAt = Date.now();
+  const clock = { startedAt, now: startedAt };
+  const spy = jest.spyOn(Date, "now").mockImplementation(() => clock.now);
+  restoreClock = () => spy.mockRestore();
+  return clock;
+}
+
+/** The session read takes `ms` of the request's 22 s. */
+function sessionReadTakes(clock: { now: number }, ms: number) {
+  (getSession as jest.Mock).mockImplementation(async () => {
+    clock.now += ms;
+    return {
+      user: {
+        id: "user-1",
+        name: "John Doe",
+        learnerProfileId: "ce-1",
+        expertProfileId: "cp-1",
+      },
+    };
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -721,6 +760,42 @@ describe("Reschedule Route Handler - POST", () => {
     expect(mockTx.rescheduleRequest.create).toHaveBeenCalled();
   });
 
+  it("once the release is committed, a spent budget starts no auto-confirm: the proposal waits for the other side and the answer is 200", async () => {
+    const HALF_HOUR = 30 * 60 * 1000;
+    mockTx.appointment.findUnique.mockResolvedValue(
+      makeConsultationAppointment(),
+    );
+    const start =
+      Math.floor((Date.now() + 30 * 24 * 60 * 60 * 1000) / HALF_HOUR) *
+      HALF_HOUR;
+    const clock = requestClock();
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (callback: (tx: typeof mockTx) => unknown) => {
+        const committed = await callback(mockTx);
+        clock.now = clock.startedAt + 22_000;
+        return committed;
+      },
+    );
+
+    const res = await rescheduleHandler(
+      makeRescheduleRequest("apt-1", "CONSULTATION", {
+        proposedSlots: [start, start + HALF_HOUR].map((at) => ({
+          startsAt: new Date(at).toISOString(),
+          endsAt: new Date(at + HALF_HOUR).toISOString(),
+        })),
+      }),
+      makeParams("apt-1"),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      success: true,
+      autoConfirmed: false,
+      autoConfirmReason: "APPOINTMENT_BUSY",
+      outcome: "AWAITING_ANSWER",
+    });
+  });
+
   // ─── CONSULTATION Reschedule ────────────────────────────────────────────
 
   describe("CONSULTATION", () => {
@@ -807,6 +882,42 @@ describe("Reschedule Route Handler - POST", () => {
         }),
       );
     });
+
+    it.each([
+      { moved: [1, 2], target: 3, status: 200, code: undefined },
+      { moved: [3, 3], target: 3, status: 409, code: "EXPERT_RESCHEDULE_CAP" },
+    ])(
+      "counts an expert's moves per session on a plan: moved $moved, moving $target answers $status",
+      async ({ moved, target, status, code }) => {
+        (getSession as jest.Mock).mockResolvedValue({
+          user: { id: "consultant-1", expertProfileId: "cp-1" },
+        });
+        mockTx.appointment.findUnique.mockResolvedValue(
+          makeSubscriptionAppointment({
+            occurrences: [
+              makeSlot(`slot-${target}`, FUTURE_DATE, { ordinal: target }),
+            ],
+          }),
+        );
+        mockTx.rescheduleRequest.findMany.mockResolvedValue(
+          moved.map((ordinal, i) => ({
+            ...moves(1)[0],
+            id: `req-${i}`,
+            releasedSessions: [
+              { ordinal, startsAt: FUTURE_DATE.toISOString() },
+            ],
+          })),
+        );
+
+        const res = await rescheduleHandler(
+          makeRescheduleRequest("apt-1", "MENTORSHIP"),
+          makeParams("apt-1"),
+        );
+
+        expect(res.status).toBe(status);
+        expect((await res.json()).code).toBe(code);
+      },
+    );
 
     it("holds the consultee cap per session across accept → reschedule again (replaced rows are gone)", async () => {
       mockTx.appointment.findUnique.mockResolvedValue(
@@ -973,6 +1084,21 @@ describe("Reschedule Route Handler - POST", () => {
 
       expect(res.status).toBe(404);
       expect(body.error).toContain("not found");
+    });
+
+    it("names the open request, not a missing session, to the side that lost the race for it", async () => {
+      const appointment = makeSubscriptionAppointment();
+      appointment.occurrences[0].completionStatus = "RESCHEDULED";
+      mockTx.appointment.findUnique.mockResolvedValue(appointment);
+      mockTx.rescheduleRequest.findFirst.mockResolvedValueOnce({ id: "rr-1" });
+
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
+        slotIds: ["slot-1"],
+      });
+      const res = await rescheduleHandler(req, makeParams("apt-1"));
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("RESCHEDULE_ALREADY_OPEN");
     });
 
     it("should support legacy single slotId parameter", async () => {
@@ -1656,6 +1782,7 @@ describe("Cancel Route Handler - POST", () => {
       "apt-1",
       released,
       seatGeneration,
+      expect.any(Number),
     );
   });
 
@@ -1673,6 +1800,7 @@ describe("Cancel Route Handler - POST", () => {
       "apt-1",
       ["user-1"],
       seatGeneration,
+      expect.any(Number),
     );
   });
 
@@ -1695,7 +1823,12 @@ describe("Cancel Route Handler - POST", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).replayed).toBe(true);
     expect(persistSeatRevocationInTx).not.toHaveBeenCalled();
-    expect(revokeEndedSeatAccess).toHaveBeenCalledWith("apt-1", ["user-1"]);
+    expect(revokeEndedSeatAccess).toHaveBeenCalledWith(
+      "apt-1",
+      ["user-1"],
+      undefined,
+      expect.any(Number),
+    );
   });
 
   it("tells free and credit seats too, not only paid ones (#1780 R-3)", async () => {
@@ -1808,6 +1941,193 @@ describe("Cancel Route Handler - POST", () => {
       }),
       undefined,
     );
+  });
+
+  it("once committed, a spent budget fails nothing: the durable steps are left to their sweeps and the notices still go", async () => {
+    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+      makeWebinarAppointment(),
+    );
+    const clock = requestClock();
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (callback: (tx: typeof mockTx) => unknown) => {
+        const committed = await callback(mockTx);
+        clock.now = clock.startedAt + 22_500;
+        return committed;
+      },
+    );
+
+    const res = await cancelHandler(
+      makeCancelRequest("apt-1"),
+      makeParams("apt-1"),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).success).toBe(true);
+    const { refundWholeEventPayments } = jest.requireMock(
+      "../../lib/payments/operations/event-refunds",
+    );
+    // The inline refund bite and the seat revocation end with the request, not after it.
+    expect(refundWholeEventPayments.mock.calls[0][4]).toEqual(
+      expect.objectContaining({ until: clock.startedAt + 22_000 }),
+    );
+    expect((revokeEndedSeatAccess as jest.Mock).mock.calls[0][3]).toBe(
+      clock.startedAt + 22_000,
+    );
+    expect(notifyAppointmentCancelled).toHaveBeenCalled();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// The request budget, shared by both doors
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe.each([
+  [
+    "cancel",
+    () => cancelHandler(makeCancelRequest("apt-1"), makeParams("apt-1")),
+  ],
+  [
+    "reschedule",
+    () =>
+      rescheduleHandler(
+        makeRescheduleRequest("apt-1", "CONSULTATION"),
+        makeParams("apt-1"),
+      ),
+  ],
+])("the %s door's request budget", (door, call) => {
+  let mockTx: ReturnType<typeof makeMockTx>;
+  let clock: ReturnType<typeof requestClock>;
+  const OUT_OF_TIME = {
+    error:
+      "We couldn't finish this in time, so nothing was changed. Please try again in a moment.",
+    code: "APPOINTMENT_BUSY",
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTx = makeMockTx();
+    mockTx.appointment.findUnique.mockResolvedValue(
+      makeConsultationAppointment(),
+    );
+    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+      makeConsultationAppointment(),
+    );
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
+    );
+    clock = requestClock();
+    sessionReadTakes(clock, 0);
+  });
+
+  it("sizes the write from what is left before its 16 s commit deadline, not a fixed wait and run", async () => {
+    sessionReadTakes(clock, 5_000);
+
+    const res = await call();
+
+    expect(res.status).toBe(200);
+    expect((prisma.$transaction as jest.Mock).mock.calls[0][1]).toEqual({
+      maxWait: 2_000,
+      timeout: 9_000,
+    });
+  });
+
+  it("refuses 423 with nothing changed when too little is left to commit, and opens no transaction", async () => {
+    sessionReadTakes(clock, 14_001);
+
+    const res = await call();
+
+    expect(res.status).toBe(423);
+    expect(await res.json()).toMatchObject(OUT_OF_TIME);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("a connection that arrives past the commit deadline writes nothing and answers the same 423", async () => {
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (callback: (tx: typeof mockTx) => unknown) => {
+        clock.now = clock.startedAt + 16_000;
+        return callback(mockTx);
+      },
+    );
+
+    const res = await call();
+
+    expect(res.status).toBe(423);
+    expect(await res.json()).toMatchObject(OUT_OF_TIME);
+    expect(mockTx.consultation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["rolled back past its timeout", "expired transaction"],
+    [
+      "never gave a connection",
+      "Unable to start a transaction in the given time",
+    ],
+  ])(
+    "a transaction Prisma %s answers the 423, not a 500",
+    async (_what, text) => {
+      (prisma.$transaction as jest.Mock).mockRejectedValue(
+        Object.assign(new Error(`Transaction API error: ${text}`), {
+          code: "P2028",
+        }),
+      );
+
+      const res = await call();
+
+      expect(res.status).toBe(423);
+      expect(await res.json()).toMatchObject(OUT_OF_TIME);
+    },
+  );
+
+  it("reports a transaction cut for time once, as a warning under the door's own fingerprint, with Prisma's error", async () => {
+    const cause = Object.assign(
+      new Error("Transaction API error: expired transaction"),
+      { code: "P2028" },
+    );
+    (prisma.$transaction as jest.Mock).mockRejectedValue(cause);
+
+    const res = await call();
+
+    expect(res.status).toBe(423);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(
+      cause,
+      expect.objectContaining({
+        level: "warning",
+        fingerprint: [door, "OUT_OF_TIME"],
+      }),
+    );
+  });
+
+  it("reports a write refused for want of time once, the same way", async () => {
+    sessionReadTakes(clock, 14_001);
+
+    const res = await call();
+
+    expect(res.status).toBe(423);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(
+      expect.any(RequestBudgetSpentError),
+      expect.objectContaining({
+        level: "warning",
+        fingerprint: [door, "OUT_OF_TIME"],
+      }),
+    );
+  });
+
+  it("reports nothing for a refusal that is not about time", async () => {
+    (prisma.$transaction as jest.Mock).mockRejectedValue(
+      new Refusal({
+        code: "NOT_NOW",
+        httpStatus: 409,
+        userMessage: "This booking can't be changed right now.",
+      }),
+    );
+
+    const res = await call();
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("NOT_NOW");
+    expect(mockReportSentryError).not.toHaveBeenCalled();
   });
 });
 

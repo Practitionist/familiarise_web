@@ -24,8 +24,8 @@ Never write "waitlist" for the newsletter. Never reintroduce `/api/waitlist/*`, 
 1. **Marketing consent has one writer.** Confirm writes a `ConsentArtifact` for `MARKETING_COMMS`; every unsubscribe, complaint and withdrawal withdraws it. Enforcer: `recordNewsletterConsent` and `withdrawNewsletterConsent` in `lib/newsletter/consent-link.ts`. Do not add a second marketing flag.
 2. **One lock order for consent withdrawal.** Call `lockNewsletterRows` first, then write `ConsentArtifact`. Enforcer: the helper; every withdrawal path (unsubscribe, Resend webhook, consent route, erasure) already calls it.
 3. **Sign links with `signToken` only.** The key derives from `BETTER_AUTH_SECRET` (`lib/auth/link-signing.ts`). Bind a purpose per link, compare with `safeEquals`, and check `canSignLinks()` before any lookup so a signing outage is not a membership oracle. Never add a link secret.
-4. **Every email goes through `deliver()`; the broadcast batch calls `heldRecipientDomain()` per recipient.** Enforcer: `EMAIL_DELIVERY_MODE` guard in `lib/email/delivery-guard.ts`.
-5. **A broadcast sends at most `BROADCAST_AUDIENCE_LIMIT` (2,000) recipients.** Above it the route answers `422 AUDIENCE_TOO_LARGE`. The next step is the campaign outbox (#2508 "Newsletter system design v1"), not a larger loop.
+4. **Every email goes through `deliver()`; a campaign recipient goes through its two phases, `stage()` and `attempt()`, after `heldRecipientDomain()`.** Enforcer: `EMAIL_DELIVERY_MODE` guard in `lib/email/delivery-guard.ts`.
+5. **A broadcast request records, the email job sends.** `warmup` and `all` write one `Campaign` (one per subject and body) and a `CampaignRecipient` per member, unique per campaign, and return; `drain-email-outbox` rechecks consent at send time, stages one `EmailOutbox` row per recipient keyed by its id, and runs `campaignSendRefusal` again between the staging commit and the inline attempt, as the relay does before a retry. Never send from the request or loop over the list in a route. Enforcer: `recordCampaign` and `runCampaignTick` in `lib/newsletter/`.
 6. **Announcements and the newsletter stay separate.** An item for both is written once and sent twice. Announcements get no email channel and need no marketing consent. Enforcer: bell policy (`bellAudience`, `lib/novu/policy.ts`).
 7. **The waitlist notifies everyone and reserves nothing.** The first to pay wins at the checkout seat gate (`lockEventCheckout` plus the Serializable recount). Do not add a claim window or a queue position without an owner decision.
 8. **Stage the notice inside the releasing transaction, finish it after the commit.** `stageSeatOpenedNotices(tx, appointmentId, now)` then `finishSeatOpenedNotices`. Pass a `now` captured outside any retry. Every status change is a compare-and-set `updateMany` with the prior status in `WHERE`.
@@ -44,18 +44,18 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 
 ## Where things live
 
-| Concern                        | Path                                                                                                                               |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Newsletter service and consent | `lib/newsletter/service.ts`, `lib/newsletter/consent-link.ts`, `lib/newsletter/tokens.ts`, `lib/newsletter/notice.ts`              |
-| Broadcast                      | `app/api/admin/newsletter/broadcast/route.ts`, `lib/newsletter/broadcast-audience.ts`, `components/admin/NewsletterManagement.tsx` |
-| Public newsletter routes       | `app/api/newsletter/route.ts`, `app/api/newsletter/confirm/route.ts`, `app/api/newsletter/unsubscribe/route.ts`                    |
-| Appointment waitlist           | `lib/booking/event-waitlist.ts`, `app/api/scheduling/event-waitlist/route.ts`                                                      |
-| Slot backup interest           | `lib/booking/backup-interest.ts`                                                                                                   |
-| Shared lifecycle and keys      | `lib/booking/interest/lifecycle.ts`, `lib/booking/interest/query-keys.ts`, `schemas/interest.ts`                                   |
-| Capacity                       | `lib/events/capacity.ts`                                                                                                           |
-| Host counts and learner list   | `lib/offerings/stats.ts`, `components/booking/WaitingCountBadge.tsx`, `components/appointments/consultee/MyAlerts.tsx`             |
-| Referrals                      | `lib/referrals/**`, `app/api/referrals/**`, `app/api/admin/referrals/**`                                                           |
-| Sweep for expiry and purge     | `scripts/appointments/expire-stale-requests.ts`                                                                                    |
+| Concern                        | Path                                                                                                                                                                                                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Newsletter service and consent | `lib/newsletter/service.ts`, `lib/newsletter/consent-link.ts`, `lib/newsletter/tokens.ts`, `lib/newsletter/notice.ts`                                                                                                      |
+| Broadcast and campaigns        | `app/api/admin/newsletter/broadcast/route.ts`, `lib/newsletter/broadcast-audience.ts`, `lib/newsletter/campaigns.ts`, `lib/newsletter/campaign-send.ts`, `components/dashboard/backoffice/growth/NewsletterManagement.tsx` |
+| Public newsletter routes       | `app/api/newsletter/route.ts`, `app/api/newsletter/confirm/route.ts`, `app/api/newsletter/unsubscribe/route.ts`                                                                                                            |
+| Appointment waitlist           | `lib/booking/event-waitlist.ts`, `app/api/scheduling/event-waitlist/route.ts`                                                                                                                                              |
+| Slot backup interest           | `lib/booking/backup-interest.ts`                                                                                                                                                                                           |
+| Shared lifecycle and keys      | `lib/booking/interest/lifecycle.ts`, `lib/booking/interest/query-keys.ts`, `schemas/interest.ts`                                                                                                                           |
+| Capacity                       | `lib/events/capacity.ts`                                                                                                                                                                                                   |
+| Host counts and learner list   | `lib/offerings/stats.ts`, `components/booking/WaitingCountBadge.tsx`, `components/appointments/consultee/MyAlerts.tsx`                                                                                                     |
+| Referrals                      | `lib/referrals/**`, `app/api/referrals/**`, `app/api/admin/referrals/**`                                                                                                                                                   |
+| Sweep for expiry and purge     | `scripts/appointments/expire-stale-requests.ts`                                                                                                                                                                            |
 
 ## Common tasks
 
@@ -63,7 +63,7 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 
 1. Add the field to `broadcastAudienceSchema` in `lib/newsletter/broadcast-audience.ts`.
 2. Apply it in `audienceWhere` (or `roleWhere`) in `lib/newsletter/service.ts`, so the preview and the send share one filter.
-3. Add the control to `components/admin/NewsletterManagement.tsx`; the send buttons stay off until a preview of the same filters has settled (`settledSendable`).
+3. Add the control to `components/dashboard/backoffice/growth/NewsletterManagement.tsx`; the send buttons stay off until a preview of the same filters has settled (`settledSendable`).
 4. Add a case to `__tests__/newsletter/broadcast-audience.test.ts`.
 5. Update the segments paragraph in `docs/growth/02-newsletter-and-announcements.md`.
 

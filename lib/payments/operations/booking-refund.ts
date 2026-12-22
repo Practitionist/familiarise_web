@@ -34,9 +34,10 @@
  */
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
+import { isLiveSession } from "@/lib/booking/misses";
 import {
   noticeReason,
-  refundNoticeKind,
+  outageRefundNote,
   refundNoticeOverride,
 } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
@@ -70,9 +71,14 @@ import {
   reverseCreditsForPayment,
 } from "@/lib/referrals/service";
 import { seatLedger } from "@/lib/booking/class-series";
+import {
+  SESSION_ALREADY_REFUNDED_MESSAGE,
+  sessionKeyAlreadyReturned,
+} from "@/lib/booking/session-number-refunds";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
@@ -158,6 +164,7 @@ type StagedRefundNotice = {
 function refundReceiptArgs(
   payment: { id: string; userId: string },
   amountPaise: number,
+  rail: FundingRail,
   reason: string | null | undefined,
 ) {
   return {
@@ -165,7 +172,8 @@ function refundReceiptArgs(
     paymentId: payment.id,
     amountPaise,
     currency: SETTLEMENT_CURRENCY,
-    required: refundNoticeKind(reason) !== null,
+    rail,
+    reason,
   };
 }
 
@@ -177,6 +185,7 @@ async function stageRefundNotice(
     organizationId: string | null;
   },
   amountPaise: number,
+  rail: FundingRail,
   reason: string | null | undefined,
   receipt?: PreparedSpecEmails | null,
 ): Promise<StagedRefundNotice> {
@@ -186,6 +195,7 @@ async function stageRefundNotice(
       ...notificationScope(payment.organizationId),
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
+      note: outageRefundNote(reason, amountPaise),
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
     },
@@ -197,7 +207,7 @@ async function stageRefundNotice(
   );
   const emails = await stageRefundProcessedEmail(
     tx,
-    refundReceiptArgs(payment, amountPaise, reason),
+    refundReceiptArgs(payment, amountPaise, rail, reason),
     receipt,
   );
   return { bell: bell?.staged ?? null, emails };
@@ -585,6 +595,7 @@ async function refundFreeCreditPayment(
           tx,
           payment,
           restoredPaise,
+          "CREDITS",
           noticeReason(settledOwed, input.reason),
         );
         return {
@@ -820,6 +831,7 @@ export async function restoreSessionCredits(input: {
             tx,
             payment,
             restoredPaise,
+            "CREDITS",
             noticeReason(settledOwed, input.reason),
           );
           return {
@@ -867,7 +879,7 @@ async function classSeatCreditBounds(
       createdAt: true,
       holdStartedAt: true,
       status: true,
-      sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
@@ -876,13 +888,13 @@ async function classSeatCreditBounds(
     {
       appointmentId,
       createdAt: joinedAt,
-      sessionsPurchased: seat?.sessionsPurchased,
+      sessionsSold: seat?.sessionsSold ?? [],
     },
     creditValue,
   );
   const seatLive = !!seat && !["CANCELLED", "REFUNDED"].includes(seat.status);
   const eligible = seatLive
-    ? await missedUnmadeSessions(tx, appointmentId, joinedAt)
+    ? await missedUnmadeSessions(tx, appointmentId, seat.sessionsSold)
     : Math.max(0, ledger.heldCount - ledger.deliveredHeld);
   return { ledger, eligible, seatLive };
 }
@@ -939,8 +951,6 @@ async function restoredOn(refundId: string): Promise<number> {
   return (parsed.success && parsed.data.restoredPaise) || 0;
 }
 
-const LIVE_SESSION = new Set<string>(["SCHEDULED", "COMPLETED", "UNVERIFIED"]);
-
 /**
  * #1771 owner decision — sessions a live seat may get credit back for: ones
  * it held that the host cancelled, with no live make-up and not yet settled.
@@ -948,7 +958,7 @@ const LIVE_SESSION = new Set<string>(["SCHEDULED", "COMPLETED", "UNVERIFIED"]);
 async function missedUnmadeSessions(
   tx: Tx,
   appointmentId: string,
-  joinedAt: Date,
+  sessionsSold: readonly number[],
 ): Promise<number> {
   const rows = await tx.appointmentOccurrence.findMany({
     where: { appointmentId, isTentative: false, deletedAt: null },
@@ -967,12 +977,9 @@ async function missedUnmadeSessions(
       // #1569 — a voided session is a miss exactly like a host cancel.
       (o.hostCancelledAt || o.voidedAt) &&
       !o.seatsSettledAt &&
-      o.startsAt > joinedAt &&
+      sessionsSold.includes(o.ordinal) &&
       !rows.some(
-        (m) =>
-          m.id !== o.id &&
-          m.ordinal === o.ordinal &&
-          LIVE_SESSION.has(m.completionStatus),
+        (m) => m.id !== o.id && m.ordinal === o.ordinal && isLiveSession(m),
       ),
   ).length;
 }
@@ -1084,6 +1091,8 @@ async function reverseFreeCreditSettlement(
           expertSharePaise: true,
           refundedSharePaise: true,
           status: true,
+          cycleOrdinal: true,
+          holdUntilAt: true,
           payoutId: true,
           payout: {
             select: {
@@ -1149,12 +1158,32 @@ async function reverseFreeCreditSettlement(
   // filing and counter-posting below must read it, never the request.
   const appliedByEarning = new Map<string, number>();
   const consultantClawbacks = new Map<string, PendingConsultantClawback>();
+  // A plan's tranches bear the per-row targets' total, less what they already bear, in the refund order: undelivered first, paid last.
+  const trancheRows = payment.earnings.filter(
+    (e) => typeof e.cycleOrdinal === "number",
+  );
+  const trancheAbsorb = new Map(
+    allocateCycleClawback(
+      trancheRows,
+      trancheRows.reduce(
+        (total, e) =>
+          total + stage(e.expertSharePaise, 0) - e.refundedSharePaise,
+        0,
+      ),
+    ).map((a) => [a.id, a.absorbPaise] as const),
+  );
   for (const earnings of payment.earnings) {
     // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
-    const delta = stage(earnings.expertSharePaise, earnings.refundedSharePaise);
+    const delta =
+      typeof earnings.cycleOrdinal === "number"
+        ? (trancheAbsorb.get(earnings.id) ?? 0)
+        : stage(earnings.expertSharePaise, earnings.refundedSharePaise);
     // #CASC — the shared writer repeats the cap and legal-source predicate in
     // the WHERE and asserts the transition itself, so a concurrent refund wins.
-    const reversal = await applyCappedEarningReversal(tx, earnings, delta);
+    const reversal = await applyCappedEarningReversal(tx, earnings, delta, {
+      cause: "CREDIT_RETURN",
+      refundId: input.refundId,
+    });
     appliedByEarning.set(earnings.id, reversal.reversedPaise);
     if (reversal.lostRace) {
       console.warn(
@@ -1163,24 +1192,25 @@ async function reverseFreeCreditSettlement(
           `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
-    if (earnings.payoutId && reversal.reversedPaise > 0) {
-      // Full reversal of this share → full TDS reversal for it; the helper's
-      // own dedup + original-cap keeps a re-run bounded. Numerator is the
-      // APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
-      await recordTdsReversal(tx, {
-        payoutId: earnings.payoutId,
-        expertProfileId: earnings.expertProfileId,
-        earningsId: earnings.id,
-        refundAmountPaise: reversal.reversedPaise,
-        paymentAmountPaise: earnings.expertSharePaise,
-        refundId: input.refundId,
-      });
-    }
+    // The APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
+    const tdsBack =
+      earnings.payoutId && reversal.reversedPaise > 0
+        ? await recordTdsReversal(tx, {
+            payoutId: earnings.payoutId,
+            expertProfileId: earnings.expertProfileId,
+            earning: {
+              id: earnings.id,
+              reversedSharePaise: reversal.reversedPaise,
+            },
+            refundId: input.refundId,
+          })
+        : null;
 
     accumulatePaidConsultantClawback(
       consultantClawbacks,
       earnings,
       reversal.reversedPaise,
+      tdsBack?.reversedPaise ?? 0,
     );
   }
 
@@ -1429,7 +1459,12 @@ async function refundInternalFundedPayment(
     input.amountPaise === undefined
       ? null
       : await prepareRefundProcessedEmail(
-          refundReceiptArgs(payment, input.amountPaise, input.reason),
+          refundReceiptArgs(
+            payment,
+            input.amountPaise,
+            "INTERNAL",
+            input.reason,
+          ),
         ).catch(() => null);
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
@@ -1466,6 +1501,21 @@ async function refundInternalFundedPayment(
           throw new RefundValidationError(
             `Refund amount ${requested} exceeds refundable ${refundable} on payment ${payment.id}`,
             "AMOUNT_EXCEEDS_REFUNDABLE",
+          );
+        }
+        // A class session goes back once per payment, as on the gateway rail; asked inside this Serializable reversal.
+        if (
+          input.dedupeKey &&
+          (await sessionKeyAlreadyReturned(tx, {
+            paymentId: payment.id,
+            key: input.dedupeKey,
+            amountPaise: requested,
+            drivesMarker: input.owedMarker?.key === input.dedupeKey,
+          }))
+        ) {
+          throw new RefundValidationError(
+            SESSION_ALREADY_REFUNDED_MESSAGE,
+            "SESSION_ALREADY_REFUNDED",
           );
         }
         const settledOwed = await claimOwedMarker(tx, payment.id, input, {
@@ -1537,6 +1587,7 @@ async function refundInternalFundedPayment(
           tx,
           payment,
           requested,
+          "INTERNAL",
           noticeReason(settledOwed, input.reason),
           receipt,
         );

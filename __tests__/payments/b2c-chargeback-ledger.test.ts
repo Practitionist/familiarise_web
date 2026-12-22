@@ -191,6 +191,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay1",
       disputeId: "disp1",
       amountPaise: 12000,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 12000,
     });
 
@@ -232,6 +233,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay_mix",
       disputeId: "disp_mix",
       amountPaise: 10000,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 10000,
     });
 
@@ -258,6 +260,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay2",
       disputeId: "disp2",
       amountPaise: 3333,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 10000,
     });
 
@@ -268,24 +271,27 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     expect(c).toBeLessThanOrEqual(3333);
   });
 
-  it("nets against prior SUCCEEDED refunds and skips when fully covered", async () => {
+  it("reverses the amount its caller sized, whatever was refunded before", async () => {
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 5000),
         cr("EXPERT_PAYABLE", 4000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1000),
       ],
-      priorRefundSum: BigInt(5000),
+      priorRefundSum: BigInt(4000),
     });
 
     await applyB2cChargebackReversal(tx as never, {
       paymentId: "pay3",
       disputeId: "disp3",
-      amountPaise: 5000,
+      amountPaise: 1000,
+      reversedBeforePaise: 4000,
       paymentAmountPaise: 5000,
     });
 
-    expect(postLedgerTxn).not.toHaveBeenCalled();
+    const arg = postLedgerTxn.mock.calls[0][1] as PostArg;
+    expect(sumBy(arg, "GATEWAY_CLEARING", "CREDIT")).toBe(1000);
+    expect(sumBy(arg, "EXPERT_PAYABLE", "DEBIT")).toBe(800);
   });
 
   it("leaves GST_PAYABLE alone past the s.34(2) cutoff; PLATFORM_FEE absorbs it", async () => {
@@ -303,6 +309,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay_old",
       disputeId: "disp_old",
       amountPaise: 11800,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 11800,
     });
 
@@ -323,6 +330,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay4",
       disputeId: "disp4",
       amountPaise: 1000,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 1000,
     });
 
@@ -336,6 +344,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay5",
       disputeId: "disp5",
       amountPaise: 1000,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 1000,
     });
 

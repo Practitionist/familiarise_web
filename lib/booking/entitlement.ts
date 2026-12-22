@@ -95,11 +95,19 @@ function isReschedulingOccurrence(o: EntitlementOccurrence): boolean {
   return Boolean(o.isTentative) && o.completionStatus === "RESCHEDULED";
 }
 
-/** Delivered: COMPLETED, or UNVERIFIED (past, parked for a human). */
+/** Used for the entitlement: COMPLETED, or UNVERIFIED (past, parked for a human). */
 export function isCompletedOccurrence(o: {
   completionStatus?: string | null;
 }): boolean {
   return !!o.completionStatus && COMPLETED_STATUSES.has(o.completionStatus);
+}
+
+/** Delivered for money: COMPLETED only; an UNVERIFIED session dates nothing until a person rules. */
+export function isVerifiedDelivery(o: {
+  completionStatus?: string | null;
+  deletedAt?: Date | string | null;
+}): boolean {
+  return !o.deletedAt && o.completionStatus === "COMPLETED";
 }
 const isCompleted = isCompletedOccurrence;
 
@@ -587,6 +595,14 @@ export function subscriptionEntitlement(
       windowEnd,
     },
   };
+}
+
+/**
+ * Sessions the allocate page places now: the open plan week's batch, and none
+ * while a released session waits for its new time (that page then re-places it).
+ */
+export function placeableNow(entitlement: SubscriptionEntitlement): number {
+  return entitlement.rescheduling > 0 ? 0 : entitlement.cycle.nextBatch;
 }
 
 /**

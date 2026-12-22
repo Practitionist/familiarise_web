@@ -14,6 +14,7 @@ import {
 } from "@/lib/payments/payouts";
 import {
   getConsultantPayouts,
+  nextBatchTakesPaise,
   type ConsultantPayoutRow,
 } from "@/lib/payments/payouts/payout-service";
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
@@ -30,6 +31,9 @@ import {
   clawbackRecoveredByPayout,
   RECOVERY_RELEASING_STATUSES,
 } from "@/lib/payments/payouts/clawback-recovery";
+import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
+import { readExpertDebt } from "@/lib/data/expert-debt";
+import { payoutFailureLines } from "@/lib/data/payout-failure-lines";
 
 export interface MonthlyEarning {
   /** Calendar month bucket, "YYYY-MM". */
@@ -96,6 +100,8 @@ export interface ConsultantEarningsPayloadOptions {
    * explicitly, since an omitted key defaults to personal instead.
    */
   organizationId?: string | null;
+  /** The expert's pause, when the caller has already read the profile; read here otherwise. */
+  known?: { payoutsPausedAt: Date | null };
 }
 
 type EarningRecord = Awaited<
@@ -185,13 +191,22 @@ function toEarningRow(e: EarningRecord): ConsultantEarningRow {
   };
 }
 
-/** The raw gateway text can embed provider ids; only plain words leave the server. */
+/** The raw gateway text can embed provider ids; only plain words leave the server, and the failure facts never do. */
 function toPayoutRow(
   p: ConsultantPayoutRow,
   recoveredPaise: number,
-): ConsultantPayoutRow & { recoveredPaise: number } {
+  failureLine: string | null,
+) {
+  const {
+    failureClass: _class,
+    failureCode: _code,
+    retriedBy: _retriedBy,
+    payoutAccount: _account,
+    ...row
+  } = p;
   return {
-    ...shownToExpert(p),
+    ...shownToExpert(row),
+    failureLine,
     // As on the detail page: a released recovery shows none, even if a late completion retook it between the reads.
     recoveredPaise: RECOVERY_RELEASING_STATUSES.includes(p.status)
       ? 0
@@ -427,6 +442,41 @@ interface EarningsReadPlan {
   monthly: boolean;
   feeSchedule: boolean;
   accountExtras: boolean;
+  known?: { payoutsPausedAt: Date | null };
+}
+
+/**
+ * Whether the stop switch or the expert's pause holds every payout, as one fact the page never splits;
+ * the cap per payout the batch applies, so the schedule dates each earning as the batch takes it; and
+ * what this week's batch takes when the cap leaves part of the balance for later.
+ */
+async function readPayoutControlFacts(
+  consultantProfileId: string,
+  known: { payoutsPausedAt: Date | null } | undefined,
+  readyPaise: number,
+): Promise<{
+  payoutsPaused: boolean;
+  perPayoutCapPaise: number | null;
+  nextBatchTakesPaise: number | null;
+}> {
+  const controls = await readPayoutControls(prisma);
+  const pausedAt = known
+    ? known.payoutsPausedAt
+    : ((
+        await prisma.expertProfile.findUnique({
+          where: { id: consultantProfileId },
+          select: { payoutsPausedAt: true },
+        })
+      )?.payoutsPausedAt ?? null);
+  return {
+    payoutsPaused: controls.payoutsStopped || pausedAt !== null,
+    perPayoutCapPaise: controls.perPayoutCapPaise,
+    nextBatchTakesPaise: await nextBatchTakesPaise(
+      consultantProfileId,
+      controls.perPayoutCapPaise,
+      readyPaise,
+    ),
+  };
 }
 
 /** Every read the earnings payload can need, each run once. */
@@ -472,14 +522,31 @@ async function readEarningsParts(
   const attribution = plan.monthly
     ? await readAttributionAndRepeatStats(consultantProfileId, organizationId)
     : noAttribution();
+  const controls = await readPayoutControlFacts(
+    consultantProfileId,
+    plan.known,
+    eligibility.readyAmount,
+  );
+  const failureLines = await payoutFailureLines(
+    prisma,
+    consultantProfileId,
+    payouts,
+    controls.payoutsPaused,
+  );
+  // One statement: what the expert owes, for the Summary's line.
+  const debt = await readExpertDebt(prisma, consultantProfileId);
 
   return {
+    ...controls,
     summary,
     eligibility,
     history,
     monthlyEarnings,
     totals,
-    payouts: payouts.map((p) => toPayoutRow(p, recovered.get(p.id) ?? 0)),
+    payouts: payouts.map((p) =>
+      toPayoutRow(p, recovered.get(p.id) ?? 0, failureLines.get(p.id) ?? null),
+    ),
+    owedPaise: debt.owedPaise,
     feeSchedule,
     feeWaiver,
     tdsRecords,
@@ -515,6 +582,11 @@ function shapeEarningsPayload(
     feeSchedule: parts.feeSchedule,
     feeWaiver: view.accountExtras ? parts.feeWaiver : null,
     tdsRecords: view.accountExtras ? parts.tdsRecords : [],
+    payoutsPaused: parts.payoutsPaused,
+    perPayoutCapPaise: parts.perPayoutCapPaise,
+    nextBatchTakesPaise: parts.nextBatchTakesPaise,
+    /** What the expert owes the platform; the Summary shows one line while it is above 0. */
+    owedPaise: parts.owedPaise,
     ...attribution,
     pagination: {
       total: parts.history.total,
@@ -556,6 +628,7 @@ export async function buildConsultantEarningsPayload(
     monthly: includeMonthly,
     feeSchedule: hasExplicitScope || includeMonthly,
     accountExtras,
+    known: options.known,
   });
   return shapeEarningsPayload(parts, {
     limit,

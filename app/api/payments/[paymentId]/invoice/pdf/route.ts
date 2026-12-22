@@ -33,6 +33,7 @@ export async function GET(
     failureMessage: "Failed to generate the tax invoice PDF",
     load: async () => {
       const invoice = await prisma.consumerInvoice.findUnique({
+        relationLoadStrategy: "join",
         where: { paymentId },
         select: {
           id: true,
@@ -75,8 +76,9 @@ export async function GET(
                 },
               },
               appointmentParticipants: {
-                where: { sessionsPurchased: { not: null } },
-                select: { sessionsPurchased: true },
+                where: { sessionsSold: { isEmpty: false } },
+                select: { sessionsSold: true },
+                orderBy: { id: "asc" },
                 take: 1,
               },
             },
@@ -135,13 +137,13 @@ type InvoicePaymentLine = {
   appointment: {
     class: { classPlan: { title: string; totalSessions: number } } | null;
   } | null;
-  appointmentParticipants: { sessionsPurchased: number | null }[];
+  appointmentParticipants: { sessionsSold: number[] }[];
 };
 
-/** "Yoga basics — Sessions 3–8 of 8"; null keeps the generic supply line. */
+/** "Yoga basics — Sessions 3–8 of 8", from the sessions the seat stores; null keeps the generic supply line. */
 function classLineDescription(payment: InvoicePaymentLine): string | null {
   const plan = payment.appointment?.class?.classPlan;
-  const bought = payment.appointmentParticipants[0]?.sessionsPurchased;
-  if (!plan || !bought) return null;
+  const bought = payment.appointmentParticipants[0]?.sessionsSold;
+  if (!plan || !bought?.length) return null;
   return `${plan.title} — ${sessionsBoughtLabel(bought, plan.totalSessions)}`;
 }

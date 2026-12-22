@@ -30,6 +30,7 @@ export async function readBookingOps(
   appointmentId: string,
 ): Promise<BookingOpsView | null> {
   const appt = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       id: true,

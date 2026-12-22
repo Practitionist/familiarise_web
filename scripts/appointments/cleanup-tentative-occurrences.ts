@@ -1,7 +1,7 @@
 /**
  * Releases abandoned tentative holds: a tentative slot with no successful
  * payment, last written over 24 hours ago, whose booking is not under review,
- * live or being moved, is cancelled with a tombstone (`CANCELLED` plus
+ * a draft, live or being moved, is cancelled with a tombstone (`CANCELLED` plus
  * `deletedAt`); the row is never deleted. Runs every 15 minutes, started only
  * from the `tentative-occurrences` entry of `lib/cron/cleanup-registry.ts`.
  */
@@ -24,13 +24,14 @@ import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 const TENTATIVE_EXPIRATION_HOURS = 24;
 
 const REVIEWING = ["PENDING", "APPROVED_PENDING_PAYMENT"] as const;
-const LIVE_EVENT = ["SCHEDULED"] as const;
+// A draft keeps the times its host typed until publish confirms them or the event ends.
+const KEPT_EVENT = ["DRAFT", "SCHEDULED"] as const;
 // A trial holding its time: the unpaid-trial sweep ends an unpaid hold.
 const LIVE_TRIAL = ["AWAITING_PAYMENT", "SCHEDULED"] as const;
 
 /**
  * A live tentative hold with no successful payment whose parent is not under
- * review, a live event or a live trial, and whose booking has no open
+ * review, a draft or live event or a live trial, and whose booking has no open
  * reschedule request (a session released for a move is tentative until that
  * request ends); the release CAS re-states it under the row lock.
  */
@@ -59,13 +60,13 @@ function releasableTentativeWhere() {
         {
           OR: [
             { webinar: null },
-            { webinar: { status: { notIn: [...LIVE_EVENT] } } },
+            { webinar: { status: { notIn: [...KEPT_EVENT] } } },
           ],
         },
         {
           OR: [
             { class: null },
-            { class: { status: { notIn: [...LIVE_EVENT] } } },
+            { class: { status: { notIn: [...KEPT_EVENT] } } },
           ],
         },
         {
@@ -111,26 +112,23 @@ export interface TentativeSlotCleanupResult {
   timestamp: string;
 }
 
-// #1169 PR 6 — per-run cap (expire-event-channels precedent): an
-// unbounded scan over every stale tentative row OOMs/times out the
-// function before it pages. Oldest-first so hourly runs drain a backlog.
+// Rows per run when the caller sends no limit. The cohort is read oldest
+// first, so each 15-minute run continues the backlog the last one left.
 const MAX_SLOTS_PER_RUN = 5000;
 
 /**
  * Find and release stale tentative slots
  *
- * `maxPerRun` is the bound, and it is overridable per invocation because the
- * HTTP twin passes one: a soft cancel per chunk over 5,000 rows is 5,000 row
- * locks inside the ticker's 6 s abort, and the cohort read carries a four-way OR
- * over four relations, so it is one of the more expensive reads in the fleet
- * per row. The write stamps `deletedAt`, which takes the row out of the cohort
- * the next read collects, so a smaller cap is a budget and not a drop.
+ * `maxPerRun` bounds one run. The ticker sends 200 (`TARGET_LIMITS`), sized
+ * for its 15 s abort on this target: the cohort read filters on five parent
+ * relations and the release takes a row lock per slot. The write stamps
+ * `deletedAt`, which takes the row out of the cohort the next read collects,
+ * so a smaller cap is a budget and not a drop.
  */
 // Locked at the core so every caller shares one mutual exclusion; fail-closed:
-// this releases holds and blocks rebooking, so a silent unlocked double-run
-// under a Redis outage is worse than a missed 15-minute tick. The release
-// itself stays CAS-guarded; the lock is what collapses a double-fire to a
-// single run.
+// this releases holds, so a silent unlocked double-run when the lease cannot
+// be taken is worse than a missed 15-minute tick. The release itself stays
+// CAS-guarded; the lock is what collapses a double-fire to a single run.
 export async function cleanupTentativeOccurrences(opts?: {
   maxPerRun?: number;
 }): Promise<TentativeSlotCleanupResult> {
@@ -166,28 +164,11 @@ async function cleanupTentativeSlotsUnlocked(
       take: maxPerRun,
       orderBy: { updatedAt: "asc" },
       where: staleTentativeWhere(expirationDate),
+      // Ids and payment statuses only: the run's log names no person.
       include: {
         appointment: {
           include: {
             payments: { select: { id: true, paymentStatus: true } },
-            consultation: {
-              select: {
-                id: true,
-                status: true,
-                requestedBy: {
-                  include: { user: { select: { name: true, email: true } } },
-                },
-              },
-            },
-            mentorship: {
-              select: {
-                id: true,
-                status: true,
-                requestedBy: {
-                  include: { user: { select: { name: true, email: true } } },
-                },
-              },
-            },
           },
         },
       },
@@ -214,15 +195,6 @@ async function cleanupTentativeSlotsUnlocked(
       );
       console.log(
         `   Slot time: ${slot.startsAt.toISOString()} - ${slot.endsAt.toISOString()}`,
-      );
-
-      // Get user info
-      const consultation = slot.appointment.consultation;
-      const subscription = slot.appointment.mentorship;
-      const user =
-        consultation?.requestedBy?.user || subscription?.requestedBy?.user;
-      console.log(
-        `   User: ${user?.name || "Unknown"} (${user?.email || "N/A"})`,
       );
 
       // Log payment status
@@ -254,10 +226,8 @@ async function cleanupTentativeSlotsUnlocked(
           to: OccurrenceCompletionStatus.CANCELLED,
           data: { deletedAt: new Date() },
           // Default from-set on purpose (SCHEDULED / UNVERIFIED / RESCHEDULED):
-          // auto-complete stamps a past SCHEDULED slot UNVERIFIED an hour after
-          // it ends and does not exclude tentative rows, so a 24h-old hold is
-          // usually UNVERIFIED by now. Only COMPLETED is out of reach, which is
-          // right — a session that actually happened is not a stale hold.
+          // a stale hold in any of them is released. Only COMPLETED is out of
+          // reach, because a session that happened is not a stale hold.
           allowZero: true,
         }),
       );

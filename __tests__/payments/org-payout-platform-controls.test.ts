@@ -31,6 +31,9 @@ function matches(row: Row, where: Where): boolean {
 let payout: Row;
 let actorId = "admin_1";
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -129,6 +132,7 @@ jest.mock("../../lib/payments/payouts", () => ({
 }));
 
 const db = {
+  platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
   organizationPayout: {
     findFirst: jest.fn(async () => payout),
     findUnique: jest.fn(async (): Promise<Row | null> => payout),
@@ -175,6 +179,7 @@ const db = {
     findUniqueOrThrow: jest.fn(),
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   orgAuditLog: {
     create: jest.fn(async () => ({})),
     findFirst: jest.fn(async () => null),
@@ -182,8 +187,12 @@ const db = {
   opsActionLog: {
     create: jest.fn(async (_a: { data: Row }) => ({ id: "ops" })),
   },
-  // The second-approval count: one active admin, so the door runs directly.
-  user: { count: jest.fn(async () => 1) },
+  // user_maker created the batch from the organisation's side.
+  orgMembership: {
+    findFirst: jest.fn(async ({ where }: { where: { userId: string } }) =>
+      where.userId === "user_maker" ? { id: "membership_maker" } : null,
+    ),
+  },
   overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
   $transaction: jest.fn(
     async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(db),
@@ -199,6 +208,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import { PATCH as tenantPatch } from "../../app/api/organizations/[orgId]/payouts/[payoutId]/route";
 import { POST as approve } from "../../app/api/admin/org-payouts/[id]/approve/route";
 import { POST as hold } from "../../app/api/admin/org-payouts/[id]/hold/route";
@@ -269,17 +279,23 @@ it("keeps an over-threshold payout PENDING after the org approves, and only a th
   });
   expect(payout.platformApprovalRequiredAt).toBeInstanceOf(Date);
 
+  const typed = { reason: "checked the bank proof", confirm: "APPROVE" };
   for (const self of ["user_maker", "user_owner"]) {
     actorId = self;
-    const refused = await door(approve, { id: "op_1" });
+    const refused = await door(approve, { id: "op_1" }, typed);
     expect(refused.status).toBe(403);
     expect(payout.status).toBe("PENDING");
   }
   actorId = "admin_1";
-  expect((await door(approve, { id: "op_1" })).status).toBe(200);
+  // ₹60,000 is past the typed-confirm line: without the word nothing moves.
+  const unconfirmed = await door(approve, { id: "op_1" });
+  expect(unconfirmed.status).toBe(400);
+  expect((await unconfirmed.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+  expect(payout.status).toBe("PENDING");
+  expect((await door(approve, { id: "op_1" }, typed)).status).toBe(200);
   expect(payout).toMatchObject({ status: "APPROVED", approvedBy: "admin_1" });
   actorId = "admin_2";
-  expect((await door(approve, { id: "op_1" })).status).toBe(409);
+  expect((await door(approve, { id: "op_1" }, typed)).status).toBe(409);
   expect(payout.approvedBy).toBe("admin_1");
 });
 

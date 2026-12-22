@@ -27,6 +27,11 @@ import { reportSentryError } from "@/lib/observability/report";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import type { Prisma } from "@prisma/client";
 import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
+import {
+  PARKED_SESSIONS_COUNT,
+  markParked,
+  parkedSessionIds,
+} from "@/lib/booking/awaiting-decision";
 import { getConsultantResponseRate } from "@/lib/booking/response-rate";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { toPlain } from "@/lib/data/serialize";
@@ -37,7 +42,7 @@ import {
   readSessionsDelivered,
 } from "@/lib/data/consultant-needs-you";
 import {
-  FIRST_RUN_PROFILE_SELECT,
+  firstRunProfileSelect,
   FIRST_RUN_USER_SELECT,
   readFirstRunSteps,
 } from "@/lib/data/consultant-first-run";
@@ -257,6 +262,8 @@ const appointmentSelect = {
   id: true,
   appointmentType: true,
   organizationId: true,
+  // A session parked for ops is not completed in the progress count.
+  _count: { select: PARKED_SESSIONS_COUNT },
   occurrences: {
     where: { deletedAt: null },
     orderBy: { startsAt: "asc" as const },
@@ -412,14 +419,13 @@ export async function getConsultantDashboard(
   // "Today" and "this month" are the consultant's own days, whichever server
   // renders them; an unknown saved zone falls back to UTC.
   const profile = await prisma.expertProfile.findUnique({
+    relationLoadStrategy: "join",
     where: { id: consultantProfileId },
     select: {
-      publishedRatingOneToOne: true,
-      publishedRatingGroup: true,
-      ratedClientsOneToOne: true,
-      ratedEventsGroup: true,
+      publishedRating: true,
+      ratedReviewerCount: true,
       userId: true,
-      ...FIRST_RUN_PROFILE_SELECT,
+      ...firstRunProfileSelect(now),
       user: {
         select: {
           timezone: true,
@@ -560,6 +566,13 @@ export async function getConsultantDashboard(
     }),
   );
 
+  const parkedIds = await parkedSessionIds(
+    prisma,
+    appointmentsRaw
+      .filter((row) => row._count.occurrences > 0)
+      .map((r) => r.id),
+  );
+
   // Sort appointments by slot start time (matching original API behavior)
   const sortedAppointments = appointmentsRaw.toSorted((a, b) => {
     const aTime = a.occurrences?.[0]?.startsAt;
@@ -581,14 +594,19 @@ export async function getConsultantDashboard(
       // the consultant Home + Appointments surfaces. Previously dropped
       // by this manual field-mapping transform.
       organizationId: appointment.organizationId,
-      occurrences: appointment.occurrences.map((slot) => ({
-        id: slot.id,
-        startsAt: slot.startsAt,
-        endsAt: slot.endsAt,
-        isTentative: slot.isTentative,
-        completionStatus: slot.completionStatus,
-        meeting: slot.meeting ?? null,
-      })),
+      occurrences: appointment.occurrences.map((slot) =>
+        markParked(
+          {
+            id: slot.id,
+            startsAt: slot.startsAt,
+            endsAt: slot.endsAt,
+            isTentative: slot.isTentative,
+            completionStatus: slot.completionStatus,
+            meeting: slot.meeting ?? null,
+          },
+          parkedIds,
+        ),
+      ),
       consultation: appointment.consultation
         ? {
             id: appointment.consultation.id,
@@ -725,10 +743,8 @@ export async function getConsultantDashboard(
     sessionsDelivered,
     ...(firstRunSteps ? { firstRun: { steps: firstRunSteps } } : {}),
     performanceSnapshot: {
-      publishedRatingOneToOne: profile?.publishedRatingOneToOne ?? null,
-      publishedRatingGroup: profile?.publishedRatingGroup ?? null,
-      ratedClientsOneToOne: profile?.ratedClientsOneToOne ?? 0,
-      ratedEventsGroup: profile?.ratedEventsGroup ?? 0,
+      publishedRating: profile?.publishedRating ?? null,
+      ratedReviewerCount: profile?.ratedReviewerCount ?? 0,
     },
     financialSummary: { availableEarnings },
   }) as unknown as TConsultantDashboardResponse;

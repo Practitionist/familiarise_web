@@ -18,7 +18,7 @@ The picture shows what each layer answers.
  LAYER 2  SystemJobExecution row per run       "What did each run do?"
           status, outcome (ok / partial 207 / failed / held / skipped),
           itemsProcessed, errorCount, result JSON, errorLog, durationMs, run id
-          feeds the System Jobs page and the Run metrics card
+          feeds System health and its run figures
  LAYER 3  Entity trace  /dashboard/<tree>/trace "What happened to THIS payment or booking?"
           one timeline across the money, booking, support and audit tables + a Sentry link
  LAYER 4  Sentry, escalation-only              "What class of failure is repeating?"
@@ -49,7 +49,7 @@ flowchart TD
   U --> Q2
   P --> Q2
   Q2 -- "one" --> T["Entity trace for that payment or booking"]
-  Q2 -- "a group" --> R["SystemJobExecution rows and the Run metrics card: p50, p95, missed windows, idle skips"]
+  Q2 -- "a group" --> R["SystemJobExecution rows and a job's run figures on System health: p50, p95, overdue jobs, idle skips"]
 ```
 
 The table reads the same signals.
@@ -74,10 +74,10 @@ The table reads the same signals.
 
 ## 4. Gaps: what is built and what is filed
 
-- **Built:** a read-only Stuck work page (`/dashboard/admin/stuck-work`, issue #2424 Phase 2 without Retry buttons) and eight oldest-pending-age gauges on the tick summary (the eighth, `parkedCaptures`, is the seconds since the oldest parked, unreturned capture; 0 when none), alerted by Better Stack SQL thresholds that the owner configures. Ingest rejections (402/403/5xx) are counted on the run row, and a freshness alert fires when no tick summary arrives for 15 minutes. See the [2026-11-01 gaps decision](../decisions/2026-11-01-observability-gaps-and-launch-posture.md).
+- **Built:** the Backlog tab of System health (`/dashboard/admin/system-jobs?tab=backlog`, issue #2424 Phase 2 without Retry buttons) and fourteen oldest-pending-age gauges on the tick summary. Eight are money and delivery queues (the eighth, `parkedCaptures`, is the seconds since the oldest parked, unreturned capture; 0 when none), alerted by Better Stack SQL thresholds that the owner configures. Six are scheduling gauges, each the oldest row a scheduling sweep still owes (`unpaidTrialHolds`, `rescheduleProposals`, `checkoutHolds`, `staleRequests`, `accessRevocations`, `sessionOutcomes`); they have no Better Stack alert and no Backlog list, and show past their limit on the daily digest under **Scheduling ages** and in `backlog.overLimit` of `/api/health/jobs`. They are best effort after the money gauges: one that was not read is absent from the summary, listed as not read on the digest and named in `backlog.notRead`. Ingest rejections (402/403/5xx) are counted on the run row, and a freshness alert fires when no tick summary arrives for 15 minutes. See the [2026-11-01 gaps decision](../decisions/2026-11-01-observability-gaps-and-launch-posture.md).
 - **Built, as a free-tier bridge:** per-item history across runs is the run row's `result.failures` (at most 50 `{ entityId, reason, attempt }` per run, kept 180 days). There is **no** `SystemJobRunItem` table (section 6 explains why).
 - **Deferred to traction:** batched per-item Better Stack events (issue #2424 Phase 3 and issue #2453), once known as gaps PR 2.
-- **Filed:** Retry buttons on the inbox (payouts: #2433), and charts beyond the Run metrics card. Every run is already a row, so SQL views in the back office or Better Stack are cheaper than Grafana.
+- **Filed:** Retry buttons on the inbox (payouts: #2433), and charts beyond a job's run figures on System health. Every run is already a row, so SQL views in the back office or Better Stack are cheaper than Grafana.
 
 ## 5. Worked example: where is the refund for `pay_456`?
 

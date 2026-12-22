@@ -60,7 +60,11 @@ import {
   PROPOSED_CONSULTANT_NO_SHOW,
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
-import { unstampUndeliveredTranches } from "@/lib/booking/subscription-cycle";
+import {
+  lockPlanTranches,
+  redateTranchesAfterVoid,
+  settleSubscriptionCycle,
+} from "@/lib/booking/subscription-cycle";
 import {
   claimNoShowTx,
   NoShowDuringOutageError,
@@ -76,6 +80,13 @@ import {
   type SessionNoShowRefund,
 } from "@/lib/booking/consultant-no-show";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
+import {
+  applyPlanNoShowTx,
+  finishPlanNoShow,
+  PlanNoShowDuringOutageError,
+  PlanNoShowMovedError,
+  type PlanNoShowApplied,
+} from "@/lib/booking/plan-no-show";
 import { readOverlappingOutages } from "@/lib/booking/outage-windows";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
@@ -106,6 +117,7 @@ import {
   type NeedsHumanSort,
 } from "./needs-human-queue";
 import { OpsRefusal } from "./ops-refusal-error";
+import { RequiredEmailRenderError } from "@/lib/email/senders/shared";
 
 const DECIDED = new Set<OccurrenceCompletionStatus>([
   "COMPLETED",
@@ -304,13 +316,28 @@ async function relabel(
   return null;
 }
 
-/** A status move through the CAS helper, plus the class void side effects. */
+/** The ruling's cycle settle; a required email that does not render refuses the ruling with nothing written. */
+async function settleRuledCycle(tx: Tx, appointmentId: string, now: Date) {
+  try {
+    return await settleSubscriptionCycle(tx, { appointmentId, now });
+  } catch (error) {
+    if (!(error instanceof RequiredEmailRenderError)) throw error;
+    throw new OpsRefusal(
+      "NOTICE_UNPREPARED",
+      "We couldn't prepare the learner's required email, so the outcome was not changed. Try again.",
+      503,
+    );
+  }
+}
+
+/** A status move through the CAS helper, plus the class void side effects; `settled` writes the void already settled. */
 async function moveStatus(
   tx: Tx,
   occ: OverturnRow,
   args: OverturnArgs,
   to: OccurrenceCompletionStatus,
   now: Date,
+  settled = false,
 ): Promise<ClassVoidNotices | null> {
   await transitionOccurrenceCompletion(tx, {
     where: {
@@ -327,17 +354,18 @@ async function moveStatus(
       outcomeAt: now,
       outcomeConfirmedAt: confirmedByOps(args.outcome, now),
       voidedAt: to === "VOIDED" ? now : null,
+      ...(settled && { seatsSettledAt: now }),
     },
     reason: `ops:session.set-outcome:${args.outcome}`,
     actorUserId: args.actorUserId,
   });
-  // A plan's delivered session just left its cycle undelivered. Before the class branch's return, so no path skips it.
+  // A plan's delivered session voided or un-verified re-dates its tranches. Before the class branch's return, so no path skips it.
   if (
-    to === "VOIDED" &&
+    to !== "COMPLETED" &&
     occ.appointment.mentorship &&
     isCompletedOccurrence(occ)
   ) {
-    await unstampUndeliveredTranches(tx, {
+    await redateTranchesAfterVoid(tx, {
       appointmentId: occ.appointmentId,
       now,
     });
@@ -410,16 +438,36 @@ function sessionVoidRefusal(bar: NoShowClaimBar, now: Date): OpsRefusal | null {
   }
 }
 
+const duringOutage = () =>
+  new OpsRefusal(
+    "NO_SHOW_DURING_OUTAGE",
+    "A declared incident or maintenance window overlaps this session, so the miss is not the expert's. Set its outcome to a platform outage instead.",
+  );
+
+const sessionMoved = () =>
+  new OpsRefusal("SESSION_MOVED", "This session changed; reload.");
+
 /** No strike inside a declared incident or a maintenance window: that miss is not the expert's. */
 async function refuseDuringOutage(tx: Tx, occ: OverturnRow): Promise<void> {
   const outages = await readOverlappingOutages(tx, [
     { startsAt: occ.startsAt, endsAt: occ.endsAt },
   ]);
-  if (outages.length > 0) {
-    throw new OpsRefusal(
-      "NO_SHOW_DURING_OUTAGE",
-      "A declared incident or maintenance window overlaps this session, so the miss is not the expert's. Set its outcome to a platform outage instead.",
-    );
+  if (outages.length > 0) throw duringOutage();
+}
+
+/** A plan's confirmed expert absence, applied once in the door's transaction; its misses as refusals. */
+async function applyPlanNoShow(
+  tx: Tx,
+  occurrenceId: string,
+  now: Date,
+  heldAtClose = false,
+): Promise<PlanNoShowApplied | null> {
+  try {
+    return await applyPlanNoShowTx(tx, { occurrenceId, now, heldAtClose });
+  } catch (error) {
+    if (error instanceof PlanNoShowDuringOutageError) throw duringOutage();
+    if (error instanceof PlanNoShowMovedError) throw sessionMoved();
+    throw error;
   }
 }
 
@@ -430,26 +478,26 @@ async function runNoShowClaim(
   actorUserId: string | null,
   now: Date,
 ): Promise<() => Promise<void>> {
-  let held: Awaited<ReturnType<typeof claimNoShowTx>>["held"];
+  let claimed: Awaited<ReturnType<typeof claimNoShowTx>>;
   try {
-    ({ held } = await claimNoShowTx(tx, claim, { now, actorUserId }));
+    claimed = await claimNoShowTx(tx, claim, { now, actorUserId });
   } catch (error) {
     if (error instanceof IllegalTransitionError) {
       throw new OpsRefusal("SESSION_MOVED", "This session changed; reload.");
     }
-    if (error instanceof NoShowDuringOutageError) {
-      throw new OpsRefusal(
-        "NO_SHOW_DURING_OUTAGE",
-        "A declared incident or maintenance window overlaps this session, so the miss is not the expert's. Set its outcome to a platform outage instead.",
-      );
-    }
+    if (error instanceof NoShowDuringOutageError) throw duringOutage();
     throw error;
   }
   // The owed marker committed with the claim, so a lost drive is retried by the owed-refund sweep.
   return async () => {
     const failures = createRunFailureReporter("admin");
     try {
-      await settleClaimedNoShow(claim, held, { errors: [], failures });
+      await settleClaimedNoShow(
+        claim,
+        claimed.held,
+        { errors: [], failures },
+        claimed.seatRevocation,
+      );
     } finally {
       failures.flush();
     }
@@ -667,6 +715,10 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   });
   assertDecided(occ, now);
   assertUnmoved(occ, args.review);
+  // A plan's tranche lock comes before any row lock or write in this transaction.
+  if (occ.appointment.mentorship) {
+    await lockPlanTranches(tx, occ.appointmentId);
+  }
   let strike: SessionStrike | null = null;
   let refund: SessionNoShowRefund | null = null;
   if (args.outcome === "HOST_ABSENT" && occ.appointment.consultation) {
@@ -710,27 +762,38 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   if (occ.completionStatus === "VOIDED" && to !== "VOIDED") {
     await assertUnvoidable(tx, occ);
   }
-  // A subscription's voids are settled with its plan; once the plan has ended
-  // or been cancelled nothing would ever refund a new one.
+  // A plan that has ended or been cancelled has settled its money, counting this session as held.
+  // Only an expert absence is still recorded on it: the void is written settled, and its own
+  // refund (`applyPlanNoShowTx`) pays the session once, so no settlement sweep pays it again.
   const plan = occ.appointment.mentorship;
-  if (
+  const closedPlanVoid =
     to === "VOIDED" &&
     occ.completionStatus !== "VOIDED" &&
-    plan &&
-    plan.status !== "APPROVED"
-  ) {
+    !!plan &&
+    plan.status !== "APPROVED";
+  if (closedPlanVoid && args.outcome !== "HOST_ABSENT") {
     throw new OpsRefusal(
       "PLAN_SETTLED",
-      "This plan has already ended or been cancelled, so its sessions can no longer be voided.",
+      "This plan has already ended or been cancelled, so its sessions can no longer be voided, except to record that the expert was absent.",
     );
   }
   const voided =
     to === occ.completionStatus
       ? await relabel(tx, occ, args, now)
-      : await moveStatus(tx, occ, args, to, now);
+      : await moveStatus(tx, occ, args, to, now, closedPlanVoid);
+  // A plan session ruled delivered settles its cycle: the weeks it matures, and the week's notice unless already claimed.
+  const cycle =
+    to === "COMPLETED" && to !== occ.completionStatus && plan
+      ? await settleRuledCycle(tx, occ.appointmentId, now)
+      : null;
   // Once per session: the write above is a compare-and-set on the status, outcome and stamp read,
   // and a session read as already confirmed expert absent carries no strike to write.
   if (strike) await recordExpertStrike(tx, strike);
+  // A plan's expert absence, now confirmed by the operator, extends the plan and strikes once.
+  const planNoShow =
+    to === "VOIDED" && args.outcome === "HOST_ABSENT" && plan
+      ? await applyPlanNoShow(tx, occ.id, now, closedPlanVoid)
+      : null;
   const driveRefund = refund
     ? await oweSessionRefund(tx, occ, refund, now)
     : null;
@@ -740,9 +803,26 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     after: { completionStatus: to, outcome: args.outcome },
     // The class void's, the cancelled make-up's and the review's notices and the owed refund's drive, once the caller's transaction commits.
     afterCommit:
-      voided || makeUp?.bells.length || driveRefund || reviewed
+      voided ||
+      makeUp?.bells.length ||
+      driveRefund ||
+      reviewed ||
+      planNoShow ||
+      cycle
         ? async () => {
             if (voided) await flushClassVoidNotices(voided);
+            if (cycle) {
+              await flushNotificationsAfter(
+                {
+                  bells: cycle.bells,
+                  emails: [
+                    { rows: cycle.emails, emailType: "SUBSCRIPTION_RENEWED" },
+                  ],
+                },
+                "session.set-outcome.cycle",
+              );
+            }
+            await finishPlanNoShow(planNoShow, "plan-no-show");
             if (makeUp?.bells.length) {
               await flushNotificationsAfter(
                 { bells: makeUp.bells },
@@ -877,21 +957,32 @@ export async function confirmSessionOutcome(
     select: {
       completionStatus: true,
       appointmentId: true,
-      appointment: { select: { classId: true } },
+      appointment: { select: { classId: true, mentorshipId: true } },
     },
   });
+  const isVoid = stamped?.completionStatus === "VOIDED";
   const voided =
-    stamped?.completionStatus === "VOIDED" && stamped.appointment.classId
+    isVoid && stamped.appointment.classId
       ? await onClassVoidConfirmed(tx, {
           appointmentId: stamped.appointmentId,
           occurrenceId: args.occurrenceId,
           confirmedAt: now,
         })
       : null;
+  // A plan's confirmed expert absence extends the plan and strikes once.
+  const planNoShow =
+    isVoid && stamped.appointment.mentorshipId
+      ? await applyPlanNoShow(tx, args.occurrenceId, now)
+      : null;
   return {
     before: { outcome, outcomeConfirmedAt: null },
     after: { outcome, outcomeConfirmedAt: now.toISOString() },
-    ...(voided && { afterCommit: () => flushClassVoidNotices(voided) }),
+    ...((voided || planNoShow) && {
+      afterCommit: async () => {
+        await flushClassVoidNotices(voided);
+        await finishPlanNoShow(planNoShow, "plan-no-show");
+      },
+    }),
   };
 }
 

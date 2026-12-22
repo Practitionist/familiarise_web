@@ -89,8 +89,8 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-11-21-refund-idempotency-key-binding.md](./decisions/2026-11-21-refund-idempotency-key-binding.md) - A refund dedupe key replays a refund only for the same payment and amount; any other reuse is a 422 `IDEMPOTENCY_KEY_REUSED`, and seat effects follow the persisted refund
 - [2026-12-12-hand-refunded-capture-ends-refunded.md](./decisions/2026-12-12-hand-refunded-capture-ends-refunded.md) - A capture refunded by hand in the Razorpay dashboard before any door confirmed it ends refunded, never confirmed: one shared function expires the order, records the capture and the hand refund and refunds the rest, the reconciler and a late capture webhook both reach it, and operations are alerted once
 - [2026-12-12-held-event-refund-pays-at-most-approved.md](./decisions/2026-12-12-held-event-refund-pays-at-most-approved.md) - A whole class or webinar refund is priced by the run's own seat plan and never pays more than was approved: a larger plan at run time is refused before any seat is stamped, and a smaller one is paid with one alert per run
-- [2026-12-12-mismatched-topup-capture-never-credited.md](./decisions/2026-12-12-mismatched-topup-capture-never-credited.md) - The orphaned top-up sweep credits a capture only as Razorpay recorded it, on the row's order at the row's amount; a mismatch is never credited, is named in one alert per run for 30 days, and stays on Stuck work for a manual refund
-- [2026-12-12-refunded-mismatched-topup-closes.md](./decisions/2026-12-12-refunded-mismatched-topup-closes.md) - Once Razorpay reports a mismatched top-up capture refunded in full, the orphaned-captures sweep sets `captureRefundedAt` by compare-and-set and names it in that run's alert; the row leaves Stuck work, is never credited and is not read again
+- [2026-12-12-mismatched-topup-capture-never-credited.md](./decisions/2026-12-12-mismatched-topup-capture-never-credited.md) - The orphaned top-up sweep credits a capture only as Razorpay recorded it, on the row's order at the row's amount; a mismatch is never credited, is named in one alert per run for 30 days, and stays on the Backlog tab of System health for a manual refund
+- [2026-12-12-refunded-mismatched-topup-closes.md](./decisions/2026-12-12-refunded-mismatched-topup-closes.md) - Once Razorpay reports a mismatched top-up capture refunded in full, the orphaned-captures sweep sets `captureRefundedAt` by compare-and-set and names it in that run's alert; the row leaves the Backlog tab of System health, is never credited and is not read again
 - [2026-11-21-unverified-experts-cannot-be-booked.md](./decisions/2026-11-21-unverified-experts-cannot-be-booked.md) - An expert who is not verified cannot be booked: every booking door and pay-link refuses them, their plans are shown to them only, a moderation reject stops new sales and honours paid bookings, and an organisation's invited experts are verified first
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
 - [2026-11-23-session-outcome-report-window.md](./decisions/2026-11-23-session-outcome-report-window.md) - Accepted, steps 1 to 5 built (the strong-or-weak evidence judgement, the confirmed stamp on a negative verdict, the earning gate for an unconfirmed learner absence, the 48-hour window-close pass, the ops Confirm door, participant no-show reports as a session-scoped case with a stored reason, the consultant no-show proposed then claimed on confirmation, and the void refund and class series waiting for confirmation, and the notices and refund copy of the 2026-11-24 record): a forfeit, a host refund with a strike or a host-attributed void takes effect only with strong evidence, a participant report or an ops confirmation inside a 48-hour report window, with the as-is outcome table, the Preply model and an India-first search, a worked example, the four decided rules and a build plan
@@ -149,6 +149,10 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [2026-11-12-bug-hunt-money-doors.md](./decisions/2026-11-12-bug-hunt-money-doors.md) - The recover door refuses returned or contested money, an abandoned wallet top-up is kept and a late payment credited, staff limits count credit at its value, and a reload or second tab counts the buyer's own open order; the options not chosen and the one fix not built
 - [2026-12-11-launch-in-india-in-rupees.md](./decisions/2026-12-11-launch-in-india-in-rupees.md) - Launch in India, in rupees, with every consumer taxed as a buyer in India, and what still follows an organisation's own country
 - [2026-12-11-payout-bank-details-wait-48-hours.md](./decisions/2026-12-11-payout-bank-details-wait-48-hours.md) - Every submission of payout bank details waits 48 hours except a first account with no money owed (issue #3366), with the worked timeline
+- [2026-12-12-payout-approval-gates-and-controls.md](./decisions/2026-12-12-payout-approval-gates-and-controls.md) - Expert payouts are approved automatically only past five risk gates, under a stored limit, a cap per payout, platform and per-expert daily caps, one stop switch for minting and sending on both rails, and a per-expert pause; the options not chosen
+- [2026-12-15-payout-failures-and-expert-debts.md](./decisions/2026-12-15-payout-failures-and-expert-debts.md) - A failed payout is classified by RazorpayX's reason before anything retries it: a bad account is made unverified, a transient fault is retried at one hour and six hours, anything else waits for the weekly batch; an expert's debt comes out of every later payout, keeping ₹250 and the payout's most TDS, and an administrator records a repayment by UTR or writes a debt off
+- [2026-12-18-single-review-score.md](./decisions/2026-12-18-single-review-score.md) - One published score per expert and per webinar or class plan, from distinct paying reviewers with one equal vote each, shown from five reviewers; a plan below five shows the instructor's score labelled; two-track scoring retired
+- [2026-12-15-one-admin-decides.md](./decisions/2026-12-15-one-admin-decides.md) - One admin decides every money door's action, with step-up, the typed confirm and the ops log: no second-admin proposals, an admin may execute their own recommendation, and an appeal of an operator's own decision is decided by logged self-review; the multi-admin model is deferred; the payout maker-checker and the fee-schedule self-approval wait still count active admins
 - [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
 - [2026-11-09-payment-gateways-one-rail.md](./decisions/2026-11-09-payment-gateways-one-rail.md) - Why only Razorpay and RazorpayX are integrated: Stripe removed, the US-entity route and the merchant-of-record platforms rejected, Cashfree, Tazapay and Xflow deferred with revisit triggers
 
@@ -204,7 +208,7 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 - [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
 - [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
-- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds: the dormant-chat sweep never reopens one, and `stream-sync` leaves an erased person's Stream user to their open erasure
+- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds, and `stream-sync` leaves an erased person's Stream user to their open erasure; the chat reconciler now keeps the freeze ([lifecycle](./stream/17-channel-lifecycle.md))
 
 ---
 
@@ -254,12 +258,12 @@ privacy and retention.
 - [README.md](./support/README.md) - Index, module map, status vocabulary and reading order
 - [01-intake-and-flows.md](./support/01-intake-and-flows.md) - Intake doors, guided flows, deflection, dedupe and references
 - [02-case-lifecycle.md](./support/02-case-lifecycle.md) - The case service, the status transition table, messages, clocks and CSAT
-- [03-decisions-appeals-and-supersede.md](./support/03-decisions-appeals-and-supersede.md) - Immutable decisions, the appeal window, independent appeals and supersede
+- [03-decisions-appeals-and-supersede.md](./support/03-decisions-appeals-and-supersede.md) - Immutable decisions, the appeal window, appeals (with logged self-review) and supersede
 - [04-evidence-and-attachments.md](./support/04-evidence-and-attachments.md) - Evidence requests to the other party, private attachments and their limits
-- [05-money-remedies.md](./support/05-money-remedies.md) - Refund recommendations, the refund doors, staff caps, second-admin approval and payout holds
+- [05-money-remedies.md](./support/05-money-remedies.md) - Refund recommendations, the refund doors, staff caps and payout holds
 - [06-chat-access-and-intervention.md](./support/06-chat-access-and-intervention.md) - Case-linked chat read grants, transcripts and visible Familiarise Support intervention
 - [07-sla-sweep.md](./support/07-sla-sweep.md) - The leased sweep and its arms: notices, auto-close, cascade, purge and the chat backstop
-- [08-privacy-and-retention.md](./support/08-privacy-and-retention.md) - Export, erasure, the 180-day evidence purge and legal hold
+- [08-privacy-and-retention.md](./support/08-privacy-and-retention.md) - Export, erasure, the evidence purge (files 1 year, text 3 years) and legal hold
 - [09-org-scopes-and-visibility.md](./support/09-org-scopes-and-visibility.md) - Ownership scopes, who can see which record, and support beside feedback and reviews
 - [10-notifications.md](./support/10-notifications.md) - The durable outbox, recipients and guarded delivery
 - [11-schema-and-invariants.md](./support/11-schema-and-invariants.md) - Every support table, each invariant and the enforcer behind it
@@ -285,12 +289,12 @@ The public reputation rail (`ConsultantReview`, `ConsultantReviewRevision`, the 
 
 - [README.md](./reviews/README.md) - System overview, source code map, recommended reading order
 - [01-architecture.md](./reviews/01-architecture.md) - One review per relationship, anonymity, the right of reply, attributed removal, the public read allowlist
-- [02-two-track-scoring.md](./reviews/02-two-track-scoring.md) - The 1:1 and group tracks, the plain-mean formula and its gates, the constants, the recompute
+- [02-single-review-score.md](./reviews/02-single-review-score.md) - One score per expert and per webinar or class plan: one vote per distinct paying reviewer, the gate of five, the recompute and where each score is shown
 - [03-edit-trail-and-disclosure.md](./reviews/03-edit-trail-and-disclosure.md) - The revision trail, `editedAt` versus `updatedAt`, and why every edit is marked
 - [04-rating-cause-and-aggregate-exclusion.md](./reviews/04-rating-cause-and-aggregate-exclusion.md) - Ratings protection: the shared cause taxonomy, claim versus adjudication, excluded versus deleted
 - [05-moderation-and-reports.md](./reviews/05-moderation-and-reports.md) - Reporting a review, soft-delete on `CONTENT_REMOVED`, the staff queue
 - [06-schema-reference.md](./reviews/06-schema-reference.md) - Every column and index of the four models, with the index rationale
-- [07-deployment-and-deferred-work.md](./reviews/07-deployment-and-deferred-work.md) - Why the schema is additive-only, `db:preflight`, the push-then-recompute order, and the deferred issues
+- [07-deployment-and-deferred-work.md](./reviews/07-deployment-and-deferred-work.md) - How a review schema change reaches each database through `db-migrate.yml`, how the scores fill, and the deferred issues
 
 ---
 
@@ -371,7 +375,7 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
 - [2026-10-26-launch-sweep-observability-and-money-holds.md](./decisions/2026-10-26-launch-sweep-observability-and-money-holds.md) - ADR-01 to ADR-12: money holds, invoice healing, tax identity, auth abuse controls, the three observability layers, ticker escalation and the Sentry quota posture
 - [2026-12-07-readiness-redis-fallback-fleet-switch.md](./decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md) - `/api/health/live` for liveness, `/api/health` answers 503 when Postgres is down, jobs read the Postgres window when Redis is down, the edge closes only money and booking writes, and the audited fleet-switch control
-- [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - CI stays on GitHub-hosted runners: the cuts applied, the roughly $15 a month hard-stop budget, the launch-pace target and the runner fallback
+- [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - Superseded by [CI in parallel jobs](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md): the earlier cuts to one CI job and the spend cap, from the time the repository was private
 
 ---
 
@@ -408,6 +412,8 @@ Live hosting operations on Netlify Pro, multi-platform Mumbai compute evaluation
 - [netlify-vs-vercel-product-map.md](./deployment/netlify-vs-vercel-product-map.md) - Netlify, Vercel and Cloudflare products by layer, how they map onto each other, and the measured 2026-10-31 facts
 - [db-split-plan.md](./deployment/db-split-plan.md) - The database split plan: today's project becomes production and `familiarise-e2e` becomes dev, dev first, with the point of no return, the environment table and the verification
 - [2026-12-11-production-is-todays-project.md](./decisions/2026-12-11-production-is-todays-project.md) - Production is today's wiped and rebuilt project, `familiarise-e2e` becomes dev, and the rejected alternatives (a new production project, wiping today's project to be dev, Supabase branching)
+- [vendor-environment-separation.md](./deployment/vendor-environment-separation.md) - The rule of one variable name with one value per Netlify context, the context table in key names only, and the R2, Upstash and Netlify hygiene separations with their verify commands
+- [2026-12-12-dev-and-production-use-separate-vendor-accounts.md](./decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md) - Dev and production use separate vendor accounts with the same variable names; what is done now, what is mandatory or optional at go-live, and the reversal of the Stream plan
 - [google-cloud.md](./deployment/google-cloud.md) - GCP project `familiarise` (`384845845365`), Google OAuth setup, and `gcloud` CLI guide
 
 ## Guides & Developer Resources
@@ -481,7 +487,10 @@ Generic software architecture patterns and learning material (not Familiarise-sp
 
 Internal team documentation — onboarding, testing guides, and contributor resources.
 
-- [01-who-does-what.md](./team/01-who-does-what.md) - The operations playbook for one founder (`ADMIN`) and a few interns (`STAFF`): roles and two-factor, the daily digest and Needs attention queues, the weekly payout approval and stuck-work review, the two-person money rules, what each alert means, maintenance and staff changes, and what interns must never do
+- [02-how-we-ship.md](./team/02-how-we-ship.md) - The principle behind reviews, merges, releases and agent roles, the merge rule, what each check has caught, and how to take it to another team
+- [2026-12-22-release-and-review-rules.md](./decisions/2026-12-22-release-and-review-rules.md) - A release is a small job on the owner's go-ahead, and outside reviews get one pass on risky new work
+- [2026-12-22-ci-parallel-on-free-public-runners.md](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md) - CI in parallel jobs on free public runners, with the whole unit suite on every pull request
+- [01-who-does-what.md](./team/01-who-does-what.md) - The operations playbook for one founder (`ADMIN`) and a few interns (`STAFF`): roles and two-factor, the daily digest and the queues on Home, the weekly payout approval and the review of System health's Backlog tab, the two-person money rules, what each alert means, maintenance and staff changes, and what interns must never do
 - [platform-testing-playbook.md](./team/platform-testing-playbook.md) - Comprehensive platform feature walkthrough and testing checklists
 
 ---

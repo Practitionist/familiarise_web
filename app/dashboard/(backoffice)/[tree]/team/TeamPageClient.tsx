@@ -8,16 +8,14 @@
  * enforces, so staff reading the roster see no buttons that would 403.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { CancelImpactNotice } from "@/components/dashboard/backoffice/door-impact";
+import { TypedConfirmField } from "@/components/dashboard/TypedConfirm";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+import { ResponsiveTable } from "@/components/ui/responsive-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,15 +37,16 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 
+import { teamColumns } from "./team-columns";
 import {
   ROW_ACTIONS,
-  actionsFor,
+  teamRosterSchema,
   type MemberRow,
   type RowAction,
 } from "./team-row-actions";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
-import { OperatorTime } from "@/lib/time/operator-time";
-import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
+import { readListBody } from "@/lib/backoffice/money-list-schemas";
 
 type Role = MemberRow["role"];
 
@@ -66,7 +65,7 @@ async function call(url: string, init: RequestInit): Promise<unknown> {
 }
 
 export function TeamPageClient() {
-  const { can, viewerId } = useBackofficeCapability();
+  const { can, viewerId, basePath } = useBackofficeCapability();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const mayManage = can("users.moderate");
@@ -83,16 +82,24 @@ export function TeamPageClient() {
   } | null>(null);
   const [reason, setReason] = useState("");
   const [days, setDays] = useState("30");
+  // The word confirms one member and length, so it clears when either changes.
+  const [typed, setTyped] = useState("");
+  const openAction = (next: typeof pending) => {
+    setPending(next);
+    setTyped("");
+  };
 
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ["team"],
-    queryFn: async (): Promise<{ members: MemberRow[] }> => {
-      const response = await fetch("/api/admin/team/members");
-      if (!response.ok) throw new Error("Failed to load the team roster");
-      return response.json();
-    },
+    queryFn: async () =>
+      readListBody(
+        await fetch("/api/admin/team/members"),
+        teamRosterSchema,
+        "Failed to load the team roster",
+      ),
   });
   const members = data?.members ?? [];
+  const actionsSince = data?.actionsSince ?? "";
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["team"] });
   const fail = (title: string) => (cause: Error) =>
     toast({ title, description: cause.message, variant: "destructive" });
@@ -122,7 +129,8 @@ export function TeamPageClient() {
   const runAction = useMutation({
     mutationFn: ({ action, row }: { action: RowAction; row: MemberRow }) => {
       const { path, method, body } = ROW_ACTIONS[action];
-      const suspension = action === "suspend" ? { suspensionDays: +days } : {};
+      const suspension =
+        action === "suspend" ? { suspensionDays: +days, confirm: typed } : {};
       return call(`/api/admin/team/members/${row.id}${path}`, {
         method,
         body: JSON.stringify({ ...body, ...suspension, reason }),
@@ -130,7 +138,7 @@ export function TeamPageClient() {
     },
     onSuccess: (_result, { action }) => {
       toast({ title: ROW_ACTIONS[action].done });
-      setPending(null);
+      openAction(null);
       setReason("");
       void refresh();
     },
@@ -138,70 +146,24 @@ export function TeamPageClient() {
   });
   const daysValid = /^\d+$/.test(days) && +days >= 1 && +days <= 365;
 
-  const columns: ResponsiveColumn<MemberRow>[] = [
-    {
-      key: "person",
-      header: "Name",
-      primary: true,
-      cell: (row) => (
-        <div className="min-w-0">
-          <PersonCell
-            person={row}
-            suffix={row.id === viewerId ? "(you)" : undefined}
-          />
-          {row.banned ? (
-            <StatusBadge label="Suspended" tone="critical" variant="dot" />
-          ) : null}
-        </div>
-      ),
-    },
-    { key: "role", header: "Role", cell: (row) => row.role },
-    {
-      key: "twofa",
-      header: "2FA",
-      cell: (row) =>
-        row.twoFactorEnabled ? (
-          <StatusBadge label="Yes" tone="success" variant="dot" />
-        ) : (
-          <StatusBadge label="No" tone="caution" variant="dot" />
-        ),
-    },
-    {
-      key: "lastActive",
-      header: "Last active",
-      className: "text-sm text-muted-foreground",
-      cell: (row) => <OperatorTime value={row.lastActiveAt} fallback="Never" />,
-    },
-    ...(mayManage
-      ? [
-          {
-            key: "actions",
-            header: "",
-            cell: (row: MemberRow) => (
-              <div className="flex flex-wrap justify-end gap-2">
-                {actionsFor(row, viewerId).map((action) => (
-                  <Button
-                    key={action}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setPending({ action, row })}
-                  >
-                    {ROW_ACTIONS[action].label}
-                  </Button>
-                ))}
-              </div>
-            ),
-          },
-        ]
-      : []),
-  ];
+  const columns = useMemo(
+    () =>
+      teamColumns({
+        basePath,
+        viewerId,
+        actionsSince,
+        onAction: mayManage
+          ? (action, row) => setPending({ action, row })
+          : undefined,
+      }),
+    [basePath, viewerId, actionsSince, mayManage],
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Team"
-        description="Everyone who can reach this console. Staff sign in with a password and an authenticator app."
+        description="Everyone who can reach this console."
       />
 
       <section className="space-y-3">
@@ -311,7 +273,7 @@ export function TeamPageClient() {
 
       <Dialog
         open={pending !== null}
-        onOpenChange={(open) => !open && setPending(null)}
+        onOpenChange={(open) => !open && openAction(null)}
       >
         <DialogContent>
           {pending ? (
@@ -325,26 +287,40 @@ export function TeamPageClient() {
                 </DialogDescription>
               </DialogHeader>
               {pending.action === "suspend" ? (
-                <div className="grid gap-2">
-                  <Label htmlFor="suspend-days">Suspend for (days)</Label>
-                  <Input
-                    id="suspend-days"
-                    inputMode="numeric"
-                    value={days}
-                    onChange={(event) => setDays(event.target.value)}
-                  />
-                </div>
+                <>
+                  <CancelImpactNotice userId={pending.row.id} />
+                  <div className="grid gap-2">
+                    <Label htmlFor="suspend-days">Suspend for (days)</Label>
+                    <Input
+                      id="suspend-days"
+                      inputMode="numeric"
+                      value={days}
+                      onChange={(event) => {
+                        setDays(event.target.value);
+                        setTyped("");
+                      }}
+                    />
+                  </div>
+                </>
               ) : null}
               <ReasonField
                 id="action-reason"
                 value={reason}
                 onChange={setReason}
               />
+              {pending.action === "suspend" ? (
+                <TypedConfirmField
+                  word={TYPED_CONFIRM_WORDS.cancel}
+                  value={typed}
+                  onChange={setTyped}
+                  disabled={runAction.isPending}
+                />
+              ) : null}
               <DialogFooter>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setPending(null)}
+                  onClick={() => openAction(null)}
                 >
                   Cancel
                 </Button>
@@ -358,7 +334,8 @@ export function TeamPageClient() {
                   disabled={
                     runAction.isPending ||
                     reason.trim().length < 5 ||
-                    (pending.action === "suspend" && !daysValid)
+                    (pending.action === "suspend" &&
+                      (!daysValid || typed !== TYPED_CONFIRM_WORDS.cancel))
                   }
                   onClick={() => runAction.mutate(pending)}
                 >

@@ -5,13 +5,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import {
-  appointmentDashboardUrl,
   calendarDetails,
   calendarSeatWhere,
   holdsCalendarSeat,
   verifyCalendarToken,
 } from "@/lib/appointments/calendar-links";
 import { buildIcs } from "@/lib/appointments/ics";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { applyRateLimit, calendarLimiter, getClientIp } from "@/lib/rate-limit";
 
@@ -32,6 +32,7 @@ function notFound(): NextResponse {
 async function attendeeCalendar(appointmentId: string, userId: string) {
   if (!(await holdsCalendarSeat(prisma, appointmentId, userId))) return null;
   const appointment = await prisma.appointment.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: appointmentId,
       deletedAt: null,
@@ -101,7 +102,7 @@ export async function GET(
   const ics = buildIcs({
     title: calendar.title,
     description: calendarDetails(appointmentId),
-    url: appointmentDashboardUrl(appointmentId),
+    url: appointmentItemHref(appointmentId),
     sessions: calendar.sessions,
     // Times are UTC; naming the attendee's own zone would put their data in a forwardable file.
     zone: "UTC",

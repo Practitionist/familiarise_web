@@ -10,6 +10,7 @@
  */
 
 import type { Tx } from "@/lib/prisma";
+import { liveCustomWindowWhere } from "@/lib/scheduling/past-windows";
 
 export interface ProfileCompletionInput {
   description: string | null;
@@ -62,7 +63,9 @@ type CompletionDb = Pick<Tx, "expertProfile">;
 export async function recomputeProfileCompletion(
   db: CompletionDb,
   consultantProfileId: string,
+  now: Date = new Date(),
 ): Promise<number> {
+  // join-loading: allow read inside the consultant-experience write transaction; joining a write-path read is a separate, named decision
   const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
@@ -81,12 +84,10 @@ export async function recomputeProfileCompletion(
         select: {
           subDomains: true,
           tags: true,
-          // No `deletedAt` filter: availability rows are hard-deleted (see the
-          // section banner on the AVAILABILITY WINDOWS models), so there is no
-          // tombstone to exclude and the predicate was counting the same rows
-          // as an unfiltered count while implying a lifecycle that does not exist.
+          // Availability rows are hard-deleted, so there is no tombstone to
+          // exclude; a custom row that has ended stays stored and is not counted.
           availabilityWindowsWeekly: true,
-          availabilityWindowsCustom: true,
+          availabilityWindowsCustom: { where: liveCustomWindowWhere(now) },
           consultationPlans: true,
           mentorshipPlans: true,
           webinarPlans: true,

@@ -135,10 +135,9 @@ const prisma = new PrismaClient({
 **Files**:
 
 - `app/api/admin/stats/route.ts`
-- `lib/backoffice/platform-totals.ts` — **the platform totals read by Metrics: fourteen `count()` and `aggregate()` calls in one `Promise.all()`** (these moved here from the deleted Analytics endpoint)
-- `app/api/staff/metrics/route.ts`
+- `app/api/staff/metrics/route.ts` (`lib/backoffice/support-metrics.ts`): reads the cases that reached staff, and the cases resolved, in the chosen period, up to 20,000 each, and computes its rates and medians in memory. It no longer reads platform totals.
 
-**Problem**: Multiple `prisma.payment.count()`, `prisma.refund.count()`, `prisma.dispute.count()` calls without indexed filters. Each count on a 10K+ row table = 10-50ms. The platform-totals read runs fourteen counts and sums in parallel = 120-600ms total.
+**Problem**: Multiple `prisma.payment.count()`, `prisma.refund.count()`, `prisma.dispute.count()` calls without indexed filters. Each count on a 10K+ row table = 10-50ms. The platform-totals read that ran fourteen counts and sums in parallel was deleted with the Metrics totals.
 
 At 100K rows, each count takes 100-500ms. The Metrics page becomes unusable (2-6 second load).
 
@@ -347,9 +346,11 @@ Redis call only happens every 30 seconds instead of every request. During a main
 
 ### B2-11: Distinct Queries Via Fetch (LOW)
 
-**File**: `app/api/staff/metrics/route.ts` (lines 76-95)
+**File**: `app/api/staff/metrics/route.ts`
 
-**Problem**: Fetches all rows then computes distinct in-app instead of using `distinct` at DB level:
+**Status**: closed for this route. The Metrics rebuild removed the "users helped" and "active users" reads this finding named.
+
+**Problem**: Fetched all rows then computes distinct in-app instead of using `distinct` at DB level:
 
 ```typescript
 // Current: fetches full rows, filters in JS

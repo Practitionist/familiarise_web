@@ -335,15 +335,18 @@ export async function GET(
       // The plans this expert manages: an organisation's plan only while its
       // active expert.
       prisma.webinar.findMany({
+        relationLoadStrategy: "join",
         where: { webinarPlan: { ...managedPlans, ...planHost } },
         include: webinarInclude,
       }),
       prisma.class.findMany({
+        relationLoadStrategy: "join",
         where: { classPlan: { ...managedPlans, ...planHost } },
         include: classSlotsAround,
       }),
       // Collaborated plans (only ACCEPTED)
       prisma.webinar.findMany({
+        relationLoadStrategy: "join",
         where: {
           webinarPlan: {
             ...planHost,
@@ -355,6 +358,7 @@ export async function GET(
         include: webinarInclude,
       }),
       prisma.class.findMany({
+        relationLoadStrategy: "join",
         where: {
           classPlan: {
             ...planHost,

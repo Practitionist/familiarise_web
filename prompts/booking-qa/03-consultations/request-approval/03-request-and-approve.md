@@ -24,8 +24,8 @@ After every case: R-03, R-04 (if money), R-05 (H1), R-07.
 **Expect:**
 
 - API: `POST /api/scheduling/request-for-approval` → 2xx.
-- API body: carries `availabilityWindowWeeklyId` (or `availabilityWindowCustomId`) for the picked row; a body without one is refused 400 "Must provide either weekly or custom slot availability ID".
-- DB: `Consultation` `PENDING`, `bookingSource = 'REQUEST_SUBMITTED'`, `requestNotes` starts "Request for approval - Slot:" and names the availability row; an `Appointment` with a tentative occurrence 03:30Z–05:00Z (or the requested window stored on the request; record which); history `CREATED`.
+- API body: carries `availabilityWindowWeeklyId` (or `availabilityWindowCustomId`) for the picked row; a body without one is refused 400 "Must provide either weekly or custom slot availability ID". An id that no longer exists (the expert saved their hours after the pick) is not refused; the time is judged by the published hours alone.
+- DB: `Consultation` `PENDING`, `bookingSource = 'REQUEST_SUBMITTED'`, `requestNotes` empty until the learner writes one; an `Appointment` with a tentative occurrence 03:30Z–05:00Z (or the requested window stored on the request; record which); history `CREATED`.
 - B1 sees "waiting for approval" wording (quote it), no pay button.
 - B2: 09:00 is no longer among the free times; "Show N taken times" lists it with **Notify me**. Press **Notify me**: it reads "Waiting" with **Withdraw**; withdraw again before moving on.
 - Outbox/bell: H1 notified ("NEW_BOOKING_REQUEST").

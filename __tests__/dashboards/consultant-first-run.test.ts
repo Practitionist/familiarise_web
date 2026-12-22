@@ -3,7 +3,7 @@
  */
 
 import {
-  FIRST_RUN_PROFILE_SELECT,
+  firstRunProfileSelect,
   readFirstRunSteps,
   type FirstRunRow,
 } from "@/lib/data/consultant-first-run";
@@ -20,11 +20,12 @@ const row = (patch: Partial<FirstRunRow> = {}): FirstRunRow => ({
   scheduleType: "WEEKLY",
   taxInfo: {
     panLast4: "1234",
+    panHolderName: "Asha Rao",
     gstin: null,
     taxEntityType: "INDIVIDUAL",
     isIndianResident: true,
   },
-  payoutAccounts: [{ isVerified: true }],
+  payoutAccounts: [{ isVerified: true, nameCheck: "MATCHED" }],
   _count: {
     subDomains: 1,
     tags: 0,
@@ -106,8 +107,17 @@ describe("readFirstRunSteps", () => {
   });
 });
 
-describe("FIRST_RUN_PROFILE_SELECT", () => {
-  const c = FIRST_RUN_PROFILE_SELECT._count.select;
+describe("firstRunProfileSelect", () => {
+  const now = new Date("2026-09-25T12:00:00.000Z");
+  const select = firstRunProfileSelect(now);
+  const c = select._count.select;
+
+  it("counts every weekly row and only the custom rows that have not ended", () => {
+    expect(c.availabilityWindowsWeekly).toBe(true);
+    expect(c.availabilityWindowsCustom).toEqual({
+      where: { endsAt: { gt: now } },
+    });
+  });
 
   it("counts only discoverable 1:1 and subscription plans, so a draft stays out", () => {
     expect(c.consultationPlans.where).toEqual(oneOnOnePlanDiscoverableWhere());
@@ -125,7 +135,7 @@ describe("FIRST_RUN_PROFILE_SELECT", () => {
   });
 
   it("reads only the default payout account", () => {
-    expect(FIRST_RUN_PROFILE_SELECT.payoutAccounts.where).toEqual({
+    expect(select.payoutAccounts.where).toEqual({
       isDefault: true,
     });
   });

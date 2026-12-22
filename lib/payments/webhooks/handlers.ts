@@ -11,6 +11,7 @@ import {
   reportSentryMessage,
 } from "@/lib/observability/report";
 import {
+  linkParticipantsToPayment,
   transitionParticipant,
   RELEASED_PARTICIPANT_STATUSES,
 } from "@/lib/booking/participants";
@@ -69,6 +70,7 @@ import {
   classEnrolmentClosesAt,
   classEnrolmentFrom,
 } from "@/lib/booking/class-enrolment";
+import { isLiveSession, missedAt } from "@/lib/booking/misses";
 import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
@@ -148,9 +150,8 @@ import {
   isFreeCreditIntent,
   isInternalFundedIntent,
 } from "@/lib/payments/funding-rail";
-import { isPrismaConnectionOrPoolError } from "@/lib/cron/with-cron-lock";
-import { ensureChannelsForAppointment } from "@/lib/payments/webhooks/ensure-channels";
-import { streamLogger } from "@/lib/stream-logger";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
+import { isStreamConfigured } from "@/lib/stream-client";
 import { getAppUrl } from "@/lib/url";
 import {
   createAppointmentFromWebhook,
@@ -229,6 +230,13 @@ type PaymentSuccessTxResult =
     };
 
 const PHASE_2_DEADLINE_MS = 5_000;
+
+/** Bookings whose every participant row is funded by the one payment on the appointment. */
+const ONE_TO_ONE_TYPES: ReadonlySet<AppointmentsType> = new Set([
+  AppointmentsType.CONSULTATION,
+  AppointmentsType.MENTORSHIP,
+  AppointmentsType.TRIAL,
+]);
 
 /** Resolves to `undefined` when `work` exceeds the Phase 2 deadline so a slow external call cannot hold the DB pool. */
 async function withPhase2Deadline<T>(
@@ -1205,6 +1213,11 @@ export async function handlePaymentSuccess(
             if (recoverable) {
               await releaseUnappliedReceipt(tx, payment.id);
             }
+            // A 1:1 booking's seats carry the payment that funds them, so a
+            // settled refund of it ends them REFUNDED; an event seat links at checkout.
+            if (ONE_TO_ONE_TYPES.has(appointment.appointmentType)) {
+              await linkParticipantsToPayment(tx, appointment.id, payment.id);
+            }
             await tx.$executeRaw`SAVEPOINT sp_phase1_earnings`;
             try {
               const resolvedInTx =
@@ -1310,6 +1323,10 @@ export async function handlePaymentSuccess(
             ? await stageCreditsApplied(tx, credits, preCreditsEmail)
             : {};
 
+          // A held seat becomes paid by the payment row alone, which writes no history row.
+          await markChatDirty(tx, [
+            { scope: "APPOINTMENT", scopeId: appointment.id },
+          ]);
           return {
             outcome: "confirmed",
             paymentId: payment.id,
@@ -1760,44 +1777,25 @@ export async function handlePaymentSuccess(
     }
   }
 
+  // The mark committed with the payment; chat is best effort now and the chat job's otherwise.
   void (async () => {
     try {
-      const result = await withPhase2Deadline(
-        ensureChannelsForAppointment(appointmentId),
-        `ensureChannelsForAppointment(${appointmentId})`,
-      );
-      if (!result) {
-        streamLogger.warn(
-          "Stream channel step hit its deadline — stamp left NULL for the reconcile sweep",
-          { appointmentId, userId, deadlineMs: PHASE_2_DEADLINE_MS },
-        );
-        return;
-      }
-      if (!result.ensured) {
-        streamLogger.warn(
-          "Stream channels not ensured on payment success — left for the reconcile sweep",
-          { appointmentId, userId, reason: result.reason },
-        );
-      }
-    } catch (channelError) {
-      // A pool/connection timeout leaves the stamp NULL; the orphan sweep heals it.
-      if (isPrismaConnectionOrPoolError(channelError)) {
-        streamLogger.warn(
-          "Stream channel step hit a database timeout — left for the reconcile sweep",
-          { appointmentId, userId },
-        );
-        return;
-      }
-      reportSentryError(channelError, {
+      // Without Stream's keys the chat job folds the mark; nothing here would reach Stream.
+      if (!isStreamConfigured()) return;
+      const { reconcileChatScopeNow } =
+        await import("@/lib/stream/chat-channel/reconcile");
+      await reconcileChatScopeNow("APPOINTMENT", appointmentId);
+      const { addPaidSeatsToOpenCalls } =
+        await import("@/lib/meetings/seat-call-members");
+      await addPaidSeatsToOpenCalls(appointmentId);
+    } catch (error) {
+      // Detached from the response: a rejection here would be unhandled.
+      reportSentryError(error, {
         subsystem: "stream",
-        op: "handlePaymentSuccess.createChannels",
-        extra: { appointmentId, userId },
+        op: "handlePaymentSuccess.seatCallMembers",
+        level: "warning",
+        extra: { appointmentId },
       });
-      streamLogger.error(
-        "Auto-channel creation failed on payment success — buyer has no chat",
-        channelError,
-        { appointmentId, userId },
-      );
     }
   })();
   return txResult.outcome;
@@ -2185,6 +2183,11 @@ async function heldSeatRefusal(
       startsAt: true,
       endsAt: true,
       completionStatus: true,
+      hostCancelledAt: true,
+      voidedAt: true,
+      seatsSettledAt: true,
+      outcome: true,
+      outcomeConfirmedAt: true,
     },
   });
   if (kind === "webinar") {
@@ -2222,6 +2225,18 @@ async function heldSeatRefusal(
       },
     });
     if (!batch) return "the class is missing";
+    // A seat never confirms holding a session settled before its capture: neither run, owed nor refunded to it.
+    const seat = await tx.appointmentParticipant.findFirst({
+      where: { appointmentId: args.appointmentId, userId: args.userId },
+      select: { sessionsSold: true },
+    });
+    // A class seat is confirmed only with the sessions it was sold stored on it.
+    if (seat && seat.sessionsSold.length === 0) {
+      return "the seat stores no sessions sold";
+    }
+    if (seat?.sessionsSold.some((n) => settledWithoutRun(sessions, n))) {
+      return "a session the seat was sold was settled before the capture";
+    }
     const last = sessions.findLast((s) => s.completionStatus !== "CANCELLED");
     if (last && last.endsAt < now) return "the class has ended";
     if (args.paidInsideHold) {
@@ -2263,6 +2278,26 @@ async function heldSeatRefusal(
     if (busy) return "the buyer has another live booking at that time";
   }
   return null;
+}
+
+/** A missed session number whose settlement finished: a miss row settled, and no live row or miss still owed for it. */
+function settledWithoutRun(
+  sessions: readonly {
+    ordinal: number;
+    completionStatus: string;
+    hostCancelledAt: Date | null;
+    voidedAt: Date | null;
+    seatsSettledAt: Date | null;
+  }[],
+  ordinal: number,
+): boolean {
+  const rows = sessions.filter((s) => s.ordinal === ordinal);
+  const owedMiss = rows.some((s) => missedAt(s) !== null && !s.seatsSettledAt);
+  return (
+    rows.some((s) => !!s.seatsSettledAt) &&
+    !rows.some(isLiveSession) &&
+    !owedMiss
+  );
 }
 
 /** Whether the event still has a place for this buyer, counting only seats that hold one now. */
@@ -3025,6 +3060,7 @@ async function loadStartedBeforePaymentNotice(
   db: Pick<Tx, "appointment">,
   appointmentId: string,
 ): Promise<RequestExpiredNotice | null> {
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const row = await db.appointment.findUnique({
     where: { id: appointmentId },
     select: {
@@ -3164,6 +3200,7 @@ async function stageTrialPaidAfterStartNotice(
     const emails = await stageTrialLifecycleEmail(tx, {
       trialId,
       userIds,
+      attendeeUserIds: [consultee.id],
       kind: "TRIAL_CANCELLED",
       planTitle: trial.mentorshipPlan.title,
       consultantUserId: consultant.id,

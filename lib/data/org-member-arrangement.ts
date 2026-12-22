@@ -261,6 +261,7 @@ export async function getMyArrangementData(params: {
 
   const hostedSessions = consultantProfileId
     ? await prisma.appointment.findMany({
+        relationLoadStrategy: "join",
         where: {
           organizationId: orgId,
           // A cancelled or rescheduled-away session is not upcoming.

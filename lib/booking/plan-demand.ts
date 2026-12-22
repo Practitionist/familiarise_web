@@ -54,6 +54,7 @@ export async function readUnplacedPlanSessions(
   const weeks = weekStarts.length - 1;
   const reserved: ReservedSessions[] = [];
   if (weeks <= 0) return reserved;
+  // join-loading: allow shared helper whose client can be a transaction
   const rows = await db.mentorship.findMany({
     where: {
       ...heldPlanWhere(params.expertProfileId, now),
@@ -140,9 +141,13 @@ export async function activePlanClientIds(
   db: Pick<Tx, "mentorship">,
   consultantProfileId: string,
   now: Date = new Date(),
+  excludeSubscriptionIds: readonly string[] = [],
 ): Promise<string[]> {
   const rows = await db.mentorship.findMany({
-    where: heldPlanWhere(consultantProfileId, now),
+    where: {
+      ...heldPlanWhere(consultantProfileId, now),
+      id: { notIn: [...excludeSubscriptionIds] },
+    },
     distinct: ["requestedById"],
     select: { requestedById: true },
   });
@@ -206,6 +211,8 @@ export async function assertPlanClientRoom(
     expertProfileId: string;
     learnerProfileId: string;
     now?: Date;
+    /** Plans a checkout is about to release; they hold no place. */
+    excludeSubscriptionIds?: readonly string[];
   },
 ): Promise<void> {
   const profile = await tx.expertProfile.findUnique({
@@ -218,6 +225,7 @@ export async function assertPlanClientRoom(
     tx,
     params.expertProfileId,
     params.now,
+    params.excludeSubscriptionIds,
   );
   if (clients.includes(params.learnerProfileId)) return;
   if (clients.length >= limit) {

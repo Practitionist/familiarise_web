@@ -57,6 +57,7 @@ export async function previewRemediation(
     completionStatus: { in: SLOT_RESCHEDULABLE_FROM },
   };
   const rows = await prisma.appointment.findMany({
+    relationLoadStrategy: "join",
     where: {
       deletedAt: null,
       occurrences: { some: overlap },

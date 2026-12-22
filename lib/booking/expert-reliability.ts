@@ -1,6 +1,7 @@
 /**
  * Expert reliability strikes: one SystemEvent per expert-side cancel of a
- * confirmed booking, free or paid, or consultant no-show, on the
+ * confirmed booking, free or paid, plan session dropped inside 24 hours, or
+ * consultant no-show, on the
  * `expert-reliability:` correlation (the class-series flag keeps its own
  * `class-reliability:` one). No money moves.
  */
@@ -10,9 +11,10 @@ import { z } from "zod";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
+  EXPERT_STRIKE_CAUSES,
   EXPERT_STRIKE_WINDOW_DAYS,
+  type ExpertStrikeCause,
   strikeWindowStart,
-  type ExpertStrikeReviewRow,
   type OwnStrikes,
 } from "./expert-reliability-rules";
 
@@ -21,9 +23,8 @@ const PREFIX = "expert-reliability:";
 const expertReliabilityCorrelationId = (consultantProfileId: string) =>
   `${PREFIX}${consultantProfileId}`;
 
-type ExpertStrikeSource = "EXPERT_CANCEL" | "CONSULTANT_NO_SHOW";
 /** A platform void is the platform's miss, never the expert's: it records nothing. */
-type ExpertMissCause = ExpertStrikeSource | "PLATFORM_VOID";
+type ExpertMissCause = ExpertStrikeCause | "PLATFORM_VOID";
 
 /** Writes the strike on the caller's transaction, so it commits with the cancel or claim. */
 export async function recordExpertStrike(
@@ -166,7 +167,7 @@ export async function countExpertStrikes(
 }
 
 const ownStrikeCauseSchema = z.object({
-  strike: z.enum(["EXPERT_CANCEL", "CONSULTANT_NO_SHOW"]),
+  strike: z.enum(EXPERT_STRIKE_CAUSES),
 });
 const OWN_RECENT_LIMIT = 10;
 
@@ -241,43 +242,4 @@ async function strikeSessions(
       { startsAt: r.startsAt, planTitle: bookingTitleOf(r.appointment) },
     ]),
   );
-}
-
-/** The ops review list: experts with strikes in the window, most first. */
-export async function readExpertStrikeReview(
-  now = new Date(),
-  limit = 50,
-): Promise<ExpertStrikeReviewRow[]> {
-  const since = strikeWindowStart(now);
-  const rows = await prisma.systemEvent.findMany({
-    where: {
-      correlationId: { startsWith: PREFIX },
-      createdAt: { gte: since },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { correlationId: true, createdAt: true, context: true },
-    take: STRIKE_READ_CAP,
-  });
-  const byExpert = new Map<string, { strikes: number; lastStrikeAt: Date }>();
-  for (const row of await countableStrikes(prisma, rows, since)) {
-    const id = row.correlationId?.slice(PREFIX.length);
-    if (!id) continue;
-    const seen = byExpert.get(id);
-    if (seen) seen.strikes += 1;
-    else byExpert.set(id, { strikes: 1, lastStrikeAt: row.createdAt });
-  }
-  const top = [...byExpert.entries()]
-    .sort((a, b) => b[1].strikes - a[1].strikes)
-    .slice(0, limit);
-  const profiles = await prisma.expertProfile.findMany({
-    where: { id: { in: top.map(([id]) => id) } },
-    select: { id: true, user: { select: { name: true } } },
-  });
-  const nameOf = new Map(profiles.map((p) => [p.id, p.user?.name ?? null]));
-  return top.map(([id, g]) => ({
-    expertProfileId: id,
-    name: nameOf.get(id) ?? null,
-    strikes: g.strikes,
-    lastStrikeAt: g.lastStrikeAt.toISOString(),
-  }));
 }

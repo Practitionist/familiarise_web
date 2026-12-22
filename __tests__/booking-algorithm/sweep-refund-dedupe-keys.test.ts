@@ -50,7 +50,11 @@ describe("every sweep refund carries a dedupeKey", () => {
     expect(refundCallSites(src)).toEqual([]);
     expect(src).toContain("key: `consultant-no-show:${paymentId}`");
     expect(src).toContain(
-      "key: `expert-absent:${refund.occurrenceId}:pay:${refund.payment.id}`",
+      "key: expertAbsentRefundKey(refund.occurrenceId, refund.payment.id)",
+    );
+    // The expert-absent key names the session and the payment, shared with a late ruling on a closed plan.
+    expect(read("lib/booking/expert-absent-refund.ts")).toContain(
+      "`expert-absent:${occurrenceId}:pay:${paymentId}`",
     );
     // One drive, of a marker, and each marker handed to it comes from one of the two keyed builders.
     expect(src.match(/driveRefundOwed\(/g)).toEqual(["driveRefundOwed("]);

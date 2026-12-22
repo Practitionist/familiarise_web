@@ -13,6 +13,7 @@ import { FeatureItem } from "../../../components/FeatureItem";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import type { getConsultationPlanDetail } from "@/lib/data/plan-details";
+import { expertPlanHref } from "@/lib/explore/plan-selection";
 
 type ConsultationPlanDetail = NonNullable<
   Awaited<ReturnType<typeof getConsultationPlanDetail>>
@@ -23,6 +24,9 @@ export function ConsultationDetails({
 }: Readonly<{ plan: ConsultationPlanDetail }>) {
   const consultant = plan.expertProfile;
   const expertName = consultant?.user?.name ?? "This expert";
+  const pickSlotHref = consultant
+    ? `${expertPlanHref(consultant.id, "consultation", plan.id)}&action=book`
+    : "/explore/experts";
 
   return (
     <div className="min-h-screen bg-background">
@@ -106,9 +110,7 @@ export function ConsultationDetails({
                 {/* Slot selection lives on the expert page, which owns the
                     availability calendar; this deep-links straight to it. */}
                 <Button asChild className="w-full h-11">
-                  <Link href={`/explore/experts/${consultant?.id}?action=book`}>
-                    Pick a slot
-                  </Link>
+                  <Link href={pickSlotHref}>Pick a slot</Link>
                 </Button>
 
                 {consultant && (
@@ -117,7 +119,11 @@ export function ConsultationDetails({
                       Your expert
                     </p>
                     <Link
-                      href={`/explore/experts/${consultant.id}`}
+                      href={expertPlanHref(
+                        consultant.id,
+                        "consultation",
+                        plan.id,
+                      )}
                       className="flex items-center gap-3 group"
                     >
                       <div className="relative w-11 h-11 flex-shrink-0">

@@ -8,6 +8,8 @@ last-reviewed: 2026-09-11
 
 # ADR 29 — Two-track reputation, shrunk scores, and the right of reply
 
+Its scoring (two published tracks, the event floor and the cross-track rules) is superseded by [the single review score](../../decisions/2026-12-18-single-review-score.md): one score per expert and per webinar or class plan, one vote per distinct paying reviewer. The review key, the right of reply and the edit trail below still stand.
+
 Supersedes [ADR 25](25-per-session-reviews-and-published-score.md), which argued that a review belongs to a session. It does not. ADR 25 is kept for its reasoning on the CSAT/review separation and the publication threshold, both of which survive unchanged.
 
 ## Context
@@ -122,7 +124,7 @@ Three points settled since this decision went live, on #1542.
 
 ## Amendment, 2026-09-11 (evening)
 
-**No cross-track fallback on any surface, and the scoring machinery is right-sized (#1566).** The labelled fallback adopted earlier the same day — a person card showing the group score marked "group sessions", a program card showing the 1:1 score marked "1:1 sessions" — is withdrawn. A person surface shows the 1:1 score or nothing; a webinar or class card shows the group score or nothing; the profile's reviews section lists both tracks, which is where a group-only consultant's score is visible. The sort and the filter on person lists use the same 1:1 score the card shows, so the order and the star can no longer disagree. Separately, and to land with the schema consolidation on #1562, decision 4 is amended: the shrinkage machinery is retired. `ScoringSnapshot`, the recency-decay term and the `effectiveSample*` / `rawRating*` diagnostics are dropped; the publication gates are unchanged and the revision trail is kept. The reasoning is on #1566. This part of the amendment is decided and not yet implemented: it lands with #1562, and until then the shipped arithmetic is the one [the scoring reference](../../reviews/02-two-track-scoring.md) describes, a measured track prior pinned by `ScoringSnapshot` with the decay term inert at a ten-year half-life.
+**No cross-track fallback on any surface, and the scoring machinery is right-sized (#1566).** The labelled fallback adopted earlier the same day — a person card showing the group score marked "group sessions", a program card showing the 1:1 score marked "1:1 sessions" — is withdrawn. A person surface shows the 1:1 score or nothing; a webinar or class card shows the group score or nothing; the profile's reviews section lists both tracks, which is where a group-only consultant's score is visible. The sort and the filter on person lists use the same 1:1 score the card shows, so the order and the star can no longer disagree. Separately, and to land with the schema consolidation on #1562, decision 4 is amended: the shrinkage machinery is retired. `ScoringSnapshot`, the recency-decay term and the `effectiveSample*` / `rawRating*` diagnostics are dropped; the publication gates are unchanged and the revision trail is kept. The reasoning is on #1566. This part of the amendment is decided and not yet implemented: it lands with #1562, and until then the shipped arithmetic was a measured track prior pinned by `ScoringSnapshot` with the decay term inert at a ten-year half-life. That arithmetic is history; the current rule is [the single review score](../../reviews/02-single-review-score.md).
 
 ## Amendment, 2026-09-12
 

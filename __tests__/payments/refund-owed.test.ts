@@ -351,7 +351,11 @@ jest.mock("../../lib/payments/webhooks/handlers", () => ({
   settleAutoRefundMarker: jest.fn(),
 }));
 
-import { refundWholeEventPayments } from "../../lib/payments/operations/event-refunds";
+import {
+  refundWholeEventPayments,
+  stampWholeEventRefundsOwed,
+} from "../../lib/payments/operations/event-refunds";
+import type { Tx } from "../../lib/prisma";
 import {
   claimOwedMarker,
   driveRefundOwed,
@@ -710,6 +714,105 @@ describe("whole-event refunds", () => {
     expect(mockRefunds[0].dedupeKey).toBe("event-cancel:web1:pay:s1");
     // A repeat sweep finds nothing left to drive.
     expect((await retryAutoRefunds({ limit: 10 })).owed.scanned).toBe(0);
+  });
+
+  it("commits every seat it stamps, sent now or left to the sweep, and a repeat commits none of them again", async () => {
+    for (let i = 1; i <= 25; i += 1) seat(`s${i}`, 1_000);
+    const run = () =>
+      refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
+      });
+
+    expect(await run()).toMatchObject({
+      refundedPaise: 10_000,
+      deferred: 15,
+      committedPaise: 25_000,
+      committedPendingPaise: 15_000,
+    });
+    expect(await run()).toMatchObject({
+      refundedPaise: 10_000,
+      committedPaise: 0,
+      committedPendingPaise: 0,
+    });
+  });
+
+  it.each([
+    ["every seat pending", ["PENDING", "PENDING", "PENDING"], 3_000],
+    ["one seat pending", ["PENDING", "SUCCEEDED", "SUCCEEDED"], 1_000],
+    ["every seat settled", ["SUCCEEDED", "SUCCEEDED", "SUCCEEDED"], 0],
+    ["one seat failed and still owed", ["SUCCEEDED", "FAIL"], 1_000],
+  ])(
+    "records what is still to reach the payers: %s",
+    async (_label, answers, pendingPaise) => {
+      answers.forEach((answer, i) => {
+        seat(`s${i}`, 1_000);
+        mockRefundBookingPayment.mockImplementationOnce(async () => {
+          if (answer === "FAIL") throw new Error("gateway down");
+          return {
+            refundId: `rf_s${i}`,
+            amountRefundedPaise: 1_000,
+            rail: "GATEWAY",
+            status: answer,
+          };
+        });
+      });
+
+      expect(
+        await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+          releasedAt: new Date(),
+        }),
+      ).toMatchObject({
+        committedPaise: answers.length * 1_000,
+        committedPendingPaise: pendingPaise,
+      });
+    },
+  );
+
+  it("commits nothing when an overlapping run stamped every seat after this one planned them", async () => {
+    seat("s1", 1_000);
+    seat("s2", 1_000);
+    const stamp = mockDb.$executeRaw.getMockImplementation()!;
+    // The other run's stamp lands first; this run's then finds no unmarked row.
+    mockDb.$executeRaw.mockImplementationOnce(async (sql) => {
+      await stamp(sql);
+      return stamp(sql);
+    });
+
+    expect(
+      await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
+      }),
+    ).toMatchObject({ plannedPaise: 2_000, committedPaise: 0 });
+  });
+
+  it("a caller out of its request budget drives no seat inline: every stamped seat is deferred and the sweep pays each once", async () => {
+    for (let i = 1; i <= 3; i += 1) seat(`s${i}`, 1_000);
+    const plans = await mockDb.$transaction((tx) =>
+      stampWholeEventRefundsOwed(tx as Tx, {
+        kind: "webinar",
+        eventId: "web1",
+        reason: "cancelled",
+        releasedAt: new Date(),
+      }),
+    );
+
+    const summary = await refundWholeEventPayments(
+      "webinar",
+      "web1",
+      "cancelled",
+      "u1",
+      {
+        plans: plans as Awaited<ReturnType<typeof stampWholeEventRefundsOwed>>,
+        until: Date.now(),
+      },
+    );
+    expect(summary.refundsIssued).toBe(0);
+    expect(summary.deferred).toBe(3);
+    expect(summary.failures).toEqual([]);
+    expect(mockRefunds).toHaveLength(0);
+
+    expect((await retryAutoRefunds({ limit: 10 })).owed.refunded).toBe(3);
+    expect(mockRefunds).toHaveLength(3);
   });
 
   it("escalates a credit seat delivered part of a series instead of stamping it", async () => {

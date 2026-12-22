@@ -158,6 +158,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 **Probe further:**
 
 - Is the pay button disabled while the red alert shows, or does the buyer have to fail first?
+- The buyer's own open order never reads as a full expert. With an expert whose first week has room for exactly one plan, start a gateway checkout (not mock), leave the order unpaid, then reload the page and open it in a second tab. Expect no red alert and Pay on; GET → `firstWeekPlaceable` above 0; `POST /api/checkout` → 200 with `reused: true` and the same order id. A red alert there is a **BUG** (P1). A second buyer on the same plan must still get the red alert while that hold is live.
 - Does the toast body repeat the alert, or is it title-only (`description: null`)? A title-only toast with no next step is **ERROR-HANDLING** (P3).
 - After step 3, H4's allocate page for B3: one session fits in week 1 (the custom date). Do the tray warnings say the other weeks can't fit (SU-47)?
 

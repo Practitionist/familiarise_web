@@ -85,6 +85,8 @@ export async function prepareSpecEmails(
   spec: RecipientEmailSpec,
   userIds: string[],
   db?: StagingTx,
+  /** The caller reports the render failures once itself, so none goes to Sentry per recipient. */
+  opts: { quiet?: boolean } = {},
 ): Promise<PreparedRecipientEmails> {
   const traced = spec.traceRenderFailure === true;
   const recipients = await loadEmailRecipients(
@@ -102,7 +104,7 @@ export async function prepareSpecEmails(
       render: spec.render,
       entityRef: spec.entityRef,
     },
-    { reportToSentry: !traced, traceFailures: traced },
+    { reportToSentry: !traced && !opts.quiet, traceFailures: traced },
   );
 }
 
@@ -124,6 +126,19 @@ export async function prepareBuiltSpec<TArgs>(
   };
 }
 
+/** `pre`'s messages when they were rendered from these exact `args`. */
+function preparedFor<TArgs>(
+  spec: RecipientEmailSpec,
+  args: TArgs,
+  pre: PreparedSpecEmails | null | undefined,
+): PreparedRecipientEmails | null {
+  return pre &&
+    pre.prepared.emailType === spec.emailType &&
+    pre.key === inputKey(args)
+    ? pre.prepared
+    : null;
+}
+
 /**
  * Stages `pre` inside `tx` when it was rendered from these exact `args`;
  * otherwise renders here, where a render failure stages nothing and never throws.
@@ -135,14 +150,43 @@ export async function stageBuiltSpec<TArgs>(
   pre?: PreparedSpecEmails | null,
 ): Promise<StagedRecipientEmail[]> {
   const { userIds, spec } = build(args);
-  if (
-    pre &&
-    pre.prepared.emailType === spec.emailType &&
-    pre.key === inputKey(args)
-  ) {
-    return stagePreparedEmails(tx, pre.prepared);
-  }
+  const prepared = preparedFor(spec, args, pre);
+  if (prepared) return stagePreparedEmails(tx, prepared);
   return stageSpecGuarded(spec, userIds, tx);
+}
+
+/** A required recipient's email could not be rendered, so the change it reports must not commit. */
+export class RequiredEmailRenderError extends Error {
+  constructor(emailType: string, count: number) {
+    super(`${emailType}: ${count} required email(s) could not be rendered`);
+    this.name = "RequiredEmailRenderError";
+  }
+}
+
+/** Throws {@link RequiredEmailRenderError} when a required recipient's render failed; an optional one's stays traced. */
+function assertRequiredRendered(prepared: PreparedRecipientEmails): void {
+  const lost = (prepared.unrendered ?? []).filter(
+    (u) => u.deliveryPolicy?.category === null,
+  ).length;
+  if (lost > 0) throw new RequiredEmailRenderError(prepared.emailType, lost);
+}
+
+/**
+ * {@link stageBuiltSpec} for a change that must not commit without its required email:
+ * a required recipient's render failure throws, rolling `tx` back for its sweep or request to retry.
+ */
+async function stageBuiltSpecOrAbort<TArgs>(
+  tx: StagingTx,
+  build: SpecBuild<TArgs>,
+  args: TArgs,
+  pre?: PreparedSpecEmails | null,
+): Promise<StagedRecipientEmail[]> {
+  const { userIds, spec } = build(args);
+  const prepared =
+    preparedFor(spec, args, pre) ??
+    (await prepareSpecEmails(spec, userIds, tx));
+  assertRequiredRendered(prepared);
+  return stagePreparedEmails(tx, prepared);
 }
 
 export async function sendSpecGuarded(
@@ -189,6 +233,19 @@ export async function stageSpecGuarded(
   const db = tx ?? prisma;
   const prepared = await prepareSpecEmails(spec, userIds, db);
   return stagePreparedEmails(db, prepared);
+}
+
+/** {@link stageSpecGuarded} that leaves the reporting to the caller: the render failures come back with the staged rows. */
+export async function stageSpecQuietly(
+  spec: RecipientEmailSpec,
+  userIds: string[],
+  tx: StagingTx,
+): Promise<{ staged: StagedRecipientEmail[]; renderFailures: number }> {
+  const prepared = await prepareSpecEmails(spec, userIds, tx, { quiet: true });
+  return {
+    staged: await stagePreparedEmails(tx, prepared),
+    renderFailures: prepared.failed,
+  };
 }
 
 /** One `IdempotencyRecord` per (scope, key, recipient) makes a staged email at-most-once. */
@@ -371,6 +428,18 @@ export function defineLifecycleStager<TArgs extends object>(
     return stageSpecGuarded(spec, userIds, tx);
   }
   return stageEmail;
+}
+
+/** A stager whose change must not commit without its required email ({@link stageBuiltSpecOrAbort}). */
+export function defineRequiredLifecycleStager<TArgs extends object>(
+  build: SpecBuild<TArgs>,
+) {
+  return (
+    tx: StagingTx,
+    args: TArgs,
+    pre?: PreparedSpecEmails | null,
+  ): Promise<StagedRecipientEmail[]> =>
+    stageBuiltSpecOrAbort(tx, build, args, pre);
 }
 
 /** The before-the-transaction half of a `defineLifecycleStager` stager. */

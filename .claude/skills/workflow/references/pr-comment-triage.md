@@ -1,6 +1,6 @@
 ---
 name: pr-comment-triage
-description: Run the CodeRabbit CLI locally before pushing, then triage every review finding and PR comment into legit / BS / already-fixed / partly-fixed / incorrectly-fixed by checking each claim against the CURRENT code, plan and apply fixes for the legit-pending ones, validate them against a running dev server with MOCK data (never the shared/real DB), pause for the user to review, and on approval commit, push, and resolve the bot review threads (without replying) in a background agent. Use when the user says "triage the PR comments", "are these review comments legit", "go through the PR feedback", "address the Gemini/CodeRabbit comments", or "fix the actionable review comments on PR #N".
+description: Triage every review finding and PR comment into legit / BS / already-fixed / partly-fixed / incorrectly-fixed by checking each claim against the CURRENT code, plan and apply fixes for the legit-pending ones, validate them with MOCK data (never the shared/real DB), pause for the user to review, and on approval commit, push, and resolve the bot review threads (without replying) in a background agent. A local CodeRabbit CLI round comes first only when the CLI is already installed; otherwise the review CodeRabbit posts on the pull request is the source. Use when the user says "triage the PR comments", "are these review comments legit", "go through the PR feedback", "address the Gemini/CodeRabbit comments", or "fix the actionable review comments on PR #N".
 argument-hint: "[PR number — defaults to the PR for the current branch]"
 ---
 
@@ -21,9 +21,44 @@ Resolve the target PR number from `$ARGUMENTS`; if empty, use the PR for the cur
 
 ---
 
-## Step 0 — Review locally before you push (CodeRabbit CLI)
+## Which reviews a pull request gets
 
-Run the CLI from the branch's worktree before pushing. Local CLI/IDE reviews
+| Review         | When                                                                                                 |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| CI, SonarCloud | Every ready pull request, on their own.                                                              |
+| CodeRabbit     | Once, on its own, for a ready pull request into `dev`; later rounds and other bases on request.      |
+| Greptile       | Once on each new build and each stacked pull request, asked for with a `@greptileai review` comment. |
+| Outside review | Only on risky new work, run by the owner with another vendor's model (below).                        |
+
+**Outside reviews** (`docs/decisions/2026-12-22-release-and-review-rules.md`):
+
+- One pass on risky new work: money, access, sign-in, retention, concurrency and vendor state.
+- Group related pull requests into one pass. The brief gives the code and the intent, never our own conclusions.
+- No repeat pass over reviewed code, except a short one on the fix of a P0 or P1.
+- Check every finding in the code before assigning it. An unfixed or unreleased one is never written in the repository, an issue or a pull request.
+
+## Step 0 — Review locally before you push (only when the CodeRabbit CLI is installed)
+
+This step is optional. Check for the CLI first:
+
+```bash
+command -v coderabbit || echo "CodeRabbit CLI not installed: skip Step 0"
+```
+
+When it is not on `PATH`, skip this whole step. Do not install it, do not call
+it through `npx` or an MCP server, and do not treat its absence as a failed
+review. The review CodeRabbit posts on the pull request (Step 1) is then the
+only CodeRabbit source: open the pull request ready (not draft) so the one
+automatic review runs when it targets `dev`. For a stacked pull request, or one
+to `staging`, `prod` or `release`, post `@coderabbitai review` in a pull request
+comment to start the first review. Ask for later rounds the same way. Say in
+the report that no local CLI round ran.
+
+Check the changed-file count before relying on that review: above 150 files the
+CodeRabbit GitHub app skips the pull request. Split it, or ask the owner how it
+should be reviewed (see [large-pr-cli-review.md](large-pr-cli-review.md)).
+
+When it is installed, run it from the branch's worktree before pushing. Local CLI/IDE reviews
 have separate allowances from Git-platform PR reviews; they are not unlimited.
 Check the installed command's help rather than assuming a version-specific
 binary path or `--plain` flag: plain text is the current default.
@@ -78,8 +113,9 @@ the background, inspect their logs, and preserve completion evidence.
 
 ### PR review policy and quota checks
 
-The repository uses `chill`, skips drafts, and automatically reviews eligible
-PRs targeting the default branch (`dev`) once. Keep work in draft until ready
+The repository uses the `quiet` profile: major and critical findings appear inline,
+the rest in collapsed sections of the review summary, so read those too. It skips
+drafts and automatically reviews eligible PRs targeting the default branch (`dev`) once. Keep work in draft until ready
 for that initial review. Subsequent pushes do not automatically re-review.
 Stacked PRs targeting a parent branch, and staging/prod/release PRs, are reviewed
 manually with `@coderabbitai review`; `@coderabbitai full review` reassesses
@@ -184,22 +220,29 @@ If a "fix" touches money/ledger/compliance and the correct behaviour is genuinel
 
 ## Step 4 — Apply the fixes
 
-Make the edits. Reuse existing helpers/patterns; match the surrounding code's style. Re-run `npx tsc --noEmit`, `npx eslint <changed files>`, and the relevant test suites as you go. Remember the build trap: `next build` treats ESLint errors as blocking even though the lint CI job is `continue-on-error`, so a `no-fallthrough` / `no-conditional-expect` will fail the build — lint the changed files explicitly.
+Make the edits. Reuse existing helpers/patterns; match the surrounding code's style. Re-run `npx tsc --noEmit`, `npx eslint <changed files>`, and the relevant test suites as you go. CI fails on any ESLint warning in a changed file of a pull request into `dev`, so lint the changed files with `--max-warnings=0`.
 
-## Step 5 — Validate against a running server with MOCK data
+## Step 5 — Validate with MOCK data
 
-1. Start the dev server in the background: `npm run dev` (it boots against the configured DB; only use it for routes that are safe to call).
+1. Agents do not start a dev server (`AGENTS.md` section 3.3). The owner runs it, and a screen is proved on the deploy preview.
 2. For each fix, produce **before/after** evidence using the real function the API/route calls, under a mocked Prisma `$transaction` (mirror `__tests__/enterprise/*` mock patterns) — capture the wrong result on the old code path and the correct result after. This is the faithful "before/after" for internal money paths without touching shared data.
-3. Where a route is genuinely safe + HTTP-exercisable, hit it (e.g. `app/api/dev/mock-webhook` for a disposable record). Never seed real payments/refunds into a shared DB.
+3. Never seed real payments/refunds into a shared DB.
 4. Run the full affected suites green; if any change touches the ledger, run the invariant/property tests.
 
 ## Step 6 — PAUSE for the user
 
-Stop. Present: the triage table, what was fixed, the before/after evidence, anything deferred/needs-decision, and the verification status (tsc / eslint / tests / build). **Do not commit or push.** Wait for explicit approval.
+In an interactive triage, stop. Present: the triage table, what was fixed, the before/after evidence, anything deferred/needs-decision, and the verification status (tsc / eslint / tests / build). **Do not commit or push.** Wait for explicit approval. A builder whose brief already authorises the push does not stop here; the orchestrator reads its diff before the merge.
 
 ## Step 7 — Commit & push (after approval)
 
 Commit with a clear message linking the PR/issue (`Part of #N`, not `Closes` unless it truly closes it), then push to the PR's branch. Keep this skill's own files out of an unrelated fix commit.
+
+Closing keywords, in a pull request description or a commit message that lands on `dev` (the default branch):
+
+- `Closes #N`, `Fixes #N` and `Resolves #N` all do the same thing: GitHub closes issue N when the pull request merges. Use one when the pull request fixes everything the issue reports. Prefer it: an issue left open after its fix shipped is backlog nobody will find again.
+- `Part of #N` (or `Refs #N`) only links. Use it when something the issue reports is still open after the merge, and say in the description what is left.
+- Never put a qualifier in front of a closing keyword. GitHub reads "partly fixes #N" as "fixes #N" and closes the issue. Write "Part of #N".
+- When a pull request fixes the reported defect and leaves a smaller, different gap, close the issue and file the gap as its own issue with its own priority, so a P1 does not stay open for a P3 remainder.
 
 ## Step 8 — Resolve the bot threads (background agent, no replies)
 

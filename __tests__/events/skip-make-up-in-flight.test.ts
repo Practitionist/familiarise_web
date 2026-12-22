@@ -44,6 +44,15 @@ const mockMakeUp: { startsAt: Date | null; whileSourceIsRead: () => void } = {
   startsAt: null,
   whileSourceIsRead: () => {},
 };
+/** The seat's paid order; a case may swap in a free or a credit-funded one. */
+const CARD_ORDER = {
+  id: "pay-1",
+  amountPaise: 40_000,
+  originalAmountPaise: 40_000,
+  createdAt: new Date(Date.now() - 30 * DAY),
+  paymentIntent: "pay_rzp",
+};
+const mockOrder = { current: CARD_ORDER };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -78,20 +87,72 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({ class: { classPlan: { totalSessions: 4 } } }),
     },
     appointmentParticipant: {
-      findFirst: async () => ({ createdAt: new Date(Date.now() - 30 * DAY) }),
+      findFirst: async () => ({
+        createdAt: new Date(Date.now() - 30 * DAY),
+        sessionsSold: [1, 2, 3, 4],
+      }),
     },
     payment: {
-      findFirst: async () => ({
-        id: "pay-1",
-        amountPaise: 40_000,
-        createdAt: new Date(Date.now() - 30 * DAY),
-        paymentIntent: "pay_rzp",
-      }),
+      findFirst: async () => mockOrder.current,
+      // No refund on the payment yet for any occurrence of the session.
+      findUnique: async () => ({ refundOwedKey: null, refunds: [] }),
     },
   },
 }));
 
 import { skipClassMakeUp } from "../../lib/booking/class-sessions";
+
+const { recordSystemError } = jest.requireMock(
+  "../../lib/enterprise/system-events",
+) as { recordSystemError: jest.Mock };
+const skip = () =>
+  skipClassMakeUp({
+    appointmentId: "appt-1",
+    sourceOccurrenceId: "occ-src",
+    userId: "u-1",
+  });
+
+describe("a seat with no money in its session", () => {
+  afterEach(() => {
+    mockOrder.current = CARD_ORDER;
+  });
+
+  it("a free seat of a zero-priced class is told there is nothing to refund, and no payment error is recorded", async () => {
+    mockOrder.current = {
+      ...CARD_ORDER,
+      amountPaise: 0,
+      originalAmountPaise: 0,
+      paymentIntent: "free_seat",
+    };
+    await expect(skip()).rejects.toMatchObject({
+      code: "MAKEUP_NOT_SKIPPABLE",
+      httpStatus: 409,
+      message:
+        "This seat was free, so there is nothing to refund for this session.",
+    });
+    expect(recordSystemError).not.toHaveBeenCalled();
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+  });
+
+  it("a seat paid in referral credit keeps its path: no refund row, and a person is told", async () => {
+    mockOrder.current = {
+      ...CARD_ORDER,
+      amountPaise: 0,
+      originalAmountPaise: 40_000,
+      paymentIntent: "free_credit",
+    };
+    await expect(skip()).resolves.toEqual({
+      refundId: null,
+      amountRefundedPaise: 0,
+      rail: "CREDITS",
+    });
+    expect(recordSystemError).toHaveBeenCalledTimes(1);
+    expect(recordSystemError.mock.calls[0][0]).toMatchObject({
+      category: "PAYMENT",
+    });
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+  });
+});
 
 it("answers the keyed refund as PENDING when the refund throws after reserving it", async () => {
   refundBookingPayment.mockRejectedValue(new Error("gateway timeout"));

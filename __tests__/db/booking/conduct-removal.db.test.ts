@@ -97,9 +97,9 @@ jest.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
   checkConsent: jest.fn(async () => true),
 }));
-jest.mock("../../../lib/payments/checkout/free-seat-notice", () => ({
-  ...jest.requireActual("../../../lib/payments/checkout/free-seat-notice"),
-  stageFreeSeatNoticeTx: jest.fn(async () => ({})),
+jest.mock("../../../lib/payments/checkout/booked-notice", () => ({
+  ...jest.requireActual("../../../lib/payments/checkout/booked-notice"),
+  stageSeatNoticeTx: jest.fn(async () => ({})),
 }));
 
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
@@ -364,7 +364,6 @@ describe("removal", () => {
         userId,
         planId: webinar.appointmentId,
         planType: null,
-        counterpartUserId: null,
         createdAt: block.createdAt,
       }),
     ).toBeNull();

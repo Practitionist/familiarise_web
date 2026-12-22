@@ -1,14 +1,14 @@
 /**
  * POST /api/contact
  *
- * #1132 — the lead-capture endpoint the /contactus form never had. Both
- * /enterprise CTAs point at that form, so until this existed every enterprise
- * lead was discarded by the browser's default form submit.
+ * The lead-capture endpoint behind the /contactus form, which both /enterprise
+ * CTAs point at.
  *
  * Public and unauthenticated by necessity — a prospect has no account yet — so
  * it carries the same protections as the other public write endpoints: a
- * per-IP rate limit, a honeypot, and strict length caps. Delivery failures fall
- * through to the EmailOutbox retry worker rather than being swallowed.
+ * per-IP rate limit, a honeypot, a Turnstile check and strict length caps.
+ * Delivery failures fall through to the EmailOutbox retry worker rather than
+ * being swallowed.
  */
 
 import { createHash } from "node:crypto";
@@ -19,15 +19,23 @@ import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { sendContactInquiryEmail } from "@/lib/email";
 import { applyRateLimit, getClientIp, spamLimiter } from "@/lib/rate-limit";
-import { allocateTicketReference } from "@/lib/support/reference";
-import { supportDeadline } from "@/lib/support/deadline-policy";
-import { slaDeadlinesFor } from "@/lib/support/sla";
-import { stageSupportCaseIntakeTx } from "@/lib/support/case-service";
+import { captureThrottled } from "@/lib/observability/throttled-capture";
+import { overRecipientCap } from "@/lib/email/recipient-cap";
 import {
+  turnstileHostnames,
+  turnstileVerifySecret,
+  verifyTurnstileToken,
+} from "@/lib/turnstile";
+import { createGrievanceCaseTx } from "@/lib/support/create-ticket";
+import {
+  INTAKE_RECEIPT_EMAIL_TYPE,
   resolvePublicIntakeUserId,
   stageExternalIntakeReceiptTx,
 } from "@/lib/support/external-requester";
-import { INQUIRY_CATEGORIES } from "@/app/(pages)/constants";
+import {
+  CONTACT_CAPTCHA_COPY,
+  INQUIRY_CATEGORIES,
+} from "@/app/(pages)/constants";
 import {
   DEMO_BUDGET_BANDS,
   DEMO_BUDGET_BAND_VALUES,
@@ -36,7 +44,6 @@ import {
   DEMO_USE_CASES,
   DEMO_USE_CASE_VALUES,
 } from "@/app/enterprise/demo/constants";
-import { newId } from "@/lib/ids/new-id";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 
 const CATEGORY_SET = new Set<string>(INQUIRY_CATEGORIES.map((c) => c.value));
@@ -160,64 +167,95 @@ async function recordPublicGrievanceTicket(
   const ownerId = sessionUser?.id ?? (await resolvePublicIntakeUserId());
   const name = sessionUser?.name ?? `${data.firstName} ${data.lastName}`.trim();
   const email = sessionUser?.email ?? data.email;
+  // The cap reads Redis, so it is checked before the transaction opens.
+  const sendReceipt =
+    !sessionUser && !(await overRecipientCap(email, INTAKE_RECEIPT_EMAIL_TYPE));
 
   return prisma.$transaction(async (tx) => {
-    const now = new Date();
-    const ref = await allocateTicketReference(tx, now);
-    const caseId = newId();
-    const supportCase = await tx.supportCase.create({
-      data: {
-        id: caseId,
-        // Each grievance is its own scope: one holder carries every anonymous
-        // filing, so the open-case dedupe key must never merge them.
-        scopeKey: `GRIEVANCE:${caseId}`,
-        referenceNumber: ref,
-        title: `[Grievance] ${data.subject || "Public Grievance"}`,
-        description: sessionUser
-          ? data.message
-          : `Submitted via public form by ${name} <${email}>\n\n${data.message}`,
-        category: "GRIEVANCE",
-        status: "OPEN",
-        priority: "HIGH",
-        requesterUserId: ownerId,
-        submitterUserId: ownerId,
-        activeChannel: "HUMAN",
-        externalRequesterEmail: sessionUser ? null : email,
-        externalRequesterName: sessionUser ? null : name,
-        messageSeq: 1,
-        messages: {
-          create: {
-            seq: 1,
-            sender: "USER",
-            authorUserId: sessionUser?.id ?? null,
-            body: data.message,
-            metadata: sessionUser
-              ? { origin: "public-grievance" }
-              : { origin: "public-grievance", email, name },
-          },
-        },
-        events: {
-          create: {
-            kind: "CREATED",
-            toValue: "OPEN",
-            actorId: sessionUser?.id ?? null,
-          },
-        },
-        lastMessageAt: now,
-        ...slaDeadlinesFor("HIGH", now),
-        ...supportDeadline("GRIEVANCE", now),
-        receivedAt: now,
+    const supportCase = await createGrievanceCaseTx(tx, {
+      category: "GRIEVANCE",
+      ownerId,
+      title: `[Grievance] ${data.subject || "Public Grievance"}`,
+      description: sessionUser
+        ? data.message
+        : `Submitted via public form by ${name} <${email}>\n\n${data.message}`,
+      message: {
+        authorUserId: sessionUser?.id ?? null,
+        body: data.message,
+        metadata: sessionUser
+          ? { origin: "public-grievance" }
+          : { origin: "public-grievance", email, name },
       },
+      ...(sessionUser
+        ? {}
+        : { external: { email, name, receipt: sendReceipt } }),
     });
-    await stageSupportCaseIntakeTx(tx, supportCase, "USER");
-    if (!sessionUser)
+    if (sendReceipt)
       await stageExternalIntakeReceiptTx(tx, {
         caseId: supportCase.id,
-        reference: ref,
+        reference: supportCase.referenceNumber,
         to: email,
       });
-    return ref;
+    return supportCase.referenceNumber;
   });
+}
+
+/** A check that could not run refuses with a retry message; the grievance officer's address stays open. */
+const unverifiedRefusal = () =>
+  NextResponse.json(
+    {
+      error: CONTACT_CAPTCHA_COPY.unavailable,
+      code: "VERIFICATION_UNAVAILABLE",
+    },
+    { status: 503 },
+  );
+
+/** Null when the token passes, or when keys are unset off a deployed build (`next dev`, tests); never accepts unverified otherwise. */
+async function turnstileRefusal(
+  req: NextRequest,
+  ip: string,
+): Promise<NextResponse | null> {
+  const sentryEnvironment = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+  const secretKey = turnstileVerifySecret({
+    secretKey: process.env.TURNSTILE_SECRET_KEY,
+    siteKey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+    sentryEnvironment,
+  });
+  // Every deployed context carries the keys (production, previews, branch deploys); a build without them refuses.
+  if (!secretKey)
+    return process.env.NODE_ENV === "production" ? unverifiedRefusal() : null;
+  const verdict = await verifyTurnstileToken(
+    req.headers.get("x-captcha-response"),
+    {
+      secretKey,
+      allowedHostnames: turnstileHostnames({
+        sentryEnvironment,
+        authUrl: process.env.BETTER_AUTH_URL,
+      }),
+      remoteIp: ip,
+    },
+  );
+  switch (verdict.outcome) {
+    case "PASS":
+      return null;
+    case "MISSING":
+      return NextResponse.json(
+        { error: CONTACT_CAPTCHA_COPY.missing, code: "MISSING_RESPONSE" },
+        { status: 400 },
+      );
+    case "REJECTED":
+      return NextResponse.json(
+        { error: CONTACT_CAPTCHA_COPY.failed, code: "VERIFICATION_FAILED" },
+        { status: 403 },
+      );
+    case "UNAVAILABLE":
+      captureThrottled("contact:turnstile", verdict.error, {
+        subsystem: "contact",
+        op: "turnstile-siteverify",
+        level: "warning",
+      });
+      return unverifiedRefusal();
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -243,6 +281,9 @@ export async function POST(req: NextRequest) {
   if (parsed.data.website) {
     return NextResponse.json({ ok: true }, { status: 202 });
   }
+
+  const refusal = await turnstileRefusal(req, ip);
+  if (refusal) return refusal;
 
   await recordContactLeadIfApplicable(parsed.data);
   const referenceNumber = await recordPublicGrievanceTicket(parsed.data);

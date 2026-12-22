@@ -5,6 +5,7 @@
  * tombstone (it stays countable, frees the expert's time and its ordinal), the
  * entitlement counts it as remaining again, and `planEndsAt` moves 7 days in
  * the same conditional write that spends one of the two returns. No money moves.
+ * The read, the guards and the release are shared with the expert's drop (`session-drop.ts`).
  */
 import {
   AppointmentStatus,
@@ -40,7 +41,10 @@ import { stageNoticesForFreedWindows } from "@/lib/booking/backup-interest";
 
 const HOUR_MS = 3_600_000;
 
-export class SessionReturnForbiddenError extends Error {
+/** The caller is not the side of the plan this release belongs to: 403. */
+export class PlanSessionForbiddenError extends Error {}
+
+export class SessionReturnForbiddenError extends PlanSessionForbiddenError {
   constructor() {
     super("Only the person who booked this plan can return its sessions.");
     this.name = "SessionReturnForbiddenError";
@@ -60,7 +64,8 @@ interface SessionReturnResult {
   planEndsAt: string;
 }
 
-const RETURN_SELECT = {
+/** One plan session and its plan, as a release back to the plan (the learner's return, the expert's drop) reads it. */
+const PLAN_SESSION_SELECT = {
   id: true,
   appointmentId: true,
   startsAt: true,
@@ -78,14 +83,19 @@ const RETURN_SELECT = {
           status: true,
           requestedById: true,
           sessionsReturned: true,
+          sessionsDroppedByExpert: true,
           planEndsAt: true,
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
-          requestedBy: { select: { user: { select: { name: true } } } },
+          requestedBy: {
+            select: { user: { select: { id: true, name: true } } },
+          },
           mentorshipPlan: {
             select: {
               title: true,
               durationInMonths: true,
+              expertProfileId: true,
+              organizationId: true,
               expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
@@ -97,9 +107,36 @@ const RETURN_SELECT = {
   },
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
-async function dbNow(tx: Tx): Promise<Date> {
+type PlanSessionRow = Prisma.AppointmentOccurrenceGetPayload<{
+  select: typeof PLAN_SESSION_SELECT;
+}>;
+type PlanSession = PlanSessionRow & {
+  appointment: {
+    mentorship: NonNullable<PlanSessionRow["appointment"]["mentorship"]>;
+  };
+};
+
+/** The session under the caller's lock, or 404 when it is not a session of this plan. */
+export async function readPlanSession(
+  tx: Tx,
+  appointmentId: string,
+  occurrenceId: string,
+): Promise<PlanSession> {
+  const occ = await tx.appointmentOccurrence.findUnique({
+    where: { id: occurrenceId },
+    select: PLAN_SESSION_SELECT,
+  });
+  const sub = occ?.appointment.mentorship;
+  if (!occ || occ.appointmentId !== appointmentId || !sub) {
+    throw new SessionReturnNotFoundError();
+  }
+  return { ...occ, appointment: { ...occ.appointment, mentorship: sub } };
+}
+
+/** The database clock as this statement runs; `now()` would be the transaction's start. */
+export async function dbNow(tx: Tx): Promise<Date> {
   const [row] = await tx.$queryRaw<{ now: Date }[]>(
-    Prisma.sql`SELECT now() AS now`,
+    Prisma.sql`SELECT clock_timestamp() AS now`,
   );
   return row.now;
 }
@@ -108,6 +145,105 @@ const refuse = (
   code: ConstructorParameters<typeof BookingRuleError>[0],
   message: string,
 ) => new BookingRuleError(code, message);
+
+const NOT_RETURNABLE =
+  "This session can no longer be returned — it was moved, cancelled or already returned.";
+
+/** A live plan's placed, confirmed session; otherwise the door's own refusal. */
+export function assertLivePlanSession(
+  occ: PlanSession,
+  refusal: { plan: BookingRuleError; session: BookingRuleError },
+): void {
+  if (occ.appointment.mentorship.status !== AppointmentStatus.APPROVED) {
+    throw refusal.plan;
+  }
+  if (
+    occ.completionStatus !== OccurrenceCompletionStatus.SCHEDULED ||
+    occ.isTentative ||
+    occ.deletedAt
+  ) {
+    throw refusal.session;
+  }
+}
+
+/** Refuses while a reschedule is open on the plan or a payment dispute keeps it frozen. */
+export async function assertPlanSettled(
+  tx: Tx,
+  appointmentId: string,
+  rescheduleOpen: BookingRuleError,
+  disputeMessage: string,
+): Promise<void> {
+  const openReschedule = await tx.rescheduleRequest.findFirst({
+    where: { openForAppointmentId: appointmentId },
+    select: { id: true },
+  });
+  if (openReschedule) throw rescheduleOpen;
+  const dispute = await tx.dispute.findFirst({
+    where: {
+      payment: { appointmentId },
+      status: { notIn: DISPUTE_INACTIVE_FOR_GATING },
+    },
+    select: { id: true },
+  });
+  if (dispute) throw refuse("DISPUTE_ACTIVE", disputeMessage);
+}
+
+/** A release's result; `at` is the one database clock reading that cleared it, for every rule the caller times. */
+export type PlanRelease =
+  { kind: "moved" } | { kind: "late" } | { kind: "released"; at: Date };
+
+/**
+ * Releases the session to CANCELLED by CAS while it still starts at least
+ * `leadMs` after `now` (strictly after for a drop), then re-checks that lead on
+ * the database clock as the write lands; the caller rolls back a "late" one.
+ * The expert's waiters are told the time is free.
+ */
+export async function releaseToPlan(
+  tx: Tx,
+  occ: PlanSession,
+  args: {
+    now: Date;
+    leadMs: number;
+    strictlyAfter?: boolean;
+    reason: string;
+    actorUserId: string;
+  },
+): Promise<PlanRelease> {
+  const notBefore = new Date(args.now.getTime() + args.leadMs);
+  const moved = await transitionOccurrenceCompletion(tx, {
+    where: {
+      id: occ.id,
+      appointmentId: occ.appointmentId,
+      isTentative: false,
+      deletedAt: null,
+      startsAt: args.strictlyAfter ? { gt: notBefore } : { gte: notBefore },
+    },
+    to: OccurrenceCompletionStatus.CANCELLED,
+    fromIn: [OccurrenceCompletionStatus.SCHEDULED],
+    actorUserId: args.actorUserId,
+    reason: args.reason,
+    organizationId: occ.appointment.organizationId,
+    appointmentId: occ.appointmentId,
+    allowZero: true,
+  });
+  if (moved === 0) return { kind: "moved" };
+  const compare = args.strictlyAfter ? Prisma.sql`>` : Prisma.sql`>=`;
+  // One clock_timestamp() call, so the lead check and the returned reading are the same instant.
+  const [row] = await tx.$queryRaw<{ clear: boolean; at: Date }[]>(Prisma.sql`
+    SELECT c.at, ("startsAt" - ${args.leadMs}::float8 * interval '1 millisecond') ${compare} c.at AS clear
+    FROM "AppointmentOccurrence", (SELECT clock_timestamp() AS at) c
+    WHERE "id" = ${occ.id}::uuid`);
+  if (!row?.clear) return { kind: "late" };
+  if (occ.expertProfileId) {
+    await stageNoticesForFreedWindows(tx, occ.expertProfileId, [occ]);
+  }
+  return { kind: "released", at: row.at };
+}
+
+/** The plan end one release moves to: 7 days after the end as it stands. */
+export const extendedPlanEnd = (
+  sub: Parameters<typeof subscriptionPlanEnd>[0],
+) => new Date(subscriptionPlanEnd(sub).getTime() + RETURN_EXTENSION_MS);
 
 export async function returnSessionToPlan(args: {
   appointmentId: string;
@@ -119,36 +255,25 @@ export async function returnSessionToPlan(args: {
     withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
-          const occ = await tx.appointmentOccurrence.findUnique({
-            where: { id: args.occurrenceId },
-            select: RETURN_SELECT,
-          });
-          const sub = occ?.appointment.mentorship;
-          if (!occ || occ.appointmentId !== args.appointmentId || !sub) {
-            throw new SessionReturnNotFoundError();
-          }
+          const occ = await readPlanSession(
+            tx,
+            args.appointmentId,
+            args.occurrenceId,
+          );
+          const sub = occ.appointment.mentorship;
           if (
             !args.learnerProfileId ||
             sub.requestedById !== args.learnerProfileId
           ) {
             throw new SessionReturnForbiddenError();
           }
-          if (sub.status !== AppointmentStatus.APPROVED) {
-            throw refuse(
+          assertLivePlanSession(occ, {
+            plan: refuse(
               "SESSION_NOT_RETURNABLE",
               "Only a session of an active plan can be returned.",
-            );
-          }
-          if (
-            occ.completionStatus !== OccurrenceCompletionStatus.SCHEDULED ||
-            occ.isTentative ||
-            occ.deletedAt
-          ) {
-            throw refuse(
-              "SESSION_NOT_RETURNABLE",
-              "This session can no longer be returned — it was moved, cancelled or already returned.",
-            );
-          }
+            ),
+            session: refuse("SESSION_NOT_RETURNABLE", NOT_RETURNABLE),
+          });
           if (sub.sessionsReturned >= RETURN_CAP) {
             throw refuse("RETURN_CAP_REACHED", RETURN_BLOCK_COPY.CAP_REACHED);
           }
@@ -162,61 +287,32 @@ export async function returnSessionToPlan(args: {
               RETURN_BLOCK_COPY.WINDOW_CLOSED,
             );
           }
-          const openReschedule = await tx.rescheduleRequest.findFirst({
-            where: { openForAppointmentId: args.appointmentId },
-            select: { id: true },
-          });
-          if (openReschedule) {
-            throw refuse(
-              "RETURN_RESCHEDULE_OPEN",
-              RETURN_BLOCK_COPY.RESCHEDULE_OPEN,
-            );
-          }
-          const dispute = await tx.dispute.findFirst({
-            where: {
-              payment: { appointmentId: args.appointmentId },
-              status: { notIn: DISPUTE_INACTIVE_FOR_GATING },
-            },
-            select: { id: true },
-          });
-          if (dispute) {
-            throw refuse(
-              "DISPUTE_ACTIVE",
-              "This plan has an open payment dispute, so its sessions can't be returned until it resolves.",
-            );
-          }
+          await assertPlanSettled(
+            tx,
+            args.appointmentId,
+            refuse("RETURN_RESCHEDULE_OPEN", RETURN_BLOCK_COPY.RESCHEDULE_OPEN),
+            "This plan has an open payment dispute, so its sessions can't be returned until it resolves.",
+          );
 
-          const moved = await transitionOccurrenceCompletion(tx, {
-            where: {
-              id: occ.id,
-              appointmentId: args.appointmentId,
-              isTentative: false,
-              deletedAt: null,
-              startsAt: { gte: cutoff },
-            },
-            to: OccurrenceCompletionStatus.CANCELLED,
-            fromIn: [OccurrenceCompletionStatus.SCHEDULED],
-            actorUserId: args.actorUserId,
+          const released = await releaseToPlan(tx, occ, {
+            now,
+            leadMs: RETURN_NOTICE_HOURS * HOUR_MS,
             reason: RETURN_HISTORY_REASON,
-            organizationId: occ.appointment.organizationId,
-            appointmentId: args.appointmentId,
-            allowZero: true,
+            actorUserId: args.actorUserId,
           });
-          if (moved === 0) {
+          if (released.kind === "late") {
             throw refuse(
-              "SESSION_NOT_RETURNABLE",
-              "This session can no longer be returned — it was moved, cancelled or already returned.",
+              "RETURN_WINDOW_CLOSED",
+              RETURN_BLOCK_COPY.WINDOW_CLOSED,
             );
           }
-          if (occ.expertProfileId) {
-            await stageNoticesForFreedWindows(tx, occ.expertProfileId, [occ]);
+          if (released.kind === "moved") {
+            throw refuse("SESSION_NOT_RETURNABLE", NOT_RETURNABLE);
           }
 
           // The counter and the extension move together, so a plan is extended
           // exactly once per return and never past RETURN_CAP returns.
-          const endsAt = new Date(
-            subscriptionPlanEnd(sub).getTime() + RETURN_EXTENSION_MS,
-          );
+          const endsAt = extendedPlanEnd(sub);
           const spent = await tx.mentorship.updateMany({
             where: {
               id: sub.id,
@@ -262,6 +358,7 @@ export async function returnSessionToPlan(args: {
             emails = await stageAppointmentCancelledEmail(tx, {
               appointmentId: args.appointmentId,
               userIds: [expert.id],
+              attendeeUserIds: [],
               startsAt: occ.startsAt,
               cancelledBy: consulteeName,
               reason,

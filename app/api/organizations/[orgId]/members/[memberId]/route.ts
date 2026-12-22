@@ -13,6 +13,7 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -110,6 +111,7 @@ export async function GET(
   if (access.error) return access.error;
 
   const membership = await prisma.orgMembership.findFirst({
+    relationLoadStrategy: "join",
     where: { id: memberId, organizationId: orgId },
     include: {
       user: {
@@ -224,6 +226,10 @@ async function auditMemberChange(
     },
   };
   if (args.roleChanged) {
+    // A role decides who may read the organisation's team chats.
+    await markChatDirty(tx, [
+      { scope: "ORGANIZATION", scopeId: args.orgId, userId: current.userId },
+    ]);
     await tx.orgAuditLog.create({
       data: {
         ...base,

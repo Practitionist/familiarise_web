@@ -17,6 +17,7 @@ import {
 import { MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 import { PAYOUT_CONSTANTS } from "./constants";
 import type { PayoutLookup } from "./payout-gateway-lookup";
+import type { GatewayFailure } from "./payout-failure-class";
 import { isDefinitiveGatewayRejection } from "./razorpay-payouts";
 
 /** Claim gate, both payout rails: an active dispute on an earning's payment blocks the payout. */
@@ -164,17 +165,11 @@ export function computeResidentPayoutTds(
   });
 }
 
-/**
- * #1902 — Raised when the admin attempting to approve a payout is the same
- * admin who created it (`createdBy === adminUserId`) and dual-control
- * maker-checker enforcement is active.
- */
+/** An organisation payout's platform co-approval by its creator or by the organisation's own approver. */
 export class PayoutMakerCheckerError extends Error {
   readonly httpStatus = 403;
   readonly code = "PAYOUT_MAKER_CHECKER_VIOLATION";
-  constructor(
-    message = "Maker-checker violation: a payout cannot be approved by the same admin who created it.",
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = "PayoutMakerCheckerError";
   }
@@ -234,9 +229,19 @@ export type PayoutStatusRead =
   | { kind: "COMPLETED"; gatewayStatus: string; utr?: string }
   | { kind: "IN_FLIGHT"; gatewayStatus: string }
   /** The gateway's own terminal refusal of this payout id: `failed` or `rejected`. */
-  | { kind: "FAILED"; gatewayStatus: string; gatewayReason?: string }
+  | {
+      kind: "FAILED";
+      gatewayStatus: string;
+      gatewayReason?: string;
+      gatewayFailure: GatewayFailure;
+    }
   | { kind: "CANCELLED"; gatewayStatus: string }
-  | { kind: "REVERSED"; gatewayStatus: string; gatewayReason?: string }
+  | {
+      kind: "REVERSED";
+      gatewayStatus: string;
+      gatewayReason?: string;
+      gatewayFailure: GatewayFailure;
+    }
   /** Proves nothing about the money: the payout stays where it is. */
   | {
       kind: "HOLD";
@@ -273,6 +278,11 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
   }
   const gatewayStatus = read.status.toLowerCase();
   const gatewayReason = read.failureMessage || read.failureReason || undefined;
+  const gatewayFailure: GatewayFailure = {
+    code: read.failureCode ?? null,
+    source: read.failureSource ?? null,
+    gatewayStatus,
+  };
   switch (gatewayStatus) {
     case "processed":
       return { kind: "COMPLETED", gatewayStatus, utr: read.utr };
@@ -282,11 +292,11 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
       return { kind: "IN_FLIGHT", gatewayStatus };
     case "failed":
     case "rejected":
-      return { kind: "FAILED", gatewayStatus, gatewayReason };
+      return { kind: "FAILED", gatewayStatus, gatewayReason, gatewayFailure };
     case "cancelled":
       return { kind: "CANCELLED", gatewayStatus };
     case "reversed":
-      return { kind: "REVERSED", gatewayStatus, gatewayReason };
+      return { kind: "REVERSED", gatewayStatus, gatewayReason, gatewayFailure };
     default:
       return { kind: "HOLD", why: "UNKNOWN_STATUS", detail: read.status };
   }
@@ -653,20 +663,6 @@ export function gatewayKnowsPayout(
   if (read.kind !== "HOLD") return "KNOWN";
   if (read.why === "UNKNOWN_STATUS" || read.why === "NOT_INR") return "KNOWN";
   return read.why === "UNKNOWN_ID" ? "UNKNOWN" : "UNREADABLE";
-}
-
-/** Maker-checker for resolving a parked payout, as for approving one: not by the admin who created it, while another admin exists. */
-export async function assertParkedPayoutResolver(input: {
-  createdBy: string | null;
-  actorUserId: string;
-  countAdmins: () => Promise<number>;
-}): Promise<void> {
-  if (!input.createdBy || input.createdBy !== input.actorUserId) return;
-  if ((await input.countAdmins()) > 1) {
-    throw new PayoutMakerCheckerError(
-      "Maker-checker violation: a parked payout cannot be resolved by the same admin who created it.",
-    );
-  }
 }
 
 /**

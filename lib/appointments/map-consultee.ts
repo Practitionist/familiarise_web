@@ -37,6 +37,7 @@ import {
   trialHoldFacts,
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
+import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -191,7 +192,12 @@ function mapSubscription(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: groupProgress(occurrences, now),
+    group: planProgressOf({
+      subscription: s,
+      status,
+      appointments: [target],
+      live: liveOccurrences(occurrences),
+    }),
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: s.pendingPaymentUrl ?? null,

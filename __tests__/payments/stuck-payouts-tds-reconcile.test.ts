@@ -91,6 +91,9 @@ type PrismaStub = {
   $executeRaw: jest.Mock;
 };
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
     expertPayout: {
@@ -148,6 +151,8 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
       "COMPLETED",
       undefined,
       "UTR1234567890",
+      undefined,
+      undefined,
     );
 
     // The OLD inline money flip must be gone: no direct COMPLETED status write
@@ -180,6 +185,8 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
       "FAILED",
       "bounced",
       undefined,
+      undefined,
+      { code: null, source: null, gatewayStatus: "reversed" },
     );
   });
 
@@ -203,6 +210,8 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
       "FAILED",
       "account closed",
       undefined,
+      undefined,
+      { code: null, source: null, gatewayStatus: "failed" },
     );
     expect(result.skippedCount).toBe(0);
   });
@@ -250,7 +259,11 @@ describe("#1407 — retry reset loses the CAS", () => {
         netAmountPaise: null,
         needsReconciliationAt: null,
       },
-      data: { status: "APPROVED", retryCount: { increment: 1 } },
+      data: {
+        status: "APPROVED",
+        retryCount: { increment: 1 },
+        dailyCapAdmittedAt: null,
+      },
     });
     // Not re-armed for a second disbursement, and no bare write behind the CAS.
     expect(result.retriedCount).toBe(0);

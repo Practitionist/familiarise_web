@@ -25,6 +25,8 @@ import type {
 export interface CleanupJobMeta {
   title: string;
   description: string;
+  /** One sentence on what the job does for the business; the console shows it in place of `description`. */
+  operatorDescription?: string;
   category: JobCategory;
   /** `after`: answered 202 and run after the response, for runs that outlive the edge timeout. */
   manualRun: "inline" | "after";
@@ -53,8 +55,8 @@ export interface CleanupJobEntry {
 
 // Per-run defaults for the per-row booking sweeps the ticker drives. `?limit=`
 // overrides them (clamped to LIMIT_CAP); no caller gets an unbounded cohort.
-/** Sessions per reminder window; each costs a bell and an email. */
-const MAX_REMINDER_SESSIONS_PER_WINDOW = 25;
+/** Sessions per page of a reminder window; each costs a bell and an email, and a window pages until the drain deadline. */
+const REMINDER_SESSIONS_PER_PAGE = 25;
 /** Parents and slot outcomes per bite; one Stream report each, bites until the drain deadline. */
 const MAX_AUTO_COMPLETE_PER_PASS = 25;
 /** Candidates per bite; each is checked against a Stream call report. */
@@ -114,6 +116,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Consent retention slice",
       description:
         "Examine one expired-retention slice; deletion requires the existing delete gate",
+      operatorDescription:
+        "Checks for consent records kept past their retention period, and deletes them only when deletion is turned on for the run",
       category: "Compliance",
       manualRun: "inline",
     },
@@ -142,6 +146,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Breach deadline alerts",
       description:
         "Stage the next bounded recipient slice of the oldest unfinished deadline digest",
+      operatorDescription:
+        "Emails admins about data breaches whose reporting deadline is near or has passed",
       category: "Compliance",
       manualRun: "inline",
     },
@@ -173,6 +179,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Prune system events",
       description:
         "Remove one oldest-first slice of system events past 400 days, keeping each state-bearing key's newest event",
+      operatorDescription: "Deletes system event history older than 400 days",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -201,6 +208,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Abandoned org top-ups",
       description:
         "Reap unpaid organisation wallet top-up orders and confirm late captures",
+      operatorDescription:
+        "Closes unpaid organisation wallet top-up orders, and credits the ones that were paid late",
       category: "Billing",
       manualRun: "inline",
     },
@@ -243,6 +252,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Abandoned payments",
       description:
         "Expire abandoned checkouts and lapsed approval pay-links, and remind payers who owe one",
+      operatorDescription:
+        "Expires abandoned checkouts and lapsed payment links, and reminds payers who still owe a payment",
       category: "Payments",
       manualRun: "inline",
     },
@@ -256,12 +267,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "cleanup-abandoned-payments",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const {
             cleanupAbandonedPayments,
             cleanupExpiredApprovalPendingPayments,
             remindApprovalPaymentsDue,
           } = await import("@/scripts/payments/cleanup-abandoned-payments");
+          // The limit is one round's bite, split across the three passes; each pass loops its bite until its share of the start budget.
           const limit = parseLimitParam(req);
           const perPass: Array<number | undefined> =
             limit === undefined
@@ -273,11 +285,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
                 })();
           const paymentResult = await cleanupAbandonedPayments({
             limit: perPass[0],
+            startedAt,
           });
           const consultationResult =
-            await cleanupExpiredApprovalPendingPayments({ limit: perPass[1] });
+            await cleanupExpiredApprovalPendingPayments({
+              limit: perPass[1],
+              startedAt,
+            });
           const reminderResult = await remindApprovalPaymentsDue({
             limit: perPass[2],
+            startedAt,
           });
           const overallSuccess =
             paymentResult.success &&
@@ -325,6 +342,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Orphaned payment alert",
       description:
         "Find succeeded payments with no booking and raise a critical alert",
+      operatorDescription:
+        "Alerts the team when a successful payment has no booking",
       category: "Alerts",
       manualRun: "inline",
     },
@@ -361,6 +380,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Advance program cycles",
       description:
         "Roll organisation program assignments into their next cycle",
+      operatorDescription:
+        "Moves organisation program assignments into their next cycle",
       category: "Billing",
       manualRun: "inline",
     },
@@ -392,6 +413,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Appointment reminders",
       description: "Send the 24-hour, 1-hour and 15-minute session reminders",
+      operatorDescription:
+        "Sends session reminders 24 hours, 1 hour and 15 minutes before a session",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -405,14 +428,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "appointment-reminders",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { sendAppointmentReminders } =
             await import("@/scripts/appointments/send-appointment-reminders");
           return sendAppointmentReminders({
-            maxPerWindow: parseLimitParamOrDefault(
-              req,
-              MAX_REMINDER_SESSIONS_PER_WINDOW,
-            ),
+            pageSize: parseLimitParamOrDefault(req, REMINDER_SESSIONS_PER_PAGE),
+            startedAt,
           });
         },
         summarize: (r) => ({
@@ -433,6 +454,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Archive webhook events",
       description:
         "Delete webhook events past one calendar year and terminal outbound deliveries past 30 days",
+      operatorDescription:
+        "Deletes incoming webhook records older than a year and finished outgoing webhook deliveries older than 30 days",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -464,6 +487,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Auth token cleanup",
       description:
         "Delete expired verification tokens and sessions (logged to the access log first), access-log rows 180 days after their session ended, and stale invitations",
+      operatorDescription:
+        "Deletes expired sign-in sessions and verification links, old access-log entries and stale invitations",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -491,11 +516,49 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
+  // @cleanup-twin catch-up-review-scores
+  "catch-up-review-scores": {
+    meta: {
+      title: "Catch up review scores",
+      description:
+        "Recompute the score of each expert whose reviewed booking had a refund settle, a chargeback lost or its credits given back since the score was last computed, or whose score predates the current scoring rules",
+      operatorDescription:
+        "Updates expert review scores after refunds, lost chargebacks and returned credits, so a refunded booking stops counting",
+      category: "Refunds",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun: "Due once a day; a probe would save at most 30 calls a month.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "catch-up-review-scores",
+        run: async (req) => {
+          const { catchUpReviewScores } =
+            await import("@/lib/reviews-score-catch-up");
+          return catchUpReviewScores({
+            limit: parseLimitParamOrDefault(req, 50),
+          });
+        },
+        summarize: (r) => ({
+          found: r.found,
+          recomputed: r.recomputed,
+          failed: r.failed,
+          hasMore: r.hasMore,
+          checkpoint: r.checkpoint,
+        }),
+        items: (r) => ({ processed: r.recomputed, errors: r.failed }),
+        failureMessage: "Failed to catch up review scores",
+      }),
+  },
+
   // @cleanup-twin auto-renew-contracts
   "auto-renew-contracts": {
     meta: {
       title: "Auto-renew contracts",
       description: "Renew organisation contracts due for automatic renewal",
+      operatorDescription:
+        "Renews organisation contracts that are set to renew automatically",
       category: "Billing",
       manualRun: "inline",
     },
@@ -528,6 +591,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Auto-complete appointments",
       description: "Move finished sessions to completed after they end",
+      operatorDescription: "Marks sessions as completed after they end",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -589,9 +653,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin drain-admin-run-requests
   "drain-admin-run-requests": {
     meta: {
-      title: "Drain admin run requests",
+      title: "Retry run requests",
       description:
         "Retry admin Run-now requests whose dispatch was lost or whose run crashed",
+      operatorDescription:
+        "Retries a Run now request that did not start or did not finish",
       category: "Reconciliation",
       manualRun: "inline",
     },
@@ -623,6 +689,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Create payout batch",
       description: "Mint the weekly consultant and organisation payout batch",
+      operatorDescription:
+        "Creates the weekly payouts for experts and organisations",
       category: "Payouts",
       manualRun: "after",
     },
@@ -650,6 +718,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           orgPayoutsCreated: r.org.payoutsCreated,
           failed: r.failed,
           remaining: r.remaining,
+          notice: r.notice,
         }),
         status: (r) => statusFor(r, r.failed > 0),
         items: (r) => ({
@@ -662,8 +731,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin detect-consultant-no-shows
   "detect-consultant-no-shows": {
     meta: {
-      title: "Detect consultant no-shows",
+      title: "Detect expert no-shows",
       description: "Propose a no-show on sessions the consultant never joined",
+      operatorDescription:
+        "Flags sessions the expert never joined as a possible no-show",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -700,8 +771,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin drain-webhook-outbox
   "drain-webhook-outbox": {
     meta: {
-      title: "Drain webhook outbox",
+      title: "Deliver organisation webhooks",
       description: "Deliver queued organisation webhooks",
+      operatorDescription: "Delivers queued webhooks to organisations",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -734,8 +806,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin drain-notification-outbox
   "drain-notification-outbox": {
     meta: {
-      title: "Drain notification outbox",
+      title: "Send in-app notifications",
       description: "Relay queued notifications to Novu",
+      operatorDescription: "Sends queued in-app notifications",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -759,6 +832,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           sent: r.sent,
           retried: r.retried,
           deadLettered: r.deadLettered,
+          expired: r.expired,
           errors: r.errors.length,
         }),
         status: (r) => (r.errors.length > 0 ? 500 : 200),
@@ -770,9 +844,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin novu-step-failure-probe
   "novu-step-failure-probe": {
     meta: {
-      title: "Novu step failure probe",
+      title: "Failed in-app notifications check",
       description:
         "Read Novu's activity feed for in-app steps that failed after acceptance and dead-letter them for review",
+      operatorDescription:
+        "Finds in-app notifications that failed after they were accepted, and lists them for review",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -807,6 +883,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Dunning",
       description: "Chase overdue organisation invoices",
+      operatorDescription:
+        "Sends overdue notices and reminders for unpaid organisation invoices",
       category: "Billing",
       manualRun: "inline",
     },
@@ -835,6 +913,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire contracts",
       description: "End organisation contracts past their term",
+      operatorDescription:
+        "Ends organisation contracts that have passed their term",
       category: "Billing",
       manualRun: "inline",
     },
@@ -860,37 +940,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin expire-event-channels
-  "expire-event-channels": {
-    meta: {
-      title: "Expire event channels",
-      description: "Queue ended event and dormant conversation cleanup",
-      category: "Messaging",
-      manualRun: "inline",
-    },
-    idle: {
-      alwaysRun:
-        "Due three times a day in its window; a probe would save at most 90 calls a month.",
-    },
-    build: () =>
-      cleanupRoute({
-        job: "expire-event-channels",
-        run: async () => {
-          const { dispatchBackgroundJob } =
-            await import("@/lib/cron/dispatch-background");
-          return dispatchBackgroundJob("expire-event-channels");
-        },
-        status: () => 202,
-        failureMessage: "Stream lifecycle dispatch failed",
-      }),
-  },
-
   // @cleanup-twin expire-recordings
   "expire-recordings": {
     meta: {
       title: "Expire recordings",
       description:
         "Queue recording retention, expiry notices, abandoned upload and recordings bucket cleanup",
+      operatorDescription:
+        "Removes recordings past their retention period, sends expiry notices and clears abandoned uploads",
       category: "Recordings",
       manualRun: "inline",
     },
@@ -916,6 +973,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire onboarding drafts",
       description: "Delete abandoned onboarding drafts",
+      operatorDescription: "Deletes abandoned onboarding drafts",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -944,6 +1002,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire referral credits",
       description: "Post breakage for expired referral credits",
+      operatorDescription: "Writes off referral credits that have expired",
       category: "Earnings",
       manualRun: "inline",
     },
@@ -977,6 +1036,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Expire stale requests",
       description:
         "Expire unanswered requests and refund approved requests that were never scheduled",
+      operatorDescription:
+        "Expires booking requests nobody answered, and refunds approved requests that were never scheduled",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -1030,6 +1091,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire unpaid trials",
       description: "Cancel paid trials whose pay window ended unpaid",
+      operatorDescription: "Cancels paid trials that were not paid for in time",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -1062,6 +1124,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Expire collaborator invites",
       description:
         "Expire collaborator invitations nobody answered, and remind each invitee once before theirs lapses",
+      operatorDescription:
+        "Expires collaborator invitations nobody answered, after one reminder to the invitee",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1095,6 +1159,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "GST outward register",
       description:
         "Heal missing tax invoices and export the monthly GST outward register",
+      operatorDescription:
+        "Creates missing tax invoices and exports the monthly GST outward register",
       category: "Compliance",
       manualRun: "inline",
     },
@@ -1131,6 +1197,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Subscription invoices",
       description: "Generate due organisation subscription invoices",
+      operatorDescription:
+        "Issues organisation subscription invoices when they fall due",
       category: "Billing",
       manualRun: "inline",
     },
@@ -1161,6 +1229,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Handle stuck payouts",
       description:
         "Query the gateway for payouts stuck in processing and settle or retry them",
+      operatorDescription:
+        "Asks the payment gateway about payouts stuck in processing, and settles or retries them",
       category: "Payouts",
       manualRun: "inline",
     },
@@ -1187,6 +1257,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           retriedCount: r.retriedCount,
           failedCount: r.failedCount,
+          notice: r.notice,
         }),
         failureMessage: "Failed to handle stuck payouts",
       }),
@@ -1195,9 +1266,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin heal-consumer-invoices
   "heal-consumer-invoices": {
     meta: {
-      title: "Heal consumer invoices",
+      title: "Create missing tax invoices",
       description:
         "Mint missing consumer tax invoices for captured, unrefunded payments",
+      operatorDescription:
+        "Creates tax invoices that are missing for paid, unrefunded payments",
       category: "Billing",
       manualRun: "inline",
     },
@@ -1226,6 +1299,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "IRP uploader",
       description: "Register pending e-invoices with the government portal",
+      operatorDescription:
+        "Registers pending e-invoices with the government invoice portal",
       category: "Compliance",
       manualRun: "inline",
     },
@@ -1255,6 +1330,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "MSME payment alerts",
       description:
         "Send the daily digest of MSME vendor payments nearing the statutory deadline",
+      operatorDescription:
+        "Sends the daily list of MSME vendor payments nearing their legal deadline",
       category: "Compliance",
       manualRun: "inline",
     },
@@ -1274,12 +1351,41 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
+  // @cleanup-twin large-action-digest
+  "large-action-digest": {
+    meta: {
+      title: "Large-action digest",
+      description:
+        "Email the admins the previous IST day's large money actions from the ops log, once per admin and day",
+      operatorDescription:
+        "Emails the admins yesterday's large money actions; rerun a failed run the same day, as the next run covers only the next day",
+      category: "Alerts",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun: "Due once a day; it reads one day of the ops log.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "large-action-digest",
+        run: async () => {
+          const { runLargeActionDigest } =
+            await import("@/lib/backoffice/large-action-digest");
+          return runLargeActionDigest();
+        },
+        status: (r) => statusFor({}, r.failed > 0),
+        items: (r) => ({ processed: r.sent }),
+        failureMessage: "Failed to send the large-action digest",
+      }),
+  },
+
   // @cleanup-twin ops-digest
   "ops-digest": {
     meta: {
       title: "Daily ops digest",
       description:
         "Email the daily operations digest to the observability inbox, then ping its Better Stack heartbeat",
+      operatorDescription: "Emails the daily operations summary to the team",
       category: "Alerts",
       manualRun: "inline",
     },
@@ -1309,6 +1415,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Process data exports",
       description: "Build queued data export files",
+      operatorDescription: "Builds the data export files people have requested",
       category: "Compliance",
       manualRun: "inline",
     },
@@ -1343,6 +1450,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Process payouts",
       description:
         "Disburse approved consultant and organisation payouts through RazorpayX",
+      operatorDescription:
+        "Sends approved payouts to experts and organisations",
       category: "Payouts",
       manualRun: "after",
     },
@@ -1356,10 +1465,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         run: async (req) => {
           const { runProcessPayouts } =
             await import("@/lib/payments/payouts/scheduled-runs");
-          // An admin-started run skips payouts that same admin approved.
           return runProcessPayouts({
             limit: parseLimitParamOrDefault(req, MAX_PAYOUT_DISBURSEMENTS),
-            triggeredByUserId: adminActorId(),
           });
         },
         summarize: (r) => ({
@@ -1368,9 +1475,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           processed: r.processed,
           orgAdvanced: r.orgAdvanced,
           orgErrors: r.orgErrors,
+          retriesMinted: r.retriesMinted,
+          retryFailures: r.retryFailures,
           notice: r.notice,
         }),
-        status: (r) => statusFor(r, r.failed > 0 || r.orgErrors > 0),
+        status: (r) =>
+          statusFor(r, r.failed > 0 || r.orgErrors > 0 || r.retryFailures > 0),
         failureMessage: "Failed to process payouts",
       }),
   },
@@ -1381,6 +1491,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Prune audit logs",
       description:
         "Remove organisation and console audit rows (8 years money, 2 years other), booking history 3 years after a terminal booking and ledger reports past 2 years; null referral request signals 180 days after a terminal referral and payer hashes 2 years after capture",
+      operatorDescription:
+        "Deletes audit and booking history once its retention period has passed",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1418,6 +1530,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Prune job history",
       description:
         "Remove no-op job runs past 14 days and other runs past 180, close stranded runs, and prune admin run requests, messaging, export, cookie, meeting presence and settled Stream revocation rows",
+      operatorDescription:
+        "Deletes old job run history and other expired housekeeping records",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1477,6 +1591,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Purge unverified users",
       description: "Delete accounts that never verified their email",
+      operatorDescription: "Deletes accounts that never verified their email",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1508,6 +1623,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Reconcile disputes",
       description:
         "Sync dispute status with Razorpay, track urgent deadlines and import disputes the database does not hold",
+      operatorDescription:
+        "Updates dispute statuses from the payment gateway, tracks response deadlines and imports disputes we do not hold yet",
       category: "Disputes",
       manualRun: "inline",
     },
@@ -1549,6 +1666,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Purge deleted documents",
       description:
         "Tombstone session documents past retention, then purge tombstones past the grace window",
+      operatorDescription:
+        "Deletes session documents past their retention period, after a grace period",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1593,6 +1712,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Reconcile document storage",
       description:
         "Find orphaned and missing files in Supabase storage, and sweep orphaned public images",
+      operatorDescription:
+        "Finds stored files with no record and records with no file, and removes unused public images",
       category: "Reconciliation",
       manualRun: "inline",
     },
@@ -1646,6 +1767,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Reconcile gateway settlements",
       description:
         "Post gateway fees and settlements from the Razorpay settlement report",
+      operatorDescription:
+        "Records gateway fees and settlements from the payment gateway's settlement report",
       category: "Reconciliation",
       manualRun: "inline",
     },
@@ -1690,6 +1813,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Reconcile ledgers",
       description:
         "Compare ledger balances with cached balances and freeze drifted wallets",
+      operatorDescription:
+        "Checks that ledger totals match stored balances, and freezes any wallet that does not match",
       category: "Reconciliation",
       manualRun: "inline",
     },
@@ -1776,6 +1901,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile occurrence availability",
       description: "Clear stale tentative flags and detect double bookings",
+      operatorDescription:
+        "Clears stale holds on time slots and looks for double bookings",
       category: "Reconciliation",
       manualRun: "inline",
     },
@@ -1808,6 +1935,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile orphaned confirmations",
       description: "Re-drive captured payments whose confirmation never landed",
+      operatorDescription:
+        "Confirms bookings for payments that were captured but never confirmed",
       category: "Payments",
       manualRun: "inline",
     },
@@ -1833,13 +1962,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           scanned: r.scanned,
           confirmed: r.confirmed,
           stillBlocked: r.stillBlocked,
-          channelsEnsured: r.channelsEnsured,
-          channelsFailed: r.channelsFailed,
-          channelsSkipped: r.channelsSkipped,
-          channelBuyerOps: r.channelBuyerOps,
-          channelsDeferred: r.channelsDeferred,
         }),
-        status: (r) => statusFor(r, r.channelsFailed > 0),
+        status: (r) => statusFor(r),
         failureMessage: "Failed to reconcile orphaned confirmations",
       }),
   },
@@ -1847,8 +1971,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin reconcile-orphaned-payments
   "reconcile-orphaned-payments": {
     meta: {
-      title: "Heal orphaned payments",
+      title: "Fix payments with no booking",
       description: "Link, refund or escrow succeeded payments with no booking",
+      operatorDescription:
+        "Links successful payments that have no booking to one, or refunds or holds them",
       category: "Payments",
       manualRun: "inline",
     },
@@ -1889,6 +2015,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Recover missing recordings",
       description: "Queue recovery of missing recording webhook deliveries",
+      operatorDescription:
+        "Recovers session recordings whose completion notice was missed",
       category: "Recordings",
       manualRun: "inline",
     },
@@ -1914,6 +2042,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Recover invoice payments",
       description: "Recover captured invoice orders after missed webhooks",
+      operatorDescription:
+        "Marks organisation invoices as paid when the payment was captured but its confirmation never arrived",
       category: "Billing",
       manualRun: "inline",
     },
@@ -1943,6 +2073,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Reconcile payment status",
       description:
         "Query Razorpay for the actual status of stale pending payments and of orders closed in the last 72 hours",
+      operatorDescription:
+        "Asks the payment gateway for the real status of payments still pending and of recently closed orders",
       category: "Payments",
       manualRun: "inline",
     },
@@ -1995,6 +2127,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile payout status",
       description: "Sync pending and processing payout status with RazorpayX",
+      operatorDescription:
+        "Updates pending and processing payouts from the payment gateway",
       category: "Payouts",
       manualRun: "inline",
     },
@@ -2034,6 +2168,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Reconcile pending refunds",
       description:
         "Sync pending refund status with Razorpay and import gateway refunds the database does not hold",
+      operatorDescription:
+        "Updates pending refunds from the payment gateway and imports refunds made at the gateway",
       category: "Refunds",
       manualRun: "inline",
     },
@@ -2070,6 +2206,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile ended sessions",
       description: "Recover overdue meeting end and presence state",
+      operatorDescription:
+        "Records the end of video meetings still marked open more than an hour after their session ended, unless people are still in the call",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -2099,6 +2237,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Release earnings",
       description: "Move held earnings to ready after the hold period",
+      operatorDescription:
+        "Makes held earnings available for payout after the hold period",
       category: "Earnings",
       manualRun: "inline",
     },
@@ -2135,6 +2275,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Expire reschedule proposals",
       description:
         "Lapse reschedule proposals nobody answered and restore the original time",
+      operatorDescription:
+        "Lapses reschedule proposals nobody answered and keeps the original time",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -2171,6 +2313,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Retry owed refunds",
       description:
         "Re-drive auto-refunds the capture webhook could not complete",
+      operatorDescription:
+        "Retries automatic refunds that did not go through the first time",
       category: "Refunds",
       manualRun: "inline",
     },
@@ -2216,6 +2360,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Recover standalone purchases",
       description:
         "Settle digital product purchases whose capture never arrived; fail empty orders after 24 hours",
+      operatorDescription:
+        "Completes digital product purchases whose payment confirmation never arrived, and fails unpaid orders after 24 hours",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2257,6 +2403,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Digital product storage",
       description:
         "Delete superseded, rejected and abandoned product files and bucket objects no row names",
+      operatorDescription:
+        "Deletes replaced, rejected and abandoned product files, and stored files no product uses",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -2292,6 +2440,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Product review reminders",
       description:
         "Tell each buyer once that they can rate a product they opened 5 to 30 days ago and have not reviewed",
+      operatorDescription:
+        "Invites each buyer once to rate a product they opened 5 to 30 days ago",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -2327,8 +2477,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin drain-email-outbox
   "drain-email-outbox": {
     meta: {
-      title: "Drain email outbox",
-      description: "Resend emails whose delivery failed",
+      title: "Retry failed emails",
+      description:
+        "Resend emails whose delivery failed and send queued newsletter campaigns",
+      operatorDescription:
+        "Retries emails that failed to send and sends newsletter campaigns",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -2356,6 +2509,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           batchesSent: r.batchesSent,
           batchesRetried: r.batchesRetried,
           batchesDeadLettered: r.batchesDeadLettered,
+          campaignsSent: r.campaigns.sent,
+          campaignsSkipped: r.campaigns.skipped,
+          campaignsFinished: r.campaigns.finished,
           errors: r.errors.length,
         }),
         status: (r) => (r.errors.length > 0 ? 500 : 200),
@@ -2367,8 +2523,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin drain-vendor-revocations
   "drain-vendor-revocations": {
     meta: {
-      title: "Drain vendor revocations",
+      title: "Retry chat moderation",
       description: "Re-apply chat moderation writes that failed at Stream",
+      operatorDescription:
+        "Retries chat moderation actions that did not reach the chat service",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -2405,43 +2563,55 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin reconcile-stream-memberships
-  "reconcile-stream-memberships": {
+  // @cleanup-twin reconcile-chat-channels
+  "reconcile-chat-channels": {
     meta: {
-      title: "Reconcile chat memberships",
-      description: "Align Stream channel members with database access",
+      title: "Reconcile chat channels",
+      description:
+        "Fold chat dirty marks, then align due Stream channels with the database",
+      operatorDescription:
+        "Keeps every chat's members, read-only state and deletion in line with bookings, collaborators and organisations",
       category: "Messaging",
       manualRun: "inline",
     },
     idle: {
-      alwaysRun:
-        "Compares Stream channel members with database access; vendor state.",
+      hasWork: async (db, now, outOfTime) => {
+        const { hasChatChannelWork } =
+          await import("@/lib/stream/chat-channel/reconcile");
+        return hasChatChannelWork(db, now, outOfTime);
+      },
     },
     build: () =>
       cleanupRoute({
-        job: "reconcile-stream-memberships",
+        job: "reconcile-chat-channels",
         run: async (req, { startedAt }) => {
-          const { reconcileStreamMemberships, DEFAULT_CHANNELS_PER_RUN } =
-            await import("@/lib/stream/membership-reconciler");
-          return reconcileStreamMemberships({
-            limit: parseLimitParamOrDefault(req, DEFAULT_CHANNELS_PER_RUN),
+          const { reconcileChatChannels, DEFAULT_CHAT_CHANNELS_PER_RUN } =
+            await import("@/lib/stream/chat-channel/reconcile");
+          return reconcileChatChannels({
+            limit: parseLimitParamOrDefault(req, DEFAULT_CHAT_CHANNELS_PER_RUN),
             startedAt,
           });
         },
         summarize: (r) => ({
-          channelsScanned: r.channelsScanned,
-          channelsSkipped: r.channelsSkipped,
-          channelsSkippedSuspicious: r.channelsSkippedSuspicious,
+          marksFolded: r.marksFolded,
+          rowsCreated: r.rowsCreated,
+          rowsReconciled: r.rowsReconciled,
+          rowsFailed: r.rowsFailed,
+          rowsBraked: r.rowsBraked,
+          membersAdded: r.membersAdded,
           membersRemoved: r.membersRemoved,
-          failures: r.failures,
-          checkpoint: r.checkpoint,
+          channelsFrozen: r.channelsFrozen,
+          channelsUnfrozen: r.channelsUnfrozen,
+          channelsPurged: r.channelsPurged,
+          purgesPending: r.purgesPending,
+          stopped: r.stopped ?? null,
         }),
-        status: (r) => (r.failures > 0 ? 207 : 200),
+        status: (r) => (r.rowsFailed > 0 ? 207 : 200),
         items: (r) => ({
-          processed: r.channelsScanned,
-          errors: r.failures,
+          processed: r.rowsReconciled,
+          errors: r.rowsFailed,
         }),
-        failureMessage: "Failed to reconcile Stream channel memberships",
+        failureMessage: "Failed to reconcile chat channels",
       }),
   },
 
@@ -2451,6 +2621,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Sentry ingest canary",
       description:
         "Read Sentry's error outcomes for the last day and alert by email and Better Stack on rejections",
+      operatorDescription:
+        "Checks that error reports are being accepted, and alerts the team when they are rejected",
       category: "Alerts",
       manualRun: "inline",
     },
@@ -2522,6 +2694,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Settle cancelled sessions",
       description: "Refund cancelled class sessions not made up within 14 days",
+      operatorDescription:
+        "Refunds cancelled class sessions that were not made up within 14 days",
       category: "Refunds",
       manualRun: "inline",
     },
@@ -2560,6 +2734,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Maintenance booking remediation",
       description:
         "Process one explicitly confirmed booking cancellation; held until maintenance ends",
+      operatorDescription:
+        "Cancels the bookings an admin confirmed for a maintenance window, one per run, with their refunds and notices, once maintenance is off",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -2589,6 +2765,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Settle platform incidents",
       description:
         "Void and refund the sessions of a declared platform incident",
+      operatorDescription:
+        "Voids and refunds the sessions affected by a declared platform incident",
       category: "Refunds",
       manualRun: "inline",
     },
@@ -2630,6 +2808,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Settle invoice accruals",
       description: "Roll the month's organisation accruals into invoices",
+      operatorDescription:
+        "Rolls each organisation's charges for the month into an invoice",
       category: "Billing",
       manualRun: "inline",
     },
@@ -2663,9 +2843,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin stream-control-plane-drift
   "stream-control-plane-drift": {
     meta: {
-      title: "Stream configuration drift",
+      title: "Video and chat setup check",
       description:
         "Check Stream app settings against the expected configuration",
+      operatorDescription:
+        "Checks that the video and chat service is set up as expected",
       category: "Alerts",
       manualRun: "inline",
     },
@@ -2690,6 +2872,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           drifted: r.drifted,
           findings: r.findings.length,
+          plannedRemovals: r.plannedRemovals.length,
           unverified: r.unverified.length,
         }),
         // Drift is already reported once to Sentry by the detector; 207 only marks the run.
@@ -2702,9 +2885,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin stream-sync
   "stream-sync": {
     meta: {
-      title: "Sync Stream users",
+      title: "Video and chat accounts check",
       description:
         "Queue a comparison of Stream principals against database ownership",
+      operatorDescription:
+        "Deletes chat accounts that have no matching user or belong to an erased user, and removes contact details from the rest",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -2730,8 +2915,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   // @cleanup-twin support-sla-sweep
   "support-sla-sweep": {
     meta: {
-      title: "Support SLA sweep",
+      title: "Support deadline notices",
       description: "Stage support SLA and dispute deadline notices",
+      operatorDescription:
+        "Sends notices when a support case or a dispute is close to its deadline",
       category: "Support",
       manualRun: "inline",
     },
@@ -2781,6 +2968,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Abandoned overage charges",
       description: "Write off member overage charges nobody paid",
+      operatorDescription: "Writes off member overage charges nobody paid",
       category: "Billing",
       manualRun: "inline",
     },
@@ -2810,6 +2998,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Orphaned top-up captures",
       description:
         "Credit wallet top-ups whose capture never reached the wallet, only as Razorpay recorded it",
+      operatorDescription:
+        "Credits wallet top-ups that were paid but never reached the wallet, only when the payment gateway's record matches the top-up",
       category: "Billing",
       manualRun: "inline",
     },
@@ -2853,6 +3043,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Stuck webhook events",
       description:
         "Re-drive inbound webhook events left unprocessed or transiently failed",
+      operatorDescription:
+        "Retries incoming webhook events that were not processed",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2890,6 +3082,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Verification housekeeping",
       description:
         "Remove unlinked verification uploads and decided verifications' documents after 180 days, and expire stale verification state",
+      operatorDescription:
+        "Deletes unused verification uploads and old verification documents, and expires stale verification requests",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -2929,6 +3123,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Sync payment earnings",
       description: "Create missing earnings records for succeeded payments",
+      operatorDescription:
+        "Creates earnings records that are missing for successful payments",
       category: "Earnings",
       manualRun: "inline",
     },
@@ -2962,6 +3158,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Time out member overages",
       description: "Fail member overage charges past their payment window",
+      operatorDescription:
+        "Fails member overage charges that were not paid in time",
       category: "Billing",
       manualRun: "inline",
     },
@@ -2989,6 +3187,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "TDS return draft",
       description: "Export the quarterly 26Q TDS return draft",
+      operatorDescription: "Exports the quarterly TDS return draft (Form 26Q)",
       category: "Compliance",
       manualRun: "inline",
     },
@@ -3023,6 +3222,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Release tentative slots",
       description: "Release slots held for abandoned booking flows",
+      operatorDescription:
+        "Releases time slots held by booking attempts that were abandoned",
       category: "Appointments",
       manualRun: "inline",
     },
@@ -3057,6 +3258,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Copy recordings",
       description: "Queue the next session recording for permanent storage",
+      operatorDescription: "Copies session recordings into permanent storage",
       category: "Recordings",
       manualRun: "inline",
     },
@@ -3086,6 +3288,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Vest referral credits",
       description: "Vest qualifying referral credits",
+      operatorDescription:
+        "Makes referral credits available once the referral qualifies",
       category: "Earnings",
       manualRun: "inline",
     },
@@ -3124,6 +3328,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Wallet low balance",
       description:
         "Warn organisations whose wallet balance fell below their floor",
+      operatorDescription:
+        "Warns organisations when their wallet balance falls below their set minimum",
       category: "Billing",
       manualRun: "inline",
     },
@@ -3151,6 +3357,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       title: "Wind down organisations",
       description:
         "Queue Stream access and recording cleanup for deactivated organisations",
+      operatorDescription:
+        "Removes chat and video access and cleans up recordings for deactivated organisations",
       category: "Cleanup",
       manualRun: "inline",
     },

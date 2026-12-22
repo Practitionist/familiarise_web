@@ -155,7 +155,12 @@ export function ClassPatternScheduler({
     startUtc: previewStart,
     endUtc: previewEnd,
     timezone: zone,
-    event: { classId, moving: mode === "retime" },
+    // A new plan replaces the class's saved sessions, so their times stay open to it.
+    event: {
+      classId,
+      moving: mode === "retime",
+      replanning: mode === "schedule" && hasSessions,
+    },
     keepPrevious: true,
     enabled: starts.length > 0,
   });
@@ -170,6 +175,7 @@ export function ClassPatternScheduler({
         label: "Checked when you save",
         blocking: false,
         outside: false,
+        outsideCoHost: false,
       };
     }
     const [option] = singleSessionOptions({
@@ -185,6 +191,7 @@ export function ClassPatternScheduler({
         label: "Checked when you save",
         blocking: false,
         outside: false,
+        outsideCoHost: false,
       };
     }
     return {
@@ -192,9 +199,12 @@ export function ClassPatternScheduler({
       label: SINGLE_SESSION_STATE_LABEL[option.state],
       blocking: !option.selectable,
       outside: option.state === "outside-hours",
+      outsideCoHost: option.state === "outside-cohost-hours",
     };
   });
-  const busyCount = labelled.filter((row) => row.blocking).length;
+  const blockedCount = labelled.filter((row) => row.blocking).length;
+  const coHostCount = labelled.filter((row) => row.outsideCoHost).length;
+  const busyCount = blockedCount - coHostCount;
   const outsideCount = labelled.filter((row) => row.outside).length;
   const short = !problem && starts.length < totalSessions;
 
@@ -224,7 +234,7 @@ export function ClassPatternScheduler({
               body: JSON.stringify({
                 isAuto: false,
                 slots: sessionAtoms(starts, sessionMinutes),
-                // A host may run a class outside their published hours.
+                // Waives the host's own published hours, never a co-host's.
                 override: true,
                 ...(hasSessions ? {} : { initialAllocation: true }),
               }),
@@ -240,6 +250,8 @@ export function ClassPatternScheduler({
             body.error ?? body.message ?? "Check the times and try again.",
           variant: "destructive",
         });
+        // The preview was read before whatever the server refused.
+        void availability.refetch();
         return;
       }
       toast({
@@ -357,7 +369,7 @@ export function ClassPatternScheduler({
       </div>
 
       <div className="rounded-md border">
-        <div className="flex items-center justify-between border-b px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 border-b px-3 py-2 text-sm">
           <span className="font-medium">
             {problem
               ? PATTERN_PROBLEM_COPY[problem]
@@ -366,6 +378,12 @@ export function ClassPatternScheduler({
           {busyCount > 0 && (
             <span className="text-xs text-destructive">
               {busyCount} clash with your calendar — change those days or times
+            </span>
+          )}
+          {coHostCount > 0 && (
+            <span className="text-xs text-destructive">
+              {coHostCount} outside a co-host&apos;s hours — change those days
+              or times
             </span>
           )}
         </div>
@@ -434,7 +452,7 @@ export function ClassPatternScheduler({
               Boolean(problem) ||
               Boolean(collision) ||
               short ||
-              busyCount > 0
+              blockedCount > 0
             }
           >
             {saving ? (

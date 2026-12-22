@@ -188,6 +188,8 @@ model User {
   supportRecommendationDecisions SupportFinancialRecommendation[] @relation("SupportRecommendationDecider")
   supportAttachments             SupportCaseAttachment[]
   supportChatAccessGranted       SupportCaseChatAccess[]          @relation("SupportChatAccessGrantor")
+  chatChannelsAsLow              ChatChannel[]                    @relation("ChatChannelUserLow")
+  chatChannelsAsHigh             ChatChannel[]                    @relation("ChatChannelUserHigh")
 
   @@index([role])
   @@index([erasedAt])
@@ -441,6 +443,7 @@ model SupportCase {
   moderationReportId         String?                          @unique @db.Uuid
   moderationReport           ModerationReport?                @relation(fields: [moderationReportId], references: [id], onDelete: SetNull)
 
+  payoutAccountsAwaitingEvidence PayoutAccount[] @relation("PayoutAccountEvidenceCase")
   subjects SupportCaseSubject[]
   messages SupportCaseMessage[]
   events   SupportCaseEvent[]
@@ -619,6 +622,7 @@ model SupportCaseAttachment {
   completedAt       DateTime?                   @db.Timestamptz(3)
   deletedAt         DateTime?                   @db.Timestamptz(3)
   createdAt         DateTime                    @default(now()) @db.Timestamptz(3)
+  payoutAccounts    PayoutAccount[]
 
   @@index([caseId])
   @@index([messageId])
@@ -752,7 +756,7 @@ model AppointmentFeedback {
   // #1550 — the consultant on the rated call (or the plan's, for a whole-
   // appointment rating), so the org rollup groups without a join.
   expertProfileId      String? @db.Uuid
-  // #1580 — the PRESENTER collaborator on the rated call's plan, if any.
+  // Neither written nor read; a contract migration drops it once no deploy writes it.
   coPresenterProfileId String? @db.Uuid
 
   // Kept alongside the occurrence: the org quality aggregate and every appointment-
@@ -1298,6 +1302,8 @@ model Organization {
 
   // Rotate examined accrual rollups without changing organization aging.
   lastAccrualRollupAt DateTime? @db.Timestamptz(3)
+
+  chatChannels ChatChannel[] @relation("ChatChannelByOrg")
 
   @@index([status])
   @@index([canSponsor, canHost])
@@ -2226,6 +2232,8 @@ model OrganizationPayout {
   platformApprovalRequiredAt DateTime? @db.Timestamptz(3)
   /// A Familiarise hold: processing never sends this payout while set.
   platformHeldAt             DateTime? @db.Timestamptz(3)
+  /// When its latest gateway request started, marked after the stop switch was read under the send-start lock.
+  sendStartedAt              DateTime? @db.Timestamptz(3)
 
   /// A1: live RazorpayX submission response.
   /// `gatewayPayoutId` is the RazorpayX payout id. UTR — Unique Transaction Reference; the bank/RBI
@@ -2236,6 +2244,10 @@ model OrganizationPayout {
   gatewayPayoutId    String? @unique
   gatewayUtr         String?
   gatewayResponseRaw Json?
+  /// RazorpayX's last reported status, set only forward in RazorpayX's own order; null until it answers.
+  gatewayStatus   GatewayPayoutStatus?
+  /// When this row moved into `gatewayStatus`; a repeated report of the same status leaves it.
+  gatewayStatusAt DateTime? @db.Timestamptz(3)
 
   /// C1 (PR-4) refund clawback — when an OrganizationEarnings already
   /// rolled into this payout is later refunded. Netted from the org's next
@@ -2896,6 +2908,7 @@ enum LedgerAccountKind {
   GATEWAY_CLEARING // PG captures the gateway holds for us until it settles them to CASH
   GATEWAY_FEE // expense: the gateway's fee net of its GST
   GST_INPUT_CREDIT // asset: GST charged on the gateway fee, claimable as input tax credit
+  EXPERT_DEBT_WRITE_OFF // expense: an expert's debt the platform cancelled
 }
 
 // #778 §B — typed txn kind (was free String). A typo ("BOOKNG") silently broke
@@ -2943,6 +2956,7 @@ enum LedgerTransactionKind {
   GATEWAY_FEE // the gateway's fee and its GST on one capture, out of GATEWAY_CLEARING
   GATEWAY_SETTLEMENT // one settlement's net moved from GATEWAY_CLEARING to CASH
   WALLET_ADJUSTMENT // an operator's signed wallet correction, against PLATFORM_PROMO or PLATFORM_FEE
+  EXPERT_DEBT // an expert's repayment of a debt, or its write-off, against EXPERT_RECEIVABLE
 }
 
 model LedgerEntry {
@@ -3005,6 +3019,10 @@ enum GatewaySettlementMatchKind {
   DISPUTE
   TOPUP
   INVOICE
+  /// matchedId is a ParkedCapture row: a capture held with no order to apply it to.
+  PARKED_CAPTURE
+  /// matchedId is a ParkedCaptureRefund row.
+  PARKED_CAPTURE_REFUND
   NONE
 }
 
@@ -3108,10 +3126,8 @@ model DataBreach {
   @@index([detectedAt])
 }
 
-/// DPDP Rule 13 grievance intake (#701, minimal). A data principal files a
-/// grievance; ops sees it via a recorded system event and works it manually.
-/// The redressal SLA workflow (assignment, response deadlines, closure audit)
-/// is deferred — this row is the durable intake record.
+/// No longer written: a privacy complaint is a PRIVACY_COMPLAINT SupportCase.
+/// Existing rows stay readable (data export, erasure) until a contract migration drops the table.
 model DpdpGrievance {
   id          String          @id @default(uuid(7)) @db.Uuid
   userId      String @db.Uuid
@@ -3142,20 +3158,24 @@ model ExpertProfile {
   description String?   @db.Text
   experience  Float?
 
-  // #1300 — stamped by every recompute; a drift audit, since a score only moves on a review mutation (#1566).
+  // When the score was last computed; the nightly catch-up compares it with later refunds and disputes.
   ratingAggregatedAt DateTime? @db.Timestamptz(3)
 
-  // #1300 — TWO published scores, never blended. NULL = suppressed: fewer rated
-  // clients/events than the floor in lib/reviews.ts, so one review cannot define a
-  // new consultant. Public reads sort on these with `nulls: "last"`.
-  // See docs/reviews/02-two-track-scoring.md.
-  publishedRatingOneToOne Float?
-  publishedRatingGroup    Float?
+  // The published score: the mean of one vote per distinct counted reviewer, NULL below
+  // MIN_DISTINCT_REVIEWERS (lib/reviews.ts). See docs/reviews/02-single-review-score.md.
+  publishedRating     Float?
+  ratedReviewerCount  Int    @default(0)
+  // The SCORING_RULES_VERSION (lib/reviews.ts) the stored score follows; the nightly catch-up recomputes a lower one once.
+  scoringRulesVersion Int    @default(0)
+  // Creation time of the newest live review that counts toward publishedRating, NULL when none;
+  // written by every recompute and read by the "Recently reviewed" sort.
+  lastCountedReviewAt DateTime? @db.Timestamptz(3)
 
-  // The suppression denominators and the "based on N" display: distinct CLIENTS for
-  // 1:1, EVENTS with >= MIN_GROUP_RESPONSES_PER_EVENT responses for group.
-  ratedClientsOneToOne Int @default(0)
-  ratedEventsGroup     Int @default(0)
+  // No longer read or written; a later _contract migration drops them and their indexes.
+  publishedRatingOneToOne Float? @ignore
+  publishedRatingGroup    Float? @ignore
+  ratedClientsOneToOne    Int    @default(0) @ignore
+  ratedEventsGroup        Int    @default(0) @ignore
 
   // New fields for enhanced consultant profile
   headline                    String?                      @db.VarChar(120) // Professional headline, max 120 chars
@@ -3259,6 +3279,9 @@ model ExpertProfile {
   udyamNumber                     String?         @db.VarChar(19)
   writtenAgreementWithFamiliarise Boolean         @default(false)
 
+  /// An administrator paused this expert's payouts: none is minted, approved or sent until it is cleared.
+  payoutsPausedAt DateTime? @db.Timestamptz(3)
+
   // #1778 — learners waiting on one of this consultant's held windows.
   windowBackupInterests WindowBackupInterest[]
 
@@ -3269,9 +3292,8 @@ model ExpertProfile {
   @@index([isVerified])
   @@index([isIndependent])
   @@index([verificationStatus, isIndependent])
-  // #705 — explore sorts and filters on the published score, not the raw mean.
-  // #1300 — for a per-track sort with nulls last; a composite cannot serve a sort on
-  // its trailing column, so two single-column indexes.
+  // Explore sorts and filters on the published score with nulls last.
+  @@index([publishedRating])
   @@index([publishedRatingOneToOne])
   @@index([publishedRatingGroup])
 }
@@ -3449,7 +3471,7 @@ model ExpertReviewRevision {
   /// The version this snapshot WAS, allocated from ConsultantReview.revisionNo in the same transaction.
   revisionNo Int
 
-  /// The superseded values. `rating` is not nullable — a review always had one.
+  /// The superseded values. `rating` is not nullable — a review always had one; erasure clears the text only.
   rating            Int     @db.SmallInt
   reviewDescription String? @db.Text
 
@@ -3607,8 +3629,8 @@ model OpsActionLog {
   @@index([actorUserId, createdAt])
 }
 
-/// A money door above the second-approval threshold, held until a different ADMIN
-/// approves it; one PROPOSED row per (action, target) via the prisma/sql sidecar.
+/// Deprecated: no code writes or reads it; every money door runs on one admin's call.
+/// Kept, with its one-open-row sidecar index, until the next schema reset drops it.
 model OpsActionProposal {
   id                     String                  @id @default(uuid(7)) @db.Uuid
   /// The door's withOpsAction action slug.
@@ -4095,6 +4117,10 @@ model Mentorship {
   /// 7 days later. CHECK 0..2 lives in prisma/sql.
   sessionsReturned Int @default(0)
 
+  /// Sessions the expert dropped back to the plan ("I can't make this
+  /// session"); each moved the plan end 7 days later. CHECK 0..2 in the migration.
+  sessionsDroppedByExpert Int @default(0)
+
   /// Weekly cap and session length frozen at purchase; plan edits never move
   /// them. Null = read the plan (rows sold before the freeze).
   sessionsPerWeek Int?
@@ -4283,10 +4309,15 @@ model WebinarPlan {
   // discovery. Null means live; set means withdrawn, and it is reversible.
   archivedAt DateTime? @db.Timestamptz(3)
 
+  // This plan's score across all its runs, same rule as ExpertProfile.publishedRating.
+  publishedRating    Float?
+  ratedReviewerCount Int    @default(0)
+
   webinars      Webinar[]
   materials     PlanMaterial[]
   collaborators Collaborator[]
   faqs          PlanFaq[]
+  chatChannel   ChatChannel?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -4333,7 +4364,8 @@ model Webinar {
   sharedRecordingsFromId String? @db.Uuid
   sharedRecordingsTo     Webinar[] @relation("WebinarSharedRecordings")
 
-  materials PlanMaterial[]
+  materials   PlanMaterial[]
+  chatChannel ChatChannel?
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz(3)
@@ -4422,10 +4454,15 @@ model ClassPlan {
   // discovery. Null means live; set means withdrawn, and it is reversible.
   archivedAt DateTime? @db.Timestamptz(3)
 
+  // This plan's score across all its runs, same rule as ExpertProfile.publishedRating.
+  publishedRating    Float?
+  ratedReviewerCount Int    @default(0)
+
   classes       Class[]
   materials     PlanMaterial[]
   collaborators Collaborator[]
   faqs          PlanFaq[]
+  chatChannel   ChatChannel?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -4474,7 +4511,8 @@ model Class {
   sharedRecordingsFromId String? @db.Uuid
   sharedRecordingsTo     Class[] @relation("ClassSharedRecordings")
 
-  materials PlanMaterial[]
+  materials   PlanMaterial[]
+  chatChannel ChatChannel?
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz(3)
@@ -4570,10 +4608,14 @@ model NewsletterMailingListMember {
   consentIpHash    String?
   consentUserAgent String?
   // Pseudonymous ConsentArtifact subject written at confirm; read back so a key rotation cannot orphan it.
-  consentSubjectId String?
+  consentSubjectId   String?
+  /// When the pending confirmation was last mailed; a repeat signup inside the cooldown sends none.
+  confirmationSentAt DateTime? @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  campaignRecipients CampaignRecipient[]
 
   // Broadcast hot path: SUBSCRIBED rows ordered by signup.
   @@index([status, createdAt])
@@ -4593,6 +4635,69 @@ enum NewsletterMailingListMemberSource {
   FOOTER
   USE_CASE_PAGE
 
+}
+
+/// One newsletter message; the email job sends it to its recipients once `scheduledAt` is due.
+model Campaign {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  /// Digest of subject and bodies: one message is one campaign, so a later step never re-mails a recipient.
+  contentKey  String         @unique
+  subject     String
+  htmlBody    String         @db.Text
+  textBody    String?        @db.Text
+  /// The broadcast audience filter (`broadcastAudienceSchema`) every step of the campaign uses.
+  audience    Json
+  scheduledAt DateTime       @db.Timestamptz(3)
+  status      CampaignStatus @default(SENDING)
+  finishedAt  DateTime?      @db.Timestamptz(3)
+  /// Actor stamp: the admin who recorded the first step.
+  createdById String         @db.Uuid
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  recipients CampaignRecipient[]
+
+  @@index([status, scheduledAt])
+}
+
+enum CampaignStatus {
+  SENDING
+  FINISHED
+}
+
+/// One member's copy of a campaign; its id is also the id of the `EmailOutbox` row that sends it.
+model CampaignRecipient {
+  id                String                      @id @default(uuid(7)) @db.Uuid
+  campaign          Campaign                    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignId        String                      @db.Uuid
+  // Erasure deletes the member row, and with it the address this row holds.
+  member            NewsletterMailingListMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  memberId          String                      @db.Uuid
+  /// The address at enqueue time.
+  email             String                      @db.VarChar(320)
+  status            CampaignRecipientStatus     @default(QUEUED)
+  skipReason        String?
+  /// The provider's message id, copied from the outbox row once it is sent.
+  providerMessageId String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([campaignId, memberId])
+  @@index([campaignId, status])
+  @@index([memberId])
+  // Retention looks up the few STAGED rows across campaigns.
+  @@index([status])
+}
+
+enum CampaignRecipientStatus {
+  QUEUED
+  /// Its EmailOutbox row exists; the job or the relay sends it.
+  STAGED
+  SENT
+  SKIPPED
+  FAILED
 }
 
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window
@@ -4821,6 +4926,9 @@ model AppointmentParticipant {
 
   // #1819 — sessions this seat paid for; the refund unit is amount / this (null → derived).
   sessionsPurchased Int?
+  /// The class session numbers (`AppointmentOccurrence.ordinal`) this seat was sold, written with
+  /// `sessionsPurchased` at checkout; empty for every row that is not a class seat.
+  sessionsSold Int[] @default([])
 
   /// Who removed this seat (an organiser removal or a conduct removal); a set value blocks a rejoin.
   /// Cleared by compare-and-set when staff, the organiser or an overturn lifts it; Restrict keeps a remover's account from erasing it.
@@ -6025,8 +6133,8 @@ model Payment {
   // Hard delete remains possible only while no money row references this.
   deletedAt            DateTime?      @db.Timestamptz(3)
   expiresAt            DateTime?      @db.Timestamptz(3) // For tracking payment intent expiration
-  capturedAt           DateTime?      @db.Timestamptz(3) // capture time; the 48 h allocate-or-refund clock (null → createdAt)
-  isMockPayment        Boolean        @default(false) // For development: mock payments skip gateway calls
+  capturedAt           DateTime?      @db.Timestamptz(3) // the capture handler's clock, stamped up to the tx timeout before commit, so never a watermark; the 48 h allocate-or-refund clock (null → createdAt)
+  isMockPayment        Boolean        @default(false) // a development mock order; read via isDevelopmentMockPayment, which ignores it on a NONE row
 
   // The country the sale was taxed in (ISO 3166-1 alpha-2); every consumer sale written now is IN, older rows may differ.
   buyerCountry              String? @db.VarChar(2)
@@ -6295,6 +6403,8 @@ model Refund {
   // Polling progress is separate from business modification and aging.
   lastReconciledAt DateTime? @db.Timestamptz(3)
 
+  earningReversals ExpertEarningsReversal[]
+
   @@index([paymentId, status])
   @@index([status, cascadedAt])
   @@index([status, failedNotifiedAt])
@@ -6310,7 +6420,7 @@ enum RefundStatus {
   CANCELLED // Refund cancelled
 }
 
-/// A gateway capture no booking can take, held until an operator refunds it to its source.
+/// A gateway capture no booking or organisation invoice can take, held until an operator refunds it to its source.
 /// One row per gateway payment; its currency and amount never change (prisma/sql/check-constraints.sql).
 model ParkedCapture {
   id               String              @id @default(uuid(7)) @db.Uuid
@@ -6363,6 +6473,7 @@ model ParkedCaptureRefund {
 enum ParkedCaptureReason {
   NO_MATCHING_ORDER
   NOT_INR
+  INVOICE_UNSETTLED // an org-invoice capture that settled no invoice; its finding says why
 }
 
 enum ParkedCaptureStatus {
@@ -6415,6 +6526,8 @@ model Dispute {
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  earningReversals ExpertEarningsReversal[]
 
   @@index([status])
   @@index([dueAt])
@@ -6511,6 +6624,7 @@ model ExpertEarnings {
   expertProfile ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payment           Payment           @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payout            ExpertPayout? @relation(fields: [payoutId], references: [id])
+  reversals         ExpertEarningsReversal[]
 
   // One row per (payment, consultant, role, cycle): the NULLS NOT DISTINCT
   // sidecar unique consultant_earnings_occurrence_key in prisma/sql, not here.
@@ -6518,6 +6632,46 @@ model ExpertEarnings {
   @@index([status, holdUntilAt])
   @@index([payoutId])
   @@index([paymentId])
+}
+
+/// One row per change to an earning's `refundedSharePaise`, written with it in one transaction; append-only.
+/// `refundedTotalPaise` is the earning's total after the row. The rows are complete only when their `amountPaise`
+/// sum to `refundedSharePaise`; the difference was changed with no row (before the rows, or by the previous build).
+/// Guards in migration 20261214100000: `expert_earnings_reversal_append_only`, `expert_earnings_reversal_chained`
+/// (also stamps `payoutId` from the earning) and the CHECKs `expert_earnings_reversal_*`.
+model ExpertEarningsReversal {
+  id                 String               @id @default(uuid(7)) @db.Uuid
+  expertEarningsId   String               @db.Uuid
+  /// The share this change reversed.
+  amountPaise        BigInt
+  /// The earning's `refundedSharePaise` after this change.
+  refundedTotalPaise BigInt
+  /// The status the reversal's compare-and-set pinned: PAID means taken back after payout.
+  fromStatus         EarningStatus
+  /// The earning's payout at that moment, stamped by the insert trigger.
+  payoutId           String?              @db.Uuid
+  cause              EarningReversalCause
+  /// The Refund row of a REFUND or CREDIT_RETURN.
+  refundId           String?              @db.Uuid
+  /// The Dispute row of a CHARGEBACK.
+  disputeId          String?              @db.Uuid
+  createdAt          DateTime             @default(now()) @db.Timestamptz(3)
+
+  expertEarnings ExpertEarnings @relation(fields: [expertEarningsId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  payout         ExpertPayout?  @relation(fields: [payoutId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  refund         Refund?        @relation(fields: [refundId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  dispute        Dispute?       @relation(fields: [disputeId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+
+  @@unique([expertEarningsId, refundedTotalPaise])
+  @@unique([refundId, expertEarningsId])
+  @@unique([disputeId, expertEarningsId])
+}
+
+/// What reversed part of an earning: a refund, a returned credit (a `credits_` Refund row) or a lost chargeback.
+enum EarningReversalCause {
+  REFUND
+  CREDIT_RETURN
+  CHARGEBACK
 }
 
 /// One reason an earning is frozen. An earning is HELD iff it has an active
@@ -6568,7 +6722,7 @@ model ExpertPayout {
   /// An instant payout, minted on request; false = the Monday batch.
   isInstant           Boolean        @default(false)
 
-  // TDS (Tax Deducted at Source) — Section 194J
+  // TDS (Tax Deducted at Source) — Section 194-O
   tdsAmountPaise        BigInt    @default(0) // TDS amount deducted from this payout, in paise
   netAmountPaise        BigInt? // Amount after TDS deduction (amountPaise - tdsAmountPaise), sent to gateway
   tdsRateAppliedBps     Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
@@ -6637,15 +6791,74 @@ model ExpertPayout {
   /// The destination snapshotted at mint; processing sends to exactly this account.
   payoutAccountId String? @db.Uuid
 
+  /// Every risk gate that held this payout for a person at mint, in gate order; never cleared.
+  /// Empty means it was approved automatically or minted before the gates existed.
+  holdGates PayoutHoldGate[] @default([])
+  /// An administrator let this approved payout go out over the day's payout caps (who and when).
+  dailyCapBypassedAt DateTime? @db.Timestamptz(3)
+  dailyCapBypassedBy String?
+  /// The instant its send was admitted under the daily caps, set at the claim; an unstaged claim counts on that IST day only.
+  dailyCapAdmittedAt DateTime? @db.Timestamptz(3)
+  /// When its latest gateway request started, marked after the stop switch and the pause were read under the send-start lock.
+  sendStartedAt      DateTime? @db.Timestamptz(3)
+  /// RazorpayX's last reported status, set only forward in RazorpayX's own order; null until it answers.
+  gatewayStatus   GatewayPayoutStatus?
+  /// When this row moved into `gatewayStatus`; a repeated report of the same status leaves it.
+  gatewayStatusAt DateTime? @db.Timestamptz(3)
+  /// RazorpayX's reason code for a failure it reported (`status_details.reason`); null for a local failure.
+  failureCode     String?
+  /// Who RazorpayX says failed it (`status_details.source`).
+  failureSource   String?
+  /// What the failure means for the earnings and the account; written with `failedAt` in the failing update.
+  failureClass    PayoutFailureClass?
+  failedAt        DateTime? @db.Timestamptz(3)
+  /// 1 for a minted payout; a retry of a transient failure is the next attempt, at most 3 (`expert_payout_attempt_chain`).
+  attempt         Int       @default(1) @db.SmallInt
+  /// The failed payout this one retries; at most one retry per payout.
+  retryOfPayoutId String?   @unique @db.Uuid
+
   expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
+  retryOf           ExpertPayout?        @relation("ExpertPayoutRetry", fields: [retryOfPayoutId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  retriedBy         ExpertPayout?        @relation("ExpertPayoutRetry")
   earnings          ExpertEarnings[]
   tdsRecords        TDSRecord[]
+  earningReversals  ExpertEarningsReversal[]
 
   @@index([expertProfileId, status])
   @@index([batchId])
   @@index([status])
   @@index([createdAt])
+  @@index([tdsDeductedAt])
+}
+
+/// What a payout failure means: the account cannot take money, a retry soon may work, or anything else.
+enum PayoutFailureClass {
+  BAD_ACCOUNT
+  TRANSIENT
+  OTHER
+}
+
+/// Why a minted expert payout waits for a person instead of being approved automatically.
+enum PayoutHoldGate {
+  FIRST_PAYOUT
+  ACCOUNT_CHANGED
+  ABOVE_AUTO_LIMIT
+  THREE_TIMES_LARGEST
+  ABOVE_PAYOUT_CAP
+}
+
+/// RazorpayX's payout statuses, upper-cased; the forward order lives in lib/payments/payouts/gateway-payout-status.ts.
+enum GatewayPayoutStatus {
+  PENDING
+  QUEUED
+  SCHEDULED
+  PROCESSING
+  PROCESSED
+  REVERSED
+  REJECTED
+  CANCELLED
+  FAILED
 }
 
 enum PayoutMethod {
@@ -6674,10 +6887,27 @@ model PayoutAccount {
   razorpayFundAccId       String? @unique
   /// The RazorpayX reverse-penny-drop validation (fav_…) that proved this account; one account per validation.
   fundAccountValidationId String? @unique @db.VarChar(32)
+  /// The validation (fav_…) this account waits on; only that validation's answer is written, and the write clears it.
+  pendingValidationId     String? @db.VarChar(32)
 
-  // Verification
+  /// The one payout gate: the bank validated the account and its name check is MATCHED or APPROVED (`payout_account_verified_name_passed`).
   isVerified Boolean @default(false)
   isDefault  Boolean @default(false)
+
+  /// The holder name the bank registered for this account, from its last successful validation.
+  bankRegisteredName String?
+  /// How closely the bank's name matches the expert's confirmed PAN name, 0 to 100; null when not scored.
+  nameMatchScore     Int?                    @db.SmallInt
+  /// Null until a validation succeeds.
+  nameCheck          PayoutAccountNameCheck?
+  /// The administrator who approved or refused the name, when one did; an actor stamp.
+  nameDecidedById    String?                 @db.Uuid
+  nameDecidedAt      DateTime?               @db.Timestamptz(3)
+  nameDecisionReason String?
+  /// The cheque or statement the approval relied on.
+  nameDocumentId     String?                 @db.Uuid
+  /// The support case the expert opened for this account's document; an approval accepts only a file from it.
+  nameEvidenceCaseId String?                 @db.Uuid
 
   /// Mint skips this account as the default until then; stamped when the default changes.
   payoutsAllowedFromAt DateTime? @db.Timestamptz(3)
@@ -6688,9 +6918,21 @@ model PayoutAccount {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   expertProfile ExpertProfile  @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  nameDocument  SupportCaseAttachment? @relation(fields: [nameDocumentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  nameEvidenceCase SupportCase?        @relation("PayoutAccountEvidenceCase", fields: [nameEvidenceCaseId], references: [id], onUpdate: Cascade, onDelete: SetNull)
   payouts           ExpertPayout[]
 
   @@index([expertProfileId])
+  @@index([nameDocumentId])
+}
+
+/// Whether the bank's holder name matches the expert's confirmed PAN name.
+enum PayoutAccountNameCheck {
+  AWAITING_PAN_NAME
+  MATCHED
+  NEEDS_REVIEW
+  REFUSED
+  APPROVED
 }
 
 enum PayoutAccountType {
@@ -6706,6 +6948,8 @@ model ExpertTaxInfo {
   expertProfileId  String         @unique @db.Uuid
   panEncrypted     Bytes? // AES-256-GCM encrypted PAN. Format: [12B IV][ciphertext][16B auth tag]
   panLast4         String?        @db.VarChar(4) // Cleartext last 4 chars for masked display
+  /// The name the expert states is on the PAN; verifying the PAN attests it as the payout reference name.
+  panHolderName    String?
   isPanVerified      Boolean        @default(false)
   gstin            String? @db.VarChar(15) // GSTIN for registered consultants
   isGstinVerified    Boolean        @default(false)
@@ -7352,6 +7596,23 @@ enum VideoResolution {
   P480  @map("480p")
   P720  @map("720p")
   P1080 @map("1080p")
+}
+
+/// The administrator-set payout controls, one fixed row; a missing row reads as the starting values in
+/// lib/payments/payouts/constants.ts. A NULL cap means no cap.
+model PlatformPayoutConfig {
+  id                    String   @id @default("singleton")
+  /// Stops minting and sending on both payout rails; nothing is rejected.
+  payoutsStopped        Boolean
+  /// An expert payout above this waits for a person; 0 holds every payout.
+  autoApproveLimitPaise BigInt
+  perPayoutCapPaise     BigInt?
+  /// Money first sent on the expert rail per IST day, across all experts.
+  platformDailyCapPaise BigInt?
+  /// Money first sent to one expert per IST day.
+  expertDailyCapPaise   BigInt?
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
 }
 
 enum ReferralStatus {
@@ -8187,6 +8448,8 @@ model EmailOutbox {
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
   @@index([entityRef])
+  // The delivery webhook finds a message's row by its provider id.
+  @@index([resendId])
 }
 
 /// #1647 — outbox row for one Resend batch request (up to 100 messages); the relay
@@ -8365,6 +8628,8 @@ model ErasureRequest {
   processedByAdminId      String? @db.Uuid
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
+  /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
+  noticeEmail             String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
   streamRevocationRetries StreamRevocationOutbox[]
   vendorErasureRetries    VendorErasureOutbox[]
@@ -8687,3 +8952,95 @@ enum LeadStatus {
 ////////////////////////////////////////////////////
 //// PLATFORM OPERATOR ONBOARDING (STAFF / ADMIN) ////
 ////////////////////////////////////////////////////
+
+/// One Stream chat channel that should exist, and what the reconciler last confirmed at Stream.
+/// Members are derived from bookings, collaborators and memberships at reconcile time, never stored.
+model ChatChannel {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  kind            ChatChannelKind
+  /// Stream channel id; the Stream type follows `kind` (EVENT is `team`, the others `messaging`).
+  streamChannelId String          @unique @db.VarChar(64)
+
+  // What it belongs to: only the columns of its kind are set (`chat_channel_scope_matches_kind`).
+  webinar        Webinar?      @relation(fields: [webinarId], references: [id], onDelete: SetNull)
+  webinarId      String?       @unique @db.Uuid
+  class          Class?        @relation(fields: [classId], references: [id], onDelete: SetNull)
+  classId        String?       @unique @db.Uuid
+  webinarPlan    WebinarPlan?  @relation(fields: [webinarPlanId], references: [id], onDelete: SetNull)
+  webinarPlanId  String?       @unique @db.Uuid
+  classPlan      ClassPlan?    @relation(fields: [classPlanId], references: [id], onDelete: SetNull)
+  classPlanId    String?       @unique @db.Uuid
+  /// DIRECT: the pair, lower id first.
+  userLow        User?         @relation("ChatChannelUserLow", fields: [userLowId], references: [id], onDelete: SetNull)
+  userLowId      String?       @db.Uuid
+  userHigh       User?         @relation("ChatChannelUserHigh", fields: [userHighId], references: [id], onDelete: SetNull)
+  userHighId     String?       @db.Uuid
+  /// DIRECT: part of the key, null is personal. EVENT and PLAN_TEAM: the tag Stream carries.
+  organization   Organization? @relation("ChatChannelByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
+  organizationId String?       @db.Uuid
+
+  /// Bumped by every folded mark; the reconciler settles a row only at the revision it read.
+  revision     Int       @default(0)
+  /// The oldest unreconciled change; dirty rows go first.
+  dirtyAt      DateTime? @db.Timestamptz(3)
+  /// When the row next needs a look; null once purged.
+  dueAt        DateTime? @default(now()) @db.Timestamptz(3)
+  attempts     Int       @default(0)
+  lastError    String?   @db.Text
+  reconciledAt DateTime? @db.Timestamptz(3)
+
+  streamCreatedAt   DateTime?         @db.Timestamptz(3)
+  /// The last live session the read-only and deletion deadlines were computed from.
+  lastSessionEndsAt DateTime?         @db.Timestamptz(3)
+  /// The read-only state last applied at Stream (`chat_channel_frozen_has_reason`).
+  frozenAt          DateTime?         @db.Timestamptz(3)
+  frozenReason      ChatFrozenReason?
+  /// Stream confirmed the hard delete of the channel and its messages; a new booking revives the row.
+  purgedAt          DateTime?         @db.Timestamptz(3)
+  /// The latest hard delete attempt, until one is confirmed; written before Stream is asked to delete.
+  purgeStartedAt    DateTime?         @db.Timestamptz(3)
+  /// The Stream task that hard delete waits on.
+  purgeTaskId       String?           @db.Text
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([dueAt])
+  @@index([organizationId, kind])
+  @@index([userLowId])
+  @@index([userHighId])
+}
+
+enum ChatChannelKind {
+  DIRECT
+  EVENT
+  PLAN_TEAM
+}
+
+enum ChatFrozenReason {
+  DORMANT
+  EVENT_CANCELLED
+  ORG_DEACTIVATED
+  MEMBER_ERASED
+  MAINTENANCE
+}
+
+/// Append-only: the chat of this appointment, plan, organisation, person or channel may have changed.
+/// Written in the transaction that changed it; the reconciler folds marks onto ChatChannel and deletes them.
+model ChatChannelDirtyMark {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  scope     ChatDirtyScope
+  scopeId   String         @db.Uuid
+  /// Narrows an APPOINTMENT, plan or ORGANIZATION mark to one person's channels.
+  userId    String?        @db.Uuid
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+}
+
+enum ChatDirtyScope {
+  APPOINTMENT
+  WEBINAR_PLAN
+  CLASS_PLAN
+  ORGANIZATION
+  USER
+  CHANNEL
+}

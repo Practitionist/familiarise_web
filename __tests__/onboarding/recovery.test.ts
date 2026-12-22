@@ -115,6 +115,7 @@ describe("processOnboardingData claim-first CAS", () => {
     expect(claim.where).toEqual({
       id: USER_ID,
       onboardingCompleted: { not: true },
+      erasedAt: null,
     });
     expect(claim.data.onboardingCompleted).toBe(true);
     // Onboarding writes a profile, never a role.

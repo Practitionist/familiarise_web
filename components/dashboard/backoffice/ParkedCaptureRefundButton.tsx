@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -9,12 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { ParkedCaptureRefundAction } from "@/lib/backoffice/needs-attention";
 import { capturedAmountText } from "@/lib/payments/captured-amount";
 import { ReasonDialog } from "./money/ReasonDialog";
-import {
-  callOpsDoor,
-  isProposed,
-  OpsDoorError,
-  PROPOSED_TOAST,
-} from "./money/ops-door";
+import { callOpsDoor, OpsDoorError } from "./money/ops-door";
 
 export const PARKED_CAPTURE_REFUND_URL = "/api/admin/refunds/parked-capture";
 
@@ -30,7 +24,6 @@ const refundAnswer = z.object({
 
 /** The toast after the door answers, naming what the server asked the gateway for. */
 export function refundSentToast(data: Record<string, unknown>): string {
-  if (isProposed(data)) return PROPOSED_TOAST;
   const result = refundAnswer.safeParse(data).data?.result;
   if (result?.amountMinor !== undefined && result.currency) {
     return `Refund of ${capturedAmountText(result.amountMinor, result.currency)} sent to the gateway`;
@@ -58,11 +51,12 @@ function refundRefusedToast(err: unknown) {
   };
 }
 
-/** The body the dialog posts: the gateway payment and the operator's reason. */
+/** The body the dialog posts: the gateway payment, the operator's reason and the word they typed. */
 export const parkedCaptureRefundRequest = (
   gatewayPaymentId: string,
   reason: string,
-) => ({ gatewayPaymentId, reason });
+  confirm?: string,
+) => ({ gatewayPaymentId, reason, ...(confirm ? { confirm } : {}) });
 
 /** What the button and its dialog say for each step the row offers. */
 function buttonCopy(action: ParkedCaptureRefundAction) {
@@ -83,23 +77,23 @@ function buttonCopy(action: ParkedCaptureRefundAction) {
 }
 
 /**
- * "Refund to source" on a parked capture's Stuck work row, or "Send refund again" for a request the gateway never
- * answered; disabled while the row is waiting for the gateway.
+ * "Refund to source" on a parked capture's Backlog row, or "Send refund again" for a request the gateway never
+ * answered; disabled while the row is waiting for the gateway. `onSettled` re-reads the list after any answer.
  */
 export function ParkedCaptureRefundButton({
   action,
-}: Readonly<{ action: ParkedCaptureRefundAction }>) {
+  onSettled,
+}: Readonly<{ action: ParkedCaptureRefundAction; onSettled?: () => void }>) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const { toast } = useToast();
-  const router = useRouter();
   const copy = buttonCopy(action);
-  const confirm = async (reason: string) => {
+  const confirm = async (reason: string, typed?: string) => {
     setPending(true);
     try {
       const data = await callOpsDoor(
         PARKED_CAPTURE_REFUND_URL,
-        parkedCaptureRefundRequest(action.gatewayPaymentId, reason),
+        parkedCaptureRefundRequest(action.gatewayPaymentId, reason, typed),
       );
       toast({ title: refundSentToast(data) });
       setOpen(false);
@@ -107,7 +101,7 @@ export function ParkedCaptureRefundButton({
       toast(refundRefusedToast(err));
     } finally {
       setPending(false);
-      router.refresh();
+      onSettled?.();
     }
   };
   return (
@@ -127,7 +121,9 @@ export function ParkedCaptureRefundButton({
         description={copy.description}
         confirmLabel={copy.confirm}
         pending={pending}
-        onConfirm={(reason) => void confirm(reason)}
+        requireTyped={action.confirmWord}
+        warning={`This returns ${action.heldText} to the card or UPI it came from. A refund cannot be undone.`}
+        onConfirm={(reason, typed) => void confirm(reason, typed)}
       />
     </>
   );

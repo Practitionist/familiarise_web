@@ -2,8 +2,9 @@
  * Settlement reconciliation on real Postgres: report lines are stored once, a
  * settlement journal is posted only when its stored lines add up to the
  * settlement entity's amount, and a line left unresolved is matched again in
- * place. A parked capture refunded in full leaves only the gateway's fee spent. The gateway is a fake report
- * keyed by IST day.
+ * place. A parked capture refunded in full leaves only the gateway's fee
+ * spent, and its payment and refund lines match the parked rows. The gateway
+ * is a fake report keyed by IST day.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -300,7 +301,7 @@ describe("the capture fee: the first booking stands and the report line flags a 
   });
 });
 
-it("a parked ₹500 capture refunded in full leaves the gateway's ₹11.80 fee in the fee accounts and the clearing account at zero once both settlements post", async () => {
+it("a parked ₹500 capture refunded in full leaves the gateway's ₹11.80 fee in the fee accounts and the clearing account at zero once both settlements post, and both its lines match the parked rows", async () => {
   const pay = `pay_dbtier${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
   await prisma.$transaction((tx) =>
@@ -394,4 +395,37 @@ it("a parked ₹500 capture refunded in full leaves the gateway's ₹11.80 fee i
     GST_INPUT_CREDIT: 180,
     CASH: -1_180,
   });
+
+  const capture = await prisma.parkedCapture.findUniqueOrThrow({
+    where: { gatewayPaymentId: pay },
+    select: { id: true },
+  });
+  const parkedRefund = await prisma.parkedCaptureRefund.findUniqueOrThrow({
+    where: { gatewayRefundId },
+    select: { id: true },
+  });
+  const lines = await prisma.gatewaySettlementLine.findMany({
+    where: { entityId: { in: [pay, gatewayRefundId] } },
+    select: {
+      entityId: true,
+      status: true,
+      matchedKind: true,
+      matchedId: true,
+    },
+    orderBy: { type: "asc" },
+  });
+  expect(lines).toEqual([
+    {
+      entityId: pay,
+      status: "MATCHED",
+      matchedKind: "PARKED_CAPTURE",
+      matchedId: capture.id,
+    },
+    {
+      entityId: gatewayRefundId,
+      status: "MATCHED",
+      matchedKind: "PARKED_CAPTURE_REFUND",
+      matchedId: parkedRefund.id,
+    },
+  ]);
 });

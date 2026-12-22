@@ -15,7 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle } from "lucide-react";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
-import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { formatInViewerZone, UTC_ZONE } from "@/lib/time/viewer-zone";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
 import type { TSessionStatus } from "../types";
 import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
@@ -73,11 +74,14 @@ export function ClientWebinarRegistration({
 
   // Defer auth + timezone until after hydration to avoid mismatch
   const [hasMounted, setHasMounted] = useState(false);
-  const [userTimeZone, setUserTimeZone] = useState("UTC");
+  const [browserZone, setBrowserZone] = useState<string | null>(null);
   useEffect(() => {
     setHasMounted(true);
-    setUserTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    setBrowserZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
   }, []);
+  // The zone the free-cancellation line prints in, so both lines read alike.
+  const viewer = useViewerZone(browserZone);
+  const sessionZone = hasMounted ? viewer.zone : UTC_ZONE;
 
   const isLoggedIn = hasMounted && !!session?.user;
   const isAlreadyRegistered = isLoggedIn && isRegistered;
@@ -136,7 +140,7 @@ export function ClientWebinarRegistration({
   if (nextSessionDate) {
     const formattedDate = formatInViewerZone(
       new Date(nextSessionDate),
-      userTimeZone,
+      sessionZone,
       "MMMM d, yyyy 'at' h:mm a zzz",
     );
     if (sessionStatus === "Completed") {

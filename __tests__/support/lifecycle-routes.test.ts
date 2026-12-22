@@ -58,11 +58,18 @@ jest.mock("../../lib/support/case-access", () => ({
   __esModule: true,
   canCorrespondOnCase: jest.fn(async () => true),
   caseCorrespondentIds: jest.fn(async () => []),
-  caseThreadPartyIds: jest.fn(async () => []),
 }));
 jest.mock("../../lib/novu", () => ({
   __esModule: true,
   notifySupportTicketUpdate: jest.fn(async () => ({ staged: { id: "bell" } })),
+}));
+jest.mock("../../lib/novu/stage-bell", () => ({
+  __esModule: true,
+  stageBell: jest.fn(async () => null),
+}));
+jest.mock("../../lib/support/reference", () => ({
+  __esModule: true,
+  allocateTicketReference: jest.fn(async () => "FAM-2026-000099"),
 }));
 jest.mock("../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
@@ -74,9 +81,14 @@ jest.mock("../../lib/email/senders/people", () => ({
 }));
 jest.mock("../../lib/prisma", () => {
   const db = {
-    supportCase: { findFirst: jest.fn(), findUnique: jest.fn() },
+    supportCase: {
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+    },
     supportCaseDecision: { findUnique: jest.fn() },
     supportCaseEvidenceRequest: { findFirst: jest.fn() },
+    user: { findMany: jest.fn() },
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) =>
@@ -100,7 +112,11 @@ import {
   readSupportCaseForViewer,
 } from "../../lib/support/case-service";
 import { CaseConflictError } from "../../lib/support/case-transitions";
-import { caseThreadPartyIds } from "../../lib/support/case-access";
+import {
+  canCorrespondOnCase,
+  caseCorrespondentIds,
+} from "../../lib/support/case-access";
+import { stageBell } from "../../lib/novu/stage-bell";
 import { notifySupportTicketUpdate } from "../../lib/novu";
 import { stageSupportTicketUpdateEmail } from "../../lib/email/senders/people";
 import { POST as postMessage } from "../../app/api/support/cases/[caseId]/messages/route";
@@ -121,13 +137,15 @@ const json = (url: string, method: string, body: unknown) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-const caseParams = { params: Promise.resolve({ caseId: "case-1" }) };
+const caseParams = {
+  params: Promise.resolve({ caseId: "0193a8b2-0000-7000-8000-000000000011" }),
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(requireApiAuth).mockResolvedValue(signedIn("LEARNER") as never);
   jest.mocked(readSupportCaseForViewer).mockResolvedValue({
-    id: "case-1",
+    id: "0193a8b2-0000-7000-8000-000000000011",
     filedByOrganizationNotice: false,
   } as never);
   jest.mocked(appendSupportCaseTurn).mockResolvedValue({
@@ -140,10 +158,14 @@ beforeEach(() => {
 describe("POST /api/support/cases/[caseId]/messages", () => {
   it("passes the customer's reopen request through", async () => {
     const res = await postMessage(
-      json("http://test/api/support/cases/case-1/messages", "POST", {
-        body: "Still broken",
-        reopen: true,
-      }),
+      json(
+        "http://test/api/support/cases/0193a8b2-0000-7000-8000-000000000011/messages",
+        "POST",
+        {
+          body: "Still broken",
+          reopen: true,
+        },
+      ),
       caseParams,
     );
     expect(res.status).toBe(201);
@@ -155,10 +177,14 @@ describe("POST /api/support/cases/[caseId]/messages", () => {
   it("never lets an operator reopen through a reply", async () => {
     jest.mocked(requireApiAuth).mockResolvedValue(signedIn("STAFF") as never);
     await postMessage(
-      json("http://test/api/support/cases/case-1/messages", "POST", {
-        body: "Following up",
-        reopen: true,
-      }),
+      json(
+        "http://test/api/support/cases/0193a8b2-0000-7000-8000-000000000011/messages",
+        "POST",
+        {
+          body: "Following up",
+          reopen: true,
+        },
+      ),
       caseParams,
     );
     expect(appendSupportCaseTurn).toHaveBeenCalledWith(
@@ -176,10 +202,14 @@ describe("POST /api/support/cases/[caseId]/messages", () => {
       decisionId: "decision-1",
     } as never);
     const res = await postMessage(
-      json("http://test/api/support/cases/case-1/messages", "POST", {
-        body: "Still broken",
-        reopen: true,
-      }),
+      json(
+        "http://test/api/support/cases/0193a8b2-0000-7000-8000-000000000011/messages",
+        "POST",
+        {
+          body: "Still broken",
+          reopen: true,
+        },
+      ),
       caseParams,
     );
     expect(res.status).toBe(409);
@@ -202,10 +232,14 @@ describe("PATCH /api/support/cases/[caseId]", () => {
   });
   const patch = (body: Record<string, unknown>) =>
     patchCase(
-      json("http://test/api/support/cases/case-1", "PATCH", {
-        expectedUpdatedAt: "2026-10-20T00:00:00.000Z",
-        ...body,
-      }),
+      json(
+        "http://test/api/support/cases/0193a8b2-0000-7000-8000-000000000011",
+        "PATCH",
+        {
+          expectedUpdatedAt: "2026-10-20T00:00:00.000Z",
+          ...body,
+        },
+      ),
       caseParams,
     );
 
@@ -222,7 +256,10 @@ describe("PATCH /api/support/cases/[caseId]", () => {
     jest.mocked(patchSupportCaseLifecycle).mockResolvedValue({
       ok: true,
       previousStatus: "CLOSED",
-      supportCase: { id: "case-1", status: "CLOSED" },
+      supportCase: {
+        id: "0193a8b2-0000-7000-8000-000000000011",
+        status: "CLOSED",
+      },
     } as never);
     const res = await patch({ legalHold: true });
     expect(res.status).toBe(200);
@@ -256,10 +293,10 @@ describe("PATCH /api/support/cases/[caseId]", () => {
 
   it("notifies presenters of a status change without leaking resolution or refund text", async () => {
     jest
-      .mocked(caseThreadPartyIds)
+      .mocked(caseCorrespondentIds)
       .mockResolvedValue(["customer", "presenter"]);
     db.supportCase.findUnique.mockResolvedValue({
-      id: "case-1",
+      id: "0193a8b2-0000-7000-8000-000000000011",
       referenceNumber: "FAM-1",
       title: "Help",
       ownershipScope: "PERSONAL",
@@ -269,7 +306,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
       ok: true,
       previousStatus: "OPEN",
       supportCase: {
-        id: "case-1",
+        id: "0193a8b2-0000-7000-8000-000000000011",
         referenceNumber: "FAM-1",
         title: "Help",
         status: "RESOLVED",
@@ -283,7 +320,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
 
     const res = await patch({ status: "RESOLVED" });
     expect(res.status).toBe(200);
-    expect(caseThreadPartyIds).toHaveBeenCalled();
+    expect(caseCorrespondentIds).toHaveBeenCalled();
     expect(notifySupportTicketUpdate).toHaveBeenCalledTimes(2);
     expect(stageSupportTicketUpdateEmail).toHaveBeenCalledTimes(2);
     const recipientIds = jest
@@ -303,7 +340,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
         "ticketTitle",
       ]);
       expect(payload).toMatchObject({
-        ticketId: "case-1",
+        ticketId: "0193a8b2-0000-7000-8000-000000000011",
         reference: "FAM-1",
         ticketTitle: "Help",
         status: "resolved",
@@ -316,7 +353,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
     for (const [, email] of jest.mocked(stageSupportTicketUpdateEmail).mock
       .calls) {
       expect(email).toMatchObject({
-        ticketId: "case-1",
+        ticketId: "0193a8b2-0000-7000-8000-000000000011",
         reference: "FAM-1",
         statusLabel: "resolved",
         statusCode: "RESOLVED",
@@ -385,11 +422,11 @@ describe("POST /api/support/appeals", () => {
     db.supportCase.findFirst.mockResolvedValue(null);
     db.supportCaseDecision.findUnique.mockResolvedValue({
       id: "decision-1",
-      caseId: "case-1",
+      caseId: "0193a8b2-0000-7000-8000-000000000011",
       decidedById: "staff",
       appealUntil: new Date(Date.now() + 86_400_000),
       case: {
-        id: "case-1",
+        id: "0193a8b2-0000-7000-8000-000000000011",
         organizationId: null,
         ownershipScope: "PERSONAL",
         appealOfDecisionId: null,
@@ -411,6 +448,66 @@ describe("POST /api/support/appeals", () => {
     expect(await res.json()).toMatchObject({
       code: "DECISION_SUPERSEDED",
       latestDecisionId: "decision-3",
+    });
+  });
+
+  it("lets a collaborator asked for evidence appeal a conduct-removal decision as a personal case, and tells every operator, the original decider included", async () => {
+    jest.mocked(requireApiAuth).mockResolvedValue({
+      session: { user: { id: "presenter", role: "USER" } },
+    } as never);
+    jest.mocked(canCorrespondOnCase).mockResolvedValueOnce(false);
+    db.supportCase.findFirst.mockResolvedValue(null);
+    db.supportCaseDecision.findUnique.mockResolvedValue({
+      id: "removal-decision",
+      caseId: "removal-case",
+      decidedById: "admin",
+      appealUntil: new Date(Date.now() + 86_400_000),
+      case: {
+        id: "removal-case",
+        category: "CONDUCT_REMOVAL",
+        organizationId: "org-1",
+        ownershipScope: "PERSONAL",
+        appealOfDecisionId: null,
+        appealOfModerationActionId: null,
+      },
+      supersededBy: null,
+    } as never);
+    db.supportCaseEvidenceRequest.findFirst.mockResolvedValue({
+      id: "evidence-1",
+    } as never);
+    db.supportCase.create.mockImplementation((async (args: {
+      data: Record<string, unknown>;
+    }) => ({
+      id: "appeal-case",
+      status: "OPEN",
+      title: "Appeal of a platform decision",
+      ...args.data,
+    })) as never);
+    db.user.findMany.mockResolvedValue([{ id: "admin" }] as never);
+
+    const res = await postAppeal(
+      json("http://test/api/support/appeals", "POST", {
+        decisionId: "removal-decision",
+        reason: "The learner was disrupting the class.",
+        clientIntakeId: "intake-presenter",
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(db.supportCase.create.mock.calls[0][0].data).toMatchObject({
+      submitterUserId: "presenter",
+      requesterUserId: "presenter",
+      ownershipScope: "PERSONAL",
+      organizationId: null,
+      appealOfDecisionId: "removal-decision",
+    });
+    expect(db.user.findMany).toHaveBeenCalledWith({
+      where: { role: { in: ["STAFF", "ADMIN"] }, banned: false },
+      select: { id: true },
+    });
+    expect(jest.mocked(stageBell).mock.calls[0][1]).toMatchObject({
+      recipients: ["admin"],
+      payload: { status: "Appeal review needed" },
     });
   });
 });

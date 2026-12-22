@@ -1,0 +1,163 @@
+/**
+ * The inbox has four tabs, each with its count, and a chip for each other
+ * queue only while that queue holds a case. One request feeds every count.
+ */
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+
+import { SupportInboxShell } from "@/components/dashboard/backoffice/support/SupportInboxShell";
+
+jest.mock("@/lib/time/use-viewer-zone", () => ({
+  useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
+}));
+jest.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/staff/support",
+  useSelectedLayoutSegment: () => null,
+  useSearchParams: () => {
+    const search = useSyncExternalStore(
+      (notify) => {
+        window.addEventListener("popstate", notify);
+        return () => window.removeEventListener("popstate", notify);
+      },
+      () => window.location.search,
+    );
+    return new URLSearchParams(search);
+  },
+}));
+jest.mock("@/lib/navigation/history", () => ({
+  replaceUrl: (target: string) => {
+    window.history.replaceState(null, "", target);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  },
+}));
+jest.mock(
+  "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({ basePath: "/dashboard/staff" }),
+  }),
+);
+jest.mock("@/components/dashboard/backoffice/support/CaseList", () => ({
+  CaseList: () => null,
+}));
+jest.mock(
+  "@/components/dashboard/backoffice/support/StaffSupportComposeDialog",
+  () => ({ StaffSupportComposeDialog: () => null }),
+);
+
+const ZERO = {
+  "needs-reply": 0,
+  mine: 0,
+  unassigned: 0,
+  all: 0,
+  "sla-at-risk": 0,
+  "evidence-overdue": 0,
+  appeals: 0,
+  "financial-pending": 0,
+};
+
+const originalFetch = global.fetch;
+const mockFetch = jest.fn();
+
+function renderInbox(url: string, counts: Partial<typeof ZERO>) {
+  window.history.replaceState(null, "", url);
+  mockFetch.mockImplementation(async () => ({
+    ok: true,
+    json: async () => ({ counts: { ...ZERO, ...counts } }),
+  }));
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <SupportInboxShell>Pick a case</SupportInboxShell>
+    </QueryClientProvider>,
+  );
+}
+
+const chips = () =>
+  screen
+    .queryAllByRole("button")
+    .filter((button) => button.hasAttribute("aria-pressed"));
+
+beforeEach(() => {
+  mockFetch.mockReset();
+  global.fetch = mockFetch as unknown as typeof fetch;
+});
+afterEach(() => {
+  global.fetch = originalFetch;
+});
+
+it("shows four tabs with their counts and no chip while the other queues are empty", async () => {
+  renderInbox("/dashboard/staff/support", {
+    "needs-reply": 7,
+    mine: 3,
+    unassigned: 2,
+    all: 41,
+  });
+  const tabs = within(screen.getByRole("tablist", { name: "Views" }));
+  expect(
+    await tabs.findByRole("tab", { name: "Needs reply 7" }),
+  ).toHaveAttribute("aria-selected", "true");
+  expect(tabs.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "Needs reply7",
+    "Mine3",
+    "Unassigned2",
+    "All41",
+  ]);
+  expect(chips()).toHaveLength(0);
+  expect(screen.queryByText("Self-serve only")).not.toBeInTheDocument();
+  // Every count came from the one request; the shell asks for nothing per tab.
+  expect(mockFetch.mock.calls.map(([url]) => String(url))).toEqual([
+    "/api/staff/support-inbox/counts",
+  ]);
+  // The header no longer carries the team's totals.
+  expect(screen.queryByText(/Open cases/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Avg first response/)).not.toBeInTheDocument();
+});
+
+it("shows a chip only for a queue that holds a case, and opens that view from it", async () => {
+  renderInbox("/dashboard/staff/support", {
+    "needs-reply": 1,
+    "sla-at-risk": 2,
+    appeals: 1,
+  });
+  await screen.findByRole("button", { name: "Deadline near or past 2" });
+  expect(chips().map((chip) => chip.textContent)).toEqual([
+    "Deadline near or past2",
+    "Appeals1",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Appeals 1" }));
+  expect(window.location.search).toBe("?view=appeals");
+  expect(screen.getByRole("button", { name: "Appeals 1" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // No tab is the open view while a chip is.
+  expect(
+    screen
+      .getAllByRole("tab")
+      .every((tab) => tab.getAttribute("aria-selected") === "false"),
+  ).toBe(true);
+  // Pressing the open chip again returns to the default tab.
+  fireEvent.click(screen.getByRole("button", { name: "Appeals 1" }));
+  expect(window.location.search).toBe("");
+});
+
+it("keeps a linked view open and leavable even when its queue is empty", async () => {
+  renderInbox("/dashboard/staff/support?view=sla-at-risk", {});
+  const chip = await screen.findByRole("button", {
+    name: "Deadline near or past 0",
+  });
+  expect(chip).toHaveAttribute("aria-pressed", "true");
+  expect(chips()).toHaveLength(1);
+});
+
+it("still opens the self-serve view from its link, without a tab for it", async () => {
+  renderInbox("/dashboard/staff/support?view=self-serve", {});
+  expect(
+    await screen.findByRole("button", { name: "Self-serve only" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("tab", { name: /Self-serve/ })).toBeNull();
+});

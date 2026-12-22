@@ -2,50 +2,65 @@
  * Who may move support and platform-cancel refunds, and how much.
  *
  * STAFF execute bounded refunds: at most ₹5,000 refunded per payment, counted
- * across every live refund and approved support remedy on it, and at most ₹50,000 per staff
- * member over a rolling 24 hours, summed from their own ops-log rows. ADMIN
- * executes above those limits; the door's second-admin rule still applies.
+ * across every live refund and approved support remedy on it, and at most ₹30,000 per staff
+ * member over a rolling 24 hours, summed from their own ops-log rows, each counting
+ * what it moved or the reservation it wrote before money could move. ADMIN
+ * executes above those limits, including a remedy they recommended themselves.
  */
 
 import type { Prisma, PlatformRole } from "@prisma/client";
-import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import { acquireLock, releaseLock } from "@/lib/redis";
-import { countActiveAdmins } from "@/lib/backoffice/ops-proposals";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
+  BOUNDED_REFUND_ACTIONS,
   STAFF_REFUND_PER_PAYMENT_PAISE,
   STAFF_REFUND_ROLLING_PAISE,
 } from "@/lib/support/staff-refund-limits";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
-export const STAFF_REFUND_ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const STAFF_REFUND_ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const rupees = (paise: number) =>
+  formatCurrencyAmountDroppingZeroFraction(paise, "INR");
 const STAFF_REFUND_LOCK_TTL_MS = 120_000;
 /** An approval this recent may still be sending its refund outside any transaction. */
 export const SUPPORT_REFUND_SEND_GRACE_MS = 15 * 60 * 1000;
 
-/** Ops-log actions whose `after.movedPaise` counts toward the staff rolling limit. */
-export const BOUNDED_REFUND_ACTIONS = [
-  "support.refund.review",
-  "appointment.cancel.platform",
-] as const;
-
-const MovedPaise = z.object({ movedPaise: z.number().int().nonnegative() });
-
-export function movedPaiseOf(after: Prisma.JsonValue | null): number {
-  const parsed = MovedPaise.safeParse(after);
-  return parsed.success ? parsed.data.movedPaise : 0;
+/** A whole, positive paise field of an audit row's `after`, else 0. */
+function paiseField(after: Prisma.JsonValue | null, key: string): number {
+  if (!after || typeof after !== "object" || Array.isArray(after)) return 0;
+  const value = after[key];
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : 0;
 }
 
-/** Paise this actor moved through bounded refund doors in the trailing 24 hours. */
+/**
+ * What a bounded refund's audit row holds against the limit: what it moved, or
+ * the reservation written before money could move, until a known outcome clears it.
+ */
+function countedPaiseOf(after: Prisma.JsonValue | null): number {
+  return Math.max(
+    paiseField(after, "movedPaise"),
+    paiseField(after, "reservedPaise"),
+  );
+}
+
+/**
+ * Paise this actor moved or reserved through bounded refund doors in the trailing
+ * 24 hours, leaving out `exceptOpsActionId`: the row that reserves the refund being checked.
+ */
 export async function rollingRefundPaise(
   db: Pick<Tx, "opsActionLog">,
   actorUserId: string,
   now: Date,
+  exceptOpsActionId?: string,
 ): Promise<number> {
   const rows = await db.opsActionLog.findMany({
     where: {
       actorUserId,
+      ...(exceptOpsActionId ? { id: { not: exceptOpsActionId } } : {}),
       action: { in: [...BOUNDED_REFUND_ACTIONS] },
       createdAt: {
         gte: new Date(now.getTime() - STAFF_REFUND_ROLLING_WINDOW_MS),
@@ -53,7 +68,27 @@ export async function rollingRefundPaise(
     },
     select: { after: true },
   });
-  return rows.reduce((sum, row) => sum + movedPaiseOf(row.after), 0);
+  return rows.reduce((sum, row) => sum + countedPaiseOf(row.after), 0);
+}
+
+/**
+ * What a staff member may still refund before the rolling limit, never below
+ * zero. The refund dialog shows this figure and `assertBoundedRefund` refuses
+ * a refund above it.
+ */
+export async function staffRefundRoomPaise(
+  db: Pick<Tx, "opsActionLog">,
+  actorUserId: string,
+  now: Date,
+  exceptOpsActionId?: string,
+): Promise<number> {
+  const rolling = await rollingRefundPaise(
+    db,
+    actorUserId,
+    now,
+    exceptOpsActionId,
+  );
+  return Math.max(0, STAFF_REFUND_ROLLING_PAISE - rolling);
 }
 
 /** Live refunds per payment that no support remedy owns: cancels and direct refunds from any door. */
@@ -122,6 +157,8 @@ export interface RefundCharge {
 export interface MoneyActor {
   userId: string;
   role: PlatformRole | null;
+  /** The door's audit row that already reserves this refund, so the limit counts it once. */
+  reservingOpsActionId?: string;
 }
 
 /** Refuses a STAFF refund above the per-payment or rolling limit; ADMIN passes. */
@@ -149,16 +186,21 @@ export async function assertBoundedRefund(
   ) {
     throw new OpsRefusal(
       "ADMIN_REQUIRED",
-      "Refunds above ₹5,000 on one payment need an admin.",
+      `Refunds above ${rupees(STAFF_REFUND_PER_PAYMENT_PAISE)} on one payment need an admin.`,
       403,
     );
   }
   const total = moving.reduce((sum, charge) => sum + charge.newPaise, 0);
-  const rolling = await rollingRefundPaise(db, actor.userId, now);
-  if (rolling + total > STAFF_REFUND_ROLLING_PAISE) {
+  const room = await staffRefundRoomPaise(
+    db,
+    actor.userId,
+    now,
+    actor.reservingOpsActionId,
+  );
+  if (total > room) {
     throw new OpsRefusal(
       "STAFF_DAILY_LIMIT",
-      "You have reached the ₹50,000 staff refund limit for the last 24 hours; an admin must send this refund.",
+      `You have reached the ${rupees(STAFF_REFUND_ROLLING_PAISE)} staff refund limit for the last 24 hours; an admin must send this refund.`,
       403,
     );
   }
@@ -181,20 +223,4 @@ export async function lockStaffRefunds(
       "Another refund of yours is still being sent. Try again in a moment.",
     );
   return () => releaseLock(key, token);
-}
-
-/** With two or more active admins, the author of a remedy cannot approve it. */
-export async function assertNotOwnRemedy(
-  db: Pick<Tx, "user">,
-  authorId: string,
-  approverId: string,
-): Promise<void> {
-  if (authorId !== approverId) return;
-  if ((await countActiveAdmins(db)) >= 2) {
-    throw new OpsRefusal(
-      "SAME_AUTHOR",
-      "A different operator must approve a refund you recommended.",
-      403,
-    );
-  }
 }

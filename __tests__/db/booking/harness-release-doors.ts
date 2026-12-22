@@ -5,6 +5,7 @@ import prisma from "../../../lib/prisma";
 import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
+import { trackIncident } from "./harness-incident";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
@@ -157,7 +158,11 @@ export async function adminRefundsEvent(
     new NextRequest("https://x.test/api/admin/refunds", {
       method: "POST",
       headers: { "Idempotency-Key": `event-${randomUUID()}` },
-      body: JSON.stringify({ ...body, reason: "the class was a poor fit" }),
+      body: JSON.stringify({
+        ...body,
+        reason: "the class was a poor fit",
+        confirm: "REFUND",
+      }),
     }),
     { params: Promise.resolve({}) },
   );
@@ -251,6 +256,7 @@ export async function declareIncident(from: Date, to: Date, userId: string) {
       declaredByUserId: userId,
     },
   });
+  trackIncident(incident.id);
   const failures: unknown[] = [];
   const walk = () =>
     enumerateIncident(

@@ -138,6 +138,7 @@ export async function readSlotForCaller(slotId: string) {
   if (!userId || session.user.banned === true) return null;
 
   const row = await prisma.appointmentOccurrence.findUnique({
+    relationLoadStrategy: "join",
     where: { id: slotId },
     select: {
       ...occurrenceSelect,

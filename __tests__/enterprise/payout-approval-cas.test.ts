@@ -26,6 +26,8 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(),
     },
     expertEarnings: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    user: { count: jest.fn() },
+    systemEvent: { create: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -40,32 +42,50 @@ jest.mock("../../lib/redis", () => ({
 import prisma from "../../lib/prisma";
 import {
   approvePayout,
-  PayoutMakerCheckerError,
   rejectPayout,
 } from "../../lib/payments/payouts/payout-service";
+import { PayoutExpertPausedError } from "../../lib/payments/payouts/payout-controls";
 
 /** The Prisma surface approve/reject touch in these tests. */
 interface ApprovalPrismaMock {
   expertPayout: {
     findUnique: jest.Mock;
-    findFirst?: jest.Mock;
     updateMany: jest.Mock;
   };
   expertEarnings: { updateMany: jest.Mock };
-  user?: { count: jest.Mock };
-  systemEvent?: { create: jest.Mock };
+  user: { count: jest.Mock };
+  systemEvent: { create: jest.Mock };
   $transaction: jest.Mock;
 }
 
 // Single seam over the generated client (repo-wide mock idiom).
 const cp = prisma as unknown as ApprovalPrismaMock;
 
+/** The payout as approvePayout reads it before its claim. */
+const payoutRead = (createdBy: string | null, paused = false) => ({
+  createdBy,
+  expertProfileId: "cprof_1",
+  expertProfile: { payoutsPausedAt: paused ? new Date() : null },
+});
+
+/** The expert row approval reads again under its lock, in the claim's transaction. */
+const lockedExpert = { payoutsPausedAt: null as Date | null };
+
 beforeEach(() => {
   jest.clearAllMocks();
+  cp.systemEvent.create.mockResolvedValue({ id: "se_1" });
+  lockedExpert.payoutsPausedAt = null;
+  cp.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+    fn({
+      $queryRaw: async () => [{ ...lockedExpert }],
+      expertPayout: cp.expertPayout,
+    }),
+  );
 });
 
 describe("approvePayout CAS", () => {
   test("claims PENDING atomically and stamps the approver", async () => {
+    cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("SYSTEM_CRON"));
     cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 1 });
 
     await approvePayout("payout_1", "admin_1");
@@ -80,6 +100,7 @@ describe("approvePayout CAS", () => {
   });
 
   test("a lost claim throws with the CURRENT state and writes nothing else", async () => {
+    cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("SYSTEM_CRON"));
     // A concurrent reject won: the row is already CANCELLED.
     cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 0 });
     cp.expertPayout.findUnique.mockResolvedValueOnce({
@@ -92,64 +113,41 @@ describe("approvePayout CAS", () => {
     // Exactly one write was attempted (the losing claim) — no follow-up
     // unconditional update may exist.
     expect(cp.expertPayout.updateMany).toHaveBeenCalledTimes(1);
-    expect(cp.expertPayout.findUnique).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("approvePayout maker-checker (#1902)", () => {
-  beforeEach(() => {
-    cp.expertPayout.findFirst = jest.fn();
-    cp.user = { count: jest.fn() };
-    cp.systemEvent = { create: jest.fn().mockResolvedValue({ id: "se_1" }) };
-    delete process.env.PAYOUT_MAKER_CHECKER_REQUIRED;
   });
 
-  afterEach(() => {
-    delete cp.expertPayout.findFirst;
-    delete cp.user;
-    delete cp.systemEvent;
-  });
+  test("a paused expert's payout is refused before any write", async () => {
+    cp.expertPayout.findUnique.mockResolvedValueOnce(
+      payoutRead("SYSTEM_CRON", true),
+    );
 
-  test("rejects self-approval with PayoutMakerCheckerError (403) when multiple admins exist", async () => {
-    cp.expertPayout.findFirst!.mockResolvedValueOnce({
-      status: "PENDING",
-      createdBy: "admin_1",
-    });
-    cp.user!.count.mockResolvedValueOnce(2);
-
-    await expect(approvePayout("payout_1", "admin_1")).rejects.toThrow(
-      PayoutMakerCheckerError,
+    await expect(approvePayout("payout_1", "admin_1")).rejects.toBeInstanceOf(
+      PayoutExpertPausedError,
     );
     expect(cp.expertPayout.updateMany).not.toHaveBeenCalled();
   });
+});
 
-  test("allows solo-admin bootstrap self-approval when activeAdminCount === 1 and emits WARN SystemEvent", async () => {
-    cp.expertPayout.findFirst!.mockResolvedValueOnce({
-      status: "PENDING",
-      createdBy: "admin_solo",
-    });
-    cp.user!.count.mockResolvedValueOnce(1);
-    cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 1 });
+describe("approvePayout by the payout's own creator", () => {
+  test.each([1, 2])(
+    "the creator approves it with %i ADMIN rows: no admin count, no system event",
+    async (admins) => {
+      cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("admin_1"));
+      cp.user.count.mockResolvedValue(admins);
+      cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 1 });
 
-    await approvePayout("payout_1", "admin_solo");
+      await approvePayout("payout_1", "admin_1");
 
-    expect(cp.expertPayout.updateMany).toHaveBeenCalledWith({
-      where: { id: "payout_1", status: "PENDING" },
-      data: expect.objectContaining({
-        status: "APPROVED",
-        approvedBy: "admin_solo",
-      }),
-    });
-    expect(cp.systemEvent!.create).toHaveBeenCalledWith(
-      expect.objectContaining({
+      expect(cp.expertPayout.updateMany).toHaveBeenCalledWith({
+        where: { id: "payout_1", status: "PENDING" },
         data: expect.objectContaining({
-          category: "PAYOUT",
-          severity: "WARN",
-          message: expect.stringContaining("PAYOUT_SOLO_ADMIN_SELF_APPROVAL"),
+          status: "APPROVED",
+          approvedBy: "admin_1",
         }),
-      }),
-    );
-  });
+      });
+      expect(cp.user.count).not.toHaveBeenCalled();
+      expect(cp.systemEvent.create).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("rejectPayout CAS", () => {

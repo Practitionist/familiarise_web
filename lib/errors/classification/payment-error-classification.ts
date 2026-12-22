@@ -139,6 +139,8 @@ export const ErrorTypes = {
   CHECKOUT_REFUND_IN_PROGRESS: "CHECKOUT_REFUND_IN_PROGRESS",
   CHECKOUT_NEEDS_SUPPORT: "CHECKOUT_NEEDS_SUPPORT",
   CHECKOUT_BOOKING_ENDED: "CHECKOUT_BOOKING_ENDED",
+  // A same-key replay of an open checkout whose gateway deadline has passed; 409, the attempt is over.
+  CHECKOUT_HOLD_EXPIRED: "CHECKOUT_HOLD_EXPIRED",
   // A platform code on an order whose take cannot fund promo (fee waiver, host org).
   DISCOUNT_NOT_APPLICABLE: "DISCOUNT_NOT_APPLICABLE_ERROR",
   // A code that no longer gives the total its order was priced at; the body carries the new total.
@@ -583,6 +585,8 @@ const BUSINESS_ERROR_ENTRIES = [
       "ALREADY_PAID",
       "REFUND_WINDOW_CLOSED",
       "SESSION_NOT_CANCELLABLE",
+      // A class with no learner seat is re-planned, never cancelled a session at a time.
+      "USE_TIMINGS",
       "MAKEUP_WINDOW_LAPSED",
       "MAKEUP_EXISTS",
       "MAKEUP_NOT_SKIPPABLE",
@@ -592,6 +596,8 @@ const BUSINESS_ERROR_ENTRIES = [
       "BACKUP_INTEREST_CAP",
       // #1819 — class batch enrolment closed, or re-priced mid-checkout.
       "ENROLMENT_CLOSED",
+      "CLASS_NOT_SCHEDULED",
+      "SEAT_SESSIONS_UNKNOWN",
       "CLASS_PRICE_CHANGED",
       // A webinar whose session has started is no longer sold.
       "WEBINAR_STARTED",
@@ -606,6 +612,12 @@ const BUSINESS_ERROR_ENTRIES = [
       "RETURN_CAP_REACHED",
       "RETURN_RESCHEDULE_OPEN",
       "SESSION_NOT_RETURNABLE",
+      // A plan session the expert drops back to the plan.
+      "SESSION_DROP_CAP_REACHED",
+      "SESSION_DROP_RESCHEDULE_OPEN",
+      "SESSION_DROP_STARTED",
+      "SESSION_DROP_STRIKE_UNCONFIRMED",
+      "SESSION_NOT_DROPPABLE",
       // A free rebook of an incident-voided session, or its refund-now twin.
       "INCIDENT_REMEDY_CLOSED",
       "INCIDENT_REMEDY_WRONG_KIND",

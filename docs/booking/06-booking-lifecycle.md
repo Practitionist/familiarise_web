@@ -414,7 +414,7 @@ If found, it marks that trial as `CONVERTED` and links it to the new subscriptio
 
 #### Source References
 
-- `handleSubscriptionCheckout()`: `lib/payments/checkout/handlers/subscription.ts`, which also holds the duplicate-subscription refusal and the placeholder appointment creation
+- `handleSubscriptionCheckout()`: `lib/payments/checkout/handlers/subscription.ts`, which also holds the placeholder appointment creation; the duplicate-subscription refusal is `assertPlanNotHeldWithSessionsLeft` in `lib/payments/checkout/subscription-demand.ts`
 - Trial conversion: `linkCompletedTrialToSubscription()` in `lib/payments/checkout/handlers/subscription.ts`
 - `confirmApprovalStatus()` subscription branch: `lib/payments/webhooks/handlers.ts`
 - Slot allocation: `lib/booking/allocation/`
@@ -1154,7 +1154,7 @@ This is safe because:
 5. A `P1 CRITICAL_PAYMENT_WITHOUT_APPOINTMENT` structured log is emitted (`CRITICAL_PAYMENT_BOOKING_UNCONFIRMED` when the payment already has a booking, which a TRIAL booking with no trial row reaches)
 6. The function returns `null`, skipping all appointment confirmation
 
-The payment is listed on the back office's Stuck work page ("Captures parked for manual recovery") until a refund is owed, pending or paid on it, or a dispute is open or lost. The orphaned-payment alert does not raise it: its cohort excludes the marker.
+The payment is listed on the Backlog tab of the back office's System health page ("Captures parked for manual recovery") until a refund is owed, pending or paid on it, or a dispute is open or lost. The orphaned-payment alert does not raise it: its cohort excludes the marker.
 
 This is the worst-case scenario in the payment system. The user has been charged, but no appointment was created or confirmed. An admin must manually create the appointment or issue a full refund.
 
@@ -1204,11 +1204,13 @@ Notifications are sent via Novu workflows. All workflow IDs are defined in `lib/
 
 ### Subscription Notifications
 
-| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                               | Source                                                                                              |
-| ----------------------- | ------------------------ | ---------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Subscription started    | `subscription-started`   | Consultee              | Slot allocation completed                                                   | `lib/booking/allocation`                                                                            |
-| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                            | Cancellation routes                                                                                 |
-| Subscription cycle done | `subscription-renewed`   | Consultee              | The last live occurrence of a cycle completes with entitlement left (#1766) | `lib/booking/subscription-cycle.ts` from the Stream completion handlers and the auto-complete sweep |
+| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                                  | Source                                                                                   |
+| ----------------------- | ------------------------ | ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Subscription started    | `subscription-started`   | Consultee              | The plan's first approval (allocator or detail approve), in its transaction    | `lib/booking/subscription-started.ts`                                                    |
+| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                               | Cancellation routes                                                                      |
+| Subscription cycle done | `subscription-renewed`   | Consultee              | The outcome sweep's verdict leaves nothing scheduled and a next batch bookable | `lib/booking/subscription-cycle.ts` from the outcome sweep's verdict, in its transaction |
+
+The cycle notice (bell and `SUBSCRIPTION_RENEWED` email) goes once per plan week, claimed in the verdict's transaction under `sub:<subscriptionId>:cycle:<week>`. No cycle notice is sent when the allocate page would place nothing now (`placeableNow` is zero: the plan's scheduling window has ended, or a released session still waits for its new time); after a window's end the plan-end settlement's refund notice follows. The ops outcome door's ruling that a session was delivered runs the same settle in its transaction: a week whose parking verdict already claimed the notice sends nothing more, and a session parked before the claim existed gets its week's notice.
 
 ### Financial Notifications
 
@@ -1401,7 +1403,7 @@ t=call     Meeting on Stream -> reconcile-orphaned-sessions (`25,55 * * * *`, tw
                             attendance predicate (`lib/booking/attendance.ts`) so a booking in the no-show shape
                             is never completed out from under the detector
 t+7d       release-earnings (`17 * * * *`, hourly) moves ConsultantEarnings/OrganizationEarnings past their hold window to READY
-             create-payout-batch (`0 20 * * 1`, Mondays) batches READY earnings into a ConsultantPayout
+             create-payout-batch (Mondays from 20:00 UTC, Tuesday 01:30 IST) batches READY earnings into a ConsultantPayout
 cancel     Refund row PENDING (reserves the amount) -> gateway -> refund.processed webhook
              gateway slow or the webhook is lost -> reconcile-pending-refunds (`11-59/15 * * * *`, ~15 min)
              earnings not yet clawed back -> cascade-refund-earnings (`1-59/15 * * * *`, ~15 min)

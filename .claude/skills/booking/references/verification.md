@@ -54,25 +54,20 @@ one group of `jest.fn()`s per model; `updateMany` resolving `{ count: 1 }`
 simulates a successful CAS transition, and `{ count: 0 }` exercises the loser
 branch. Finally narrow with `const mockPrisma = prisma as unknown as { … }`.
 
-## 3. The worktree trap: shared `node_modules` and the generated client
+## 3. Worktrees and the generated client
 
-Every `fw-*` worktree symlinks both `node_modules` and `.env` into the primary
-checkout at `~/Desktop/familiarise_web`. Because `package.json` has
-`"postinstall": "prisma generate"` and `"build": "npm run db:generate && next
-build"`, running `prisma generate`, `npm run build` or `npm ci` from **any**
-worktree rewrites the one shared generated client — clobbering whatever the
-other worktrees and the primary checkout were compiling against. This bites
-hardest against a branch that changes the schema. Chain the generate with the
-check that depends on it (`npx prisma generate && npx tsc --noEmit`) and expect
-to regenerate again before switching worktrees. This hazard is documented
-nowhere else in the repo; treat this paragraph as the reference.
+`scripts/dev/worktree.sh add <branch> [base]` gives each worktree its own copy of
+`node_modules`, `.prisma` included, so `prisma generate` there touches no other
+checkout (`AGENTS.md` section 3). It does not copy `.env`; link it yourself when a
+worktree needs it. A branch that changes `package.json` or the lockfile deletes
+its `node_modules` and runs `npm ci`, because the files are hard links.
 
-`scripts/dev/pre-push-checks.sh` and `scripts/dev/db-tier-local.sh` each
-generate inside the heavy lock (`/tmp/fw-heavy.lock`). An ad hoc generate, a
-postinstall or a build does not take that lock, so one that rewrites the client
-during a database tier run voids it: the script exits 4 even if the same schema
-was generated again, and the run must be repeated. It aborts before jest if the
-client it generated is already another schema's.
+A tree whose `node_modules` is a symlink still shares one client: a generate, a
+postinstall or a build from it rewrites the client under every other checkout
+that links there. `scripts/dev/db-tier-local.sh` keeps its guard for this: it
+aborts before jest if the client it generated is already another schema's, and
+exits 4 if the client was rewritten during the run, even with the same schema,
+so the run must be repeated.
 
 A related, opposite trap: `jest.config.ts` ignores `/\.claude/worktrees/`, which
 covers agent checkouts nested under `.claude/` but **not** the `~/Desktop/fw-*`
@@ -87,21 +82,17 @@ A warm incremental `tsc` can also hide type errors here: clear the
 
 The only workflow that runs unconditionally on every pull request is
 `.github/workflows/ci.yaml` (`pull_request` against `dev`, `staging`, `prod`).
-Two others carry a `pull_request` trigger but are conditional and never gate a
-booking change: `claude-code-review.yml` fires only on a `labeled` event, and
-`claude.yml` only when a comment or review body contains `@claude`.
 
-CI's `test-and-build` job is the gate: it passes only when the `checks` job
-(lint on changed files, the `check-npm-audit.ts` advisory gate, `prisma generate`, `npx tsc --noEmit`, the
-money-column, auth-schema and workflow-hygiene guards, `jest --changedSince` on
-non-prod PRs, and the DB-sidecar guard plus the database tier
-`jest -c jest.db.config.ts` against a throwaway Postgres whenever `prisma/**`
-or `scripts/ci/check-db*` changed) passes, and, on PRs into `prod` and pushes to
-`staging` or `prod`, the full sharded `unit-tests` and the `build` job
-(`npm run build`) pass too. Draft PRs run nothing. There is no `typecheck`
+CI's `test-and-build` job (`TypeScript, Tests & Build`) is the gate: it passes
+only when lint and guards (`guards`), the cold type check (`typecheck`) and the
+whole jest suite (`unit-tests`, sharded) passed, plus the database tier
+(`db-tests`, sharded, on throwaway Postgres) when the change touches the code the
+`changes` job lists, and the `build` job on PRs into `prod` and pushes to
+`staging` or `prod`. A docs-only change runs just the suites that read docs.
+Draft PRs run nothing. There is no `typecheck`
 script, so type-check locally by typing `npx tsc --noEmit` yourself.
 
-In the `checks` job ESLint errors fail the job, and on non-release runs ESLint
+In the `guards` job ESLint errors fail the job, and on non-release runs ESLint
 checks only the changed files with `--max-warnings=0`, so a warning in a touched
 file fails; release runs lint everything with warnings advisory. The Prettier
 step carries `continue-on-error: true`, so formatting is advisory in CI. The
@@ -300,25 +291,27 @@ An agent should not use step 2 by hand: a worktree usually has a `.env` that nam
 scripts/dev/db-tier-local.sh <log-file> [jest args…]
 ```
 
-It takes the heavy lock for the whole run (`.claude/skills/workflow/references/model-orchestration.md` section 6b), writes everything to `<log-file>` and prints the head at start and end, the jest totals and the log path. Extra arguments go to jest, so `scripts/dev/db-tier-local.sh /tmp/db.log __tests__/db/booking/cancel-money.db.test.ts` runs one suite. What it does, in order:
+Each heavy step queues in `scripts/dev/heavy.sh` (`.claude/skills/workflow/references/model-orchestration.md` section 6b). It writes everything to `<log-file>` and prints the head at start and end, the jest totals and the log path. Extra arguments go to jest, so `scripts/dev/db-tier-local.sh /tmp/db.log __tests__/db/booking/cancel-money.db.test.ts` runs one suite. What it does, in order:
 
 1. Starts `postgres:17` in a container with a unique name, on a port Docker picks (`-p 127.0.0.1::5432`), so a second run never collides, and waits for `pg_isready`.
 2. Builds the schema from the branch's own migration history, `node_modules/.bin/prisma migrate deploy`, and sets the database's time zone to UTC inside the container. A migration that fails aborts the run with an `ABORT:` line instead of testing a half-built schema. A schema or sidecar edit therefore reaches this tier only through a new migration in `prisma/migrations`.
 3. Exports every key named in any `.env*` file in the worktree as an empty string, so `next/jest` and `prisma.config.ts` cannot load a live credential. The keys come from `dotenv`'s own parser, the grammar `next/jest` loads, so `KEY = value`, an indented `export KEY=…` and quoted multi-line values are all covered; values are never read out. A file dotenv cannot read, or a key that is not a shell variable name, aborts the run. Templates (`.env.sample`, `.env.example`) are skipped: nothing loads them, and an empty `EMAIL_DELIVERY_MODE` would defeat the `??= "live"` default in `jest.setup.ts` and hold the relay suites' test emails. Then it sets `CI=true`, a dummy `BETTER_AUTH_SECRET`, and `DATABASE_URL` and `DIRECT_URL` to `postgresql://postgres:postgres@localhost:<port>/ci`. It refuses to go on unless both URLs contain `@localhost:` and end in `/ci`, and prints the host, port and database name (never a secret). With that environment, and before the deploy of step 2, it runs `node_modules/.bin/prisma generate` and aborts if the client is not from this worktree's schema.
-4. Runs `node_modules/.bin/jest -c jest.db.config.ts --maxWorkers=1 --coverage=false` plus any extra arguments. It calls the installed binaries, never `npx`, and stops with an `ABORT:` line if either is missing. It exits 4 if the shared client was rewritten during the run (section 3), whatever jest returned. An `EXIT` trap removes the container and releases the lock however the run ends.
+4. Runs `node_modules/.bin/jest -c jest.db.config.ts --maxWorkers=1 --coverage=false` plus any extra arguments. It calls the installed binaries, never `npx`, and stops with an `ABORT:` line if either is missing. It exits 4 if the client was rewritten during the run (section 3), whatever jest returned. An `EXIT` trap removes the container however the run ends.
 
 With `--log-statements` first (`scripts/dev/db-tier-local.sh --log-statements <log-file> <test file> -t "<test name>"`), Postgres runs with `log_statement=all` and the script writes `<log-file>.statements`: one line per statement jest issued after the schema load, which the `statement-counter` agent groups and counts. The count includes the test's own fixture setup. When the log cannot be read, the start marker is missing or no statement follows it, the script prints `statements: UNAVAILABLE (<reason>)`, writes no statements file, and exits 3 even though jest passed, so an unavailable measurement can never read as a zero.
 
 The script never runs `prisma db push` or an `npm run db:*` script, and its `migrate deploy` can only reach the container.
 
-CI runs this tier inside its lint job only when its changed-paths step sets `db` in `.github/workflows/ci.yaml`: a change under the database paths it lists, or a full run. A PR that changes booking, payment or Stream state without either has not had the tier run until someone runs it this way.
+CI runs this tier in the `db-tests` shards of `.github/workflows/ci.yaml` when the `changes` job sets `db`: a change under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the jest, TypeScript or package config, or the workflow itself, and every release run.
 
-The whole tier passes without extra Node flags, here and in CI (63 suites, 267
-tests on 2026-11-14), including `seat-races`, `notice-floor-real-path` and
-`seat-hold-grace`, which once failed with "A dynamic import callback was invoked
-without --experimental-vm-modules" while rendering emails. If that error comes
-back, a suite is loading the email stack through a real `import()`; CI does not
-set the flag, so fix the suite, not the command.
+The whole tier passes without extra Node flags, here and in CI (295 suites,
+2,334 tests on 2026-12-18). React Email's renderer loads through a dynamic
+`import()` that fails here with "A dynamic import callback was invoked without
+--experimental-vm-modules", so `__tests__/db/setup.ts` renders every email to a
+fixed body; a required booking email that cannot render rolls its change back.
+A suite that reads an email's copy mocks `lib/email/render` itself
+(`markupEmailMock` in `__tests__/db/booking/harness-edges.ts`). CI does not set
+the flag, so fix the suite, not the command.
 
 Most booking suites in `__tests__/db/booking/` make two writers meet at a real
 conflict and assert exactly one commit, one typed refusal, and a raw-SQL
@@ -365,3 +358,4 @@ support races on the same harness.
 - **`--accept-data-loss` on a test database.** It was once the habit when a push
   complained. On a fresh database it is never needed, and the guard rails refuse
   it; re-create the database instead.
+- **Symlinked `node_modules` behind one heavy lock.** Every worktree linked the main checkout's `node_modules`, so one generate rewrote everyone's client; each worktree now has its own copy.

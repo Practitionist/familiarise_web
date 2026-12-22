@@ -12,8 +12,8 @@
  *   builds, because a pull request's own migration is applied only after it merges.
  *   Any other or missing context refuses.
  *
- * Both are inert until prisma/migrations/migration_lock.toml exists: deploy mode
- * refuses, build mode passes.
+ * Both modes refuse a checkout without prisma/migrations/migration_lock.toml, in every
+ * Netlify context: a build or deploy with no migration history must never pass.
  *
  * Usage: DISPATCH_MIGRATION=<folder or empty> tsx scripts/ci/migrate-gate.ts [--build]
  */
@@ -94,11 +94,10 @@ export function contractRefusal(
     if (!pending.includes(name))
       return `the dispatch input "${name}" is not a pending migration (pending: ${pending.join(", ") || "none"})`;
   }
-  const unnamed = pending.filter(
-    (name) => name.endsWith("_contract") && !named.includes(name),
-  );
+  const contracts = pending.filter((name) => name.endsWith("_contract"));
+  const unnamed = contracts.filter((name) => !named.includes(name));
   if (unnamed.length > 0)
-    return `pending contract migration(s) ${unnamed.join(", ")} apply only from a workflow_dispatch run whose input names every pending _contract folder`;
+    return `pending _contract migration(s) ${unnamed.join(", ")} apply only when the run's input names every pending _contract folder, so nothing was applied. Start DB Migrate by hand on this branch with the migration input "${contracts.join(",")}"; the run applies the other pending folders too`;
   return null;
 }
 
@@ -167,6 +166,13 @@ export function buildAction(
   return { action: "refuse", message: refusal };
 }
 
+/** Why a checkout without migration history may neither build nor deploy, or null when it has one. */
+export function lockFileRefusal(lockFileExists: boolean): string | null {
+  return lockFileExists
+    ? null
+    : "this checkout has no migration history (prisma/migrations/migration_lock.toml is missing)";
+}
+
 function fail(reason: string): never {
   console.error(`::error title=Migration gate::${reason}`);
   process.exit(1);
@@ -190,17 +196,8 @@ function buildMayProceed(verdict: StatusVerdict): boolean {
 }
 
 async function main(build: boolean): Promise<void> {
-  if (!fs.existsSync(LOCK_FILE)) {
-    if (build) {
-      console.log(
-        "migrate-gate: inert (no prisma/migrations/migration_lock.toml in this checkout)",
-      );
-      return;
-    }
-    fail(
-      "prisma/migrations/migration_lock.toml does not exist in this checkout",
-    );
-  }
+  const noHistory = lockFileRefusal(fs.existsSync(LOCK_FILE));
+  if (noHistory) fail(noHistory);
   if (build) {
     const different = differentDatabases(
       process.env.DATABASE_URL,
@@ -242,7 +239,8 @@ async function main(build: boolean): Promise<void> {
   );
 }
 
-if (process.argv[1] && /migrate-gate/.test(process.argv[1]))
+// Run only as this file: a folder name that contains the script's name must not start it.
+if (path.basename(process.argv[1] ?? "") === "migrate-gate.ts")
   main(process.argv.includes("--build")).catch((error: unknown) =>
     fail(error instanceof Error ? error.message : String(error)),
   );

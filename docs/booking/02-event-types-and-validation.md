@@ -95,7 +95,7 @@ Single one-time event with multiple attendees.
 **Slots**: `slotsPerSession = Math.ceil(durationInHours / 0.5)`
 **Rules**: Consecutive slots required. Exactly one Appointment created. Consultant-scheduled (no request-based flow).
 
-**Setting its time**: the host picks the start on their own calendar with the single-session picker (`SingleSessionPicker`). The picker lists every half-hour start of a day, labelled Free (inside published hours, unbooked), Outside your hours (allowed for an event), Busy or Too soon, in the host's zone. The server applies `eventTimeRefusal` (`lib/booking/event-time-rules.ts`) on create and on a changed time: the start must be on the UTC half hour and at least an hour away, or it answers 400 `EVENT_TIME_INVALID`. The end is the start plus whole minutes, so a 90-minute webinar's slot (and its co-host check) covers 90 minutes. For example, an IST host picks Thu 18:30, a 1.5 h webinar, and the session is stored as 13:00–14:30 UTC.
+**Setting its time**: the host picks the start on their own calendar with the single-session picker (`SingleSessionPicker`). The picker lists every half-hour start of a day, labelled Free (inside published hours, unbooked), Outside your hours (allowed for an event), Outside a co-host's hours (never selectable), Busy or Too soon, in the host's zone. The server applies `eventTimeRefusal` (`lib/booking/event-time-rules.ts`) on create and on a changed time: the start must be on the UTC half hour and at least an hour away, or it answers 400 `EVENT_TIME_INVALID`. The end is the start plus whole minutes, so a 90-minute webinar's slot (and its co-host check) covers 90 minutes. For example, an IST host picks Thu 18:30, a 1.5 h webinar, and the session is stored as 13:00–14:30 UTC.
 
 **After it sells**: once any buyer seat is live, the webinar is never re-planned through Manage timings (409 `USE_RETIME`); the host re-times it at least 24 hours out, and every attendee may leave with a full refund until `retimeDeadlineAt`.
 
@@ -132,7 +132,7 @@ Consultant-scheduled. Consultees enroll via checkout; a full event reads as sold
 
 **Cancelling a draft**: a `DRAFT` webinar or class, including one with sessions already placed, can move to `CANCELLED` through the normal cancel door (`EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`), so the host is never stuck with it. `SCHEDULED` is still reachable from `DRAFT` only by publishing.
 
-**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), or cancels one session and schedules a make-up within 14 days with the single-session picker. A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a cancel counts as a miss toward learners' exit right.
+**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), or cancels one session and schedules a make-up within 14 days with the single-session picker; the series move and the make-up both hold the two-a-day cap in the class's scheduling zone (`assertClassDailyCap`). A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a cancel counts as a miss toward learners' exit right.
 
 ---
 
@@ -328,7 +328,7 @@ Prisma enforces:
 - Foreign key relationships (appointment -> event, slot -> appointment)
 - NOT NULL constraints on required fields
 - Enum constraints (`AppointmentsType`, `AppointmentStatus`, `DayOfWeek`)
-- All appointment creation runs inside a Prisma transaction with 60-second timeout
+- All appointment creation runs inside one Prisma transaction. On a request path its connection wait and run are cut from what is left of the 22 s request budget ([Request budgets](./12-concurrency-and-locking.md#request-budgets)), never a fixed timeout
 
 ---
 
@@ -356,4 +356,4 @@ Specific date/time ranges stored in `AvailabilityWindowCustom`:
 
 The `scheduleType` field on `ConsultantProfile` determines which availability set is used.
 
-Every write to either table — the onboarding wizard, the settings page, and the per-row `/api/scheduling/availability/*` routes — validates through the one contract in `lib/scheduling/availability-contract.ts` (window length, order, overlap, no already-ended custom window, at least one window for the chosen type). The WEEKLY↔CUSTOM switch is blocked while anything is booked; shrinking hours within a type is allowed and reported. The rules and the switch guard are documented in [docs/onboarding/03-availability-contract.md](../onboarding/03-availability-contract.md).
+Every write of a schedule to either table — the onboarding wizard and the settings page's whole-schedule save — validates through the one contract in `lib/scheduling/availability-contract.ts` (window length, order, overlap, no already-ended custom window, at least one window for the chosen type). The WEEKLY↔CUSTOM switch is blocked while anything is booked; shrinking hours within a type is allowed and reported. The rules and the switch guard are documented in [docs/onboarding/03-availability-contract.md](../onboarding/03-availability-contract.md).

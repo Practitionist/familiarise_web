@@ -12,12 +12,14 @@
 const findUnique = jest.fn();
 // The last manual reminder's outbox row — the 24 h clock (state-as-outbox).
 const lastManualReminder = jest.fn();
+const activeExpertCount = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: (...a: unknown[]) => findUnique(...a) },
     mentorship: { findUnique: (...a: unknown[]) => findUnique(...a) },
     emailOutbox: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
+    orgMembership: { count: (...a: unknown[]) => activeExpertCount(...a) },
   },
 }));
 
@@ -174,6 +176,36 @@ describe("POST …/remind (B-3)", () => {
       deletedAt: null,
     });
     expect(appointment.select.deletedAt).toBe(true);
+  });
+});
+
+describe("the expert named on an organisation's plan", () => {
+  const onOrganisationPlan = () =>
+    findUnique.mockResolvedValue(
+      awaiting({
+        consultationPlan: {
+          expertProfileId: "cp-1",
+          organizationId: "org-1",
+          expertProfile: { user: { name: "Ethan" } },
+        },
+      }),
+    );
+
+  it("cannot remind once no longer its active expert → 403, nothing sent", async () => {
+    onOrganisationPlan();
+    activeExpertCount.mockResolvedValue(0);
+    const res = await post();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "FORBIDDEN" });
+    expect(limit).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("reminds while its active expert, on one membership read", async () => {
+    onOrganisationPlan();
+    activeExpertCount.mockResolvedValue(1);
+    expect((await post()).status).toBe(200);
+    expect(activeExpertCount).toHaveBeenCalledTimes(1);
   });
 });
 

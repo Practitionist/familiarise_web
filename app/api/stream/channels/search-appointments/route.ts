@@ -377,6 +377,7 @@ export async function GET(request: NextRequest) {
     ];
 
     const consultationsPromise = prisma.consultation.findMany({
+      relationLoadStrategy: "join",
       where: {
         AND: [
           ...(query ? [{ OR: consultationMatch(query, userId, days) }] : []),
@@ -410,6 +411,7 @@ export async function GET(request: NextRequest) {
     });
 
     const subscriptionsPromise = prisma.mentorship.findMany({
+      relationLoadStrategy: "join",
       where: {
         AND: [
           ...(query ? [{ OR: subscriptionMatch(query, userId, days) }] : []),
@@ -445,6 +447,7 @@ export async function GET(request: NextRequest) {
     const webinarsPromise = peopleOnly
       ? Promise.resolve([])
       : prisma.webinar.findMany({
+          relationLoadStrategy: "join",
           where: {
             AND: [
               ...(query ? [{ OR: webinarMatch(query, userId, days) }] : []),
@@ -495,6 +498,7 @@ export async function GET(request: NextRequest) {
     const classesPromise = peopleOnly
       ? Promise.resolve([])
       : prisma.class.findMany({
+          relationLoadStrategy: "join",
           where: {
             AND: [
               ...(query ? [{ OR: classMatch(query, userId, days) }] : []),

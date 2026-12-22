@@ -62,6 +62,7 @@ export async function GET(request: NextRequest) {
     if (learnerProfileId) {
       classes = await prisma.class
         .findMany({
+          relationLoadStrategy: "join",
           where: {
             ...(classPlanOrgWhere && { classPlan: classPlanOrgWhere }),
             OR: [
@@ -83,7 +84,7 @@ export async function GET(request: NextRequest) {
             },
             appointment: {
               include: {
-                occurrences: true,
+                occurrences: { orderBy: { startsAt: "asc" } },
                 // A group appointment carries every attendee's Payment; return only this consultee's.
                 payments: {
                   where: {
@@ -105,6 +106,7 @@ export async function GET(request: NextRequest) {
         .then((rows) => rows.map(withListPaymentCurrency));
     } else if (consultantProfileId) {
       classes = await prisma.class.findMany({
+        relationLoadStrategy: "join",
         where: {
           classPlan: {
             expertProfileId: consultantProfileId,
@@ -144,6 +146,7 @@ export async function GET(request: NextRequest) {
       });
     } else {
       classes = await prisma.class.findMany({
+        relationLoadStrategy: "join",
         where: {
           ...(classPlanOrgWhere && { classPlan: classPlanOrgWhere }),
           ...dateFilter,

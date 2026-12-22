@@ -8,6 +8,10 @@ import { OccurrenceCompletionStatus } from "@prisma/client";
 
 import { makeUpWindowRefusal } from "@/lib/booking/class-sessions";
 import {
+  makeUpStartDeadline,
+  makeUpStartsByDeadline,
+} from "@/lib/booking/misses";
+import {
   CANCEL_FREEZE_LINE,
   ladderSentence,
   purchaseCancellationCopy,
@@ -72,6 +76,36 @@ describe("MAKEUP_WINDOW_LAPSED: one sentence per condition", () => {
     );
   });
 
+  it("the deadline is judged on the make-up's start: on the deadline it is accepted, a half hour later it is not", () => {
+    // Cancelled 10 Nov 04:30 UTC, so the last start is 24 Nov 04:30 UTC, whenever it ends.
+    const deadline = makeUpStartDeadline(cancelled, NOW);
+    expect(deadline.toISOString()).toBe("2026-11-24T04:30:00.000Z");
+    expect(refusal({ startsAt: deadline })).toBeNull();
+    expect(makeUpStartsByDeadline(deadline, deadline)).toBe(true);
+    expect(
+      makeUpStartsByDeadline(new Date("2026-11-24T05:00:00Z"), deadline),
+    ).toBe(false);
+  });
+
+  it("the screen reads the same deadline from the dates as the page carries them, and counts from now before a void's confirmation", () => {
+    expect(
+      makeUpStartDeadline(
+        { hostCancelledAt: "2026-11-10T04:30:00.000Z", voidedAt: null },
+        NOW,
+      ).toISOString(),
+    ).toBe("2026-11-24T04:30:00.000Z");
+    expect(
+      makeUpStartDeadline(
+        {
+          voidedAt: "2026-11-01T12:00:00.000Z",
+          outcome: "HOST_ABSENT",
+          outcomeConfirmedAt: null,
+        },
+        NOW,
+      ).toISOString(),
+    ).toBe("2026-12-02T06:00:00.000Z");
+  });
+
   it("a void whose verdict waited for a confirmation: 14 days from the confirmation, not from the void", () => {
     // Voided 1 Nov, confirmed 17 Nov 10:00 IST, so the window closes 1 Dec 10:00 IST.
     const source = {
@@ -133,6 +167,22 @@ describe("the cancellation note names the zero tier and the freeze", () => {
         funding: { kind: "gateway" },
       }).lines,
     ).toContain(CANCEL_FREEZE_LINE);
+  });
+
+  it("states the class ladder, whatever window the plan carries, and keeps the webinar window", () => {
+    const at = { eventWindowHours: 168, funding: { kind: "gateway" } } as const;
+    expect(purchaseCancellationCopy({ ...at, eventKind: "class" })).toEqual({
+      heading: "If you leave this class",
+      lines: [
+        "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.",
+        "Sessions already held are not refunded.",
+      ],
+    });
+    expect(
+      purchaseCancellationCopy({ ...at, eventKind: "webinar" }).lines,
+    ).toEqual([
+      "Cancel at least 7 days before it starts and the seat is refunded in full. Inside that window the seat cannot be refunded.",
+    ]);
   });
 });
 

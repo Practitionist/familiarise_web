@@ -58,6 +58,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
+  classSeriesLedgers: jest.fn().mockResolvedValue(new Map()),
   stampWholeEventRefundsOwed: jest.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: jest.fn().mockResolvedValue({
     refundsIssued: 0,
@@ -78,7 +79,11 @@ import type { NextRequest } from "next/server";
 import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { authorizeEventAccess, isPrivileged } from "@/lib/auth-helpers";
+import {
+  authorizeEventAccess,
+  isPrivileged,
+  resolveEventHostActor,
+} from "@/lib/auth-helpers";
 import { POST as rescheduleHandler } from "@/app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as cancelHandler } from "@/app/api/appointments/[appointmentId]/cancel/route";
 import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
@@ -299,6 +304,64 @@ function makeClassAppointment() {
       },
     },
   };
+}
+
+const ONE_TO_ONE_KINDS = ["consultation", "mentorship"] as const;
+
+const ACTIVE_EXPERT_OF_ORG = {
+  organizationId: "org-1",
+  expertProfileId: "cp-001",
+  status: "ACTIVE",
+  persona: "EXPERT",
+};
+
+/** The same booking with its plan owned by organisation `org-1`. */
+function organisationBooking(
+  kind: (typeof ONE_TO_ONE_KINDS)[number] | "webinar" | "class",
+) {
+  const owned = <P extends object>(plan: P) => ({
+    ...plan,
+    organizationId: "org-1",
+  });
+  switch (kind) {
+    case "consultation": {
+      const booking = makeConsultationAppointment();
+      return {
+        ...booking,
+        consultation: {
+          ...booking.consultation,
+          consultationPlan: owned(booking.consultation.consultationPlan),
+        },
+      };
+    }
+    case "mentorship": {
+      const booking = makeSubscriptionAppointment();
+      return {
+        ...booking,
+        mentorship: {
+          ...booking.mentorship,
+          mentorshipPlan: owned(booking.mentorship.mentorshipPlan),
+        },
+      };
+    }
+    case "webinar": {
+      const booking = makeWebinarAppointment();
+      return {
+        ...booking,
+        webinar: {
+          ...booking.webinar,
+          webinarPlan: owned(booking.webinar.webinarPlan),
+        },
+      };
+    }
+    case "class": {
+      const booking = makeClassAppointment();
+      return {
+        ...booking,
+        class: { ...booking.class, classPlan: owned(booking.class.classPlan) },
+      };
+    }
+  }
 }
 
 // ─── Mock Transaction ───────────────────────────────────────────────────────
@@ -646,6 +709,143 @@ describe("authorizeEventAccess", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// Unit Tests: resolveEventHostActor shares the named-expert rule
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("resolveEventHostActor on a plan's named expert", () => {
+  const activeExpertCount = prisma.orgMembership.count as jest.Mock;
+  const membership = prisma.orgMembership.findUnique as jest.Mock;
+  const ORG_PLAN = {
+    id: "plan-1",
+    expertProfileId: "cp-001",
+    organizationId: "org-1",
+  };
+  // Each event type's read, and the relation its plan hangs off.
+  const PLAN_READS = {
+    consultation: [prisma.consultation.findUnique, "consultationPlan"],
+    subscription: [prisma.mentorship.findUnique, "mentorshipPlan"],
+    webinar: [prisma.webinar.findUnique, "webinarPlan"],
+    class: [prisma.class.findUnique, "classPlan"],
+  } as const;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    activeExpertCount.mockResolvedValue(0);
+    membership.mockResolvedValue(null);
+  });
+
+  describe.each(["consultation", "subscription", "webinar", "class"] as const)(
+    "%s",
+    (eventType) => {
+      const planIs = (plan: typeof ORG_PLAN | { expertProfileId: string }) => {
+        const [read, relation] = PLAN_READS[eventType];
+        (read as jest.Mock).mockResolvedValue({
+          requestedById: "ce-001",
+          [relation]: { organizationId: null, ...plan },
+        });
+      };
+      const hostActor = (session = consultantSession()) =>
+        resolveEventHostActor(session, eventType, "event-1");
+      const editGate = () =>
+        authorizeEventAccess(
+          consultantSession(),
+          eventType,
+          "event-1",
+          "PATCH",
+        );
+
+      it("answers the named expert of an organisation's plan as the event edit gate does", async () => {
+        planIs(ORG_PLAN);
+
+        activeExpertCount.mockResolvedValue(1);
+        expect(await hostActor()).toBe("consultant");
+        expect(await editGate()).toBeNull();
+        expect(activeExpertCount).toHaveBeenLastCalledWith({
+          where: {
+            organizationId: "org-1",
+            expertProfileId: "cp-001",
+            status: "ACTIVE",
+            persona: "EXPERT",
+          },
+        });
+
+        activeExpertCount.mockResolvedValue(0);
+        expect(await hostActor()).toBeNull();
+        expect((await editGate())?.status).toBe(403);
+      });
+
+      it("keeps the host-org answer for a named expert who is separately an operator", async () => {
+        planIs(ORG_PLAN);
+        membership.mockResolvedValue({
+          status: "ACTIVE",
+          role: "MANAGER",
+          persona: null,
+          organization: { status: "ACTIVE" },
+        });
+
+        expect(await hostActor()).toBe("host-org");
+      });
+
+      it("reads no membership for an independent expert's own plan", async () => {
+        planIs({ expertProfileId: "cp-001" });
+
+        expect(await hostActor()).toBe("consultant");
+        expect(activeExpertCount).not.toHaveBeenCalled();
+        expect(membership).not.toHaveBeenCalled();
+      });
+
+      it("answers staff before any read", async () => {
+        expect(await hostActor(staffSession())).toBe("staff");
+        expect(PLAN_READS[eventType][0]).not.toHaveBeenCalled();
+        expect(activeExpertCount).not.toHaveBeenCalled();
+      });
+
+      it("judges a former expert as a party no differently", async () => {
+        planIs(ORG_PLAN);
+
+        expect(
+          await resolveEventHostActor(
+            consultantSession(),
+            eventType,
+            "event-1",
+            {
+              asParty: true,
+            },
+          ),
+        ).toBeNull();
+      });
+    },
+  );
+
+  describe.each(["consultation", "subscription"] as const)(
+    "the learner of an organisation's %s",
+    (eventType) => {
+      it("reads the booking with no membership read, and never hosts it", async () => {
+        const [read, relation] = PLAN_READS[eventType];
+        (read as jest.Mock).mockResolvedValue({
+          requestedById: "ce-001",
+          [relation]: ORG_PLAN,
+        });
+
+        expect(
+          await authorizeEventAccess(
+            consulteeSession(),
+            eventType,
+            "event-1",
+            "GET",
+          ),
+        ).toBeNull();
+        expect(activeExpertCount).not.toHaveBeenCalled();
+        expect(membership).not.toHaveBeenCalled();
+        expect(
+          await resolveEventHostActor(consulteeSession(), eventType, "event-1"),
+        ).toBeNull();
+      });
+    },
+  );
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // Unit Tests: isPrivileged helper
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -769,6 +969,48 @@ describe("Reschedule Route — Authorization", () => {
 
     expect(res.status).toBe(200);
   });
+
+  describe.each(ONE_TO_ONE_KINDS)(
+    "the named expert of an organisation's %s",
+    (kind) => {
+      const rescheduleAs = async (activeExpertMemberships: number) => {
+        (getSession as jest.Mock).mockResolvedValue(consultantSession());
+        const activeExpertCount = jest
+          .fn()
+          .mockResolvedValue(activeExpertMemberships);
+        const mockTx = {
+          ...makeMockTx(organisationBooking(kind)),
+          orgMembership: { count: activeExpertCount },
+        };
+        (prisma.$transaction as jest.Mock).mockImplementation(
+          async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
+        );
+        const res = await rescheduleHandler(
+          makeRescheduleRequest("apt-1", kind.toUpperCase()),
+          makeParams("apt-1"),
+        );
+        return { res, activeExpertCount, mockTx };
+      };
+
+      it("should return 403 once they are no longer its active expert", async () => {
+        const { res, activeExpertCount, mockTx } = await rescheduleAs(0);
+
+        expect(res.status).toBe(403);
+        expect((await res.json()).error).toContain("not authorized");
+        expect(activeExpertCount).toHaveBeenCalledWith({
+          where: ACTIVE_EXPERT_OF_ORG,
+        });
+        expect(mockTx.rescheduleRequest.create).not.toHaveBeenCalled();
+      });
+
+      it("should allow the move while they are its active expert", async () => {
+        const { res, activeExpertCount } = await rescheduleAs(1);
+
+        expect(res.status).toBe(200);
+        expect(activeExpertCount).toHaveBeenCalledTimes(1);
+      });
+    },
+  );
 
   it("should allow ADMIN to reschedule any appointment through the platform door's grant", async () => {
     (getSession as jest.Mock).mockResolvedValue(adminSession());
@@ -971,6 +1213,45 @@ describe("Cancel Route — Authorization", () => {
 
     expect(res.status).toBe(200);
   });
+
+  describe.each([...ONE_TO_ONE_KINDS, "webinar", "class"] as const)(
+    "the named expert of an organisation's %s",
+    (kind) => {
+      const cancelAs = async (activeExpertMemberships: number) => {
+        (getSession as jest.Mock).mockResolvedValue(consultantSession());
+        (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+          organisationBooking(kind),
+        );
+        (prisma.orgMembership.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.orgMembership.count as jest.Mock).mockResolvedValue(
+          activeExpertMemberships,
+        );
+        return cancelHandler(makeCancelRequest("apt-1"), makeParams("apt-1"));
+      };
+
+      it("should return 403 once they are no longer its active expert", async () => {
+        const res = await cancelAs(0);
+
+        expect(res.status).toBe(403);
+        const body = await res.json();
+        expect(body.code).toBe("FORBIDDEN");
+        expect(body.error).toContain("not authorized");
+        expect(prisma.orgMembership.count).toHaveBeenCalledWith({
+          where: ACTIVE_EXPERT_OF_ORG,
+        });
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      });
+
+      it("should allow the cancel while they are its active expert", async () => {
+        const mockTx = makeMockTx();
+        (prisma.$transaction as jest.Mock).mockImplementation(
+          async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
+        );
+
+        expect((await cancelAs(1)).status).toBe(200);
+      });
+    },
+  );
 
   it("should allow consultee to cancel own consultation", async () => {
     (getSession as jest.Mock).mockResolvedValue(consulteeSession());

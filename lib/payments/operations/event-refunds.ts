@@ -1,6 +1,7 @@
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { recordPartialCreditTx } from "./partial-credit";
 import {
   recordSystemEvent,
   recordSystemEventsTx,
@@ -58,6 +59,7 @@ import {
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
+  storedSessionsSold,
   type SeatLedger,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
@@ -89,6 +91,10 @@ export type WholeEventRefundSummary = {
   refundedPaise: number;
   /** What the plan owed in cash when it ran: the most the run and the sweep after it can send. */
   plannedPaise: number;
+  /** The part of `plannedPaise` this action newly owes: a seat already owed under this door's key was committed before. */
+  committedPaise: number;
+  /** The part of `committedPaise` still owed or in flight at the gateway when the run ended. */
+  committedPendingPaise: number;
   childRefundIds: string[];
   /** `waitsForDispute`: the seat's refund is owed and waits for its payment dispute. */
   failures: { paymentId: string; error: string; waitsForDispute?: true }[];
@@ -104,7 +110,7 @@ export type WholeEventRefundSummary = {
   nothingToRefund: boolean;
 };
 
-/** The stamp's own transaction, as long as the cancel route's: its reads are a fixed number whatever the roster. */
+/** The stamp's own transaction: its reads are a fixed number whatever the roster. */
 const STAMP_TX_TIMEOUT_MS = 30_000;
 
 /** Seats refunded inline before the rest is left to the retry sweep. */
@@ -128,7 +134,8 @@ function errMsg(e: unknown): string {
 }
 
 export type EventSeatPlan =
-  | { kind: "owe"; marker: RefundOwedMarker }
+  /** `alreadyOwed`: an earlier run of this door stamped the seat and its refund has not settled. */
+  | { kind: "owe"; marker: RefundOwedMarker; alreadyOwed?: true }
   | { kind: "settled"; free?: true }
   | { kind: "escalate"; delivered: number; partlyReturned: boolean }
   /** A refund on the payment does not record what it paid for: nothing is stamped and a person sizes the seat. */
@@ -218,6 +225,7 @@ async function planEventSeats(
       amountPaise: true,
       originalAmountPaise: true,
       paymentIntent: true,
+      refundOwedKey: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
   });
@@ -348,6 +356,12 @@ async function planEventSeats(
         plans.set(payment.id, { kind: "parked" });
     }
   }
+  for (const { id, refundOwedKey } of payments) {
+    const plan = plans.get(id);
+    if (plan?.kind === "owe" && refundOwedKey === plan.marker.key) {
+      plans.set(id, { ...plan, alreadyOwed: true });
+    }
+  }
   // Settlement is INR-only by design, so the seats of one event share a currency.
   return { plans, currency: SETTLEMENT_CURRENCY };
 }
@@ -360,6 +374,12 @@ function plannedCashPaise(plans: ReadonlyMap<string, EventSeatPlan>): number {
   }
   return total;
 }
+
+/** The seats a plan newly owes. */
+const newlyOwed = (plans: ReadonlyMap<string, EventSeatPlan>) =>
+  new Map(
+    [...plans].filter(([, plan]) => plan.kind === "owe" && !plan.alreadyOwed),
+  );
 
 /**
  * The cancel preview's answer, from the same plan the cancel stamps, read-only:
@@ -476,8 +496,15 @@ export async function stampWholeEventRefundsOwed(
   const markers = [...plans.values()].flatMap((plan) =>
     plan.kind === "owe" ? [plan.marker] : [],
   );
-  if ((await stampRefundsOwed(tx, markers)) < markers.length) {
+  const stamped = await stampRefundsOwed(tx, markers);
+  if (stamped < markers.length) {
     await assertOwnsEveryMarker(tx, markers, args);
+  }
+  // An overlapping run of this door stamped every seat after this one read them.
+  if (stamped === 0) {
+    for (const [id, plan] of plans) {
+      if (plan.kind === "owe") plans.set(id, { ...plan, alreadyOwed: true });
+    }
   }
   return plans;
 }
@@ -518,6 +545,8 @@ export async function refundWholeEventPayments(
          * seat, so a fresh plan would read them all as already settled.
          */
         plans: ReadonlyMap<string, EventSeatPlan>;
+        /** When the caller's request budget ends (ms epoch): no seat is driven inline past it. */
+        until?: number;
       }
     | ({
         ledgers?: ReadonlyMap<string, SeatLedger>;
@@ -530,6 +559,8 @@ export async function refundWholeEventPayments(
     refundsIssued: 0,
     refundedPaise: 0,
     plannedPaise: 0,
+    committedPaise: 0,
+    committedPendingPaise: 0,
     childRefundIds: [],
     failures: [],
     skippedAlreadyRefunded: 0,
@@ -553,6 +584,9 @@ export async function refundWholeEventPayments(
           { timeout: STAMP_TX_TIMEOUT_MS },
         );
   summary.plannedPaise = plannedCashPaise(plans);
+  // Every new seat is pending until its refund settles; the drive below takes the settled ones out.
+  const pending = newlyOwed(plans);
+  summary.committedPaise = plannedCashPaise(pending);
   if (plans.size === 0) return summary;
 
   const owing: string[] = [];
@@ -606,8 +640,16 @@ export async function refundWholeEventPayments(
   const markers = rows.flatMap((row) => markerFromRow(row) ?? []);
   // A seat planned owed whose own marker is already gone was settled by a racing drive.
   summary.skippedAlreadyRefunded += owing.length - markers.length;
+  const stillOwed = new Set(markers.map((marker) => marker.paymentId));
+  for (const paymentId of owing) {
+    if (!stillOwed.has(paymentId)) pending.delete(paymentId);
+  }
 
-  const deadline = Date.now() + INLINE_BUDGET_MS;
+  const inlineUntil = Date.now() + INLINE_BUDGET_MS;
+  const deadline =
+    "until" in opts && opts.until !== undefined
+      ? Math.min(inlineUntil, opts.until)
+      : inlineUntil;
   let driven = 0;
   let firstError: unknown;
   for (const marker of markers) {
@@ -627,6 +669,12 @@ export async function refundWholeEventPayments(
     }
     driven += 1;
     const outcome = await driveRefundOwed(marker, { initiatedByUserId });
+    if (
+      outcome.kind === "settled" ||
+      ("refund" in outcome && outcome.refund.status !== "PENDING")
+    ) {
+      pending.delete(marker.paymentId);
+    }
     switch (outcome.kind) {
       case "refunded":
         summary.refundsIssued += 1;
@@ -666,6 +714,7 @@ export async function refundWholeEventPayments(
         break;
     }
   }
+  summary.committedPendingPaise = plannedCashPaise(pending);
   // One Sentry event per call, never per seat.
   if (firstError !== undefined) {
     reportSentryError(firstError, {
@@ -718,10 +767,11 @@ export async function classSeriesLedgers(
       userId: { in: payments.map((p) => p.userId) },
     },
     select: {
+      id: true,
       userId: true,
       createdAt: true,
       holdStartedAt: true,
-      sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const placed = payments.flatMap((p) =>
@@ -735,6 +785,7 @@ export async function classSeriesLedgers(
     const seat = seats.find((s) => s.userId === p.userId);
     const { N, occurrences } = sessions.get(p.appointmentId) ?? {
       N: 0,
+      isClass: true,
       occurrences: [],
     };
     ledgers.set(
@@ -745,7 +796,8 @@ export async function classSeriesLedgers(
         joinedAt: seat ? seatJoinedAt(seat, p) : p.createdAt,
         occurrences,
         now,
-        sessionsPurchased: seat?.sessionsPurchased,
+        // A paid class seat is sized only from the sessions it stores.
+        sessionsSold: storedSessionsSold(seat ?? {}),
       }),
     );
   }
@@ -902,29 +954,6 @@ export async function releasedSeatSharesTx(
   return shares;
 }
 
-/** The one operator item for a credit seat a person returns in part, written in the caller's commit. */
-export async function recordPartialCreditTx(
-  tx: Tx,
-  context: {
-    paymentId: string;
-    appointmentId: string;
-    delivered: number;
-    cause: string;
-    /** An operator already returned part of the credit. */
-    partlyReturned?: true;
-  },
-): Promise<void> {
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "BOOKING",
-    severity: "WARN",
-    message: `Credit seat ${context.paymentId} needs a partial credit return`,
-    context,
-    correlationId: `partial-credit:${context.paymentId}`,
-  });
-}
-
 /** Locks the payments' rows in one statement; the statement's ORDER BY takes the locks in id order. */
 async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
   const ids = [...new Set(paymentIds)];
@@ -952,11 +981,13 @@ type ReleasedSeatFacts = {
 type ReleasedSeatsFacts = {
   byPayment: Map<string, ReleasedSeatFacts>;
   seats: {
+    id: string;
     appointmentId: string;
     userId: string;
     createdAt: Date;
     holdStartedAt: Date | null;
     sessionsPurchased: number | null;
+    sessionsSold: number[];
   }[];
   sessions: Awaited<ReturnType<typeof seatSessionsByAppointment>>;
 };
@@ -1002,11 +1033,13 @@ async function loadReleasedSeatFacts(
       userId: { in: [...new Set(seats.map((s) => s.userId))] },
     },
     select: {
+      id: true,
       appointmentId: true,
       userId: true,
       createdAt: true,
       holdStartedAt: true,
       sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const sessions = await seatSessionsByAppointment(db, appointmentIds);
@@ -1071,6 +1104,7 @@ function sizeReleasedSeatFrom(
   );
   const sessions = facts.sessions.get(args.appointmentId) ?? {
     N: 0,
+    isClass: false,
     occurrences: [],
   };
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
@@ -1078,7 +1112,8 @@ function sizeReleasedSeatFrom(
     ...sessions,
     amountPaise: payment.amountPaise,
     joinedAt,
-    sessionsPurchased: seat?.sessionsPurchased,
+    id: seat?.id,
+    sessionsSold: seat?.sessionsSold,
     releasedAt: args.releasedAt,
   });
   const refundPaise = args.undeliveredPaise ?? Number(unitsPaise);
@@ -1132,6 +1167,7 @@ function sizeReleasedSeatFrom(
     marker: sessionMarker,
     occurrences: sessions.occurrences,
     joinedAt,
+    sessionsSold: sessions.isClass ? storedSessionsSold(seat ?? {}) : null,
     releasedAt: args.releasedAt,
   });
   // Every door that releases a seat computes its share here.
@@ -1560,7 +1596,6 @@ export async function refundRemovedAttendeeSeat(args: {
             paymentId: payment.id,
             amountPaise,
             currency: SETTLEMENT_CURRENCY,
-            required: isOrganiserInitiated,
           },
           { budgetMs: EMAIL_BUDGET_MS.REQUEST },
         ),

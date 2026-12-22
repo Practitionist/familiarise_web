@@ -6,7 +6,7 @@
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
-import { AvailabilityGrid } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/sections/AvailabilityGrid";
+import { AvailabilityGrid } from "@/components/schedule/AvailabilityGrid";
 import { SettingsSaveBar } from "@/components/dashboard/SettingsLayout";
 import { gridSnapNotice } from "@/utils/schedule/formatting";
 

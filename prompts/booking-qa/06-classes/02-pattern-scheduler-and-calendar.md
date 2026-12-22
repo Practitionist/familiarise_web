@@ -151,14 +151,18 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 **Steps:**
 
-1. Calendar view → **Auto-schedule**. Read the dialog.
-2. Click **Schedule <k> now**.
+1. Calendar view → **Auto-schedule**. Read the dialog and its buttons.
+2. Click **Schedule <k> now**. Note the booking's URL and the saved session dates.
 3. As B2, open the public page and try to enrol.
+4. As H2, publish more evening hours, reopen the calendar view and click **Auto-schedule** again.
 
 **Expect:**
 
-- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your published availability in this period can hold <k> sessions…".
-- After: k sessions; the class can't sell: checkout refuses "This class is not fully scheduled yet (<k> of 12 sessions). Enrollment opens once all sessions are scheduled." Record the HTTP status (a 500 here is **ERROR-HANDLING**).
+- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your published availability in this period can hold <k> of the 12 sessions still to schedule. Schedule <k> now and add the other <12 − k> later from Timings. The class cannot be sold until every session is scheduled."
+- Buttons: **Not now** and **Schedule <k> now**. A class dialog with no partial-save button, or one that says nothing was saved, is a **BUG** (P1).
+- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled".
+- Step 3: the class can't sell. Checkout answers 409 `CLASS_NOT_SCHEDULED`, "This class has not been fully scheduled yet. Enrolment opens once every session is scheduled. You have not been charged." (a 500 here is **ERROR-HANDLING**).
+- Step 4: the second save adds. The booking URL is the same, every session saved in step 2 keeps its date and time, the new sessions fill the rest, and the sessions are numbered 1–12 in date order. A new booking id, a moved or dropped saved session, or a count that restarts at 12 to go is a **BUG** (P1). Nothing can be placed before the first saved session; the tray says so.
 
 **Probe further:** the pattern scheduler for the same class can place all 12 by allowing outside hours. Does the partial dialog mention that option? **MISSED-OPPORTUNITY** if not.
 
@@ -176,7 +180,34 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 - Preview: the scheduler sends the class, so H3's busy time is folded in and that Monday reads Busy (record the label); a Monday that reads Free is a **BUG** (P2).
 - Save: 409 `errorCode: "COLLABORATOR_UNAVAILABLE"` (toast "Co-host unavailable") or the conflict copy "A co-host already has a session at one of these times. Pick another time." Nothing written.
 
-**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: does `override: true` skip "One of these times is outside a co-host's available hours…"? Record.
+**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: the preview row must read "Outside a co-host's hours" and keep the button disabled, and a save sent by hand with `override: true` must still answer 400 "One of these times is outside a co-host's available hours…". Either one passing is a **BUG** (P1).
+
+## CL-23b — A draft class's scheduled sessions hold the host's time
+
+**Why it matters:** a draft's sessions are confirmed rows the database protects, so every screen must show them busy before a save, not refuse the save afterwards.
+
+**Setup:** `qa-CL-13` still DRAFT with its sessions scheduled (CL-14, not published); a second unscheduled draft class of H2's; an approved mentorship of B2's with H2 that still has a session to place; H3 an accepted co-host of `qa-CL-13`.
+
+**Steps:**
+
+1. As H2, open the second class's Manage timings → calendar view, on a week `qa-CL-13` has a session in. Hover the session's block.
+2. Click **Auto-schedule**, twice.
+3. As H2, open the mentorship's allocate grid for the same week; try to pick the session's time, then Auto-schedule.
+4. As B2, open that mentorship's reschedule picker for the same week.
+5. As H3, open any allocate grid of their own for that week. As B2 signed out, open H2's public booking dialog for that day.
+6. As H2, back on `qa-CL-13`'s own Manage timings: add one more session by hand beside the saved ones, then re-plan the whole class.
+
+**Expect:**
+
+- 1 → the block is drawn in the Booked colours and reads **Draft class · \<time range\>**; the tooltip's title is `qa-CL-13` and its first line reads "Draft class: not published yet, and its sessions hold your time. Move them from its Timings page, or delete the draft under Group programs."; the cells cannot be picked.
+- 2 → 200 both times; no session lands on a `qa-CL-13` time; never "One of these times was just booked."
+- 3 → the time is Booked and not pickable; Auto-schedule places the session elsewhere. A hand-crafted request for that time answers 400 naming the picked time ("One of these times is already booked. Pick another time."), before any write.
+- 4 → the time is not offered ("Not available").
+- 5 → H3 sees the time **Booked** with the class's title and no "Draft class"; the public dialog lists it among the taken times with no name. Neither response contains the word "draft" (check the network body).
+- 6 → the add succeeds on a free time and is refused on a saved session's time; the re-plan may reuse the class's own times.
+- DB: no overlapping confirmed occurrences for H2.
+
+**Probe further:** publish `qa-CL-13`: the block's label becomes the class title, nothing else moves. Delete the draft from Group programs (card menu → Delete): its times read Open again on the next poll. A draft created in the editor with a start date and never opened in Manage timings (its sessions are tentative) does **not** hold time, and publishing it is refused when something now sits on a session: record what the host is told.
 
 ## CL-24 — The pattern scheduler on a phone
 

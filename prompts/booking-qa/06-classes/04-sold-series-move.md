@@ -14,12 +14,13 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Steps:**
 
-1. As H2, open Appointments; open `qa-CL-38`'s row menu.
+1. As H2, open Appointments; open `qa-CL-38`'s row menu. Then open its detail page and read the Sessions card header.
 2. `PATCH /api/bookings/classes/[classId]/allocate` with a manual body of 16 new atoms, then with `{ isAuto: true }`.
 
 **Expect:**
 
 - Menu: no **Timings** (record what is there).
+- Detail page: no **Timings** either; **Move upcoming sessions** in the Sessions card header. On an unsold class (`qa-CL-01`) the header has **Timings** and no **Move upcoming sessions**; either page showing both is a **BUG** (P2).
 - API: 409 `errorCode: "USE_RETIME"`, "This class already has 2 booked seats, so its times can't be re-planned. Use \"Move upcoming sessions\" to move it: attendees are told and may leave with a full refund." No change (R-03).
 
 **Probe further:** the refusal now names the button, "Move upcoming sessions". A refusal that still says "Use Re-time" is **COPY** (P2), as CL-26; the toast title is the known remaining one.
@@ -89,7 +90,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 3. Send one start 10 h from now.
 4. Send one start at :15 UTC.
 5. Move a DRAFT class.
-6. Move a class whose sessions are all inside 24 h.
+6. Move a class whose sessions are all inside 24 h (its detail page shows no **Move upcoming sessions**, so send the POST).
 7. Send a start where H2 is busy (an H2 1:1 or webinar).
 8. As ST, as B2.
 9. Send `{ "starts": ["monday"] }`.
@@ -107,7 +108,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - 9 → 400 "Send the new start times as ISO 8601 strings."
 - No DB change in any case.
 
-**Probe further:** the server doesn't re-check the class per-day cap here. Send 8 starts with 3 on one day: accepted? A class meets at most twice a day (`MAX_CLASS_SESSIONS_PER_DAY`). Report **BUG** (P2) if 3 land on one day.
+**Probe further:** the server re-checks the class per-day cap here (`assertClassDailyCap`, shared with the make-up). Send 8 starts with 3 on one day: expect 400 `EVENT_TIME_INVALID`, "A class can meet at most 2 times a day. Spread the sessions across more days." Report **BUG** (P2) if 3 land on one day.
 
 ## CL-44 — The editor can't move a sold class's dates
 
@@ -154,6 +155,23 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 **Expect:** 409 `SCHEDULE_CONFLICT` with the co-host's clash (record the copy). No change.
 
 **Probe further:** the move's scheduler folds H3's busy time into its preview, so the clash should be labelled before saving; a clean preview that the server then refuses is a **BUG** (P2). If the refusal copy says "your calendar", it misleads H2 (see WE-51). Also sign in as H3 and open the class's detail page: H3 must not see "Move upcoming sessions", Timings, per-session Cancel or the make-up scheduler (the routes refuse a co-instructor); H2 and anyone acting on H2's dashboard do.
+
+## CL-48b — A co-host's published hours block a series move
+
+**Setup:** H3 accepted as Co-Instructor on `qa-CL-38` and free of bookings. H3's hours cover every new start but one; run once with H3 on weekly hours and once on custom dates.
+
+**Steps:**
+
+1. As H2, open **Move upcoming sessions** and pick the pattern. Read the row for the date H3 has not published.
+2. Pick a pattern whose sessions end exactly when H3's window ends. Move.
+3. Pick a pattern that fits, leave the form open, remove one of those hours as H3, then move.
+4. Send the POST by hand with a start at the instant H3's window ends.
+
+**Expect:**
+
+- Step 1: the row reads "Outside a co-host's hours", the header counts it, and the move button is disabled. This holds when the date is outside H2's own hours too. A row reading "Open", or "Outside your hours" with the button enabled, is a **BUG** (P1).
+- Step 2: 200.
+- Steps 3 and 4: 409 `COHOST_OUTSIDE_HOURS`, "James Anderson's published hours don't cover …" with the date and time. The form reads the calendar again and marks the row. No start, `movedAt` or `retimeDeadlineAt` changes and nobody is notified.
 
 ## CL-49 — An attendee clash is flagged, not blocking
 

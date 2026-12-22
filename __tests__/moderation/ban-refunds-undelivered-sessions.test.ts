@@ -8,6 +8,7 @@
  * a live plan is collected whether or not a session is placed ahead. A banned
  * learner's class or webinar seat is refunded the same way, from its ledger.
  */
+import { unmoved } from "../fixtures/scheduled-starts";
 import { PLATFORM_DEFAULT_TERMS } from "@/lib/payments/operations/cancellation-policy";
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
 
@@ -74,6 +75,15 @@ const mockTx = {
           createdAt: new Date(0),
           holdStartedAt: null,
           sessionsPurchased: mockSeat.sessionsPurchased,
+          // The last of the class's sessions, the ones a seat bought late was sold.
+          sessionsSold: Array.from(
+            { length: mockSeat.sessionsPurchased ?? 0 },
+            (_, i) =>
+              (mockSeat.totalSessions ?? 0) -
+              (mockSeat.sessionsPurchased ?? 0) +
+              i +
+              1,
+          ),
         },
       ],
     ),
@@ -265,9 +275,11 @@ function planContext(opts: {
     sessionsRemaining: opts.placedAhead,
     sessionsTotal: 24,
     sessionsRefunded,
-    scheduledStarts: Array.from(
-      { length: opts.placedAhead },
-      (_, i) => NOW + (i + 1) * HOUR,
+    scheduledStarts: unmoved(
+      ...Array.from(
+        { length: opts.placedAhead },
+        (_, i) => NOW + (i + 1) * HOUR,
+      ),
     ),
     quotedAtMs: NOW,
     alreadyRefundedPaise: 0,
@@ -352,6 +364,36 @@ describe("a ban refunds a plan for what was not delivered", () => {
     expect(summary.refundedPaise).toBe(2_400_000);
   });
 
+  it("learner banned: the bell stays required for both parties, the email only for the learner", async () => {
+    mockUserFindUnique.mockResolvedValue({
+      learnerProfileId: "learner-profile",
+      expertProfileId: null,
+      learnerProfile: { id: "learner-profile" },
+      expertProfile: null,
+    });
+    mockContext.mockResolvedValue(
+      planContext({ delivered: 8, placedAhead: 2 }),
+    );
+    const { notifyAppointmentCancelled } = jest.requireMock("@/lib/novu") as {
+      notifyAppointmentCancelled: jest.Mock;
+    };
+    const { sendAppointmentCancelledEmail } = jest.requireMock(
+      "@/lib/email",
+    ) as { sendAppointmentCancelledEmail: jest.Mock };
+
+    await ban("learner-user");
+
+    const [bellRecipients, , bellOpts] =
+      notifyAppointmentCancelled.mock.calls[0];
+    expect(bellOpts).toEqual({
+      required: { kind: "CANCELLED_BY_STAFF", recipients: bellRecipients },
+    });
+    const [emailArgs] = sendAppointmentCancelledEmail.mock.calls[0];
+    expect(emailArgs.userIds).toEqual(bellRecipients);
+    expect(emailArgs.requiredFor).toBeUndefined();
+    expect(emailArgs.attendeeUserIds).toHaveLength(1);
+  });
+
   it("a plan with 2 sessions already refunded by support never pays them twice: ₹21,000", async () => {
     expertIsBanned();
     mockContext.mockResolvedValue(
@@ -424,7 +466,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
     expertIsBanned();
     mockContext.mockResolvedValue({
       ...planContext({ delivered: 8, placedAhead: 1 }),
-      scheduledStarts: [NOW - HOUR / 2],
+      scheduledStarts: unmoved(NOW - HOUR / 2),
       windowState: "IN_PROGRESS",
     });
 

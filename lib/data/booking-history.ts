@@ -154,6 +154,7 @@ export async function getBookingTimeline(
   // proposals — PG_POOL_MAX=1 serialises Prisma reads on this host, so a
   // nested select beats two awaits.
   const appointment = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       id: true,

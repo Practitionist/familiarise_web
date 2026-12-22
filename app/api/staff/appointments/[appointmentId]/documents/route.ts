@@ -17,6 +17,7 @@ export async function GET(
   const parsed = Params.safeParse(await params);
   if (!parsed.success) return fileApiError("INVALID_INPUT");
   const roots = await prisma.appointmentDocument.findMany({
+    relationLoadStrategy: "join",
     where: {
       appointmentId: parsed.data.appointmentId,
       rootDocumentId: null,

@@ -90,7 +90,11 @@ const txStub = {
     findFirst: buyerConflictFindFirst,
     update: jest.fn(),
   },
-  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: {
+    findUnique: jest
+      .fn<Promise<{ id: string } | null>, []>()
+      .mockResolvedValue(null),
+  },
   appointmentParticipant: {
     createMany: participantCreateMany,
     updateMany: participantUpdateMany,
@@ -106,7 +110,11 @@ const txStub = {
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
-    findFirst: participantFindFirst,
+    // A seat row always carries its sold list; these seats are sold no settled session.
+    findFirst: async (args: unknown) => {
+      const row = (await participantFindFirst(args)) as object | null;
+      return row && { sessionsSold: [1], ...row };
+    },
   },
   appointmentOccurrence: {
     findMany: occurrenceFindMany,
@@ -116,6 +124,7 @@ const txStub = {
   systemEvent: { findFirst: systemEventFindFirst },
   webinar: { findUnique: webinarFindUnique, updateMany: webinarUpdateMany },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   bookingStatusHistory: { createMany: jest.fn(), create: historyCreate },
   paymentLeg: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -154,10 +163,6 @@ jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
   mintConsumerInvoiceBestEffort: jest
     .fn()
     .mockResolvedValue({ consumerInvoiceId: null }),
-}));
-jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn().mockResolvedValue({ ensured: true }),
 }));
 
 const refundPayment = jest.fn().mockResolvedValue({ refundId: "rfnd-1" });
@@ -237,6 +242,13 @@ import {
 import { resolvePaymentForEarnings } from "../../lib/payments/payouts";
 import prisma from "../../lib/prisma";
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
+import {
+  COHOST,
+  eventAppointment,
+  HOST,
+  occupancyDb,
+} from "../fixtures/draft-hold-world";
+import type { Row } from "../fixtures/mem-db";
 
 const markerRow = prisma.payment.findUnique as unknown as jest.Mock;
 const markerSettle = prisma.payment.updateMany as unknown as jest.Mock;
@@ -670,6 +682,56 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
         }),
       }),
     );
+  });
+
+  describe("a buyer who is an expert, against a draft class's session at the seat's time", () => {
+    const seatSession = session(24);
+    /** The buyer reads as `who`; their calendar is the draft, answered by the conflict read's own where. */
+    const buyerIs = (who: typeof HOST, draftSession: Row = {}) => {
+      txStub.expertProfile.findUnique.mockResolvedValue({ id: who.profileId });
+      occurrenceFindMany.mockResolvedValue([seatSession]);
+      buyerConflictFindFirst.mockImplementation(
+        occupancyDb(
+          [
+            eventAppointment({
+              cohostProfileIds: [COHOST.profileId],
+              sessions: [
+                {
+                  startsAt: seatSession.startsAt,
+                  endsAt: seatSession.endsAt,
+                  ...draftSession,
+                },
+              ],
+            }),
+          ],
+          [],
+        ).appointment.findFirst,
+      );
+    };
+    afterEach(() => txStub.expertProfile.findUnique.mockResolvedValue(null));
+
+    it.each([
+      ["hosts the draft", HOST],
+      ["is an accepted co-host of the draft", COHOST],
+    ])("refunds the seat when the buyer %s", async (_who, who) => {
+      buyerIs(who);
+      expect(await confirm()).toEqual(released);
+      expect(participantUpdateMany).toHaveBeenCalledWith(cancelledHeldSeat);
+      expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+    });
+
+    it("confirms the seat when the draft's session is tentative", async () => {
+      buyerIs(HOST, { isTentative: true });
+      expect(await confirm()).toEqual({ capturedAfterTerminal: false });
+      expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    });
+
+    it("confirms the seat when the draft's session is at another time", async () => {
+      const later = session(72);
+      buyerIs(HOST, { startsAt: later.startsAt, endsAt: later.endsAt });
+      expect(await confirm()).toEqual({ capturedAfterTerminal: false });
+      expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    });
   });
 
   it("a buyer erased since checkout is not seated: the HELD seat is released, the capture refunded, and no earning is reached", async () => {

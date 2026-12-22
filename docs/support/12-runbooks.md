@@ -9,7 +9,7 @@ last-reviewed: 2026-11-04
 
 # Support runbooks
 
-Each runbook follows the same shape: the symptom, how to confirm it, the impact, the fix, how to verify the fix, and what prevents it. The SQL is read-only. Never write to the shared database by hand: every fix below goes through an audited door or the sweep, so the ops log and case timeline stay true (AGENTS.md §2.3).
+Each runbook follows the same shape: the symptom, how to confirm it, the impact, the fix, how to verify the fix, and what prevents it. The SQL is read-only. Never write to production's database by hand: every fix below goes through an audited door or the sweep, so the ops log and case timeline stay true (AGENTS.md §2.3).
 
 ## Stuck or failed support refund
 
@@ -108,29 +108,30 @@ For each, compare the payment's refunds with what the door owed (the event's mes
 **Confirm.**
 
 ```sql
--- Broad candidates: closed 180+ days, not purged, not on legal hold, no recent appeal.
--- purgeEligibleWhere() also skips cases linked to a live dispute (next query) and
--- appeal cases whose appealed case closed under 180 days ago, so a row here is not
--- by itself a purge failure.
+-- Broad file-stage candidates: closed 1+ year, no purge yet, not on legal hold, no recent
+-- appeal. For the text stage use interval '3 years' and skip only cases with an
+-- EVIDENCE_PURGED row whose fromValue is TEXT or null. purgeEligibleWhere() also skips
+-- cases linked to a live dispute (next query) and appeal cases whose appealed case
+-- closed more recently, so a row here is not by itself a purge failure.
 SELECT c.id, c."referenceNumber", c."closedAt", c."legalHoldAt"
 FROM "SupportCase" c
-WHERE c."closedAt" <= now() - interval '180 days'
+WHERE c."closedAt" <= now() - interval '1 year'
   AND c."legalHoldAt" IS NULL
   AND NOT EXISTS (SELECT 1 FROM "SupportCaseEvent" e WHERE e."caseId" = c.id AND e.kind = 'EVIDENCE_PURGED')
   AND NOT EXISTS (
     SELECT 1 FROM "SupportCaseDecision" d JOIN "SupportCase" a ON a."appealOfDecisionId" = d.id
-    WHERE d."caseId" = c.id AND (a."closedAt" IS NULL OR a."closedAt" > now() - interval '180 days'))
+    WHERE d."caseId" = c.id AND (a."closedAt" IS NULL OR a."closedAt" > now() - interval '1 year'))
 ORDER BY c."closedAt";
 
 -- Live disputes (each holds its linked cases; 2,000 or more skips the whole arm)
 SELECT "paymentId", status FROM "Dispute"
 WHERE status NOT IN ('WON', 'LOST', 'CHARGE_REFUNDED', 'CLOSED', 'WARNING_CLOSED');
 
--- Broad: attachment rows still live on a case closed 180+ days. Rows on a case that is
+-- Broad: attachment rows still live on a case closed 1+ year. Rows on a case that is
 -- on legal hold, recently appealed or linked to a live dispute are retained, not failed.
 SELECT a.id, a."caseId", a."storagePath" FROM "SupportCaseAttachment" a
 JOIN "SupportCase" c ON c.id = a."caseId"
-WHERE a."deletedAt" IS NULL AND c."closedAt" <= now() - interval '180 days';
+WHERE a."deletedAt" IS NULL AND c."closedAt" <= now() - interval '1 year';
 ```
 
 **Impact.** Personal content stays past the period the privacy policy promises. The failing case does not block other cases, but it fails the run every 30 minutes.
@@ -141,9 +142,9 @@ WHERE a."deletedAt" IS NULL AND c."closedAt" <= now() - interval '180 days';
 2. If the case must be kept (a dispute or legal claim), an admin places a [legal hold](#placing-or-lifting-a-legal-hold); the purge then skips it.
 3. For "2000+ live disputes": the arm stays off until fewer disputes are live; there is no override.
 
-**Verify.** The case has an `EVIDENCE_PURGED` event whose `toValue` is the file count, its attachment rows are tombstoned, and it no longer appears in the candidate query. A 500 from the next run is a separate run-level failure if its `errors` name another case or arm.
+**Verify.** The case has an `EVIDENCE_PURGED` event whose `fromValue` is the stage (FILES or TEXT) and whose `toValue` is the file count, its attachment rows are tombstoned, and it no longer appears in the candidate query. A 500 from the next run is a separate run-level failure if its `errors` name another case or arm.
 
-**Prevention.** [Privacy and retention](08-privacy-and-retention.md#the-180-day-evidence-purge).
+**Prevention.** [Privacy and retention](08-privacy-and-retention.md#the-evidence-purge).
 
 ## Intervention seat stuck
 
@@ -230,13 +231,13 @@ Sweep errors carry the prefixes `chat-access join`, `chat-access leave` and `cha
 
 ## Placing or lifting a legal hold
 
-**When.** Counsel or the grievance officer asks to preserve a case's evidence beyond the 180-day period, for a dispute, a complaint to an authority or litigation.
+**When.** Counsel or the grievance officer asks to preserve a case's files beyond 1 year or its text beyond 3 years, for a dispute, a complaint to an authority or litigation.
 
 **Steps.**
 
 1. An **admin** opens the case in the back office and sets the legal hold with a note naming the request (the note is stored on the `LEGAL_HOLD_CHANGED` event and survives the purge). The API is `PATCH /api/support/cases/[caseId]` with `legalHold: true` and the case's `expectedUpdatedAt`. STAFF get 403 `FORBIDDEN`.
 2. The hold works on a CLOSED case without reopening it.
-3. To lift it, the admin sends `legalHold: false` with a note. If the case is already past 180 days, the next sweep run purges it.
+3. To lift it, the admin sends `legalHold: false` with a note. If the case is already past a stage's period, the next sweep run purges it.
 
 **Confirm.**
 
@@ -253,7 +254,7 @@ Derived holds need no action: a live chargeback on a linked payment or an open o
 
 ## Re-running the support sweep
 
-The admin "run job" route does not list `support-sla-sweep`. Re-run it through the cleanup route with the cron secret:
+Run it from the All jobs tab of System health (a reason, and REFUND typed, since it can refund a lapsed conduct removal), or through the cleanup route with the cron secret:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cleanup/support-sla-sweep?limit=20"
@@ -279,7 +280,7 @@ ORDER BY "startedAt" DESC LIMIT 50;
 4. **Apply the sidecar** (the replay of `prisma/sql/*.sql` that existed then): the support constraints, indexes and triggers in [the schema reference](11-schema-and-invariants.md#sidecar-objects).
 5. **Verify the sidecar.** `npx tsx scripts/ci/check-db-sidecars.ts` with `DATABASE_URL` pointing at the target (it checks that every named sidecar object is in the live catalog), then rerun the drift check and expect no support statements.
 6. **Bucket check.** The private `support-attachments` bucket exists with the 20 MiB limit and the allowed types (`ensureSupportEvidenceBucket()` in `lib/support/case-attachments.ts` re-applies them).
-7. **Smoke on preview.** A Razorpay test-mode support refund at or below ₹5,000 as STAFF; one above ₹25,000 with a second admin; a payout hold that blocks a payout and releases at resolution; one sweep run returning 200.
+7. **Smoke on preview.** A Razorpay test-mode support refund at or below ₹5,000 as STAFF; one above ₹25,000 sent at once by an admin; a payout hold that blocks a payout and releases at resolution; one sweep run returning 200.
 8. **Stream.** Re-upsert existing operator Stream users so none keeps the old global `admin` role.
 
 Steps 7 and 8 are owner launch gates; the scorecard lives in #2293.

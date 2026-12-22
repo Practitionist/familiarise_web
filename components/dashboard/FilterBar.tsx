@@ -15,6 +15,12 @@ import { FilterMenu } from "./FilterMenu";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
+/**
+ * `className` for a FilterBar that shares a wrapping toolbar row with another
+ * control: it takes the row's free width, so its search grows past its minimum.
+ */
+export const TOOLBAR_FILTERS = "min-w-0 grow basis-80";
+
 export interface FilterOption {
   value: string;
   label: string;

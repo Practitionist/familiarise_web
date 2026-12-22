@@ -5,7 +5,7 @@
 /** The Audit tab's filters, as they arrive from a drill-through URL or the API query. */
 
 import {
-  isDateOnlySince,
+  isDateOnly,
   OpsLogFiltersSchema,
   opsLogFiltersFromSearchParams,
 } from "../../schemas/ops-log";
@@ -46,10 +46,10 @@ describe("OpsLogFiltersSchema", () => {
   });
 });
 
-describe("isDateOnlySince", () => {
+describe("isDateOnly", () => {
   it("tells a whole-day since from an instant", () => {
-    expect(isDateOnlySince("2026-10-01")).toBe(true);
-    expect(isDateOnlySince("2026-10-01T00:00:00.000Z")).toBe(false);
+    expect(isDateOnly("2026-10-01")).toBe(true);
+    expect(isDateOnly("2026-10-01T00:00:00.000Z")).toBe(false);
   });
 });
 
@@ -77,5 +77,35 @@ describe("opsLogFiltersFromSearchParams", () => {
         surface: "x".repeat(201),
       }),
     ).toEqual({ targetId: "a" });
+  });
+});
+
+describe("until and preset", () => {
+  it("accepts until in the formats since accepts, and refuses a partial date", () => {
+    expect(
+      OpsLogFiltersSchema.parse({
+        since: "2026-10-01",
+        until: "2026-10-22T07:30:00+05:30",
+      }),
+    ).toEqual({ since: "2026-10-01", until: "2026-10-22T07:30:00+05:30" });
+    expect(OpsLogFiltersSchema.safeParse({ until: "2026-10-2" }).success).toBe(
+      false,
+    );
+  });
+
+  it("reads until and a known preset from the page URL, and drops an unknown preset alone", () => {
+    expect(
+      opsLogFiltersFromSearchParams({
+        until: "2026-10-22",
+        preset: "staff-refunds",
+      }),
+    ).toEqual({ until: "2026-10-22", preset: "staff-refunds" });
+    expect(
+      opsLogFiltersFromSearchParams({
+        action: "refund.issue",
+        preset: "everything",
+        since: "yesterday",
+      }),
+    ).toEqual({ action: "refund.issue" });
   });
 });

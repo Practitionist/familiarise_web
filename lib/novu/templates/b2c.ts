@@ -19,11 +19,13 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.APPOINTMENT_BOOKED,
     name: "Appointment booked",
-    description: "Both parties, once a booking is confirmed.",
+    description:
+      "Both parties, once a booking is confirmed; `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a subscription is bought before any session.",
     category: "APPOINTMENTS",
     inApp: {
-      subject: "Booking confirmed",
-      body: "Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.",
+      subject:
+        "{% if payload.subscribed %}New subscriber{% else %}Booking confirmed{% endif %}",
+      body: "{% if payload.subscribed %}{{payload.consulteeName}} subscribed to {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -43,12 +45,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_CANCELLED,
     name: "Appointment cancelled",
     description:
-      "Both parties. `cancelledBy` is a name or a capitalised role; with `seatRemoved`, the attendee a host removed from a class or webinar that goes ahead; `removalNote` carries a conduct removal's reason and its support case.",
+      "Both parties. `cancelledBy` is a name or a capitalised role; with `seatRemoved`, the attendee a host removed from a class or webinar that goes ahead; `removalNote` carries a conduct removal's reason and its support case; with `declined`, the buyer whose request was declined, and `moneyText` says what happens to their payment.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
-        "{% if payload.seatRemoved %}Removed from {{payload.planTitle}}{% else %}Session cancelled{% endif %}",
-      body: "{% if payload.seatRemoved %}{{payload.cancelledBy}} removed you from the {{payload.appointmentType}} {{payload.planTitle}}, so you no longer have a seat in it.{% if payload.removalNote %} {{payload.removalNote}}{% endif %}{% else %}{{payload.cancelledBy}} cancelled the {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.dateTime %} on {{payload.dateTime}}{% endif %}. Reason: {{payload.reason}}.{% endif %}",
+        "{% if payload.seatRemoved %}Removed from {{payload.planTitle}}{% elsif payload.declined %}Request declined{% else %}Session cancelled{% endif %}",
+      body: "{% if payload.seatRemoved %}{{payload.cancelledBy}} removed you from the {{payload.appointmentType}} {{payload.planTitle}}, so you no longer have a seat in it.{% if payload.removalNote %} {{payload.removalNote}}{% endif %}{% elsif payload.declined %}{{payload.cancelledBy}} declined your request for the {{payload.appointmentType}} {{payload.planTitle}}{% if payload.dateTime %} on {{payload.dateTime}}{% endif %}.{% if payload.moneyText %} {{payload.moneyText}}{% endif %}{% else %}{{payload.cancelledBy}} cancelled the {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.dateTime %} on {{payload.dateTime}}{% endif %}. Reason: {{payload.reason}}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -290,7 +292,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject: "Refund on its way",
-      body: "Your refund of {{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} has been processed. Banks usually post it within 5–7 working days.",
+      body: "Your refund of {{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} has been processed.{% if payload.note %} {{payload.note}}{% endif %} Banks usually post it within 5–7 working days.",
       redirect: "dashboardUrl",
     },
   },
@@ -302,6 +304,18 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject: "Refund needs attention",
       body: "The refund of {{payload.amountFormatted}} could not be completed. Our team will retry it — please contact support if it has not arrived in a few days.",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.EARNINGS_AVAILABLE,
+    name: "Earnings available",
+    description:
+      "The consultant, at most once a day, when held earnings become available.",
+    category: "PAYMENTS",
+    inApp: {
+      subject: "Earnings available",
+      body: "{{payload.amount}} from your sessions is now available. See when it will be paid on your Earnings page.",
       redirect: "dashboardUrl",
     },
   },
@@ -325,7 +339,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.delayed %}Payout delayed{% elsif payload.kind == 'REVERSED' %}Payout reversed{% else %}Payout needs attention{% endif %}",
-      body: "{% if payload.delayed %}Your payout of {{payload.amount}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}{% if payload.kind == 'REVERSED' %}Your payout of {{payload.amount}} was reversed by the bank.{% else %}Your payout of {{payload.amount}} could not be completed.{% endif %} {% if payload.accountPaused %}The earnings are back in your balance and payouts to that account are paused: check its details or choose another account, then contact support to resume.{% else %}The earnings are back in your balance for the next payout run.{% endif %}{% endif %}",
+      body: "{% if payload.message %}{{payload.message}}{% elsif payload.delayed %}Your payout of {{payload.amount}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}{% if payload.kind == 'REVERSED' %}Your payout of {{payload.amount}} was reversed by the bank.{% else %}Your payout of {{payload.amount}} could not be completed.{% endif %} {% if payload.accountPaused %}The earnings are back in your balance and payouts to that account are paused: check its details or choose another account, then contact support to resume.{% else %}The earnings are back in your balance for the next payout run.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -337,8 +351,8 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject:
-        "{% if payload.eventKind == 'RAISED' %}Payout adjustment{% elsif payload.eventKind == 'OFFSET_RESERVED' %}Adjustment deducted{% elsif payload.eventKind == 'OFFSET_RELEASED' %}Deduction released{% else %}Adjustment cancelled{% endif %}",
-      body: "{% if payload.eventKind == 'RAISED' %}A booking paid out earlier was refunded or lost to a chargeback, so {{payload.amount}} is owed back. It will be deducted from your next payouts; nothing is taken from a bank account.{% elsif payload.eventKind == 'OFFSET_RESERVED' %}{{payload.amount}} owed from an earlier adjustment is being deducted from a payout being prepared. If that payout does not complete, the deduction is released.{% elsif payload.eventKind == 'OFFSET_RELEASED' %}A payout did not complete, so its {{payload.amount}} deduction was released. The amount is still owed and comes off a later payout.{% else %}The bank returned a payout, so {{payload.amount}} still owed against it was cancelled to avoid deducting it twice.{% endif %}",
+        "{% if payload.eventKind == 'RAISED' %}Payout adjustment{% elsif payload.eventKind == 'OFFSET_RESERVED' %}Adjustment deducted{% elsif payload.eventKind == 'OFFSET_RELEASED' %}Deduction released{% elsif payload.eventKind == 'REPAID' %}Payment recorded{% else %}Adjustment cancelled{% endif %}",
+      body: "{% if payload.message %}{{payload.message}}{% elsif payload.eventKind == 'RAISED' %}A booking paid out earlier was refunded or lost to a chargeback, so {{payload.amount}} is owed back. It will be deducted from your next payouts; nothing is taken from a bank account.{% elsif payload.eventKind == 'OFFSET_RESERVED' %}{{payload.amount}} owed from an earlier adjustment is being deducted from a payout being prepared. If that payout does not complete, the deduction is released.{% elsif payload.eventKind == 'OFFSET_RELEASED' %}A payout did not complete, so its {{payload.amount}} deduction was released. The amount is still owed and comes off a later payout.{% else %}The bank returned a payout, so {{payload.amount}} still owed against it was cancelled to avoid deducting it twice.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -434,16 +448,15 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
-    // #1766 — re-bodied: the id stays (20-workflow cap) but the event is now
-    // "your cycle is done and the next one is coming", not a renewal charge.
+    // The event is the plan's next batch becoming bookable, not a renewal charge; it claims no session was delivered.
     workflowId: W.SUBSCRIPTION_RENEWED,
     name: "Subscription cycle done",
     description:
-      "The consultee, when the last live session of a cycle completes with entitlement left.",
+      "The consultee, when the verdict on a plan's last scheduled session leaves a next batch to book.",
     category: "MENTORSHIPS",
     inApp: {
       subject: "Next sessions coming",
-      body: "Your latest {{payload.planTitle}} sessions are done — {{payload.consultantName}} will schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
+      body: "{{payload.planTitle}} is ready for its next sessions: {{payload.consultantName}} can now schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
       redirect: "dashboardUrl",
     },
   },
@@ -722,7 +735,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     required: true,
     inApp: {
       subject: "Your content was removed",
-      body: "Your content was removed because it did not align with our community guidelines{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      body: "{{payload.what | default: 'Your content'}} was removed because it did not align with our community guidelines{% if payload.reason %}: {{payload.reason}}{% endif %}.",
       redirect: "supportUrl",
     },
   },

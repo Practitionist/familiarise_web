@@ -13,7 +13,8 @@ import {
   NewsletterMailingListMemberSource,
   NewsletterMailingListMemberStatus,
 } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
+import { UNSETTLED } from "@/lib/retry/provider-window";
 import { canSignLinks } from "@/lib/auth/link-signing";
 import {
   sendNewsletterConfirmEmail,
@@ -51,6 +52,12 @@ export type SubscribeResult =
   | { outcome: "ALREADY_SUBSCRIBED" }
   /** Row is on the list as PENDING but the confirmation could not be sent. */
   | { outcome: "CONFIRMATION_FAILED" };
+
+/**
+ * One confirmation mail per pending address per hour, the window of the
+ * signup route's per-IP limiter; the link it carries lives for 48 hours.
+ */
+export const SIGNUP_COOLDOWN_MS = 60 * 60 * 1000;
 
 /**
  * Upsert the address into the list and send a confirmation.
@@ -120,6 +127,25 @@ export async function subscribe(
     },
   });
 
+  // Only this compare-and-set writes the claim (confirming clears it), so concurrent signups mail once.
+  const { count: claimed } =
+    await prisma.newsletterMailingListMember.updateMany({
+      where: {
+        email,
+        status: NewsletterMailingListMemberStatus.PENDING,
+        OR: [
+          { confirmationSentAt: null },
+          {
+            confirmationSentAt: {
+              lte: new Date(now.getTime() - SIGNUP_COOLDOWN_MS),
+            },
+          },
+        ],
+      },
+      data: { confirmationSentAt: now },
+    });
+  if (claimed === 0) return { outcome: "CONFIRMATION_SENT" };
+
   const sent = await sendNewsletterConfirmEmail({
     email,
     name: input.name ?? null,
@@ -127,6 +153,20 @@ export async function subscribe(
   });
 
   if (!sent.success) {
+    // A confirmation still waiting in the outbox goes out through the relay, so it keeps the claim.
+    const queued = await prisma.emailOutbox.count({
+      where: {
+        entityRef: `newsletter:${email}`,
+        emailType: "NEWSLETTER_CONFIRM",
+        status: UNSETTLED,
+      },
+    });
+    if (queued > 0) return { outcome: "CONFIRMATION_SENT" };
+    // No deliverable confirmation exists, so the next signup may send.
+    await prisma.newsletterMailingListMember.updateMany({
+      where: { email, confirmationSentAt: now },
+      data: { confirmationSentAt: null },
+    });
     // The row is written and the address is on the list; only the email
     // failed. Report it rather than claiming a confirmation went out — the
     // member is otherwise stuck at PENDING with no way to advance.
@@ -154,6 +194,26 @@ export type ConfirmResult =
   | { outcome: "CONFIRMED" }
   | { outcome: "ALREADY_CONFIRMED" }
   | { outcome: "INVALID" };
+
+/** What a confirm link would do, read without writing: the page a GET shows. */
+export async function confirmLinkState(params: {
+  email: string;
+  token: string;
+  issuedAt: number;
+}): Promise<"VALID" | "ALREADY_CONFIRMED" | "INVALID"> {
+  const email = normalizeNewsletterEmail(params.email);
+  if (!verifyConfirmToken(email, params.token, params.issuedAt)) {
+    return "INVALID";
+  }
+  const row = await prisma.newsletterMailingListMember.findUnique({
+    where: { email },
+    select: { status: true },
+  });
+  if (!row) return "INVALID";
+  return row.status === NewsletterMailingListMemberStatus.SUBSCRIBED
+    ? "ALREADY_CONFIRMED"
+    : "VALID";
+}
 
 /**
  * Confirms a sign-up and records its `MARKETING_COMMS` consent in one
@@ -201,6 +261,8 @@ export async function confirmSubscription(params: {
         unsubscribedAt: null,
         userId,
         consentSubjectId: subjectId,
+        // Leaving PENDING ends the signup cooldown, so a later re-signup is mailed.
+        confirmationSentAt: null,
       },
     });
     if (count === 0) return { outcome: "ALREADY_CONFIRMED" } as const;
@@ -351,17 +413,28 @@ export function audienceWhere(
 }
 
 /**
- * Addresses a broadcast audience may go to. `stable` (signup order) keeps every earlier
- * 100-recipient batch, and so its idempotency key, unchanged when new rows arrive;
- * `recentFirst` is for the warm-up only.
+ * Members a broadcast audience may go to, in signup order (`stable`) or most
+ * recently confirmed first (`recentFirst`, the warm-up); a campaign's own
+ * recipients are left out.
  */
 export function listSendableMailingListMembers(
   audience: BroadcastAudience,
   order: "stable" | "recentFirst",
+  opts: { db?: PrismaLike; excludeCampaignId?: string } = {},
 ) {
-  return prisma.newsletterMailingListMember.findMany({
-    where: audienceWhere(audience),
-    select: { email: true, userId: true, consentSubjectId: true },
+  const db = opts.db ?? prisma;
+  return db.newsletterMailingListMember.findMany({
+    where: {
+      ...audienceWhere(audience),
+      ...(opts.excludeCampaignId
+        ? {
+            campaignRecipients: {
+              none: { campaignId: opts.excludeCampaignId },
+            },
+          }
+        : {}),
+    },
+    select: { id: true, email: true, userId: true, consentSubjectId: true },
     orderBy:
       order === "stable"
         ? [{ createdAt: "asc" }, { id: "asc" }]
@@ -375,7 +448,7 @@ export function listSendableMailingListMembers(
  */
 export async function withLiveMarketingConsent<
   T extends { userId: string | null; consentSubjectId: string | null },
->(rows: readonly T[], now: Date): Promise<T[]> {
+>(rows: readonly T[], now: Date, db: PrismaLike = prisma): Promise<T[]> {
   const userIds = [
     ...new Set(rows.flatMap((r) => (r.userId ? [r.userId] : []))),
   ];
@@ -385,7 +458,7 @@ export async function withLiveMarketingConsent<
     ),
   ];
   if (userIds.length === 0 && subjectIds.length === 0) return [];
-  const live = await prisma.consentArtifact.findMany({
+  const live = await db.consentArtifact.findMany({
     where: {
       OR: [
         { userId: { in: userIds } },

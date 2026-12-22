@@ -290,13 +290,11 @@ describe("slot status tokens", () => {
   it("explains every state the consultant grid can render", async () => {
     const { SLOT_STATUS_TOKENS, CONSULTANT_LEGEND_KEYS } =
       await import("@/lib/scheduling/interval-status-tokens");
-    // The allocate calendar can show all of them, so its legend must too — a
-    // state with no legend entry is a colour nobody can interpret. The one
-    // exception is `unavailable`, which paints nothing (#1703 F1) and is
-    // named by the folded band strip instead.
+    // A state with no legend row is a colour nobody can interpret. `unavailable`
+    // paints nothing and `notAvailable` is the learner-only look: neither needs one.
     expect([...CONSULTANT_LEGEND_KEYS].sort()).toEqual(
       Object.keys(SLOT_STATUS_TOKENS)
-        .filter((key) => key !== "unavailable")
+        .filter((key) => key !== "unavailable" && key !== "notAvailable")
         .sort(),
     );
   });
@@ -304,4 +302,13 @@ describe("slot status tokens", () => {
   // The cell-vs-legend colour-equality and border-conflict regression tests
   // for #1064 live in __tests__/schedule/slot-palette.test.ts, alongside a
   // source scan for the retired hardcoded classes.
+});
+
+it("the subscription price hint is true for a new expert's longer hold", () => {
+  const price = SUBSCRIPTION_MANIFEST.sections
+    .flatMap((section) => section.fields)
+    .find((field) => field.name === "price");
+  expect(price?.description).toBe(
+    "Use ₹0 for a free offering. You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
+  );
 });

@@ -7,6 +7,7 @@
  */
 import "./harness-cancel-route";
 import { sessionUser } from "./harness-session";
+import { shownCancelBody } from "./harness-cancel-quote";
 import prisma from "../../../lib/prisma";
 import { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -23,10 +24,6 @@ import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 
 // The capture's chat channels are a fire-and-forget step this suite does not judge; left real, it logs after the suite ends.
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-}));
 
 const refundDoor = jest.requireMock(
   "../../../lib/payments/operations/booking-refund",
@@ -154,7 +151,9 @@ describe("the cancel owns the refund it drives", () => {
       },
     });
 
-    const res = await cancelRequest(booking.appointmentId);
+    const res = await cancelRequest(booking.appointmentId, {
+      expectedRefundPaise: 100_000,
+    });
 
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("REFUND_IN_PROGRESS");
@@ -187,7 +186,9 @@ describe("a voided session not yet settled", () => {
       },
     });
 
-    const res = await cancelRequest(booking.appointmentId);
+    const res = await cancelRequest(booking.appointmentId, {
+      expectedRefundPaise: 100_000,
+    });
 
     expect(res.status).toBe(200);
     expect((await res.json()).refund.refundPct).toBe(100);
@@ -262,7 +263,9 @@ describe("a voided session whose verdict is not yet confirmed", () => {
       where: { id: booking.occurrenceId },
       data: { outcomeConfirmedAt: new Date() },
     });
-    const res = await cancelRequest(booking.appointmentId);
+    const res = await cancelRequest(booking.appointmentId, {
+      expectedRefundPaise: 100_000,
+    });
 
     expect(res.status).toBe(200);
     expect((await res.json()).refund.refundPct).toBe(100);
@@ -338,7 +341,10 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
       where: { id: plan.occurrenceId },
       data: { outcomeConfirmedAt: new Date() },
     });
-    const after = await cancelRequest(plan.appointmentId);
+    const after = await cancelRequest(
+      plan.appointmentId,
+      await shownCancelBody(plan.appointmentId),
+    );
 
     expect(await after.json()).not.toMatchObject({
       code: "CANCEL_WAITS_FOR_VERDICT",

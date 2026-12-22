@@ -77,8 +77,8 @@ the environment table and the verification are in
 4. **Pin the Prisma version; the guards are already built.** `prisma` and every
    `@prisma/*` package are pinned exactly to 7.10.1 in `package.json`.
    `scripts/ci/check-migrations.ts`, `scripts/ci/migrate-gate.ts` and
-   `.github/workflows/db-migrate.yml` are on `dev` and inert until
-   `prisma/migrations/migration_lock.toml` exists (`ci-migrations.md`). Re-run
+   `.github/workflows/db-migrate.yml` are on `dev`; the gate and the workflow
+   refuse a checkout without `prisma/migrations/migration_lock.toml` (`ci-migrations.md`). Re-run
    this rehearsal on every Prisma bump.
 5. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
    idempotent migrations.** One command writes all fourteen migrations and the

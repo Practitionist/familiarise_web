@@ -75,6 +75,38 @@ Vendors belong to the subsystem that depends on them:
 - **Observability and incidents:** Sentry (errors and cron monitors) and Better Stack (uptime, heartbeats and Telemetry logs).
 - **Infrastructure, deployment and CI/CD:** Netlify and Vercel (hosting), DNS, Supabase (Postgres and storage) and Upstash (Redis).
 
+## Planned, not built
+
+These are specified but not built. Each row's issue holds the engineering scope, and the epic [#3509 "Packages and memberships"](https://github.com/Practitionist/familiarise_web/issues/3509) tracks them together. Prices and the business reasoning are kept in Notion (Familiarise / Finance and Pricing), so no value appears here. Nothing below exists in the schema; a model is added with its migration only when the item is built.
+
+Tags:
+
+- **TODO:** next to build.
+- **PLANNED:** built when its trigger is met.
+- **OPTIONAL:** built only if a later need shows.
+
+| Item                                                                                                     | Tag           | Trigger                                                                         | Issue                                                                 |
+| -------------------------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Packages: an expert's bundle of their own consultation plans, prepaid and redeemed one session at a time | TODO (P1)     | First after launch                                                              | [#3503](https://github.com/Practitionist/familiarise_web/issues/3503) |
+| Processing charge on the expert side, and a buyer fee shown in the first price                           | TODO (P0/P1)  | The processing charge before the first expert signs; the buyer fee after launch | [#3226](https://github.com/Practitionist/familiarise_web/issues/3226) |
+| Expert Pro: a paid expert plan that gates features and visibility, never the marketplace rate            | PLANNED       | 50 or more active experts                                                       | [#3504](https://github.com/Practitionist/familiarise_web/issues/3504) |
+| Learner Membership (Plus and Pro): access, tools and discounts, never experts' paid hours                | PLANNED       | 300 or more learners with two or more orders in 90 days                         | [#3505](https://github.com/Practitionist/familiarise_web/issues/3505) |
+| Intro promo: a capped, platform-funded first-session discount measured against a holdout                 | PLANNED       | The gates in the issue                                                          | [#3506](https://github.com/Practitionist/familiarise_web/issues/3506) |
+| Host-funded coupons, a redemption audit and early-bird prices                                            | PLANNED       | Before Expert Pro                                                               | [#2667](https://github.com/Practitionist/familiarise_web/issues/2667) |
+| Digital-product bundles, and digital products inside a package                                           | OPTIONAL      | After packages                                                                  | [#3082](https://github.com/Practitionist/familiarise_web/issues/3082) |
+| Curated kits that combine items from several experts                                                     | OPTIONAL (P3) | After Membership                                                                | [#3507](https://github.com/Practitionist/familiarise_web/issues/3507) |
+| Hide the "Async Review" offering label, which no product sells                                           | OPTIONAL      | Any time                                                                        | [#3508](https://github.com/Practitionist/familiarise_web/issues/3508) |
+| Rename the old meaning of "subscription" to "mentorship" across code and docs                            | TODO (P3)     | In pull requests of 150 files or fewer                                          | [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) |
+
+The words have fixed meanings:
+
+- **Package:** one expert's bundle of their own plans.
+- **Mentorship plan:** one expert's fixed curriculum on a fixed schedule; built as `MentorshipPlan`.
+- **Membership:** the learner's paid plan.
+- **Expert Pro:** the expert's paid plan.
+- **Subscription:** only the billing word in copy and on invoices. `BillingSubscription`, the organisation licence, keeps its name.
+- **Subscriptions** in the Key Features table is the old meaning, a fixed number of sessions over a term, which [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) renames to mentorship.
+
 ## Repo versus Notion
 
 Every fact has one canonical home, either this repository or the owner's Notion workspace ("Familiarise"). Two tests decide it:
@@ -146,13 +178,13 @@ npm run dev
 
 Create a `.env` file from [`.env.sample`](.env.sample) and never commit `.env` or any secret. `.env.sample` is the single place where every variable is described. It is split into groups that match the subsections below (database, authentication, payments, tax and compliance, video and chat, email and notifications, storage, observability, infrastructure and jobs, feature flags, seed, build and platform-provided), and each variable has a one-line comment saying what it is, which subsystem reads it, whether it is required or optional, and whether it is a secret. Every value in it is a placeholder. The test `__tests__/maintenance/env-sample-coverage.test.ts` fails when code reads a key that `.env.sample` does not list, so add a new key there in the same change. Fixed values such as the support mailbox, the sending domains and the invoice prefix are constants in `lib/company.ts`, not environment variables.
 
-Every deploy context shares one database, so a deploy preview is new code pointed at live data; the [environment split](docs/start-here/10-environment-split.md) says which keys differ between local, previews, the branch deploy and production. The inventory of every production secret, with where it lives and how to rotate it, is the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md). Netlify secrets are write-only, so keep each value in the password manager. The groups below explain the variables whose purpose or source is not obvious from the name.
+Production has its own database; deploy previews, the `dev` branch deploy, local checkouts and CI share a second one, `familiarise-dev`; the [environment split](docs/start-here/10-environment-split.md) says which keys differ between local, previews, the branch deploy and production. The inventory of every production secret, with where it lives and how to rotate it, is the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md). Netlify secrets are write-only, so keep each value in the password manager. The groups below explain the variables whose purpose or source is not obvious from the name.
 
 ### Database and Supabase
 
 - **`DATABASE_URL` and `DIRECT_URL`** (secret): both come from the Supabase dashboard's connection settings. `DATABASE_URL` is the pooled Supavisor string the app uses at runtime; `DIRECT_URL` is the direct connection used for schema work. The pool size needs no setting on Netlify (it is always 1, because each function instance serves one request) or on Vercel, Cloud Run and Fly (5 by default); any other production host must set `PG_POOL_MAX`.
 - **`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`:** the project URL is public. The service-role key is a server-only secret that bypasses row security, so it must never get a `NEXT_PUBLIC_` prefix.
-- **Production, preview and local** all point at the same Supabase project today, so a local `.env` reads and writes the shared data. See the [environment split](docs/start-here/10-environment-split.md).
+- **There are two Supabase projects.** Production uses `familiarise-prod`; previews, the `dev` branch deploy, local checkouts and CI share `familiarise-dev`, so a local `.env` reads and writes data other people use. See the [environment split](docs/start-here/10-environment-split.md).
 
 ### Authentication (Better Auth, OAuth and Turnstile)
 
@@ -207,7 +239,7 @@ Every deploy context shares one database, so a deploy preview is new code pointe
 
 - **`CRON_SECRET`** (secret): generate it with `openssl rand -hex 32`. It gates every `/api/cleanup/*` route and the Netlify ticker, and the same value is also stored in the Better Stack and Sentry monitor headers, so a rotation touches all three places. See the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md).
 - **`CRON_TICK_BASE_URL`:** optional. Where the ticker posts; it defaults to the deploy URL Netlify provides.
-- **`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`:** from the Upstash console, REST API section. The platform reaches Redis over REST only. Do not set `REDIS_URL` on Netlify. Local, previews and production share one Redis database today.
+- **`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`:** from the Upstash console, REST API section. The platform reaches Redis over REST only. Do not set `REDIS_URL` on Netlify. Production has its own Redis database; previews, the branch deploy and local checkouts share a second one.
 - **`UPSTASH_MANAGEMENT_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_DATABASE_ID` and `UPSTASH_MONTHLY_COMMAND_CAP`:** optional, for the usage line in the daily digest. They are Upstash account credentials, not the database REST token.
 - **`MAINTENANCE_BYPASS_SECRET`:** optional secret that lets an operator through maintenance mode when none is stored in Redis.
 - **The scheduled fleet switch** is not an environment variable but the Upstash key `ops:active_cron_platform`; see the [pause decision](docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md).
@@ -232,7 +264,7 @@ When deploying to production (Netlify), ensure:
 
 ## Go-live checklist highlights
 
-Taking the platform from sandbox to real money is a short ordered list of owner steps. This is the highlights version; the full checklist, with the proof for every step, is [the money go-live checklist](docs/finance/70-operations/07-go-live-checklist.md), and the agent-facing index is the [go-live skill](.claude/skills/go-live/SKILL.md). Do these in order, because some steps only make sense after an earlier one.
+Taking the platform from sandbox to real money is a short ordered list of owner steps. This is the highlights version; the full checklist, with the proof for every step, is [the money go-live checklist](docs/finance/70-operations/07-go-live-checklist.md), and the agent-facing index is the [go-live skill](.claude/skills/go-live/SKILL.md). Do these in order, because some steps only make sense after an earlier one. Step 12 is the exception: its date is a legal one and applies whatever the launch progress.
 
 1. **Resume the paused job fleet.** The scheduled jobs are deliberately paused until launch, and nothing runs on schedule until the Upstash key `ops:active_cron_platform` is deleted or set to `netlify`. The resume steps are in [the pause decision](docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md#how-to-resume-go-live-or-any-time).
 2. **Run the pre-launch secret rotation.** Several credentials were exposed before launch, and Netlify secrets are write-only, so follow the ordered procedures in the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md).
@@ -244,8 +276,9 @@ Taking the platform from sandbox to real money is a short ordered list of owner 
 8. **Unpause the eight Better Stack Telemetry alerts after the go-live data reset and once every money gauge reads zero.** They were created paused because seeded and QA money rows would fire them, and the digest cannot see them, so tick each one off. See [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks) and the [Better Stack setup guide](docs/maintenance/00-betterstack-setup.md).
 9. **Buy the Better Stack responder seat** (phone and SMS paging) and the Telemetry bundle, then add phone and SMS to the four money backlog alerts. Also in [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks).
 10. **Buy static egress for RazorpayX (QuotaGuard) at the first live payout.** Live RazorpayX APIs answer only allowlisted IPs and Netlify has none, so every payout call refuses without `RAZORPAYX_EGRESS_PROXY_URL`. See the "Static egress" item in [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks).
-11. **Flip RazorpayX payouts with a canary.** The canary is one consultant payout of at least ₹250; the platform creates no smaller one. Freeze or hold first: leave no other consultant payout approved, keep every organisation payout unapproved or on hold, and have every other admin agree not to create or approve a payout batch until the window closes. Then turn live payouts on: set `ENABLE_LIVE_PAYOUTS=true` and, for the window, `INSTANT_PAYOUT_AUTO_APPROVE_PAISE=1` so an instant payout request waits for an admin, and redeploy. Watch the canary reach `COMPLETED`, then close the window on a list of every payout created or changed in it, on both rails, whatever its status; only the canary may have moved. After that, remove `INSTANT_PAYOUT_AUTO_APPROVE_PAISE`, redeploy and release the rest. See [2.3 Flip, canary, rollback](docs/finance/70-operations/07-go-live-checklist.md#23-flip-canary-rollback) and [Part 2](docs/finance/70-operations/07-go-live-checklist.md#part-2-paying-out-real-money-razorpayx).
-12. **Optional: show the company details in the footer again.** The footer shows only the copyright line with the operating company's name; the CIN, registered office and contact email are on `/grievance` and the terms, privacy and refund pages. To add them back under the copyright line, revert the commit "copy(footer): drop the CIN and registered-office line from the footer" (`git log --grep 'drop the CIN'`). See step 16 of the [go-live skill](.claude/skills/go-live/SKILL.md).
+11. **Flip RazorpayX payouts with a canary.** The canary is one consultant payout of at least ₹250; the platform creates no smaller one. Freeze or hold first: leave no other consultant payout approved, keep every organisation payout unapproved or on hold, and have every other admin agree not to create or approve a payout batch until the window closes. Keep the automatic-approval limit at its starting ₹0, so every batch and instant payout waits for an admin, and confirm RazorpayX's own approval workflow is off for API payouts. Then turn live payouts on: set `ENABLE_LIVE_PAYOUTS=true` and redeploy. Watch the canary reach `COMPLETED`, then close the window on a list of every payout created or changed in it, on both rails, whatever its status; only the canary may have moved. After that, release the rest; the owner raises the limit later, with no redeploy. See [2.3 Flip, canary, rollback](docs/finance/70-operations/07-go-live-checklist.md#23-flip-canary-rollback) and [Part 2](docs/finance/70-operations/07-go-live-checklist.md#part-2-paying-out-real-money-razorpayx).
+12. **Publish the grievance officer and customer-care contacts before 1 January 2027.** The amended E-Commerce Rules need the officer's name and an email, landline and mobile for both contacts, whatever the launch date. The values and the pages to check are in step 16 of the [go-live skill](.claude/skills/go-live/SKILL.md).
+13. **Optional: show the company details in the footer again.** The footer shows only the copyright line with the operating company's name; the CIN, registered office and contact email are on `/grievance` and the terms, privacy and refund pages. To add them back under the copyright line, revert the commit "copy(footer): drop the CIN and registered-office line from the footer" (`git log --grep 'drop the CIN'`). See step 17 of the [go-live skill](.claude/skills/go-live/SKILL.md).
 
 ### Payment and tax prerequisites
 

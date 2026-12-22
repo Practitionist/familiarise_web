@@ -199,6 +199,8 @@ export interface RawSlotData {
   outsideCoHostHours?: boolean;
   outsideCoHostHoursOf?: string[];
   beyondHorizon?: boolean;
+  outsidePublishedHours?: boolean;
+  onHold?: boolean;
 }
 
 const NO_OVERLAPS: OverlapDetail[] = [];
@@ -231,6 +233,8 @@ interface CalendarData {
   refreshFailed: boolean;
   /** The booking's own sessions failed to load; caps and own-time paint may be wrong. */
   eventSlotsFailed: boolean;
+  /** This booking's own sessions have loaded at least once (or it has none to load). */
+  eventSlotsLoaded: boolean;
 }
 
 export interface UseCalendarDataReturn extends CalendarData {
@@ -289,6 +293,7 @@ export function useCalendarData(
   const [subscriptionMeta, setSubscriptionMeta] =
     useState<SubscriptionMeta | null>(null);
   const [eventSlotsFailed, setEventSlotsFailed] = useState(false);
+  const [eventSlotsLoaded, setEventSlotsLoaded] = useState(false);
   const [settled, setSettled] = useState({
     consultant: !autoLoad,
     availability: !autoLoad,
@@ -360,6 +365,8 @@ export function useCalendarData(
         outsideCoHostHours: slot.outsideCoHostHours === true,
         outsideCoHostHoursOf: slot.outsideCoHostHoursOf,
         beyondHorizon: slot.beyondHorizon === true,
+        outsidePublishedHours: slot.outsidePublishedHours === true,
+        onHold: slot.onHold === true,
       });
     }
     return map;
@@ -535,6 +542,7 @@ export function useCalendarData(
       setEventOccurrences([]);
       setSubscriptionMeta(null);
       setEventSlotsFailed(false);
+      setEventSlotsLoaded(true);
       return;
     }
 
@@ -615,6 +623,7 @@ export function useCalendarData(
       );
       setSubscriptionMeta(subscriptionMetaOf(activeData[0]?.mentorship));
       setEventSlotsFailed(false);
+      setEventSlotsLoaded(true);
     } catch (fetchError) {
       // Superseded by a newer read or unmounted: not a failure.
       if (controller.signal.aborted) return;
@@ -732,6 +741,7 @@ export function useCalendarData(
     error: consultantError ?? (cellsWindow === null ? availabilityError : null),
     refreshFailed: cellsWindow !== null && availabilityError !== null,
     eventSlotsFailed,
+    eventSlotsLoaded,
     availabilityFreshness: availabilityFreshnessState,
     refetch: fetchAllData,
     refetchAvailability,

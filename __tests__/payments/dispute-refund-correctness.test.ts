@@ -150,6 +150,12 @@ function txStub() {
           );
         },
       ),
+      // The refundable balance a new refund row is checked against: no lost dispute here.
+      findUniqueOrThrow: jest.fn(async ({ where }: { where: Row }) => ({
+        ...store.payments.get(where.id as string),
+        refunds: [],
+        disputes: [],
+      })),
       findUnique: jest.fn(async ({ where }: { where: Row }) => {
         // Lookup is by paymentIntent for the B2C path.
         if (where.paymentIntent) {
@@ -189,6 +195,7 @@ function txStub() {
       updateMany: jest.fn(async () => ({ count: 0 })),
       findMany: jest.fn(async () => []),
     },
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
     // #1008 — org earnings hold/release/refund mirror the consultant side.
     organizationEarnings: {
       updateMany: jest.fn(async () => ({ count: 0 })),

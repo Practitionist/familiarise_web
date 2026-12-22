@@ -80,7 +80,11 @@ jest.mock("../../lib/prisma", () => {
     supportFinancialRecommendation: { findFirst: jest.fn() },
   };
   const db = {
-    supportCase: { findMany: jest.fn(), updateMany: jest.fn() },
+    supportCase: {
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+      fields: { resolvedAt: "resolvedAt" },
+    },
     dispute: { findMany: jest.fn(async () => []) },
     user: { findMany: jest.fn(async () => []) },
     notificationOutbox: { findMany: jest.fn(async () => []) },
@@ -99,6 +103,7 @@ jest.mock("../../lib/prisma", () => {
 });
 
 import { runSupportSlaSweep } from "../../lib/support/sla-sweep";
+import { NOT_UNDECIDED_APPEAL } from "../../lib/support/case-service";
 
 type MockDb = {
   supportCase: { findMany: jest.Mock; updateMany: jest.Mock };
@@ -198,6 +203,20 @@ it("releases the auto-closed case's payout holds as the system actor and ends it
     data: { endedAt: now, endedById: null, endReason: "CASE_RESOLVED" },
   });
   expect(eventsOfKind("CHAT_ACCESS_ENDED")).toHaveLength(1);
+});
+
+it("never auto-closes an appeal with no decision: the scan and the close write both exclude it", async () => {
+  await runSupportSlaSweep({ now, limit: 20 });
+
+  const scan = db.supportCase.findMany.mock.calls
+    .map(([arg]) => arg.where)
+    .find((where: { status?: unknown }) => where.status === "RESOLVED");
+  expect(NOT_UNDECIDED_APPEAL).toBeDefined();
+  expect(scan).toMatchObject(NOT_UNDECIDED_APPEAL);
+  const close = db.tx.supportCase.updateMany.mock.calls
+    .map(([arg]) => arg)
+    .find((arg: { data: { status?: string } }) => arg.data.status === "CLOSED");
+  expect(close.where).toMatchObject(NOT_UNDECIDED_APPEAL);
 });
 
 it("releases nothing when another writer moved the case first", async () => {

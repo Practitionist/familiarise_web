@@ -20,6 +20,7 @@ import {
   EventCheckoutBusyError,
   EventCheckoutLockUnavailableError,
 } from "@/utils/appointmentlock";
+import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
 const BodySchema = z.object({
   starts: z.array(z.string().datetime()).min(1).max(MAX_ALLOCATION_SLOTS),
@@ -81,6 +82,8 @@ export async function POST(
   const { appointmentId } = await params;
   const gate = await hostedOrRefusal(appointmentId);
   if ("refusal" in gate) return gate.refusal;
+  // Not rerun-safe: a second run would move the sessions onto the times they
+  // already hold, renewing the free-leave window and the moved notices.
   return await withIdempotency(
     request,
     {
@@ -117,6 +120,7 @@ async function moveSeries(
       hosted: gate.hosted,
       starts: body.data.starts.map((iso) => new Date(iso)),
       actorUserId: gate.session.user.id,
+      viewer: await getViewerZone(),
     });
     return NextResponse.json(result);
   } catch (error) {

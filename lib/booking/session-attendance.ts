@@ -30,6 +30,7 @@ export async function readSessionAttendance(args: {
   settled: boolean;
   seats: SeatAttendance[];
 } | null> {
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const occ = await prisma.appointmentOccurrence.findFirst({
     where: { id: args.occurrenceId, appointmentId: args.appointmentId },
     select: {

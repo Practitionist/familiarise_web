@@ -89,6 +89,7 @@ export async function readFilesExport(userId: string) {
     }),
     // A material records no uploader: the user's are those on plans they own.
     prisma.planMaterial.findMany({
+      relationLoadStrategy: "join",
       where: {
         OR: [
           { consultationPlan: ownPlan },
@@ -129,6 +130,7 @@ export async function readFilesExport(userId: string) {
       },
     }),
     prisma.digitalProductPurchase.findMany({
+      relationLoadStrategy: "join",
       where: { buyerId: userId },
       orderBy: { createdAt: "desc" },
       take: FILES_LISTED + 1,

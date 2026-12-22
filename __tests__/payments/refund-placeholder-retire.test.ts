@@ -16,6 +16,7 @@ const mockCountDriveFailure = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock("@/lib/payments/operations/owed-refund-failure", () => ({
   restoreOwedOnFailedRefund: (...a: unknown[]) => mockRestoreOwed(...a),
   countOwedDriveFailure: (...a: unknown[]) => mockCountDriveFailure(...a),
+  reportFailedSessionRefund: async () => undefined,
 }));
 
 import { retireSupersededPlaceholderTx } from "@/lib/payments/operations/refund-placeholder";

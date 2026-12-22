@@ -1,4 +1,7 @@
-import { dropUnchangedPastWindows } from "@/lib/scheduling/past-windows";
+import {
+  dropUnchangedPastWindows,
+  hasCustomWindowEnded,
+} from "@/lib/scheduling/past-windows";
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
@@ -32,6 +35,7 @@ import { maxActivePlanClientsSchema } from "@/schemas/plan-clients";
 import { checkActiveAppointments } from "@/lib/booking/active-appointments";
 import { getSession } from "@/lib/auth-server";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
+import { publicExpertReviewsWhere } from "@/lib/reviews-plan";
 import {
   afterCollaborationEnded,
   endCollaborationsForUser,
@@ -125,15 +129,22 @@ interface DigestSource {
 }
 
 /**
- * The GET's `data`: the public contract's parse, plus, for the owner, the
- * digest of the hours shown, which the settings page sends back with an hours save.
+ * The GET's `data`: the public contract's parse without the custom dates that
+ * have ended, plus, for the owner, the digest the settings page sends back with
+ * an hours save. The digest names every stored row, ended ones too, as the save does.
  */
 function consultantPayload(
   consultant: DigestSource | null,
   privileged: boolean,
+  now: Date,
 ) {
   if (!consultant) return null;
-  const payload = consultantPublicApiSchema.parse(consultant);
+  const payload = consultantPublicApiSchema.parse({
+    ...consultant,
+    availabilityWindowsCustom: consultant.availabilityWindowsCustom.filter(
+      (window) => !hasCustomWindowEnded(window, now),
+    ),
+  });
   if (!privileged) return payload;
   return {
     ...payload,
@@ -207,6 +218,7 @@ export async function GET(
 
     // Fetch consultant with appropriate user data
     const consultant = await prisma.expertProfile.findUnique({
+      relationLoadStrategy: "join",
       where: { id },
       select: {
         ...consultantPublicScalars,
@@ -257,8 +269,11 @@ export async function GET(
           ? { where: planVisibilityFilter }
           : true,
         reviews: {
-          where: { deletedAt: null },
+          where: isPrivilegedAccess
+            ? { deletedAt: null }
+            : publicExpertReviewsWhere({ deletedAt: null }),
           select: { id: true, rating: true },
+          orderBy: { id: "asc" },
           take: 5,
         },
       },
@@ -267,7 +282,7 @@ export async function GET(
     return NextResponse.json(
       // Zod output contract: fails closed if any statutory-PII key ever appears —
       // defense-in-depth over the select allowlist. (#946)
-      { data: consultantPayload(consultant, isPrivilegedAccess) },
+      { data: consultantPayload(consultant, isPrivilegedAccess, new Date()) },
       {
         headers: isPrivilegedAccess
           ? // Owner/admin payloads vary by session: never shared-cache them,
@@ -510,12 +525,15 @@ export async function PUT(
           where: { expertProfileId: id },
           select: { startsAt: true, endsAt: true },
         });
+        const submittedCustom = (
+          availability.availabilityWindowsCustom ?? []
+        ).map((slot) => ({
+          expertProfileId: id,
+          startsAt: new Date(slot.startsAt),
+          endsAt: new Date(slot.endsAt),
+        }));
         const customSlotData = dropUnchangedPastWindows(
-          (availability.availabilityWindowsCustom ?? []).map((slot) => ({
-            expertProfileId: id,
-            startsAt: new Date(slot.startsAt),
-            endsAt: new Date(slot.endsAt),
-          })),
+          submittedCustom,
           existingCustom,
         );
         const refusal = validateCustomWindows(customSlotData);
@@ -524,7 +542,11 @@ export async function PUT(
             {
               error: refusal.message,
               code: refusal.code,
-              index: refusal.index,
+              // The window's place in the list as submitted, so the form can name it.
+              index:
+                refusal.index === undefined
+                  ? undefined
+                  : submittedCustom.indexOf(customSlotData[refusal.index]),
             },
             { status: AVAILABILITY_REFUSAL_STATUS[refusal.code] },
           );
@@ -739,6 +761,7 @@ export async function DELETE(
     const { id } = await params;
 
     // Verify the caller owns this consultant profile
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const ownerCheck = await prisma.expertProfile.findUnique({
       where: { id },
       select: {

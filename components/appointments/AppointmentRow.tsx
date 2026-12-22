@@ -9,6 +9,7 @@ import {
   getProximityLabel,
 } from "@/lib/appointments/occurrences";
 import { listedAt, noSessionLabel } from "@/lib/appointments/bucket";
+import { groupProgressLabel } from "@/lib/appointments/class-progress";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import {
@@ -141,7 +142,7 @@ export function AppointmentRow({
             )}
             {vm.group && (
               <span className="shrink-0 font-medium text-foreground/80">
-                {vm.group.completed}/{vm.group.total} sessions
+                {groupProgressLabel(vm.group)}
               </span>
             )}
             {vm.bucket === "inRequests" && requestsHref && (

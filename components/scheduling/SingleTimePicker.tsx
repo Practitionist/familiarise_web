@@ -25,9 +25,11 @@ import {
   type AvailabilityWindowRef,
   type DayOptionsInput,
   type DayPeriod,
+  type FullDays,
   type PickerAudience,
   type SingleSessionOption,
   type SingleTimePurpose,
+  SINGLE_SESSION_STATE_LABEL,
 } from "@/lib/scheduling/single-session-options";
 import {
   AVAILABILITY_READ_FAILED_MESSAGE,
@@ -67,6 +69,10 @@ export interface SingleTimePickerProps {
   settled?: boolean;
   allowedStart?: Date;
   allowedEnd?: Date;
+  /** The last instant the pick may start (a make-up's deadline); the session may end after it. */
+  latestStart?: Date;
+  /** Days on which the event being placed takes no more sessions; their times are not offered. */
+  fullDays?: FullDays;
   /** The viewer as a consultee, so their own busy times read taken. */
   consulteeUserId?: string;
   /** The event being placed or moved: a move frees its own sessions. */
@@ -89,10 +95,15 @@ export interface SingleTimePickerProps {
   value: SingleTimeValue | null;
   onChange: (value: SingleTimeValue | null) => void;
   className?: string;
+  /** Extra classes per pane, so a stepped dialog can show one pane at a time on a phone. */
+  paneClassNames?: { month?: string; times?: string };
 }
 
 export const TIME_JUST_TAKEN_MESSAGE =
   "That time was just taken — pick another.";
+
+const TIME_COHOST_CLOSED_MESSAGE =
+  "That time is now outside a co-host's hours — pick another.";
 
 const PERIODS: readonly DayPeriod[] = ["Morning", "Afternoon", "Evening"];
 
@@ -149,6 +160,7 @@ const STATE_WORDS: Record<
     taken: "taken",
     contended: "taken, someone else is booking it",
     "outside-hours": "outside the expert's hours",
+    "outside-cohost-hours": "outside a co-host's hours",
     "too-soon": "too soon",
   },
   host: {
@@ -156,6 +168,7 @@ const STATE_WORDS: Record<
     taken: "booked",
     contended: "taken",
     "outside-hours": "outside your hours",
+    "outside-cohost-hours": "outside a co-host's hours",
     "too-soon": "too soon",
   },
 };
@@ -163,7 +176,11 @@ const STATE_WORDS: Record<
 const VISIBLE_TAG: Partial<
   Record<PickerAudience, Partial<Record<SingleSessionOption["state"], string>>>
 > = {
-  host: { taken: "Booked", "outside-hours": "Outside your hours" },
+  host: {
+    taken: SINGLE_SESSION_STATE_LABEL.taken,
+    "outside-hours": SINGLE_SESSION_STATE_LABEL["outside-hours"],
+    "outside-cohost-hours": SINGLE_SESSION_STATE_LABEL["outside-cohost-hours"],
+  },
 };
 
 /**
@@ -183,6 +200,8 @@ export function SingleTimePicker({
   settled = true,
   allowedStart,
   allowedEnd,
+  latestStart,
+  fullDays,
   consulteeUserId,
   event,
   heldStarts,
@@ -192,6 +211,7 @@ export function SingleTimePicker({
   value,
   onChange,
   className,
+  paneClassNames,
 }: Readonly<SingleTimePickerProps>) {
   const tokens = PICKER_TOKENS[theme];
   const [measureRef, rootStep] =
@@ -224,15 +244,20 @@ export function SingleTimePicker({
   const leadMs = singleTimeLeadMs(purpose, settled);
   const allowedStartMs = allowedStart?.getTime();
   const allowedEndMs = allowedEnd?.getTime();
+  const latestStartMs = latestStart?.getTime();
   const openFromMs = Math.max(nowMs + leadMs, allowedStartMs ?? 0);
   const today = calendarDayOf(now, zone);
   const firstOpenKey = calendarDateKey(
     calendarDayOf(new Date(openFromMs), zone),
   );
-  const lastOpenKey =
-    allowedEndMs === undefined
-      ? null
-      : calendarDateKey(calendarDayOf(new Date(allowedEndMs - 1), zone));
+  // The last day with a start to offer: the earlier of the allowed end and the latest start.
+  const lastOpenMs = Math.min(
+    allowedEndMs === undefined ? Infinity : allowedEndMs - 1,
+    latestStartMs ?? Infinity,
+  );
+  const lastOpenKey = Number.isFinite(lastOpenMs)
+    ? calendarDateKey(calendarDayOf(new Date(lastOpenMs), zone))
+    : null;
 
   const valueDayKey = value
     ? calendarDateKey(calendarDayOf(new Date(value.startsAt), zone))
@@ -307,6 +332,8 @@ export function SingleTimePicker({
       heldStarts: liveHeldStarts,
       allowedStartMs,
       allowedEndMs,
+      latestStartMs,
+      fullDays,
     }),
     [
       audience,
@@ -318,6 +345,8 @@ export function SingleTimePicker({
       liveHeldStarts,
       allowedStartMs,
       allowedEndMs,
+      latestStartMs,
+      fullDays,
     ],
   );
   const monthDays = useMemo(() => daysOfMonth(month), [month]);
@@ -385,11 +414,14 @@ export function SingleTimePicker({
     valueReadable &&
     !valueLive &&
     (audience === "buyer" || valueStartMs === seenLiveStart);
+  const closedByCoHost = valueOption?.state === "outside-cohost-hours";
   const dropTaken = useCallback(() => {
     onChange(null);
-    setNotice(TIME_JUST_TAKEN_MESSAGE);
+    setNotice(
+      closedByCoHost ? TIME_COHOST_CLOSED_MESSAGE : TIME_JUST_TAKEN_MESSAGE,
+    );
     setTakenOpen(true);
-  }, [onChange]);
+  }, [onChange, closedByCoHost]);
   const justTaken = useJustTaken(
     stale && value ? [value.startsAt] : [],
     dropTaken,
@@ -437,6 +469,9 @@ export function SingleTimePicker({
   const shown = options.filter((option) => {
     if (audience === "buyer") return option.state === "free";
     if (option.state === "outside-hours") return showOutside;
+    if (option.state === "outside-cohost-hours") {
+      return showOutside || option.outsideHostHours !== true;
+    }
     return option.state === "free" || option.state === "taken";
   });
   const justTakenRow =
@@ -522,7 +557,12 @@ export function SingleTimePicker({
     >
       {/* Side by side the month hugs its grid; the times pane stretches to at least its height. */}
       <div
-        className={cn(monthPaneClass, "min-w-0", sideBySide && "self-start")}
+        className={cn(
+          monthPaneClass,
+          "min-w-0",
+          sideBySide && "self-start",
+          paneClassNames?.month,
+        )}
       >
         <MonthGrid
           month={month}
@@ -539,7 +579,7 @@ export function SingleTimePicker({
         />
       </div>
       <section
-        className={cn(paneClass, "min-w-0")}
+        className={cn(paneClass, "min-w-0", paneClassNames?.times)}
         aria-busy={loading}
         aria-label="Times"
       >

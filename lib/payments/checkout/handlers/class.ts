@@ -6,7 +6,13 @@ import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { isUserEnrolled } from "@/lib/payments/utils/participants";
 import { getClassCapacity } from "@/lib/events/capacity";
-import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
+import {
+  CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
+  classPriceChangedMessage,
+  classEnrolmentFrom,
+  classSessionsSold,
+  sameSessionNumbers,
+} from "@/lib/booking/class-enrolment";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
   assertClassEnrolmentOpen,
@@ -16,33 +22,16 @@ import {
   stampRecordedSeat,
 } from "@/lib/payments/checkout/seats";
 
-/**
- * The sessions a seat bought: per ordinal, its live row (a RESCHEDULED row only
- * until it is replaced), kept while not yet started, as classEnrolmentFrom counts.
- */
-function sessionsBought<
-  T extends {
-    ordinal: number | null;
-    startsAt: Date;
-    completionStatus: string;
-  },
->(sessions: T[], remaining: number, now: Date): T[] {
-  const byOrdinal = new Map<number, T>();
-  for (const session of sessions) {
-    const key = session.ordinal ?? session.startsAt.getTime();
-    const kept = byOrdinal.get(key);
-    if (!kept || kept.completionStatus === "RESCHEDULED") {
-      byOrdinal.set(key, session);
-    }
-  }
-  return [...byOrdinal.entries()]
-    .filter(
-      ([, session]) =>
-        session.startsAt > now || session.completionStatus === "RESCHEDULED",
-    )
-    .sort(([a], [b]) => a - b)
-    .map(([, session]) => session)
-    .slice(-remaining);
+/** A new seat is sold exactly the session numbers the buyer's page showed. */
+export function assertSessionsShownOnSale(
+  shown: readonly number[] | undefined,
+  onSale: readonly number[],
+): void {
+  if (sameSessionNumbers(shown, onSale)) return;
+  throw new BookingRuleError(
+    "CLASS_PRICE_CHANGED",
+    CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
+  );
 }
 
 export async function handleClassCheckout(
@@ -120,31 +109,28 @@ export async function handleClassCheckout(
     throw alreadyHeldSeatError("CLASS");
   }
 
-  // B11 — a partially-scheduled class (consultant hasn't allocated every
-  // session yet) must not accept paid enrollments: the seat below covers
-  // only EXISTING sessions, silently shorting the buyer the rest.
-  const expectedSessions = classInstance.classPlan?.totalSessions;
-  if (
-    typeof expectedSessions === "number" &&
-    expectedSessions > 0 &&
-    sessions.length < expectedSessions
-  ) {
-    throw new Error(
-      `This class is not fully scheduled yet (${sessions.length} of ${expectedSessions} sessions). Enrollment opens once all sessions are scheduled.`,
-    );
-  }
   if (!wrapper) {
     throw new Error("No class sessions found");
   }
 
   // Read before the revive, which would make a left seat look held again.
   const priorSeat = await findPriorSeatPayment(tx, userId, wrapper.id);
-  // #1819 — re-derived at commit over the quote's rows (cancelled ones too): a
-  // session that started since the quote re-prices the order. The enrolment and
-  // the hold share one instant, taken at the seat write.
+  // Re-derived at commit over the quote's rows, misses included: a session that
+  // started since the quote re-prices the order, and a session number no row
+  // placed refuses it. The enrolment and the hold share one instant.
   const sessionRows = await tx.appointmentOccurrence.findMany({
     where: { appointmentId: wrapper.id, deletedAt: null },
-    select: { ordinal: true, startsAt: true, completionStatus: true },
+    select: {
+      id: true,
+      ordinal: true,
+      startsAt: true,
+      completionStatus: true,
+      hostCancelledAt: true,
+      voidedAt: true,
+      seatsSettledAt: true,
+      outcome: true,
+      outcomeConfirmedAt: true,
+    },
   });
   const heldAt = new Date();
   const enrolment = assertClassEnrolmentOpen(
@@ -156,12 +142,21 @@ export async function handleClassCheckout(
       now: heldAt,
     }),
   );
+  // The price was quoted for this many sessions earlier in the request.
   if (quotedSessions !== null && enrolment.remaining !== quotedSessions) {
     throw new BookingRuleError(
       "CLASS_PRICE_CHANGED",
-      "A session of this batch started while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged.",
+      classPriceChangedMessage(sessionRows, heldAt),
     );
   }
+  const sessionsSold = [...new Set(enrolment.soldOrdinals)];
+  if (sessionsSold.length !== enrolment.remaining) {
+    throw new Error(
+      `Class ${data.eventId}: sold ${enrolment.remaining} sessions but numbered ${sessionsSold.length}`,
+    );
+  }
+  // A make-up keeps its session's number, so it changes nothing here.
+  assertSessionsShownOnSale(data.classSessionsShown, sessionsSold);
 
   // Class participants attend every session on the consultant's occurrences;
   // the seat is one participant row on the wrapper (#1554), never new rows.
@@ -172,20 +167,20 @@ export async function handleClassCheckout(
     organizationId: payerOrganizationId,
     seatRegistration: seatRegistrationFor(priorSeat, userId, "CLASS"),
   });
-  // #1780 row 2 — the seat keeps the refund window it was sold under; #1819 —
-  // and the sessions it paid for, which fix its refund unit.
+  // The seat keeps the sessions it was sold, by number and count, in one write;
+  // every refund and holding reader reads this list.
   await stampRecordedSeat(tx, {
     appointmentId: wrapper.id,
     userId,
     status: _skipPayment ? "CONFIRMED" : "HELD",
     kind: "CLASS",
-    data: {
-      refundWindowHours: plan.refundWindowHours,
-      sessionsPurchased: enrolment.remaining,
-    },
+    data: { sessionsPurchased: enrolment.remaining, sessionsSold },
   });
 
-  const boughtSessions = sessionsBought(sessions, enrolment.remaining, heldAt);
+  // The rows the seat was sold, an owed miss standing for its make-up.
+  const boughtSessions = classSessionsSold(sessionRows, heldAt).sold.slice(
+    -enrolment.remaining,
+  );
 
   return {
     appointment: wrapper,

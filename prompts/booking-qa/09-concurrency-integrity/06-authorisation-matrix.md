@@ -40,7 +40,7 @@ Rule for every case: a refusal must not reveal the other party's data (name, pri
 
 **Probe further:** H3 as a **co-host** of an H2 webinar or a **co-instructor** of an H2 class: H3 must not see Timings, "Move to a new date", "Move upcoming sessions", per-session Cancel or the make-up scheduler, and the routes refuse them. Any of these shown to H3 is a **BUG** (P2). Record what a co-host may do.
 
-**Also (salvaged from old 004 Phases 2–4):** as H3, then as B1, send `PUT /api/user/consultants/[H1 cid]` with H1's current settings body (copy it from H1's own Save in the network panel, changing nothing), and call the per-row availability doors HM-07 uses with H1's row ids (update and delete). Expect `403` each, H1's rows unchanged (R-02 before and after). Signed out: `401`.
+**Also (salvaged from old 004 Phases 2–4):** as H3, then as B1, send `PUT /api/user/consultants/[H1 cid]` with H1's current settings body (copy it from H1's own Save in the network panel, changing nothing), and send the write verbs HM-07 uses to H1's row ids (PUT, PATCH and DELETE on `/api/scheduling/availability/weekly/[id]`). Expect `403` for the settings PUT and `405` for each row write, H1's rows unchanged (R-02 before and after). Signed out: `401` for the settings PUT, `405` for the row writes.
 
 ## CC-57 — The buyer can't use host doors on their own booking
 
@@ -116,13 +116,13 @@ For OS, prove two exclusions with SQL: CO-14's booking (B4 paid personally on H1
 
 ## CC-64 — Admin-only and production-only doors
 
-**Why it matters:** job runs and maintenance flip shared state; they must refuse off production and for the wrong role.
+**Why it matters:** job runs and maintenance move money and take the site down; they must refuse off production and for the wrong role.
 
 **Steps:** as ST and as AD on a preview: open `/dashboard/staff/system-jobs` (or `/dashboard/admin/system-jobs`) and press **Run** on `abandoned-payments`; `POST /api/admin/maintenance` `{ "phase": "DEGRADED", "reason": "qa-CC-64" }`; open Money tabs ST lacks.
 
 **Expect:** job run: `409` `JOB_RUN_PRODUCTION_ONLY` (AD) or `403` (ST lacks `systemJobs.manage`; record). Maintenance: `409` `MAINTENANCE_PRODUCTION_ONLY` "Maintenance changes run only on the production deploy." (AD) or `403` (ST). Missing tabs redirect to the first allowed tab. The UI explains the refusal in words (not "Error 409").
 
-**Probe further:** does the system jobs page warn before Run that it only works on production? MISSED-OPPORTUNITY if not.
+**Probe further:** does System health warn before Run now that it only works on production? MISSED-OPPORTUNITY if not.
 
 ## CC-65 — Suspended and banned users
 

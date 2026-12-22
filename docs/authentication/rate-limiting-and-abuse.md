@@ -1,12 +1,12 @@
 # Rate limiting and abuse controls
 
-| Field         | Value                                                                                         |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| Status        | Live                                                                                          |
-| Audience      | Engineers, on-call                                                                            |
-| Last reviewed | 2026-10-26                                                                                    |
-| Source        | `lib/auth/rate-limit.ts`, `lib/auth/password-policy.ts`, `lib/rate-limit.ts`, `middleware.ts` |
-| Also          | `lib/auth/captcha.ts`, `lib/auth/account-throttle.ts`, `lib/email/recipient-cap.ts`           |
+| Field         | Value                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| Status        | Live                                                                                                    |
+| Audience      | Engineers, on-call                                                                                      |
+| Last reviewed | 2026-12-15                                                                                              |
+| Source        | `lib/auth/rate-limit.ts`, `lib/auth/password-policy.ts`, `lib/rate-limit.ts`, `middleware.ts`           |
+| Also          | `lib/auth/captcha.ts`, `lib/turnstile.ts`, `lib/auth/account-throttle.ts`, `lib/email/recipient-cap.ts` |
 
 ## 1. Two limiters, no overlap
 
@@ -185,6 +185,30 @@ nothing until the password has matched, and it is the main conversion path.
 - **CSP.** `https://challenges.cloudflare.com` is in `script-src` and
   `frame-src` (`next.config.mjs`). The widget talks to Cloudflare from inside
   its own iframe, so `connect-src` needs nothing.
+- **Shared policy.** The test-key list, the always-fail secret, the hostname
+  rule and the key check (`turnstileVerifySecret()`) live in `lib/turnstile.ts`,
+  which `lib/auth/captcha.ts` and `POST /api/contact` both read, so the two
+  cannot disagree about which keys count.
+
+### Turnstile on the contact form
+
+`POST /api/contact` (the contact and grievance form at `/contactus` and the
+`/enterprise/demo` form) checks the same token in the same header, for every
+category, with its own siteverify call (`verifyTurnstileToken()` in
+`lib/turnstile.ts`, 3-second timeout, client IP sent). It answers the same
+codes, 400 `MISSING_RESPONSE` and 403 `VERIFICATION_FAILED`, with copy from
+`CONTACT_CAPTCHA_COPY` that names the grievance officer's email as the way
+round a blocked check. The widget there uses the light theme.
+
+It makes the opposite outage choice: **when siteverify does not answer, the
+submission goes through** with one throttled Sentry warning
+(`contact:turnstile`). The form is the statutory grievance channel, which must
+acknowledge within 24 hours (IT Rules 2021 rule 3(2)(a)) and 48 hours
+(Consumer Protection (E-Commerce) Rules 2020 rule 4(5)); Cloudflare advises
+fallback behaviour for API failures but sets no rule either way. A token
+Cloudflare answered and refused still blocks. The per-IP limit (5 an hour) and
+the receipt cap below still bound what an outage lets through. Details:
+[support intake](../support/01-intake-and-flows.md).
 
 Cloudflare publishes test keys that work on any hostname. Use them locally
 (`.env.sample` ships the always-pass pair), on deploy previews and on the branch
@@ -241,8 +265,13 @@ per submitted address, each in a fixed 15-minute window:
 
 `deliver()` refuses a send when the recipient has already had 5 mails of the
 same type in the last 24 hours, for the types a stranger can aim at any
-address: `EMAIL_VERIFICATION`, `PASSWORD_RESET` and
-`EXISTING_ACCOUNT_SIGN_UP` (`lib/email/recipient-cap.ts`). Staff
+address: `EMAIL_VERIFICATION`, `PASSWORD_RESET`,
+`EXISTING_ACCOUNT_SIGN_UP` and the anonymous grievance receipt
+`GRIEVANCE_RECEIPT` (`lib/email/recipient-cap.ts`). The grievance receipt is
+staged inside the intake transaction, where `stage()` does not check the cap,
+so `POST /api/contact` calls `overRecipientCap()` before the transaction opens
+and skips only the receipt when capped; the case and the on-screen reference
+are unaffected. Staff
 invitations are sent as `STAFF_INVITE` and capped in their own bucket, because
 a forgot-password request for an operator who has not enrolled 2FA also sends
 one, and a reset flood must not spend the invitation's budget. Auth mail is sent after the
@@ -260,9 +289,12 @@ request at most 5 codes a day"), which reveals nothing about the address. See
   the "someone tried to sign up with your address" notice
   (`EXISTING_ACCOUNT_SIGN_UP`), which the per-recipient mail cap limits to 5
   per address per day.
-- **Timing does not leak.** All auth mail runs in BetterAuth's
-  `advanced.backgroundTasks`, whose handler is `scheduleAfter` (Netlify
-  `waitUntil`), so the response returns before any mail is rendered or sent.
+- **Timing does not leak.** The reset, code and existing-account callbacks
+  only schedule their send with `scheduleAfter` (Netlify `waitUntil`), so a
+  sign-up for a known address costs the same as one for a new address. Other
+  auth mail runs in BetterAuth's `advanced.backgroundTasks`, whose handler is
+  `scheduleAfter`, so the response returns before any mail is rendered, read
+  for or sent.
 - **Codes go only to unverified accounts.** `sendVerificationCode`
   (`lib/auth/account-lifecycle.ts`) sends nothing for an unknown or already
   verified address, while the endpoint still answers `{ success: true }`.

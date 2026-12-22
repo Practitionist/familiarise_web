@@ -6,8 +6,8 @@
  * Stream / Razorpay / collaborator dependencies.
  *
  * Once an earning row hits `PAID`, the only lawful next status is
- * `REFUNDED` (via the controlled `refundEarnings(forceRefund: true)`
- * pathway, which writes a TDS reversal row in the same tx). Anything
+ * `REFUNDED`, through the capped reversal writer (`earning-reversal-cas.ts`),
+ * whose callers write the TDS reversal in the same tx. Anything
  * else — back to PENDING/HELD/READY, or a sideways flip to a phantom
  * value — would silently rewrite history on a row that has already
  * triggered a real bank transfer + a TDS deduction.
@@ -26,7 +26,7 @@ export class IllegalEarningStatusTransitionError extends Error {
     public earningsId: string,
   ) {
     super(
-      `Illegal EarningStatus transition for ${earningsId}: ${from} → ${to}. PAID earnings may only transition to REFUNDED via refundEarnings(forceRefund:true).`,
+      `Illegal EarningStatus transition for ${earningsId}: ${from} → ${to}. PAID earnings may only transition to REFUNDED.`,
     );
     this.name = "IllegalEarningStatusTransitionError";
   }

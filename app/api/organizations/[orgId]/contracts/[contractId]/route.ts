@@ -81,6 +81,7 @@ export async function GET(
   if (access.error) return access.error;
 
   const contract = await prisma.contract.findFirst({
+    relationLoadStrategy: "join",
     where: { id: contractId, organizationId: orgId },
     include: {
       billingAccount: true,

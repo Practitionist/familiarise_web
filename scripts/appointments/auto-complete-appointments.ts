@@ -20,7 +20,7 @@
  */
 
 import prisma from "../../lib/prisma";
-import type { PrismaLike } from "../../lib/prisma";
+import type { PrismaLike, Tx } from "../../lib/prisma";
 import {
   ScheduledEventStatus,
   AppointmentStatus,
@@ -29,14 +29,24 @@ import {
   Prisma,
 } from "@prisma/client";
 import {
+  prepareAppointmentCompletedEmails,
   stageAppointmentCompletedEmails,
-  stageSubscriptionLifecycleEmail,
+  type AppointmentCompletedEmailArgs,
 } from "@/lib/email/senders/booking";
-import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice";
+import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
+import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
+import {
+  prepareTrialCompletedNotice,
+  stageTrialCompletedNotices,
+  type TrialCompletedParties,
+} from "@/lib/booking/trial-completed-notice";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { notifyAppointmentCompleted } from "../../lib/novu/service";
 import { notificationScope } from "../../lib/novu/workflows";
-import { notificationHref } from "../../lib/novu/resolve-href";
+import {
+  appointmentItemHref,
+  notificationHref,
+} from "../../lib/novu/resolve-href";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   startDeadline,
@@ -55,8 +65,8 @@ import {
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import {
+  lockPlanTranches,
   settleSubscriptionCycle,
-  settleSubscriptionCycleWithNotice,
 } from "@/lib/booking/subscription-cycle";
 import {
   soldTermsOf,
@@ -107,7 +117,7 @@ import { reportNoticesUnprepared } from "@/lib/booking/session-outcome-sweep";
 
 // Only complete appointments that ended at least 1 hour ago
 // This gives buffer time for any post-session activities
-const COMPLETION_BUFFER_HOURS = 1;
+export const COMPLETION_BUFFER_HOURS = 1;
 // Sessions judged per bite when the caller passes no bite; each may ask Stream
 // for its call report.
 const MAX_SLOT_OUTCOMES_PER_BITE = 500;
@@ -237,7 +247,8 @@ function completableTrialWhere(bufferTime: Date) {
   } satisfies Prisma.TrialWhereInput;
 }
 
-function undecidedSlotWhere(bufferTime: Date) {
+/** A confirmed session past its buffer with no outcome: the slot pass's cohort and the scheduling gauge's. */
+export function undecidedSlotWhere(bufferTime: Date) {
   return {
     endsAt: { lt: bufferTime },
     isTentative: false,
@@ -613,6 +624,23 @@ async function completeClasses(
   };
 }
 
+/** A completion email rendered before its transaction; `stage` writes it there and keeps the rows for the flush. */
+async function completionEmail(args: AppointmentCompletedEmailArgs | null) {
+  let pre: PreparedSpecEmails | null = null;
+  try {
+    pre = args ? await prepareAppointmentCompletedEmails(args) : null;
+  } catch {
+    // The completing transaction renders it itself.
+  }
+  const staged = { rows: [] as StagedRecipientEmail[] };
+  const stage = async (tx: Tx) => {
+    // Commits with the completion: a failed write or render leaves the booking for the next run.
+    if (args)
+      staged.rows = await stageAppointmentCompletedEmails(tx, args, pre);
+  };
+  return { staged, stage };
+}
+
 /**
  * Auto-complete consultations that have ended
  */
@@ -696,19 +724,38 @@ async function completeConsultations(
         continue;
       }
 
+      const userIds = [consultantUserId, consulteeUserId].filter(
+        (id): id is string => !!id,
+      );
+      const dashboardUrl = consultation.appointment
+        ? appointmentItemHref(consultation.appointment.id)
+        : notificationHref(null, "appointments");
+      const email = await completionEmail(
+        userIds.length > 0
+          ? {
+              appointmentId: consultation.appointment?.id ?? consultation.id,
+              userIds,
+              attendeeUserIds: [consulteeUserId],
+              planTitle: consultation.consultationPlan.title,
+              appointmentType: "Consultation",
+              dashboardUrl,
+            }
+          : null,
+      );
       // #836 — guard rides the WHERE: a cancel landing between the sweep's
       // read and this write must not be overwritten by COMPLETED.
       const moved = await completeThroughHelper(
         consultation.appointment?.id,
         () =>
-          prisma.$transaction((tx) =>
-            transitionConsultationRequest(tx, {
+          prisma.$transaction(async (tx) => {
+            await transitionConsultationRequest(tx, {
               where: { id: consultation.id, ...NO_PARKED_SESSION },
               to: AppointmentStatus.COMPLETED,
               fromIn: REQUEST_ALLOWED_FROM.COMPLETED,
               reason: AUTO_COMPLETE_REASON,
-            }),
-          ),
+            });
+            await email.stage(tx);
+          }),
       );
       if (!moved) {
         console.log(`   ⏭️ Skipped — status changed since sweep read`);
@@ -718,54 +765,34 @@ async function completeConsultations(
       console.log(`   ✅ Marked as COMPLETED`);
       completed++;
 
-      const userIds = [consultantUserId, consulteeUserId].filter(
-        (id): id is string => !!id,
-      );
       if (userIds.length > 0) {
-        const dashboardUrl = notificationHref(
-          consultation.appointment?.organizationId,
-          "appointments",
-        );
-        const [bellResults, emailRows] = await Promise.all([
-          notifyAppointmentCompleted(
-            userIds,
-            {
-              ...notificationScope(consultation.appointment?.organizationId),
-              appointmentType: "consultation",
-              consultantName:
-                consultation.consultationPlan?.expertProfile?.user?.name ??
-                "Consultant",
-              consulteeName:
-                consultation.requestedBy?.user?.name ?? "Consultee",
-              planTitle: consultation.consultationPlan.title,
-              dashboardUrl,
-            },
-            { deferAttempt: true },
-          ).catch((error) => {
-            console.error(
-              `[auto-complete] Failed to send consultation completion notification:`,
-              error,
-            );
-            return [];
-          }),
-          stageAppointmentCompletedEmails(prisma, {
-            appointmentId: consultation.appointment?.id ?? consultation.id,
-            userIds,
+        const bellResults = await notifyAppointmentCompleted(
+          userIds,
+          {
+            ...notificationScope(consultation.appointment?.organizationId),
+            appointmentId: consultation.appointment?.id,
+            appointmentType: "consultation",
+            consultantName:
+              consultation.consultationPlan?.expertProfile?.user?.name ??
+              "Consultant",
+            consulteeName: consultation.requestedBy?.user?.name ?? "Consultee",
             planTitle: consultation.consultationPlan.title,
-            appointmentType: "Consultation",
             dashboardUrl,
-          }).catch((error) => {
-            console.error(
-              `[auto-complete] Failed to stage consultation completion email:`,
-              error,
-            );
-            return [];
-          }),
-        ]);
+          },
+          { deferAttempt: true },
+        ).catch((error) => {
+          console.error(
+            `[auto-complete] Failed to send consultation completion notification:`,
+            error,
+          );
+          return [];
+        });
         await flushNotificationsAfter(
           {
             bells: (bellResults ?? []).map((r) => r?.staged),
-            emails: [{ rows: emailRows, emailType: "CLASS_SESSION_COMPLETED" }],
+            emails: [
+              { rows: email.staged.rows, emailType: "CLASS_SESSION_COMPLETED" },
+            ],
           },
           "auto-complete.consultation",
         );
@@ -879,18 +906,47 @@ async function completeSubscriptions(
       // holds are stamped first in the same commit: a session-count refund
       // can end the entitlement with no delivery left to stamp them.
       const appointmentId = subscription.appointment?.id;
+      const consultantUserId =
+        subscription.mentorshipPlan?.expertProfile?.userId;
+      const consulteeUserId = subscription.requestedBy?.userId;
+      const userIds = [consultantUserId, consulteeUserId].filter(
+        (id): id is string => !!id,
+      );
+      const dashboardUrl = subscription.appointment
+        ? appointmentItemHref(subscription.appointment.id)
+        : notificationHref(null, "appointments");
+      const email = await completionEmail(
+        userIds.length > 0
+          ? {
+              appointmentId: subscription.appointment?.id ?? subscription.id,
+              userIds,
+              attendeeUserIds: [consulteeUserId],
+              planTitle: subscription.mentorshipPlan.title,
+              appointmentType: "Subscription",
+              dashboardUrl,
+            }
+          : null,
+      );
+      // Whatever the settle stages goes out with the completion's own notices.
+      let cycle: Awaited<ReturnType<typeof settleSubscriptionCycle>> = {
+        bells: [],
+        emails: [],
+      };
       const moved = await completeThroughHelper(appointmentId, () =>
         prisma.$transaction(async (tx) => {
-          if (appointmentId)
-            await settleSubscriptionCycle(tx, {
+          if (appointmentId) {
+            await lockPlanTranches(tx, appointmentId);
+            cycle = await settleSubscriptionCycle(tx, {
               appointmentId,
               now: new Date(),
             });
-          return transitionSubscriptionRequest(tx, {
+          }
+          await transitionSubscriptionRequest(tx, {
             where: { id: subscription.id, ...NO_PARKED_SESSION },
             to: AppointmentStatus.COMPLETED,
             reason: AUTO_COMPLETE_REASON,
           });
+          await email.stage(tx);
         }),
       );
       if (!moved) {
@@ -901,57 +957,38 @@ async function completeSubscriptions(
       console.log(`   ✅ Marked as COMPLETED`);
       completed++;
 
-      const consultantUserId =
-        subscription.mentorshipPlan?.expertProfile?.userId;
-      const consulteeUserId = subscription.requestedBy?.userId;
-      const userIds = [consultantUserId, consulteeUserId].filter(
-        (id): id is string => !!id,
-      );
       if (userIds.length > 0) {
-        const dashboardUrl = notificationHref(
-          subscription.appointment?.organizationId,
-          "appointments",
-        );
-        const [bellResults, emailRows] = await Promise.all([
-          notifyAppointmentCompleted(
-            userIds,
-            {
-              ...notificationScope(subscription.appointment?.organizationId),
-              appointmentType: "MENTORSHIP",
-              consultantName:
-                subscription.mentorshipPlan?.expertProfile?.user?.name ??
-                "Consultant",
-              consulteeName:
-                subscription.requestedBy?.user?.name ?? "Consultee",
-              planTitle: subscription.mentorshipPlan.title,
-              dashboardUrl,
-            },
-            { deferAttempt: true },
-          ).catch((error) => {
-            console.error(
-              `[auto-complete] Failed to send subscription completion notification:`,
-              error,
-            );
-            return [];
-          }),
-          stageAppointmentCompletedEmails(prisma, {
-            appointmentId: subscription.appointment?.id ?? subscription.id,
-            userIds,
+        const bellResults = await notifyAppointmentCompleted(
+          userIds,
+          {
+            ...notificationScope(subscription.appointment?.organizationId),
+            appointmentId: subscription.appointment?.id,
+            appointmentType: "MENTORSHIP",
+            consultantName:
+              subscription.mentorshipPlan?.expertProfile?.user?.name ??
+              "Consultant",
+            consulteeName: subscription.requestedBy?.user?.name ?? "Consultee",
             planTitle: subscription.mentorshipPlan.title,
-            appointmentType: "Subscription",
             dashboardUrl,
-          }).catch((error) => {
-            console.error(
-              `[auto-complete] Failed to stage subscription completion email:`,
-              error,
-            );
-            return [];
-          }),
-        ]);
+          },
+          { deferAttempt: true },
+        ).catch((error) => {
+          console.error(
+            `[auto-complete] Failed to send subscription completion notification:`,
+            error,
+          );
+          return [];
+        });
         await flushNotificationsAfter(
           {
-            bells: (bellResults ?? []).map((r) => r?.staged),
-            emails: [{ rows: emailRows, emailType: "CLASS_SESSION_COMPLETED" }],
+            bells: [
+              ...(bellResults ?? []).map((r) => r?.staged),
+              ...cycle.bells,
+            ],
+            emails: [
+              { rows: email.staged.rows, emailType: "CLASS_SESSION_COMPLETED" },
+              { rows: cycle.emails, emailType: "SUBSCRIPTION_RENEWED" },
+            ],
           },
           "auto-complete.subscription",
         );
@@ -1035,6 +1072,29 @@ async function completeTrials(
         `   Last slot ended: ${lastSlot?.endsAt?.toISOString() || "Unknown"}`,
       );
 
+      const consultantUserId = trial.mentorshipPlan?.expertProfile?.userId;
+      const consulteeUserId = trial.learnerProfile?.user?.id;
+      const parties: TrialCompletedParties | null =
+        consultantUserId || consulteeUserId
+          ? {
+              trialId: trial.id,
+              consultantUserId,
+              consulteeUserId,
+              consultantName:
+                trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant",
+              consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
+              planTitle: trial.mentorshipPlan.title,
+              mentorshipPlanId: trial.mentorshipPlanId,
+              startsAt: lastSlot?.startsAt ?? null,
+              dashboardUrl: trial.appointment
+                ? appointmentItemHref(trial.appointment.id)
+                : notificationHref(null, "appointments"),
+            }
+          : null;
+      const pre = parties ? await prepareTrialCompletedNotice(parties) : null;
+      const staged: {
+        current: Awaited<ReturnType<typeof stageTrialCompletedNotices>> | null;
+      } = { current: null };
       // CAS (#1319): a trial cancelled or converted since the read stays put.
       const completedAt = new Date();
       const moved = await completeThroughHelper(trial.appointment?.id, () =>
@@ -1047,6 +1107,10 @@ async function completeTrials(
           });
           // #1775 C-9 — delivery starts the paid trial's earnings hold.
           await stampTrialEarningsHold(tx, trial.paymentId, completedAt);
+          // Commits with the completion: a failed write or render leaves the trial for the next run.
+          if (parties) {
+            staged.current = await stageTrialCompletedNotices(tx, parties, pre);
+          }
         }),
       );
       if (!moved) {
@@ -1057,28 +1121,13 @@ async function completeTrials(
       console.log(`   ✅ Marked as COMPLETED`);
       completed++;
 
-      const consultantUserId = trial.mentorshipPlan?.expertProfile?.userId;
-      const consulteeUserId = trial.learnerProfile?.user?.id;
-      if (consultantUserId || consulteeUserId) {
-        const staged = await stageTrialCompletedNotices({
-          trialId: trial.id,
-          consultantUserId,
-          consulteeUserId,
-          consultantName:
-            trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant",
-          consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
-          planTitle: trial.mentorshipPlan.title,
-          mentorshipPlanId: trial.mentorshipPlanId,
-          startsAt: lastSlot?.startsAt ?? null,
-          dashboardUrl: notificationHref(
-            trial.appointment?.organizationId,
-            "appointments",
-          ),
-        });
+      if (staged.current) {
         await flushNotificationsAfter(
           {
-            bells: staged.bells,
-            emails: [{ list: staged.emails, emailType: "TRIAL_COMPLETED" }],
+            bells: staged.current.bells,
+            emails: [
+              { list: staged.current.emails, emailType: "TRIAL_COMPLETED" },
+            ],
           },
           "auto-complete.trial",
         );
@@ -1100,17 +1149,16 @@ type SlotTally = {
   deferred: number;
 };
 
-/** Counts one decision; true when it moved the row. */
-function tallyDecision(tally: SlotTally, decision: SlotDecision): boolean {
+/** Counts one decision. */
+function tallyDecision(tally: SlotTally, decision: SlotDecision): void {
   if (decision.kind === "deferred") {
     tally.deferred++;
-    return false;
+    return;
   }
-  if (!decision.moved) return false;
+  if (!decision.moved) return;
   if (decision.to === OccurrenceCompletionStatus.COMPLETED) tally.completed++;
   else if (decision.to === OccurrenceCompletionStatus.VOIDED) tally.voided++;
   else tally.unverified++;
-  return true;
 }
 
 /**
@@ -1163,38 +1211,6 @@ async function settleMenteesHelped(
   }
 }
 
-/**
- * #1766 — per distinct subscription wrapper, in a fresh transaction: the
- * consultee's cycle bell, deduped on the cycle so a re-run is quiet.
- */
-async function settleCycleBells(wrappers: Set<string>): Promise<void> {
-  for (const appointmentId of wrappers) {
-    const settled = await prisma.$transaction((tx) =>
-      settleSubscriptionCycleWithNotice(tx, { appointmentId, now: new Date() }),
-    );
-    const emailRows = settled?.emailArgs
-      ? await stageSubscriptionLifecycleEmail(prisma, settled.emailArgs).catch(
-          (err) => {
-            console.error(
-              "[auto-complete-appointments] subscription cycle email stage failed:",
-              err,
-            );
-            return [];
-          },
-        )
-      : [];
-    await flushNotificationsAfter(
-      {
-        bells: settled?.bells ?? [],
-        emails: emailRows.length
-          ? [{ rows: emailRows, emailType: "SUBSCRIPTION_RENEWED" }]
-          : [],
-      },
-      "subscription-cycle.renewed",
-    );
-  }
-}
-
 /** Decides one session and records what the bite's tail must settle. */
 async function decideOneSlot(
   slot: OutcomeSlot,
@@ -1207,7 +1223,7 @@ async function decideOneSlot(
     | "stream"
   >,
   run: SlotRun,
-  settle: { wrappers: Set<string>; decidedHosts: Set<string> },
+  settle: { decidedHosts: Set<string> },
 ): Promise<void> {
   const decision = await decideSlotOutcome(slot, {
     ...ctx,
@@ -1217,9 +1233,7 @@ async function decideOneSlot(
     settleDeadlineAt: run.settleDeadlineAt,
     stream: run.stream,
   });
-  if (tallyDecision(run.tally, decision) && slot.appointment.mentorshipId) {
-    settle.wrappers.add(slot.appointmentId);
-  }
+  tallyDecision(run.tally, decision);
   if (decision.kind === "written" && decision.moved) {
     for (const id of sessionHostUserIds(slot.appointment, slot)) {
       settle.decidedHosts.add(id);
@@ -1285,22 +1299,17 @@ async function completeIndividualSlots(
       ),
     );
     const outages = await readOutageWindows(prisma, earliestStart);
-    const wrappers = new Set<string>();
     const decidedHosts = new Set<string>();
     for (const slot of cohort) {
       if (pastDeadline()) break;
       try {
-        await decideOneSlot(slot, { now, outages }, run, {
-          wrappers,
-          decidedHosts,
-        });
+        await decideOneSlot(slot, { now, outages }, run, { decidedHosts });
       } catch (error) {
         errors.push(
           `Failed to decide session ${slot.id}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
-    await settleCycleBells(wrappers);
     await settleMenteesHelped(decidedHosts, run.menteeFailures);
     return { errors, read };
   } catch (error) {

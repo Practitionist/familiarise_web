@@ -39,6 +39,7 @@ export async function GET(
   const status = statusRaw ? ContractStatusSchema.safeParse(statusRaw) : null;
 
   const contracts = await prisma.contract.findMany({
+    relationLoadStrategy: "join",
     where: {
       organizationId: orgId,
       ...(status?.success ? { status: status.data } : {}),

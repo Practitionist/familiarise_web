@@ -14,6 +14,7 @@
  * in-memory row; RazorpayX is the faked transport.
  */
 
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
   DISPUTE_GATED_PAYMENT_WHERE,
   MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
@@ -90,6 +91,9 @@ let mockTrail: string[];
 const mockPlanTds = jest.fn();
 
 const mockDb = strict("prisma", {
+  platformPayoutConfig: strict("prisma.platformPayoutConfig", {
+    findUnique: async () => OPEN_CONTROLS_ROW,
+  }),
   expertPayout: strict("prisma.expertPayout", {
     // Copies, as Prisma returns: a later write never changes what a reader saw.
     findMany: jest.fn(async ({ where }: { where: Where }) =>
@@ -148,8 +152,8 @@ const mockDb = strict("prisma", {
     findUnique: jest.fn(async () => ({ userId: "user_1" })),
   }),
   notificationOutbox: {},
-  // Two administrators, so maker-checker applies.
-  user: { count: jest.fn(async () => 2) },
+  // Nothing on this rail counts the ADMIN rows.
+  user: {},
   emailOutbox: {},
   organizationPayout: strict("prisma.organizationPayout", {
     findFirst: jest.fn(
@@ -186,6 +190,9 @@ const mockDb = strict("prisma", {
   $executeRaw: jest.fn(async () => 0),
 });
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default(): unknown {
@@ -305,10 +312,7 @@ import {
   processApprovedPayouts,
   resolveParkedConsultantPayout,
 } from "../../lib/payments/payouts/payout-service";
-import {
-  PayoutMakerCheckerError,
-  PayoutNotParkedError,
-} from "../../lib/payments/payouts/shared-lifecycle";
+import { PayoutNotParkedError } from "../../lib/payments/payouts/shared-lifecycle";
 import {
   handleStuckPayouts,
   hasStuckPayoutWork,
@@ -495,6 +499,53 @@ it("a retry the gateway accepts binds its payout id and stays PROCESSING", async
     netAmountPaise: 1_190_000,
   });
   expect(run.retriedCount).toBe(1);
+});
+
+/** RazorpayX statuses written onto the payout row, as [status, payout id]. */
+const gatewayStatusWrites = () =>
+  (mockDb.$executeRaw as jest.Mock).mock.calls
+    .filter(([sql]: [TemplateStringsArray]) =>
+      sql.join("").includes('"gatewayStatus"'),
+    )
+    .map(([, status, id]: unknown[]) => [status, id]);
+
+it("a retry records RazorpayX's status from its reply on the payout row", async () => {
+  createPayout.mockResolvedValue({ id: "pout_retry", status: "queued" });
+
+  await handleStuckPayouts();
+
+  expect(gatewayStatusWrites()).toEqual([
+    ["QUEUED", "0190a000-0000-7000-8000-000000000001"],
+  ]);
+});
+
+it("a first send records RazorpayX's status from its reply on the payout row", async () => {
+  Object.assign(mockPayout, { netAmountPaise: null, tdsDeductedAt: null });
+  createPayout.mockResolvedValue({ id: "pout_first", status: "processing" });
+
+  await handleStuckPayouts();
+  await processApprovedPayouts();
+
+  expect(gatewayStatusWrites()).toEqual([
+    ["PROCESSING", "0190a000-0000-7000-8000-000000000001"],
+  ]);
+});
+
+it("the job's status read of a payout RazorpayX holds records that status on the row", async () => {
+  mockPayout.providerPayoutId = "pout_bound";
+  fetchPayout.mockResolvedValue({
+    id: "pout_bound",
+    status: "processing",
+    amount: 1_190_000,
+    currency: "INR",
+    reference_id: "0190a000-0000-7000-8000-000000000001",
+  });
+
+  await handleStuckPayouts();
+
+  expect(gatewayStatusWrites()).toEqual([
+    ["PROCESSING", "0190a000-0000-7000-8000-000000000001"],
+  ]);
 });
 
 it("a staged payout whose lease is lost during the reference lookup is not re-sent, and stays as it was", async () => {
@@ -841,7 +892,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     );
   });
 
-  it("a lease lost while the send is staged sends nothing and leaves the staged row for the stuck-payout job", async () => {
+  it("a lease lost while the send is staged sends nothing and returns the payout to APPROVED for the next run", async () => {
     approvedUnsent();
     const lease = new AbortController();
     // The takeover lands while the run awaits the TDS plan, between the claim and the send.
@@ -858,8 +909,9 @@ describe("a payout that fails before anything was sent tells the expert why", ()
       },
     ]);
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       providerPayoutId: null,
+      netAmountPaise: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
   });
@@ -900,7 +952,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     expect(linked()).toEqual(RELEASED);
   });
 
-  it("a refund that becomes owed after the claim stops the send: the payout is held with nothing staged", async () => {
+  it("a refund that becomes owed after the claim stops the send: the payout is held APPROVED with nothing staged", async () => {
     approvedUnsent();
     const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
     // Read after the claim and before the send.
@@ -913,7 +965,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
     expect(createPayout).not.toHaveBeenCalled();
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
     });
@@ -936,7 +988,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     });
   });
 
-  it("a member overage that becomes unpaid after the claim stops the send: held with nothing staged", async () => {
+  it("a member overage that becomes unpaid after the claim stops the send: held APPROVED with nothing staged", async () => {
     approvedUnsent();
     const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
     taxInfo.mockImplementationOnce(async () => {
@@ -948,7 +1000,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
     expect(createPayout).not.toHaveBeenCalled();
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
     });
@@ -990,7 +1042,6 @@ describe("an operator resolves a parked payout", () => {
 
     const out = await resolveParkedConsultantPayout(
       "0190a000-0000-7000-8000-000000000001",
-      "admin_2",
       {
         outcome: "NOT_PAID",
         reason: "no debit under this reference",
@@ -1031,7 +1082,6 @@ describe("an operator resolves a parked payout", () => {
 
     const out = await resolveParkedConsultantPayout(
       "0190a000-0000-7000-8000-000000000001",
-      "admin_2",
       {
         outcome: "PAID",
         gatewayPayoutId: "pout_real",
@@ -1049,14 +1099,10 @@ describe("an operator resolves a parked payout", () => {
     expect(mockPayout.needsReconciliationAt).toBeNull();
     expect(linked()).toEqual(STILL_LINKED);
     await expect(
-      resolveParkedConsultantPayout(
-        "0190a000-0000-7000-8000-000000000001",
-        "admin_2",
-        {
-          outcome: "NOT_PAID",
-          reason: "second thoughts",
-        },
-      ),
+      resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+        outcome: "NOT_PAID",
+        reason: "second thoughts",
+      }),
     ).rejects.toBeInstanceOf(PayoutNotParkedError);
   });
 
@@ -1093,15 +1139,11 @@ describe("an operator resolves a parked payout", () => {
       });
 
       await expect(
-        resolveParkedConsultantPayout(
-          "0190a000-0000-7000-8000-000000000001",
-          "admin_2",
-          {
-            outcome: "PAID",
-            gatewayPayoutId: "pout_real",
-            reason: "statement shows the transfer",
-          },
-        ),
+        resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+          outcome: "PAID",
+          gatewayPayoutId: "pout_real",
+          reason: "statement shows the transfer",
+        }),
       ).rejects.toMatchObject({ code });
 
       expect(mockPayout).toEqual(before);
@@ -1148,15 +1190,11 @@ describe("an operator resolves a parked payout", () => {
       });
 
       await expect(
-        resolveParkedConsultantPayout(
-          "0190a000-0000-7000-8000-000000000001",
-          "admin_2",
-          {
-            outcome: "PAID",
-            gatewayPayoutId: "pout_real",
-            reason: "statement shows the transfer",
-          },
-        ),
+        resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+          outcome: "PAID",
+          gatewayPayoutId: "pout_real",
+          reason: "statement shows the transfer",
+        }),
       ).rejects.toMatchObject({ code });
 
       expect(mockPayout).toEqual(before);
@@ -1184,45 +1222,39 @@ describe("an operator resolves a parked payout", () => {
     });
 
     await expect(
-      resolveParkedConsultantPayout(
-        "0190a000-0000-7000-8000-000000000001",
-        "admin_2",
-        {
-          outcome: "PAID",
-          gatewayPayoutId: "pout_real",
-          reason: "statement shows the transfer",
-        },
-      ),
+      resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+        outcome: "PAID",
+        gatewayPayoutId: "pout_real",
+        reason: "statement shows the transfer",
+      }),
     ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_ALREADY_BOUND" });
 
     expect(mockPayout).toEqual(before);
+    // An id an operator typed is not ours until bound, so its status is not recorded.
+    expect(gatewayStatusWrites()).toEqual([]);
   });
 
-  it("refuses a payout that is not parked, and the admin who created it", async () => {
+  it("refuses a payout that is not parked; its own creator resolves it, and no ADMIN row is read", async () => {
     await expect(
-      resolveParkedConsultantPayout(
-        "0190a000-0000-7000-8000-000000000001",
-        "admin_2",
-        {
-          outcome: "NOT_PAID",
-          reason: "not parked yet",
-        },
-      ),
+      resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+        outcome: "NOT_PAID",
+        reason: "not parked yet",
+      }),
     ).rejects.toBeInstanceOf(PayoutNotParkedError);
 
     await park();
     mockPayout.createdBy = "admin_2";
-    await expect(
-      resolveParkedConsultantPayout(
-        "0190a000-0000-7000-8000-000000000001",
-        "admin_2",
-        {
-          outcome: "NOT_PAID",
-          reason: "my own payout",
-        },
-      ),
-    ).rejects.toBeInstanceOf(PayoutMakerCheckerError);
-    expect(mockPayout.status).toBe("PROCESSING");
+    const outbox = mockDb.notificationOutbox as Row;
+    outbox.upsert = jest.fn();
+    const out = await resolveParkedConsultantPayout(
+      "0190a000-0000-7000-8000-000000000001",
+      {
+        outcome: "NOT_PAID",
+        reason: "my own payout",
+      },
+    );
+    delete outbox.upsert;
+    expect(out.status).toBe("FAILED");
   });
 });
 describe("each rail has its own share of a run's time", () => {
@@ -1501,7 +1533,6 @@ describe("a payout held on a gateway id the gateway does not know", () => {
 
     const out = await resolveParkedConsultantPayout(
       "0190a000-0000-7000-8000-000000000001",
-      "admin_2",
       {
         outcome: "NOT_PAID",
         reason: "no such payout on the RazorpayX statement",
@@ -1531,7 +1562,6 @@ describe("a payout held on a gateway id the gateway does not know", () => {
 
     await resolveParkedConsultantPayout(
       "0190a000-0000-7000-8000-000000000001",
-      "admin_2",
       {
         outcome: "PAID",
         gatewayPayoutId: "pout_real",
@@ -1576,7 +1606,6 @@ describe("a payout held on a gateway id the gateway does not know", () => {
       await expect(
         resolveParkedConsultantPayout(
           "0190a000-0000-7000-8000-000000000001",
-          "admin_2",
           outcome === "PAID"
             ? { outcome, gatewayPayoutId: "pout_typo", reason: "typed it" }
             : { outcome, reason: "looked" },
@@ -1910,7 +1939,6 @@ describe("a gateway read runs only under the debit account the payout's first se
       await expect(
         resolveParkedConsultantPayout(
           "0190a000-0000-7000-8000-000000000001",
-          "admin_2",
           outcome === "PAID"
             ? { outcome, gatewayPayoutId: "pout_G2", reason: "statement" }
             : { outcome, reason: "the gateway does not know pout_G1" },
@@ -1942,7 +1970,6 @@ describe("a gateway read runs only under the debit account the payout's first se
       await expect(
         resolveParkedConsultantPayout(
           "0190a000-0000-7000-8000-000000000001",
-          "admin_2",
           resolution,
         ),
       ).rejects.toMatchObject({ code: "PAYOUT_PREDATES_SEND_EVIDENCE" });
@@ -1969,14 +1996,10 @@ describe("not paid asks the gateway by reference first", () => {
     });
 
     await expect(
-      resolveParkedConsultantPayout(
-        "0190a000-0000-7000-8000-000000000001",
-        "admin_2",
-        {
-          outcome: "NOT_PAID",
-          reason: "no debit on the statement",
-        },
-      ),
+      resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+        outcome: "NOT_PAID",
+        reason: "no debit on the statement",
+      }),
     ).rejects.toMatchObject({ code: "GATEWAY_KNOWS_PAYOUT" });
     expect(listPayouts).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2046,7 +2069,7 @@ describe("the staging step at the send", () => {
     );
   });
 
-  it("a serialization conflict that outlasts the retries leaves the payout claimed and unsent, never failed", async () => {
+  it("a serialization conflict that outlasts the retries returns the payout to APPROVED unsent, never failed", async () => {
     approvedUnsent();
     const { Prisma } = jest.requireActual("@prisma/client");
     const conflict = () =>
@@ -2067,11 +2090,12 @@ describe("the staging step at the send", () => {
     );
 
     expect(createPayout).not.toHaveBeenCalled();
-    expect(mockTrail).toEqual(["APPROVED", "PROCESSING"]);
+    expect(mockTrail).toEqual(["APPROVED", "PROCESSING", "APPROVED"]);
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
+      dailyCapAdmittedAt: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
     expect(novu.notifyPayoutFailed).not.toHaveBeenCalled();

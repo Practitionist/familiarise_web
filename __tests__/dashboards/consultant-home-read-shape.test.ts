@@ -42,10 +42,8 @@ describe("consultant Home read shape", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     m.expertProfile.findUnique.mockResolvedValue({
-      publishedRatingOneToOne: 4.8,
-      publishedRatingGroup: null,
-      ratedClientsOneToOne: 12,
-      ratedEventsGroup: 0,
+      publishedRating: 4.8,
+      ratedReviewerCount: 12,
       description: null,
       headline: null,
       experience: null,
@@ -155,6 +153,7 @@ describe("consultant Home read shape", () => {
         id: "appt-1",
         appointmentType: "CONSULTATION",
         organizationId: null,
+        _count: { occurrences: 0 },
         occurrences: [],
         consultation: {
           id: "c-1",
@@ -185,6 +184,52 @@ describe("consultant Home read shape", () => {
     expect(consultantHomeStatus(appointments[0]).label).toBe("Being moved");
   });
 
+  it("marks a session parked for ops, so Home's progress does not count it completed", async () => {
+    slotFindMany.mockImplementation(
+      (args: { select: { id?: boolean }; where: { AND?: unknown } }) =>
+        Promise.resolve(
+          args.where.AND
+            ? [{ id: "occ-parked" }]
+            : args.select.id
+              ? []
+              : [{ appointmentId: "appt-1" }],
+        ),
+    );
+    const slot = (id: string) => ({
+      id,
+      startsAt: new Date("2026-10-30T10:00:00Z"),
+      endsAt: new Date("2026-10-30T11:00:00Z"),
+      isTentative: false,
+      completionStatus: "UNVERIFIED",
+      meeting: null,
+    });
+    apptFindMany.mockResolvedValue([
+      {
+        id: "appt-1",
+        appointmentType: "MENTORSHIP",
+        organizationId: null,
+        _count: { occurrences: 1 },
+        occurrences: [slot("occ-parked"), slot("occ-unverified")],
+        consultation: null,
+        mentorship: null,
+        webinar: null,
+        class: null,
+        trial: null,
+        rescheduleRequests: [],
+      },
+    ]);
+
+    const { appointments } = await getConsultantDashboard("cp-1", NOW);
+
+    const [display] = apptFindMany.mock.calls[0];
+    expect(display.select._count).toBeDefined();
+    expect(
+      appointments[0].occurrences.map(
+        (o) => (o as { parked?: boolean }).parked,
+      ),
+    ).toEqual([true, undefined]);
+  });
+
   it("derives Available from one grouped earnings read of READY and BATCHED", async () => {
     const group = (status: string, share: bigint, refunded: bigint) => ({
       status,
@@ -209,10 +254,8 @@ describe("consultant Home read shape", () => {
       }),
     );
     expect(performanceSnapshot).toEqual({
-      publishedRatingOneToOne: 4.8,
-      publishedRatingGroup: null,
-      ratedClientsOneToOne: 12,
-      ratedEventsGroup: 0,
+      publishedRating: 4.8,
+      ratedReviewerCount: 12,
     });
   });
 
@@ -228,5 +271,51 @@ describe("consultant Home read shape", () => {
       "payout",
     ]);
     expect(firstRun?.steps.some((step) => step.done)).toBe(false);
+  });
+
+  it("keeps the hours step open for a custom schedule whose every date has ended", async () => {
+    const customEnds = [
+      new Date("2026-10-30T11:00:00Z"),
+      new Date(NOW.getTime()),
+    ];
+    const profile = await m.expertProfile.findUnique();
+    m.expertProfile.findUnique.mockImplementation(
+      async ({
+        select,
+      }: {
+        select: {
+          _count: {
+            select: {
+              availabilityWindowsCustom:
+                true | { where: { endsAt: { gt: Date } } };
+            };
+          };
+        };
+      }) => {
+        const counted = select._count.select.availabilityWindowsCustom;
+        return {
+          ...profile,
+          scheduleType: "CUSTOM",
+          _count: {
+            ...profile._count,
+            availabilityWindowsCustom:
+              counted === true
+                ? customEnds.length
+                : customEnds.filter(
+                    (endsAt) => endsAt > counted.where.endsAt.gt,
+                  ).length,
+          },
+        };
+      },
+    );
+    const hoursDone = async () =>
+      (await getConsultantDashboard("cp-1", NOW)).firstRun?.steps.find(
+        (step) => step.key === "hours",
+      )?.done;
+
+    expect(await hoursDone()).toBe(false);
+
+    customEnds.push(new Date("2026-11-02T11:00:00Z"));
+    expect(await hoursDone()).toBe(true);
   });
 });

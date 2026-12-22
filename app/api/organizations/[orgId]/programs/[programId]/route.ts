@@ -119,6 +119,7 @@ export async function GET(
   }
 
   const program = await prisma.program.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: programId,
       contract: { organizationId: orgId },

@@ -7,10 +7,12 @@ import prisma, { type Tx } from "@/lib/prisma";
 import {
   AppointmentStatus,
   OccurrenceCompletionStatus,
+  PaymentStatus,
   Prisma,
 } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import {
   UNPAID_CONSULTATION,
   UNPAID_SUBSCRIPTION,
@@ -90,6 +92,8 @@ export interface LapseApprovedRequestArgs {
   actorUserId: string | null;
   /** A sweep's cohort age, repeated inside the CAS WHERE (#1775). */
   olderThan?: Date;
+  /** A sweep's lapse instant: the CAS also requires no order still live at it. */
+  lapsedAt?: Date;
 }
 
 export type LapseOutcome =
@@ -106,6 +110,14 @@ export type LapseOutcome =
 // writer: the CAS WHERE below carries it, never a read ahead of it.
 // #1778 — the whole client: the release also stages backup-interest notices.
 type LapseTx = Tx;
+
+/** A PENDING order still payable at `at`; one with no deadline is live, as the pay page reads it. */
+function livePendingOrderWhere(at: Date): Prisma.PaymentWhereInput {
+  return {
+    paymentStatus: PaymentStatus.PENDING,
+    OR: [{ expiresAt: null }, { expiresAt: { gte: at } }],
+  };
+}
 
 /** Never throws on a lost CAS: `{ moved: 0 }` and no further write. */
 export async function lapseApprovedRequest(
@@ -125,16 +137,27 @@ export async function lapseApprovedRequest(
   // WHERE: an updatedAt touch (reminder, nudge, reschedule) between read and
   // write must match zero rows rather than expire a live pay-link.
   const age = args.olderThan ? { updatedAt: { lt: args.olderThan } } : {};
+  // A link reissued after the sweep's read (a re-mint mid-flight included) is
+  // a live order again, so the CAS matches zero rows instead of expiring it.
+  const lapsed = args.lapsedAt
+    ? {
+        NOT: {
+          appointment: {
+            payments: { some: livePendingOrderWhere(args.lapsedAt) },
+          },
+        },
+      }
+    : {};
   try {
     if (args.kind === "consultation") {
       await transitionConsultationRequest(tx, {
         ...meta,
-        where: { id: args.id, ...age, ...UNPAID_CONSULTATION },
+        where: { id: args.id, ...age, ...lapsed, ...UNPAID_CONSULTATION },
       });
     } else {
       await transitionSubscriptionRequest(tx, {
         ...meta,
-        where: { id: args.id, ...age, ...UNPAID_SUBSCRIPTION },
+        where: { id: args.id, ...age, ...lapsed, ...UNPAID_SUBSCRIPTION },
       });
     }
   } catch (error) {
@@ -210,6 +233,7 @@ const WITHDRAW_PLAN_SELECT = {
   select: {
     title: true,
     expertProfileId: true,
+    organizationId: true,
     expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
@@ -276,8 +300,8 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
       userMessage: "This request no longer exists.",
     });
   const plan = row.consultationPlan;
-  const owns =
-    !!actor.expertProfileId && plan?.expertProfileId === actor.expertProfileId;
+  // On an organisation's plan the named expert owns the request only while its active expert.
+  const owns = await isNamedExpertOfPlan(prisma, plan, actor.expertProfileId);
   if (!owns && !actor.privileged)
     throw new Refusal({
       code: "FORBIDDEN",

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useId, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -17,6 +16,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { throwSupportError } from "@/lib/support/error-copy";
+import { STAFF_REFUND_ROLLING_PAISE } from "@/lib/support/staff-refund-limits";
+import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
+import {
+  DestructiveNotice,
+  TypedConfirmField,
+} from "@/components/dashboard/TypedConfirm";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -66,6 +71,8 @@ const Preview = z.object({
     /** Plain copy for a remedy that moves no money, e.g. a 100% discount booking. */
     note: z.string().nullable(),
     committedPaise: z.number(),
+    /** What a staff reviewer may still refund before their rolling limit; null for an admin. */
+    roomLeftPaise: z.number().nullable(),
   }),
 });
 type RefundPreview = z.infer<typeof Preview>["data"] & {
@@ -214,16 +221,27 @@ function ReviewDialog({
 }>) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
+  const [typed, setTyped] = useState("");
+  const word = preview
+    ? typedWordFor(TYPED_CONFIRM_WORDS.refund, preview.amountPaise)
+    : undefined;
   const overLimit =
     preview !== null &&
     limitPaise !== null &&
     preview.committedPaise + preview.amountPaise > limitPaise;
+  // The cash amount against the staff rolling room; the approval refuses above it.
+  const roomLeftPaise = preview?.roomLeftPaise ?? null;
+  const overRoom =
+    preview !== null &&
+    roomLeftPaise !== null &&
+    preview.amountPaise > roomLeftPaise;
   return (
     <AlertDialog
       open={preview !== null}
       onOpenChange={(open) => {
         if (!open) {
           setReason("");
+          setTyped("");
           onClose();
         }
       }}
@@ -239,16 +257,22 @@ function ReviewDialog({
                 : `${inr(preview.amountPaise)} through ${preview.rail}. Current refundable balance: ${inr(preview.refundablePaise)}.`)}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <DestructiveNotice>
+          This sends the refund to the buyer the way they paid. A refund cannot
+          be undone.
+        </DestructiveNotice>
         {preview !== null && preview.committedPaise > 0 && (
           <p className="text-xs text-muted-foreground">
             Already refunded or committed on this payment:{" "}
             {inr(preview.committedPaise)}.
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
-          If another admin’s approval is required, this creates an approval
-          request and the refund waits for their decision.
-        </p>
+        {preview !== null && preview.roomLeftPaise !== null && (
+          <p className="text-xs text-muted-foreground">
+            You can refund up to {inr(preview.roomLeftPaise)} more. Your limit
+            counts the last 24 hours.
+          </p>
+        )}
         {preview?.blockedReason && (
           <p role="alert" className="text-sm text-destructive">
             This refund can’t be sent. {preview.blockedReason}.
@@ -260,6 +284,13 @@ function ReviewDialog({
             admin to send it.
           </p>
         )}
+        {overRoom && roomLeftPaise !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            This refund is more than the {inr(roomLeftPaise)} left of your{" "}
+            {inr(STAFF_REFUND_ROLLING_PAISE)} limit for the last 24 hours. Ask
+            an admin to send it.
+          </p>
+        )}
         <label htmlFor={reasonId} className="text-sm font-medium">
           Refund review reason
         </label>
@@ -269,12 +300,22 @@ function ReviewDialog({
           onChange={(event) => setReason(event.target.value)}
           placeholder="At least 5 characters"
         />
+        {word && (
+          <TypedConfirmField
+            word={word}
+            value={typed}
+            onChange={setTyped}
+            disabled={busy}
+          />
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <Button
             disabled={
               busy ||
               overLimit ||
+              overRoom ||
+              (word !== undefined && typed !== word) ||
               Boolean(preview?.blockedReason) ||
               reason.trim().length < 5
             }
@@ -287,9 +328,11 @@ function ReviewDialog({
                     approve: true,
                     reason: reason.trim(),
                     expectedRefundablePaise: preview.refundablePaise,
+                    ...(word ? { confirm: typed } : {}),
                   },
                   () => {
                     setReason("");
+                    setTyped("");
                     onClose();
                   },
                 );
@@ -447,15 +490,11 @@ function RecommendForm({
   );
 }
 
-/** Refund recommendations, their review, retry and void, and payout holds. */
-/** The case's refund section; the case header's Refund button opens and scrolls to it. */
-export const CASE_REFUND_SECTION_ID = "case-refund";
-
-export function FinancialPanel({
+/** The case's refund recommendations with their review, retry and void, and the form that recommends one. */
+export function RefundPanel({
   caseId,
   paymentId,
   paymentRail,
-  basePath,
   data,
   busy,
   run,
@@ -463,7 +502,6 @@ export function FinancialPanel({
   caseId: string;
   paymentId?: string;
   paymentRail?: FundingRail;
-  basePath: string;
   data: CaseResolution;
   busy: boolean;
   run: RunCaseAction;
@@ -496,11 +534,9 @@ export function FinancialPanel({
     }
   };
   return (
-    <details id={CASE_REFUND_SECTION_ID} open={Boolean(paymentId)}>
-      <summary className="cursor-pointer font-medium">Financial review</summary>
-      <div className="mt-2 space-y-3">
+    <>
+      <div className="space-y-3">
         {data.recommendations.map((rec) => {
-          const awaiting = rec.decidedAt ? null : rec.pendingApprovalExpiresAt;
           const unsent = unsentRefund(rec, now);
           return (
             <div
@@ -515,27 +551,8 @@ export function FinancialPanel({
                 {rec.releasesSeat ? " · Releases the seat" : ""}
                 {removesLabel(rec.sessionsRemoved)}
               </p>
-              {awaiting && (
-                <output className="block space-y-1 rounded border border-border p-2">
-                  <span className="block font-medium">
-                    Waiting for another admin’s approval
-                  </span>
-                  <span className="block text-muted-foreground">
-                    The refund has not been sent. This request expires{" "}
-                    {when(awaiting)}.
-                  </span>
-                  {data.canVoidRecommendations && (
-                    <Link
-                      className="underline"
-                      href={`${basePath}/money/approvals`}
-                    >
-                      View money approvals
-                    </Link>
-                  )}
-                </output>
-              )}
               <div className="flex flex-wrap gap-2">
-                {canMoney && !rec.decidedAt && !awaiting && (
+                {canMoney && !rec.decidedAt && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -565,7 +582,7 @@ export function FinancialPanel({
                     Void
                   </Button>
                 )}
-                {canMoney && !rec.decidedAt && !awaiting && (
+                {canMoney && !rec.decidedAt && (
                   <ReasonAction
                     label="Decline"
                     confirmLabel="Decline recommendation"
@@ -600,52 +617,11 @@ export function FinancialPanel({
             run={run}
           />
         )}
-        {data.holds.map((hold) => (
-          <div
-            key={hold.id}
-            className="space-y-1 rounded border border-border p-2 text-xs"
-          >
-            <p>
-              {hold.reason} ·{" "}
-              {hold.releasedAt ? (
-                <>Released {when(hold.releasedAt)}</>
-              ) : (
-                <>Payout held since {when(hold.createdAt)}</>
-              )}
-            </p>
-            {!hold.releasedAt && (
-              <p className="text-muted-foreground">
-                {heldEarningsLabel(hold.earningsHeld)}
-              </p>
-            )}
-            {data.canManageHolds && !hold.releasedAt && (
-              <ReasonAction
-                label="Release hold"
-                confirmLabel="Release this hold"
-                busy={busy}
-                onConfirm={(reason, done) =>
-                  run({ action: "RELEASE_HOLD", holdId: hold.id, reason }, done)
-                }
-              />
-            )}
-          </div>
-        ))}
-        {data.canManageHolds && paymentId && (
-          <ReasonAction
-            label="Hold payout"
-            confirmLabel="Hold this payout"
-            busy={busy}
-            onConfirm={(reason, done) =>
-              run({ action: "APPLY_HOLD", paymentId, reason }, done)
-            }
-          />
-        )}
         {canMoney && (
           <p className="text-xs text-muted-foreground">
             Reviewing a refund needs a reason of at least 5 characters.
-            {data.refundLimitPaise === null
-              ? " Refunds over ₹25,000 need another admin’s approval when at least two admins are active."
-              : ` You can approve up to ${inr(data.refundLimitPaise)} per payment; an admin sends anything larger.`}
+            {data.refundLimitPaise !== null &&
+              ` You can approve up to ${inr(data.refundLimitPaise)} per payment; an admin sends anything larger.`}
           </p>
         )}
       </div>
@@ -662,6 +638,64 @@ export function FinancialPanel({
         onClose={() => setVoiding(null)}
         run={run}
       />
-    </details>
+    </>
+  );
+}
+
+/** The payout holds placed from this case, and the action that places one on its payment. */
+export function PayoutHoldPanel({
+  paymentId,
+  data,
+  busy,
+  run,
+}: Readonly<{
+  paymentId?: string;
+  data: CaseResolution;
+  busy: boolean;
+  run: RunCaseAction;
+}>) {
+  return (
+    <div className="space-y-3">
+      {data.holds.map((hold) => (
+        <div
+          key={hold.id}
+          className="space-y-1 rounded border border-border p-2 text-xs"
+        >
+          <p>
+            {hold.reason} ·{" "}
+            {hold.releasedAt ? (
+              <>Released {when(hold.releasedAt)}</>
+            ) : (
+              <>Payout held since {when(hold.createdAt)}</>
+            )}
+          </p>
+          {!hold.releasedAt && (
+            <p className="text-muted-foreground">
+              {heldEarningsLabel(hold.earningsHeld)}
+            </p>
+          )}
+          {data.canManageHolds && !hold.releasedAt && (
+            <ReasonAction
+              label="Release hold"
+              confirmLabel="Release this hold"
+              busy={busy}
+              onConfirm={(reason, done) =>
+                run({ action: "RELEASE_HOLD", holdId: hold.id, reason }, done)
+              }
+            />
+          )}
+        </div>
+      ))}
+      {data.canManageHolds && paymentId && (
+        <ReasonAction
+          label="Hold payout"
+          confirmLabel="Hold this payout"
+          busy={busy}
+          onConfirm={(reason, done) =>
+            run({ action: "APPLY_HOLD", paymentId, reason }, done)
+          }
+        />
+      )}
+    </div>
   );
 }

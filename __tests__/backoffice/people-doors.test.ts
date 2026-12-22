@@ -32,7 +32,12 @@ jest.mock("../../lib/auth-helpers", () => {
       role === "ADMIN" || role === "STAFF",
     requireBackofficeSurface: async (surface: "users.verify") =>
       hasBackofficePermission(mockRole.current, surface)
-        ? { session: { user: { id: "op-1", role: mockRole.current } } }
+        ? {
+            session: {
+              user: { id: "op-1", role: mockRole.current },
+              session: { createdAt: new Date() },
+            },
+          }
         : {
             error: NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
           },
@@ -96,12 +101,14 @@ jest.mock("../../lib/data/public-cache", () => ({
 jest.mock("../../lib/reviews", () => ({
   recomputeConsultantRating: jest.fn(),
 }));
+jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: async () => null }));
 jest.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: jest.fn(),
 }));
 const mockRestore = jest.fn();
 const mockStageEmail = jest.fn(async (..._args: unknown[]) => [] as unknown[]);
 jest.mock("../../lib/moderation/side-effects", () => ({
+  moderationStatementOfReasons: () => "Statement of reasons",
   prepareModerationNotices: async () => ({}),
   applyTransactionalEffects: async () => ({}),
   applyBestEffortEffects: async () => ({}),
@@ -124,7 +131,10 @@ import {
 const REASON = "Checked against the evidence";
 const req = (method: string, body: unknown) =>
   new NextRequest("http://test/door", { method, body: JSON.stringify(body) });
-const params = <K extends string>(key: K, id = "row-1") => ({
+const params = <K extends string>(
+  key: K,
+  id = "0193a8b2-0000-7000-8000-0000000000c1",
+) => ({
   params: Promise.resolve({ [key]: id } as Record<K, string>),
 });
 
@@ -146,12 +156,16 @@ beforeEach(() => {
       expertProfile: { userId: "u-1" },
       _count: { documents: 1 },
     })
-    .mockResolvedValue({ id: "row-1", status: "APPROVED", documents: [] });
+    .mockResolvedValue({
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+      status: "APPROVED",
+      documents: [],
+    });
   mockDb.expertProfileVerification.updateMany.mockResolvedValue({
     count: 1,
   });
   mockDb.moderationReport.findUnique.mockResolvedValue({
-    id: "row-1",
+    id: "0193a8b2-0000-7000-8000-0000000000c1",
     type: "USER",
     reason: "SPAM",
     status: "PENDING",
@@ -164,7 +178,7 @@ beforeEach(() => {
   });
   mockDb.moderationReport.updateMany.mockResolvedValue({ count: 1 });
   mockDb.moderationReport.findUniqueOrThrow.mockResolvedValue({
-    id: "row-1",
+    id: "0193a8b2-0000-7000-8000-0000000000c1",
     status: "ACTION_TAKEN",
   });
   mockDb.moderationAction.create.mockResolvedValue({ id: "act-1" });
@@ -173,6 +187,8 @@ beforeEach(() => {
     expertProfileId: "cp-1",
     deletedAt: null,
     removedBy: null,
+    learnerProfile: { userId: "u-4" },
+    expertProfile: { user: { name: "Asha Rao" } },
   });
   mockDb.expertReview.updateMany.mockResolvedValue({ count: 1 });
 });
@@ -198,7 +214,10 @@ const doors: DoorCase[] = [
     body: { status: "APPROVED" },
     surface: "users.verify",
     action: "verification.review",
-    target: { kind: "ConsultantProfileVerification", id: "row-1" },
+    target: {
+      kind: "ConsultantProfileVerification",
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+    },
     before: { status: "PENDING" },
     after: { status: "APPROVED", profileStatus: "VERIFIED" },
     loseRace: () =>
@@ -217,7 +236,10 @@ const doors: DoorCase[] = [
     },
     surface: "moderation.manage",
     action: "moderation.report.update",
-    target: { kind: "ModerationReport", id: "row-1" },
+    target: {
+      kind: "ModerationReport",
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+    },
     before: { status: "PENDING", assignedToId: null },
     after: {},
     loseRace: () =>
@@ -230,7 +252,10 @@ const doors: DoorCase[] = [
     body: { actionType: "WARNING_ISSUED" },
     surface: "moderation.manage",
     action: "moderation.action.WARNING_ISSUED",
-    target: { kind: "ModerationReport", id: "row-1" },
+    target: {
+      kind: "ModerationReport",
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+    },
     before: { reportStatus: "PENDING" },
     after: {
       status: "SUCCEEDED",
@@ -248,7 +273,10 @@ const doors: DoorCase[] = [
     body: {},
     surface: "users.moderate",
     action: "moderation.review.remove",
-    target: { kind: "ConsultantReview", id: "row-1" },
+    target: {
+      kind: "ConsultantReview",
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+    },
     before: { deletedAt: null, removedBy: null },
     after: { removedBy: "MODERATION" },
     loseRace: () =>
@@ -360,15 +388,15 @@ it("the verification decision purges and attempts the notices only after commit"
 });
 
 describe("what the controls send is what the doors accept", () => {
-  it("a suspension from the moderation page or User 360", async () => {
+  it("a suspension from a report's page or User 360", async () => {
     const res = await reportAction(
       req(
         "POST",
         moderationActionBody({
           actionType: "USER_SUSPENDED",
           reason: REASON,
-          note: "Second warning this month",
           suspensionDays: 7,
+          confirm: "CANCEL",
         }),
       ),
       params("reportId"),
@@ -377,9 +405,23 @@ describe("what the controls send is what the doors accept", () => {
     expect(auditRow()).toMatchObject({ reason: REASON });
   });
 
+  it("a decision carries its one reason as the audit reason and the action's note", () => {
+    expect(
+      moderationActionBody({ actionType: "WARNING_ISSUED", reason: REASON }),
+    ).toEqual({ actionType: "WARNING_ISSUED", notes: REASON, reason: REASON });
+    // The suspension length rides only with a suspension.
+    expect(
+      moderationActionBody({
+        actionType: "USER_BANNED",
+        reason: REASON,
+        suspensionDays: 30,
+      }),
+    ).not.toHaveProperty("suspensionDays");
+  });
+
   it("lifting a ban", async () => {
     const res = await reportUnban(
-      req("POST", unbanBody({ reason: REASON, note: "Appeal upheld" })),
+      req("POST", unbanBody({ reason: REASON })),
       params("reportId"),
     );
     expect(res.status).toBe(200);
@@ -391,6 +433,27 @@ describe("what the controls send is what the doors accept", () => {
       params("reviewId"),
     );
     expect(res.status).toBe(200);
+  });
+
+  it("removing a review from its report's page, and refusing another review's report", async () => {
+    const reviewId = "0193a8b2-0000-7000-8000-0000000000c1";
+    const reportId = "0193a8b2-0000-7000-8000-0000000000d4";
+    mockDb.moderationReport.findUnique.mockResolvedValue({
+      type: "REVIEW",
+      reviewId,
+      reason: "OFF_TOPIC",
+    });
+    const sent = (id: string) =>
+      reviewDelete(
+        req("DELETE", reviewRemovalBody(REASON, reportId)),
+        params("reviewId", id),
+      );
+    expect((await sent(reviewId)).status).toBe(200);
+    const refused = await sent("0193a8b2-0000-7000-8000-0000000000e5");
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({
+      code: "REPORT_NOT_FOR_REVIEW",
+    });
   });
 
   it("a verification decision with applicant feedback", async () => {
@@ -417,7 +480,7 @@ describe("review round 1", () => {
     mockDb.moderationReport.findUnique
       .mockReset()
       .mockResolvedValueOnce({
-        id: "row-1",
+        id: "0193a8b2-0000-7000-8000-0000000000c1",
         type: "USER",
         reason: "SPAM",
         status: "PENDING",

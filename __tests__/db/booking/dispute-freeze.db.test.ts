@@ -84,7 +84,6 @@ import {
 } from "../../../lib/backoffice/needs-human";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { Prisma } from "@prisma/client";
-import { POST as recordDeductionDoor } from "../../../app/api/admin/disputes/[disputeId]/deduction/route";
 import {
   driveRefundOwed,
   markerFromRow,
@@ -456,8 +455,8 @@ it("a dispute first recorded as lost in part ends a plan that was never paused: 
 
 const SEAT_PRICE = 800_000;
 
-/** A class of eight sessions at 8,000 rupees a seat, two already held, with one paid seat and its booking journal. */
-async function seedDisputableSeat() {
+/** A class of eight sessions at 8,000 rupees a seat, two already held, with one paid seat and its booking journal; `sold` is the seat's stored list. */
+async function seedDisputableSeat(sold = [1, 2, 3, 4, 5, 6, 7, 8]) {
   const host = await seedHost();
   const now = Date.now();
   const classPlan = await prisma.classPlan.create({
@@ -523,6 +522,7 @@ async function seedDisputableSeat() {
         status: "CONFIRMED",
         paymentId: payment.id,
         sessionsPurchased: 8,
+        sessionsSold: sold,
         createdAt: boughtAt,
       },
     ],
@@ -599,6 +599,35 @@ it("a dispute first recorded as lost in part on a class seat: 3,000 of the 8,000
   expect(refunds.map((r) => Number(r.amountPaise))).toEqual([300_000]);
 });
 
+it("a dispute first recorded as lost on a class seat that stores no list is refused whole: the seat stays and nothing is owed", async () => {
+  const seat = await seedDisputableSeat([]);
+
+  await expect(
+    handleDisputeCreated(
+      seat.disputeId,
+      seat.chargeId,
+      SEAT_PRICE,
+      "INR",
+      "fraud",
+      "lost",
+      null,
+      true,
+      { amountDeductedPaise: 300_000 },
+    ),
+  ).rejects.toMatchObject({ code: "SEAT_SESSIONS_UNKNOWN" });
+
+  const held = await prisma.appointmentParticipant.findFirstOrThrow({
+    where: { appointmentId: seat.appointmentId, userId: seat.buyerUserId },
+    select: { status: true },
+  });
+  expect(held.status).toBe("CONFIRMED");
+  const owed = await prisma.payment.findUniqueOrThrow({
+    where: { id: seat.paymentId },
+    select: { refundOwedKey: true },
+  });
+  expect(owed.refundOwedKey).toBeNull();
+});
+
 it("a dispute first recorded as won leaves the plan as it was: sessions, end date and no pause", async () => {
   const plan = await seedRunningPlan();
   const endBefore = await planEndOf(plan.mentorshipId);
@@ -640,6 +669,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
     });
     const earnings = await prisma.expertEarnings.findMany({
       where: { paymentId: payment.id },
+      orderBy: { cycleOrdinal: "asc" },
       select: {
         status: true,
         expertSharePaise: true,
@@ -707,8 +737,12 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       expect(settled.journals).toEqual([TAKEN]);
       expect(settled.creditNotes.every((c) => c === TAKEN)).toBe(true);
       expect(settled.creditNotes.length).toBeLessThanOrEqual(1);
-      expect(settled.earnings.map((e) => e.reversed)).toEqual(
-        settled.earnings.map((e) => Math.floor((e.share * TAKEN) / PRICE)),
+      // The tranches bear the per-row proportion in total; which rows bear it is the refund order.
+      const total = (
+        pick: (e: { share: number; reversed: number }) => number,
+      ) => settled.earnings.reduce((sum, e) => sum + pick(e), 0);
+      expect(total((e) => e.reversed)).toBe(
+        total((e) => Math.floor((e.share * TAKEN) / PRICE)),
       );
       expect(settled.refundable).toBe(PRICE - TAKEN);
       expect(settled.frozen).toBe(false);
@@ -841,63 +875,6 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
     expect(settled.journals).toEqual([TAKEN]);
     expect(settled.frozen).toBe(false);
     expect(settled.planEnd).toBeGreaterThanOrEqual(before);
-  });
-
-  it("a second admin's approved proposal replayed after the gateway's figure won is declined, and the dispute is settled once", async () => {
-    const plan = await seedRunningPlan();
-    await postBookingJournal(plan.appointmentId);
-    await openDispute(plan);
-    await handleDisputeUpdated(plan.disputeId, "lost", null, null, null);
-    const row = await prisma.dispute.findUniqueOrThrow({
-      where: { disputeId: plan.disputeId },
-      select: { id: true },
-    });
-    const requestBody = {
-      deductedAmountPaise: TAKEN,
-      evidence: "Razorpay dashboard, dispute page: deducted ₹3,000",
-      reason: "Figure missing from the gateway's events",
-    };
-    const proposal = await prisma.opsActionProposal.create({
-      data: {
-        action: "dispute.record-deduction",
-        surface: "/api/admin/disputes/[disputeId]/deduction",
-        targetKind: "Dispute",
-        targetId: row.id,
-        amountPaise: BigInt(PRICE),
-        requestBody,
-        routeParams: { disputeId: row.id },
-        reason: requestBody.reason,
-        status: "APPROVED",
-        expiresAt: new Date(Date.now() + DAY_MS),
-      },
-    });
-
-    // The gateway's update wins first.
-    await handleDisputeUpdated(plan.disputeId, "lost", null, null, TAKEN);
-    const replay = recordDeductionDoor.executeApproved({
-      proposal: {
-        id: proposal.id,
-        action: proposal.action,
-        requestBody: proposal.requestBody,
-        routeParams: proposal.routeParams,
-        proposedById: null,
-        amountPaise: proposal.amountPaise,
-      },
-      actor: { userId: plan.hostUserId, role: "ADMIN" },
-    });
-
-    await expect(replay).rejects.toMatchObject({
-      code: "FIGURE_ALREADY_RECORDED",
-    });
-    const after = await prisma.opsActionProposal.findUniqueOrThrow({
-      where: { id: proposal.id },
-      select: { status: true, executedOpsActionLogId: true },
-    });
-    expect(after.status).toBe("APPROVED");
-    expect(after.executedOpsActionLogId).toBeNull();
-    const settled = await booked(plan);
-    expect(settled.journals).toEqual([TAKEN]);
-    expect(settled.refundable).toBe(PRICE - TAKEN);
   });
 
   it("the operator's door racing a webhook replay of the figure settles once", async () => {

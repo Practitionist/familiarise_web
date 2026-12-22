@@ -14,6 +14,7 @@ import {
 } from "@/utils/scheduling-engine/errors";
 import { ProgramAssignmentLimitError } from "@/lib/api/organizations/program-helpers";
 import { CollaboratorUnavailableError } from "@/lib/collaborators/availability";
+import { ranOutOfTime } from "@/lib/api/request-budget";
 
 /**
  * Whether `error` is one of the modelled business outcomes this engine
@@ -107,6 +108,11 @@ export function classifyError(error: unknown): {
   if (isLockBusy(error)) {
     return { errorCode: "LOCK_CONTENTION", httpStatus: 409 };
   }
+  // Out of the request budget before the write committed: nothing was placed
+  // and a retry is safe, the same answer as a held lock.
+  if (ranOutOfTime(error)) {
+    return { errorCode: "LOCK_CONTENTION", httpStatus: 409 };
+  }
   if (error instanceof SearchTimeoutError) {
     return { errorCode: "SEARCH_TIMEOUT", httpStatus: 503 };
   }
@@ -135,6 +141,11 @@ const LOCK_BUSY_CODES: ReadonlySet<string> = new Set([
 function lockErrorCode(error: unknown): string | null {
   if (!(error instanceof Error) || !("code" in error)) return null;
   return typeof error.code === "string" ? error.code : null;
+}
+
+/** The busy lock is the learner's calendar, shared with their other bookings. */
+export function isLearnerCalendarBusy(error: unknown): boolean {
+  return lockErrorCode(error) === "CONSULTEE_BOOKING_BUSY";
 }
 
 function isLockBusy(error: unknown): boolean {

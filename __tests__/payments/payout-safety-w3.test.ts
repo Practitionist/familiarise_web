@@ -11,6 +11,8 @@ type Row = Record<string, unknown>;
 
 const runTx = jest.fn();
 const db = {
+  platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
+  expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
   expertEarnings: {
     groupBy: jest.fn(),
     updateMany: jest.fn(),
@@ -29,6 +31,9 @@ const db = {
   $transaction: runTx,
 };
 runTx.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
   stageClawbackNotice: jest.fn(),
   stageRaisedClawback: jest.fn(),
@@ -95,6 +100,7 @@ jest.mock(
   { virtual: true },
 );
 
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
   createPayoutBatch,
   handlePayoutWebhook,
@@ -295,8 +301,6 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
     isIndianResident: true,
     readyAmount: 100_000,
     minimumAmount: 50_000,
-    outstandingClawbackPaise: 0,
-    clawbackPausePaise: 1_000_000,
     now: new Date("2026-10-20T00:00:00Z"),
   };
   expect(
@@ -304,6 +308,7 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
       ...gate,
       defaultAccount: {
         isVerified: true,
+        nameCheck: "MATCHED",
         payoutsAllowedFromAt: new Date("2026-10-21T00:00:00Z"),
       },
     }),
@@ -311,7 +316,11 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
   expect(
     payoutEligibilityReason({
       ...gate,
-      defaultAccount: { isVerified: true, payoutsFrozenAt: gate.now },
+      defaultAccount: {
+        isVerified: true,
+        nameCheck: "MATCHED",
+        payoutsFrozenAt: gate.now,
+      },
     }),
   ).toBe("PAYOUT_ACCOUNT_FROZEN");
 });

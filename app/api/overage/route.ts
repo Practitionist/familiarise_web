@@ -18,6 +18,7 @@ export async function GET() {
   const userId = authResult.session.user.id;
 
   const rows = await prisma.overageEvent.findMany({
+    relationLoadStrategy: "join",
     where: {
       overageBehavior: "CHARGE_MEMBER",
       chargeStatus: { in: ["PENDING", "FAILED"] },

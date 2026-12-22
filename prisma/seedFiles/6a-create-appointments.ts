@@ -284,12 +284,19 @@ const requestParticipants = (
   };
 };
 
-/** Group-event seats, released when the event is cancelled. */
-const eventParticipants = (
+/** The sessions a class seat bought at its start was sold: every session number of the batch, by count and by number. */
+export const classSeatSessions = (sessions: number) => ({
+  sessionsPurchased: sessions,
+  sessionsSold: Array.from({ length: sessions }, (_, i) => i + 1),
+});
+
+/** Group-event seats, released when the event is cancelled; a class's learner seats carry the sessions they were sold. */
+export const eventParticipants = (
   consultee: UserWithProfiles,
   consultees: UserWithProfiles[],
   status: BookedEventStatus,
   consultantUserId?: string,
+  classSessions?: number,
 ): Prisma.AppointmentParticipantCreateNestedManyWithoutAppointmentInput => {
   // Pick 2-4 additional participants to simulate a group event
   const otherConsultees = consultees.filter((c) => c.id !== consultee.id);
@@ -304,6 +311,7 @@ const eventParticipants = (
     status === "CANCELLED"
       ? ParticipantStatus.CANCELLED
       : ParticipantStatus.CONFIRMED;
+  const sold = classSessions ? classSeatSessions(classSessions) : {};
   return {
     create: [
       ...(consultantUserId
@@ -315,11 +323,12 @@ const eventParticipants = (
             },
           ]
         : []),
-      { userId: consultee.id, role: "LEARNER", status: seat },
+      { userId: consultee.id, role: "LEARNER", status: seat, ...sold },
       ...additionalParticipants.map((c) => ({
         userId: c.id,
         role: "LEARNER" as const,
         status: seat,
+        ...sold,
       })),
     ],
   };
@@ -599,6 +608,7 @@ const createClassAppointment = (args: {
       args.consultees,
       args.status,
       args.consultantUserId,
+      args.sessionStarts.length,
     ),
     occurrences: {
       create: args.sessionStarts.map((startsAt, index) =>
@@ -779,7 +789,7 @@ async function createSessionGapCohort(args: {
     const buyer = buyers[index];
     await prisma.$transaction(async (tx) => {
       const created = await tx.appointment.create({
-        data: { ...data, chatChannelEnsuredAt: args.now },
+        data,
         select: { id: true, payments: { select: { id: true } } },
       });
       await tx.appointmentParticipant.updateMany({
@@ -990,9 +1000,7 @@ async function createAppointmentBatch(
       await prisma.$transaction(
         async (tx) => {
           const created = await tx.appointment.create({
-            // #1708 — seeded parties share no real booking link, so the chat
-            // sweep can never ensure a channel; stamp it as decided.
-            data: { ...data, chatChannelEnsuredAt: now },
+            data,
             select: { id: true, payments: { select: { id: true } } },
           });
           // #1319 A9 — a checkout hold's payment is stamped on the buyer's seat.

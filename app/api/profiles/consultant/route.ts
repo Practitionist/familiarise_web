@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
     }
 
     const expertProfile = await prisma.expertProfile.findFirst({
+      relationLoadStrategy: "join",
       // Public endpoint — gate to verified, non-deleted profiles (#946)
       where: {
         userId: parsedUserId.data.userId,

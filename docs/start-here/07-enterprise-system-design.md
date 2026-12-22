@@ -1866,7 +1866,7 @@ The route records the lead before sending the sales inquiry through guarded emai
 
 #### 6.7.2. Backoffice lead component
 
-The page at `app/dashboard/(backoffice)/[tree]/leads/page.tsx` calls `requireBackofficePage("leads.manage", tree)` and renders `components/admin/LeadsManagement.tsx`. The list API, `app/api/admin/leads/route.ts`, checks privileged authentication, validates an optional status, and returns a newest-first cursor page of up to fifty leads. The mutation API, `app/api/admin/leads/[leadId]/route.ts`, validates the requested status, rate-limits the privileged operator, and conditionally changes only an allowed prior state.
+Leads are the Leads tab of the back-office Organizations page (`components/dashboard/backoffice/organizations/LeadsTab.tsx`), shown to a viewer who holds `leads.manage`. The list API, `app/api/admin/leads/route.ts`, checks privileged authentication, validates an optional status and a search over organisation, contact name and email, and returns a newest-first page with the count of leads in each status under that search. The mutation API, `app/api/admin/leads/[leadId]/route.ts`, validates the requested status, rate-limits the privileged operator, and conditionally changes only an allowed prior state.
 
 | Current state             | Permitted next state      | Meaning                                                                |
 | ------------------------- | ------------------------- | ---------------------------------------------------------------------- |
@@ -1987,7 +1987,7 @@ flowchart LR
 | Processor work             | `VendorErasureOutbox`, `StreamRevocationOutbox` | `scrubUser` transaction          | `drain-vendor-revocations`   | A remote delete/revocation is owed, retried, or completed       |
 | Organization access export | `OrgDataExportJob`                              | org export route                 | `processDataExports` worker  | An authorized bundle request and generated artifact lifecycle   |
 | Breach                     | `DataBreach`                                    | admin intake                     | hourly deadline alert        | An incident was registered and its internal deadline is visible |
-| Grievance                  | `DpdpGrievance`                                 | authenticated intake route       | SystemEvent and manual ops   | A grievance was durably received                                |
+| Grievance                  | `SupportCase` (category `PRIVACY_COMPLAINT`)    | authenticated intake route       | staff support queue          | A grievance was received, referenced and put on a deadline      |
 | Tenant audit               | `OrgAuditLog`                                   | business mutation paths          | org role-gated UI/export     | Tenant-facing evidence of business/admin changes                |
 | Engineering operations     | `SystemEvent`, `SystemJobExecution`             | runtime helpers and jobs         | admin/observability surfaces | Technical failures and job-run outcomes                         |
 | Tax identity               | tax satellites and payout/invoice rows          | payout/invoice flows             | finance jobs and operators   | Tax facts captured for downstream filing or reconciliation      |
@@ -2182,7 +2182,7 @@ The Rules Gazette contains the applicable commencement schedule. Use the [offici
 
 #### 7.6.2. Grievance
 
-`POST /api/compliance/grievances` requires a signed-in user, applies a spam limiter, validates subject/description through Zod, writes `DpdpGrievance`, and emits a `SystemEvent`. This is durable intake, not a complete case-management workflow. The model and route lack assignment, response/closure timestamps, published due date, a user-facing status view, and deadline escalation. Current code comments explicitly defer the redressal SLA workflow.
+`POST /api/compliance/grievances` requires a signed-in user, applies a spam limiter, validates subject/description through Zod, and opens a `PRIVACY_COMPLAINT` support case of its own (`createGrievanceCaseTx()` in `lib/support/create-ticket.ts`) with a FAM reference, the grievance deadline, the staff notice and the filer's receipt staged in the same transaction. Assignment, replies, closure, the user's status view and deadline escalation are the support case's (see `docs/support/01-intake-and-flows.md#privacy-complaints`). `DpdpGrievance` is no longer written.
 
 Rule 14, scheduled to commence on 13 May 2027, includes a grievance redressal period described as reasonable and capped at ninety days. The intake row does not by itself assign a handler, stop that clock, or record a response. Confirm the current notification and published service promise with counsel before turning the ninety-day ceiling into a product SLA.
 

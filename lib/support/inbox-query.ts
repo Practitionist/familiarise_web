@@ -12,6 +12,7 @@ import {
 import { slaStateOf, type SlaClock } from "./sla";
 import { fromOperatorWallTime } from "@/lib/time/operator-zone";
 import { searchId } from "@/schemas/common/id";
+import { e164PhoneSchema } from "@/schemas/phone";
 
 /**
  * Back-office Support inbox filters over the canonical SupportCase table.
@@ -32,15 +33,35 @@ export type InboxView = (typeof INBOX_VIEWS)[number];
 
 export const INBOX_VIEW_LABEL: Record<InboxView, string> = {
   "needs-reply": "Needs reply",
-  "sla-at-risk": "SLA at risk",
+  "sla-at-risk": "Deadline near or past",
   "evidence-overdue": "Evidence overdue",
-  "financial-pending": "Financial recommendation pending",
+  "financial-pending": "Refund waiting or in flight",
   appeals: "Appeals",
   mine: "Mine",
   unassigned: "Unassigned",
   "self-serve": "Self-serve only",
   all: "All",
 };
+
+/** The views shown as tabs; every other view is a chip, shown while it holds a case. */
+export const INBOX_TABS = [
+  "needs-reply",
+  "mine",
+  "unassigned",
+  "all",
+] as const satisfies readonly InboxView[];
+
+export const INBOX_CHIPS = [
+  "sla-at-risk",
+  "evidence-overdue",
+  "appeals",
+  "financial-pending",
+] as const satisfies readonly InboxView[];
+
+/** The views the inbox shows a count for, each counted as its `?view=` link opens it. */
+export const INBOX_COUNTED_VIEWS = [...INBOX_TABS, ...INBOX_CHIPS] as const;
+export type InboxCountedView = (typeof INBOX_COUNTED_VIEWS)[number];
+export type InboxCounts = Record<InboxCountedView, number>;
 
 export const INBOX_SORTS = ["activity", "sla"] as const;
 export type InboxSort = (typeof INBOX_SORTS)[number];
@@ -139,6 +160,60 @@ export const CASE_OPEN_WHERE: Prisma.SupportCaseWhereInput = {
   status: { notIn: SETTLED },
 };
 
+type ResolvedAtColumn = Prisma.DateTimeFieldRefInput<"SupportCase">;
+
+/** A resolved human case written to since it was resolved, with no staff answer since. */
+export function followUpPendingWhere(
+  resolvedAt: ResolvedAtColumn,
+): Prisma.SupportCaseWhereInput {
+  return {
+    deletedAt: null,
+    status: "RESOLVED",
+    activeChannel: "HUMAN",
+    awaitingUserSinceAt: null,
+    lastMessageAt: { gt: resolvedAt },
+  };
+}
+
+/** The complement for a resolved case: not handled by a person, nothing written since, or staff answered last. */
+export function noFollowUpPendingWhere(
+  resolvedAt: ResolvedAtColumn,
+): Prisma.SupportCaseWhereInput {
+  return {
+    OR: [
+      { activeChannel: { not: "HUMAN" } },
+      { awaitingUserSinceAt: { not: null } },
+      { lastMessageAt: null },
+      { lastMessageAt: { lte: resolvedAt } },
+    ],
+  };
+}
+
+/** An approved refund that has not settled: not yet sent, pending, or failed and not voided. */
+const REFUND_IN_FLIGHT: Prisma.SupportFinancialRecommendationWhereInput = {
+  isApproved: true,
+  voidedAt: null,
+  OR: [
+    { refundId: null },
+    { refund: { is: { status: { in: ["PENDING", "FAILED"] } } } },
+  ],
+};
+
+/** The server's column comparisons; a reader without the Prisma client passes none. */
+export interface InboxBinds {
+  /** Narrows the statutory arm to cases the date still binds. */
+  statutory?: Prisma.SupportCaseWhereInput;
+  /** A resolved case's pending follow-up (`followUpPendingWhere`), kept in the working views. */
+  followUp?: Prisma.SupportCaseWhereInput;
+}
+
+/** Open cases, plus a resolved case's pending follow-up when the reader binds it. */
+function openOrFollowUp(
+  followUp: Prisma.SupportCaseWhereInput | undefined,
+): Prisma.SupportCaseWhereInput {
+  return followUp ? { OR: [CASE_OPEN_WHERE, followUp] } : CASE_OPEN_WHERE;
+}
+
 function range(f: InboxFilters) {
   if (!f.from && !f.to) return null;
   return {
@@ -155,14 +230,28 @@ export const SLA_RESOLUTION_AT_RISK_MS = 12 * 3_600_000;
 function inboxViewWhere(
   f: InboxFilters,
   now: Date,
-  statutoryBinds: Prisma.SupportCaseWhereInput,
+  binds: InboxBinds,
 ): Prisma.SupportCaseWhereInput[] {
   switch (f.view) {
     case "needs-reply":
-      return [
-        CASE_OPEN_WHERE,
-        { activeChannel: "HUMAN", awaitingUserSinceAt: null },
-      ];
+      return binds.followUp
+        ? [
+            {
+              OR: [
+                {
+                  AND: [
+                    CASE_OPEN_WHERE,
+                    { activeChannel: "HUMAN", awaitingUserSinceAt: null },
+                  ],
+                },
+                binds.followUp,
+              ],
+            },
+          ]
+        : [
+            CASE_OPEN_WHERE,
+            { activeChannel: "HUMAN", awaitingUserSinceAt: null },
+          ];
     case "evidence-overdue":
       return [
         CASE_OPEN_WHERE,
@@ -173,7 +262,13 @@ function inboxViewWhere(
         },
       ];
     case "financial-pending":
-      return [{ recommendations: { some: { decidedAt: null } } }];
+      return [
+        {
+          recommendations: {
+            some: { OR: [{ decidedAt: null }, REFUND_IN_FLIGHT] },
+          },
+        },
+      ];
     case "appeals":
       return [
         {
@@ -192,7 +287,7 @@ function inboxViewWhere(
               statutoryDueAt: {
                 lte: new Date(now.getTime() + SLA_RESOLUTION_AT_RISK_MS),
               },
-              ...statutoryBinds,
+              ...binds.statutory,
             },
             {
               acknowledgedAt: null,
@@ -217,21 +312,35 @@ function inboxViewWhere(
   }
 }
 
+/** How a search term names a payment: a gateway payment id, an order id, or the row id itself. */
+export type InboxPaymentKey =
+  { gatewayPaymentId: string } | { paymentIntent: string } | { id: string };
+
+export function inboxPaymentKey(q: string | null): InboxPaymentKey | null {
+  if (!q) return null;
+  if (q.startsWith("pay_")) return { gatewayPaymentId: q };
+  if (q.startsWith("order_")) return { paymentIntent: q };
+  const id = searchId(q);
+  return id ? { id } : null;
+}
+
 /**
- * `statutoryBinds` narrows the statutory arm to cases the date still binds; the
- * server reader passes the column comparison, which needs the Prisma client.
+ * `binds` carries the column comparisons only the server reader can build.
+ * `searchPaymentId` is the payment the search term names, resolved by the reader.
  */
 export function inboxCaseWhere(
   f: InboxFilters,
   now: Date = new Date(),
-  statutoryBinds: Prisma.SupportCaseWhereInput = {},
+  binds: InboxBinds = {},
+  searchPaymentId: string | null = null,
 ): Prisma.SupportCaseWhereInput {
   const and: Prisma.SupportCaseWhereInput[] = [
     { deletedAt: null },
-    ...inboxViewWhere(f, now, statutoryBinds),
+    ...inboxViewWhere(f, now, binds),
   ];
-  if (["mine", "unassigned", "self-serve"].includes(f.view) && !f.status)
-    and.push(CASE_OPEN_WHERE);
+  if (["mine", "unassigned"].includes(f.view) && !f.status)
+    and.push(openOrFollowUp(binds.followUp));
+  if (f.view === "self-serve" && !f.status) and.push(CASE_OPEN_WHERE);
   if (f.status) and.push({ status: f.status });
   if (f.priority) and.push({ priority: f.priority });
   if (f.topic) and.push(supportCaseTopicWhere(f.topic));
@@ -241,7 +350,9 @@ export function inboxCaseWhere(
   if (window) and.push(window);
   if (f.q) {
     const contains = { contains: f.q, mode: "insensitive" as const };
+    // A row id, a phone or a payment id is matched whole, in its stored form.
     const id = searchId(f.q);
+    const phone = e164PhoneSchema.safeParse(f.q);
     and.push({
       OR: [
         { title: contains },
@@ -249,6 +360,24 @@ export function inboxCaseWhere(
         { referenceNumber: contains },
         ...(id ? [{ id }] : []),
         { requester: { OR: [{ name: contains }, { email: contains }] } },
+        ...(phone.success
+          ? [
+              { requester: { phone: phone.data } },
+              { callbackPhone: phone.data },
+            ]
+          : []),
+        ...(searchPaymentId
+          ? [
+              {
+                subjects: {
+                  some: {
+                    subjectType: "PAYMENT" as const,
+                    subjectId: searchPaymentId,
+                  },
+                },
+              },
+            ]
+          : []),
       ],
     });
   }
@@ -258,6 +387,14 @@ export function inboxCaseWhere(
 /** The nav badge: the default view, with no filters. */
 export function inboxBadgeFilters(viewerId: string): InboxFilters {
   return parseInboxFilters(() => null, viewerId);
+}
+
+/** One view with no other filter, exactly as its `?view=` link opens it. */
+export function inboxViewFilters(
+  viewerId: string,
+  view: InboxView,
+): InboxFilters {
+  return parseInboxFilters((key) => (key === "view" ? view : null), viewerId);
 }
 
 // ── Inbox ordering ────────────────────────────────────────────

@@ -15,7 +15,7 @@ import {
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
-// Read at request time: prerendering would query the shared database at build.
+// Read at request time: prerendering would query the database at build.
 export const dynamic = "force-dynamic";
 
 /** Plan pages for events still on sale; a database failure leaves only the static routes. */

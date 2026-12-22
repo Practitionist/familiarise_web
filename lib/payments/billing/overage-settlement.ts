@@ -72,7 +72,7 @@ export interface PendingOverageNotification {
 }
 
 /** GST on a CHARGE_ORG surcharge: the org is the payer, so its own place of supply decides. */
-export async function orgSurchargeTaxPaise(
+async function orgSurchargeTaxPaise(
   tx: Pick<Tx, "organization">,
   organizationId: string | null,
   surchargePaise: number,
@@ -1135,6 +1135,7 @@ export async function notifyOverageDueAfterCommit(
 ): Promise<void> {
   await scheduleAfter(async () => {
     try {
+      // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
       const ctx = await prisma.programAssignment.findUnique({
         where: { id: pending.programAssignmentId },
         select: {

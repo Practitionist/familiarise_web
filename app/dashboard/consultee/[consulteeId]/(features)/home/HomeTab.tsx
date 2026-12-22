@@ -2,7 +2,7 @@
 
 import { CONDUCT_REMOVAL_CATEGORY } from "@/lib/support/case-topic";
 import Link from "next/link";
-import { schedulableSessionsOf } from "@/lib/booking/entitlement";
+import { planProgressOf } from "@/lib/appointments/subscription-progress";
 import { useRouter } from "next/navigation";
 import {
   Calendar,
@@ -39,7 +39,6 @@ import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 import { isDeliberateEnd } from "@/lib/appointments/occurrences";
 import { noSessionLabel } from "@/lib/appointments/bucket";
 import {
-  toOccurrenceVM,
   type AppointmentKind,
   type NeedsActionReason,
 } from "@/lib/appointments/view-model";
@@ -65,7 +64,6 @@ import {
   appointmentStatusChip,
   getOccurrenceJoinState,
   isDeadOccurrence,
-  isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
 import { useNowTick } from "@/hooks/use-now-tick";
 import { resolveDashboardFacets } from "@/lib/labels/personal-dashboard";
@@ -77,7 +75,7 @@ import type { ConsulteeMoneySummary } from "@/lib/data/consultee-payments";
 import { fetchReviewableSessions } from "@/components/reviews/reviewable-sessions";
 import type { LibraryDocument, LibraryPage } from "@/lib/library/library-query";
 import { MyAlerts } from "@/components/appointments/consultee/MyAlerts";
-import { fetchPendingPayments } from "./PendingPaymentsWidget";
+import { pendingPaymentsQuery } from "./PendingPaymentsWidget";
 import {
   type ProcessedEvent,
   processAllEvents,
@@ -431,10 +429,7 @@ function readSubscriptionRenewal(sub: object): {
   return { id, status, deletedAt };
 }
 
-function lowSessionSubscriptions(
-  eventsData: TConsulteeEventsResponse,
-  now: Date,
-) {
+function lowSessionSubscriptions(eventsData: TConsulteeEventsResponse) {
   return (eventsData.subscriptions ?? []).flatMap((sub) => {
     const status = sub.status.toUpperCase();
     if (status !== "APPROVED" && status !== "COMPLETED") return [];
@@ -444,14 +439,17 @@ function lowSessionSubscriptions(
     const planId = sub.mentorshipPlan.id ?? sub.mentorshipPlanId;
     if (!planId) return [];
 
-    const planTotal = schedulableSessionsOf(sub);
-    if (!planTotal || planTotal <= 0) return [];
-
-    const occurrences = sub.appointment?.occurrences ?? [];
-    const completedOrPast = occurrences.filter(
-      (o) => !isDeadOccurrence(o) && isOccurrenceOver(toOccurrenceVM(o), now),
-    ).length;
-    const remaining = Math.max(0, planTotal - completedOrPast);
+    // Held sessions only: a voided or parked session is still owed.
+    const { total, completed } = planProgressOf({
+      subscription: sub,
+      status,
+      appointments: [sub.appointment],
+      live: (sub.appointment?.occurrences ?? []).filter(
+        (o) => !isDeadOccurrence(o),
+      ),
+    });
+    if (total <= 0) return [];
+    const remaining = Math.max(0, total - completed);
 
     if (remaining > 1) return [];
     const title = sub.mentorshipPlan.title || "Subscription";
@@ -607,11 +605,7 @@ export default function HomeTab({
   const nextUp = selectNextUp(upcomingEvents, NEXT_UP_LIMIT);
 
   // Same key (and cache entry) as the Billing page's Needs-you band.
-  const { data: money } = useQuery({
-    queryKey: ["pending-payments", consulteeId],
-    staleTime: 2 * 60_000,
-    queryFn: () => fetchPendingPayments(consulteeId),
-  });
+  const { data: money } = useQuery(pendingPaymentsQuery(consulteeId));
   const { data: reviewable } = useQuery({
     queryKey: ["reviewable-sessions"],
     staleTime: 5 * 60_000,
@@ -703,7 +697,7 @@ export default function HomeTab({
         now,
       }),
       // Renewing buys a new plan as the signed-in viewer: the owner's action only.
-      ...(isOwner ? lowSessionSubscriptions(eventsData, now) : []),
+      ...(isOwner ? lowSessionSubscriptions(eventsData) : []),
     ],
     [
       pendingPayments,

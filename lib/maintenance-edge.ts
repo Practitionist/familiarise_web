@@ -220,19 +220,20 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/collaborations",
   "/api/payments/disputes",
   "/api/admin/payouts",
+  "/api/admin/payout-controls",
   "/api/consultant/payouts/instant",
   "/api/consultant/payout-accounts",
   "/api/digital-products/*/purchase",
   "/api/digital-products/*/claim",
   "/api/digital-products/purchases/*/verify",
   "/api/admin/refunds",
-  "/api/admin/ops-proposals",
   "/api/admin/tds",
   "/api/admin/billing-accounts",
   "/api/admin/org-payouts",
   "/api/admin/earnings",
   "/api/admin/disputes",
   "/api/admin/payout-accounts",
+  "/api/admin/experts/*/debt",
   "/api/admin/reconcile-ledgers",
   "/api/admin/referrals/credits",
   "/api/admin/organizations/*/invoices",
@@ -267,9 +268,12 @@ const WRITE_BLOCKED_IN_DEGRADED = [
 
 // Trust-and-safety removals stay open under a blocked prefix: they release a seat and
 // hold earnings and move no money out; a refund waits for the gated support decision.
+// The payout brakes stay open too: stopping payouts or pausing an expert only holds money.
 const OPEN_IN_DEGRADED = [
   "/api/participants/*/*/remove",
   "/api/meetings/*/remove",
+  "/api/admin/payout-controls/stop",
+  "/api/admin/payout-controls/experts/*/pause",
 ];
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

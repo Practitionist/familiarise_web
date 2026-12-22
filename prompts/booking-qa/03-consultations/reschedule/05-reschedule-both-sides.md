@@ -129,7 +129,13 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 **Steps:** as B3 propose an out-of-hours time on R-2 (stays open). Propose again.
 
-**Expect:** 409 `RESCHEDULE_ALREADY_OPEN` "A reschedule request is already open for this booking." The UI shows the open card ("You already have a reschedule open"). Withdraw it afterwards.
+**Expect:** 409 `RESCHEDULE_ALREADY_OPEN` "A reschedule request is already open for this booking." The UI shows the open card ("This booking already has an open reschedule"). Withdraw it afterwards.
+
+## CO-54b — Both sides move the same mentorship session at once
+
+**Steps:** open the same mentorship as expert and learner in two browsers. Both choose the same session, pick different times and submit together.
+
+**Expect:** one proposal is created. The other side gets 409 `RESCHEDULE_ALREADY_OPEN` ("This booking already has an open reschedule"), never "Specified slot not found".
 
 ## CO-55 — A proposal nobody answers expires and restores `[sweep]`
 
@@ -229,11 +235,11 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 **Why it matters:** the client's consent is pending; placing a time anyway would bypass it.
 
-**Steps:** H1 proposes on R-5 (Wed D+9 17:00 IST). Then as H1 open R-5's Manage timings (`…/appointments/[R-5]/timings`) or allocate path and save a different time; or `PATCH /api/bookings/consultations/[cid]/allocate` manual with Wed D+9 18:00 IST.
+**Steps:** H1 proposes on R-5 (Wed D+9 17:00 IST). Then as H1 open R-5's timings URL (`…/appointments/[R-5]/timings`) and its allocate page, and send `PATCH /api/bookings/consultations/[cid]/allocate` manual with Wed D+9 18:00 IST.
 
 **Expect:** 409 `PROPOSAL_AWAITING_CLIENT` with copy telling H1 to withdraw the proposal first; nothing moves; the proposal stays open. Withdraw it afterwards.
 
-**Probe further:** does Manage timings even offer Save while a proposal is open? If it does, report MISSED-OPPORTUNITY (should say "waiting for <B3>").
+**Probe further:** the timings URL leads to the allocate page (or the Reschedule pointer), never to a grid of its own; record what the allocate page offers while the proposal is open. A Save there is a MISSED-OPPORTUNITY (should say "waiting for <B3>").
 
 ## CO-65 — The expert's cap: two moves per booking
 
@@ -257,7 +263,7 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 **Why it matters:** an expert release without times is preference-only; the expert then places it, but it must still not bypass the client.
 
-**Steps:** on a fresh booking (B2, Fri D+11 10:00 IST), as H1 open its reschedule page, tick **Any time works**, submit. Then as H1 try to place a time via Manage timings.
+**Steps:** on a fresh booking (B2, Fri D+11 10:00 IST), as H1 open its reschedule page, tick **Any time works**, submit. Then as H1 try to place a time on its allocate page (the booking's `…/timings` URL leads there too).
 
 **Expect:** the expert's page offers no **Any time works**; sent by `evaluate_script`, a `PENDING_REVIEW` request with no times. Placing it answers 409 `PROPOSE_TIMES_REQUIRED` "Propose new times so your client can accept one." and writes nothing; the expiry restores the original time.
 

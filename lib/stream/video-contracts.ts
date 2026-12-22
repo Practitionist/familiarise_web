@@ -9,8 +9,8 @@
  *    Passing mixed-case strings like `"send-Audio"` causes Stream to reject the
  *    entire request with HTTP 400 (`Invalid permissions in grant_permissions`).
  * 2. `UpdateCallMembersRequest` / `getOrCreate` `members` only accepts roles that
- *    exist on the `default` call type (`call_member`, `co_presenter`, `admin`, `user`, `guest`).
- *    `"host"` is not a Stream role on `default`.
+ *    the control-plane contract grants on the `default` call type (`host`, `co_presenter`,
+ *    `call_member`, `viewer`) or that Stream builds in (`admin`, `user`, `guest`).
  * 3. Server-initiated `call.getOrCreate` must always include a non-empty
  *    `data.created_by_id`.
  */
@@ -27,8 +27,10 @@ export type StreamPublishPermission =
 const PUBLISH_PERMISSION_SET = new Set<string>(STREAM_PUBLISH_PERMISSIONS);
 
 export const STREAM_CALL_MEMBER_ROLES = [
-  "call_member",
+  "host",
   "co_presenter",
+  "call_member",
+  "viewer",
   "admin",
   "user",
   "guest",
@@ -179,7 +181,8 @@ export function assertValidUpdateCallMembers(request: unknown): void {
     }
     if (
       member.role !== undefined &&
-      (typeof member.role !== "string" || !CALL_MEMBER_ROLE_SET.has(member.role))
+      (typeof member.role !== "string" ||
+        !CALL_MEMBER_ROLE_SET.has(member.role))
     ) {
       throw new StreamContractError(
         `Invalid Stream call member role "${String(member.role)}". Allowed on default call type: ${STREAM_CALL_MEMBER_ROLES.join(", ")}`,
@@ -344,7 +347,9 @@ export function assertValidGetOrCreateCall(request?: unknown): void {
     req?.data?.settings_override?.backstage?.join_ahead_time_seconds;
   if (
     joinAhead !== undefined &&
-    (typeof joinAhead !== "number" || !Number.isFinite(joinAhead) || joinAhead < 0)
+    (typeof joinAhead !== "number" ||
+      !Number.isFinite(joinAhead) ||
+      joinAhead < 0)
   ) {
     throw new StreamContractError(
       "GetOrCreateCall requires a non-negative join_ahead_time_seconds",
@@ -366,4 +371,3 @@ export function assertValidGetOrCreateCall(request?: unknown): void {
     }
   }
 }
-

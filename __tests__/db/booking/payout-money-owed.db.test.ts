@@ -11,6 +11,7 @@
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
 jest.mock("../../../lib/redis", () => ({
   ...jest.requireActual("../../../lib/redis"),
@@ -32,12 +33,15 @@ import { stampRefundOwed } from "../../../lib/payments/operations/refund-owed";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { syncPaymentEarnings } from "../../../scripts/earnings/sync-payment-earnings";
 import {
+  approvePayout,
   checkPayoutEligibility,
   createPayoutBatch,
   processPayoutById,
 } from "../../../lib/payments/payouts/payout-service";
 
 const SHARE = 40_000;
+
+openPayoutControlsForSuite();
 
 /** An expert with a verified default account and one READY earning on each of two card payments. */
 async function seedTwoReadyEarnings() {
@@ -50,6 +54,7 @@ async function seedTwoReadyEarnings() {
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
       isVerified: true,
+      nameCheck: "MATCHED",
       isDefault: true,
     },
   });
@@ -122,7 +127,9 @@ it("a stamped marker keeps a READY earning out of the batch and blocks the claim
     where: { expertProfileId: cp, batchId: first.batchId },
     select: { id: true, amountPaise: true, status: true },
   });
-  expect(payout).toMatchObject({ amountPaise: SHARE, status: "APPROVED" });
+  // A first payout waits for a person, who approves it.
+  expect(payout).toMatchObject({ amountPaise: SHARE, status: "PENDING" });
+  await approvePayout(payout.id, "admin_dbtier");
   expect(await earningOf(owed.earningId)).toEqual({
     status: "READY",
     payoutId: null,

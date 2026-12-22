@@ -58,6 +58,7 @@ import {
   getRazorpayPayoutStatus,
   findRazorpayPayoutByReference,
 } from "@/lib/payments/payouts/payout-gateway-lookup";
+import { recordStatusRead } from "@/lib/payments/payouts/gateway-payout-status";
 import {
   DEFAULT_RECONCILE_LIMIT,
   LEAST_RECENTLY_RECONCILED,
@@ -77,6 +78,9 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { noteUnknownFailureCode } from "@/lib/payments/payouts/payout-failure-class";
+import { istDayWindow } from "@/lib/payments/payouts/payout-controls";
+import { formatNotificationMoney } from "@/lib/novu/humanize";
 
 // Consider payouts stuck if in PROCESSING for more than 24 hours
 const STUCK_THRESHOLD_HOURS = 24;
@@ -103,6 +107,8 @@ export interface StuckPayoutsResult {
   timestamp: string;
   /** The configured debit account's fingerprint once every payout that records none is parked; the stored one while any is left. */
   checkpoint: string | null;
+  /** Staged payouts admitted to the daily caps on an earlier IST day that this run sent; they count on that day, not today. */
+  notice: string | null;
 }
 
 const JOB_NAME = "handle-stuck-payouts";
@@ -333,6 +339,8 @@ async function handleStuckPayoutsUnlocked(
   const errors: string[] = [];
   let reconciledCount = 0;
   let retriedCount = 0;
+  const earlierDaySends = { count: 0, totalPaise: 0 };
+  const todayStart = istDayWindow(new Date()).start;
   let failedCount = 0;
   let skippedCount = 0;
   const held: string[] = [];
@@ -523,6 +531,14 @@ async function handleStuckPayoutsUnlocked(
           });
           console.log(`   Retry in place: ${retry.kind}`);
           const outcome = noteRetry(retry, payout, failures);
+          if (
+            retry.kind === "sent" &&
+            payout.tdsDeductedAt &&
+            payout.tdsDeductedAt < todayStart
+          ) {
+            earlierDaySends.count += 1;
+            earlierDaySends.totalPaise += payout.amountPaise;
+          }
           if (outcome === "retried") retriedCount++;
           else if (outcome === "parked") parked.push(payout.id);
           else skippedCount++;
@@ -556,9 +572,11 @@ async function handleStuckPayoutsUnlocked(
               netAmountPaise: null,
               ...NOT_PARKED,
             },
+            // The re-armed payout no longer holds a place under the day's caps; its next claim takes one.
             data: {
               status: PayoutStatus.APPROVED,
               retryCount: { increment: 1 },
+              dailyCapAdmittedAt: null,
             },
           });
           if (reset.count === 0) {
@@ -598,6 +616,16 @@ async function handleStuckPayoutsUnlocked(
         else parked.push(payout.id);
         return;
       }
+      await recordStatusRead({ rail: "expert", id: payout.id }, lookup, (err) =>
+        failures.add(
+          "payout.gateway-status-unrecorded",
+          err,
+          { payoutId: payout.id },
+          {
+            level: "warning",
+          },
+        ),
+      );
 
       const read = lookup ? classifyPayoutStatusRead(lookup) : null;
       if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
@@ -633,6 +661,11 @@ async function handleStuckPayoutsUnlocked(
       const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
       console.log(`   Gateway status: ${read.gatewayStatus}`);
       if (mappedStatus !== payout.status) {
+        const gatewayFailure =
+          read.kind === "FAILED" || read.kind === "REVERSED"
+            ? read.gatewayFailure
+            : undefined;
+        noteUnknownFailureCode(failures, payout.id, gatewayFailure);
         await handlePayoutWebhook(
           payout.provider,
           providerPayoutId,
@@ -641,6 +674,8 @@ async function handleStuckPayoutsUnlocked(
             ? read.gatewayReason
             : undefined,
           read.kind === "COMPLETED" ? read.utr : undefined,
+          undefined,
+          gatewayFailure,
         );
 
         console.log(
@@ -687,6 +722,10 @@ async function handleStuckPayoutsUnlocked(
     errors,
     timestamp: new Date().toISOString(),
     checkpoint,
+    notice:
+      earlierDaySends.count > 0
+        ? `${earlierDaySends.count} payout(s) admitted on an earlier day were sent today: ${formatNotificationMoney(earlierDaySends.totalPaise, SETTLEMENT_CURRENCY)}`
+        : null,
   };
 }
 
@@ -818,6 +857,16 @@ async function reconcileStuckOrgPayout(
 
   const lookup = await getRazorpayPayoutStatus(gatewayPayoutId, payout);
   if (lookup.kind === "other_debit_account") return parkOnOtherAccount(lookup);
+  await recordStatusRead({ rail: "org", id: payout.id }, lookup, (err) =>
+    failures.add(
+      "payout.gateway-status-unrecorded",
+      err,
+      { payoutId: payout.id },
+      {
+        level: "warning",
+      },
+    ),
+  );
   const read = classifyPayoutStatusRead(lookup);
   if (read.kind === "HOLD" && read.why === "UNKNOWN_ID") {
     run.held.push(payout.id);

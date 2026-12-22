@@ -11,7 +11,12 @@
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { refundReasonLabel } from "@/lib/novu/humanize";
-import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
+import {
+  cancelRefundReason,
+  noticeReason,
+  outageRefundNote,
+  STAFF_CANCEL_REFUND_REASON,
+} from "@/lib/payments/operations/refund-cause";
 
 describe("refundReasonLabel", () => {
   it("is absent when there is nothing to say, so the template drops its clause", () => {
@@ -140,5 +145,39 @@ describe("refundReasonLabel", () => {
     expect(refundReasonLabel("toString")).toBe("toString");
     expect(refundReasonLabel("constructor")).toBe("constructor");
     expect(refundReasonLabel("valueOf")).toBe("valueOf");
+  });
+});
+
+describe("the sentence for sessions a platform problem took", () => {
+  const reason = cancelRefundReason(62.5, "consultee", {
+    sessions: 1,
+    refundPaise: 250_000,
+  });
+
+  it.each([
+    ["the whole refund", 250_000, true],
+    ["what a smaller balance or a dispute left of it", 249_999, false],
+    ["a part of it, though more than the session's own share", 150_000, false],
+  ])("is said of %s only when it returns them in full", (_case, paid, said) => {
+    expect(outageRefundNote(reason, paid)).toBe(
+      said
+        ? "It includes 1 session lost to a problem on our side, returned in full."
+        : undefined,
+    );
+  });
+
+  it("a hand refund takes over the owed refund's cause only when it settles all of it", () => {
+    const own = "support refund";
+    expect(noticeReason({ reason, settledPaise: 250_000 }, own)).toBe(reason);
+    expect(noticeReason({ reason, settledPaise: 10_000 }, own)).toBe(own);
+  });
+
+  it("a refund with no such session never says it", () => {
+    const plain = cancelRefundReason(100, "staff", {
+      sessions: 0,
+      refundPaise: 250_000,
+    });
+    expect(plain).toBe(cancelRefundReason(100, "staff"));
+    expect(outageRefundNote(plain, 250_000)).toBeUndefined();
   });
 });

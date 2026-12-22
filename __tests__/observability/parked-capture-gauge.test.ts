@@ -51,6 +51,7 @@ const mockDb = {
   webhookEvent: mockEmpty(),
   emailOutbox: mockEmpty(),
   notificationOutbox: mockEmpty(),
+  walletTopUp: mockEmpty(),
   // The single gauge statement's row.
   $queryRaw: jest.fn(async () => [
     {
@@ -61,6 +62,8 @@ const mockDb = {
       webhookEvents: 0,
       emailRetries: 0,
       notificationRetries: 0,
+      chatMarks: 0,
+      chatDirty: 0,
     },
   ]),
 };
@@ -70,6 +73,9 @@ jest.mock("@/lib/prisma", () => ({
     return mockDb;
   },
 }));
+jest.mock("@/lib/cron/scheduling-ages", () =>
+  jest.requireActual("../fixtures/scheduling-ages-idle"),
+);
 
 import { readPendingAges } from "@/lib/cron/pending-ages";
 import { readNeedsAttention } from "@/lib/backoffice/needs-attention";
@@ -118,8 +124,8 @@ it("carries the age of the queue's first row, read through the queue's own where
   );
 
   expect(ages.parkedCaptures).toBe(90);
-  expect(queue?.items?.oldest[0]).toMatchObject({ id: parkedRow.id });
-  expect(Math.round((queue?.items?.oldest[0].ageMs ?? 0) / SEC)).toBe(
+  expect(queue?.items?.rows[0]).toMatchObject({ id: parkedRow.id });
+  expect(Math.round((queue?.items?.rows[0].ageMs ?? 0) / SEC)).toBe(
     ages.parkedCaptures,
   );
   const pageWhere = mockPayment.findMany.mock.calls

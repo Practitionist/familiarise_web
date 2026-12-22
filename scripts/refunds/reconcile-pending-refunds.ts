@@ -6,7 +6,7 @@
  */
 
 import {
-  refundNoticeKind,
+  outageRefundNote,
   refundNoticeOverride,
 } from "@/lib/payments/operations/refund-cause";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
@@ -292,15 +292,18 @@ async function reconcilePendingRefundsUnlocked(
     if (Date.now() - refund.createdAt.getTime() <= PLACEHOLDER_FAIL_AFTER_MS) {
       return false;
     }
-    const claim = await failRefund(refund.id, (tx) =>
-      tx.refund.updateMany({
-        where: { id: refund.id, status: RefundStatus.PENDING },
-        data: {
-          status: RefundStatus.FAILED,
-          failureReason: "GATEWAY_DISABLED",
-          failedAt: new Date(),
-        },
-      }),
+    const claim = await failRefund(
+      refund.id,
+      (tx) =>
+        tx.refund.updateMany({
+          where: { id: refund.id, status: RefundStatus.PENDING },
+          data: {
+            status: RefundStatus.FAILED,
+            failureReason: "GATEWAY_DISABLED",
+            failedAt: new Date(),
+          },
+        }),
+      { afterAnswer: true },
     );
     if (claim.count !== 1) return false;
     failedCount++;
@@ -430,23 +433,26 @@ async function reconcilePendingRefundsUnlocked(
       if (isVeryOld) {
         // Only a row still PENDING under the placeholder id read above is
         // failed: one a webhook or the binder settled or bound meanwhile is not.
-        const claimed = await failRefund(refund.id, (tx) =>
-          tx.refund.updateMany({
-            where: {
-              id: refund.id,
-              status: RefundStatus.PENDING,
-              refundId: refund.refundId,
-            },
-            data: {
-              status: RefundStatus.FAILED,
-              metadata: {
-                ...refundMetadataObject(refund.metadata),
-                reconciliation_error:
-                  "No refund carrying this reservation id found at gateway after 24 hours",
-                reconciled_at: new Date().toISOString(),
+        const claimed = await failRefund(
+          refund.id,
+          (tx) =>
+            tx.refund.updateMany({
+              where: {
+                id: refund.id,
+                status: RefundStatus.PENDING,
+                refundId: refund.refundId,
               },
-            },
-          }),
+              data: {
+                status: RefundStatus.FAILED,
+                metadata: {
+                  ...refundMetadataObject(refund.metadata),
+                  reconciliation_error:
+                    "No refund carrying this reservation id found at gateway after 24 hours",
+                  reconciled_at: new Date().toISOString(),
+                },
+              },
+            }),
+          { afterAnswer: true },
         );
         if (claimed.count === 0) {
           skippedCount++;
@@ -513,7 +519,7 @@ async function reconcilePendingRefundsUnlocked(
           paymentId: refund.payment.id,
           amountPaise: refund.amountPaise,
           currency: SETTLEMENT_CURRENCY,
-          required: refundNoticeKind(refund.reason) !== null,
+          reason: refund.reason,
         };
         const receipt = await prepareRefundProcessedEmail(receiptArgs).catch(
           () => null,
@@ -551,6 +557,7 @@ async function reconcilePendingRefundsUnlocked(
                   ...notificationScope(refund.payment.organizationId),
                   amount: refund.amountPaise,
                   currency: SETTLEMENT_CURRENCY,
+                  note: outageRefundNote(refund.reason, refund.amountPaise),
                   // The payer's money view, matching the other money bells.
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
@@ -587,15 +594,18 @@ async function reconcilePendingRefundsUnlocked(
         );
         reconciledCount++;
       } else if (gatewayRefund.status === RefundStatus.FAILED) {
-        const claimed = await failRefund(refund.id, (tx) =>
-          tx.refund.updateMany({
-            where: { id: refund.id, status: RefundStatus.PENDING },
-            data: {
-              status: RefundStatus.FAILED,
-              failureReason: "Gateway reports the refund failed",
-              failedAt: new Date(),
-            },
-          }),
+        const claimed = await failRefund(
+          refund.id,
+          (tx) =>
+            tx.refund.updateMany({
+              where: { id: refund.id, status: RefundStatus.PENDING },
+              data: {
+                status: RefundStatus.FAILED,
+                failureReason: "Gateway reports the refund failed",
+                failedAt: new Date(),
+              },
+            }),
+          { afterAnswer: true },
         );
         if (claimed.count === 0) {
           skippedCount++;
@@ -775,7 +785,7 @@ async function bindGatewayRefundToPlaceholder(
     paymentId: cascade.paymentId,
     amountPaise: cascade.amountPaise,
     currency: cascade.currency,
-    required: refundNoticeKind(cascade.reason) !== null,
+    reason: cascade.reason,
   };
   const receipt =
     nextStatus === RefundStatus.SUCCEEDED
@@ -794,8 +804,9 @@ async function bindGatewayRefundToPlaceholder(
 
   try {
     if (nextStatus === RefundStatus.FAILED) {
-      // A failed refund gives back what its hand refund settled and counts its marker's drive, as every failure does.
-      await failRefund(placeholderRowId, bind);
+      // A failed refund gives back what its hand refund settled and counts its marker's drive, as every failure does;
+      // its door was answered pending, so a session unit's own refund is left to a person.
+      await failRefund(placeholderRowId, bind, { afterAnswer: true });
       return "bound";
     }
     await withSerializableRetry(() =>
@@ -827,6 +838,7 @@ async function bindGatewayRefundToPlaceholder(
               ...notificationScope(cascade.organizationId),
               amount: cascade.amountPaise,
               currency: cascade.currency,
+              note: outageRefundNote(cascade.reason, cascade.amountPaise),
               dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
             },
             {

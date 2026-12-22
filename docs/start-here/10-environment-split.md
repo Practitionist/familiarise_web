@@ -2,14 +2,14 @@
 type: explanation
 audience: intern
 status: live
-last-reviewed: 2026-12-12
+last-reviewed: 2026-12-13
 ---
 
 # The environment split: what differs between local, previews, the branch deploy and production
 
 This page explains which vendor keys, flags and data each environment uses today, why some of them are deliberately shared, and what that means for the accounts you sign in with. Read it before you test anything on a deploy preview or on `dev.familiarisenow.com`, and before you change an environment variable in Netlify.
 
-The short version is this. There are four places the app runs and, since 12 December 2026, **two databases**. Production reads and writes `familiarise-prod`; local checkouts, deploy previews, the `dev` branch deploy and CI read and write `familiarise-dev`, which holds only seed and test data. A preview is therefore a sandbox for the database, but not yet for Stream, Redis or the vendor keys, which are still shared (section 2). Section 7 says what the split changed and why it had to happen before the live Razorpay keys.
+The short version is this. There are four places the app runs and, since 12 December 2026, **two databases**. Production reads and writes `familiarise-prod`; local checkouts, deploy previews, the `dev` branch deploy and CI read and write `familiarise-dev`, which holds only seed and test data. A preview is therefore a sandbox for the database, and, since 13 December 2026, for Redis and R2 (the R2 token scoping is the owner step left), but not yet for Stream or the other vendor keys, which are still shared (section 2). Section 7 says what the split changed and why it had to happen before the live Razorpay keys.
 
 ## 1. The four environments
 
@@ -22,14 +22,14 @@ The short version is this. There are four places the app runs and, since 12 Dece
 
 Netlify also exposes a `CONTEXT` variable, but only while the site builds, so runtime code cannot read it. Instead, the code reads `NEXT_PUBLIC_SENTRY_ENVIRONMENT`, which Next.js inlines into the bundle at build time. That one variable is the production marker for the 2FA exemption (`deployEnvironment()` in `lib/auth/qa-accounts.ts`), for the Turnstile hostname check and test-key guard (`lib/auth/captcha.ts`), and for whether a deploy may run background jobs (`jobsMayRunHere()` in `lib/cron/dispatch-refusal.ts`). Every Netlify deploy runs with `NODE_ENV=production`, so `NODE_ENV` cannot tell a preview from production.
 
-## 2. The vendor and environment matrix (as of 2026-11-05)
+## 2. The vendor and environment matrix (as of 2026-12-13)
 
-The table shows the current state, read from the Netlify environment variables and the code on 2026-11-05. "Shared" means the same value or the same tenant as production.
+The table shows the current state, read from the Netlify environment variables and the code on 2026-11-05, with the Redis row and the Stream note updated for the vendor separation of 2026-12-12 ([the reference page](../deployment/vendor-environment-separation.md) holds the per-name table and says what is done). "Shared" means the same value or the same tenant as production.
 
 | Concern                 | Local                                                                                                | Deploy preview                                                    | Branch deploy (`dev.familiarisenow.com`)                               | Production                                                                                                       |
 | ----------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Database (Postgres)     | `familiarise-dev` (since 2026-12-12)                                                                 | `familiarise-dev`                                                 | `familiarise-dev`                                                      | `familiarise-prod` (since 2026-12-12)                                                                            |
-| Upstash Redis           | Shared                                                                                               | Shared                                                            | Shared                                                                 | The one Redis database                                                                                           |
+| Upstash Redis           | The `familiarise-e2e` database, once your `.env` is switched                                         | The `familiarise-e2e` database                                    | The `familiarise-e2e` database                                         | The `Familiarise` database                                                                                       |
 | Operator 2FA            | Enforced for real operators; the four exempt QA operators skip it when the `.env` says `development` | Enforced for real operators; exempt QA operators skip it          | Enforced for real operators; exempt QA operators skip it               | Enforced for every operator, QA accounts included                                                                |
 | Turnstile captcha       | Cloudflare's always-pass test keys from `.env.sample`                                                | Cloudflare's always-pass test site key `1x00000000000000000000AA` | Always-pass test keys (set 2026-11-06, live from the next `dev` build) | Real keys, with the hostname check on `familiarisenow.com`; a test key here makes the protected endpoints refuse |
 | Stream (chat and video) | Whatever your `.env` holds                                                                           | **The production Stream app** (key `k4n5crxtstrx`)                | **The production Stream app**                                          | The production Stream app                                                                                        |
@@ -40,7 +40,7 @@ The table shows the current state, read from the Netlify environment variables a
 
 Some notes on the rows that surprise people:
 
-- **Stream is shared on purpose until launch.** Every Netlify context uses the production Stream key, so a chat message or a call started on a preview lands in the production Stream app. Before launch every Stream user is a mock account, so the owner decided on 2026-11-06 to keep one app (`docs/decisions/2026-11-06-shared-stream-app-until-launch.md`). The split to a separate Familiarise-dev app, and the guard in the pull request titled "refuse the production Stream key outside production", is step 12 of the go-live sequence **(planned for launch)**.
+- **Stream is shared on purpose until launch.** Every Netlify context uses the current Stream app, so a chat message or a call started on a preview lands in the same Stream app as production's. Before launch every Stream user is a mock account, so the owner decided on 2026-11-06 to keep one app. At go-live the direction is the reverse of that decision's plan: production gets a new Stream app and this one becomes the development app, so previews and laptops change nothing (go-live step 12, **planned for launch**; [Part 9 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#part-9-dev-and-production-use-separate-vendor-accounts), [decision record](../decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md)).
 - **Razorpay is on test keys everywhere, production included.** Before launch the production site takes test cards only. The Razorpay client refuses a test key on production at boot unless `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=true`, and that variable must be deleted when the live keys go in (`lib/payments/core/razorpay.ts`).
 - **Email is held for everyone outside the allowlist.** With `EMAIL_DELIVERY_MODE` unset, `lib/email/delivery-guard.ts` lets mail through only to `familiarisenow.com` addresses and the addresses in `EMAIL_ALLOWLIST`; anything else is stored as a dead letter with `held:pre-launch`. Production switches to `live` at launch ([email architecture](../email/README.md)).
 - **The branch deploy now has a captcha.** Until 2026-11-06 both Turnstile keys were unset there, so `turnstileCaptcha()` installed nothing and sign-up and password reset on `dev.familiarisenow.com` ran without a captcha, logging one `AUTH_CAPTCHA_DISABLED` line per cold start. The branch-deploy context now carries Cloudflare's always-pass test keys, which take effect from the next `dev` build.
@@ -102,7 +102,7 @@ The split is done. The plan and what actually happened are in [the database spli
 - The seed and the repair script run against the dev database, so nobody writes to production to reset a QA account.
 - The load test, which would otherwise load production's connection pool, can run against dev.
 
-The split moves only the database. Stream, Redis and the vendor keys each need their own change; the Stream one is go-live step 12, described in section 2.
+The split moves only the database. Redis, R2 and the vendor keys each need their own change, set out in [the vendor environment reference](../deployment/vendor-environment-separation.md); the Stream one is go-live step 12, described in section 2.
 
 ## 8. Glossary
 
@@ -113,7 +113,7 @@ The split moves only the database. Stream, Redis and the vendor keys each need t
 - **Exempt QA operator**: one of the four seeded operators allowed to sign in without TOTP off production.
 - **Fail closed**: when a setting is missing or wrong, the system refuses rather than allows.
 
-Related issues: #2530 (seeded TOTP operators), #2376 (the Stream key split, parked until launch by `docs/decisions/2026-11-06-shared-stream-app-until-launch.md`).
+Related issues: #2530 (seeded TOTP operators), #2376 (the Stream key guard, parked until launch by `docs/decisions/2026-11-06-shared-stream-app-until-launch.md` and now to name the new production app's key).
 
 ## Deprecated & Superseded Approaches
 

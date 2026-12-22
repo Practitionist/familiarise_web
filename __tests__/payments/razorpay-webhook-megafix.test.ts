@@ -82,7 +82,7 @@ import prismaMockDefault from "../../lib/prisma";
 interface MockDbShape {
   $transaction: jest.Mock;
   __tx: Record<string, unknown>;
-  payoutAccount: { updateMany: jest.Mock };
+  payoutAccount: { updateMany: jest.Mock; findFirst?: jest.Mock };
   organizationPayoutAccount: { updateMany: jest.Mock };
   payment: Record<string, jest.Mock>;
   organizationInvoice: Record<string, jest.Mock>;
@@ -181,9 +181,10 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
   });
 
   describe("2. Reverse Penny Drop Webhook Handler", () => {
-    it("marks consultant and organization payout accounts verified on completed validation", async () => {
+    it("verifies an organisation's account, and looks only for an expert's account waiting on this validation", async () => {
       const db = getMockDb();
-      db.payoutAccount = { updateMany: jest.fn(async () => ({ count: 1 })) };
+      const findFirst = jest.fn(async () => null);
+      db.payoutAccount = { updateMany: jest.fn(), findFirst };
       db.organizationPayoutAccount = {
         updateMany: jest.fn(async () => ({ count: 1 })),
       };
@@ -198,16 +199,18 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         },
       );
 
-      expect(db.payoutAccount.updateMany).toHaveBeenCalledWith(
+      // The expert's side is scored against the PAN name on the database tier.
+      expect(findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            isVerified: false,
+            pendingValidationId: "fav_123",
+            nameCheck: null,
             razorpayFundAccId: "fa_456",
+            expertProfile: { user: { erasedAt: null } },
           },
-          // The name the account holder typed stays; the bank's registered name is never written over it.
-          data: { isVerified: true },
         }),
       );
+      expect(db.payoutAccount.updateMany).not.toHaveBeenCalled();
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -219,9 +222,13 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       );
     });
 
-    it("marks organization payout account FAILED_VERIFICATION when validation fails with fund_account.id", async () => {
+    it("marks organization payout account FAILED_VERIFICATION when validation fails with fund_account.id, and looks for an expert's account waiting on it", async () => {
       const db = getMockDb();
-      db.payoutAccount = { updateMany: jest.fn(async () => ({ count: 0 })) };
+      const findFirst = jest.fn(async () => null);
+      db.payoutAccount = {
+        updateMany: jest.fn(async () => ({ count: 0 })),
+        findFirst,
+      };
       db.organizationPayoutAccount = {
         updateMany: jest.fn(async () => ({ count: 1 })),
       };
@@ -235,6 +242,16 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         },
       );
 
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            pendingValidationId: "fav_fail",
+            nameCheck: null,
+            razorpayFundAccId: "fa_fail",
+            expertProfile: { user: { erasedAt: null } },
+          },
+        }),
+      );
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith({
         where: {
           status: "PENDING_VERIFICATION",

@@ -7,6 +7,7 @@ import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 import { seedBuyer } from "./harness-host";
 import { classCheckoutInput, seedLateJoinClass } from "./harness-class-series";
+import { expectOpenOrderPayable } from "./harness-open-order";
 import { priorSeatRead as mockPriorSeatRead } from "./harness-edges";
 
 jest.mock("../../../lib/payments/index", () =>
@@ -40,6 +41,7 @@ jest.mock("../../../lib/payments/checkout/occupancy-validate", () => {
 });
 
 import { handleCheckout } from "../../../lib/payments/checkout";
+import { CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE } from "../../../lib/booking/class-enrolment";
 import {
   SEAT_HELD_SESSION_SELECT,
   seatHeldSession,
@@ -65,7 +67,11 @@ async function aboutToStart() {
 const seatOf = (appointmentId: string, userId: string) =>
   prisma.appointmentParticipant.findFirst({
     where: { appointmentId, userId, role: "LEARNER" },
-    select: { sessionsPurchased: true, holdStartedAt: true },
+    select: {
+      sessionsPurchased: true,
+      sessionsSold: true,
+      holdStartedAt: true,
+    },
   });
 
 const ordersOf = (appointmentId: string, userId: string) =>
@@ -90,7 +96,7 @@ it("refuses with a changed price, and sells no seat or order, when session 1 sta
   mockPriorSeatRead.release = until(startsAt);
 
   const refusal = await handleCheckout(
-    classCheckoutInput(cls, `crossing-${randomUUID()}`),
+    await classCheckoutInput(cls, `crossing-${randomUUID()}`),
     buyer.userId,
   ).catch((error: unknown) => error);
 
@@ -100,11 +106,127 @@ it("refuses with a changed price, and sells no seat or order, when session 1 sta
   expect(refusal).toMatchObject({ code: "CLASS_PRICE_CHANGED" });
 });
 
+it("refuses a page that showed both sessions once session 1 has started, sells no seat or order, and sells session 2 to the offer read again", async () => {
+  const { cls, startsAt, buyer } = await aboutToStart();
+  const shownBeforeStart = await classCheckoutInput(
+    cls,
+    `stale-page-${randomUUID()}`,
+  );
+  await until(startsAt)();
+
+  const refusal = await handleCheckout(shownBeforeStart, buyer.userId).catch(
+    (error: unknown) => error,
+  );
+
+  expect(refusal).toMatchObject({
+    code: "CLASS_PRICE_CHANGED",
+    message: CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
+  });
+  expect(await seatOf(cls.appointmentId, buyer.userId)).toBeNull();
+  expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(0);
+
+  await handleCheckout(
+    await classCheckoutInput(cls, `read-again-${randomUUID()}`),
+    buyer.userId,
+  );
+
+  expect(await seatOf(cls.appointmentId, buyer.userId)).toMatchObject({
+    sessionsPurchased: 1,
+    sessionsSold: [2],
+  });
+  expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(1);
+});
+
+it("resumes its open order under a new key that shows the same sessions, and leaves it payable when a request that shows others is refused", async () => {
+  const cls = await seedLateJoinClass(await seedHost(), PRICE);
+  const buyer = await seedBuyer();
+  const first = await classCheckoutInput(cls, `first-${randomUUID()}`);
+  const opened = await handleCheckout(first, buyer.userId);
+
+  const again = await handleCheckout(
+    { ...first, clientIdempotencyKey: `again-${randomUUID()}` },
+    buyer.userId,
+  );
+
+  expect(again).toMatchObject({
+    reused: true,
+    orderId: opened.paymentIntent.id,
+  });
+  expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(1);
+
+  // Session 2 alone is neither the open order's list nor what is on sale.
+  const refusal = await handleCheckout(
+    {
+      ...first,
+      classSessionsShown: [2],
+      clientIdempotencyKey: `other-${randomUUID()}`,
+    },
+    buyer.userId,
+  ).catch((error: unknown) => error);
+
+  expect(refusal).toMatchObject({
+    code: "CLASS_PRICE_CHANGED",
+    message: CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
+  });
+  await expectOpenOrderPayable({
+    appointmentId: cls.appointmentId,
+    userId: buyer.userId,
+    orderId: opened.paymentIntent.id,
+    metadata: {
+      appointmentType: "CLASS",
+      planId: cls.classPlanId,
+      eventId: cls.classId,
+    },
+  });
+  expect(await seatOf(cls.appointmentId, buyer.userId)).toMatchObject({
+    sessionsSold: [1, 2],
+  });
+});
+
+it("refuses the first page's list once session 1 has started and keeps its order, then replaces that order for the offer read again", async () => {
+  const { cls, startsAt, buyer } = await aboutToStart();
+  const first = await classCheckoutInput(cls, `first-${randomUUID()}`);
+  const opened = await handleCheckout(first, buyer.userId);
+  await until(startsAt)();
+  const orderNow = () =>
+    prisma.payment.findFirstOrThrow({
+      where: { appointmentId: cls.appointmentId, userId: buyer.userId },
+      select: { paymentIntent: true, paymentStatus: true },
+    });
+
+  const refusal = await handleCheckout(
+    { ...first, clientIdempotencyKey: `stale-${randomUUID()}` },
+    buyer.userId,
+  ).catch((error: unknown) => error);
+
+  expect(refusal).toMatchObject({ code: "CLASS_PRICE_CHANGED" });
+  expect(await orderNow()).toEqual({
+    paymentIntent: opened.paymentIntent.id,
+    paymentStatus: "PENDING",
+  });
+
+  const replaced = await handleCheckout(
+    await classCheckoutInput(cls, `read-again-${randomUUID()}`),
+    buyer.userId,
+  );
+
+  expect(replaced).not.toHaveProperty("reused");
+  expect(replaced.paymentIntent.id).not.toBe(opened.paymentIntent.id);
+  expect(await orderNow()).toEqual({
+    paymentIntent: replaced.paymentIntent.id,
+    paymentStatus: "PENDING",
+  });
+  expect(await seatOf(cls.appointmentId, buyer.userId)).toMatchObject({
+    sessionsPurchased: 1,
+    sessionsSold: [2],
+  });
+});
+
 it("holds both sessions from the instant it decided on when the read returns before the start", async () => {
   const { cls, startsAt, buyer } = await aboutToStart();
 
   await handleCheckout(
-    classCheckoutInput(cls, `control-${randomUUID()}`),
+    await classCheckoutInput(cls, `control-${randomUUID()}`),
     buyer.userId,
   );
 
@@ -124,7 +246,7 @@ it("a sale decided before the start holds that session even when its payment row
   };
 
   await handleCheckout(
-    classCheckoutInput(cls, `late-row-${randomUUID()}`),
+    await classCheckoutInput(cls, `late-row-${randomUUID()}`),
     buyer.userId,
   );
 

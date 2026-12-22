@@ -1,48 +1,47 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { z } from "zod";
 
-import { Card, CardContent } from "@/components/ui/card";
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { DateRangeInputs } from "@/components/dashboard/backoffice/DateRangeInputs";
+import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { FilterBar, type FilterOption } from "@/components/dashboard/FilterBar";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { Input } from "@/components/ui/input";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import { Button } from "@/components/ui/button";
 import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import type { OpsLogPage } from "@/lib/backoffice/ops-log-types";
+import { useListParams } from "@/hooks/useListParams";
 import {
   readListBody,
   targetRefSchema,
 } from "@/lib/backoffice/money-list-schemas";
-import { OpsLogFiltersSchema, type OpsLogFilters } from "@/schemas/ops-log";
-import { enumLabel } from "@/lib/labels/money-labels";
+import type {
+  OpsLogFilterOptions,
+  OpsLogOperator,
+  OpsLogPage,
+} from "@/lib/backoffice/ops-log-types";
+import { userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { toOperatorWallTime } from "@/lib/time/operator-zone";
+import {
+  isDateOnly,
+  OPS_LOG_FILTER_KEYS,
+  opsLogFiltersFrom,
+  type OpsLogFilters,
+  type OpsLogPreset,
+} from "@/schemas/ops-log";
+
 import { TargetCell } from "./TargetCell";
 
-const FILTERS: {
-  key: keyof OpsLogFilters;
-  label: string;
-  adminOnly?: boolean;
-}[] = [
-  { key: "actorUserId", label: "Actor user id", adminOnly: true },
-  { key: "surface", label: "Surface" },
-  { key: "targetKind", label: "Target kind" },
-  { key: "targetId", label: "Target id" },
-  { key: "action", label: "Action" },
-  { key: "since", label: "Since (YYYY-MM-DD, IST day start, or ISO time)" },
-];
-
-// Entries sorted by key, so the comparison ignores the order filters were set in.
-const filterKey = (filters: OpsLogFilters) =>
-  JSON.stringify(
-    Object.entries(filters).sort(([a], [b]) => a.localeCompare(b)),
-  );
-const sameFilters = (a: OpsLogFilters, b: OpsLogFilters) =>
-  filterKey(a) === filterKey(b);
+const OPS_LOG_ENDPOINT = "/api/admin/ops-actions";
+const ALL = "all";
+const STAFF_REFUNDS: OpsLogPreset = "staff-refunds";
 
 /** The audit route's body; a malformed one takes the error path. */
 export const opsLogPageSchema = z.object({
@@ -70,11 +69,53 @@ export const opsLogPageSchema = z.object({
 });
 type AuditRow = z.infer<typeof opsLogPageSchema>["rows"][number];
 
-async function fetchPage(filters: OpsLogFilters, page: number) {
-  const params = new URLSearchParams({ page: String(page) });
-  for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
-  const res = await fetch(`/api/admin/ops-actions?${params}`);
+/** The filters as the route's query, in one key order so two equal sets compare equal. */
+function filterQueryOf(filters: OpsLogFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const key of OPS_LOG_FILTER_KEYS) {
+    const value = filters[key];
+    if (value) params.set(key, value);
+  }
+  return params;
+}
+
+async function fetchPage(filterQuery: string, page: number) {
+  const params = new URLSearchParams(filterQuery);
+  params.set("page", String(page));
+  const res = await fetch(`${OPS_LOG_ENDPOINT}?${params}`);
   return readListBody(res, opsLogPageSchema, "Failed to load the audit log");
+}
+
+/** The India day a date input shows for a filter that may be a day or an instant. */
+function dayOf(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  return isDateOnly(value) ? value : toOperatorWallTime(value).slice(0, 10);
+}
+
+/** A select's options under its "all" choice; a value the URL carries that the list lacks is still offered. */
+function selectOptions(
+  allLabel: string,
+  options: FilterOption[],
+  current: string | undefined,
+): FilterOption[] {
+  const known = !current || options.some((o) => o.value === current);
+  return [
+    { value: ALL, label: allLabel },
+    ...options,
+    ...(known ? [] : [{ value: current, label: current }]),
+  ];
+}
+
+const asOption = (value: string): FilterOption => ({ value, label: value });
+
+function refundActionsLine(total: number, viewerIsAdmin: boolean): string {
+  const noun = total === 1 ? "refund action" : "refund actions";
+  return `${total.toLocaleString("en-IN")} ${noun} by ${viewerIsAdmin ? "staff" : "you"}`;
+}
+
+function actorLine(row: AuditRow): string {
+  const who = row.actorName ?? row.actorUserId ?? "Deleted user";
+  return `${who} (${userRoleLabel(row.actorRole)})`;
 }
 
 const auditColumns = (basePath: string): ResponsiveColumn<AuditRow>[] => [
@@ -82,18 +123,14 @@ const auditColumns = (basePath: string): ResponsiveColumn<AuditRow>[] => [
     key: "when",
     header: "When",
     primary: true,
+    className: "whitespace-nowrap",
     cell: (r) => <OperatorTime value={r.createdAt} />,
   },
-  {
-    key: "actor",
-    header: "Who",
-    cell: (r) =>
-      `${r.actorName ?? r.actorUserId ?? "Deleted user"} (${enumLabel(r.actorRole)})`,
-  },
+  { key: "actor", header: "Who", cell: actorLine },
   { key: "action", header: "Action", cell: (r) => r.action },
   {
     key: "target",
-    header: "Target",
+    header: "Record",
     cell: (r) => (
       <TargetCell
         kind={r.targetKind}
@@ -107,107 +144,165 @@ const auditColumns = (basePath: string): ResponsiveColumn<AuditRow>[] => [
 ];
 
 /**
- * #1771 K-9 — the console's audit log, newest first, seeded by the server
- * render. Staff see their own rows only; the API enforces it too. The URL's
- * filters seed the inputs, so other tabs can link to a filtered view.
+ * The console's audit log, newest first, with its filters and page in the URL
+ * and the first page seeded by the server render. Staff see their own rows
+ * only; the route enforces it too.
  */
 export function AuditTab({
   initial,
   initialFilters = {},
-}: Readonly<{ initial: OpsLogPage; initialFilters?: OpsLogFilters }>) {
-  // The read scopes by the viewer's ROLE, not the tree (ops-log-read.ts):
-  // an admin in the staff tree still reads every row.
+  options,
+  operators,
+}: Readonly<{
+  initial: OpsLogPage;
+  initialFilters?: OpsLogFilters;
+  /** The actions and record kinds the viewer's rows hold. */
+  options: OpsLogFilterOptions;
+  /** Who the actor filter can name; empty for a viewer who reads only their own rows. */
+  operators: OpsLogOperator[];
+}>) {
+  // The read scopes by the viewer's role, not the tree: an admin in the staff tree still reads every row.
   const { role, basePath } = useBackofficeCapability();
   const viewerIsAdmin = role === "ADMIN";
   const columns = useMemo(() => auditColumns(basePath), [basePath]);
-  const [filters, setFilters] = useState<OpsLogFilters>(initialFilters);
-  const [page, setPage] = useState(1);
-  // Blank filters leave the key, so a cleared filter is the seeded key again.
-  const active = Object.fromEntries(
-    Object.entries(filters).filter(([, v]) => v?.trim()),
-  ) as OpsLogFilters;
-  const pristine = page === 1 && sameFilters(active, initialFilters);
-  // A half-typed date would read as "no rows"; hold the query until it parses.
-  const sinceInvalid = !OpsLogFiltersSchema.shape.since.safeParse(active.since)
-    .success;
-  const { data, error } = useQuery({
-    queryKey: ["money-audit", active, page],
-    queryFn: () => fetchPage(active, page),
-    initialData: pristine ? initial : undefined,
-    initialDataUpdatedAt: pristine
+  const list = useListParams({ filterKeys: OPS_LOG_FILTER_KEYS });
+  const filters = opsLogFiltersFrom((key) => list.filters[key]);
+  const filterParams = filterQueryOf(filters);
+  const filterQuery = filterParams.toString();
+  // The server's page stands in only for the filters and page it was read with.
+  const seeded =
+    list.page === 1 && filterQuery === filterQueryOf(initialFilters).toString();
+  const { data, isError, refetch } = useQuery({
+    queryKey: ["money-audit", filterQuery, list.page],
+    queryFn: () => fetchPage(filterQuery, list.page),
+    initialData: seeded ? initial : undefined,
+    initialDataUpdatedAt: seeded
       ? new Date(initial.fetchedAt).getTime()
       : undefined,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
-    enabled: !sinceInvalid,
   });
+
+  const setFilter = (key: keyof OpsLogFilters, value: string | null) =>
+    list.setFilter(key, value === ALL ? null : value);
+  const presetActive = filters.preset === STAFF_REFUNDS;
+  const filtered = filterParams.size > 0;
+  const staffNote = viewerIsAdmin
+    ? undefined
+    : "You see the actions you took yourself.";
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Audit log"
         description={
-          viewerIsAdmin
-            ? "Operator money and administrative actions across the platform."
-            : "You see the actions you took yourself."
+          presetActive && data
+            ? refundActionsLine(data.total, viewerIsAdmin)
+            : staffNote
         }
       />
-      <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {FILTERS.filter((f) => viewerIsAdmin || !f.adminOnly).map((f) => (
-              <Input
-                key={f.key}
-                aria-label={f.label}
-                placeholder={f.label}
-                value={filters[f.key] ?? ""}
-                aria-invalid={f.key === "since" && sinceInvalid}
-                aria-describedby={
-                  f.key === "since" && sinceInvalid
-                    ? "audit-since-hint"
-                    : undefined
+      <ResponsiveTable<AuditRow>
+        toolbar={
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <FilterBar
+              search={{
+                label: "Search the audit log by record id",
+                placeholder: "Record id",
+                value: filters.targetId ?? "",
+                onChange: (value) => setFilter("targetId", value.trim()),
+              }}
+              selects={[
+                {
+                  key: "action",
+                  label: "Action",
+                  value: filters.action ?? ALL,
+                  options: selectOptions(
+                    "All actions",
+                    options.actions.map(asOption),
+                    filters.action,
+                  ),
+                  onChange: (value) => setFilter("action", value),
+                },
+                {
+                  key: "targetKind",
+                  label: "Record kind",
+                  value: filters.targetKind ?? ALL,
+                  options: selectOptions(
+                    "All record kinds",
+                    options.targetKinds.map(asOption),
+                    filters.targetKind,
+                  ),
+                  onChange: (value) => setFilter("targetKind", value),
+                },
+                ...(viewerIsAdmin
+                  ? [
+                      {
+                        key: "actorUserId",
+                        label: "Operator",
+                        value: filters.actorUserId ?? ALL,
+                        options: selectOptions(
+                          "All operators",
+                          operators.map((o) => ({
+                            value: o.id,
+                            label: o.name ?? o.id,
+                          })),
+                          filters.actorUserId,
+                        ),
+                        onChange: (value: string) =>
+                          setFilter("actorUserId", value),
+                      },
+                    ]
+                  : []),
+              ]}
+              canClear={filtered}
+              onClear={list.clear}
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={presetActive ? "default" : "outline"}
+                aria-pressed={presetActive}
+                onClick={() =>
+                  setFilter("preset", presetActive ? null : STAFF_REFUNDS)
                 }
-                onChange={(e) => {
-                  setPage(1);
-                  setFilters((all) => ({ ...all, [f.key]: e.target.value }));
-                }}
+              >
+                Refunds by staff
+              </Button>
+              <DateRangeInputs
+                value={{ from: dayOf(filters.since), to: dayOf(filters.until) }}
+                onChange={(side, day) =>
+                  setFilter(side === "from" ? "since" : "until", day)
+                }
               />
-            ))}
-          </div>
-          {sinceInvalid ? (
-            <p id="audit-since-hint" className="text-sm text-destructive">
-              Enter Since as a date (YYYY-MM-DD, from the start of that IST day)
-              or an ISO time.
-            </p>
-          ) : null}
-          <ResponsiveTable<AuditRow>
-            columns={columns}
-            rows={sinceInvalid ? [] : (data?.rows ?? [])}
-            getRowId={(r) => r.id}
-            empty={
-              error && !data ? (
-                <p className="py-8 text-center text-sm text-destructive">
-                  The audit log could not load.
-                </p>
-              ) : (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  {sinceInvalid
-                    ? "Finish the Since date to see matching actions."
-                    : "No actions match these filters."}
-                </p>
-              )
-            }
-          />
-          {data && !sinceInvalid && (
-            <TablePagination
-              page={page}
-              pageSize={data.pageSize}
-              total={data.total}
-              onPageChange={setPage}
+            </FilterBar>
+            <ExportCsvButton
+              endpoint={OPS_LOG_ENDPOINT}
+              filters={filterParams}
             />
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        }
+        columns={columns}
+        rows={data?.rows ?? []}
+        getRowId={(r) => r.id}
+        isLoading={!data && !isError}
+        error={isError && !data}
+        onRetry={() => void refetch()}
+        empty={
+          filtered ? (
+            <NoResults onClear={list.clear} />
+          ) : (
+            <EmptyState title="No actions recorded yet" />
+          )
+        }
+      />
+      {data && data.total > 0 && (
+        <TablePagination
+          page={list.page}
+          pageSize={data.pageSize}
+          total={data.total}
+          onPageChange={list.setPage}
+        />
+      )}
     </div>
   );
 }

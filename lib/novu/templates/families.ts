@@ -1,6 +1,7 @@
 /**
- * The Novu plan caps an environment at 20 workflows and the app has 108 events,
- * so each Novu workflow is a FAMILY — one per audience-and-opt-out — and the
+ * The Novu plan caps the workflows per environment (billing-guardrails novu
+ * reference) far below the app's 109 events, so each Novu workflow is a
+ * FAMILY — one per audience-and-opt-out — and the
  * event travels as `payload.event`. The app still triggers by event id; the
  * wire layer (`toWire`) maps it to the family.
  *
@@ -82,7 +83,8 @@ const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
     "What a session produced: session recordings and shared documents, and uploads that did not finish.",
   payment: "The payer's money going out.",
   refund: "Money contested or coming back; consultant and ops.",
-  payout: "The consultant's earnings leaving for their bank.",
+  payout:
+    "The consultant's earnings becoming available and leaving for their bank.",
   referral: "Referral credits earned and granted.",
   subscription: "Subscription lifecycle.",
   trial: "Free-trial lifecycle.",
@@ -150,6 +152,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "dispute-updated": "refund",
   "dispute-resolved": "refund",
 
+  "earnings-available": "payout",
   "payout-processed": "payout",
   "payout-failed": "payout",
   "payout-clawback": "payout",

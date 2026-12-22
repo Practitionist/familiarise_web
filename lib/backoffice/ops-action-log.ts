@@ -18,23 +18,15 @@ import prisma, { type Tx } from "@/lib/prisma";
 import type { Session } from "@/lib/auth";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { requireFreshSession } from "@/lib/auth/step-up";
-import {
-  hasBackofficePermission,
-  type BackofficeSurface,
-} from "@/lib/auth/backoffice-permissions";
+import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import { reportSentryError } from "@/lib/observability/report";
 import { scheduleAfter } from "@/lib/api/after-safe";
-import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
-import { UserRoleEnum } from "@/schemas/user";
-import { OpsRefusal, refusalCode, refusalResponse } from "./ops-refusal";
+import { CSV_EXPORT_ROW_CAP } from "./csv-export";
+import { refusalCode, refusalResponse } from "./ops-refusal";
+import { OpsRefusal } from "./ops-refusal-error";
 import { opsReasonSchema } from "./ops-reason";
-import {
-  markProposalExecuted,
-  openProposal,
-  requiresSecondApprover,
-} from "./ops-proposals";
 import { newId } from "@/lib/ids/new-id";
 
 export interface OpsActionInput {
@@ -87,17 +79,63 @@ export function opsActorOf(session: Session): OpsActor {
   };
 }
 
+/** The back-office lists that export as CSV, and the record kind each export's audit row names. */
+const CSV_EXPORT_TARGET_KIND = {
+  payments: "PaymentsExport",
+  refunds: "RefundsExport",
+  disputes: "DisputesExport",
+  payouts: "PayoutsExport",
+  invoices: "InvoicesExport",
+  tds: "TdsExport",
+  auditLog: "AuditLogExport",
+} as const;
+
+export interface CsvExportAudit {
+  actor: OpsActor;
+  /** The surface the list's route is gated on. */
+  surface: BackofficeSurface;
+  list: keyof typeof CSV_EXPORT_TARGET_KIND;
+  /** Statuses, tabs, dates and ids as given. A search term may be an email or a phone number: pass only whether one was applied. */
+  filters: Prisma.InputJsonObject;
+  /** Rows read for the file; it holds at most `CSV_EXPORT_ROW_CAP` of them. */
+  rowsRead: number;
+  /** For a list whose read is capped before its rows are counted: the file is incomplete. */
+  truncated?: boolean;
+}
+
+/**
+ * The one audit row a CSV export leaves. A route awaits it before it answers
+ * the file, so an export that cannot be recorded sends none.
+ */
+export async function recordCsvExport(input: CsvExportAudit): Promise<void> {
+  const pastRowCap = input.rowsRead > CSV_EXPORT_ROW_CAP;
+  await recordOpsAction(prisma, {
+    actorUserId: input.actor.userId,
+    actorRole: input.actor.role,
+    surface: input.surface,
+    action: `${input.list}.export`,
+    targetKind: CSV_EXPORT_TARGET_KIND[input.list],
+    targetId: "csv",
+    reason: "CSV export",
+    after: {
+      filters: input.filters,
+      rows: pastRowCap ? CSV_EXPORT_ROW_CAP : input.rowsRead,
+      truncated: pastRowCap || input.truncated === true,
+    },
+  });
+}
+
 export interface OpsDoorContext<B> {
   body: B & { reason: string };
   actor: OpsActor;
   params: Record<string, string>;
   /** The audit row's id, known up front so a refund can key on `ops:<id>`. */
   opsActionId: string;
-  /** What the second-approver check cleared: the price of a request run unheld, or the amount a second admin approved; absent when unbounded. */
+  /** What the door's `price` cleared before the run; absent on a door without one. */
   priced?: PricedRequest;
 }
 
-/** A door's second-approver price; a replay of a request already carried out moves nothing. */
+/** What a request moves, priced before the run; a replay of a request already carried out moves nothing. */
 export type PricedRequest = { amountPaise: number; replay: boolean };
 
 export interface OpsDoorResult {
@@ -140,22 +178,20 @@ type OpsRouteHandler = (
   route: RouteContext,
 ) => Promise<NextResponse>;
 
-/** F10: a door whose amount can exceed the threshold names how to price and target it. */
-export interface SecondApprover<B> {
-  /** The door's route; the approve door dispatches a stored proposal on it. */
-  route: string;
-  target: (ctx: OpsDoorContext<B>) => { kind: string; id: string };
-  /** What the door would move, in paise (Infinity when unbounded), or a priced replay. */
-  amountPaise: (
+interface OpsActionOptions<B> {
+  /**
+   * IAM and money doors also need a session re-authenticated within 15 minutes. A door only some of whose
+   * bodies need it decides from the parsed body, still before the precheck and any audit row.
+   */
+  stepUp?: boolean | ((ctx: { body: B; actor: OpsActor }) => boolean);
+  /**
+   * Prices the request after the precheck, before any audit row; the run reads it as
+   * `ctx.priced` and sends no more. A refusal it throws is the answer.
+   */
+  price?: (
     body: B & { reason: string },
     ctx: OpsDoorContext<B>,
   ) => number | PricedRequest | Promise<number | PricedRequest>;
-}
-
-interface OpsActionOptions<B> {
-  /** IAM and money doors also need a session re-authenticated within 15 minutes. */
-  stepUp?: boolean;
-  secondApprover?: SecondApprover<B>;
   /** Refuses a body naming a key the door does not take; otherwise the key is dropped. */
   strictBody?: boolean;
   /** A tx door whose reads decide its write runs Serializable, retried on a conflict. */
@@ -166,10 +202,14 @@ interface OpsActionOptions<B> {
   precheck?: (ctx: {
     body: B & { reason: string };
     actor: OpsActor;
+    params: Record<string, string>;
   }) => Promise<void>;
-  /** Old body key → current key, applied only to a stored proposal's body before its replay re-parses it. */
-  renamedBodyKeys?: Readonly<Record<string, keyof B & string>>;
+  /** Whether this body must carry a reason; a body that need not, and sends none, is logged with NO_REASON_GIVEN. Absent: every body must. */
+  reasonRequired?: (body: B) => boolean;
 }
+
+/** The audit row's reason when a door did not require one and none was sent. */
+export const NO_REASON_GIVEN = "No reason given";
 
 const SERIALIZABLE_TX = {
   isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -177,104 +217,58 @@ const SERIALIZABLE_TX = {
   timeout: 15_000,
 } as const;
 
-/** A proposal another ADMIN approved, replayed through its own door. */
-export interface ApprovedProposal {
-  id: string;
-  action: string;
-  requestBody: Prisma.JsonValue;
-  routeParams: Prisma.JsonValue;
-  proposedById: string | null;
-  /** The amount the approver cleared, in paise; null when unbounded. */
-  amountPaise: number | null;
-}
-
-export interface ProposableOpsDoor {
-  proposalRoute: string;
-  executeApproved: (input: {
-    proposal: ApprovedProposal;
-    actor: OpsActor;
-  }) => Promise<{ opsActionId: string; response: Record<string, unknown> }>;
-}
-
 type Body<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
 type Door<B> = TxDoor<B> | GatewayDoor<B>;
-
-const routeParamsSchema = z.record(z.string(), z.string());
 
 /**
  * The route shell every console door shares: the surface gate, a Zod body
  * with a required `reason`, the handler, the audit row, and typed refusals.
- * With `secondApprover`, an amount above the threshold is held for another ADMIN.
+ * The acting operator's call is final; no door waits for a second operator.
  */
-export function withOpsAction<S extends z.ZodRawShape>(
-  surface: BackofficeSurface,
-  actionOf: string | ((body: Body<S>) => string),
-  shape: S,
-  door: Door<Body<S>>,
-  options: OpsActionOptions<Body<S>> & {
-    secondApprover: SecondApprover<Body<S>>;
-  },
-): OpsRouteHandler & ProposableOpsDoor;
 export function withOpsAction<S extends z.ZodRawShape>(
   surface: BackofficeSurface,
   /** A fixed name, or one read off the body (approve vs reject). */
   actionOf: string | ((body: Body<S>) => string),
   shape: S,
   door: Door<Body<S>>,
-  options?: OpsActionOptions<Body<S>>,
-): OpsRouteHandler;
-export function withOpsAction<S extends z.ZodRawShape>(
-  surface: BackofficeSurface,
-  actionOf: string | ((body: Body<S>) => string),
-  shape: S,
-  door: Door<Body<S>>,
   options: OpsActionOptions<Body<S>> = {},
-): OpsRouteHandler | (OpsRouteHandler & ProposableOpsDoor) {
+): OpsRouteHandler {
   const base = z.object(shape).extend({ reason: opsReasonSchema });
   const schema = options.strictBody ? base.strict() : base;
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>
     typeof actionOf === "string" ? actionOf : actionOf(body);
 
-  /** Runs the door and writes its audit row; a replayed proposal is linked and marked EXECUTED. */
-  const execute = async (
-    ctx: Ctx,
-    action: string,
-    proposal?: ApprovedProposal,
-  ): Promise<OpsDoorResult> => {
-    const link = proposal
-      ? { proposalId: proposal.id, proposedById: proposal.proposedById }
-      : null;
-    const row = (r: OpsDoorResult, after?: Prisma.InputJsonValue) => {
-      const base = after ?? r.after;
-      return {
-        id: ctx.opsActionId,
-        actorUserId: ctx.actor.userId,
-        actorRole: ctx.actor.role,
-        surface,
-        action,
-        targetKind: r.target.kind,
-        targetId: r.target.id,
-        reason: ctx.body.reason,
-        before: r.before,
-        after: link ? { ...(isJsonObject(base) ? base : {}), ...link } : base,
-        correlationId: r.correlationId,
-      };
-    };
+  /** Adds NO_REASON_GIVEN to a body that sends no reason and need not; a reason that is sent is left for the schema to judge. */
+  const withDefaultReason = (raw: unknown): unknown => {
+    if (!options.reasonRequired || !isJsonObject(raw) || "reason" in raw) {
+      return raw;
+    }
+    const body = z.object(shape).safeParse(raw);
+    if (!body.success || options.reasonRequired(body.data)) return raw;
+    return { ...raw, reason: NO_REASON_GIVEN };
+  };
+
+  /** Runs the door and writes its audit row. */
+  const execute = async (ctx: Ctx, action: string): Promise<OpsDoorResult> => {
+    const row = (r: OpsDoorResult, after?: Prisma.InputJsonValue) => ({
+      id: ctx.opsActionId,
+      actorUserId: ctx.actor.userId,
+      actorRole: ctx.actor.role,
+      surface,
+      action,
+      targetKind: r.target.kind,
+      targetId: r.target.id,
+      reason: ctx.body.reason,
+      before: r.before,
+      after: after ?? r.after,
+      correlationId: r.correlationId,
+    });
     let result: OpsDoorResult;
     if (door.mode === "tx") {
       const work = async (tx: Tx) => {
         const r = await door.run(tx, ctx);
         await recordOpsAction(tx, row(r));
-        if (
-          proposal &&
-          (await markProposalExecuted(tx, proposal.id, ctx.opsActionId)) !== 1
-        ) {
-          throw new OpsRefusal(
-            "PROPOSAL_DECIDED",
-            "This proposal is no longer approved.",
-          );
-        }
         return r;
       };
       const commit = (renew: () => Promise<void>) =>
@@ -290,13 +284,6 @@ export function withOpsAction<S extends z.ZodRawShape>(
         : await commit(async () => undefined);
     } else {
       result = await runGatewayDoor(door, ctx, row);
-      // The money already moved; a lost EXECUTED mark pages rather than failing the answer.
-      if (proposal) {
-        await markProposalExecuted(prisma, proposal.id, ctx.opsActionId).catch(
-          (err: unknown) =>
-            reportSentryError(err, { subsystem: "admin", op: "ops-proposal" }),
-        );
-      }
     }
     if (result.afterCommit) {
       void scheduleAfter(result.afterCommit, `ops:${action}`);
@@ -321,11 +308,13 @@ export function withOpsAction<S extends z.ZodRawShape>(
   const handler: OpsRouteHandler = async (req, route) => {
     const auth = await requireBackofficeSurface(surface, { expectUser: true });
     if (auth.error) return auth.error;
-    if (options.stepUp) {
+    if (options.stepUp === true) {
       const stale = requireFreshSession(auth.session);
       if (stale) return stale;
     }
-    const parsed = schema.safeParse(await req.json().catch(() => ({})));
+    const parsed = schema.safeParse(
+      withDefaultReason(await req.json().catch(() => ({}))),
+    );
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -342,28 +331,19 @@ export function withOpsAction<S extends z.ZodRawShape>(
         ((await route?.params) as Record<string, string> | undefined) ?? {},
       opsActionId: newId(),
     };
+    if (typeof options.stepUp === "function" && options.stepUp(ctx)) {
+      const stale = requireFreshSession(auth.session);
+      if (stale) return stale;
+    }
     const action = actionFor(ctx.body);
     try {
       await options.precheck?.(ctx);
-      if (options.secondApprover) {
-        const held = await proposeIfRequired(
-          options.secondApprover,
-          surface,
-          action,
-          ctx,
-        );
-        if ("proposal" in held) {
-          return NextResponse.json(
-            {
-              proposalId: held.proposal.id,
-              status: "PROPOSED",
-              expiresAt: held.proposal.expiresAt.toISOString(),
-              opsActionId: ctx.opsActionId,
-            },
-            { status: 202 },
-          );
-        }
-        ctx.priced = held.priced;
+      if (options.price) {
+        const price = await options.price(ctx.body, ctx);
+        ctx.priced =
+          typeof price === "number"
+            ? { amountPaise: price, replay: false }
+            : price;
       }
       const result = await execute(ctx, action);
       return NextResponse.json(
@@ -375,116 +355,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
     }
   };
 
-  const secondApprover = options.secondApprover;
-  if (!secondApprover) return handler;
-  const executeApproved: ProposableOpsDoor["executeApproved"] = async ({
-    proposal,
-    actor,
-  }) => {
-    const role = UserRoleEnum.safeParse(actor.role);
-    if (!role.success || !hasBackofficePermission(role.data, surface)) {
-      throw new OpsRefusal(
-        "FORBIDDEN",
-        "You cannot run this action yourself, so you cannot approve it.",
-        403,
-      );
-    }
-    const body = schema.safeParse(
-      withRenamedKeys(proposal.requestBody, options.renamedBodyKeys),
-    );
-    const params = routeParamsSchema.safeParse(proposal.routeParams);
-    if (!body.success || !params.success) {
-      throw new OpsRefusal(
-        "PROPOSAL_INVALID",
-        "This proposal's stored request no longer validates; propose it again.",
-      );
-    }
-    const ctx: Ctx = {
-      body: body.data as Body<S> & { reason: string },
-      actor,
-      params: params.data,
-      opsActionId: newId(),
-      // A replay prices at 0 and is never held, so an approved amount is never a replay.
-      ...(proposal.amountPaise === null
-        ? {}
-        : { priced: { amountPaise: proposal.amountPaise, replay: false } }),
-    };
-    const action = actionFor(ctx.body);
-    await options.precheck?.(ctx);
-    if (action !== proposal.action) {
-      throw new OpsRefusal(
-        "PROPOSAL_INVALID",
-        "This proposal's stored request names a different action.",
-      );
-    }
-    const result = await execute(ctx, action, proposal);
-    return { opsActionId: ctx.opsActionId, response: result.response };
-  };
-  return Object.assign(handler, {
-    proposalRoute: secondApprover.route,
-    executeApproved,
-  });
-}
-
-/** Holds the door as a PROPOSED row when F10 needs a second ADMIN; otherwise answers how it was priced. */
-async function proposeIfRequired<B>(
-  secondApprover: SecondApprover<B>,
-  surface: BackofficeSurface,
-  action: string,
-  ctx: OpsDoorContext<B>,
-): Promise<
-  { proposal: { id: string; expiresAt: Date } } | { priced: PricedRequest }
-> {
-  const price = await secondApprover.amountPaise(ctx.body, ctx);
-  const priced =
-    typeof price === "number" ? { amountPaise: price, replay: false } : price;
-  const { amountPaise } = priced;
-  if (!(await requiresSecondApprover(prisma, amountPaise))) return { priced };
-  const target = secondApprover.target(ctx);
-  // A JSON round-trip, not a clone: the row holds exactly what the replay re-parses.
-  const requestBody: Prisma.InputJsonValue = JSON.parse(
-    JSON.stringify(ctx.body),
-  );
-  try {
-    const proposal = await prisma.$transaction(async (tx) => {
-      const opened = await openProposal(tx, {
-        action,
-        route: secondApprover.route,
-        target,
-        amountPaise,
-        requestBody,
-        routeParams: ctx.params,
-        proposedById: ctx.actor.userId,
-        reason: ctx.body.reason,
-        now: new Date(),
-      });
-      await recordOpsAction(tx, {
-        id: ctx.opsActionId,
-        actorUserId: ctx.actor.userId,
-        actorRole: ctx.actor.role,
-        surface,
-        action: "ops-proposal.propose",
-        targetKind: target.kind,
-        targetId: target.id,
-        reason: ctx.body.reason,
-        after: {
-          proposalId: opened.id,
-          action,
-          amountPaise: Number.isFinite(amountPaise) ? amountPaise : null,
-        },
-      });
-      return opened;
-    });
-    return { proposal };
-  } catch (err) {
-    if (isUniqueViolation(err)) {
-      throw new OpsRefusal(
-        "PROPOSAL_PENDING",
-        "This action is already waiting for a second admin's approval.",
-      );
-    }
-    throw err;
-  }
+  return handler;
 }
 
 async function runGatewayDoor<B>(
@@ -525,7 +396,11 @@ async function runGatewayDoor<B>(
     await settle(
       row(
         { target, response: {} },
-        { status: "FAILED", code: refusalCode(err) },
+        {
+          status: "FAILED",
+          code: refusalCode(err),
+          ...(err instanceof OpsRefusal ? err.auditAfter : undefined),
+        },
       ),
     ).catch((logErr: unknown) =>
       reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
@@ -541,21 +416,6 @@ async function runGatewayDoor<B>(
     reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
   );
   return result;
-}
-
-/** Moves each old key's value (null included) to its current key unless the body already names it. */
-function withRenamedKeys(
-  stored: Prisma.JsonValue,
-  renames: Readonly<Record<string, string>> | undefined,
-): unknown {
-  if (!renames || !isJsonObject(stored)) return stored;
-  const body: Record<string, unknown> = { ...stored };
-  for (const [oldKey, newKey] of Object.entries(renames)) {
-    if (!(oldKey in body)) continue;
-    if (!(newKey in body)) body[newKey] = body[oldKey];
-    delete body[oldKey];
-  }
-  return body;
 }
 
 function isJsonObject(v: unknown): v is Prisma.InputJsonObject {

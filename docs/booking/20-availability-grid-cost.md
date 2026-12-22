@@ -76,8 +76,11 @@ re-demand from every open calendar for that consultant, all serialised on a
 pool of one. `MARKER_VERSION` (`lib/scheduling/availabilityGridMarker.ts`)
 is folded into the ETag alongside the tuple, so a client holding a tag from an
 older shape can never collide with the new shape's tag. The version moves
-whenever the tuple's shape changes: window scoping was `av3`, and it is `av5`
-today, the version that added the seat arm described under "The change marker".
+whenever the tuple's or the body's shape changes: window scoping was `av3`, the
+seat arm described under "The change marker" was `av5`, the two host-only cell
+flags (`outsidePublishedHours`, `onHold`) on a detail viewer's body were `av6`,
+and it is `av7` today, the version that counts a draft's confirmed sessions as
+busy and adds `draft` to a detail viewer's booking entry.
 
 ## A conditional GET that computes the right tag and still never 304s (#1723)
 
@@ -220,7 +223,7 @@ accepted co-hosts'), so a host may land a session on the time it already holds,
 and it paints the event's ACCEPTED co-hosts' busy time as busy. A free cell
 outside a co-host's published hours is flagged `outsideCoHostHours` and labelled
 (with the co-host's first name when exactly one is known). It cannot be picked,
-because the allocator refuses a webinar or class time a co-host has not published. Anyone else sending the same parameters still sees the event's
+because the allocator refuses a webinar or class time a co-host has not published, whether or not the host sets `override`: the override waives the host's own published hours only. Anyone else sending the same parameters still sees the event's
 sessions as busy. The excluded appointment id is appended to the ETag input
 (`excludedAppointmentId` in `lib/scheduling/availabilityGridMarker.ts`) only
 when it is set, so every other request keeps its tag. The single-session picker
@@ -228,6 +231,31 @@ when it is set, so every other request keeps its tag. The single-session picker
 and the class pattern scheduler send the event through
 `lib/scheduling/use-availability-window.ts`, so their grids carry this
 behaviour.
+
+Those two pickers let a host place a session outside the host's own hours, where
+the grid has no cell to flag. They send `coHostClosed=1`, and the answer then
+also carries each unbroken stretch some co-host has not published, as one entry
+with `outsideCoHostHours` and `hostClosed`. The pickers show such a time as
+"Outside a co-host's hours" and never let it be picked. For example, a host
+publishes 09:00 to noon and the co-host 10:00 to 14:00: 09:00 cannot be picked,
+12:30 can (the host waives their own hours) and 13:30 for an hour cannot. The
+move's write asks the same question again (`findWindowOutsideCohostHours`), so a
+picker left open while the co-host removes hours is refused. The calendar grid
+does not send the parameter, and its answer is unchanged.
+
+### A host planning their class again
+
+The weekly pattern form (`ClassPatternScheduler`) in its schedule mode replaces
+every saved session of an unsold or draft class, and the allocator's conflict
+read leaves the class's own appointment out for that save. The form's preview
+asks the grid the same question: it sends `replan=1` with the `classId` when the
+class already has sessions, and for the consultant who owns the class the route
+leaves that appointment out of the busy time exactly as it does for a move. The
+lead time is not touched: `replan=1` is not a purpose, so the cells keep the
+lead of whatever `purpose` the request names (a move's `purpose=reschedule`
+would have painted the 24-hour notice a new plan does not owe). Anyone else
+sending it still sees the sessions busy. The calendar view never sends it: a
+pick there adds to the saved sessions, so they stay busy to it.
 
 ### What the marker does not cover
 
@@ -308,3 +336,7 @@ removes outright. A read model would also introduce a second source of truth
 for occupancy that must be kept in step with every booking write, which is
 exactly the kind of machinery worth deferring until a load measurement demands
 it. Revisit under #874 when capacity work provides one.
+
+## Deprecated & Superseded Approaches
+
+- **Pickers that dropped the co-host flag.** The single-time picker and the class pattern form read only whether a cell was booked, so a time a co-host had not published read "Open".

@@ -9,7 +9,6 @@ import * as React from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { TConsultantProfile } from "@/types/consultant";
-import { consultantPublicApiSchema } from "@/lib/data/consultant-public";
 import {
   AVAILABILITY_CHANGED,
   consultantSettingsSaveSchema,
@@ -33,48 +32,14 @@ import {
   useConsultantSettingsForm,
 } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-consultant-settings-form";
 import { ConsultantSettingsLoader } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/ConsultantSettingsLoader";
+import {
+  jsonResponse as json,
+  ownerRead,
+  ownerReadCustom,
+} from "../fixtures/consultant-owner-read";
 
 const LOADED = "a".repeat(64);
 const LATEST = "b".repeat(64);
-const DOMAIN = "6f1d8a52-3b8e-4c34-9a55-0b6f3d1c2e10";
-
-/** The owner GET's `data` as the browser receives it (JSON, dates as strings). */
-function ownerRead(
-  digest: string,
-  window: { start: number; end: number },
-): TConsultantProfile {
-  const row = {
-    id: "cp-1",
-    userId: "u-1",
-    domainId: DOMAIN,
-    description: "Coach",
-    experience: 5,
-    scheduleType: "WEEKLY",
-    domain: { id: DOMAIN, name: "Careers" },
-    subDomains: [],
-    tags: [],
-    user: { id: "u-1", timezone: "Asia/Kolkata", linkedinUrl: null },
-    availabilityWindowsWeekly: [
-      {
-        id: "w-1",
-        expertProfileId: "cp-1",
-        timezone: "Asia/Kolkata",
-        localStartDay: "TUESDAY",
-        localEndDay: "TUESDAY",
-        localStartMinutes: window.start,
-        localEndMinutes: window.end,
-        startDay: "TUESDAY",
-        endDay: "TUESDAY",
-        startTimeUtc: window.start - 330,
-        endTimeUtc: window.end - 330,
-        utcOffsetMinutes: 330,
-      },
-    ],
-    availabilityWindowsCustom: [],
-    availabilityDigest: digest,
-  };
-  return JSON.parse(JSON.stringify(consultantPublicApiSchema.parse(row)));
-}
 
 const loaded = ownerRead(LOADED, { start: 600, end: 720 });
 const latest = ownerRead(LATEST, { start: 1080, end: 1200 });
@@ -105,15 +70,6 @@ const HOURS_CHANGED_409 = {
     code: AVAILABILITY_CHANGED.code,
   },
 };
-
-/** The parts of a fetch Response the hook reads; jsdom has no Response. */
-const json = (status: number, body: unknown) =>
-  ({
-    ok: status >= 200 && status < 300,
-    status,
-    headers: new Headers({ "Content-Type": "application/json" }),
-    json: async () => body,
-  }) as unknown as Response;
 
 beforeEach(() => {
   calls = [];
@@ -150,12 +106,15 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 
-function renderForm(options: Parameters<typeof useConsultantSettingsForm>[1]) {
+function renderForm(
+  options: Parameters<typeof useConsultantSettingsForm>[1],
+  profile: TConsultantProfile = loaded,
+) {
   const client = new QueryClient();
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return renderHook(() => useConsultantSettingsForm(loaded, options), {
+  return renderHook(() => useConsultantSettingsForm(profile, options), {
     wrapper,
   });
 }
@@ -621,4 +580,38 @@ it("a save whose follow-up read fails keeps saving blocked until the saved hours
   await waitFor(() => expect(form.result.current.saveBlockedReason).toBeNull());
   const availability = await nextSaveSends(form);
   expect(availability?.digest).toBe(LATEST);
+});
+
+it("a save refused over one custom date names its date and time, not its place in the list", async () => {
+  const customLoaded = ownerReadCustom(LOADED, [
+    {
+      startsAt: "2099-01-06T10:00:00.000Z",
+      endsAt: "2099-01-06T12:00:00.000Z",
+    },
+  ]);
+  saveAnswer = {
+    status: 400,
+    body: { error: "Window 1 has already ended", code: "PAST", index: 0 },
+  };
+  const form = renderForm({ scheduleSwitch: true, hours: true }, customLoaded);
+  await waitFor(() =>
+    expect(Object.keys(form.result.current.customSlots)).toHaveLength(1),
+  );
+
+  await submit(form);
+
+  const sent = consultantSettingsSaveSchema.parse(puts().at(-1)?.body)
+    .availability?.availabilityWindowsCustom;
+  expect(sent).toHaveLength(1);
+  const day = new Date(sent![0].startsAt).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+  const said = toastsSaid().at(-1);
+  expect(said).toMatch(
+    / has already ended\. Remove it or pick a later time\.$/,
+  );
+  expect(said).toContain(`${day}, `);
+  expect(said).not.toMatch(/Window \d/);
 });

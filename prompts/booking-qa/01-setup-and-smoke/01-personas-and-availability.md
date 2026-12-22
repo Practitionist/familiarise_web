@@ -119,7 +119,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 **Expect:**
 
-- UI: no "Weekly hours kept in …" alert once the rows are in New York. If the browser runs in IST, a second alert says "You're viewing in Asia/Calcutta (or Asia/Kolkata); your schedule is in America/New_York." That's correct.
+- UI: no "Weekly hours kept in …" alert once the rows are in New York. If the browser runs in IST, the zone line ends "This is your account's time zone." and a second alert says "You're viewing in Asia/Calcutta (or Asia/Kolkata); your schedule is in America/New_York." That's correct.
 - API: `POST /api/scheduling/availability/weekly/zone` → 200 with `data.converted` (only if step 3 ran); `PUT /api/user/consultants/[cid]` → 200.
 - DB (R-02): 5 rows, `timezone = 'America/New_York'`, `localStartMinutes = 540`, `localEndMinutes = 1020`. The UTC columns reflect the save probe date's offset (the editor's 1970-01-01 probe, so EST −300): `startTimeUtc = 840` (14:00Z). Readers ignore the UTC columns; record them anyway. `User.timezone = 'America/New_York'`.
 
@@ -143,14 +143,14 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 2. Open `/dashboard/consultant/[H4 cid]/availability`, "Weekly Recurring". Add Monday 10:00–12:00. Save.
 3. Read the toast and the network response.
 4. Select "Custom Schedule". If it's disabled, read the "Schedule Type Locked" alert and stop (BLOCKED: H4 has active appointments; list them).
-5. In the month calendar, click D, D+1, D+2, D+3, D+4, D+5 (Mon–Sat). For each date add a row by typing **10:00–12:00**. Watch the inputs: they should snap to 10:15–12:15 local (= 04:30Z–06:30Z, on the UTC grid).
+5. In the month calendar, click D, D+1, D+2, D+3, D+4, D+5 (Mon–Sat). For each date add a row by typing **10:00–12:00**. The zone line reads "Dates and times are in Asia/Kathmandu." (H4's account zone; the browser's zone does not matter). Watch the inputs: once both times are typed they move to 10:15–12:15 and a line under the row reads "Moved to 10:15–12:15 so it starts on the half-hour booking grid." Each row is stored as 04:30Z–06:30Z.
 6. On D+5 only, add a second row and type 10:00–12:00 again. Read the inputs and any message.
 7. Delete the second D+5 row, save, reload.
 
 **Expect:**
 
 - Step 3: the save is refused with HTTP 400 and code `ZONE`; the toast quotes the server sentence "Weekly hours can't be published in Asia/Kathmandu yet: its UTC+05:45 offset puts every local hour off the 30-minute booking grid. Use date-specific availability instead." If the toast is blank, generic, or the save succeeds, that's a FAIL. If it saves, run R-02 and report what was stored.
-- Step 6: the editor snaps the row forward onto the UTC grid as you type (`normaliseSlotToSchedulingGrid`, same shift for both ends): 10:00–12:00 becomes **10:15–12:15** in the inputs before you save. That would now duplicate the first D+5 row, so expect "Slots cannot overlap" on it. Record whether anything tells H4 *why* the time changed. A silent snap is a MISSED-OPPORTUNITY (P2). If the input keeps 10:00 and the server answers 400 `GRID` ("Window N: times must start on the hour or half hour — …"), quote it and note that from H4's point of view 10:00 *is* on the hour (FALSE-INFO, P2).
+- Step 6: the editor snaps the row forward onto the UTC grid as you type (`normaliseSlotToSchedulingGrid`, same shift for both ends, with Kathmandu's offset on that date): 10:00–12:00 becomes **10:15–12:15** in the inputs before you save, with the "Moved to 10:15–12:15 …" line. That duplicates the first D+5 row, so expect "Slots cannot overlap" on it. If the input keeps 10:00, or the row reads something else after the reload in step 7, that is a FAIL (P2): the editor must show the time that is saved.
 - Step 7: "Settings updated". DB: `scheduleType = 'CUSTOM'`; 6 `AvailabilityWindowCustom` rows, each `startsAt` at 04:30Z and `endsAt` at 06:30Z on its date. Custom rows on consecutive dates don't touch, so none coalesce.
 
 **Cross-check:** as B1 (IST) on `/explore/experts/[H4 cid]`, D's times show 10:00–11:00 IST starts (04:30Z = 10:00 IST). As H4 the same cells read 10:15–12:15 NPT.
@@ -159,7 +159,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 - Record this as **DOC-DRIFT** against `_shared/personas-and-fixtures.md` F-AV4 and tell the coordinator the fixture now reads "custom, D…D+5, 10:15–12:15 NPT".
 - Does the editor itself warn before save that Kathmandu can't hold weekly hours, or only after the round trip? A pre-save hint is a MISSED-OPPORTUNITY if absent.
-- The custom calendar lists dates with `toLocaleDateString("en-US")` from the browser zone. With the browser in a zone behind UTC, check the date labels don't shift by a day.
+- The custom calendar's dates are plain dates in the schedule's zone, not the browser's. With the browser in a zone behind UTC, check the date labels, the month shown and which day reads "in the past" follow Kathmandu, not the browser.
 - "N date(s) configured" copy: note the "(s)".
 
 ## S-06 — Availability editor refusals worth knowing before anything else

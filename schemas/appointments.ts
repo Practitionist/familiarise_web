@@ -5,7 +5,7 @@ import { CancellationReasonEnum } from "./enums";
 export const CancelAppointmentSchema = z.object({
   reason: CancellationReasonEnum.optional(),
   notes: z.string().optional(),
-  /** The refund the dialog showed; a different server quote answers 409. Optional for N-1 clients. */
+  /** The refund the dialog showed; a different server quote answers 409, as does its absence on a paid 1:1 booking or plan. */
   expectedRefundPaise: z.number().int().nonnegative().optional(),
   /** The credits rail's all-or-nothing answer the dialog showed. */
   expectedCreditRestoresInFull: z.boolean().optional(),
@@ -13,9 +13,9 @@ export const CancelAppointmentSchema = z.object({
   expectedPaid: z.boolean().optional(),
 });
 
-/** The 409 a cancel answers when its quote no longer matches the one the dialog showed. */
+/** The 409 a cancel answers when the click confirmed another refund than its quote, or none. */
 export const RefundQuoteChangedSchema = z.object({
-  code: z.literal("REFUND_QUOTE_CHANGED"),
+  code: z.enum(["REFUND_QUOTE_CHANGED", "REFUND_QUOTE_REQUIRED"]),
   refundPaise: z.number(),
   refundPct: z.number(),
   creditRestoresInFull: z.boolean(),
@@ -88,6 +88,12 @@ export const RescheduleSlotIdsSchema = z
 /** Returning one subscription session to the plan; the path names the session, so the body carries nothing. */
 export const SessionReturnSchema = z.object({}).strict();
 
+/** The expert dropping one plan session back to the plan: whether the confirm they saw named a strike. */
+export const SessionDropSchema = z
+  .object({ acceptsStrike: z.boolean() })
+  .strict();
+export type SessionDropBody = z.infer<typeof SessionDropSchema>;
+
 /** A free rebook of an incident-voided 1:1: the new start; its length is the voided session's. */
 export const IncidentRebookSchema = z
   .object({ startsAt: z.string().datetime({ offset: true }) })
@@ -141,6 +147,9 @@ const CancelRefundQuoteSchema = z.object({
   creditReturnNeedsReview: z.boolean().optional(),
   /** Whether a captured payment funds the 1:1 booking; echoed back with the click. */
   expectedPaid: z.boolean().optional(),
+  /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
+  outageSessions: z.number().optional(),
+  outageRefundPaise: z.number().optional(),
 });
 
 /** The cancel preview: a priced quote, or the trial's `paid: false` when nothing was charged. */

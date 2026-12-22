@@ -11,8 +11,10 @@ import type {
   TDetailAppointment,
 } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
-import { detailEntitlement } from "./presentation-input";
+import { bookingEntitlement } from "./presentation-input";
+import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
+import { classProgress, classTakesSessions } from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
 import {
   REJOIN_GRACE_MS,
@@ -24,6 +26,7 @@ import {
   occurrencesOfAppointment,
 } from "./occurrences";
 import { normalizeStatus } from "./status";
+import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import {
@@ -141,19 +144,38 @@ export function mapAppointmentDetail(
   const isGroup =
     appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS";
-  // #1554 — progress counts LIVE rows, exactly as map-consultee's
-  // groupProgress does, so "2 of 10" reads the same on the list and here.
+  // Progress counts live rows, by the same rules as the list rows.
   const live = liveOccurrences(occurrences);
-  // A parked session is over but not done; a subscription's count is its entitlement below.
+  // A parked session is over but not done; a mentorship's count is its plan's below.
   const completed = live.filter(
     (s) => isOccurrenceOver(s, now) && !s.parked,
   ).length;
-  // #1766 — a subscription's programme is its frozen entitlement, so the
-  // count reads "0 of T" before allocation instead of vanishing at 0 rows.
-  const entitlement = detailEntitlement(appointment, now);
-  const subscriptionGroup = entitlement
-    ? { total: entitlement.total, completed: entitlement.completed }
-    : null;
+  const entitlement = bookingEntitlement(appointment, now);
+  const subscriptionGroup =
+    appointment.appointmentType === "MENTORSHIP"
+      ? planProgressOf({
+          subscription: appointment.mentorship,
+          status: facts.status,
+          appointments: all,
+          live,
+        })
+      : null;
+
+  // A host's class that can still take sessions counts against its plan; a
+  // learner's count, and a scoped roster's, stays the sessions that exist.
+  const liveSeats = appointment.participants.filter(
+    (p) => p.role === "LEARNER",
+  ).length;
+  const classPlanSessions =
+    role === "consultant" &&
+    detail.rosterVisible !== false &&
+    classTakesSessions(appointment.class, liveSeats, now)
+      ? appointment.class?.classPlan?.totalSessions
+      : undefined;
+  const classPlan =
+    classPlanSessions === undefined
+      ? null
+      : classProgress(occurrences, classPlanSessions);
 
   const isCollaboratorViewer =
     role === "consultant" &&
@@ -248,7 +270,14 @@ export function mapAppointmentDetail(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: isGroup
-      ? (subscriptionGroup ?? { total: live.length, completed })
+      ? (subscriptionGroup ??
+        (classPlan
+          ? {
+              total: classPlan.total,
+              completed,
+              scheduled: classPlan.scheduled,
+            }
+          : { total: live.length, completed }))
       : null,
     meta: appointment.trial
       ? trialMeta(
@@ -266,6 +295,7 @@ export function mapAppointmentDetail(
     payLapsed: paymentsLapsed(appointment.payments),
     parkedSessions: holdFacts.parkedSessions,
     planEnded: planEndedOf(appointment.mentorship, now),
+    sessionsToPlace: entitlement ? placeableNow(entitlement) : undefined,
     bookingSource:
       appointment.consultation?.bookingSource ??
       appointment.mentorship?.bookingSource ??
@@ -282,6 +312,10 @@ export function mapAppointmentDetail(
       rawOccurrences,
       groupAppointments: all as unknown as TAppointment[],
       source: detail,
+      // The read sends live seats only; the host's and co-hosts' rows are not buyers.
+      liveSeats: group
+        ? appointment.participants.filter((p) => p.role === "LEARNER").length
+        : undefined,
     },
   };
 

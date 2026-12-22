@@ -71,6 +71,7 @@ export async function buildSupportContext(
   occurrenceId?: string,
 ): Promise<SupportContext | null> {
   const appt = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       id: true,
@@ -97,14 +98,16 @@ export async function buildSupportContext(
         orderBy: { startsAt: "asc" },
         select: {
           id: true,
+          ordinal: true,
           startsAt: true,
           endsAt: true,
           isTentative: true,
           completionStatus: true,
         },
       },
+      // The caller's own capture: on a group session every attendee has one.
       payments: {
-        where: { paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
+        where: { userId, paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
         select: { id: true, amountPaise: true },
         orderBy: { createdAt: "asc" },
         take: 1,
@@ -112,6 +115,7 @@ export async function buildSupportContext(
       // The caller's own live learner seat: it decides which ended sessions they may report on.
       participants: {
         where: { ...liveLearnerSeat(), userId },
+        orderBy: { id: "asc" },
         select: SEAT_HELD_SESSION_SELECT,
       },
       consultation: {
@@ -165,6 +169,7 @@ export async function buildSupportContext(
   const nowMs = Date.now();
   const runs = liveOccurrencesOf(appt.occurrences).map((row) => ({
     id: row.id,
+    ordinal: row.ordinal,
     startsAt: new Date(row.startsAt),
     endsAt: new Date(row.endsAt),
   }));
@@ -187,7 +192,10 @@ export async function buildSupportContext(
     (run) =>
       !learnerSeat ||
       sessionHostUserIds(appt, run).includes(userId) ||
-      seatHeldSession(learnerSeat, run),
+      seatHeldSession(learnerSeat, {
+        ...run,
+        isClass: appt.appointmentType === "CLASS",
+      }),
   );
   // A named session is reportable only once it has ended; otherwise every reportable one is.
   const reportSessions = occurrenceId

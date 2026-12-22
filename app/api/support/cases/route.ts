@@ -3,7 +3,6 @@ import {
   caseOwnershipPermission,
   projectCaseForViewer,
 } from "@/lib/support/case-access";
-import { presenterAppointmentIdsIn } from "@/lib/support/evidence-parties";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -25,6 +24,7 @@ import {
 } from "@/lib/support/case-service";
 import { sessionRole } from "@/lib/auth/session-role";
 import { CaseConflictError } from "@/lib/support/case-transitions";
+import { outboundIssueTypeError } from "@/lib/support/outbound-issue-type";
 import {
   SupportIssueTypeEnum,
   SupportThreadCategoryEnum,
@@ -136,31 +136,19 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    const presenterAppointmentIds = staff
-      ? new Set<string>()
-      : await presenterAppointmentIdsIn(
-          prisma,
-          user.id,
-          cases.map((row) => row.appointmentId),
-        );
-
     const data = staff
       ? cases
       : cases.map((row) => {
           const view = projectCaseForViewer(
             row,
             user.id,
-            access.canCorrespond(row, presenterAppointmentIds),
+            access.canCorrespond(row),
           );
           if (view.summaryOnly) return view.summary;
           return {
             ...row,
             callbackPhone:
               row.submitterUserId === user.id ? row.callbackPhone : null,
-            // A presenter sees the thread, never the caller's scheduling window.
-            callbackWindow: access.isPresenter(row, presenterAppointmentIds)
-              ? null
-              : row.callbackWindow,
           };
         });
 
@@ -465,6 +453,17 @@ function withOnBehalfOwnership(
     : data;
 }
 
+/** A case staff open for a customer takes only the issue types an outbound request offers. */
+function onBehalfIssueTypeError(
+  issueType: ParsedCaseCreationBody["issueType"],
+  staff: boolean,
+  forSomeoneElse: boolean,
+) {
+  return staff && forSomeoneElse
+    ? outboundIssueTypeError(issueType, "support.cases")
+    : null;
+}
+
 /** Staff file personal cases as the customer; everyone else files as themselves. */
 function caseCreateInput(
   data: ParsedCaseCreationBody,
@@ -515,6 +514,12 @@ export async function POST(req: NextRequest) {
     if (!bodyRes.ok) return bodyRes.response;
 
     const requesterUserId = bodyRes.data.requesterUserId ?? user.id;
+    const issueTypeError = onBehalfIssueTypeError(
+      bodyRes.data.issueType,
+      staff,
+      requesterUserId !== user.id,
+    );
+    if (issueTypeError) return issueTypeError;
     const targetOrgId = bodyRes.data.organizationId ?? null;
     const data = withOnBehalfOwnership(bodyRes.data, staff, user.id);
 

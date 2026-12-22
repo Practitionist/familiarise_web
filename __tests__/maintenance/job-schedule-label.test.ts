@@ -1,16 +1,16 @@
 /** @jest-environment node */
 
 /**
- * System jobs show each schedule window in IST, with the catalog's UTC window
+ * System health shows each schedule window in IST, with the catalog's UTC window
  * beside it for the hover. An end on the next day says so, a 24-hour window
  * reads "all day", and a window opening after 18:30 UTC moves its start to
  * the next IST day.
  */
 
-import { systemJobCards } from "@/lib/cron/job-catalog";
+import { systemJobRows } from "@/lib/cron/job-catalog";
 
 const card = (id: string) => {
-  const found = systemJobCards().find((job) => job.id === id);
+  const found = systemJobRows().find((job) => job.id === id);
   if (!found) throw new Error(`no job ${id}`);
   return found;
 };

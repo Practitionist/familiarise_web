@@ -1,6 +1,8 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
+import { BookingSteps } from "@/components/booking/BookingSteps";
+import { BookingSummary } from "@/components/booking/BookingSummary";
 import { planDurationText } from "@/lib/offerings/plan-length-copy";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +25,6 @@ import {
 import { formatInViewerZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import Link from "next/link";
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { useSearchParams } from "next/navigation";
 import { PricingOption } from "../defaults";
 import { useToast } from "@/hooks/use-toast";
 import { firstCycleWindow, lastInstantBefore } from "@/lib/booking/entitlement";
@@ -77,6 +78,9 @@ interface ConsultantDetailsForSubscription {
 
 interface SubscriptionPricingToggleProps {
   subscriptionOptions: PricingOption[];
+  /** The plan the page has selected; an id not in `subscriptionOptions` reads as the first. */
+  selectedPlanId: string;
+  onSelectPlanId: (planId: string) => void;
   consultantDetails: ConsultantDetailsForSubscription;
   handleSubscriptionBooking: (
     option: PricingOption,
@@ -86,8 +90,109 @@ interface SubscriptionPricingToggleProps {
   autoOpenTrial?: boolean;
 }
 
+/** The dialog's steps: a start date, then either the plan's review or a trial's time. */
+type MentorshipStep = "start" | "trial" | "review";
+
+function stepsFor(step: MentorshipStep): readonly string[] {
+  return step === "trial"
+    ? ["Start date", "Trial time"]
+    : ["Start date", "Review"];
+}
+
+function FirstCycleSummary({
+  firstCycle,
+  option,
+  timezone,
+}: Readonly<{
+  firstCycle: { start: Date; end: Date };
+  option: PricingOption;
+  timezone: string;
+}>) {
+  const perCycle = option.sessionsPerWeek ?? 1;
+  return (
+    <>
+      <p className="font-medium text-foreground">
+        First cycle:{" "}
+        {formatInViewerZone(firstCycle.start, timezone, "MMM dd, yyyy")} →{" "}
+        {formatInViewerZone(
+          lastInstantBefore(firstCycle.end),
+          timezone,
+          "MMM dd, yyyy",
+        )}
+      </p>
+      <p>
+        {perCycle} session{perCycle === 1 ? "" : "s"} per cycle ·{" "}
+        {option.totalSessions ?? "—"} in the plan
+      </p>
+      <p>Times shown in {zoneDisplayLabel(new Date(), timezone)}</p>
+    </>
+  );
+}
+
+/** The plan, its price and its first cycle, then checkout. */
+function MentorshipReviewStep({
+  option,
+  firstCycle,
+  timezone,
+  invalidMessage,
+  checkoutDisabled,
+  onBack,
+  onCheckout,
+}: Readonly<{
+  option: PricingOption;
+  firstCycle: { start: Date; end: Date } | null;
+  timezone: string;
+  invalidMessage?: string;
+  checkoutDisabled: boolean;
+  onBack: () => void;
+  onCheckout: () => void;
+}>) {
+  const { formatBuyerPrice, noteFor } = useBuyerPrice();
+  const note = noteFor(option.pricePaise);
+  const length = planDurationText(option);
+  return (
+    <>
+      <DialogBody className="dark p-4 sm:p-8">
+        <BookingSummary
+          title={option.description || option.title}
+          price={formatBuyerPrice(option.pricePaise)}
+          unit={note ? `for ${length} · ${note}` : `for ${length}`}
+        >
+          {firstCycle ? (
+            <FirstCycleSummary
+              firstCycle={firstCycle}
+              option={option}
+              timezone={timezone}
+            />
+          ) : (
+            <p>{invalidMessage}</p>
+          )}
+        </BookingSummary>
+      </DialogBody>
+      <div className="shrink-0 bg-zinc-800/50 px-4 sm:px-6 py-4 flex flex-col-reverse gap-3 rounded-b-2xl border-t border-zinc-800 sm:flex-row sm:justify-end">
+        <Button
+          variant="outline"
+          onClick={onBack}
+          className="w-full sm:w-auto border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
+        >
+          Back
+        </Button>
+        <Button
+          onClick={onCheckout}
+          disabled={checkoutDisabled}
+          className="w-full sm:w-auto bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-6"
+        >
+          Continue to Checkout
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export default function SubscriptionPricingToggle({
   subscriptionOptions,
+  selectedPlanId,
+  onSelectPlanId,
   handleSubscriptionBooking,
   timezone,
   consultantDetails,
@@ -101,27 +206,16 @@ export default function SubscriptionPricingToggle({
   );
   const { toast } = useToast();
   const { formatBuyerPrice, formatBuyerPriceLabel, noteFor } = useBuyerPrice();
-  // Track the active plan by id so plans that share a duration (e.g. two
-  // 3-month subscriptions) remain independently selectable and bookable.
-  const [activeSubscriptionOption, setActiveSubscriptionOption] =
-    useState<string>(subscriptionOptions[0]?.id ?? "");
-  // Back from sign-in on the trial step (?action=trial&plan=…): that plan is the active one.
-  const returnPlanId = useSearchParams()?.get("plan") ?? null;
-  const [appliedReturnPlan, setAppliedReturnPlan] = useState<string | null>(
-    null,
-  );
-  if (
-    autoOpenTrial &&
-    returnPlanId &&
-    returnPlanId !== appliedReturnPlan &&
-    subscriptionOptions.some((opt) => opt.id === returnPlanId)
-  ) {
-    setAppliedReturnPlan(returnPlanId);
-    setActiveSubscriptionOption(returnPlanId);
-  }
+  // The active plan is tracked by id so plans that share a duration (e.g. two
+  // 3-month subscriptions) remain independently selectable and bookable. Back
+  // from sign-in on the trial step (?action=trial&plan=…) the page selects that plan.
+  const activeSubscriptionOption = subscriptionOptions.some(
+    (opt) => opt.id === selectedPlanId,
+  )
+    ? selectedPlanId
+    : (subscriptionOptions[0]?.id ?? "");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  // Step one chooses the start; step two picks a trial's time.
-  const [step, setStep] = useState<"start" | "trial">("start");
+  const [step, setStep] = useState<MentorshipStep>("start");
   const [schedulingStartDate, setSchedulingStartDate] = useState<Date | null>(
     null,
   );
@@ -288,10 +382,16 @@ export default function SubscriptionPricingToggle({
     );
   }
 
+  const dialogTitle = {
+    start: "When do you want to start?",
+    trial: `Book a trial with ${consultantDetails?.user?.name || "this expert"}`,
+    review: "Review your mentorship",
+  }[step];
+
   return (
     <Tabs
       value={activeSubscriptionOption}
-      onValueChange={setActiveSubscriptionOption}
+      onValueChange={onSelectPlanId}
       className="w-full space-y-5"
     >
       {/* Segmented pill duration toggle */}
@@ -446,7 +546,7 @@ export default function SubscriptionPricingToggle({
         })}
       </div>
 
-      {/* The mentorship dialog: choose a start, or step on to a trial. */}
+      {/* The mentorship dialog: choose a start, then review the plan or book a trial. */}
       <Dialog
         open={isDialogOpen}
         onOpenChange={(open) => {
@@ -465,9 +565,7 @@ export default function SubscriptionPricingToggle({
         >
           <DialogHeader className="shrink-0 border-b border-zinc-800 p-4 pr-12 sm:p-6 sm:pr-14">
             <DialogTitle className="text-xl font-semibold">
-              {step === "trial"
-                ? `Book a trial with ${consultantDetails?.user?.name || "this expert"}`
-                : "When do you want to start?"}
+              {dialogTitle}
             </DialogTitle>
             <DialogDescription className="text-zinc-400">
               {step === "trial"
@@ -475,8 +573,14 @@ export default function SubscriptionPricingToggle({
                 : "Your consultant schedules one cycle at a time; the first cycle starts on the date you pick."}
             </DialogDescription>
           </DialogHeader>
+          <div className="dark shrink-0">
+            <BookingSteps
+              steps={stepsFor(step)}
+              current={step === "start" ? 0 : 1}
+            />
+          </div>
 
-          {step === "trial" && selectedPlanDetails ? (
+          {step === "trial" && selectedPlanDetails && (
             <DialogBody className="flex min-h-0 flex-col p-0">
               <MentorshipTrialStep
                 expertProfileId={consultantDetails?.id || ""}
@@ -495,7 +599,9 @@ export default function SubscriptionPricingToggle({
                 }}
               />
             </DialogBody>
-          ) : (
+          )}
+
+          {step === "start" && (
             <>
               <DialogBody className="space-y-6 p-4 sm:p-8">
                 <div className="rounded-xl border border-zinc-700/50 bg-zinc-800/60 p-3 sm:p-5">
@@ -585,14 +691,26 @@ export default function SubscriptionPricingToggle({
                   </Button>
                 )}
                 <Button
-                  onClick={handleContinueToCheckout}
+                  onClick={() => setStep("review")}
                   disabled={!validation.valid || buyBlocked}
                   className="w-full sm:w-auto bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-6"
                 >
-                  Continue to Checkout
+                  Next
                 </Button>
               </div>
             </>
+          )}
+
+          {step === "review" && selectedOption && (
+            <MentorshipReviewStep
+              option={selectedOption}
+              firstCycle={firstCycle}
+              timezone={timezone}
+              invalidMessage={validation.message}
+              checkoutDisabled={!validation.valid || buyBlocked}
+              onBack={() => setStep("start")}
+              onCheckout={handleContinueToCheckout}
+            />
           )}
         </DialogContent>
       </Dialog>

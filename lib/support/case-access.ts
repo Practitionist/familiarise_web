@@ -1,17 +1,12 @@
 import type {
-  Prisma,
   SupportCaseOwnership,
   SupportCaseStatus,
-  SupportIssueType,
   PlatformRole,
 } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
-import {
-  deliveringPartiesByAppointment,
-  presenterAppointmentWhere,
-} from "./evidence-parties";
+import { PRIVACY_COMPLAINT_CATEGORY } from "./case-topic";
 
 /**
  * Personal-case categories that complain about an organization or its people,
@@ -23,84 +18,13 @@ export const ORG_SENSITIVE_PERSONAL_CATEGORIES = [
   "SAFETY_CONCERN",
   "CONDUCT_REMOVAL",
   "GRIEVANCE",
+  PRIVACY_COMPLAINT_CATEGORY,
   "EXPERT_NO_SHOW",
   "EXPERT_LATE",
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
   "WRONG_EXPERT",
 ] as const;
-
-/** The SupportIssueType half of the same sensitive set. */
-export const ORG_SENSITIVE_PERSONAL_ISSUE_TYPES = [
-  "EXPERT_NO_SHOW",
-  "EXPERT_LATE",
-  "SESSION_ENDED_EARLY",
-  "SESSION_QUALITY_POOR",
-  "WRONG_EXPERT",
-] as const satisfies readonly SupportIssueType[];
-
-const SENSITIVE_CATEGORIES = new Set<string>(ORG_SENSITIVE_PERSONAL_CATEGORIES);
-const SENSITIVE_ISSUE_TYPES = new Set<string>(
-  ORG_SENSITIVE_PERSONAL_ISSUE_TYPES,
-);
-
-/** A complaint about delivery, or a safety risk, must never reach its presenter. */
-export function isSensitivePresenterCase(supportCase: {
-  category?: string | null;
-  issueType?: SupportIssueType | null;
-}): boolean {
-  return (
-    (typeof supportCase.category === "string" &&
-      SENSITIVE_CATEGORIES.has(supportCase.category)) ||
-    (typeof supportCase.issueType === "string" &&
-      SENSITIVE_ISSUE_TYPES.has(supportCase.issueType))
-  );
-}
-
-interface PresenterCaseFields {
-  externalRequesterEmail: string | null;
-  category: string | null;
-  issueType: SupportIssueType | null;
-  appointmentId: string | null;
-}
-
-/** Presenters read ordinary thread content only, never anonymous complaints. */
-export function presenterSeesCaseThread(supportCase: {
-  externalRequesterEmail: string | null;
-  category: string | null;
-  issueType: SupportIssueType | null;
-}): boolean {
-  return (
-    !supportCase.externalRequesterEmail &&
-    !isSensitivePresenterCase(supportCase)
-  );
-}
-
-/** The list predicate for a presenter's ordinary cases, without materialising IDs. */
-function presenterVisibleCaseWhere(
-  userId: string,
-): Prisma.SupportCaseWhereInput {
-  return {
-    externalRequesterEmail: null,
-    AND: [
-      { appointment: { is: presenterAppointmentWhere(userId) } },
-      {
-        OR: [
-          { category: null },
-          { category: { notIn: [...ORG_SENSITIVE_PERSONAL_CATEGORIES] } },
-        ],
-      },
-      {
-        OR: [
-          { issueType: null },
-          {
-            issueType: { notIn: [...ORG_SENSITIVE_PERSONAL_ISSUE_TYPES] },
-          },
-        ],
-      },
-    ],
-  };
-}
 
 export function caseOwnershipPermission(
   scope: SupportCaseOwnership,
@@ -160,45 +84,6 @@ export async function caseCorrespondentIds(
     .map((member) => member.userId);
 }
 
-/** Accepted PRESENTER collaborators on the case's appointment; crew never. */
-export async function casePresenterIds(
-  supportCase: PresenterCaseFields,
-  db: Pick<Tx, "appointment" | "expertProfile"> = prisma,
-): Promise<string[]> {
-  if (!supportCase.appointmentId || !presenterSeesCaseThread(supportCase))
-    return [];
-  const parties = await deliveringPartiesByAppointment(db, [
-    supportCase.appointmentId,
-  ]);
-  return [...(parties.get(supportCase.appointmentId)?.presenterIds ?? [])];
-}
-
-export async function isPresenterOnCase(
-  supportCase: PresenterCaseFields,
-  userId: string,
-  db: Pick<Tx, "appointment" | "expertProfile"> = prisma,
-): Promise<boolean> {
-  return (await casePresenterIds(supportCase, db)).includes(userId);
-}
-
-/**
- * Everyone who receives thread notices: case correspondents plus accepted
- * presenters. Decision and refund fanout stays on caseCorrespondentIds.
- */
-export async function caseThreadPartyIds(
-  supportCase: {
-    ownershipScope: SupportCaseOwnership;
-    organizationId: string | null;
-    submitterUserId: string;
-  } & PresenterCaseFields,
-  db: Pick<Tx, "appointment" | "expertProfile" | "orgMembership"> = prisma,
-): Promise<string[]> {
-  if (supportCase.externalRequesterEmail) return [];
-  const correspondents = await caseCorrespondentIds(supportCase, db);
-  const presenters = await casePresenterIds(supportCase, db);
-  return [...new Set([...correspondents, ...presenters])];
-}
-
 /**
  * The cases a viewer may list, and whether they may correspond on each row.
  * The subject of a case someone else filed sees it (as a summary) in any scope.
@@ -211,7 +96,6 @@ export async function visibleCaseAccess(viewer: {
     return {
       where: { deletedAt: null },
       canCorrespond: (_row: CorrespondenceRow) => true,
-      isPresenter: (_row: CorrespondenceRow) => false,
     };
   const memberships = await prisma.orgMembership.findMany({
     where: { userId: viewer.userId, status: "ACTIVE" },
@@ -223,13 +107,6 @@ export async function visibleCaseAccess(viewer: {
       (m) =>
         m.organizationId === organizationId && hasOrgPermission(m, surface),
     );
-  const isPresenter = (
-    row: CorrespondenceRow,
-    presenterAppointmentIds: ReadonlySet<string>,
-  ) =>
-    typeof row.appointmentId === "string" &&
-    presenterAppointmentIds.has(row.appointmentId) &&
-    presenterSeesCaseThread(row);
   return {
     where: {
       deletedAt: null,
@@ -246,7 +123,6 @@ export async function visibleCaseAccess(viewer: {
           requesterUserId: viewer.userId,
           NOT: { submitterUserId: viewer.userId },
         },
-        presenterVisibleCaseWhere(viewer.userId),
         ...memberships.flatMap((m) => [
           ...(hasOrgPermission(m, "supportCases.operations.manage")
             ? [
@@ -267,17 +143,12 @@ export async function visibleCaseAccess(viewer: {
         ]),
       ],
     },
-    canCorrespond: (
-      row: CorrespondenceRow,
-      presenterAppointmentIds: ReadonlySet<string> = new Set(),
-    ) => {
-      if (isPresenter(row, presenterAppointmentIds)) return true;
+    canCorrespond: (row: CorrespondenceRow) => {
       const permission = caseOwnershipPermission(row.ownershipScope);
       return permission
         ? holds(permission, row.organizationId)
         : row.submitterUserId === viewer.userId;
     },
-    isPresenter,
   };
 }
 
@@ -285,10 +156,6 @@ interface CorrespondenceRow {
   ownershipScope: SupportCaseOwnership;
   organizationId: string | null;
   submitterUserId: string;
-  appointmentId?: string | null;
-  externalRequesterEmail: string | null;
-  category: string | null;
-  issueType: SupportIssueType | null;
 }
 
 export async function visibleCaseWhere(viewer: {

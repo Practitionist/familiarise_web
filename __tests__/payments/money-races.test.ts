@@ -24,6 +24,9 @@ import {
   type Row,
 } from "../fixtures/money-race-world";
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: jest.requireActual<typeof import("../fixtures/money-race-world")>(
@@ -337,14 +340,21 @@ describe("a dispute opening against a payout batching the same earning", () => {
 
 describe("a refund against a payout of the same earning", () => {
   const request = { id: "ce-1", expertSharePaise: 400_000 };
+  const REFUND = { cause: "REFUND", refundId: "rf-1" } as const;
+  // The reversal writer's transaction: the shared earnings table and its row insert.
+  const reversalTx = {
+    expertEarnings: earningsTable,
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
+  } as never;
 
   it("the refund reverses the whole share between batching's read and its claim: the claim matches nothing and no payout is minted", async () => {
     seedEarning();
     hooks.afterReadyEarningsRead = async () => {
       await applyCappedEarningReversal(
-        { expertEarnings: earningsTable } as never,
+        reversalTx,
         { ...request, refundedSharePaise: 0, status: "READY" },
         400_000,
+        REFUND,
       );
     };
 
@@ -369,9 +379,10 @@ describe("a refund against a payout of the same earning", () => {
     await createPayoutBatch();
 
     const outcome = await applyCappedEarningReversal(
-      { expertEarnings: earningsTable } as never,
+      reversalTx,
       stale,
       150_000,
+      REFUND,
     );
 
     const reversalCalls = earningsTable.updateMany.mock.calls
@@ -397,9 +408,10 @@ describe("a refund against a payout of the same earning", () => {
     seedEarning();
     await createPayoutBatch();
     await applyCappedEarningReversal(
-      { expertEarnings: earningsTable } as never,
+      reversalTx,
       { ...request, refundedSharePaise: 0, status: "BATCHED" },
       150_000,
+      REFUND,
     );
 
     const results = await processApprovedPayouts();

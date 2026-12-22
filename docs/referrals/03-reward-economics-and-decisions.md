@@ -68,7 +68,7 @@ The weekly cap defers a vest to a later week instead of voiding it. The lifetime
 
 The take rates live in `PlatformFeeSchedule`, a versioned and approved table. Each row has an effective time. The active schedule is the approved row with the latest `effectiveFrom` that has already passed. The database requires the own-link rate not to exceed the marketplace rate, and requires a maker and checker.
 
-Changing a rate is a two-person act because it reprices every later sale. The ADMIN who proposes a schedule cannot approve it while another ADMIN exists. While exactly one ADMIN exists, that person may approve their own proposal at least 24 hours after proposing it, with a reason, so a sole operator is not locked out and still has a cooling-off period. The 24-hour bound is checked by the database as well as by the route.
+Changing a rate reprices every later sale, so approval is a deliberate step: any ADMIN, the proposer included, approves a proposed schedule at once by typing APPROVE in the confirm and giving a reason, and the approval is recorded in the ops log. The number of ADMIN accounts changes nothing, and there is no waiting period ([one admin decides](../decisions/2026-12-15-one-admin-decides.md)).
 
 Expert waivers and own-link rates change only how a sale is split between the expert and the platform. GST remains on the full price and the withholding base for marketplace operators remains the gross amount.
 
@@ -110,7 +110,7 @@ These earlier decisions remain in force.
 The programme stays off until both actions below are done. They are owner actions and need no code change.
 
 1. Set `monthlyBudgetPaise` with `PATCH /api/admin/referrals/config`, including a reason. Each expert referral is charged `expertReferralBudgetPaise` against it at vest.
-2. Approve the launch fee schedule, called `fee-schedule-launch`, with `POST /api/admin/fee-schedules/[scheduleId]/approve`. Without an approved schedule, both rails use the marketplace rate, so an expert's own-link sale is charged the 20 % take instead of 10 %.
+2. Approve the launch fee schedule with `POST /api/admin/fee-schedules/[scheduleId]/approve`. Without an approved schedule, both rails use the marketplace rate, so an expert's own-link sale is charged the 20 % take instead of 10 %.
 
 The review-hold thresholds are set through the same `PATCH` route. While they are null the hold rules are off and only the other controls apply.
 
@@ -135,6 +135,8 @@ Several smaller gaps between the design and the code are worth knowing.
 ## Deprecated & Superseded Approaches
 
 The role-weighted plan recorded on 2026-06-17 proposed ₹500 and ₹300 referrer credits, a ₹300 booking credit for the referee, and a 0 % commission for new experts for three sessions plus an optional ₹200 cash reward. It also proposed paying more for a consumer referee than for an expert referee. The delivered design replaced booking credit for the referee with a pre-tax discount, replaced the cash reward with a fee waiver only, made the amounts configuration, and tied every promotion to the order's take.
+
+Fee schedules once needed a second ADMIN, or a sole ADMIN author waited 24 hours, with the same floor in the database check; any ADMIN now approves at once after typing APPROVE.
 
 Residual artifacts to delete when found:
 

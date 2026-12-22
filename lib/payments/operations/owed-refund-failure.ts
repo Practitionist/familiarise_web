@@ -12,7 +12,11 @@ import {
   refundMetadataSchema,
   type HandSettledOwed,
 } from "@/schemas/refund-metadata";
-import { recordSystemError } from "@/lib/enterprise/system-events";
+import {
+  recordSystemError,
+  recordSystemEvent,
+} from "@/lib/enterprise/system-events";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   REFUNDABLE_BALANCE_SELECT,
   owedBalancePaise,
@@ -340,4 +344,60 @@ export function nextAttempt(
     ? Math.max(attempts + 1, MAX_REFUND_OWED_ATTEMPTS)
     : attempts + 1;
   return { next, stuck: next >= MAX_REFUND_OWED_ATTEMPTS };
+}
+
+/** A door's own refund of one session unit: `occ:<occurrence>:pay:<payment>`. */
+const SESSION_UNIT_KEY = /^occ:([^:]+):pay:[^:]+$/;
+
+/** The operator item for a session unit's refund that failed after it was sent: `session-refund-failed:<refundRowId>`. */
+export const SESSION_REFUND_FAILED_PREFIX = "session-refund-failed:";
+
+/**
+ * A session unit's own refund that failed after its door was answered PENDING: that door settled its session, and
+ * every door counts a sold session refunded once, so nothing re-drives it. One operator item per failed refund, in the
+ * transaction that failed it; a marker's own drive is left to the marker's retry.
+ */
+export async function reportFailedSessionRefund(
+  tx: Tx,
+  refundRowId: string,
+): Promise<void> {
+  const refund = await tx.refund.findUnique({
+    where: { id: refundRowId },
+    select: { paymentId: true, dedupeKey: true, amountPaise: true },
+  });
+  const sessionKey = refund?.dedupeKey
+    ? SESSION_UNIT_KEY.exec(refund.dedupeKey)
+    : null;
+  if (!refund?.dedupeKey || !sessionKey) return;
+  const payment = await tx.payment.findUnique({
+    where: { id: refund.paymentId },
+    select: { refundOwedKey: true },
+  });
+  if (
+    payment?.refundOwedKey &&
+    owedKeyBase(payment.refundOwedKey) === refund.dedupeKey
+  ) {
+    return;
+  }
+  const correlationId = `${SESSION_REFUND_FAILED_PREFIX}${refundRowId}`;
+  const seen = await tx.systemEvent.findFirst({
+    where: { correlationId },
+    select: { id: true },
+  });
+  if (seen) return;
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "PAYMENT",
+    severity: "WARN",
+    message: `A ${formatCurrencyAmount(Number(refund.amountPaise), "INR")} refund for one class or plan session failed at the bank after it was sent, and it is not retried automatically. Refund it by hand from the session's refund door. Refund key: ${refund.dedupeKey}`,
+    context: {
+      paymentId: refund.paymentId,
+      occurrenceId: sessionKey[1],
+      unitPaise: Number(refund.amountPaise),
+      refundRowId,
+      dedupeKey: refund.dedupeKey,
+    },
+    correlationId,
+  });
 }

@@ -395,6 +395,7 @@ export async function POST(
     }
 
     const meetingRow = await prisma.meeting.findUnique({
+      relationLoadStrategy: "join",
       where: { id: access.meetingId },
       select: {
         id: true,

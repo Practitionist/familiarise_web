@@ -83,7 +83,7 @@ describe("BookingOpsPanel refund door", () => {
       pay({ refundedPaise: 20_000, pendingRefundPaise: 10_000 }),
     );
     expect(
-      screen.getByRole("link", { name: "Issue refund" }),
+      screen.getByRole("link", { name: "Refund this payment" }),
     ).toBeInTheDocument();
   });
 
@@ -94,7 +94,7 @@ describe("BookingOpsPanel refund door", () => {
   ])("hides the refund door on a %s", async (_, payment) => {
     await renderWith(payment);
     expect(
-      screen.queryByRole("link", { name: "Issue refund" }),
+      screen.queryByRole("link", { name: "Refund this payment" }),
     ).not.toBeInTheDocument();
   });
 });

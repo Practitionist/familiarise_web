@@ -29,7 +29,7 @@ Mock data allows four shortcuts: drop and recreate, run the migration against an
 
 The platform's maintenance state is a row in Postgres, mirrored to Redis for the edge. Every enforcing layer reads it within 15 seconds (`MAINTENANCE_CACHE_MS` in `lib/maintenance-keys.ts`). DEGRADED denies the selected booking and money writes with 503 and holds the financial cron jobs. OFFLINE denies every non-exempt API with 503 and holds every guarded cron job (`docs/maintenance/02-degraded-vs-offline.md`). The checklist to follow before publishing either is `docs/maintenance/05-pre-maintenance-checklist.md`.
 
-Admission is not cancellation. A request admitted a second before the phase changed finishes under the old rules. So a window starts later than the moment the operator publishes it. If Hannah's operator publishes OFFLINE at 02:00:00 IST, DDL starts after 02:00:15 plus the longest request that can be in flight, not at 02:00:01. The window ends when the operator publishes OFF and the same 15 seconds have passed. The money gate and the System Jobs pre-check read the window uncached, so they stop at once.
+Admission is not cancellation. A request admitted a second before the phase changed finishes under the old rules. So a window starts later than the moment the operator publishes it. If Hannah's operator publishes OFFLINE at 02:00:00 IST, DDL starts after 02:00:15 plus the longest request that can be in flight, not at 02:00:01. The window ends when the operator publishes OFF and the same 15 seconds have passed. The money gate and the System health run door's pre-check read the window uncached, so they stop at once.
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
@@ -212,7 +212,7 @@ Two places also store the value outside the enum column. Entry 15 covers JSON pa
 - **One column at a time, never a unit change in the same step.** A rename and a change from rupees to paise in one release is how a screen prints a value 100 times too large.
 - **Verify with totals.** Before the cut, `SELECT sum("amount"), sum("amountPaise") FROM "Payment"` must be equal, and so must a per-day grouping. The ledger is unaffected because it already stores its own paise entries.
 - **Keep both columns declared** in `prisma/schema.prisma` and in the result map in `lib/prisma-extensions.ts` while they coexist. `__tests__/lib/prisma-money-extension.test.ts` fails when a `BigInt` column is missing from that map, so an `@ignore` applied too early is caught.
-- **Stored requests need a reader, not a rewrite.** Group 5 renamed the billing-account request key `creditLimit` to `creditLimitPaise`. A live request with the old key is refused with 400. A second-approver proposal stored under the old key is read under the new one when it is approved, by `renamedBodyKeys` on `withOpsAction` in `lib/backoffice/ops-action-log.ts`. An audit row stored with the old key still prints its change. The reverse is not handled: a build from before the rename ignores the new key, so after a rollback every proposal younger than 24 hours is rejected or re-proposed (`docs/deployment/emergency-failback-runbook.md`, section 5). With live data that rollback rule is permanent, not a pre-launch footnote.
+- **Stored requests need a reader, not a rewrite.** Group 5 renamed the billing-account request key `creditLimit` to `creditLimitPaise`. A live request with the old key is refused with 400. An audit row stored with the old key still prints its change. The reverse is not handled: a build from before the rename ignores the new key, so after a rollback every proposal younger than 24 hours is rejected or re-proposed (`docs/deployment/emergency-failback-runbook.md`, section 5). With live data that rollback rule is permanent, not a pre-launch footnote.
 
 ### 7.2 Integer rupees to `BigInt` paise
 
@@ -666,7 +666,7 @@ Repeat until it reports 0 rows. A zero is not proof, because `SKIP LOCKED` retur
 
 5. **Contract.** After the retention window, simplify the template to the new value and remove the tolerant reader.
 
-A stored request body follows the same rule with a reader, not a rewrite: `renamedBodyKeys` in `lib/backoffice/ops-action-log.ts` maps an old key to its new name when a stored proposal is approved (entry 7.1).
+A stored request body follows the same rule with a reader, not a rewrite: a reader maps an old key to its new name when the stored body is read again, rather than an update rewriting every row.
 
 **Rollback.** A rewritten row is rewritten back by the same statement in reverse. Keep the count query and its output with the change.
 
@@ -693,7 +693,7 @@ Redis holds no shape caches here (it is for rate limits, maintenance state and s
 
 **With live data** an installed mobile build cannot be updated by a deploy. It keeps sending the old key and comparing the old value for as long as its users do not update, which is weeks. A rename without an alias is then an outage for those users. There are five tools; use the lightest that fits.
 
-1. **Accept both on input.** A Zod preprocess maps the old key to the new one for the life of the old clients. This is the `renamedBodyKeys` pattern, applied to live requests and not only stored ones.
+1. **Accept both on input.** A Zod preprocess maps the old key to the new one for the life of the old clients. This is the stored-body reader above, applied to live requests.
 2. **Emit both on output** for a deprecation window: the new key and, beside it, the old key with the same value. Remove the old key when telemetry shows the old clients are below a threshold you chose.
 3. **Version the route** (`/api/v2/…`) when the shape changes too much to carry both. Old clients stay on v1, which is frozen except for security fixes.
 4. **Branch on a client version header.** The server picks a serializer per version. This is the way to keep emitting `"CONSULTEE"` to old builds and `"LEARNER"` to new ones when a value, not a key, changed.
@@ -705,7 +705,7 @@ Nothing in this repository reads a client version today (a search of `lib`, `app
 
 ## 18. This repository: what ran with mock data
 
-Every row of the production-bound database today is seed data. `prisma db push` is the only way the schema changes, the sidecars are replayed, and the cutover rebuilds the database from a history of versioned migrations. Production is today's shared project, wiped, upgraded from Postgres 15 to 17 while empty and built from that history (owner decision of 11 December 2026), and `familiarise-e2e`, already on PostgreSQL 17, becomes the development project. So the changes below were all made with **no data to migrate**. The first change made after real customers exist must not copy any of them.
+Until the cutover of December 2026 every row of the production-bound database was seed data, `prisma db push` was the only way the schema changed and the sidecars were replayed by hand. The cutover then built two new Supabase projects, `familiarise-dev` and `familiarise-prod`, from a history of versioned migrations. So the changes below were all made with **no data to migrate**. The first change made after real customers exist must not copy any of them.
 
 | Change                                                                                             | What ran here                                                                                                                                               | Why it was safe here                                                                       | Live-data entry |
 | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------- |

@@ -1,6 +1,6 @@
 # 08-e · Money: refunds owed, gateway failures and webhook disorder
 
-**Needs:** local `next dev`; Razorpay **test mode** keys and the webhook secret for the gateway cases (owner). Owner-approved SQL for every QA-ONLY emulation. Background jobs are NEEDS-OWNER-RUN off production (see 12's README for the protocol and the shared-database caveat).
+**Needs:** local `next dev`; Razorpay **test mode** keys and the webhook secret for the gateway cases (owner). Owner-approved SQL for every QA-ONLY emulation. Background jobs are NEEDS-OWNER-RUN off production (see 12's README for the protocol and which database a local run acts on).
 **Personas:** B1, B2, B3, H1, H2, AD, ST.
 **Docs under test:** `lib/payments/operations/refund-owed.ts`, `scripts/payments/retry-auto-refunds.ts`, `scripts/refunds/reconcile-pending-refunds.ts`, `lib/payments/webhooks/{handlers,auto-refund-marker}.ts`, `.claude/skills/finance/references/verification.md` ("Replaying a webhook").
 
@@ -44,7 +44,7 @@ COMMIT;
 
 **Expect:** run 1: `owed.scanned ≥ 1`, `owed.refunded ≥ 1`; one `Refund` with the marker's key and `amountPaise = amount`; marker cleared. Run 2: no new `Refund` (the key is unique); the payment is not scanned.
 
-**Cross-check:** B2's Payments shows one refund; staff Stuck work → "Refunds the bookings owe" no longer lists it.
+**Cross-check:** B2's Payments shows one refund; the Backlog tab of System health (as AD) → "Refunds the bookings owe" no longer lists it.
 
 **Probe further:** before the owner runs the job, what does B2 see: "Cancelled" with no refund line, or "refund pending"? The first is a MISSED-OPPORTUNITY.
 
@@ -70,7 +70,7 @@ COMMIT;
 
 **Expect:** `refundOwedAttempts` 1 → 2 → 3; each attempt leaves a `Refund` `FAILED` with a `failureReason` (only the newest carries the key; older ones have a null key); no `SUCCEEDED` refund; the refundable balance is restored after each failure. After run 3, exactly one `SystemEvent` whose message starts "Refund owed on payment <pid> failed 3 times — refund by hand". Run 4 doesn't scan the payment. `refundOwedKey` stays set.
 
-**Cross-check:** staff Stuck work lists it under "Refunds the bookings owe" with attempts 3 and the last error; B3's Payments shows the refund as not yet returned (record the words); H1's earning stays held (MO-49).
+**Cross-check:** the Backlog tab of System health (as AD) lists it under "Refunds the bookings owe" with attempts 3 and the last error; B3's Payments shows the refund as not yet returned (record the words); H1's earning stays held (MO-49).
 
 **Probe further:** after AD refunds by hand (MO-32 door), does the marker clear, the stuck item go, and the earning release?
 
@@ -95,11 +95,11 @@ VALUES (uuidv7(), :amount, 'PENDING', 'pending_qa-MO-59', 'cancel:' || :aid || '
 
 **Why it matters:** the marker is the work queue; ops must see age, attempts and reason.
 
-**Steps:** with MO-56 (before the run), MO-58 and MO-59 rows present, open as ST `/dashboard/staff/stuck-work` and Money → Refunds.
+**Steps:** with MO-56 (before the run), MO-58 and MO-59 rows present, open as AD `/dashboard/admin/system-jobs?tab=backlog` and Money → Refunds.
 
 **Expect:** "Refunds the bookings owe" lists each marker older than its queue limit, oldest first, with attempts and last error, linking to Money → Refunds. Record the threshold at which an item appears. A marker older than 6 h past its last retry is also reported once a day as an ops event (`… still owe a refund more than 6 h after their door committed`).
 
-**Probe further:** can ST open the booking from the queue in one click? Is the buyer's name and amount shown?
+**Probe further:** can AD open the booking from the queue in one click? Is the buyer's name and amount shown?
 
 ## MO-61 — A refund the gateway refuses on the cancel itself
 

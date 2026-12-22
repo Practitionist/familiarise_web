@@ -49,6 +49,8 @@ export const refundMetadataSchema = z
     paysTopUps: z.array(paidTopUpSchema),
     /** Session credit a ₹0 credit return restored, in paise. */
     restoredPaise: z.number(),
+    /** The gateway refund's whole amount when only the part the sale could still bear was booked on this row. */
+    gatewayAmountPaise: z.number().int().positive(),
   })
   .partial()
   .passthrough();

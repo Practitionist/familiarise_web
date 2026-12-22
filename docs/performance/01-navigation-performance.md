@@ -96,7 +96,7 @@ The complication is that other code — notably the navbar and several dashboard
 
 ### 4.3 Recharts Lazy Loading
 
-The admin payouts page was the only consumer of `recharts` on a route that most administrators visit rarely. The chart was extracted into its own `PayoutsChart.tsx` component and loaded with `next/dynamic(..., { ssr: false })`, so the charting library now ships only when that page is actually opened.
+A chart is loaded with `next/dynamic(..., { ssr: false })` from its own component, so the charting library ships only when a page that draws one is opened. The admin payouts page, the first page split this way, no longer has a chart.
 
 ### 4.4 React Query Provider: Per-Request Client
 
@@ -147,7 +147,7 @@ The `Consultation` and `Subscription` `(planId, status)` indexes were considered
 
 ## 7. Observability
 
-To make future regressions visible without attaching a profiler, [`lib/prisma.ts`](../../lib/prisma.ts) now emits the Prisma `query` event in all environments rather than only in development. When a query takes longer than the `PRISMA_SLOW_QUERY_MS` threshold the client logs a warning, so a slow query in production surfaces in the logs on its own. The threshold defaults to 500 milliseconds, can be overridden through the `PRISMA_SLOW_QUERY_MS` environment variable, and is clamped to a positive finite value so that a malformed override cannot disable the check or set a nonsensical bound. This work is tracked under [#383](https://github.com/).
+To make future regressions visible without attaching a profiler, [`lib/prisma.ts`](../../lib/prisma.ts) now emits the Prisma `query` event in all environments rather than only in development. A statement slower than the `PRISMA_SLOW_QUERY_MS` threshold is recorded by the query digest, which reports it in its next grouped log rather than immediately. The threshold defaults to 500 milliseconds, can be overridden through the `PRISMA_SLOW_QUERY_MS` environment variable, and is clamped to a positive finite value so that a malformed override cannot disable the check or set a nonsensical bound. This work is tracked under [#383](https://github.com/). The digest (`lib/observability/prisma-query-digest.ts`) sends at most one Sentry log per instance per five minutes, also naming N+1 suspects. It flushes on the first statement after a window ends, so a report lags by up to one window, and a recycled instance drops its last window.
 
 > [!IMPORTANT]
 > Query parameters are logged only in development. In production the slow-query warning records timing and the query shape but not the bound values, so sensitive data is never written to production logs.

@@ -62,10 +62,10 @@ stateDiagram-v2
 | Release domain       | `DELETE /api/organizations/[orgId]/domain-claims/[domain]`                  | Org OWNER                               | Unapproves every provider that covers the domain, in the same transaction. Refused if that would remove the last approved provider while enforced                                                              |
 | Delete provider      | `DELETE /api/organizations/[orgId]/sso/providers/[providerId]`              | Org OWNER                               | Refused for the last approved provider while enforced. Issuer or client id changes mean delete and recreate                                                                                                    |
 
-The **Pending SSO approvals** queue is shown at the top of the back-office
-Organizations page (`readPendingSsoApprovals` in `lib/backoffice/org-detail.ts`).
-Each row links to the org detail page, which has the Approve and Revoke
-buttons.
+Providers waiting for approval are listed on the **Needs action** tab of the
+back-office Organizations page (`orgNeedsActionWhere()` in
+`lib/backoffice/org-list.ts`). Each row has an Approve button that calls the
+approval route; the organisation's own page has both Approve and Revoke.
 
 The IdP is configured with one redirect URI per provider:
 

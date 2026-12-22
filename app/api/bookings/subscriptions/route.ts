@@ -34,11 +34,15 @@ import {
   assertNotBeingMoved,
   releaseDeclinedRequestHold,
   validateListRequestStatusPatch,
+  answersAsPlanExpert,
 } from "@/lib/booking/request-route-guards";
 import {
-  refundRejectedRequest,
-  stampRejectionRefundOwed,
-} from "@/lib/booking/rejection-refund";
+  NO_DECLINE,
+  prepareDeclineNotice,
+  stageDeclineTx,
+} from "@/lib/booking/decline-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { refundRejectedRequest } from "@/lib/booking/rejection-refund";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import { bookingListOrgFilter } from "@/lib/api/scope/caller-scope";
@@ -144,6 +148,7 @@ export async function GET(request: NextRequest) {
     // and useEvents consumers.
     const [subscriptions, total] = await Promise.all([
       prisma.mentorship.findMany({
+        relationLoadStrategy: "join",
         where: whereClause,
         select: {
           id: true,
@@ -221,6 +226,7 @@ export async function PATCH(request: NextRequest) {
     const { id, status } = result.data;
 
     // First fetch the subscription to validate it exists and get all necessary data
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingSubscription = await prisma.mentorship.findUnique({
       where: { id },
       include: {
@@ -268,10 +274,11 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant =
-      !!existingSubscription.mentorshipPlan?.expertProfile?.id &&
-      existingSubscription.mentorshipPlan.expertProfile.id ===
-        session.user.expertProfileId;
+    const isConsultant = await answersAsPlanExpert(
+      prisma,
+      existingSubscription.mentorshipPlan,
+      session.user.expertProfileId,
+    );
     const isConsultee =
       !!existingSubscription.requestedById &&
       existingSubscription.requestedById === session.user.learnerProfileId;
@@ -295,11 +302,22 @@ export async function PATCH(request: NextRequest) {
     });
     if (doorRefusal) return doorRefusal;
 
+    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    // The decline notice commits with the decline, so its read and render run before it opens.
+    const preparedDecline =
+      status === AppointmentStatus.REJECTED
+        ? await prepareDeclineNotice({
+            kind: "subscription",
+            requestId: id,
+            actor,
+          })
+        : null;
+
     try {
       // #836 — allowed-from guard rides the WHERE; updateMany returns no
       // row, so re-read for the heavy include.
-      const { holdNotices, rejectionPlan } = await prisma.$transaction(
-        async (tx) => {
+      const { holdNotices, rejectionPlan, declineNotice } =
+        await prisma.$transaction(async (tx) => {
           await assertNoLiveCheckoutHold(tx, "subscription", id);
           await assertNotBeingMoved(tx, { mentorshipId: id }, "decline");
           await transitionSubscriptionRequest(tx, {
@@ -307,26 +325,30 @@ export async function PATCH(request: NextRequest) {
             to: status,
             data: { pendingPaymentUrl: null },
           });
-          // The refund a paid rejection owes commits with the rejection.
-          const rejectionPlan =
+          // The refund a paid rejection owes and the buyer's notice commit with the rejection.
+          const { rejectionPlan, declineNotice } =
             status === AppointmentStatus.REJECTED
-              ? await stampRejectionRefundOwed(tx, {
+              ? await stageDeclineTx(tx, {
                   kind: "subscription",
                   requestId: id,
-                  actor: isConsultant ? "EXPERT" : "PLATFORM",
+                  actor,
+                  prepared: preparedDecline,
                 })
-              : null;
+              : NO_DECLINE;
           return {
             rejectionPlan,
+            declineNotice,
             holdNotices: await releaseDeclinedRequestHold(
               tx,
               { mentorshipId: id },
               session.user.id,
             ),
           };
-        },
-      );
+        });
       await flushBackupInterestNotices(holdNotices);
+      if (declineNotice) {
+        await flushNotificationsAfter(declineNotice, "subscriptions.declined");
+      }
 
       // #1004 — rejection refund through the front door, after commit.
       const rejectionRefund =
@@ -335,7 +357,7 @@ export async function PATCH(request: NextRequest) {
               kind: "subscription",
               requestId: id,
               initiatedByUserId: session.user.id,
-              actor: isConsultant ? "EXPERT" : "PLATFORM",
+              actor,
               plan: rejectionPlan,
             })
           : null;

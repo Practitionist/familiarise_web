@@ -148,7 +148,11 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
     rescheduleRequest: { findMany: jest.fn().mockResolvedValue([]) },
     dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    orgMembership: { findUnique: jest.fn().mockResolvedValue(null) },
+    // The consultant is an active expert of the plan's host organisation.
+    orgMembership: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(1),
+    },
     systemEvent: { findFirst: jest.fn().mockResolvedValue(null) },
     referralCreditUsage: {
       aggregate: (...a: unknown[]) => mockCreditUsage(...a),
@@ -204,6 +208,8 @@ import { POST as cancelHandler } from "@/app/api/appointments/[appointmentId]/ca
 import { GET as previewHandler } from "@/app/api/appointments/[appointmentId]/cancel/preview/route";
 import type { RefundTier } from "@/lib/payments/operations/cancellation-policy";
 import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
+import { shownQuoteBody } from "@/lib/appointments/cancel-requote";
+import type { CancelRefundPreview } from "@/schemas/appointments";
 import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
 
 const HOUR = 3_600_000;
@@ -636,6 +642,15 @@ beforeEach(() => {
   );
 });
 
+/** The cancel click that confirms the figure `preview` showed; a refused preview showed none. */
+const confirming = (res: Response, preview: CancelRefundPreview) =>
+  new Request(`http://localhost/api/appointments/${APPT}/cancel`, {
+    method: "POST",
+    body: JSON.stringify(
+      res.ok && preview.paid !== false ? shownQuoteBody(preview) : {},
+    ),
+  });
+
 /** Quote it, then cancel it, in that order — the only order a buyer can make. */
 async function quoteThenCancel(c: Case) {
   mockGetSession.mockResolvedValue(sessionAs(c.actor));
@@ -655,9 +670,7 @@ async function quoteThenCancel(c: Case) {
   const preview = await previewRes.json();
 
   const cancelRes = await cancelHandler(
-    new Request(`http://localhost/api/appointments/${APPT}/cancel`, {
-      method: "POST",
-    }) as never,
+    confirming(previewRes, preview) as never,
     makeParams(APPT),
   );
   const cancelled = await cancelRes.json();
@@ -1008,12 +1021,28 @@ describe("a consultation whose voided session still waits for its verdict", () =
 });
 
 const prismaMock = jest.requireMock("../../lib/prisma").default as {
-  orgMembership: { findUnique: jest.Mock };
+  orgMembership: { findUnique: jest.Mock; count: jest.Mock };
 };
 
 describe("preview and POST share one cancel actor", () => {
   afterEach(() => {
     prismaMock.orgMembership.findUnique.mockResolvedValue(null);
+    prismaMock.orgMembership.count.mockResolvedValue(1);
+  });
+
+  it("the plan's expert, once no longer an active expert of the host organisation, is refused by both", async () => {
+    prismaMock.orgMembership.count.mockResolvedValue(0);
+    const { previewRes, cancelRes } = await quoteThenCancel({
+      name: "former expert of the host organisation",
+      kind: "consultation",
+      policy: DEFAULT_POLICY,
+      liveSlotHours: [48],
+      grossPaise: 500_000,
+      actor: "consultant",
+    });
+    expect(previewRes.status).toBe(403);
+    expect(cancelRes.status).toBe(403);
+    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
   it("a host-org operator is quoted and charged at the consultant tier", async () => {

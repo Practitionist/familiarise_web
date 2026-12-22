@@ -158,7 +158,7 @@ Each block landed with its first consumer and never alone, because the repo's de
 - **Documents for review.** No redesign. The privacy export gains session document metadata (`lib/compliance/privacy-files-export.ts`), and the sweeps that clean these files do not run while the job fleet is paused.
 - **Digital products.** Video files, a flat list of up to 20 files and 10 GiB per product, up to 2 GiB each. Organisation-owned products, sold with the organisation as the seller and a single organisation earnings party instead of a consultant share. Details: [digital products](../digital-products/01-architecture.md).
 - **Compliance.** Linked verification documents are deleted 180 days after an `APPROVED` or `REJECTED` decision, recorded in [data retention windows](../decisions/2026-11-01-data-retention-windows.md). See the next section for erasure.
-- **Back office.** A Products page (status, owner, open reports, takedown) and a Recordings page (status, storage type, origin, transfer attempts and last error, live upload sessions). [File runbooks](../storage/03-file-runbooks.md) say when to open each.
+- **Back office.** The Products tab of Moderation with a decision page per product (status, owner, open reports, takedown) and a Recordings page (status, storage type, origin, transfer attempts and last error, live upload sessions). [File runbooks](../storage/03-file-runbooks.md) say when to open each.
 
 ## Erasure fan-out over every file store
 
@@ -271,7 +271,7 @@ These cannot be done by a pull request, and none of them can be seen from code. 
 3. Set a lifecycle rule on both R2 buckets to abort incomplete multipart uploads after 3 days. Add no object-expiry rule: retention is the app's job.
 4. In Supabase, confirm the project's upload limit is at least 50 MB and let the app create the `profile-media` and `upload-staging` buckets. Nothing new is needed in a dashboard for staging: the app creates the private bucket on first use.
 5. Confirm the tax code for the `VIDEO` product category with the accountant. The repo uses the code of the other non-text categories until then (`DIGITAL_PRODUCT_SAC_CODES`).
-6. At go-live, resume the job fleet (see [pausing scheduled jobs before launch](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md)) and run `scripts/stream/ensure-call-type-grants.ts --apply`.
+6. At go-live, resume the job fleet (see [pausing scheduled jobs before launch](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md)). No client role may list or start a recording on Stream; which grants the live app still holds, and the run that removes them, are in [Stream setup](../stream/02-setup-configuration.md).
 
 ## Glossary
 

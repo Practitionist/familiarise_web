@@ -20,7 +20,7 @@ import {
   notifyRefundProcessed,
 } from "@/lib/novu/service";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import {
   EMAIL_BUDGET_MS,
   sendAppointmentCancelledEmail,
@@ -43,7 +43,15 @@ import {
 } from "./transitions";
 import { recordExpertStrike } from "./expert-reliability";
 import { readOverlappingOutages } from "./outage-windows";
+import {
+  EXPERT_ABSENT_REFUND_REASON,
+  expertAbsentRefundKey,
+} from "./expert-absent-refund";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  persistSeatRevocationInTx,
+  revokeEndedSeatAccess,
+} from "@/lib/stream/access-revocation";
 
 // A decided, held or parked sibling makes the booking ops-owned. A settled incident void is history, not a decision on its rebook.
 export const DECIDED_OR_PARKED = {
@@ -431,9 +439,8 @@ function sessionNoShowRefundOwed(
   return {
     paymentId: refund.payment.id,
     amountPaise: null,
-    // Neither the whole-booking claim's key nor the day-14 sweep's per-session `occ:` key.
-    key: `expert-absent:${refund.occurrenceId}:pay:${refund.payment.id}`,
-    reason: "expert absent, decided by an operator",
+    key: expertAbsentRefundKey(refund.occurrenceId, refund.payment.id),
+    reason: EXPERT_ABSENT_REFUND_REASON,
   };
 }
 
@@ -500,7 +507,10 @@ export async function claimNoShowTx(
     siblingGuards?: Prisma.AppointmentOccurrenceWhereInput[];
     actorUserId: string | null;
   },
-): Promise<{ held: OwedRefundAlreadyHeld | null }> {
+): Promise<{
+  held: OwedRefundAlreadyHeld | null;
+  seatRevocation: Date | null;
+}> {
   const { now, actorUserId } = opts;
   const strike = {
     id: claim.strikeOccurrenceId,
@@ -571,7 +581,13 @@ export async function claimNoShowTx(
     appointmentId: claim.appointmentId,
     occurrenceIds: [claim.strikeOccurrenceId],
   });
-  return { held };
+  // The cancelled booking's room access is owed with the claim, as every other cancel owes it.
+  const seatRevocation = await persistSeatRevocationInTx(
+    tx,
+    claim.appointmentId,
+    [claim.consulteeUserId],
+  );
+  return { held, seatRevocation };
 }
 
 /** What the learner is told of the no-show refund the drive just made. */
@@ -646,7 +662,7 @@ async function notifyNoShowParties(
   refund: NoShowRefundNotice,
 ): Promise<void> {
   const { refundedPaise } = refund;
-  const dashboardUrl = notificationHref(claim.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(claim.appointmentId);
   const recipients = [claim.consultantUserId, claim.consulteeUserId];
   await notifyAppointmentCancelled(recipients, {
     ...notificationScope(claim.organizationId),
@@ -665,6 +681,7 @@ async function notifyNoShowParties(
     {
       appointmentId: claim.appointmentId,
       userIds: recipients,
+      attendeeUserIds: [claim.consulteeUserId],
       startsAt: claim.startsAt,
       cancelledBy: "Familiarise",
       reason: "Consultant did not attend the scheduled session.",
@@ -720,7 +737,13 @@ export async function settleClaimedNoShow(
   claim: NoShowClaim,
   held: OwedRefundAlreadyHeld | null,
   report: { errors: string[]; failures: RunFailureReporter },
+  seatRevocation: Date | null = null,
 ): Promise<{ refunded: boolean }> {
+  await revokeEndedSeatAccess(
+    claim.appointmentId,
+    [claim.consulteeUserId],
+    seatRevocation,
+  );
   if (held) {
     await notifyNoShowParties(claim, NO_REFUND);
     return { refunded: false };
@@ -770,8 +793,9 @@ export async function confirmConsultantNoShow(
     siblingGuards.push(guard);
   }
   let held: OwedRefundAlreadyHeld | null;
+  let seatRevocation: Date | null;
   try {
-    ({ held } = await prisma.$transaction((tx) =>
+    ({ held, seatRevocation } = await prisma.$transaction((tx) =>
       claimNoShowTx(tx, claim, {
         now: opts.now,
         guard: opts.guard,
@@ -784,6 +808,11 @@ export async function confirmConsultantNoShow(
     if (error instanceof NoShowDuringOutageError) return { kind: "outage" };
     throw error;
   }
-  const { refunded } = await settleClaimedNoShow(claim, held, opts);
+  const { refunded } = await settleClaimedNoShow(
+    claim,
+    held,
+    opts,
+    seatRevocation,
+  );
   return { kind: "claimed", refunded, held };
 }

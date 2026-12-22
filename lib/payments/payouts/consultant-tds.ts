@@ -11,7 +11,8 @@ import {
   getFYDateRange,
   TDS_THRESHOLD_PAISE,
 } from "@/lib/payments/tax/tds-service";
-import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { sumPaise } from "@/lib/payments/utils/money";
+import { grossStandingPaise } from "./earnings-reversal";
 import { computeResidentPayoutTds } from "./shared-lifecycle";
 
 /** Payouts whose staged TDS counts toward the expert's history. */
@@ -23,7 +24,7 @@ export type ConsultantTdsInput = {
   payoutId: string | null;
   netSharePaise: number;
   grossThisPayoutPaise: number;
-  /** The most this payout can withhold: its amount less clawback recovery. */
+  /** The most this payout can withhold: its whole amount, as tax comes before any debt recovery. */
   capacityPaise: number;
   financialYear: string;
   /** FY sum of COMPLETED net-share payouts; read only by the LEGACY engine. */
@@ -65,36 +66,31 @@ export async function earningsGrossPaise(
   });
   const raw = sumPaise(agg._sum.grossAmountPaise);
   if (raw <= 0) return fallbackPaise;
-  return subtractProportionalGrossRefund(
+  return grossStandingPaise(
     raw,
     sumPaise(agg._sum.expertSharePaise),
     sumPaise(agg._sum.refundedSharePaise),
   );
 }
 
-function subtractProportionalGrossRefund(
-  grossPaise: number,
-  sharePaise: number,
-  refundedSharePaise: number,
-): number {
-  if (grossPaise <= 0 || refundedSharePaise <= 0) {
-    return Math.max(0, grossPaise);
-  }
-  if (sharePaise > 0) {
-    const proportionalGrossRefund = prorate(
-      grossPaise,
-      refundedSharePaise,
-      sharePaise,
-      "round",
-    );
-    return Math.max(0, grossPaise - proportionalGrossRefund);
-  }
-  return Math.max(0, grossPaise - refundedSharePaise);
+// A PAN counts as on file for 194-O only once it is verified; an unverified PAN takes the no-PAN rate.
+export function consultantPanOnFile(
+  taxInfo: ConsultantTdsInput["taxInfo"],
+): boolean {
+  return !!taxInfo?.panEncrypted && taxInfo.isPanVerified === true;
 }
 
-// A PAN counts as on file for 194-O only once it is verified; an unverified PAN takes the no-PAN rate.
-function consultantPanOnFile(taxInfo: ConsultantTdsInput["taxInfo"]): boolean {
-  return !!taxInfo?.panEncrypted && taxInfo.isPanVerified === true;
+/**
+ * The most 194-O withholding a payout's own gross can carry: the expert's rate (the no-PAN rate unless a
+ * verified PAN is on file) on the whole gross, with no ₹5 lakh exemption. A catch-up or a carry from earlier
+ * payouts can still exceed it; the settlement then carries the rest forward.
+ */
+export function mostOwnTdsPaise(
+  grossPaise: number,
+  panOnFile: boolean,
+  rate: Pick<ResolvedTdsRate, "rateBps" | "noPanRateBps">,
+): number {
+  return computeResidentPayoutTds(grossPaise, panOnFile, rate).tdsAmountPaise;
 }
 
 /**

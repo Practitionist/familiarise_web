@@ -23,11 +23,16 @@ jest.mock("@sentry/nextjs", () => ({
   captureMessage: jest.fn(),
 }));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+// A closed cycle's email is pinned in subscription-cycle-bell; here it stages nothing.
+jest.mock("../../lib/email/senders/booking", () => ({
+  stageSubscriptionLifecycleEmailOrAbort: async () => [],
+}));
 
 import {
+  lockPlanTranches,
   settleSubscriptionCycle,
   stampTranchesOnCancel,
-  unstampUndeliveredTranches,
+  redateTranchesAfterVoid,
 } from "../../lib/booking/subscription-cycle";
 import { allocateCycleClawback } from "../../lib/payments/payouts/earnings-reversal";
 
@@ -106,6 +111,10 @@ function makeTx(
       }),
     },
     orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
+    // The plan week's notice claim: won unless a test says otherwise.
+    idempotencyRecord: {
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     user: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   return { tx, updateMany };
@@ -121,11 +130,19 @@ function stampCall(updateMany: jest.Mock) {
   };
 }
 
+it("the plan's tranche lock is one advisory lock keyed on the appointment", async () => {
+  const tx = { $executeRaw: jest.fn().mockResolvedValue(1) };
+  await lockPlanTranches(tx as never, "apt-1");
+  const [sql, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
+  expect(sql.join("?")).toContain("pg_advisory_xact_lock(");
+  expect(key).toBe("plan-tranches:apt-1");
+});
+
 it.each([
   ["a completion", settleSubscriptionCycle],
-  ["a void", unstampUndeliveredTranches],
+  ["a void", redateTranchesAfterVoid],
 ])(
-  "%s takes the plan's advisory lock as its first statement, then reads the sessions",
+  "%s takes no lock of its own: its caller holds the plan's tranche lock",
   async (_label, write) => {
     const { tx } = makeTx(completed(4));
     const organizationEarnings = {
@@ -136,13 +153,7 @@ it.each([
       now: NOW,
     });
 
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
-    const [sql, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
-    expect(sql.join("?")).toContain("pg_advisory_xact_lock(");
-    expect(key).toBe("plan-tranches:apt-1");
-    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      tx.appointment.findUnique.mock.invocationCallOrder[0],
-    );
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   },
 );
 
@@ -158,8 +169,24 @@ it("the 4th completion stamps tranche 0 only, anchored on that session's end plu
   expect(call.where.holdUntilAt).toBeNull();
   const fourthEnd = row(3, "COMPLETED").endsAt.getTime();
   expect(call.data.holdUntilAt).toEqual(
-    new Date(Math.max(fourthEnd, NOW.getTime()) + HOLD_HOURS * HOUR),
+    new Date(fourthEnd + HOLD_HOURS * HOUR),
   );
+});
+
+it.each([
+  ["four held sessions date tranche 0", completed(4), 1],
+  [
+    "a session the expert dropped is not delivered: three held and one dropped date nothing",
+    [...completed(3), "CANCELLED"],
+    0,
+  ],
+] as const)("%s", async (_label, statuses, stamps) => {
+  const { tx, updateMany } = makeTx([...statuses]);
+  await settleSubscriptionCycle(tx as never, {
+    appointmentId: "apt-1",
+    now: NOW,
+  });
+  expect(updateMany).toHaveBeenCalledTimes(stamps);
 });
 
 it("a new expert's tranche waits the extra new-expert days", async () => {
@@ -171,9 +198,7 @@ it("a new expert's tranche waits the extra new-expert days", async () => {
 
   const fourthEnd = row(3, "COMPLETED").endsAt.getTime();
   expect(stampCall(updateMany).data.holdUntilAt).toEqual(
-    new Date(
-      Math.max(fourthEnd, NOW.getTime()) + HOLD_HOURS * HOUR + 3 * 24 * HOUR,
-    ),
+    new Date(fourthEnd + HOLD_HOURS * HOUR + 3 * 24 * HOUR),
   );
 });
 
@@ -223,7 +248,7 @@ it("the final completion stamps the last tranche even though no bell is due", as
     now: NOW,
   });
   expect(stampCall(updateMany).where.cycleOrdinal).toEqual({ lte: 2 });
-  expect(staged).toEqual([]);
+  expect(staged).toEqual({ bells: [], emails: [] });
 });
 
 describe("a void on a plan", () => {
@@ -236,6 +261,19 @@ describe("a void on a plan", () => {
     ],
   };
   const cleared = (where: object) => [[{ where, data: { holdUntilAt: null } }]];
+  /** A full hold from the end of the session at `index`. */
+  const heldFrom = (index: number) =>
+    new Date(row(index, "COMPLETED").endsAt.getTime() + HOLD_HOURS * HOUR);
+  const redated = (ordinals: number[], index: number) => [
+    {
+      where: {
+        ...unreleased,
+        cycleOrdinal: { in: ordinals },
+        expertProfileId: "cp-1",
+      },
+      data: { holdUntilAt: heldFrom(index) },
+    },
+  ];
 
   async function unstampOn(statuses: string[], planStatus = "APPROVED") {
     const { tx, updateMany } = makeTx(statuses);
@@ -245,34 +283,40 @@ describe("a void on a plan", () => {
       mentorship: { ...wrapper.mentorship, status: planStatus },
     });
     const orgUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-    await unstampUndeliveredTranches(
+    await redateTranchesAfterVoid(
       { ...tx, organizationEarnings: { updateMany: orgUpdateMany } } as never,
       { appointmentId: "apt-1", now: NOW },
     );
     return { updateMany, orgUpdateMany };
   }
 
-  it("that leaves 7 of 8 delivered un-stamps every unreleased tranche above 0 and the organisation earning", async () => {
+  it("that leaves 7 of 8 delivered un-stamps every unreleased tranche above 0 and the organisation earning, and dates tranche 0 from the 4th session left", async () => {
     const { updateMany, orgUpdateMany } = await unstampOn([
       ...completed(7),
       "VOIDED",
     ]);
     // READY, BATCHED and PAID are outside the status filter, so a released row keeps its date.
-    expect(updateMany.mock.calls).toEqual(
-      cleared({ ...unreleased, cycleOrdinal: { gt: 0 } }),
-    );
+    expect(updateMany.mock.calls).toEqual([
+      ...cleared({ ...unreleased, cycleOrdinal: { gt: 0 } }),
+      redated([0], 3),
+    ]);
     expect(orgUpdateMany.mock.calls).toEqual(cleared(unreleased));
   });
 
-  it("that leaves every session delivered keeps the organisation earning's date", async () => {
+  it("that leaves every session delivered dates each tranche and the organisation earning from the session that matured it", async () => {
     const { updateMany, orgUpdateMany } = await unstampOn([
       ...completed(12),
       "VOIDED",
     ]);
-    expect(updateMany.mock.calls).toEqual(
-      cleared({ ...unreleased, cycleOrdinal: { gt: 2 } }),
-    );
-    expect(orgUpdateMany).not.toHaveBeenCalled();
+    expect(updateMany.mock.calls).toEqual([
+      ...cleared({ ...unreleased, cycleOrdinal: { gt: 2 } }),
+      redated([0], 3),
+      redated([1], 7),
+      redated([2], 11),
+    ]);
+    expect(orgUpdateMany.mock.calls).toEqual([
+      [{ where: unreleased, data: { holdUntilAt: heldFrom(11) } }],
+    ]);
   });
 
   it("that has ended un-stamps nothing", async () => {

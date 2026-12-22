@@ -25,10 +25,6 @@ const GATEWAY_PLACEHOLDER = "unique placeholder for a gateway reference";
 
 export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   "app/api/admin/maintenance/route.ts": { count: 1, why: "bypass secret" },
-  "app/api/admin/newsletter/broadcast/route.ts": {
-    count: 1,
-    why: "test-send idempotency nonce",
-  },
   "app/api/admin/system-jobs/run/route.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "app/api/checkout/route.ts": { count: 2, why: IDEMPOTENCY_KEY },
   "app/api/organizations/[orgId]/billing-account/wallet/top-ups/route.ts": {
@@ -48,10 +44,6 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   },
   "app/explore/experts/[consultantId]/components/ConsultationPricingToggle.tsx":
     { count: 1, why: IDEMPOTENCY_KEY },
-  "components/appointments/detail/SubscriptionReturnControls.tsx": {
-    count: 1,
-    why: IDEMPOTENCY_KEY,
-  },
   "components/dashboard/SystemJobsPanel.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,
@@ -60,11 +52,15 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 2,
     why: IDEMPOTENCY_KEY,
   },
-  "components/dashboard/backoffice/referrals/ReferralCreditsPageClient.tsx": {
+  "components/dashboard/backoffice/referrals/referral-shared.ts": {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
   "components/dashboard/backoffice/support/StaffSupportComposeDialog.tsx": {
+    count: 1,
+    why: IDEMPOTENCY_KEY,
+  },
+  "components/dashboard/backoffice/support/RecordComplaintDialog.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
@@ -104,6 +100,7 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   "components/support/useSupportThread.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "hooks/scheduling/useScheduling.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/api/submission-key.ts": { count: 1, why: IDEMPOTENCY_KEY },
+  "lib/booking/plan-session-request.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/payments/billing/overage-settlement.ts": {
     count: 2,
     why: `${IDEMPOTENCY_KEY} and ${GATEWAY_PLACEHOLDER}`,

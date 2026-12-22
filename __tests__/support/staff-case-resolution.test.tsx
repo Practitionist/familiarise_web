@@ -18,6 +18,10 @@ jest.mock("../../lib/auth/reauth-client", () => ({
 }));
 
 import { StaffCaseResolution } from "../../components/support/resolution/StaffCaseResolution";
+import {
+  CaseDecisionSchema,
+  SELF_REVIEW_REASON_MAX,
+} from "../../schemas/support-case-decision";
 import { rupeesToPaise } from "../../components/support/resolution/resolution-data";
 import {
   invalidateSupportCase,
@@ -47,7 +51,6 @@ const resolution = {
 
 /** Applies a payout hold through its own inline reason. */
 function holdPayout() {
-  fireEvent.click(screen.getByText("Financial review"));
   fireEvent.click(screen.getByRole("button", { name: "Hold payout" }));
   fireEvent.change(screen.getByLabelText("Reason: Hold payout"), {
     target: { value: "Chargeback opened" },
@@ -120,11 +123,7 @@ describe("StaffCaseResolution", () => {
     qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution
-          caseId="case_1"
-          paymentId="pay_1"
-          basePath="/dashboard/admin"
-        />
+        <StaffCaseResolution caseId="case_1" paymentId="pay_1" />
       </QueryClientProvider>,
     );
     holdPayout();
@@ -153,11 +152,7 @@ describe("StaffCaseResolution", () => {
     await qc.invalidateQueries({ queryKey: supportKeys.workspace("case_1") });
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution
-          caseId="case_1"
-          paymentId="pay_1"
-          basePath="/dashboard/admin"
-        />
+        <StaffCaseResolution caseId="case_1" paymentId="pay_1" />
       </QueryClientProvider>,
     );
     holdPayout();
@@ -179,11 +174,9 @@ describe("StaffCaseResolution", () => {
           caseId="case_1"
           paymentId="pay_1"
           paymentRail={rail}
-          basePath="/dashboard/admin"
         />
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByText("Financial review"));
     const seat = screen.getByLabelText(
       "Also release the customer's seat",
     ) as HTMLInputElement;
@@ -216,7 +209,7 @@ describe("StaffCaseResolution", () => {
     qc.setQueryData(supportKeys.resolution("case_1"), resolution);
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution caseId="case_1" basePath="/dashboard/admin" />
+        <StaffCaseResolution caseId="case_1" />
       </QueryClientProvider>,
     );
     expect(screen.queryByText(/handover/i)).not.toBeInTheDocument();
@@ -229,14 +222,9 @@ describe("StaffCaseResolution", () => {
     qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution
-          caseId="case_1"
-          paymentId="pay_1"
-          basePath="/dashboard/admin"
-        />
+        <StaffCaseResolution caseId="case_1" paymentId="pay_1" />
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByText("Decision"));
     fireEvent.change(screen.getByLabelText("Decision outcome"), {
       target: { value: "SERVICE_REMEDY" },
     });
@@ -284,7 +272,7 @@ describe("StaffCaseResolution lifecycle", () => {
     qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution caseId="case_1" basePath="/dashboard/admin" />
+        <StaffCaseResolution caseId="case_1" />
       </QueryClientProvider>,
     );
     return qc;
@@ -326,23 +314,8 @@ describe("StaffCaseResolution lifecycle", () => {
     appeal.clear();
   });
 
-  it("hides the decision on a problem record", () => {
-    const qc = renderWith({ caseKind: "PROBLEM" });
-    expect(screen.queryByLabelText("Decision outcome")).not.toBeInTheDocument();
-    expect(screen.getByText(/resolved, not decided/)).toBeInTheDocument();
-    qc.clear();
-  });
-
-  it("gives staff no second decision once one is recorded", () => {
-    const qc = renderWith({ decisions: [decided] });
-    expect(screen.queryByLabelText("Decision outcome")).not.toBeInTheDocument();
-    expect(screen.getByText(/An admin can supersede it/)).toBeInTheDocument();
-    qc.clear();
-  });
-
   it("lets an admin supersede the decision in force", async () => {
     const qc = renderWith({ decisions: [decided], isAdmin: true });
-    fireEvent.click(screen.getByText("Supersede decision"));
     fireEvent.change(screen.getByLabelText("Decision outcome"), {
       target: { value: "SERVICE_REMEDY" },
     });
@@ -360,6 +333,59 @@ describe("StaffCaseResolution lifecycle", () => {
       outcome: "SERVICE_REMEDY",
       supersedesDecisionId: "dec_1",
     });
+    qc.clear();
+  });
+
+  it("asks the operator who made the appealed decision for a self-review reason, which the route's decision schema takes", async () => {
+    const reason = "I am the only admin; I re-read the session record in full.";
+    const qc = renderWith({ isAppeal: true, selfReviewRequired: true });
+    fireEvent.change(screen.getByLabelText("Explanation for the customer"), {
+      target: { value: "The original decision stands." },
+    });
+    fireEvent.change(screen.getByLabelText("Self-review reason"), {
+      target: { value: reason },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Record decision" }));
+    await screen.findByRole("alertdialog", { name: "Record this decision?" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Record decision and resolve" }),
+    );
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    expect(CaseDecisionSchema.parse(sentBody())).toMatchObject({
+      action: "DECIDE",
+      outcome: "UPHELD",
+      selfReviewReason: reason,
+    });
+    qc.clear();
+  });
+
+  it("holds back a self-review reason over the schema's maximum", () => {
+    const qc = renderWith({ isAppeal: true, selfReviewRequired: true });
+    fireEvent.change(screen.getByLabelText("Explanation for the customer"), {
+      target: { value: "The original decision stands." },
+    });
+    const field = screen.getByLabelText("Self-review reason");
+    expect(field).toHaveAttribute("maxLength", String(SELF_REVIEW_REASON_MAX));
+    fireEvent.change(field, {
+      target: { value: "x".repeat(SELF_REVIEW_REASON_MAX + 1) },
+    });
+    expect(
+      screen.getByRole("button", { name: "Record decision" }),
+    ).toBeDisabled();
+    fireEvent.change(field, {
+      target: { value: "x".repeat(SELF_REVIEW_REASON_MAX) },
+    });
+    expect(
+      screen.getByRole("button", { name: "Record decision" }),
+    ).toBeEnabled();
+    qc.clear();
+  });
+
+  it("shows no self-review field to an operator who did not make the appealed decision", () => {
+    const qc = renderWith({ isAppeal: true });
+    expect(
+      screen.queryByLabelText("Self-review reason"),
+    ).not.toBeInTheDocument();
     qc.clear();
   });
 
@@ -392,6 +418,76 @@ describe("StaffCaseResolution lifecycle", () => {
       legalHold: true,
       expectedUpdatedAt: FRESH,
     });
+    qc.clear();
+  });
+
+  it("shows every action's form without opening anything", () => {
+    const qc = client();
+    qc.setQueryData(supportKeys.resolution("case_1"), {
+      ...resolution,
+      recipients: [{ id: "u_1", name: "Asha" }],
+    });
+    qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <StaffCaseResolution caseId="case_1" paymentId="pay_1" />
+      </QueryClientProvider>,
+    );
+    expect(container.querySelector("details")).toBeNull();
+    expect(
+      screen
+        .getAllByRole("heading", { level: 4 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["Decide", "Refund", "Request evidence", "Hold payout"]);
+    expect(screen.getByLabelText("Decision outcome")).toBeVisible();
+    expect(screen.getByLabelText("Recommended refund in rupees")).toBeVisible();
+    expect(screen.getByLabelText("Evidence request")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Hold payout" })).toBeVisible();
+    // Staff get the bounded flow, not the admin's link to refund on the payment.
+    expect(
+      screen.queryByRole("link", { name: "Issue refund on the payment" }),
+    ).toBeNull();
+    qc.clear();
+  });
+
+  it("gives an admin the link to refund on the payment beside the same flow", () => {
+    const qc = client();
+    qc.setQueryData(supportKeys.resolution("case_1"), resolution);
+    render(
+      <QueryClientProvider client={qc}>
+        <StaffCaseResolution
+          caseId="case_1"
+          paymentId="pay_1"
+          refundHref="/dashboard/admin/payments/pay_1?refund=1"
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("link", { name: "Issue refund on the payment" }),
+    ).toHaveAttribute("href", "/dashboard/admin/payments/pay_1?refund=1");
+    qc.clear();
+  });
+
+  it("puts the rule on the disabled control instead of a sentence", () => {
+    const qc = renderWith({ decisions: [decided] });
+    expect(screen.queryByLabelText("Decision outcome")).toBeNull();
+    const change = screen.getByRole("button", { name: "Change decision" });
+    expect(change).toBeDisabled();
+    expect(change).toHaveAccessibleDescription(
+      "Only an admin can change a decided case, while its appeal window is open.",
+    );
+    expect(screen.queryByText(/This case has a decision/)).toBeNull();
+    qc.clear();
+  });
+
+  it("explains on the control why a problem record takes no decision", () => {
+    const qc = renderWith({ caseKind: "PROBLEM" });
+    expect(
+      screen.getByRole("button", { name: "Record decision" }),
+    ).toHaveAccessibleDescription(
+      "A problem record is resolved, not decided. Record decisions on its linked incidents.",
+    );
+    expect(screen.queryByLabelText("Decision outcome")).toBeNull();
     qc.clear();
   });
 });

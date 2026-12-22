@@ -59,7 +59,7 @@ flowchart LR
   end
   APP["Next.js App Router<br/>AWS Lambda — 60s hard cap<br/>~26–38s edge cap for a non-streaming Route Handler response"]
   TICK["netlify/functions/cron-tick.mts<br/>every 5 min → POST /api/cleanup/[job]"]
-  DB[("Supabase Postgres — ONE project serves dev AND prod<br/>DATABASE_URL, PG_POOL_MAX=1")]
+  DB[("Supabase Postgres — familiarise-prod for production,<br/>familiarise-dev for every other context<br/>DATABASE_URL, PG_POOL_MAX=1")]
   REDIS[("Upstash Redis<br/>UPSTASH_REDIS_REST_URL — locks, circuit breaker")]
   RZP[("Razorpay<br/>RAZORPAY_KEY_ID / RAZORPAY_SECRET")]
   STREAM[("Stream — chat + video<br/>STREAM_API_KEY / STREAM_API_SECRET")]
@@ -164,7 +164,7 @@ The `.env.sample` file is the canonical reference for what vars are needed. It i
 
 ### Variables that must differ by context
 
-Two variables decide what a non-production deploy may do to the database it shares with production. Check both in the Netlify UI after any context change.
+A non-production deploy reads `familiarise-dev`, and two variables decide what it may do there and elsewhere. Check both in the Netlify UI after any context change.
 
 - **`NEXT_PUBLIC_SENTRY_ENVIRONMENT`** is `production` in the production context only. It must stay `preview` on deploy-preview and branch-deploy. Only a `production` deploy runs background jobs and writes production-only shared state (the maintenance window, the discount-code pause and the `cron:heartbeat:last` key); every other deploy refuses jobs with 409 `JOB_RUN_PRODUCTION_ONLY` and skips those writes (`lib/cron/dispatch-refusal.ts`, `lib/production-state.ts`). Netlify's `deploy_context` is a Sentry tag only, so `branch-deploy` and `deploy-preview` both record `preview`.
 - **`CRON_SECRET`** has a separate value per context (set 2026-10-30), so a preview's secret cannot call production's cleanup routes.
@@ -175,11 +175,11 @@ Local `next dev` is not a deploy: it still runs jobs, against whatever database 
 
 These variables are not required for the app to boot, but they tune runtime behaviour. Leave them unset to accept the defaults.
 
-| Variable               | Production value | Local dev value  | Notes                                                                                                                                                          |
-| ---------------------- | ---------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PRISMA_SLOW_QUERY_MS` | unset (uses 500) | unset (uses 500) | Threshold in milliseconds above which Prisma logs a slow-query warning. Optional; defaults to `500`. Must be a positive number, otherwise the default is used. |
+| Variable               | Production value | Local dev value  | Notes                                                                                                                                                                               |
+| ---------------------- | ---------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PRISMA_SLOW_QUERY_MS` | unset (uses 500) | unset (uses 500) | Threshold in milliseconds above which a statement counts as slow in the Prisma query digest. Optional; defaults to `500`. Must be a positive number, otherwise the default is used. |
 
-When a query runs longer than `PRISMA_SLOW_QUERY_MS`, `lib/prisma.ts` emits a `[Prisma:SLOW_QUERY]` `console.warn` so that missing indexes and N+1 patterns surface in any environment without enabling full query logging. The rationale is documented in [Navigation Performance](../performance/01-navigation-performance.md).
+`lib/prisma.ts` feeds every statement to the query digest (`lib/observability/prisma-query-digest.ts`), which sends at most one `[Prisma:QUERY_DIGEST]` Sentry log per instance per five minutes, and only when that window had a statement slower than `PRISMA_SLOW_QUERY_MS` or an N+1 suspect (one SQL text repeated ten or more times within one burst of statements). It replaces the per-query `[Prisma:SLOW_QUERY]` line, which was most of the Sentry Logs volume. Preview deploys send nothing. The rationale is documented in [Navigation Performance](../performance/01-navigation-performance.md).
 
 ### Why `BETTER_AUTH_URL` is the most important variable
 
@@ -196,14 +196,12 @@ If this is set to `http://localhost:3000` in production (as it was initially), e
 Via the Netlify CLI:
 
 ```bash
-# Set for production only
+# Production only. The URL variables need no branch-deploy or preview value (see below).
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
 
-# Set for branch deploys (dev, etc.)
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
-
-# Set for ALL contexts at once (omit --context flag)
-netlify env:set SOME_VAR "value"
+# A value that differs between environments: set the non-production contexts, then production on its own
+netlify env:set SOME_VAR "$NON_PRODUCTION_VALUE" --context deploy-preview branch-deploy
+netlify env:set SOME_VAR "$PRODUCTION_VALUE" --context production
 
 # Remove a variable
 netlify env:unset VARIABLE_NAME
@@ -212,8 +210,7 @@ netlify env:unset VARIABLE_NAME
 netlify env:list --json
 ```
 
-> **Tip:** `--context production` and `--context branch-deploy` are separate calls.
-> Omitting `--context` sets the var in the `all` context (all contexts inherit it).
+> **A value on the `all` context is a value on production.** Omitting `--context` writes `all`, which every context inherits, so never omit it for a credential. Off production, `next.config.mjs` replaces `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` with the deploy's own `DEPLOY_PRIME_URL` and adds that origin to `BETTER_AUTH_TRUSTED_ORIGINS`. The [context table](./vendor-environment-separation.md#2-the-context-table) says which names differ per context.
 
 ### The legacy NextAuth variables
 
@@ -290,12 +287,10 @@ export const authClient = createAuthClient({
 **Netlify env vars** — fixed via CLI:
 
 ```bash
+# Production only. Off production the build replaces this with the deploy's own URL (next.config.mjs).
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
 netlify env:set BETTER_AUTH_TRUSTED_ORIGINS "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_TRUSTED_ORIGINS "https://familiarisenow.com" --context branch-deploy
 netlify env:set NEXT_PUBLIC_APP_URL "https://familiarisenow.com" --context production
-netlify env:set NEXT_PUBLIC_APP_URL "https://familiarisenow.com" --context branch-deploy
 ```
 
 ### Why the fix also helps referral links
@@ -797,8 +792,8 @@ Netlify project was first configured.
 **Fix:**
 
 ```bash
+# Production only. Off production the build replaces this with the deploy's own URL (next.config.mjs).
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
 ```
 
 > **Lesson:** Always audit your Netlify env vars after initial setup.
@@ -900,9 +895,8 @@ follow this checklist:
 - [ ] Create the git branch (e.g. `staging`)
 - [ ] Add it to `netlify api updateSite` `build_settings.allowed_branches`
 - [ ] If using a custom domain, set `branch_deploy_custom_domain` or `deploy_preview_custom_domain` at the site level
-- [ ] Run `netlify env:set BETTER_AUTH_URL "https://staging.familiarisenow.com" --context branch-deploy`
-- [ ] Run `netlify env:set BETTER_AUTH_TRUSTED_ORIGINS "..." --context branch-deploy`
-- [ ] Run `netlify env:set NEXT_PUBLIC_APP_URL "https://staging.familiarisenow.com" --context branch-deploy`
+- [ ] Set no URL variable for the new branch: the build uses the deploy's own URL. A `branch-deploy` value is shared by every branch deploy, `dev` included
+- [ ] Never copy a `production` credential to `branch-deploy`: a branch deploy uses the non-production database and vendor accounts ([context table](./vendor-environment-separation.md#2-the-context-table))
 - [ ] Update GCP OAuth credentials to add the new origin and redirect URI
 - [ ] Verify env vars: `netlify env:list --json | grep -i auth`
 - [ ] Ensure `NPM_FLAGS=--include=dev` is set (required for Next.js builds with `NODE_ENV=production`)
@@ -918,9 +912,8 @@ follow this checklist:
 netlify status
 netlify env:list --json
 
-# Fix auth env vars (replace URL as needed)
+# Fix production's auth env vars. Off production the build derives these URLs.
 netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context production
-netlify env:set BETTER_AUTH_URL "https://familiarisenow.com" --context branch-deploy
 netlify env:set BETTER_AUTH_TRUSTED_ORIGINS "https://familiarisenow.com" --context production
 netlify env:set NEXT_PUBLIC_APP_URL "https://familiarisenow.com" --context production
 
@@ -1229,7 +1222,7 @@ Unlike Vercel Fluid Compute or an always-on Node server (which share one process
 3. **Avoid Unbounded `Promise.all` Query Fan-Out (`#1117`, `#1540`):**
    With a pool of 1, firing `await Promise.all([q1, q2, ..., q12])` on the same Lambda instance executes all 12 queries **serially** over the single connection (12 × 65 ms Singapore-to-Mumbai RTT = ~780 ms). Combine independent reads into a single SQL query / Prisma `include` or cap concurrency.
 4. **Sequence Additive Schema Migrations Before Branch Builds (`#1724`):**
-   Because one Supabase database serves `dev` and `prod` and static/ISR routes prerender against the live database during `next build`, any PR that adds a new Prisma column (`ConsultantProfile.bookingMode`) will fail its Netlify deploy preview build with `P2022: The column does not exist` unless the additive `ALTER TABLE ... ADD COLUMN` migration is applied to the database first.
+   Static and ISR routes prerender against the database during `next build`, and `familiarise-dev` receives a pull request's migration only after the merge. A deploy preview of a PR that adds a column a prerendered page reads can therefore fail with `P2022: The column does not exist`. Do not apply the migration by hand to make the preview build; check the screen on a database built from the branch ([check a schema pull request locally](../prisma/10-check-a-schema-pr-locally.md), [preview database options](./preview-database-options.md)).
 
 ---
 

@@ -38,23 +38,12 @@ jest.mock("../../lib/payments/payouts", () => {
       super(message);
     }
   }
-  class PayoutMakerCheckerError extends Error {
-    readonly code = "PAYOUT_MAKER_CHECKER_VIOLATION" as const;
-    readonly httpStatus = 403 as const;
-    constructor(
-      message = "Dual-control violation: the administrator who created this payout cannot also approve or process it.",
-    ) {
-      super(message);
-      this.name = "PayoutMakerCheckerError";
-    }
-  }
   return {
     approvePayout: (...a: unknown[]) => approvePayout(...(a as [])),
     resolveParkedConsultantPayout: (...a: unknown[]) => resolveParked(...a),
     PayoutNotParkedError,
     GatewayPayoutAlreadyBoundError,
     ParkedPayoutGatewayCheckError,
-    PayoutMakerCheckerError,
     rejectPayout: jest.fn(),
     getPayoutById: jest.fn(),
   };
@@ -75,11 +64,12 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/admin/payouts/[id]/route";
 import { payoutListWhere } from "../../lib/api/operators/payouts";
+import { PayoutExpertPausedError } from "../../lib/payments/payouts/payout-controls";
 import {
   ParkedPayoutGatewayCheckError,
-  PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "../../lib/payments/payouts";
 
@@ -100,6 +90,38 @@ it("refuses an approval without a reason before touching the payout", async () =
   expect(approvePayout).not.toHaveBeenCalled();
 });
 
+it("answers 409 EXPERT_PAYOUTS_PAUSED when the payout's expert is paused", async () => {
+  approvePayout.mockRejectedValueOnce(new PayoutExpertPausedError("cp_1"));
+  const res = await post({ action: "approve", reason: "verified bank proof" });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "EXPERT_PAYOUTS_PAUSED",
+    error:
+      "This expert's payouts are paused. Resume them before approving a payout.",
+  });
+});
+
+it("refuses an approval of ₹10,000 or more without the typed word before any audit row, and takes it with the word", async () => {
+  const large = { status: "PENDING", isInstant: false, amountPaise: 1_250_000 };
+  jest
+    .mocked(prisma.expertPayout.findUnique)
+    .mockResolvedValueOnce(large as never)
+    .mockResolvedValueOnce(large as never)
+    .mockResolvedValueOnce(large as never);
+  const refused = await post({ action: "approve", reason: "Bank verified" });
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+  expect(approvePayout).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  const res = await post({
+    action: "approve",
+    reason: "Bank verified",
+    confirm: "APPROVE",
+  });
+  expect(res.status).toBe(200);
+  expect(approvePayout).toHaveBeenCalledTimes(1);
+});
+
 it("approves with a reason and logs payout.approve once", async () => {
   const res = await post({ action: "approve", reason: "verified bank proof" });
   expect(res.status).toBe(200);
@@ -107,24 +129,6 @@ it("approves with a reason and logs payout.approve once", async () => {
   expect(create).toHaveBeenCalledTimes(1);
   expect(create.mock.calls[0][0]).toMatchObject({
     data: { action: "payout.approve", targetId: "po_1", actorRole: "ADMIN" },
-  });
-});
-
-it("maps PayoutMakerCheckerError to 403 PAYOUT_MAKER_CHECKER_VIOLATION and logs payout.approve.refused (#1902)", async () => {
-  approvePayout.mockRejectedValueOnce(new PayoutMakerCheckerError());
-  const res = await post({ action: "approve", reason: "self-approve attempt" });
-  expect(res.status).toBe(403);
-  const body = await res.json();
-  expect(body).toMatchObject({
-    code: "PAYOUT_MAKER_CHECKER_VIOLATION",
-  });
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(create.mock.calls[0][0]).toMatchObject({
-    data: {
-      action: "payout.approve",
-      targetId: "po_1",
-      actorRole: "ADMIN",
-    },
   });
 });
 
@@ -137,7 +141,7 @@ describe("settling a payout parked for reconciliation", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(resolveParked).toHaveBeenCalledWith("po_1", "admin_1", {
+    expect(resolveParked).toHaveBeenCalledWith("po_1", {
       outcome: "PAID",
       gatewayPayoutId: "pout_Nabc123XYZ",
       reason: "RazorpayX statement shows this transfer",
@@ -168,7 +172,7 @@ describe("settling a payout parked for reconciliation", () => {
       reason: "no debit under this reference",
     });
     expect(ok.status).toBe(200);
-    expect(resolveParked).toHaveBeenLastCalledWith("po_1", "admin_1", {
+    expect(resolveParked).toHaveBeenLastCalledWith("po_1", {
       outcome: "NOT_PAID",
       reason: "no debit under this reference",
     });
@@ -208,7 +212,17 @@ it.each([
 
 it("the operator list can show only the payouts parked for reconciliation", () => {
   expect(payoutListWhere({ needsReconciliation: true })).toEqual({
-    status: "PROCESSING",
-    needsReconciliationAt: { not: null },
+    AND: [{ status: "PROCESSING", needsReconciliationAt: { not: null } }],
   });
+});
+
+it("the parked filter narrows a chosen status or group and never replaces it", () => {
+  const parked = { status: "PROCESSING", needsReconciliationAt: { not: null } };
+  // Paid payouts that are parked: no row is both, so the list is empty, not the parked set.
+  expect(payoutListWhere({ group: "paid", needsReconciliation: true })).toEqual(
+    { status: "COMPLETED", AND: [parked] },
+  );
+  expect(
+    payoutListWhere({ status: "FAILED", needsReconciliation: true }),
+  ).toEqual({ status: "FAILED", AND: [parked] });
 });

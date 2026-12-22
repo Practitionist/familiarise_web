@@ -169,12 +169,13 @@ limited per user (5 per 15 minutes).
 
 Gated for operators:
 
-| Surface                           | Actions                                                                                                        |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| BetterAuth (`hooks.before`)       | `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`, `/passkey/generate-register-options` |
-| `withOpsAction({ stepUp: true })` | Team: add, suspend, reactivate, resend setup link, reset 2FA                                                   |
-| `withOpsAction({ stepUp: true })` | Refunds and credits, payout override, SSO provider approval and enforcement                                    |
-| `requireFreshSession`             | Back-office payout processing and refund routes                                                                |
+| Surface                                 | Actions                                                                                                        |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| BetterAuth (`hooks.before`)             | `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`, `/passkey/generate-register-options` |
+| `withOpsAction({ stepUp: true })`       | Team: add, suspend, reactivate, resend setup link, reset 2FA                                                   |
+| `withOpsAction({ stepUp: true })`       | Refunds and credits, payout override, SSO provider approval and enforcement                                    |
+| `withOpsAction({ stepUp: (ctx) => … })` | A ban or suspension from a report or User 360; no other report decision                                        |
+| `requireFreshSession`                   | Back-office payout processing and refund routes                                                                |
 
 The same window guards consumer and consultant account deletion and payout
 writes; see [architecture.md §5.5](./architecture.md#55-step-up-re-authentication).
@@ -185,13 +186,13 @@ All are ADMIN-only (`users.moderate`), take a reason, need a fresh session,
 and write an `OpsActionLog` row. Any operator can view the roster
 (`team.read`).
 
-| Action            | Shown when                  | Route                                             | Effect                                                                                                                                                                                             |
-| ----------------- | --------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add staff         | Always                      | `POST /api/admin/team/members`                    | §1                                                                                                                                                                                                 |
-| Resend setup link | Not enrolled, not suspended | `POST /api/admin/team/members/{id}/setup-link`    | New 30-minute set-password link                                                                                                                                                                    |
-| Suspend           | Not yourself, not suspended | `PATCH /api/admin/team/members/{id}` `suspend`    | `banned` + `banExpires` (1 to 365 days, required) and **every session deleted**, in one transaction. Refuses the last active ADMIN                                                                 |
-| Reactivate        | Suspended                   | `PATCH /api/admin/team/members/{id}` `reactivate` | Clears the ban                                                                                                                                                                                     |
-| Reset 2FA         | Enrolled, not yourself      | `DELETE /api/admin/team/members/{id}/two-factor`  | In one transaction: deletes the TwoFactor row and passkeys, clears `twoFactorEnabled`, replaces the password with random bytes, deletes every session. Then emails a setup link and a reset notice |
+| Action            | Shown when                  | Route                                             | Effect                                                                                                                                                                                                                                                                 |
+| ----------------- | --------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add staff         | Always                      | `POST /api/admin/team/members`                    | §1                                                                                                                                                                                                                                                                     |
+| Resend setup link | Not enrolled, not suspended | `POST /api/admin/team/members/{id}/setup-link`    | New 30-minute set-password link                                                                                                                                                                                                                                        |
+| Suspend           | Not yourself, not suspended | `PATCH /api/admin/team/members/{id}` `suspend`    | `banned` + `banExpires` (1 to 365 days, required) and **every session deleted**, in one transaction. Needs CANCEL typed and a fresh sign-in, as a ban from a report or User 360 does: their own bookings are cancelled after it commits. Refuses the last active ADMIN |
+| Reactivate        | Suspended                   | `PATCH /api/admin/team/members/{id}` `reactivate` | Clears the ban                                                                                                                                                                                                                                                         |
+| Reset 2FA         | Enrolled, not yourself      | `DELETE /api/admin/team/members/{id}/two-factor`  | In one transaction: deletes the TwoFactor row and passkeys, clears `twoFactorEnabled`, replaces the password with random bytes, deletes every session. Then emails a setup link and a reset notice                                                                     |
 
 Reset refuses the caller's own account (403 `SELF_RESET_FORBIDDEN`), so an
 ADMIN cannot use it to drop their own second factor.
@@ -273,7 +274,7 @@ The other three, `qa-admin-1`, `qa-admin-3` and `qa-staff-2`, keep TOTP and are 
 The seed never stores a published or constant secret. `deriveSeedOperatorTotpSecret()` in `prisma/seedFiles/seed-two-factor.ts` computes an HMAC-SHA256 of `seed-operator-2fa:totp:<lower-cased email>` keyed with `BETTER_AUTH_SECRET`, and `buildSeedOperatorTwoFactorRow()` encrypts it, with ten derived backup codes, the way Better Auth does. `seedOperatorEnrolmentUpdate()` builds the update that upserts the `TwoFactor` row by user, sets `twoFactorEnabled`, and clears `failedVerificationCount` and `lockedUntil`. The seed applies it to every TOTP operator, whether the user was created in this run or already existed, so a secret minted by a hand enrolment is replaced on the next seed.
 
 - **Reading a code.** `npm run qa:totp -- <email>` (`scripts/auth/qa-totp.ts`) prints the current code and the seconds left. It refuses any address that is not one of these TOTP operators, and it needs the deployment's `BETTER_AUTH_SECRET`.
-- **Repairing the live rows.** `scripts/auth/repair-qa-operator-2fa.ts` rewrites the rows of exactly these operators on the shared database and resets their counters. It is a dry run unless `--apply` is passed, it refuses every other address, and only the owner runs it with `--apply`.
+- **Repairing the live rows.** `scripts/auth/repair-qa-operator-2fa.ts` rewrites the rows of exactly these operators on the database `.env` names (`familiarise-dev`) and resets their counters. It is a dry run unless `--apply` is passed, it refuses every other address, and only the owner runs it with `--apply`.
 
 The environment-by-environment picture, including why real operators keep 2FA on previews, is in [the environment split](../start-here/10-environment-split.md). To add or retire a QA account, edit `QA_OPERATOR_EMAILS` and this table in the same change, and check the live operator list (read-only) first.
 

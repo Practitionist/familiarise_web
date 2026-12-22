@@ -27,7 +27,6 @@ ORDER BY r."createdAt";
 | Host-cancelled class session not made up, or skip make-up (06, SW-26) | `occ:<occurrenceId>:pay:<paymentId>` |
 | Plan end (SU-78, SW-28) | `plan-end:<subscriptionId>:pay:<paymentId>` (record if the marker is `plan-end:<subscriptionId>`) |
 | Expert/learner trial cancel (TR-29, TR-32) | `trial-cancel:<trialId>:<paymentId>` |
-| Unanswered paid trial (SW-19) | `trial-unanswered:<paymentId>` |
 | Parked consultation (CO-89) | `parked-consultation:<consultationId>:<paymentId>` |
 | Consultant no-show (SW-21) | `consultant-no-show:<paymentId>` |
 | Decline of a paid request (CO-38) | `rejection:<requestId>:<paymentId>` |
@@ -204,9 +203,9 @@ FROM "ExpertEarnings" e WHERE e."expertProfileId" = :h1 GROUP BY e.status;
 
 **Why it matters:** ops act from these screens; a wrong figure here becomes a wrong manual refund.
 
-**Steps:** as ST then AD, open Money → Payments, Refunds, Earnings, Reconcile and Approvals (only those each role can open; record the tab list per role), and `/dashboard/staff/payments/[paymentId]` for MO-32's payment.
+**Steps:** as ST then AD, open Money → Payments, Refunds, Disputes and Payouts, and on Payouts its Earnings, Organisations and Approvals tabs (only those each role is shown; record the tab list per role), and `/dashboard/staff/payments/[paymentId]` for MO-32's payment.
 
-**Expect:** the payment page shows amount, legs, refunds (with keys or reasons), earnings and the booking link, matching R-04/MQ-1. A tab a role can't open redirects to its first allowed tab, not a 500. Record which tabs ST lacks (Earnings, Org payouts and Reconcile need `payouts.manage`).
+**Expect:** the payment page shows amount, legs, refunds (with keys or reasons), earnings and the booking link, matching R-04/MQ-1. A Payouts tab a role is not shown opens the Payouts list, not a 500. Record which tabs ST lacks (Earnings and Organisations need `payouts.manage`; Approvals needs `payments.manage`). The four money checks that were the Reconcile section are "Run check now" on the All jobs tab of System health, admin only.
 
 **Probe further:** search by payment id, booking id and buyer email: which work? Is the refund's dedupe key or door shown, so ops can tell a cancel from a manual refund?
 

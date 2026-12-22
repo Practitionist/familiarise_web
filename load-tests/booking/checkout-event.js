@@ -1,7 +1,8 @@
 // Write path 2 of 5 — `POST /api/checkout` for a webinar or class seat.
 //
 // The event arm of `checkoutSchema` needs only `eventId` alongside the plan;
-// there is no slot window, because the event carries its own schedule. This is
+// there is no slot window, because the event carries its own schedule. A class
+// also names the session numbers its checkout page shows. This is
 // the capacity path: the guards under test are the optimistic pre-check
 // (`readEventCapacity`, which must answer SOLD OUT before the mutex is even
 // requested), the per-event mutex, and the tentative-inclusive participant
@@ -14,6 +15,7 @@
 import { check, sleep } from "k6";
 import {
   DURATION,
+  CLASS_SESSIONS_SHOWN,
   EVENT_ID,
   EVENT_PLAN_ID,
   EVENT_TYPE,
@@ -39,6 +41,9 @@ export function setup() {
   if (!EVENT_ID || !EVENT_PLAN_ID) {
     throw new Error("EVENT_ID and EVENT_PLAN_ID are required for this path");
   }
+  if (EVENT_TYPE === "CLASS" && CLASS_SESSIONS_SHOWN.length === 0) {
+    throw new Error("CLASS_SESSIONS_SHOWN is required for a class");
+  }
   return establishSessions();
 }
 
@@ -50,6 +55,9 @@ export function eventBody(key) {
     clientIdempotencyKey: key,
     paymentGateway: "RAZORPAY",
     isMockPayment: MOCK_PAYMENT,
+    ...(EVENT_TYPE === "CLASS"
+      ? { classSessionsShown: CLASS_SESSIONS_SHOWN }
+      : {}),
   };
 }
 

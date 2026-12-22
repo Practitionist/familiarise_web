@@ -27,10 +27,12 @@ import { settleCheckoutLegs } from "@/lib/payments/checkout/commit/payment-legs"
 import { writeCheckoutPayment } from "@/lib/payments/checkout/commit/payment-row";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 import type { PriorSeatPayment } from "@/lib/payments/checkout/seats";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import {
   readSeatJoin,
-  stageFreeSeatNoticeTx,
-} from "@/lib/payments/checkout/free-seat-notice";
+  stageOneToOneNoticeTx,
+  stageSeatNoticeTx,
+} from "@/lib/payments/checkout/booked-notice";
 import { stageCreditsApplied } from "@/lib/referrals/referral-notify";
 import {
   assertTimeForCommit,
@@ -59,6 +61,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     isOrgSponsoredPayment,
     isZeroAmountPayment,
     preparedSeatNotice,
+    paidBy,
   } = input;
   const {
     amount,
@@ -283,14 +286,41 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             );
         }
 
-        // A free seat's booked notice is keyed on the join this commit wrote.
-        const seatJoin =
-          isZeroAmountPayment &&
+        const seatType = validatedData.appointmentType;
+        const confirmedSeat =
+          skipPayment &&
           createdAppointment &&
-          (validatedData.appointmentType === "WEBINAR" ||
-            validatedData.appointmentType === "CLASS")
-            ? await readSeatJoin(tx, createdAppointment.id, userId)
+          (seatType === "WEBINAR" || seatType === "CLASS")
+            ? {
+                appointmentId: createdAppointment.id,
+                appointmentType: seatType,
+              }
             : null;
+        // A seat confirmed here never sees a capture, so its booked notice is keyed on the join this commit wrote.
+        const stageConfirmedSeatNotice = async (payer: string | null) => {
+          if (!confirmedSeat) return null;
+          const join = await readSeatJoin(
+            tx,
+            confirmedSeat.appointmentId,
+            userId,
+          );
+          return join
+            ? stageSeatNoticeTx(tx, {
+                ...confirmedSeat,
+                userId,
+                join,
+                prepared: preparedSeatNotice,
+                paidBy: payer,
+              })
+            : null;
+        };
+        // The chat of a booking this commit wrote; a free seat or consultation writes no capture.
+        const markChat = () =>
+          createdAppointment
+            ? markChatDirty(tx, [
+                { scope: "APPOINTMENT", scopeId: createdAppointment.id },
+              ])
+            : Promise.resolve();
         const payment = await writeCheckoutPayment(tx, input, {
           createdAppointment,
           bookedPlan,
@@ -299,27 +329,14 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           seatHeldAt,
           eventPricePaise,
         });
-        // No capture follows a free seat, so its booked notice commits with the join here.
-        const seatNotice =
-          seatJoin &&
-          createdAppointment &&
-          (validatedData.appointmentType === "WEBINAR" ||
-            validatedData.appointmentType === "CLASS")
-            ? await stageFreeSeatNoticeTx(tx, {
-                appointmentId: createdAppointment.id,
-                userId,
-                appointmentType: validatedData.appointmentType,
-                join: seatJoin,
-                prepared: preparedSeatNotice,
-              })
-            : null;
         // A rejoined free seat revived on its earlier payment, whose legs and earnings already exist.
         if (payment.rejoined) {
+          await markChat();
           return {
             appointmentId: createdAppointment?.id,
             paymentId: payment.id,
             reusedPaymentIntent: payment.reusedPaymentIntent,
-            seatNotice,
+            bookedNotice: await stageConfirmedSeatNotice(paidBy),
             holdExpiresAt: payment.expiresAt,
             creditsApplied: 0,
             creditNotices: {},
@@ -342,6 +359,26 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             payment,
           });
         await recordSynchronousEarnings(tx, input, { payment, skipPayment });
+        // A learner who owes the part over the programme's limit is told so by the
+        // overage notice, so the booked one never says there is nothing to pay.
+        const noticePaidBy = overageBell ? null : paidBy;
+        // Every notice is staged after the commit's last refusal.
+        const seatNotice = await stageConfirmedSeatNotice(noticePaidBy);
+        // A consultation or subscription confirmed here never sees a capture.
+        const oneToOneType = validatedData.appointmentType;
+        const oneToOneNotice =
+          skipPayment &&
+          createdAppointment &&
+          (oneToOneType === "CONSULTATION" || oneToOneType === "MENTORSHIP")
+            ? await stageOneToOneNoticeTx(tx, {
+                appointmentId: createdAppointment.id,
+                appointmentType: oneToOneType,
+                userId,
+                buyerName: input.priced.buyerName,
+                paymentId: payment.id,
+                paidBy: noticePaidBy,
+              })
+            : null;
         // A gateway payment's notice waits for its capture; these rails never see one.
         const creditNotices =
           skipPayment && actualCreditsApplied > 0
@@ -353,12 +390,13 @@ export async function commitCheckout(input: CheckoutCommitInput) {
                 appointmentType: validatedData.appointmentType,
               })
             : {};
+        await markChat();
 
         return {
           appointmentId: createdAppointment?.id,
           paymentId: payment.id,
           reusedPaymentIntent: null as string | null,
-          seatNotice,
+          bookedNotice: seatNotice ?? oneToOneNotice,
           holdExpiresAt: payment.expiresAt,
           creditsApplied: actualCreditsApplied,
           creditNotices,

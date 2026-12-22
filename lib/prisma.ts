@@ -8,6 +8,7 @@ import { detectPoolHost, resolvePoolSize } from "./db/pool-size";
 import { utcPoolConfig } from "./db/utc-session";
 import { moneyResultExtensions } from "./prisma-extensions";
 import { ssoSecretDecryptExtension } from "./prisma-sso-secret-extension";
+import { createQueryDigest } from "./observability/prisma-query-digest";
 
 // A saturated Supavisor (txn pooler :6543) made pg hang 5–9.6s on connect
 // (EAUTHTIMEOUT), surfacing to users as "the edge function timed out". The two
@@ -89,11 +90,9 @@ const adapter = new PrismaPg(pool, { disposeExternalPool: true });
 // query-event hook below so hot-path regressions surface in any environment.
 const SLOW_QUERY_MS = pgTimeoutMs("PRISMA_SLOW_QUERY_MS", 500);
 
-// #908 — the allocation write transaction. Heavy read/search/validate now runs
-// OUTSIDE this txn (under the per-consultant lock), so the txn is writes-only:
-// a longer maxWait can't pile up (lock + rate-limiter bound concurrency) and a
-// much smaller timeout suffices than the old 120s catch-all. Env-gated so the
-// serverless deploy can tune them without a code change.
+// The limits of the support, moderation and maintenance write transactions.
+// The booking doors (allocate, cancel, reschedule) cut theirs from the request
+// budget instead (lib/api/request-budget.ts). Env-gated so a deploy can tune them.
 export const ALLOCATION_TX_MAX_WAIT_MS = pgTimeoutMs(
   "ALLOCATION_TX_MAX_WAIT_MS",
   8000,
@@ -102,21 +101,6 @@ export const ALLOCATION_TX_TIMEOUT_MS = pgTimeoutMs(
   "ALLOCATION_TX_TIMEOUT_MS",
   30000,
 );
-
-/**
- * Extracts only the SQL verb (SELECT/INSERT/UPDATE/DELETE) and target table
- * name from a raw Prisma SQL string — never any parameter values or WHERE
- * literals — so slow-query alerts identify the bottleneck table safely.
- */
-function summarizeSlowSql(sql: string): { operation: string; table: string } {
-  const trimmed = sql.trim();
-  const verbMatch = /^([A-Za-z]+)/.exec(trimmed);
-  const operation = verbMatch ? verbMatch[1].toUpperCase() : "QUERY";
-  const tableMatch =
-    /\b(?:FROM|INTO|UPDATE)\s+(?:"[^"]+"\.)?"?([A-Za-z0-9_]+)"?/i.exec(trimmed);
-  const table = tableMatch ? tableMatch[1] : "unknown";
-  return { operation, table };
-}
 
 function makeClient() {
   // Emit the `query` event everywhere so the slow-query hook fires in prod too;
@@ -145,23 +129,19 @@ function makeClient() {
       `buildPhase=${IS_NEXT_BUILD}`,
   );
 
-  // #696 / nav-perf Phase 3 — warn on queries over the threshold so missing
-  // indexes and N+1s are visible without full query logging. Sentry.logger, not
-  // console: a slow query is an alertable trend, and the "lib/ convention" this
-  // comment used to cite (lib/redis.ts, lib/maintenance-cron.ts) was console.warn
-  // that production silently deleted anyway. See #1122.
-  base.$on("query", (e) => {
-    if (
-      e.duration > SLOW_QUERY_MS &&
-      process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT !== "preview"
-    ) {
-      const { operation, table } = summarizeSlowSql(e.query ?? "");
-      Sentry.logger.warn(
-        Sentry.logger
-          .fmt`[Prisma:SLOW_QUERY] ${operation} ${table} ${e.duration}ms (threshold ${SLOW_QUERY_MS}ms)`,
-      );
-    }
+  // #696 / nav-perf Phase 3, regrouped: slow statements and N+1 suspects
+  // (one SQL text repeated within a burst) go out as ONE Sentry log per
+  // instance per five-minute window, not one line per slow query, which was
+  // most of the Sentry Logs volume. See lib/observability/prisma-query-digest.ts.
+  const digest = createQueryDigest({
+    slowMs: SLOW_QUERY_MS,
+    emit: (line, attributes) => {
+      if (process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT !== "preview") {
+        Sentry.logger.warn(line, attributes);
+      }
+    },
   });
+  base.$on("query", (e) => digest.record(e));
 
   // Two result extensions, both applying on read:
   //   - moneyResultExtensions: BigInt money columns -> number (#780).

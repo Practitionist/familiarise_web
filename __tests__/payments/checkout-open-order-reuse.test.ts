@@ -82,6 +82,9 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => mockBuyer.profile),
     },
     appointmentOccurrence: {
+      findFirst: jest.fn(async () => ({
+        startsAt: new Date("2031-01-01T10:00:00.000Z"),
+      })),
       findMany: jest.fn(async () => [
         {
           startsAt: new Date("2031-01-01T10:00:00.000Z"),
@@ -92,6 +95,9 @@ jest.mock("../../lib/prisma", () => ({
     webinar: {
       findUnique: jest.fn(async () => webinarRow()),
     },
+    // A plan checkout's pre-mint reads: the plan and the buyer's live plans.
+    mentorshipPlan: { findUnique: jest.fn(async () => null) },
+    mentorship: { findMany: jest.fn(async () => []) },
   },
 }));
 
@@ -135,6 +141,10 @@ jest.mock("../../utils/appointmentlock", () => ({
   extendLock: jest.fn(async () => true),
   extendSlotInterval: jest.fn(async () => true),
   slotGrantEntries: jest.fn(() => []),
+  // A plan checkout's per-expert sales key.
+  RequestCapBusyError: class extends Error {},
+  lockRequestCap: jest.fn(async () => ({ key: "request-cap:cp-1" })),
+  unlockRequestCap: jest.fn(async () => undefined),
 }));
 
 jest.mock("../../lib/payments/index", () => ({
@@ -414,7 +424,12 @@ beforeEach(() => {
       ),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    bookingStatusHistory: { createMany: jest.fn(async () => ({ count: 1 })) },
+    chatChannelDirtyMark: { createMany: jest.fn() },
+    bookingStatusHistory: {
+      createMany: jest.fn(async () => ({ count: 1 })),
+      // A seat confirmed at checkout keys its booked notice on this join; none is read back here.
+      findFirst: jest.fn(async () => null),
+    },
     learnerProfile: {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
@@ -775,6 +790,65 @@ describe("#1220-triage — reuse gates", () => {
     expect(supersede).toEqual([{ id: "pay-open", reason: "amount-mismatch" }]);
   });
 
+  describe("CLASS: an open order is resumed only for the sessions its seat was sold", () => {
+    const classOrder = () =>
+      openSibling({
+        appointment: {
+          classId: "cls-1",
+          participants: [{ status: "HELD", sessionsSold: [2, 4] }],
+        },
+      });
+    // Only the payment is read: what the class has on sale now plays no part.
+    const reuse = (
+      row: ReuseRow,
+      appointmentType: "CLASS" | "WEBINAR",
+      expectedClassSessions?: number[],
+    ) =>
+      findReusablePendingOrderPayment(gateDb([row]) as never, {
+        userId: "user-1",
+        appointmentType,
+        planId: "plan-1",
+        eventId: appointmentType === "CLASS" ? "cls-1" : "evt-1",
+        organizationId: null,
+        paymentGateway: "RAZORPAY" as never,
+        expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
+        expectedClassSessions,
+      });
+
+    test("a request showing the same sessions resumes it, in any order", async () => {
+      const { reusable, supersede } = await reuse(
+        classOrder(),
+        "CLASS",
+        [4, 2],
+      );
+      expect(reusable?.id).toBe("pay-open");
+      expect(supersede).toEqual([]);
+    });
+
+    test.each([
+      ["other sessions at the same amount", [3, 4]],
+      ["fewer sessions", [4]],
+      ["no sessions", undefined],
+    ])("a request showing %s supersedes it", async (_what, shown) => {
+      const { reusable, supersede } = await reuse(classOrder(), "CLASS", shown);
+      expect(reusable).toBeNull();
+      expect(supersede).toEqual([
+        { id: "pay-open", reason: "sessions-mismatch" },
+      ]);
+    });
+
+    test("a webinar order is never compared by sessions", async () => {
+      const { reusable, supersede } = await reuse(
+        openSibling(),
+        "WEBINAR",
+        [9],
+      );
+      expect(reusable?.id).toBe("pay-open");
+      expect(supersede).toEqual([]);
+    });
+  });
+
   test("MENTORSHIP: a live order for another period is left alone; both-null matches both-null only", async () => {
     const withPeriod = openSibling({
       id: "pay-period",
@@ -946,3 +1020,88 @@ describe("synchronous rails settle earnings in Phase 1", () => {
     });
   });
 });
+
+describe("a plan buyer resuming their own open order", () => {
+  it("resumes it although their own PENDING plan reads as held with sessions left", async () => {
+    const createdAt = new Date(Date.now() - 60_000);
+    reuseState.rows.push(
+      openSibling({
+        appointmentId: "appt-sub",
+        amountPaise: 300_000,
+        appointment: {
+          mentorship: {
+            mentorshipPlanId: "plan-1",
+            schedulingPeriodStartsAt: createdAt,
+            schedulingPeriodEndsAt: new Date(Date.now() + 30 * 24 * 3600_000),
+            createdAt,
+            renewedFromMentorshipId: null,
+          },
+          occurrences: [],
+          participants: [],
+        },
+      }),
+    );
+    txClient.mentorshipPlan = {
+      findUnique: jest.fn(async () => mentorshipPlanRow()),
+    };
+    (prisma.mentorshipPlan.findUnique as jest.Mock).mockResolvedValue(
+      mentorshipPlanRow(),
+    );
+    // The double-buy read sees the open order's own PENDING plan, none of it scheduled.
+    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([
+      {
+        sessionsTotal: 12,
+        sessionsPerWeek: 3,
+        sessionsRefunded: 0,
+        schedulingPeriodStartsAt: createdAt,
+        schedulingTimezone: "Asia/Kolkata",
+        planEndsAt: null,
+        mentorshipPlan: {
+          totalSessions: 12,
+          sessionsPerWeek: 3,
+          durationInMonths: 1,
+        },
+        appointment: { occurrences: [] },
+      },
+    ]);
+
+    const res = await handleCheckout(
+      checkoutInput({
+        appointmentType: "MENTORSHIP",
+        planId: "plan-1",
+        eventId: undefined,
+      }),
+      "user-1",
+    );
+
+    expect(res).toMatchObject({ reused: true, orderId: "order_OPEN" });
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+  });
+});
+
+/** A published, buyer-paid monthly plan of 12 sessions owned by `cp-1`. */
+function mentorshipPlanRow() {
+  return {
+    id: "plan-1",
+    pricePaise: 300_000,
+    priceCurrency: "INR",
+    sessionsPerWeek: 3,
+    sessionDurationInHours: 1,
+    totalSessions: 12,
+    durationInMonths: 1,
+    durationInWeeks: null,
+    archivedAt: null,
+    visibility: "PUBLIC",
+    status: "PUBLISHED",
+    organizationId: null,
+    expertProfileId: "cp-1",
+    expertProfile: {
+      id: "cp-1",
+      userId: "consultant-u1",
+      deletedAt: null,
+      verificationStatus: "VERIFIED",
+      isAcceptingRequests: true,
+      user: { id: "consultant-u1", timezone: "Asia/Kolkata" },
+    },
+  };
+}

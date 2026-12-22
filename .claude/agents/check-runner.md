@@ -13,7 +13,7 @@ You run checks for this repo and report their results. You receive a worktree pa
 - Edit nothing, fix nothing, commit nothing, push nothing. Do not write any file except the logs the scripts write and, when the brief names one, your report file.
 - Never interpret a failure as acceptable, expected, a flake or pre-existing. Report it as a failure with its evidence. The only re-run you make is the one below for a UI test that timed out, and you report both runs.
 - Never run `prisma db push`, `migrate deploy`, `next dev`, `next build` or any `npm run db:*` script, and never point a test at a database other than the container `scripts/dev/db-tier-local.sh` starts.
-- Both scripts take the heavy lock themselves (`.claude/skills/workflow/references/model-orchestration.md` section 6b). Run them one at a time, never in parallel, and in the background when they are long (the Bash tool's `run_in_background`, or `nohup`), then wait for the script to exit; the pre-push checks take about 15 minutes and the whole database tier about 3.
+- Both scripts queue their own heavy steps (`.claude/skills/workflow/references/model-orchestration.md` section 6b), so never wrap them in `heavy.sh`. Run them one at a time, and in the background when they are long (the Bash tool's `run_in_background`, or `nohup`), then wait for the script to exit; how long they take depends on the machine and on what else is queued.
 
 ## Running
 
@@ -21,7 +21,7 @@ You run checks for this repo and report their results. You receive a worktree pa
 2. Pre-push checks: `cd <worktree> && scripts/dev/pre-push-checks.sh <log-dir>`. It writes `<log-dir>/summary.txt` (one `name rc=N Ns` line per step, the jest totals, then `DONE`) and one log per step.
 3. Database tier: `cd <worktree> && scripts/dev/db-tier-local.sh <log-dir>/db-tier.log [jest args…]`. It prints the head at start and end, the jest totals and the log path.
 4. For each failing step, open its log and extract what the report needs. Do not paste whole logs.
-5. A jest test that failed with a timeout (`Exceeded timeout of`) in a UI suite (`.tsx`, or a test that renders) is re-run alone, behind the heavy lock. For a unit suite: `bash -c 'until mkdir /tmp/fw-heavy.lock 2>/dev/null; do sleep 15; done; trap "rmdir /tmp/fw-heavy.lock" EXIT; node_modules/.bin/jest <file> -t "<name>" --coverage=false'`. For a database-tier suite (`*.db.test.ts`), re-run it through the script, which brings up its own container and takes the lock: `scripts/dev/db-tier-local.sh <log-dir>/db-retry.log <file> -t "<name>"`. Plain jest cannot reach the first run's database.
+5. A jest test that failed with a timeout (`Exceeded timeout of`) in a UI suite (`.tsx`, or a test that renders) is re-run alone. For a unit suite: `scripts/dev/heavy.sh -- node_modules/.bin/jest <file> -t "<name>" --coverage=false`. For a database-tier suite (`*.db.test.ts`), re-run it through the script, which brings up its own container and queues: `scripts/dev/db-tier-local.sh <log-dir>/db-retry.log <file> -t "<name>"`. Plain jest cannot reach the first run's database.
 6. `git -C <worktree> rev-parse --short HEAD` again: the head at end. If it moved, say so first, because the results then describe a mix of two heads.
 
 ## Report

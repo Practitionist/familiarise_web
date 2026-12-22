@@ -14,7 +14,11 @@ import {
 } from "@/lib/dashboard/consultant-checklist";
 import type { ActivationStep } from "@/lib/enterprise/org-activation";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
-import { payoutRequirements } from "@/lib/payments/payouts/payout-requirements";
+import {
+  payoutRequirements,
+  type DefaultAccountState,
+} from "@/lib/payments/payouts/payout-requirements";
+import { liveCustomWindowWhere } from "@/lib/scheduling/past-windows";
 
 /**
  * The Home checklist's inputs ride the loader's own profile read, so a fully
@@ -23,39 +27,44 @@ import { payoutRequirements } from "@/lib/payments/payouts/payout-requirements";
  * checklist treats due-now and due-later requirements alike.
  */
 
-export const FIRST_RUN_PROFILE_SELECT = {
-  description: true,
-  headline: true,
-  experience: true,
-  verificationStatus: true,
-  scheduleType: true,
-  taxInfo: {
-    select: {
-      panLast4: true,
-      gstin: true,
-      taxEntityType: true,
-      isIndianResident: true,
+/** `now` is the request's clock: a custom date that has ended is not counted as availability. */
+export function firstRunProfileSelect(now: Date) {
+  return {
+    description: true,
+    headline: true,
+    experience: true,
+    verificationStatus: true,
+    scheduleType: true,
+    taxInfo: {
+      select: {
+        panLast4: true,
+        panHolderName: true,
+        gstin: true,
+        taxEntityType: true,
+        isIndianResident: true,
+      },
     },
-  },
-  payoutAccounts: {
-    where: { isDefault: true },
-    select: { isVerified: true },
-    take: 1,
-  },
-  _count: {
-    select: {
-      subDomains: true,
-      tags: true,
-      availabilityWindowsWeekly: true,
-      availabilityWindowsCustom: true,
-      consultationPlans: { where: oneOnOnePlanDiscoverableWhere() },
-      mentorshipPlans: { where: oneOnOnePlanDiscoverableWhere() },
-      webinarPlans: { where: eventPlanDiscoverableWhere() },
-      classPlans: { where: eventPlanDiscoverableWhere() },
-      digitalProducts: { where: { status: "PUBLISHED" } },
+    payoutAccounts: {
+      where: { isDefault: true },
+      select: { isVerified: true, nameCheck: true },
+      orderBy: { id: "asc" },
+      take: 1,
     },
-  },
-} satisfies Prisma.ExpertProfileSelect;
+    _count: {
+      select: {
+        subDomains: true,
+        tags: true,
+        availabilityWindowsWeekly: true,
+        availabilityWindowsCustom: { where: liveCustomWindowWhere(now) },
+        consultationPlans: { where: oneOnOnePlanDiscoverableWhere() },
+        mentorshipPlans: { where: oneOnOnePlanDiscoverableWhere() },
+        webinarPlans: { where: eventPlanDiscoverableWhere() },
+        classPlans: { where: eventPlanDiscoverableWhere() },
+        digitalProducts: { where: { status: "PUBLISHED" } },
+      },
+    },
+  } satisfies Prisma.ExpertProfileSelect;
+}
 
 export const FIRST_RUN_USER_SELECT = {
   image: true,
@@ -71,11 +80,12 @@ export interface FirstRunRow {
   scheduleType: ScheduleType;
   taxInfo: {
     panLast4: string | null;
+    panHolderName: string | null;
     gstin: string | null;
     taxEntityType: string | null;
     isIndianResident: boolean;
   } | null;
-  payoutAccounts: { isVerified: boolean }[];
+  payoutAccounts: DefaultAccountState[];
   _count: {
     subDomains: number;
     tags: number;

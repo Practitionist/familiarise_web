@@ -67,7 +67,7 @@ const SERVICES = [
     title: "Live Classes",
     badge: "Per Course",
     description:
-      "Group classes taught live by an instructor across scheduled sessions, with course materials and, where the expert offers one, a certificate.",
+      "Group classes taught live by an instructor across scheduled sessions, with course materials.",
     pricing:
       "Set by the expert for the whole class and shown before you enroll. Payment for the class is taken at enrollment.",
   },

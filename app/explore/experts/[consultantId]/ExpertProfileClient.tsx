@@ -4,12 +4,12 @@ import { useToast } from "@/components/ui/use-toast";
 import type { ConsultantDetailData } from "./types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
 import type {
-  TPublicConsultantReview,
-  TReviewTrackPresence,
-} from "@/types/review";
+  PublicReviewSummary,
+  PublicReviewsPage,
+} from "@/lib/data/expert-reviews";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
@@ -21,6 +21,14 @@ import { DigitalProductsSection } from "./components/DigitalProductsSection";
 import type { PublicProductCard } from "@/lib/data/digital-products-public";
 import { ExperienceSection } from "./components/ExperienceSection";
 import { ExpertPricing } from "./components/ExpertPricing";
+import { PlanDetailsSnapshot } from "./components/PlanDetailsSnapshot";
+import {
+  planSelection,
+  withPlanSelection,
+  type RememberedPlans,
+  type ServiceTab,
+} from "@/lib/explore/plan-selection";
+import { replaceUrl } from "@/lib/navigation/history";
 import { ProfileHeader } from "./components/ProfileHeader";
 import {
   ProfileAnchorTabs,
@@ -38,8 +46,8 @@ import { cn } from "@/utils/tailwind";
 interface ExpertProfileClientProps {
   consultantDetails: ConsultantDetailData;
   userDetails: ConsultantDetailData["user"];
-  reviews: TPublicConsultantReview[];
-  reviewTracks: TReviewTrackPresence;
+  reviews: PublicReviewsPage;
+  reviewSummary: Pick<PublicReviewSummary, "breakdown">;
   digitalProducts: PublicProductCard[];
 }
 
@@ -47,7 +55,7 @@ export function ExpertProfileClient({
   consultantDetails,
   userDetails,
   reviews,
-  reviewTracks,
+  reviewSummary,
   digitalProducts,
 }: ExpertProfileClientProps) {
   const searchParams = useSearchParams();
@@ -57,6 +65,49 @@ export function ExpertProfileClient({
   const { toast } = useToast();
   const pricingRef = useRef<HTMLDivElement>(null);
   const [autoOpenTrial, setAutoOpenTrial] = useState(false);
+
+  // The plan switcher and the pricing sidebar show the one selection the URL
+  // names (`?tab=&plan=`), so a plan page's link back lands on the same plan.
+  // The kind the URL doesn't name keeps the viewer's last choice of it.
+  const pathname = usePathname();
+  const [rememberedPlans, setRememberedPlans] = useState<RememberedPlans>({});
+  const selection = planSelection(
+    searchParams,
+    consultantDetails.consultationPlans.map((plan) => plan.id),
+    consultantDetails.mentorshipPlans.map((plan) => plan.id),
+    rememberedPlans,
+  );
+  const writeSelection = useCallback(
+    (tab: ServiceTab, planId: string) =>
+      replaceUrl(
+        withPlanSelection(pathname, window.location.search, tab, planId),
+      ),
+    [pathname],
+  );
+  const selectConsultationPlan = useCallback(
+    (planId: string) => {
+      setRememberedPlans((plans) => ({ ...plans, consultation: planId }));
+      writeSelection("consultation", planId);
+    },
+    [writeSelection],
+  );
+  const selectMentorshipPlan = useCallback(
+    (planId: string) => {
+      setRememberedPlans((plans) => ({ ...plans, mentorship: planId }));
+      writeSelection("mentorship", planId);
+    },
+    [writeSelection],
+  );
+  const changeServiceTab = (tab: ServiceTab) =>
+    writeSelection(
+      tab,
+      tab === "consultation"
+        ? selection.consultationPlanId
+        : selection.mentorshipPlanId,
+    );
+  const hasOneOnOnePlans =
+    consultantDetails.consultationPlans.length > 0 ||
+    consultantDetails.mentorshipPlans.length > 0;
 
   const [selectedDuration, setSelectedDuration] = useState<number>(() =>
     consultantDetails.consultationPlans.length > 0
@@ -102,9 +153,10 @@ export function ExpertProfileClient({
     [queryClient, consultantDetails?.id],
   );
 
-  // Handle ?action=trial or ?action=book from explore page buttons
+  // Handle ?action=trial or ?action=book from explore page buttons. Keyed on
+  // the action alone: a plan choice rewrites the URL and must not scroll again.
+  const action = searchParams.get("action");
   useEffect(() => {
-    const action = searchParams.get("action");
     if (!action) return;
 
     // Small delay to let the page render before scrolling
@@ -118,7 +170,7 @@ export function ExpertProfileClient({
       }
     }, 500);
     return () => clearTimeout(timer);
-  }, [searchParams]);
+  }, [action]);
 
   useEffect(() => {
     const onPageShow = (event: PageTransitionEvent) => {
@@ -225,9 +277,8 @@ export function ExpertProfileClient({
       <ProfileAnchorTabs
         present={{
           about: true,
-          sessions:
-            consultantDetails.consultationPlans.length > 0 ||
-            consultantDetails.mentorshipPlans.length > 0,
+          plans: hasOneOnOnePlans,
+          sessions: hasOneOnOnePlans,
           programs:
             consultantDetails.classPlans.length > 0 ||
             consultantDetails.webinarPlans.length > 0,
@@ -265,6 +316,21 @@ export function ExpertProfileClient({
                 education={userDetails.educations || []}
                 certifications={userDetails.certifications}
               />
+
+              {hasOneOnOnePlans && (
+                <div id="plans" className={PROFILE_SECTION_SCROLL_MARGIN}>
+                  <PlanDetailsSnapshot
+                    consultationPlans={consultantDetails.consultationPlans}
+                    mentorshipPlans={consultantDetails.mentorshipPlans}
+                    activeServiceTab={selection.tab}
+                    onServiceTabChange={changeServiceTab}
+                    selectedConsultationPlanId={selection.consultationPlanId}
+                    onSelectConsultationPlanId={selectConsultationPlan}
+                    selectedMentorshipPlanId={selection.mentorshipPlanId}
+                    onSelectMentorshipPlanId={selectMentorshipPlan}
+                  />
+                </div>
+              )}
             </div>
           </motion.div>
 
@@ -292,6 +358,12 @@ export function ExpertProfileClient({
               onRefreshSlots={refreshSlots}
               onDurationChange={setSelectedDuration}
               nextAvailableLabel={nextAvailableLabel}
+              activeServiceTab={selection.tab}
+              onServiceTabChange={changeServiceTab}
+              selectedConsultationPlanId={selection.consultationPlanId}
+              onSelectConsultationPlanId={selectConsultationPlan}
+              selectedMentorshipPlanId={selection.mentorshipPlanId}
+              onSelectMentorshipPlanId={selectMentorshipPlan}
             />
           </motion.div>
         </div>
@@ -313,6 +385,7 @@ export function ExpertProfileClient({
                   <ClassesAndWebinars
                     classPlans={consultantDetails.classPlans}
                     webinarPlans={consultantDetails.webinarPlans}
+                    host={consultantDetails}
                   />
                 </div>
               )}
@@ -338,15 +411,13 @@ export function ExpertProfileClient({
             transition={{ duration: 0.5, delay: 0.3 }}
           >
             <ReviewsSection
-              reviews={reviews}
-              reviewTracks={reviewTracks}
+              source={{ consultantId: consultantDetails.id }}
+              firstPage={reviews}
+              summary={reviewSummary}
+              viewerSignedIn={Boolean(session?.user)}
               reviewCount={consultantDetails._count.reviews}
-              publishedRatingOneToOne={
-                consultantDetails.publishedRatingOneToOne
-              }
-              publishedRatingGroup={consultantDetails.publishedRatingGroup}
-              ratedClientsOneToOne={consultantDetails.ratedClientsOneToOne}
-              ratedEventsGroup={consultantDetails.ratedEventsGroup}
+              publishedRating={consultantDetails.publishedRating}
+              ratedReviewerCount={consultantDetails.ratedReviewerCount}
               // #1300 — a review is about the CONSULTANT, so it is written on
               // their profile. It was only ever writable from the appointment
               // detail page, which contradicted the model. A client island

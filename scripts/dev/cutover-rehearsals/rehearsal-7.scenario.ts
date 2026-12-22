@@ -53,10 +53,6 @@ jest.mock("../../../utils/appointmentlock", () => ({
     ) => fn({}),
   }),
 }));
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-}));
 jest.mock("../../../lib/redis", () => ({
   ...jest.requireActual("../../../lib/redis"),
   acquireLock: jest.fn(async () => "tok"),
@@ -90,6 +86,7 @@ jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import {
+  approvePayout,
   createPayoutBatch,
   handlePayoutWebhook,
   processPayoutById,
@@ -246,6 +243,7 @@ describe("rehearsal 7", () => {
         accountType: "BANK_ACCOUNT",
         razorpayFundAccId: `fa_rehearsal_${newId()}`,
         isVerified: true,
+        nameCheck: "MATCHED",
         isDefault: true,
       },
     });
@@ -267,6 +265,13 @@ describe("rehearsal 7", () => {
     const payout = await prisma.expertPayout.findFirstOrThrow({
       where: { expertProfileId: host.expertProfileId, batchId: run.batchId },
     });
+    // An expert's first payout waits for a person; an administrator approves it before the send.
+    say("payout after the batch", {
+      status: payout.status,
+      holdGates: payout.holdGates,
+    });
+    expect(payout.status).toBe("PENDING");
+    await approvePayout(payout.id, (await seedConsultee()).userId);
     bankCreatePayout.mockResolvedValue({
       id: `pout_rehearsal_${newId()}`,
       status: "processing",

@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
 
     // Verify the meeting session exists
     const meeting = await prisma.meeting.findUnique({
+      relationLoadStrategy: "join",
       where: { id: meetingId },
       include: {
         occurrence: {

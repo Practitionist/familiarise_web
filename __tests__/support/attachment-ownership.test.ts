@@ -23,6 +23,8 @@ const db = {
     findFirst: jest.fn(),
     findMany: jest.fn(),
     updateMany: jest.fn(),
+    count: jest.fn(async () => 0),
+    create: jest.fn(),
   },
   supportCaseEvidenceRequest: {
     findFirst: jest.fn(),
@@ -56,6 +58,10 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/rate-limit", () => ({
   documentUploadLimiter: {},
   applyRateLimit: async () => null,
+}));
+const lockUnerasedUserTx = jest.fn(async () => true);
+jest.mock("../../lib/compliance/erasure/live-owner", () => ({
+  lockUnerasedUserTx: () => lockUnerasedUserTx(),
 }));
 jest.mock("../../lib/support/case-access", () => ({
   canCorrespondOnCase: async () => true,
@@ -107,7 +113,10 @@ jest.mock("../../lib/supabase-storage-core", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { PUT } from "../../app/api/support/cases/[caseId]/attachments/route";
+import {
+  POST,
+  PUT,
+} from "../../app/api/support/cases/[caseId]/attachments/route";
 import { discardPendingAttachment } from "../../lib/support/case-attachments";
 import { reconcileDocumentStorage } from "../../scripts/cleanup/reconcile-document-storage";
 
@@ -504,4 +513,21 @@ it("waits for object grace before retrying failed removal of a fresh rejected up
   listedCreatedAt = "2020-01-01T00:00:00Z";
   expect((await reconcileDocumentStorage()).orphanedFilesDeleted).toBe(1);
   expect(objectPresent).toBe(false);
+});
+
+it("refuses an erased uploader's grant with 404 and creates no row", async () => {
+  lockUnerasedUserTx.mockResolvedValueOnce(false);
+  const response = await POST(
+    new NextRequest("https://test/api/support/cases/case-1/attachments", {
+      method: "POST",
+      body: JSON.stringify({
+        originalName: "file.pdf",
+        mimeType: "application/pdf",
+        fileSize: 9,
+      }),
+    }),
+    { params: Promise.resolve({ caseId: "case-1" }) },
+  );
+  expect(response.status).toBe(404);
+  expect(db.supportCaseAttachment.create).not.toHaveBeenCalled();
 });

@@ -20,10 +20,13 @@ export async function stageClawbackNotice(
   db: PrismaLike,
   input: {
     payee: ClawbackPayee;
-    payoutId: string;
+    /** The payout the journal names; absent for a repayment or a write-off. */
+    payoutId?: string;
     journalId: string;
     event: ClawbackNoticeEvent;
     amountPaise: number;
+    /** The approved sentence the bell shows instead of the event's generic body. */
+    message?: string;
   },
 ): Promise<void> {
   if (input.amountPaise <= 0) return;
@@ -49,7 +52,8 @@ export async function stageClawbackNotice(
   const payload: PayoutClawbackPayload = {
     eventKind: input.event,
     amount: formatNotificationMoney(input.amountPaise, "INR"),
-    payoutId: input.payoutId,
+    ...(input.payoutId ? { payoutId: input.payoutId } : {}),
+    ...(input.message ? { message: input.message } : {}),
     dashboardUrl,
   };
   await stageBell(db, {
@@ -59,9 +63,13 @@ export async function stageClawbackNotice(
     recipients,
     payload,
     dedupeKey: `clawback:${input.journalId}`,
-    entityRef: `payout:${input.payoutId}`,
+    entityRef: input.payoutId
+      ? `payout:${input.payoutId}`
+      : input.payee.rail === "CONSULTANT"
+        ? `expertDebt:${input.payee.expertProfileId}`
+        : `orgDebt:${input.payee.organizationId}`,
   });
-  if (input.event !== "RAISED") return;
+  if (input.event !== "RAISED" || !input.payoutId) return;
   await stageClawbackNoticeEmail(db, {
     recipientUserIds: recipients,
     organization: org,

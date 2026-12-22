@@ -61,11 +61,12 @@ const SET_UP_PROFILE = {
   scheduleType: "WEEKLY",
   taxInfo: {
     panLast4: "1234",
+    panHolderName: "Asha Rao",
     gstin: null,
     taxEntityType: "INDIVIDUAL",
     isIndianResident: true,
   },
-  payoutAccounts: [{ isVerified: true }],
+  payoutAccounts: [{ isVerified: true, nameCheck: "MATCHED" }],
   _count: {
     subDomains: 1,
     tags: 0,
@@ -92,10 +93,8 @@ beforeEach(() => {
   const values: Record<string, Record<string, unknown>> = {
     expertProfile: {
       findUnique: {
-        publishedRatingOneToOne: null,
-        publishedRatingGroup: null,
-        ratedClientsOneToOne: 0,
-        ratedEventsGroup: 0,
+        publishedRating: null,
+        ratedReviewerCount: 0,
         ...SET_UP_PROFILE,
         user: { timezone: "Asia/Kolkata", ...SET_UP_USER },
       },

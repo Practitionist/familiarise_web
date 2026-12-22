@@ -31,7 +31,11 @@ const mockDb = {
       selectsStaffRow(args.where) ? [staffRow] : [],
     ),
   },
-  webinar: { findFirst: jest.fn() },
+  webinar: { findMany: jest.fn() },
+  meeting: { findMany: jest.fn(async () => []) },
+  user: { findMany: jest.fn(async () => []) },
+  organization: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   appointment: {
     findMany: jest.fn(
       async (args: { where: { participants: { some: RowFilter } } }) =>
@@ -72,8 +76,7 @@ jest.mock("../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: jest.fn(),
 }));
 
-import { eventParticipantsAmong } from "../../lib/stream/event-channel-service";
-import { verifyEventAccess } from "../../lib/stream/chat/access";
+import { desiredChatChannelStates } from "../../lib/stream/chat-channel/desired-state";
 import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
 import { recomputeMenteesHelped } from "../../lib/profiles/mentees-helped";
 
@@ -81,55 +84,64 @@ beforeEach(() => jest.clearAllMocks());
 
 describe("a collaborator's own participant row, once the collaboration has ended", () => {
   it("does not make them a member of the event's chat", async () => {
-    mockDb.webinar.findFirst.mockImplementation(
+    mockDb.webinar.findMany.mockImplementation(
       async (args: {
         select: {
           appointment: { select: { participants: { where: RowFilter } } };
         };
-      }) => ({
-        webinarPlan: {
-          organization: null,
-          expertProfile: { userId: "u-host", deletedAt: null },
-          collaborators: [],
-        },
-        appointment: {
+      }) => [
+        {
+          id: "w-1",
+          status: "SCHEDULED",
           deletedAt: null,
-          organization: null,
-          occurrences: [{ endsAt: new Date(Date.now() + 3_600_000) }],
-          _count: { occurrences: 1 },
-          participants: selectsStaffRow(
-            args.select.appointment.select.participants.where,
-          )
-            ? [staffRow]
-            : [],
+          webinarPlan: {
+            title: "Plan",
+            organizationId: null,
+            expertProfile: { userId: "u-host", deletedAt: null },
+            collaborators: [],
+          },
+          appointment: {
+            id: "a-1",
+            deletedAt: null,
+            organizationId: null,
+            occurrences: [{ endsAt: new Date(Date.now() + 3_600_000) }],
+            _count: { occurrences: 1 },
+            participants: selectsStaffRow(
+              args.select.appointment.select.participants.where,
+            )
+              ? [staffRow]
+              : [],
+          },
         },
-      }),
+      ],
     );
+    const row = {
+      id: "row-1",
+      kind: "EVENT" as const,
+      streamChannelId: "webinar-w-1",
+      webinarId: "w-1",
+      classId: null,
+      webinarPlanId: null,
+      classPlanId: null,
+      userLowId: null,
+      userHighId: null,
+      organizationId: null,
+      revision: 0,
+      dirtyAt: null,
+      attempts: 0,
+      lastSessionEndsAt: null,
+      frozenAt: null,
+      frozenReason: null,
+      purgedAt: null,
+      purgeStartedAt: null,
+      purgeTaskId: null,
+      streamCreatedAt: null,
+      createdAt: new Date(),
+    };
 
-    const admitted = await eventParticipantsAmong("webinar", "w-1", ["u-ex"]);
+    const states = await desiredChatChannelStates([row], new Date());
 
-    expect(admitted?.has("u-ex")).toBe(false);
-  });
-
-  it("does not verify them for an event-linked channel", async () => {
-    mockDb.webinar.findFirst.mockImplementation(
-      async (args: {
-        where: {
-          OR: { appointment?: { participants: { some: RowFilter } } }[];
-        };
-      }) =>
-        args.where.OR.some(
-          (arm) =>
-            arm.appointment &&
-            selectsStaffRow(arm.appointment.participants.some),
-        )
-          ? { id: "w-1" }
-          : null,
-    );
-
-    await expect(verifyEventAccess("u-ex", "webinar", "w-1")).resolves.toBe(
-      false,
-    );
+    expect(states.get("row-1")?.required.has("u-ex")).toBe(false);
   });
 
   it("is not a recipient of the event's recording notices", async () => {

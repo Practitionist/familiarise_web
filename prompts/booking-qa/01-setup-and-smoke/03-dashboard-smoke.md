@@ -128,7 +128,7 @@ Then repeat home, appointments and requests at 390×844.
 **Steps:**
 
 1. Sign in as ST (`SEED_OPERATOR_PASSWORD`). If an operator-consent dialog appears on first sign-in, read it and accept.
-2. Open `/dashboard/staff/home`, then `…/appointments` (search for F-BUSY by id or client), `…/stuck-work`, `…/money`, `…/payments/[F-BUSY payment id]`, `…/subscriptions`, `…/support`, `…/users/[B3 userId]`, `…/trace`, `…/system-jobs`.
+2. Open `/dashboard/staff/home` (staff land on the Support inbox), then `…/appointments` (search for F-BUSY by id or client), `…/money`, `…/payments/[F-BUSY payment id]`, `…/money/payments?tab=mentorships`, `…/support`, `…/users/[B3 userId]`, `…/trace`. System health (`/dashboard/admin/system-jobs`, with stuck work on its Backlog tab, `?tab=backlog`) is admin-only: open it as AD.
 3. Open `/dashboard/admin/home` as ST.
 
 **Expect:**

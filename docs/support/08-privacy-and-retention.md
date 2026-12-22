@@ -9,9 +9,9 @@ last-reviewed: 2026-10-23
 
 # Privacy: export, erasure, retention and legal hold
 
-Support holds some of the most personal text on the platform: complaints, evidence, files and phone numbers. Four mechanisms govern it. A **data export** gives a person a copy of their support record (DPDP Act §11). **Erasure** scrubs a deleted account's support text and files while keeping the decisions and money links that other people rely on. The **180-day purge** deletes evidence files and scrubs free text from cases closed more than 180 days ago. A **legal hold** stops that purge for a case, either because an admin set it or because a live chargeback or appeal implies it.
+Support holds some of the most personal text on the platform: complaints, evidence, files and phone numbers. Four mechanisms govern it. A **data export** gives a person a copy of their support record (DPDP Act §11). **Erasure** scrubs a deleted account's support text and files while keeping the decisions and money links that other people rely on. The **evidence purge** deletes a case's files 1 year after it closes and scrubs its free text 3 years after it closes. A **legal hold** stops that purge for a case, either because an admin set it or because a live chargeback or appeal implies it.
 
-Decision records (with their explanation), refund and payment-hold reasons, and payment and refund records are kept after a purge. The privacy policy says so (`app/(pages)/privacy/page.tsx`), and that split and the 180-day period carry open counsel sign-off notes in the page source.
+Decision records (with their explanation), refund and payment-hold reasons, and payment and refund records are kept after a purge. The privacy policy says so (`app/(pages)/privacy/page.tsx`), and that split and the two periods carry open counsel sign-off notes in the page source.
 
 ## Data export
 
@@ -20,7 +20,7 @@ Decision records (with their explanation), refund and payment-hold reasons, and 
 | Key                       | Contents                                                                                                                                                                                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `supportTickets`          | The person's cases. An organization-filed case about them appears only as a summary (`filedByOrganization`). The callback phone appears only if they filed the case.                           |
-| `supportGrievances`       | Their cases with category GRIEVANCE.                                                                                                                                                           |
+| `supportGrievances`       | Their cases with category GRIEVANCE or PRIVACY_COMPLAINT.                                                                                                                                      |
 | `supportMessages`         | Their own non-internal messages. Staff internal notes are never exported.                                                                                                                      |
 | `supportEvidenceRequests` | Evidence they were asked for and what they answered.                                                                                                                                           |
 | `supportAttachments`      | Metadata of files they uploaded; no file contents or URLs.                                                                                                                                     |
@@ -38,23 +38,33 @@ When an account is deleted, `supportRetainedHistoryCount()` (`lib/support/erasur
 
 `scrubSupportPiiTx()` then, in the erasure transaction:
 
-- renames the person's cases to "Erased support request" with description "[erased]" and clears callback and external-requester fields;
+- renames the person's cases to "Erased support case" with description "[erased]" and clears callback and external-requester fields;
 - replaces messages they wrote, and authorless customer messages on their personal cases, with "[erased]";
 - replaces their evidence answers and the prompts they wrote with "[erased]";
+- tombstones their uploads that were never confirmed (sets `deletedAt`), so a confirm that arrives later answers 409, and the orphan sweep in `reconcile-document-storage` removes the object once it is 7 days old;
 - renames their attachments "[erased]".
 
-The files themselves stay until the 180-day evidence purge below takes them with the rest of their case, so an erasure never removes evidence from a case that is open, recently closed, disputed or under legal hold. A report the person filed keeps its words until staff decide it; the decision then clears them. Decision explanations stay. An erased user's id remains in `SupportCaseChatAccess.scopeUserIds`, because the append-only access log cannot be changed.
+An erased person gets no new upload. The upload route (`POST /api/support/cases/[caseId]/attachments`) first locks the uploader's `User` row with `lockUnerasedUserTx()`, so a request that was signed in before the erasure either waits for it and answers 404, or commits first and is then tombstoned by the scrub. Staff and the other side of a case may still add evidence to it after one person's erasure; the evidence purge governs those files too.
 
-## The 180-day evidence purge
+The confirmed files themselves stay until the evidence purge below takes them with the rest of their case's files, so an erasure never removes evidence from a case that is open, recently closed, disputed or under legal hold. A report the person filed keeps its words until staff decide it; the decision then clears them. Decision explanations stay. An erased user's id remains in `SupportCaseChatAccess.scopeUserIds`, because the append-only access log cannot be changed.
 
-`purgeExpiredSupportEvidence()` in `lib/support/evidence-retention.ts` runs as an arm of the [SLA sweep](07-sla-sweep.md), at most 5 cases per run.
+## The evidence purge
 
-**Eligible** when all of these hold (`purgeEligibleWhere()`):
+`purgeExpiredSupportEvidence()` in `lib/support/evidence-retention.ts` runs as an arm of the [SLA sweep](07-sla-sweep.md), at most 5 cases per run across its two stages (`RETENTION_YEARS`):
 
-- the case closed at least 180 days ago (`SUPPORT_EVIDENCE_RETENTION_MS`);
+| Stage   | When                           | Due while the case still has                                                                                                                                            | What goes                                                                | Audit row                                |
+| ------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
+| `TEXT`  | 3 years after the latest close | a live file, or any text the scrub has not replaced (title, description, callback, outside requester, a message, an evidence prompt or answer, a non-record event note) | Every live file, and the free text listed under **Scrubbed** below       | `EVIDENCE_PURGED` with `fromValue` TEXT  |
+| `FILES` | 1 year after the latest close  | a live file (`deletedAt` null)                                                                                                                                          | The live files: objects deleted, rows tombstoned and renamed; text stays | `EVIDENCE_PURGED` with `fromValue` FILES |
+
+Eligibility reads what is still on the case, not the audit row (`stageDueWhere()`), so content added after a staff reopen is due again one or three years after the next close, and content a stage removed is never removed or counted twice: each stage deletes and counts only live files. The text stage runs first in a run, so a case past both dates is purged whole in one transaction. The years are calendar years in UTC.
+
+**Eligible** for a stage when all of these hold (`purgeEligibleWhere(stage, …)`):
+
+- the case closed at least that stage's period ago;
 - `legalHoldAt` is null;
-- it has never been purged (no `EVIDENCE_PURGED` event);
-- no appeal of its decisions is open or closed within the last 180 days, and, for an appeal case, its original case also closed at least 180 days ago. In effect the clock is the latest `closedAt` across the case and its appeals;
+- it still has that stage's content (above);
+- no appeal of its decisions is open or closed within that period, and, for an appeal case, its original case also closed at least that long ago. In effect the clock is the latest `closedAt` across the case and its appeals;
 - no live gateway chargeback (a dispute outside `DISPUTE_INACTIVE_FOR_GATING`) is linked through the case's appointment, a PAYMENT, APPOINTMENT or REFUND subject, or a recommendation on the payment.
 
 ```mermaid
@@ -72,17 +82,18 @@ sequenceDiagram
         alt any object survives
             SW-->>SW: write nothing, record "N file(s) not confirmed deleted"
         else all gone
-            SW->>DB: scrub case, messages, evidence, attachment names, event notes
-            SW->>DB: EVIDENCE_PURGED (toValue = file count)
+            SW->>DB: TEXT stage only: scrub case, messages, evidence, event notes
+            SW->>DB: tombstone and rename attachment rows
+            SW->>DB: EVIDENCE_PURGED (fromValue = stage, toValue = file count)
         end
     end
 ```
 
-**Scrubbed:** the case title becomes "Support request" and its description "[deleted after the retention period]"; callback and external-requester fields are cleared; every message body (internal notes included) and message metadata; evidence prompts and answers; attachment names (rows tombstoned, files deleted); and event notes, except on record kinds (holds, recommendations, decisions, legal hold, purge, and the chat-access events, which follow the security-log period).
+**Scrubbed at the text stage:** the case title becomes "Support request" and its description "[deleted after the retention period]"; callback and external-requester fields are cleared; every message body (internal notes included) and message metadata; evidence prompts and answers; attachment names (rows tombstoned, files deleted); and event notes, except on record kinds (holds, recommendations, decisions, legal hold, purge, and the chat-access events, which follow the security-log period).
 
 **Kept:** the case skeleton (reference, status, dates, category, ids), decisions, recommendations, holds, subjects and payment links, attachment rows with their storage path, and the CSAT score.
 
-A case is purged once. If staff reopen a purged case, new text is not purged again.
+A reopened case's new files and text follow the same periods from its next close.
 
 If 2,000 or more disputes are live (`LIVE_DISPUTE_CAP`), the arm purges nothing that run and records an error, rather than build a huge exclusion list.
 
@@ -96,21 +107,23 @@ stateDiagram-v2
     Open --> Closed: staff close, or auto-close 28 days after resolution
     Closed --> Held: admin legal hold ON
     Held --> Closed: admin legal hold OFF
-    Closed --> Purged: 180 days after the latest closedAt, no live chargeback, no recent appeal
-    Purged --> [*]
+    Closed --> FilesPurged: 1 year after the latest closedAt, no live chargeback, no recent appeal
+    FilesPurged --> TextPurged: 3 years after the latest closedAt, same holds
+    TextPurged --> [*]
 ```
 
 ## Invariants
 
-| Rule                                                                           | Enforcer                                                           | Test                                                  |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------- |
-| Nothing under a legal hold, a live chargeback or a recent appeal is purged.    | App: `purgeEligibleWhere()`, re-checked under `FOR UPDATE`.        | `__tests__/support/evidence-retention.test.ts`        |
-| A purge writes nothing unless every file is confirmed deleted.                 | App: verified `removeObjects()` in `lib/supabase-storage-core.ts`. | `__tests__/support/evidence-retention.test.ts`        |
-| Decisions survive purge and erasure unchanged.                                 | The database: trigger `support_case_decision_immutable`.           | `__tests__/db/support/decision-race.db.test.ts`       |
-| Only an admin changes a legal hold.                                            | App: the PATCH route.                                              | `__tests__/support/lifecycle-routes.test.ts`          |
-| The export never contains internal notes, operator identities or chat content. | App: `readSupportExport()`.                                        | `__tests__/compliance/support-privacy-export.test.ts` |
-| Erasure routes accounts with shared history to the scrub path.                 | App: `supportRetainedHistoryCount()`.                              | `__tests__/compliance/support-erasure.test.ts`        |
-| The purge scan stays cheap.                                                    | The database: partial index `support_case_closed_at_idx`.          | n/a                                                   |
+| Rule                                                                           | Enforcer                                                                | Test                                                       |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Nothing under a legal hold, a live chargeback or a recent appeal is purged.    | App: `purgeEligibleWhere()`, re-checked under `FOR UPDATE`.             | `__tests__/support/evidence-retention.test.ts`             |
+| A purge writes nothing unless every file is confirmed deleted.                 | App: verified `removeObjects()` in `lib/supabase-storage-core.ts`.      | `__tests__/support/evidence-retention.test.ts`             |
+| Decisions survive purge and erasure unchanged.                                 | The database: trigger `support_case_decision_immutable`.                | `__tests__/db/support/decision-race.db.test.ts`            |
+| Only an admin changes a legal hold.                                            | App: the PATCH route.                                                   | `__tests__/support/lifecycle-routes.test.ts`               |
+| The export never contains internal notes, operator identities or chat content. | App: `readSupportExport()`.                                             | `__tests__/compliance/support-privacy-export.test.ts`      |
+| Erasure routes accounts with shared history to the scrub path.                 | App: `supportRetainedHistoryCount()`.                                   | `__tests__/compliance/support-erasure.test.ts`             |
+| An erased person gets no upload grant and confirms no earlier one.             | App: `lockUnerasedUserTx()` in the upload route; the scrub's tombstone. | `__tests__/db/support-attachment-after-erasure.db.test.ts` |
+| The purge scan stays cheap.                                                    | The database: partial index `support_case_closed_at_idx`.               | n/a                                                        |
 
 ## Failure modes
 
@@ -124,6 +137,9 @@ See the runbooks for [a failed purge](12-runbooks.md#failed-evidence-purge) and 
 - `app/api/support/cases/[caseId]/route.ts` (legal hold), `prisma/sql/check-constraints.sql` (`support_case_closed_at_idx`).
 
 ## Deprecated & Superseded Approaches
+
+- **One 180-day purge.** Files and text were purged together 180 days after the last close. Files now go after 1 year and text after 3 years, in two stages; a purge written by the old arm has no `fromValue`.
+- **A once-per-case purge marker.** A case with an `EVIDENCE_PURGED` row was skipped for good, so files and text added after a staff reopen outlived the stated periods. Eligibility now reads the content still on the case; the row is the audit record only.
 
 - **Export and metrics on dropped tables.** The export and staff metrics read the old ticket tables, so they failed once those tables were dropped. Both now read `SupportCase` and related rows.
 - **A promised purge with no job.** The privacy copy promised deletion before any job existed, so promotion of that copy to production waited on the purge. The purge arm now enforces it, with legal and derived holds.

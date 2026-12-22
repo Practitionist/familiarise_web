@@ -78,6 +78,7 @@ export async function GET(
   if (access.error) return access.error;
 
   const org = await prisma.organization.findUnique({
+    relationLoadStrategy: "join",
     where: { id: orgId },
     select: {
       billingAccount: {

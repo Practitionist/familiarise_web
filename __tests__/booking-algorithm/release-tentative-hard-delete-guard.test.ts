@@ -41,6 +41,7 @@ function txWith(occurrences: Array<Record<string, unknown>>) {
         },
       ]),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     appointmentOccurrence: {
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -74,6 +75,55 @@ describe("re-plan hard delete (interim guard)", () => {
     });
     expect(result.freedOrdinals).toEqual([1]);
   });
+
+  it.each(["class", "subscription"] as const)(
+    "keeps a %s wrapper no payment protects and frees only its replaceable sessions",
+    async (eventType) => {
+      const tx = txWith([
+        row({ id: "a", ordinal: 1 }),
+        row({ id: "b", ordinal: 2, startsAt: LATER }),
+      ]);
+      const result = await deleteExistingAppointments(
+        tx as unknown as Tx,
+        eventType,
+        "event-1",
+      );
+      expect(tx.appointment.deleteMany).not.toHaveBeenCalled();
+      expect(tx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
+        where: {
+          appointmentId: "apt-1",
+          meeting: { is: null },
+          deletedAt: null,
+          completionStatus: { not: "CANCELLED" },
+        },
+      });
+      expect(result.freedOrdinals).toEqual([1, 2]);
+      expect(result.reusableAppointmentId).toBeUndefined();
+    },
+  );
+
+  it("clears the replaced plan's batch key on the kept wrapper, unless a payment points at it", async () => {
+    const tx = txWith([row({ id: "a" })]);
+    await deleteExistingAppointments(tx as unknown as Tx, "class", "class-1");
+    expect(tx.appointment.updateMany).toHaveBeenCalledWith({
+      where: { id: "apt-1", payments: { none: {} } },
+      data: { allocationIdempotencyKey: null },
+    });
+  });
+
+  it.each(["consultation", "webinar"] as const)(
+    "hands the kept %s wrapper back for reuse",
+    async (eventType) => {
+      const tx = txWith([row({ id: "hold", isTentative: true })]);
+      const result = await deleteExistingAppointments(
+        tx as unknown as Tx,
+        eventType,
+        "event-1",
+      );
+      expect(tx.appointment.deleteMany).not.toHaveBeenCalled();
+      expect(result.reusableAppointmentId).toBe("apt-1");
+    },
+  );
 
   it("refuses to delete a session that carries an incident remedy", async () => {
     const tx = txWith([row({ _count: { incidentRemedies: 1 } })]);

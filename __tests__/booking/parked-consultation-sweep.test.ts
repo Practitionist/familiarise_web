@@ -86,11 +86,12 @@ import { persistSeatRevocation } from "@/lib/stream/access-revocation";
 const NOW = new Date("2026-11-09T12:00:00Z");
 const HOUR = 3_600_000;
 
-function parkedRow(initiatorRole: "LEARNER" | "EXPERT") {
+function parkedRow(initiatorRole: "LEARNER" | "EXPERT", n = 1) {
   return {
-    id: "c1",
+    id: `c${n}`,
+    updatedAt: new Date(NOW.getTime() - 8 * 24 * HOUR + n),
     appointment: {
-      id: "appt-1",
+      id: `appt-${n}`,
       organizationId: null,
       occurrences: [
         { id: "occ-1", startsAt: new Date(NOW.getTime() - 50 * HOUR) },
@@ -108,6 +109,8 @@ function parkedRow(initiatorRole: "LEARNER" | "EXPERT") {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // Pages a test queued but the sweep never read do not leak into the next test.
+  mockFindMany.mockReset();
   mockPayments.mockResolvedValue([
     { id: "pay-1", refundOwedKey: null, refundOwedPaise: null },
   ]);
@@ -185,6 +188,7 @@ describe("cancelAgedParkedConsultations", () => {
       expect.objectContaining({ appointmentId: "appt-1" }),
       {
         recipients: ["u-buyer", "u-expert"],
+        attendeeUserIds: ["u-buyer"],
         refundText: expect.any(String),
         refundUserIds: ["u-buyer"],
       },
@@ -226,6 +230,74 @@ describe("cancelAgedParkedConsultations", () => {
       expect.stringContaining("Parked consultation c1 waits"),
     ]);
     expect(mockDrive).not.toHaveBeenCalled();
+  });
+
+  it("pages past rows that wait or fail, so a newer park is still cancelled", async () => {
+    const stuck = Array.from({ length: 25 }, (_, i) =>
+      parkedRow("LEARNER", i + 1),
+    );
+    mockFindMany
+      .mockResolvedValueOnce(stuck)
+      .mockResolvedValueOnce([parkedRow("LEARNER", 26)]);
+    // Odd rows throw inside the commit; even rows wait on another door's partial refund.
+    mockPayments.mockImplementation(
+      async (args: { where: { appointmentId: string } }) => {
+        const n = Number(args.where.appointmentId.slice("appt-".length));
+        if (n === 26) {
+          return [{ id: "pay-1", refundOwedKey: null, refundOwedPaise: null }];
+        }
+        if (n % 2 === 1) throw new Error("serialization failure");
+        return [{ id: "pay-1", refundOwedKey: "occ:x", refundOwedPaise: 500 }];
+      },
+    );
+
+    const result = await cancelAgedParkedConsultations({ now: NOW });
+
+    expect(result.cancelled).toBe(1);
+    expect(mockFindMany).toHaveBeenCalledTimes(2);
+    const last = stuck[24];
+    expect(mockFindMany.mock.calls[1][0]).toMatchObject({
+      where: {
+        AND: [
+          agedParkedConsultationWhere(NOW),
+          {
+            OR: [
+              { updatedAt: { gt: last.updatedAt } },
+              { updatedAt: last.updatedAt, id: { gt: "c25" } },
+            ],
+          },
+        ],
+      },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      take: 25,
+    });
+    expect(mockDrive).toHaveBeenCalledTimes(1);
+    expect(mockDrive).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "parked-consultation:c26:pay-1" }),
+    );
+  });
+
+  it("stops at the cap's cancellations, not counting a row that waits", async () => {
+    mockFindMany.mockResolvedValueOnce(
+      [1, 2, 3, 4].map((n) => parkedRow("LEARNER", n)),
+    );
+    mockPayments.mockImplementation(
+      async (args: { where: { appointmentId: string } }) =>
+        args.where.appointmentId === "appt-1"
+          ? [{ id: "pay-1", refundOwedKey: "occ:x", refundOwedPaise: 500 }]
+          : [{ id: "pay-1", refundOwedKey: null, refundOwedPaise: null }],
+    );
+
+    const result = await cancelAgedParkedConsultations({
+      now: NOW,
+      maxRows: 2,
+    });
+
+    expect(result.cancelled).toBe(2);
+    expect(mockTransitionConsultation).toHaveBeenCalledTimes(3);
+    expect(
+      mockDrive.mock.calls.map(([m]) => (m as { key: string }).key),
+    ).toEqual(["parked-consultation:c2:pay-1", "parked-consultation:c3:pay-1"]);
   });
 
   it("is covered by a full-balance marker another door already holds", async () => {

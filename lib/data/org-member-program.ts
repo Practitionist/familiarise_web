@@ -40,6 +40,7 @@ export async function getMyProgramData(params: {
 
   // Active assignments for this membership in the current cycle. Latest first.
   const assignments = await prisma.programAssignment.findMany({
+    relationLoadStrategy: "join",
     where: {
       orgMembershipId,
       status: "ACTIVE",
@@ -66,6 +67,7 @@ export async function getMyProgramData(params: {
   });
   const rawUtilizations = allAssignmentIds.length
     ? await prisma.bookingUtilization.findMany({
+        relationLoadStrategy: "join",
         where: {
           programAssignmentId: { in: allAssignmentIds.map((a) => a.id) },
         },
@@ -97,6 +99,7 @@ export async function getMyProgramData(params: {
   // polymorphic; the learner participates as consultee (Consultation/
   // Subscription/Trial requester) or as a slot participant (Webinar/Class).
   const upcomingAppointments = await prisma.appointment.findMany({
+    relationLoadStrategy: "join",
     where: {
       organizationId: orgId,
       occurrences: { some: { endsAt: { gte: now } } },

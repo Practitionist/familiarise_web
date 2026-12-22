@@ -175,6 +175,7 @@ export async function readPendingCheckout(args: {
 }): Promise<PendingCheckout | null> {
   const { paymentId, viewerUserId } = args;
   const payment = await prisma.payment.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: paymentId,
       userId: viewerUserId,
@@ -214,6 +215,7 @@ export async function readPendingCheckout(args: {
       legs: {
         where: { source: "REFERRAL_CREDIT" },
         select: { amountPaise: true },
+        orderBy: { createdAt: "asc" },
         take: 1,
       },
       user: {

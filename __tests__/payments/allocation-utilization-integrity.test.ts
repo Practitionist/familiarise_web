@@ -139,7 +139,10 @@ const mockTx = {
     createMany: jest.fn().mockResolvedValue({ count: 1 }),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
-  bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+  bookingStatusHistory: {
+    create: jest.fn().mockResolvedValue({}),
+    findMany: jest.fn().mockResolvedValue([]),
+  },
   appointment: {
     findMany: jest.fn().mockResolvedValue([]),
     // #1569 — the earnings-hold recompute reads the wrapper; none paid here.

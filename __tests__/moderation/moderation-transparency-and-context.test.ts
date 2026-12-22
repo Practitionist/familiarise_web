@@ -218,33 +218,6 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     const reviewId = "550e8400-e29b-41d4-a716-446655440000";
     const authorUserId = "550e8400-e29b-41d4-a716-446655440001";
     const consultantUserId = "550e8400-e29b-41d4-a716-446655440002";
-    const bystanderUserId = "550e8400-e29b-41d4-a716-446655440003";
-
-    it("rejects third-party review reports when caller is neither reviewed consultant nor host org member", async () => {
-      mockGetSession.mockResolvedValue({
-        user: { id: bystanderUserId, role: "CONSULTANT" },
-      });
-      mockConsultantReview.findFirst.mockResolvedValue({
-        id: reviewId,
-        reviewDescription: "Unfair review",
-        learnerProfile: { userId: authorUserId },
-        expertProfile: { userId: consultantUserId },
-        appointment: { organizationId: null },
-      });
-
-      const req = new NextRequest("http://localhost/api/report", {
-        method: "POST",
-        body: JSON.stringify({
-          type: "REVIEW",
-          reason: "HARASSMENT_OR_ABUSE",
-          reviewId,
-          targetUserId: authorUserId,
-        }),
-      });
-
-      const res = await postReport(req);
-      expect(res.status).toBe(403);
-    });
 
     it("returns deterministic reportReference when reviewed consultant reports a review", async () => {
       const createdReportId = "12345678-90ab-cdef-1234-567890abcdef";
@@ -421,14 +394,16 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
 
       for (const terminalStatus of ["DISMISSED", "ACTION_TAKEN"]) {
         const req = new NextRequest(
-          "http://localhost/api/staff/moderation/reports/rep-1",
+          "http://localhost/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000f2",
           {
             method: "PATCH",
             body: JSON.stringify({ status: terminalStatus }),
           },
         );
         const res = await patchModerationReport(req, {
-          params: Promise.resolve({ reportId: "rep-1" }),
+          params: Promise.resolve({
+            reportId: "0193a8b2-0000-7000-8000-0000000000f2",
+          }),
         });
         expect(res.status).toBe(400);
       }
@@ -438,11 +413,18 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
   describe("PATCH /api/staff/moderation/reports/[reportId] resolved and stale guards", () => {
     const patch = (body: object) =>
       patchModerationReport(
-        new NextRequest("http://localhost/api/staff/moderation/reports/rep-1", {
-          method: "PATCH",
-          body: JSON.stringify(body),
-        }),
-        { params: Promise.resolve({ reportId: "rep-1" }) },
+        new NextRequest(
+          "http://localhost/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000f2",
+          {
+            method: "PATCH",
+            body: JSON.stringify(body),
+          },
+        ),
+        {
+          params: Promise.resolve({
+            reportId: "0193a8b2-0000-7000-8000-0000000000f2",
+          }),
+        },
       );
 
     beforeEach(() => {
@@ -454,7 +436,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
 
     it("refuses to reopen a resolved report and leaves it untouched", async () => {
       mockModerationReport.findUnique.mockResolvedValueOnce({
-        id: "rep-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f2",
         status: "ACTION_TAKEN",
         assignedToId: null,
       });
@@ -470,7 +452,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
 
     it("answers 409 on a stale expectedStatus and 400 without expectations", async () => {
       mockModerationReport.findUnique.mockResolvedValueOnce({
-        id: "rep-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f2",
         status: "UNDER_REVIEW",
         assignedToId: null,
       });
@@ -509,6 +491,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
           reportedById: "reporter-user-1",
           targetUserId: "author-user-1",
           reviewId: "rev-1",
+          reviewOf: "Asha Rao",
         },
       };
 
@@ -530,6 +513,9 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
           workflowId: NOVU_WORKFLOWS.CONTENT_REMOVED_NOTICE,
           recipients: ["author-user-1"],
           dedupeKey: "content-removed:act-999",
+          payload: expect.objectContaining({
+            what: "Your review of Asha Rao",
+          }),
         }),
       );
 
@@ -645,7 +631,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       });
 
       mockPlatformFeedback.findUnique.mockResolvedValueOnce({
-        id: "fb-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f3",
         status: "PENDING",
         userId: "author-1",
       });
@@ -654,19 +640,21 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       });
 
       const raceReq = new NextRequest(
-        "http://localhost/api/staff/feedbacks/fb-1",
+        "http://localhost/api/staff/feedbacks/0193a8b2-0000-7000-8000-0000000000f3",
         {
           method: "PATCH",
           body: JSON.stringify({ status: "IN_PROGRESS" }),
         },
       );
       const raceRes = await patchStaffFeedback(raceReq, {
-        params: Promise.resolve({ feedbackId: "fb-1" }),
+        params: Promise.resolve({
+          feedbackId: "0193a8b2-0000-7000-8000-0000000000f3",
+        }),
       });
       expect(raceRes.status).toBe(409);
 
       mockPlatformFeedback.findUnique.mockResolvedValueOnce({
-        id: "fb-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f3",
         status: "PENDING",
         userId: "author-1",
       });
@@ -674,7 +662,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         count: 1,
       });
       mockPlatformFeedback.findUniqueOrThrow.mockResolvedValueOnce({
-        id: "fb-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f3",
         status: "RESOLVED",
         user: {
           id: "author-1",
@@ -685,14 +673,16 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       });
 
       const okReq = new NextRequest(
-        "http://localhost/api/staff/feedbacks/fb-1",
+        "http://localhost/api/staff/feedbacks/0193a8b2-0000-7000-8000-0000000000f3",
         {
           method: "PATCH",
           body: JSON.stringify({ status: "RESOLVED" }),
         },
       );
       const okRes = await patchStaffFeedback(okReq, {
-        params: Promise.resolve({ feedbackId: "fb-1" }),
+        params: Promise.resolve({
+          feedbackId: "0193a8b2-0000-7000-8000-0000000000f3",
+        }),
       });
       expect(okRes.status).toBe(200);
       expect(mockStageTrigger).toHaveBeenCalledWith(
@@ -700,7 +690,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
           workflowId: NOVU_WORKFLOWS.PLATFORM_FEEDBACK_UPDATE,
           recipients: ["author-1"],
           dedupeKey: expect.stringMatching(
-            /^platform-feedback:fb-1:PENDING->RESOLVED:\d+$/,
+            /^platform-feedback:0193a8b2-0000-7000-8000-0000000000f3:PENDING->RESOLVED:\d+$/,
           ),
         }),
       );

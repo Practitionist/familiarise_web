@@ -15,6 +15,10 @@ export interface Subject {
   product: string;
   report: string;
   booking: string;
+  /** A review they wrote of their own profile, and replied to. */
+  review: string;
+  /** A review they wrote of their own product, and replied to. */
+  productReview: string;
   /** Somebody else. */
   stranger: string;
 }
@@ -267,7 +271,8 @@ export const COLUMNS: Record<string, Columns> = {
   PlatformFeedback: { row: byUser, cleared: "title description" },
   PayoutAccount: {
     row: byExpert,
-    cleared: "accountHolderName bankName accountNumberLast4 ifscCode upiId",
+    cleared:
+      "accountHolderName bankName accountNumberLast4 ifscCode upiId bankRegisteredName nameDecisionReason pendingValidationId",
     kept: {
       "razorpayContactId razorpayFundAccId fundAccountValidationId":
         "Payouts and tax records name these",
@@ -368,7 +373,7 @@ export const COLUMNS: Record<string, Columns> = {
     row: (s) => ({ ...byExpert(s), id: s.classPlan }),
   },
   DigitalProduct: {
-    row: byExpert,
+    row: (s) => ({ ...byExpert(s), id: s.product }),
     cleared: "coverImagePath",
     kept: { takedownReason: "Our decision" },
     undecided: {
@@ -419,26 +424,31 @@ export const COLUMNS: Record<string, Columns> = {
     "The complaint is its own evidence",
   ),
   ExpertReview: {
-    kept: {
-      "reviewDescription ratingUnitId": "A review stays, without its author",
-    },
-    undecided: { replyBody: "The expert's own words" },
+    row: (s) => ({
+      id: s.review,
+      learnerProfileId: s.learner,
+      expertProfileId: s.expert,
+    }),
+    cleared: "reviewDescription replyBody",
+    kept: { ratingUnitId: "A star stays, shown as anonymous" },
   },
-  ExpertReviewRevision: othersRecord(
-    "reviewDescription",
-    "A review stays, without its author",
-  ),
+  ExpertReviewRevision: {
+    row: (s) => ({ reviewId: s.review }),
+    cleared: "reviewDescription",
+  },
   DigitalProductReview: {
-    kept: {
-      body: "A review stays, without its author",
-      removalReason: "Our decision",
-    },
-    undecided: { "replyBody reportReason": "The expert's own words" },
+    row: (s) => ({
+      id: s.productReview,
+      buyerId: s.user,
+      productId: s.product,
+    }),
+    cleared: "body replyBody reportReason",
+    kept: { removalReason: "Our decision" },
   },
-  DigitalProductReviewRevision: othersRecord(
-    "body",
-    "A review stays, without its author",
-  ),
+  DigitalProductReviewRevision: {
+    row: (s) => ({ reviewId: s.productReview }),
+    cleared: "body",
+  },
   AppointmentFeedback: {
     row: (s) => ({ userId: s.user, appointmentId: s.booking }),
     cleared: "comment",
@@ -460,7 +470,7 @@ export const COLUMNS: Record<string, Columns> = {
   },
   ExpertTaxInfo: {
     row: byExpert,
-    deleted: "panEncrypted panLast4 gstin",
+    deleted: "panEncrypted panLast4 panHolderName gstin",
     kept: { country: "Goes with the row; a country" },
   },
   Invitation: {
@@ -470,7 +480,11 @@ export const COLUMNS: Record<string, Columns> = {
     undecided: { departmentLabel: "The organisation's label for them" },
   },
   ErasureRequest: {
-    kept: { notes: "Our evidence of the erasure" },
+    kept: {
+      notes: "Our evidence of the erasure",
+      noticeEmail:
+        "Where the completion notice goes; cleared when it is staged",
+    },
     undecided: { reason: "Their own words on why they asked" },
   },
   ConsentArtifact: othersRecord(
@@ -484,6 +498,10 @@ export const COLUMNS: Record<string, Columns> = {
   Recording: othersRecord(
     "title recordingUrl streamRecordingId streamCallId storagePath thumbnailUrl codec resolution lastTransferError",
     "A one-to-one recording is erased file and all; any other is not theirs",
+  ),
+  ChatChannel: othersRecord(
+    "streamChannelId purgeTaskId lastError",
+    "A vendor channel id, the vendor task deleting it and the reconciler's last vendor error; the chat itself is read-only once a side is erased",
   ),
   BookingStatusHistory: othersRecord(
     "fromStatus toStatus reason",
@@ -531,7 +549,7 @@ export const COLUMNS: Record<string, Columns> = {
     "idempotencyKey reason issuedBy reversedBy reversedReason",
   ),
   ExpertPayout: moneyRecord(
-    "providerPayoutId batchId tdsFinancialYear debitAccountHash sentFundAccountId tdsCatchUpFy failureReason approvedBy createdBy gatewayUtr idempotencyKey",
+    "providerPayoutId batchId tdsFinancialYear debitAccountHash sentFundAccountId tdsCatchUpFy failureReason failureCode failureSource approvedBy createdBy gatewayUtr idempotencyKey dailyCapBypassedBy",
   ),
   OrganizationEarnings: moneyRecord("rateCardIdApplied"),
   TDSRecord: moneyRecord(

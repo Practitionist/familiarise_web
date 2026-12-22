@@ -5,7 +5,7 @@
 - Typecheck: `npx tsc --noEmit`. Lint: `npm run lint`. Format the files you touched: `npx prettier --write <files>`.
 - Targeted Jest (mocked Prisma; proves app checks, not the sidecar):
   - lifecycle: `npx jest __tests__/support/lifecycle-transitions.test.ts __tests__/support/lifecycle-case-service.test.ts __tests__/support/lifecycle-routes.test.ts __tests__/support/lifecycle-service.test.ts`
-  - decisions and money: `npx jest __tests__/support/lifecycle-decisions.test.ts __tests__/support/case-money-hardening.test.ts __tests__/support/case-action-claims.test.ts __tests__/backoffice/support-money-doors.test.ts __tests__/backoffice/ops-proposals.test.ts`
+  - decisions and money: `npx jest __tests__/support/lifecycle-decisions.test.ts __tests__/support/case-money-hardening.test.ts __tests__/support/case-action-claims.test.ts __tests__/backoffice/support-money-doors.test.ts __tests__/support/refund-door.test.ts`
   - holds: `npx jest __tests__/support/case-holds.test.ts __tests__/support/case-hold-lifecycle.test.ts`
   - sweep: `npx jest __tests__/support/sla-sweep-lifecycle-arms.test.ts __tests__/support/problem-cascade.test.ts __tests__/support/evidence-retention.test.ts __tests__/support/dispute-deadline-alerts.test.ts`
   - access and routes: `npx jest __tests__/support/case-access.test.ts __tests__/support/route-authz-matrix.test.ts __tests__/support/evidence-route-authz.test.ts __tests__/security/org-support-threads-sensitive.test.ts`
@@ -16,7 +16,7 @@
 
 ## Database race tier
 
-- Files: `__tests__/db/support/*.db.test.ts` (decision race, intake scope, problem cascade, refund claim, turn replay). Config: `jest.db.config.ts`; guard: `__tests__/db/guard.ts`.
+- Files: `__tests__/db/support/*.db.test.ts` (decision race, intake scope, problem cascade, refund claim, turn replay, privacy complaints, operating rules: receipt acknowledgement, resolve note, follow-ups, no co-presenter access, staged purge, staff-recorded complaints and their entered arrival time, the customer's refund line). Config: `jest.db.config.ts`; guard: `__tests__/db/guard.ts`.
 - Runs in CI, or locally per booking verification §11 (`.claude/skills/booking/references/verification.md`). The CI database job (`.github/workflows/ci.yaml`) does: Postgres 17, `prisma migrate deploy` of the whole history, `scripts/ci/check-db-sidecars.ts`, the history gate, then `jest -c jest.db.config.ts`.
 - The guard refuses unless `CI=true` and `DATABASE_URL` is a local `/ci` database. Do not bypass it; never point it at a hosted project.
 - Add a `.db.test.ts` when a rule depends on a sidecar object or on real concurrency; mocked tests cannot prove either.

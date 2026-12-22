@@ -25,9 +25,11 @@ import {
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
+import { ORG_PAYOUT_PLATFORM_APPROVAL_RULE } from "@/lib/payments/payouts/payout-requirements";
 import {
   ORG_PAYOUTS_PARKED_COPY,
   paidOutHint,
+  payoutBatchConfirmCopy,
 } from "@/lib/dashboard/hold-copy";
 
 interface PayoutItem {
@@ -175,12 +177,12 @@ async function approvePayout(
   }
 }
 
+/** What approving a batch does, and who may approve it. */
+const APPROVE_BATCH_COPY = `An approved batch is paid in the next payout run. A batch ${ORG_PAYOUT_PLATFORM_APPROVAL_RULE}, also waits for Familiarise to approve it. If you created this batch, another Owner or Billing admin approves it. If you are the only one here who can approve payouts, you approve your own batch by typing the organization's slug.`;
+
 /**
- * Payouts › Runs: the org's settlement batches. Creating a batch is Q10's
- * typed confirm (the org slug) — it had no confirmation at all before #1527.
- * #1851 — a batch is paid only once approved. The creator cannot approve
- * their own batch while the org has a second approver; a one-person org
- * approves its own by typing the slug, and the audit row flags it.
+ * Payouts › Runs: the org's settlement batches, created behind the typed org slug.
+ * A batch is paid only once approved; its creator approves it only in a one-person org, by typing the slug.
  */
 export function PayoutRunsPanel({
   orgId,
@@ -357,9 +359,7 @@ export function PayoutRunsPanel({
         </Button>
         {canManage && (
           <ConfirmDialog
-            title="Create a payout batch?"
-            description="This rolls every settled earning from the last 30 days into one batch for the next payout run. It can't be undone from here."
-            confirmLabel="Create batch"
+            {...payoutBatchConfirmCopy(livePayoutsEnabled)}
             requireTyped={orgSlug}
             onConfirm={async () => {
               await createBatch.mutateAsync();
@@ -541,7 +541,7 @@ export function PayoutRunsPanel({
                                 !payout.platformApprovalRequiredAt && (
                                   <ConfirmDialog
                                     title="Approve this payout batch?"
-                                    description="Approved batches are paid in the next payout run. If you created this batch, another Owner or Billing admin has to approve it."
+                                    description={APPROVE_BATCH_COPY}
                                     confirmLabel="Approve"
                                     onConfirm={() => approve(payout.id)}
                                     trigger={

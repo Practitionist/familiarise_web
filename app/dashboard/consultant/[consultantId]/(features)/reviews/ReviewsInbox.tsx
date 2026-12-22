@@ -20,46 +20,29 @@ import { Stat, StatRow } from "@/components/dashboard/Stat";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { UrlTabs } from "@/components/dashboard/UrlTabs";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useExpertShareHref } from "@/hooks/useExpertShareHref";
 import { useListParams } from "@/hooks/useListParams";
 import type { OwnReviewRow, OwnReviewsPage } from "@/lib/reviews-inbox";
+import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
+import { scoreProgressLabel } from "@/lib/reviews-display";
+import { publicReviewerName } from "@/lib/data/review-privacy";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
-import { REVIEW_REPORT_REASONS } from "@/lib/labels/report-reasons";
+import { ReportReviewDialog } from "@/components/reviews/ReportReviewDialog";
 import { cn } from "@/utils/tailwind";
+import { PlanScores } from "./PlanScores";
 import { SocialShareDialog } from "./SocialShareDialog";
 
 function formatShareReviewerName(rawName: string | null | undefined): string {
-  const trimmed = rawName?.trim();
-  if (!trimmed || trimmed.includes("@")) return "a verified learner";
-  const parts = trimmed.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "a verified learner";
-  if (parts.length === 1) return parts[0];
-  const lastInitial = parts.at(-1)?.[0] ?? "";
-  return `${parts[0]} ${lastInitial}.`;
+  if (!rawName || rawName.includes("@")) return "a verified learner";
+  return publicReviewerName(rawName) || "a verified learner";
 }
 
 const reviewsKey = (consultantId: string) => ["own-reviews", consultantId];
 
 const OWN_REPORTS_KEY = ["own-reports"];
-const reportReceiptSchema = z.object({ reportReference: z.string() });
 const reportOutcomeSchema = z.enum([
   "PENDING_REVIEW",
   "NO_ACTION_TAKEN",
@@ -189,27 +172,19 @@ const onDay = (iso: string) =>
 function ScoreRow({
   summary,
 }: Readonly<{ summary: NonNullable<OwnReviewsPage["summary"]> }>) {
-  const score = (value: number | null) =>
-    value === null ? "—" : value.toFixed(1);
   return (
-    <StatRow columns={3}>
+    <StatRow columns={2}>
       <Stat
-        label="1:1 rating"
-        value={score(summary.publishedRatingOneToOne)}
-        hint={
-          summary.publishedRatingOneToOne === null
-            ? "Shown once enough learners have rated you"
-            : `From ${summary.ratedClientsOneToOne} learners`
+        label="Rating"
+        value={
+          summary.publishedRating === null
+            ? "—"
+            : summary.publishedRating.toFixed(1)
         }
-      />
-      <Stat
-        label="Group sessions rating"
-        value={score(summary.publishedRatingGroup)}
-        hint={
-          summary.publishedRatingGroup === null
-            ? "Shown once enough group sessions are rated"
-            : `From ${summary.ratedEventsGroup} events`
-        }
+        hint={scoreProgressLabel(
+          summary.publishedRating,
+          summary.ratedReviewerCount,
+        )}
       />
       <Stat
         label="Needs reply"
@@ -271,10 +246,6 @@ function ReviewCard({
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState<string>(
-    REVIEW_REPORT_REASONS[0].value,
-  );
-  const [reportDetails, setReportDetails] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
 
   const replyUrl = `/api/user/reviews/${review.id}/reply`;
@@ -299,42 +270,6 @@ function ReviewCard({
     onError: (error: Error) =>
       toast({
         title: "Couldn't post your reply",
-        description: error.message,
-        variant: "destructive",
-      }),
-  });
-
-  const reportMutation = useMutation({
-    mutationFn: async () =>
-      requireJsonResponse(
-        await fetch("/api/report", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "REVIEW",
-            reviewId: review.id,
-            reason: reportReason,
-            description: reportDetails.trim() || undefined,
-          }),
-        }),
-        "Couldn't submit report",
-      ),
-    onSuccess: (data) => {
-      setReportOpen(false);
-      setReportReason(REVIEW_REPORT_REASONS[0].value);
-      setReportDetails("");
-      const reference = reportReceiptSchema.safeParse(data);
-      toast({
-        title: reference.success
-          ? `Report ${reference.data.reportReference} received`
-          : "Report received",
-        description: "We will tell you here and by email when it is decided.",
-      });
-      void queryClient.invalidateQueries({ queryKey: OWN_REPORTS_KEY });
-    },
-    onError: (error: Error) =>
-      toast({
-        title: "Couldn't submit report",
         description: error.message,
         variant: "destructive",
       }),
@@ -369,6 +304,13 @@ function ReviewCard({
         {review.track && (
           <StatusBadge
             label={review.track === "GROUP" ? "Group session" : "1:1"}
+            tone="neutral"
+            size="sm"
+          />
+        )}
+        {review.engagement && (
+          <StatusBadge
+            label={REVIEW_ENGAGEMENT_LABEL[review.engagement]}
             tone="neutral"
             size="sm"
           />
@@ -484,72 +426,14 @@ function ReviewCard({
         />
       )}
 
-      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Report this review</DialogTitle>
-            <DialogDescription>
-              Flag a review that violates community guidelines.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <label
-                htmlFor={`report-reason-${review.id}`}
-                className="text-xs font-medium text-foreground"
-              >
-                Reason
-              </label>
-              <Select value={reportReason} onValueChange={setReportReason}>
-                <SelectTrigger id={`report-reason-${review.id}`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {REVIEW_REPORT_REASONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <label
-                htmlFor={`report-details-${review.id}`}
-                className="text-xs font-medium text-foreground"
-              >
-                Additional context (optional)
-              </label>
-              <Textarea
-                id={`report-details-${review.id}`}
-                value={reportDetails}
-                onChange={(e) => setReportDetails(e.target.value)}
-                rows={3}
-                placeholder="Share details for our moderation team..."
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setReportOpen(false)}
-              disabled={reportMutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => reportMutation.mutate()}
-              disabled={reportMutation.isPending}
-            >
-              {reportMutation.isPending ? "Submitting…" : "Submit report"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ReportReviewDialog
+        reviewId={review.id}
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        onReported={() =>
+          void queryClient.invalidateQueries({ queryKey: OWN_REPORTS_KEY })
+        }
+      />
     </li>
   );
 }
@@ -653,7 +537,7 @@ function ReviewList({
   );
 }
 
-/** #1527 Q5 — All · Needs reply, rating + track filters, and the two scores. */
+/** All · Needs reply, rating and track filters, the published score and each own plan's score. */
 export function ReviewsInbox({
   consultantId,
 }: Readonly<{ consultantId: string }>) {
@@ -670,6 +554,7 @@ export function ReviewsInbox({
   return (
     <DashboardContent>
       {summary.data && <ScoreRow summary={summary.data} />}
+      {summary.data && <PlanScores plans={summary.data.plans} />}
       <FilterBar
         chips={{
           label: "Rating",

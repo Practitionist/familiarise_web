@@ -138,12 +138,15 @@ describe("GET /api/staff/moderation/reports — enforcement visibility", () => {
 
   it("filters by organizationId and includes organizationId on formatted reports", async () => {
     findMany.mockResolvedValue([
-      { ...reportRow(null), organizationId: "org-enterprise-1" },
+      {
+        ...reportRow(null),
+        organizationId: "0193a8b2-0000-7000-8000-0000000000f5",
+      },
     ]);
 
     const orgRes = await GET(
       new Request(
-        "http://localhost/api/staff/moderation/reports?status=PENDING&organizationId=org-enterprise-1",
+        "http://localhost/api/staff/moderation/reports?status=PENDING&organizationId=0193a8b2-0000-7000-8000-0000000000f5",
       ) as never,
     );
     const orgBody = await orgRes.json();
@@ -152,11 +155,13 @@ describe("GET /api/staff/moderation/reports — enforcement visibility", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           status: "PENDING",
-          organizationId: "org-enterprise-1",
+          organizationId: "0193a8b2-0000-7000-8000-0000000000f5",
         }),
       }),
     );
-    expect(orgBody.reports[0].organizationId).toBe("org-enterprise-1");
+    expect(orgBody.reports[0].organizationId).toBe(
+      "0193a8b2-0000-7000-8000-0000000000f5",
+    );
 
     await GET(
       new Request(

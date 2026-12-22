@@ -32,11 +32,8 @@ jest.mock("../../lib/booking/class-sessions", () => ({
   onClassSessionVoided: jest.fn(),
   // No make-up was offered for these sessions.
   cancelUnstartedMakeUp: jest.fn(async () => ({ cancelled: false, bells: [] })),
-  onClassVoidConfirmed: jest.fn(async () => ({
-    bells: [],
-    cancelEmailArgs: null,
-    exitEmailArgs: null,
-  })),
+  onClassVoidConfirmed: jest.fn(async () => ({ bells: [], emails: [] })),
+  prepareClassVoidEmail: jest.fn(async () => null),
 }));
 const mockStandingFinding = jest.fn(async (_finding: unknown) => true);
 jest.mock("../../lib/observability/standing-finding", () => ({
@@ -216,6 +213,7 @@ describe("who may report on each side", () => {
         mentorship: null,
         trial: null,
         webinar: null,
+        classId: "class-1",
         class: {
           classPlan: {
             expertProfile: { userId: "hannah" },
@@ -247,6 +245,7 @@ describe("which learner seats count for a session", () => {
     mentorship: null,
     trial: null,
     webinar: null,
+    classId: "class-1",
     class: {
       classPlan: { expertProfile: { userId: "hannah" }, collaborators: [] },
     },
@@ -624,7 +623,7 @@ const filed = (flowReason: string, requesterUserId: string): Row => ({
 
 /** A seat's times as `SEAT_HELD_SESSION_SELECT` reads them, its order created with it. */
 function seatTimes(createdAt: Date, holdStartedAt: Date | null = null) {
-  return { createdAt, holdStartedAt, payment: { createdAt } };
+  return { createdAt, holdStartedAt, sessionsSold: [], payment: { createdAt } };
 }
 
 /** A requester's live learner seat on the booking, as the confirmation CAS reads it. */
@@ -1116,6 +1115,7 @@ describe("a host-attributed class void", () => {
       appointmentId: "apt-closed",
       occurrenceId: "closed",
       confirmedAt: NOW,
+      seatEmail: null,
     });
   });
 
@@ -1143,7 +1143,7 @@ describe("a host-attributed class void", () => {
         spent = true;
         throw new Error("the series lock timed out");
       }
-      return { bells: [], cancelEmailArgs: null, exitEmailArgs: null };
+      return { bells: [], emails: [] };
     });
 
     const first = await confirmClosedOutcomes(NOW, () => spent);

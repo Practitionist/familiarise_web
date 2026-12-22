@@ -12,7 +12,10 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { mapLimit } from "@/lib/db/bounded";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { flushBackupInterestNotices } from "@/lib/booking/backup-interest";
-import { stageRequestEndedNotice } from "@/lib/booking/expiry-notices";
+import {
+  stageRequestEndedNotice,
+  type EndedBooking,
+} from "@/lib/booking/expiry-notices";
 import { closedRequestNotice } from "@/lib/booking/closed-sale-copy";
 import {
   endUnpaidSalesInTx,
@@ -153,6 +156,16 @@ async function recheckClosedOrders(orders: GatewayCancel[]): Promise<Recheck> {
   return { unread: intents("unread"), live: intents("live") };
 }
 
+/** A request opens its booking when it has one; a released seat's holder can no longer open the event. */
+function endedBookingOf(sale: EndedSale): EndedBooking {
+  if (!sale.appointmentId) {
+    return { appointmentId: null, entityRef: `request:${sale.id}` };
+  }
+  return sale.kind === "seat"
+    ? { appointmentId: null, entityRef: `appointment:${sale.appointmentId}` }
+    : { appointmentId: sale.appointmentId };
+}
+
 /** Stages one learner's notice in the ending's transaction, so a closed sale is never left unannounced. */
 async function stageLearnerNotice(
   tx: Tx,
@@ -179,6 +192,7 @@ async function stageLearnerNotice(
     const rows = await stageTrialLifecycleEmail(tx, {
       trialId: sale.id,
       userIds: [sale.learnerUserId],
+      attendeeUserIds: [sale.learnerUserId],
       kind: "TRIAL_CANCELLED",
       planTitle: sale.planTitle,
       consultantName: sale.expertName,
@@ -192,7 +206,7 @@ async function stageLearnerNotice(
   const staged = await stageRequestEndedNotice(
     tx,
     {
-      appointmentId: sale.appointmentId ?? sale.id,
+      ...endedBookingOf(sale),
       organizationId: sale.organizationId,
       consultantName: sale.expertName,
       consulteeName: sale.learnerName,
@@ -201,7 +215,10 @@ async function stageLearnerNotice(
       startsAt: sale.startsAt,
       reason: closedRequestNotice(sale.expertName, sale.orderExisted),
     },
-    { recipients: [sale.learnerUserId] },
+    {
+      recipients: [sale.learnerUserId],
+      attendeeUserIds: [sale.learnerUserId],
+    },
   );
   bells.push(...staged.bells);
   emails.push({ rows: staged.emails, emailType: "APPOINTMENT_CANCELLED" });

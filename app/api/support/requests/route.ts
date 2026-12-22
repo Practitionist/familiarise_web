@@ -9,7 +9,6 @@ import {
   visibleCaseAccess,
 } from "@/lib/support/case-access";
 import { PLAN_TITLE_SELECT, planTitle } from "@/lib/support/case-read";
-import { presenterAppointmentIdsIn } from "@/lib/support/evidence-parties";
 import { SupportCaseStatus, type Prisma } from "@prisma/client";
 
 const Query = z.object({
@@ -57,6 +56,7 @@ export async function GET(req: NextRequest) {
   const pageSize = 20;
   const [cases, total] = await Promise.all([
     prisma.supportCase.findMany({
+      relationLoadStrategy: "join",
       where,
       take: pageSize,
       skip: (query.data.page - 1) * pageSize,
@@ -104,11 +104,6 @@ export async function GET(req: NextRequest) {
     }),
     prisma.supportCase.count({ where }),
   ]);
-  const presenterAppointmentIds = await presenterAppointmentIdsIn(
-    prisma,
-    auth.session.user.id,
-    cases.map((c) => c.appointmentId),
-  );
   return NextResponse.json(
     {
       pagination: { page: query.data.page, pageSize, total },
@@ -116,7 +111,7 @@ export async function GET(req: NextRequest) {
         const redacted = projectCaseForViewer(
           c,
           auth.session.user.id,
-          access.canCorrespond(c, presenterAppointmentIds),
+          access.canCorrespond(c),
         ).summaryOnly;
         const lastMessage = redacted ? undefined : c.messages[0];
         return {

@@ -51,7 +51,13 @@ jest.mock("../../lib/booking/allocation/modes/use-requested", () => ({
 }));
 
 import { allocate } from "@/lib/booking/allocation/allocate";
-import type { ApprovalLock } from "@/utils/appointmentlock";
+import {
+  withAppointmentLock,
+  withEventCheckoutLock,
+  type ApprovalLock,
+} from "@/utils/appointmentlock";
+import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
+import { requestDeadline } from "@/lib/api/request-budget";
 
 beforeEach(() => {
   mockOrder.length = 0;
@@ -97,4 +103,52 @@ it("re-plans a class under its checkout key before its appointment lock", async 
   await allocate({ eventType: "class", eventId: "class-1", mode: "auto" });
 
   expect(mockOrder).toEqual(["event:CLASS:class-1", "lock:appt-1", "allocate"]);
+});
+
+describe("under the caller's request deadline", () => {
+  const startedAt = Date.now() - 3_000;
+  const deadline = requestDeadline(startedAt);
+  /** Each tier's wait ends in time for the write to start: 2 s before the deadline. */
+  const endsBeforeTheWrite = expect.objectContaining({
+    deadlineAt: deadline.until - 2_000,
+  });
+
+  it("both lock tiers stop waiting in time for the write, and the mode runs on the same deadline", async () => {
+    mockFindFirst.mockResolvedValue({ id: "appt-1" });
+
+    await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+      deadline,
+    });
+
+    expect(jest.mocked(withEventCheckoutLock).mock.calls.at(-1)?.[2]).toEqual(
+      endsBeforeTheWrite,
+    );
+    expect(jest.mocked(withAppointmentLock).mock.calls.at(-1)?.[2]).toEqual(
+      endsBeforeTheWrite,
+    );
+    expect(jest.mocked(autoAllocate).mock.calls.at(-1)?.at(-1)).toMatchObject({
+      deadline,
+    });
+  });
+
+  it("a deadline already spent takes no lock and answers the 409 busy answer", async () => {
+    const order = mockOrder.length;
+
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+      deadline: requestDeadline(Date.now() - 21_000),
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      errorCode: "LOCK_CONTENTION",
+      httpStatus: 409,
+    });
+    expect(mockOrder).toHaveLength(order);
+  });
 });

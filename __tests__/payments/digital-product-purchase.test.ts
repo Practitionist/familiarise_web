@@ -5,11 +5,12 @@
  * failed attempt's order is recovered by the sweep; a full refund revokes the
  * entitlement by its explicit purchase link, never by "appointment-less".
  * The settle stamps the source the purchase was minted under on its Payment and
- * records an expert's buyer relationship on the first paid sale.
+ * records an expert's buyer relationship on the first paid sale. A capture on a
+ * failed order settles only at the price still on sale; otherwise it is refunded.
  */
 const mockTx = {
   $executeRaw: jest.fn(),
-  digitalProduct: { findFirst: jest.fn() },
+  digitalProduct: { findFirst: jest.fn(), findUnique: jest.fn() },
   organization: { updateMany: jest.fn() },
   digitalProductPurchase: {
     findUnique: jest.fn(),
@@ -183,6 +184,7 @@ beforeEach(() => {
     expertProfileId: "cp-1",
     organizationId: null,
   });
+  mockTx.digitalProduct.findUnique.mockResolvedValue({ pricePaise: 50000 });
   mockTx.organization.updateMany.mockResolvedValue({ count: 1 });
   mockTx.digitalProductPurchase.updateMany.mockResolvedValue({ count: 1 });
   mockTx.payment.create.mockImplementation(({ data }) =>
@@ -571,6 +573,78 @@ it("recovers a capture on a failed attempt's order when the webhook never arrive
     amountPaise: 59000,
   });
   expect(mockRefund).not.toHaveBeenCalled();
+});
+
+describe("a capture on a superseded order", () => {
+  const settledClaims = () =>
+    mockTx.digitalProductPurchase.updateMany.mock.calls.filter(
+      ([args]) => args.data?.status === "SUCCEEDED",
+    );
+
+  it.each([
+    ["has since risen", 60000],
+    ["has since dropped", 40000],
+  ])(
+    "refunds a failed order whose price %s, and never grants it",
+    async (_label, pricePaise) => {
+      mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
+        purchase("FAILED"),
+      );
+      mockTx.digitalProduct.findUnique.mockResolvedValueOnce({ pricePaise });
+      await handleDigitalProductPurchaseSuccess(
+        "order_s",
+        "pay_S",
+        NOTES,
+        59000,
+        "card",
+      );
+      expect(mockTx.digitalProduct.findUnique).toHaveBeenCalledWith({
+        where: { id: "dp-1" },
+        select: { pricePaise: true },
+      });
+      expect(settledClaims()).toHaveLength(0);
+      const created = mockTx.payment.create.mock.calls[0][0].data;
+      expect(created).toMatchObject({
+        paymentIntent: "order_s",
+        paymentStatus: "SUCCEEDED",
+      });
+      expect(created.description).toMatch(
+        /^Auto-refund pending: SUPERSEDED .*Digital product NOT granted\.$/,
+      );
+      expect(mockCreateEarnings).not.toHaveBeenCalled();
+      expect(mockStageReceipt).not.toHaveBeenCalled();
+      expect(mockRefund).toHaveBeenCalledTimes(1);
+      expect(mockRefund).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dedupeKey: "digital-product-capture:pay-order_s",
+        }),
+      );
+    },
+  );
+
+  it("still grants a late retry on a failed order whose price has not changed", async () => {
+    mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
+      purchase("FAILED"),
+    );
+    await handleDigitalProductPurchaseSuccess("order_f", "pay_R", NOTES, 59000);
+    expect(mockTx.digitalProductPurchase.updateMany).toHaveBeenCalledWith({
+      where: { id: "dpp-1", status: "FAILED" },
+      data: { status: "SUCCEEDED", gatewayPaymentId: "pay_R" },
+    });
+    expect(mockRefund).not.toHaveBeenCalled();
+  });
+
+  it("grants a PENDING order at its locked price even after the price changed", async () => {
+    mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
+      purchase("PENDING"),
+    );
+    mockTx.digitalProduct.findUnique.mockResolvedValue({ pricePaise: 60000 });
+    await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
+    expect(mockTx.digitalProduct.findUnique).not.toHaveBeenCalled();
+    expect(settledClaims()).toHaveLength(1);
+    expect(mockCreateEarnings).toHaveBeenCalledTimes(1);
+    expect(mockRefund).not.toHaveBeenCalled();
+  });
 });
 
 describe("the fee source on a settled sale", () => {

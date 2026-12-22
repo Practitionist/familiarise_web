@@ -26,6 +26,7 @@ import {
 import {
   FindButton,
   FindDialog,
+  OpenFindProvider,
   useFindShortcut,
 } from "@/components/dashboard/FindDialog";
 import { MobileNav } from "@/components/dashboard/MobileNav";
@@ -33,6 +34,7 @@ import { NotificationInbox } from "@/components/notifications/NotificationInbox"
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { useNovuSubscriberSync } from "@/hooks/useNovuSubscriberSync";
 import type { DashboardNav, NavItem } from "@/lib/dashboard/nav/types";
+import { isBackofficeTree } from "@/lib/backoffice/capability";
 import {
   buildFindIndex,
   type FindSettingsGroup,
@@ -49,14 +51,14 @@ export interface DashboardShellProps {
   badges?: Record<string, number | undefined>;
   /** Rendered at the sidebar top and in the mobile Menu sheet. */
   switcher: ReactNode;
-  /** The header avatar menu's person (#1527 — the rail has no account chip). */
+  /** The header avatar menu's person; the rail has no account chip. */
   account: DashboardAccount;
   onSignOut: () => void;
   /** The shell owns both ends of the bar (sidebar toggle, right cluster). */
   contextBar: Omit<DashboardContextBarProps, "rightSlot" | "leadingSlot">;
   /** Full-width strip above <main> (verification / org status). */
   banner?: ReactNode;
-  /** Settings sections Find lists beside the nav (#1527); none by default. */
+  /** Settings sections Find lists beside the nav; none by default. */
   findSettings?: FindSettingsGroup[];
   pathname: string;
   children: ReactNode;
@@ -70,7 +72,7 @@ function withBadge(
 }
 
 /**
- * The one dashboard chrome (#1527 §6), shared by the personal, organization,
+ * The one dashboard chrome, shared by the personal, organization,
  * workspace and back-office trees:
  *
  *   ┌ sidebar (md+) ─┬ bar: toggle · crumbs · CTA · Help · bell · avatar ┐
@@ -79,7 +81,7 @@ function withBadge(
  *   │                ├ mobile tabs + Menu (<md)                         │
  *   └────────────────┴──────────────────────────────────────────────────┘
  *
- * #1527 (Cloudflare model): the person appears once, as the header avatar
+ * The person appears once, as the header avatar
  * menu, which also holds the personal / back-office Settings; Help once, in
  * the header; the collapse toggle leads the bar (Ctrl/⌘ \).
  *
@@ -118,10 +120,14 @@ export function DashboardShell({
   );
   useSidebarShortcut(toggleSidebar);
 
-  // #1527 — Find lists exactly what the rail and the settings registries do.
+  // Find lists exactly what the rail and the settings registries do.
   const [findOpen, setFindOpen] = useState(false);
   const openFind = useCallback(() => setFindOpen(true), []);
   useFindShortcut(openFind);
+  // The back office's Find also looks up records; its base path ends in the tree.
+  const tree = nav.basePath.split("/").at(-1) ?? "";
+  const lookupTree =
+    kind === "backoffice" && isBackofficeTree(tree) ? tree : undefined;
   const findEntries = useMemo(
     () =>
       buildFindIndex({
@@ -136,8 +142,9 @@ export function DashboardShell({
     <>
       {/* Clips the document so a tall page cannot window-scroll the context
           bar away; <main> is the only scrollport. The right panel must NOT be
-          overflow-hidden — a second scrollport breaks sticky page chrome. */}
-      <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 dark:bg-zinc-950">
+          overflow-hidden — a second scrollport breaks sticky page chrome.
+          The top padding keeps the shell clear of the fixed announcement bar. */}
+      <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 pt-[var(--announcement-bar-height,0px)] dark:bg-zinc-950">
         <div className="hidden h-full min-h-0 shrink-0 overflow-hidden md:block">
           <CollapsibleSidebar
             groups={groups}
@@ -180,7 +187,9 @@ export function DashboardShell({
             {/* Flex column with a viewport floor so editor save bars can pin
                 to the bottom via mt-auto. */}
             <div className="flex min-h-full flex-col p-4 sm:p-6 lg:p-8">
-              <DashboardErrorBoundary>{children}</DashboardErrorBoundary>
+              <OpenFindProvider value={openFind}>
+                <DashboardErrorBoundary>{children}</DashboardErrorBoundary>
+              </OpenFindProvider>
             </div>
           </main>
 
@@ -204,6 +213,7 @@ export function DashboardShell({
         open={findOpen}
         onOpenChange={setFindOpen}
         entries={findEntries}
+        lookupTree={lookupTree}
       />
     </>
   );

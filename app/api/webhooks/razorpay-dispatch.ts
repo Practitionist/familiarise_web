@@ -288,6 +288,7 @@ async function dispatchCapturedPayment(params: {
         rail.notes,
         gatewayPaymentId,
         capturedPaise,
+        orderId,
       );
       return "applied";
     case "overage":
@@ -752,6 +753,18 @@ export async function processRazorpayWebhookEvent(
           failure_reason: failureReason,
           utr: payoutEvent.utr ?? undefined,
           reference_id: payoutEvent.reference_id ?? undefined,
+          // The reason code a failure is classified by; `error` carries it on older payloads.
+          failure: {
+            code:
+              payoutEvent.status_details?.reason ??
+              payoutEvent.error?.reason ??
+              null,
+            source:
+              payoutEvent.status_details?.source ??
+              payoutEvent.error?.source ??
+              null,
+            gatewayStatus: payoutEvent.status,
+          },
         });
         break;
       }

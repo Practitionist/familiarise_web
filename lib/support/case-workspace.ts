@@ -103,7 +103,7 @@ const BOOKING_SELECT = {
 
 /**
  * `requesterName` fills the learner for a class or webinar: those hold no
- * per-seat requester, and the case's requester is the attendee (#1527).
+ * per-seat requester, and the case's requester is the attendee.
  */
 export async function readCaseBooking(
   appointmentId: string,
@@ -112,6 +112,7 @@ export async function readCaseBooking(
 ): Promise<CaseBooking | null> {
   const requesterName = requester.name;
   const stored = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       ...BOOKING_SELECT,
@@ -120,6 +121,7 @@ export async function readCaseBooking(
       participants: {
         where: { userId: requester.id, role: "LEARNER" },
         select: { status: true },
+        orderBy: { id: "asc" },
         take: 1,
       },
       // The requester's own payment on a class or webinar; any payment on a 1:1.
@@ -296,6 +298,8 @@ export function removalReviewDueAt(c: {
 export interface WorkspaceGrants {
   showContact: boolean;
   showPayment: boolean;
+  /** The requester's recent application errors: read and sent only to a viewer who can escalate to engineering. */
+  showErrors: boolean;
 }
 
 export async function readCaseWorkspace(
@@ -304,6 +308,7 @@ export async function readCaseWorkspace(
 ): Promise<CaseWorkspace | null> {
   if (ref.kind !== "case") return null;
   const caseId = ref.id;
+  // join-loading: allow negative take under join loading needs a parity check first
   const c = await prisma.supportCase.findFirst({
     where: { id: caseId, deletedAt: null },
     include: {
@@ -356,7 +361,9 @@ export async function readCaseWorkspace(
         take: 5,
         select: { id: true, title: true, status: true, createdAt: true },
       }),
-      findUserIssues({ userId: c.requesterUserId, limit: 5 }),
+      grants.showErrors
+        ? findUserIssues({ userId: c.requesterUserId, limit: 5 })
+        : undefined,
       c.appointmentId || paymentId
         ? prisma.supportCase.findMany({
             where: {

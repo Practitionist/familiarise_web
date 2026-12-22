@@ -99,11 +99,24 @@ export const classSearchParamsSchema = searchParamsSchema.extend({
   eventId: z.string(),
 });
 
+/** No class has this many sessions; bounds the list a class checkout names. */
+const MAX_CLASS_SESSIONS_SHOWN = 1000;
+
+/** Class session numbers, each once, in ascending order. */
+const classSessionsShownSchema = z
+  .array(z.number().int().positive().max(MAX_CLASS_SESSIONS_SHOWN))
+  .min(1)
+  .max(MAX_CLASS_SESSIONS_SHOWN)
+  .refine(
+    (numbers) => numbers.every((n, i) => i === 0 || n > numbers[i - 1]),
+    "List each class session number once, in ascending order",
+  );
+
 // Main checkout schema (for API requests)
 export const checkoutSchema = z
   .object({
     appointmentType: appointmentTypeSchema,
-    planId: z.string(),
+    planId: z.string().min(1),
     eventId: z.string().optional(),
     startsAt: z.string().datetime().optional(),
     endsAt: z.string().datetime().optional(),
@@ -142,6 +155,11 @@ export const checkoutSchema = z
     // #1743 — optional renewal link to an APPROVED or COMPLETED subscription
     // for the same plan and consultee.
     renewsSubscriptionId: z.string().optional(),
+    // The total the page showed next to Pay; a higher fresh price is refused with the new total.
+    shownTotalPaise: z.number().int().nonnegative().optional(),
+    // The class session numbers the checkout page showed the buyer; the seat
+    // is sold exactly these or the checkout is refused. Required for a class.
+    classSessionsShown: classSessionsShownSchema.optional(),
   })
   .superRefine((data, ctx) => {
     // === CONSULTATION validation ===
@@ -220,6 +238,15 @@ export const checkoutSchema = z
           });
         }
       }
+    }
+
+    // === CLASS validation ===
+    if (data.appointmentType === "CLASS" && !data.classSessionsShown) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "A class checkout names the sessions its page showed",
+        path: ["classSessionsShown"],
+      });
     }
 
     // === Cross-field validation ===
@@ -391,6 +418,8 @@ export const createCheckoutData = (params: {
   organizationId?: string;
   consumerStateCode?: string;
   renewsSubscriptionId?: string;
+  shownTotalPaise?: number;
+  classSessionsShown?: number[];
 }): CheckoutInput => {
   return {
     appointmentType: params.appointmentType,
@@ -409,5 +438,7 @@ export const createCheckoutData = (params: {
     organizationId: params.organizationId,
     consumerStateCode: params.consumerStateCode,
     renewsSubscriptionId: params.renewsSubscriptionId,
+    shownTotalPaise: params.shownTotalPaise,
+    classSessionsShown: params.classSessionsShown,
   };
 };

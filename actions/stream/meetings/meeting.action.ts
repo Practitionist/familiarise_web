@@ -123,6 +123,7 @@ async function refuseMeetingCreation(
   }
 
   const dbSlot = await prisma.appointmentOccurrence.findUnique({
+    relationLoadStrategy: "join",
     where: { id: parsedSlot.data.id },
     select: {
       startsAt: true,
@@ -224,6 +225,7 @@ async function readAppointmentOrganizationId(
 ): Promise<string | null> {
   if (!appointmentId) return null;
   const appointment = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       organizationId: true,

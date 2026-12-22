@@ -27,6 +27,7 @@ import {
   type PayoutLookup,
   getRazorpayPayoutStatus,
 } from "@/lib/payments/payouts/payout-gateway-lookup";
+import { recordStatusRead } from "@/lib/payments/payouts/gateway-payout-status";
 import {
   CONSULTANT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
@@ -49,6 +50,7 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { noteUnknownFailureCode } from "@/lib/payments/payouts/payout-failure-class";
 
 // Only reconcile payouts older than 48 hours (give webhooks time)
 const MIN_AGE_HOURS = 48;
@@ -301,6 +303,16 @@ async function reconcilePayoutStatusUnlocked(
         skippedCount++;
         return;
       }
+      await recordStatusRead({ rail: "expert", id: payout.id }, lookup, (err) =>
+        failures.add(
+          "payout.gateway-status-unrecorded",
+          err,
+          { payoutId: payout.id },
+          {
+            level: "warning",
+          },
+        ),
+      );
       // An id the gateway does not know proves nothing about the money: the row stays as it is.
       const read = lookup ? classifyPayoutStatusRead(lookup) : null;
       if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
@@ -348,12 +360,19 @@ async function reconcilePayoutStatusUnlocked(
         } else if (read.kind === "REVERSED") {
           failureReason = `gateway reversed pre-completion (net-zero round trip): ${read.gatewayReason || read.gatewayStatus}`;
         }
+        const gatewayFailure =
+          read.kind === "FAILED" || read.kind === "REVERSED"
+            ? read.gatewayFailure
+            : undefined;
+        noteUnknownFailureCode(failures, payout.id, gatewayFailure);
         await handlePayoutWebhook(
           payout.provider,
           payout.providerPayoutId,
           mappedStatus,
           failureReason,
           read.kind === "COMPLETED" ? read.utr : undefined,
+          undefined,
+          gatewayFailure,
         );
 
         console.log(
@@ -406,19 +425,37 @@ async function reconcilePayoutStatusUnlocked(
         return;
       }
       try {
-        const read = classifyPayoutStatusRead(
-          await getRazorpayPayoutStatus(completed.providerPayoutId, completed),
+        const lookup = await getRazorpayPayoutStatus(
+          completed.providerPayoutId,
+          completed,
         );
+        await recordStatusRead(
+          { rail: "expert", id: completed.id },
+          lookup,
+          (err) =>
+            failures.add(
+              "payout.gateway-status-unrecorded",
+              err,
+              { payoutId: completed.id },
+              {
+                level: "warning",
+              },
+            ),
+        );
+        const read = classifyPayoutStatusRead(lookup);
         noteUncheckedCompletedPayout(read, completed.id, {
           held,
           errors,
           failures,
         });
         if (read.kind === "REVERSED") {
+          noteUnknownFailureCode(failures, completed.id, read.gatewayFailure);
           const rev = await markConsultantPayoutReversed(
             completed.providerPayoutId,
             read.gatewayReason ||
               "Bank reversal detected during payout reconciliation",
+            undefined,
+            read.gatewayFailure,
           );
           if (!rev.wasNoOp) {
             reconciledCount++;
@@ -458,12 +495,24 @@ async function reconcilePayoutStatusUnlocked(
     async (orgCompleted) => {
       if (!orgCompleted.gatewayPayoutId) return;
       try {
-        const read = classifyPayoutStatusRead(
-          await getRazorpayPayoutStatus(
-            orgCompleted.gatewayPayoutId,
-            orgCompleted,
-          ),
+        const lookup = await getRazorpayPayoutStatus(
+          orgCompleted.gatewayPayoutId,
+          orgCompleted,
         );
+        await recordStatusRead(
+          { rail: "org", id: orgCompleted.id },
+          lookup,
+          (err) =>
+            failures.add(
+              "payout.gateway-status-unrecorded",
+              err,
+              { payoutId: orgCompleted.id },
+              {
+                level: "warning",
+              },
+            ),
+        );
+        const read = classifyPayoutStatusRead(lookup);
         noteUncheckedCompletedPayout(read, orgCompleted.id, {
           held,
           errors,

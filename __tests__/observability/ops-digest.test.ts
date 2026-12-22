@@ -25,6 +25,9 @@ interface GroupByArgs {
   _min?: unknown;
 }
 
+/** Bell recipients on SENT rows since the month began, as the Novu read sums them. */
+let novuRunsThisMonth = 0;
+
 /** The newest skip row, the streak start and its reason, when a skip is standing. */
 let standingSkip: { lastSeen: Date; firstSeen: Date } | null = null;
 
@@ -82,8 +85,13 @@ const mockDb = {
           webhookEvents: 0,
           emailRetries: 0,
           notificationRetries: 0,
+          chatMarks: 0,
+          chatDirty: 0,
         },
       ];
+    }
+    if (query.sql.includes('cardinality("recipients")')) {
+      return [{ runs: novuRunsThisMonth }];
     }
     if (query.sql.includes("'telemetry'")) {
       return [{ sent: 3, r402: 0, r403: 0, r5xx: 0, network: 0, other: 0 }];
@@ -121,6 +129,7 @@ const mockDb = {
     aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
   refund: { aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })) },
+  chatChannel: { count: jest.fn(async () => 0) },
   streamRevocationOutbox: {
     count: jest.fn(async (_args?: unknown) => 0),
     findMany: jest.fn(async (_args?: unknown) => [] as { id: string }[]),
@@ -136,12 +145,19 @@ jest.mock("@/lib/prisma", () => ({
     return mockDb;
   },
 }));
+jest.mock("@/lib/cron/scheduling-ages", () =>
+  jest.requireActual("../fixtures/scheduling-ages-idle"),
+);
 
 import * as SentryCore from "@sentry/core";
 import * as SentryNext from "@sentry/nextjs";
 import { deliver } from "@/lib/email/deliver";
 import { runOpsDigest } from "@/lib/observability/ops-digest";
 import { reportSentryError } from "@/lib/observability/report";
+import {
+  NO_SCHEDULING_AGES,
+  schedulingAgesFound,
+} from "../fixtures/scheduling-ages-idle";
 
 const deliverMock = jest.mocked(deliver);
 const fetchMock = jest.fn(async () => new Response(null, { status: 200 }));
@@ -153,6 +169,8 @@ beforeEach(() => {
   mockDb.streamRevocationOutbox.count.mockResolvedValue(0);
   mockDb.streamRevocationOutbox.findMany.mockResolvedValue([]);
   standingSkip = null;
+  novuRunsThisMonth = 0;
+  schedulingAgesFound.current = NO_SCHEDULING_AGES;
   process.env = {
     ...originalEnv,
     BETTERSTACK_DIGEST_HEARTBEAT_URL: HEARTBEAT,
@@ -308,6 +326,111 @@ describe("daily ops digest", () => {
     expect(result.headline).toBe("0 new, 1 standing");
     expect(sentEmail().text).toContain(
       "2 collaborator access revocations still owed (oldest 3 days)",
+    );
+  });
+
+  it("lists a scheduling gauge past its limit under its own heading, and says so when every sweep is within limit", async () => {
+    await run();
+    expect(sentEmail().text).toContain(
+      "Scheduling ages: Every scheduling sweep's oldest item is within limit.",
+    );
+
+    deliverMock.mockClear();
+    schedulingAgesFound.current = {
+      ...NO_SCHEDULING_AGES,
+      unpaidTrialHolds: 3 * 3600,
+      // At its two-hour limit, so not listed.
+      accessRevocations: 2 * 3600,
+      sessionOutcomes: 3 * 86_400,
+    };
+    const result = await run();
+    const { text } = sentEmail();
+
+    expect(result.headline).toBe("1 new, 1 standing");
+    expect(text).toContain(
+      "Scheduling ages: Unpaid trials still holding time: oldest 3 h past due (limit 1 h)",
+    );
+    expect(text).toContain(
+      "Scheduling ages: Ended sessions without an outcome: oldest 3 days past due (limit 2 h)",
+    );
+    expect(text).not.toContain("Stream access revocations");
+    expect(text).toContain(
+      "Queue ages: Every queue's oldest item is within limit.",
+    );
+  });
+
+  it("says which scheduling gauges were not read this run instead of printing them as within limit", async () => {
+    schedulingAgesFound.current = {
+      unpaidTrialHolds: 0,
+      checkoutHolds: 3 * 3600,
+    };
+    const result = await run();
+    const { text } = sentEmail();
+
+    expect(result.headline).toBe("1 new, 1 standing");
+    expect(result.unavailableSections).toEqual([]);
+    expect(text).toContain(
+      "Scheduling ages: Lapsed checkout and pay-link holds: oldest 3 h past due (limit 1 h)",
+    );
+    expect(text).toContain(
+      "Scheduling ages: not read this run: Unanswered reschedule proposals, Unanswered booking requests, Stream access revocations, Ended sessions without an outcome",
+    );
+    expect(text).not.toContain("Every scheduling sweep's oldest item");
+    expect(text).toContain(
+      "Queue ages: Every queue's oldest item is within limit.",
+    );
+  });
+
+  it("starts no scheduling read once the money gauges have used the sample's budget, and still prints the money gauges", async () => {
+    const realNow = Date.now.bind(Date);
+    let spentMs = 0;
+    const clock = jest
+      .spyOn(Date, "now")
+      .mockImplementation(() => realNow() + spentMs);
+    // The parked-capture read, the last before the scheduling reads.
+    mockDb.payment.findFirst.mockImplementationOnce(async () => {
+      spentMs = 10_000;
+      return null;
+    });
+    schedulingAgesFound.current = {
+      ...NO_SCHEDULING_AGES,
+      checkoutHolds: 3 * 3600,
+    };
+    try {
+      const result = await run();
+      const { text } = sentEmail();
+
+      expect(result.unavailableSections).toEqual([]);
+      expect(text).toContain(
+        "Scheduling ages: not read this run: Unpaid trials still holding time, Unanswered reschedule proposals, Lapsed checkout and pay-link holds, Unanswered booking requests, Stream access revocations, Ended sessions without an outcome",
+      );
+      expect(text).not.toContain("oldest 3 h past due");
+      expect(text).toContain(
+        "Queue ages: Every queue's oldest item is within limit.",
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("counts this UTC month's sent bell recipients against the plan's runs, and warns from 80 percent", async () => {
+    novuRunsThisMonth = 1_234;
+    expect((await run()).headline).toBe("All clear");
+    const [query] = mockDb.$queryRaw.mock.calls.find(([q]) =>
+      (q as { sql: string }).sql.includes('cardinality("recipients")'),
+    ) as [{ sql: string; values: unknown[] }];
+    expect(query.sql).toContain('FROM "NotificationOutbox"');
+    expect(query.sql).toContain("\"status\" = 'SENT'");
+    expect(query.values).toContainEqual(new Date("2026-11-01T00:00:00Z"));
+    expect(sentEmail().text).toContain(
+      "Novu: 1,234 runs this month (lower-bound estimate from this environment's sent bells) of the plan's 30,000 (4.1%).",
+    );
+
+    deliverMock.mockClear();
+    novuRunsThisMonth = 24_000;
+    expect((await run()).headline).toBe("0 new, 1 standing");
+    expect(sentEmail().text).toContain(
+      "Novu: 24,000 runs this month (lower-bound estimate from this environment's sent bells) of the plan's 30,000 (80.0%). Runs past the allowance are billed as overage",
     );
   });
 

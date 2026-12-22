@@ -58,7 +58,7 @@ export const RENEWABLE_SUBSCRIPTION_STATUSES: ReadonlySet<AppointmentStatus> =
 
 /** The renewable prior plan's end, or null when there is none to anchor to. */
 export async function resolvePriorPlanEnd(
-  tx: Tx,
+  tx: Pick<Tx, "mentorship">,
   renewsSubscriptionId: string | undefined,
   learnerProfileId: string,
   planId: string,
@@ -91,11 +91,26 @@ export async function resolvePriorPlanEnd(
   return subscriptionPlanEnd(priorSub);
 }
 
+/** A renewal that blocks another: not deleted, and not cancelled, rejected or expired. */
+export function isLiveRenewal(child: {
+  status: AppointmentStatus;
+  deletedAt: Date | null;
+}): boolean {
+  return (
+    child.deletedAt === null &&
+    child.status !== AppointmentStatus.CANCELLED &&
+    child.status !== AppointmentStatus.REJECTED &&
+    child.status !== AppointmentStatus.EXPIRED
+  );
+}
+
 export async function resolvePriorSubscriptionForRenewal(
   tx: Tx,
   renewsSubscriptionId: string | undefined,
   learnerProfileId: string,
   planId: string,
+  /** The buyer's own renewals this checkout is about to release; they never block it. */
+  replacedSubscriptionIds: readonly string[] = [],
 ) {
   if (!renewsSubscriptionId) return null;
 
@@ -131,12 +146,8 @@ export async function resolvePriorSubscriptionForRenewal(
 
   if (priorSubscription.renewal) {
     const child = priorSubscription.renewal;
-    const isChildDead =
-      child?.deletedAt !== null ||
-      child.status === AppointmentStatus.CANCELLED ||
-      child.status === AppointmentStatus.REJECTED ||
-      child.status === AppointmentStatus.EXPIRED;
-    if (!isChildDead) {
+    if (isLiveRenewal(child)) {
+      if (replacedSubscriptionIds.includes(child.id)) return priorSubscription;
       throw Object.assign(
         new Error("This subscription has already been renewed."),
         { httpStatus: 409, code: "ALREADY_RENEWED" },

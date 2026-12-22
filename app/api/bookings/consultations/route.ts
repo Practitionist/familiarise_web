@@ -25,11 +25,15 @@ import {
   assertNotBeingMoved,
   releaseDeclinedRequestHold,
   validateListRequestStatusPatch,
+  answersAsPlanExpert,
 } from "@/lib/booking/request-route-guards";
 import {
-  refundRejectedRequest,
-  stampRejectionRefundOwed,
-} from "@/lib/booking/rejection-refund";
+  NO_DECLINE,
+  prepareDeclineNotice,
+  stageDeclineTx,
+} from "@/lib/booking/decline-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { refundRejectedRequest } from "@/lib/booking/rejection-refund";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import { bookingListOrgFilter } from "@/lib/api/scope/caller-scope";
@@ -144,6 +148,7 @@ export async function GET(request: NextRequest) {
     const [consultations, total] = await Promise.all([
       // #997 Phase 0 — narrow SELECT (see subscriptions route for rationale).
       prisma.consultation.findMany({
+        relationLoadStrategy: "join",
         where: whereClause,
         select: {
           id: true,
@@ -216,10 +221,11 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant =
-      !!existingConsultation.consultationPlan?.expertProfile?.id &&
-      existingConsultation.consultationPlan.expertProfile.id ===
-        session.user.expertProfileId;
+    const isConsultant = await answersAsPlanExpert(
+      prisma,
+      existingConsultation.consultationPlan,
+      session.user.expertProfileId,
+    );
     const isConsultee =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
@@ -245,10 +251,21 @@ export async function PATCH(request: NextRequest) {
     });
     if (doorRefusal) return doorRefusal;
 
+    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    // The decline notice commits with the decline, so its read and render run before it opens.
+    const preparedDecline =
+      status === AppointmentStatus.REJECTED
+        ? await prepareDeclineNotice({
+            kind: "consultation",
+            requestId: id,
+            actor,
+          })
+        : null;
+
     // #836 — allowed-from guard rides the WHERE; updateMany returns no row,
     // so re-read for the heavy include.
-    const { holdNotices, rejectionPlan } = await prisma.$transaction(
-      async (tx) => {
+    const { holdNotices, rejectionPlan, declineNotice } =
+      await prisma.$transaction(async (tx) => {
         await assertNoLiveCheckoutHold(tx, "consultation", id);
         await assertNotBeingMoved(tx, { consultationId: id }, "decline");
         await transitionConsultationRequest(tx, {
@@ -256,26 +273,30 @@ export async function PATCH(request: NextRequest) {
           to: status,
           data: { pendingPaymentUrl: null },
         });
-        // The refund a paid rejection owes commits with the rejection.
-        const rejectionPlan =
+        // The refund a paid rejection owes and the buyer's notice commit with the rejection.
+        const { rejectionPlan, declineNotice } =
           status === AppointmentStatus.REJECTED
-            ? await stampRejectionRefundOwed(tx, {
+            ? await stageDeclineTx(tx, {
                 kind: "consultation",
                 requestId: id,
-                actor: isConsultant ? "EXPERT" : "PLATFORM",
+                actor,
+                prepared: preparedDecline,
               })
-            : null;
+            : NO_DECLINE;
         return {
           rejectionPlan,
+          declineNotice,
           holdNotices: await releaseDeclinedRequestHold(
             tx,
             { consultationId: id },
             session.user.id,
           ),
         };
-      },
-    );
+      });
     await flushBackupInterestNotices(holdNotices);
+    if (declineNotice) {
+      await flushNotificationsAfter(declineNotice, "consultations.declined");
+    }
 
     // #1004 — a rejected request that was already paid has to give the money
     // back. Direct checkout captures BEFORE the request exists, so a
@@ -288,7 +309,7 @@ export async function PATCH(request: NextRequest) {
             kind: "consultation",
             requestId: id,
             initiatedByUserId: session.user.id,
-            actor: isConsultant ? "EXPERT" : "PLATFORM",
+            actor,
             plan: rejectionPlan,
           })
         : null;

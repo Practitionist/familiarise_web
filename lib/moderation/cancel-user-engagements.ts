@@ -16,6 +16,7 @@
  * interleave with a consultee's cancel or a consultant's accept. A held lock
  * fails that one engagement into `failures`, and a re-run picks it up.
  */
+import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
 import * as Sentry from "@sentry/nextjs";
 import type { Prisma } from "@prisma/client";
@@ -32,7 +33,7 @@ import { collaboratorUserIdsForEvent } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu";
 import { EMAIL_BUDGET_MS, sendAppointmentCancelledEmail } from "@/lib/email";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { isRefusal } from "@/lib/errors/refusal";
 import {
@@ -79,6 +80,7 @@ import {
   withEventCheckoutLock,
 } from "@/utils/appointmentlock";
 import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
+import type { CancelImpact } from "@/schemas/backoffice/door-impact";
 
 export interface BulkCancelSummary {
   engagementsCancelled: number;
@@ -141,6 +143,43 @@ const captureModerationError = (error: unknown) =>
     { tags: { subsystem: "moderation" } },
   );
 
+/** Every live engagement a ban or suspension cancels: what the person booked, and what they host. */
+async function collectWork(
+  targetUserId: string,
+): Promise<{ booked: WorkItem[]; hosted: WorkItem[] }> {
+  const target = await prisma.user
+    .findUnique({
+      where: { id: targetUserId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && personaProfileIds(row));
+  const futureSlot: FutureSlotFilter = {
+    completionStatus: "SCHEDULED",
+    startsAt: { gt: new Date() },
+  };
+  return {
+    booked: target?.learnerProfileId
+      ? await collectConsulteeWork(
+          target.learnerProfileId,
+          targetUserId,
+          futureSlot,
+        )
+      : [],
+    hosted: target?.expertProfileId
+      ? await collectConsultantWork(target.expertProfileId, futureSlot)
+      : [],
+  };
+}
+
+/** What a ban or suspension would cancel now, counted from the rows the bulk cancel works on. */
+export async function readCancelImpact(
+  targetUserId: string,
+): Promise<CancelImpact> {
+  const { booked, hosted } = await collectWork(targetUserId);
+  return { booked: booked.length, hosted: hosted.length };
+}
+
 export async function cancelFutureEngagementsForUser(
   targetUserId: string,
   { initiatedByUserId, notes, budgetMs = 15_000 }: BulkCancelOptions,
@@ -157,36 +196,10 @@ export async function cancelFutureEngagementsForUser(
     refundsAlreadyOwed: [],
   };
 
-  const target = await prisma.user
-    .findUnique({
-      where: { id: targetUserId },
-      select: PERSONA_PROFILE_SELECT,
-      relationLoadStrategy: "join",
-    })
-    .then((row) => row && { ...row, ...personaProfileIds(row) });
-  if (!target) return summary;
+  const { booked, hosted } = await collectWork(targetUserId);
+  const work = [...booked, ...hosted];
 
-  const futureSlot: FutureSlotFilter = {
-    completionStatus: "SCHEDULED",
-    startsAt: { gt: new Date() },
-  };
-
-  const work: WorkItem[] = [];
-  if (target.learnerProfileId) {
-    work.push(
-      ...(await collectConsulteeWork(
-        target.learnerProfileId,
-        targetUserId,
-        futureSlot,
-      )),
-    );
-  }
-  if (target.expertProfileId) {
-    work.push(
-      ...(await collectConsultantWork(target.expertProfileId, futureSlot)),
-    );
-  }
-
+  const itemWriteFailures: unknown[] = [];
   for (let i = 0; i < work.length; i++) {
     if (Date.now() > deadline) {
       summary.remaining = work.slice(i);
@@ -200,7 +213,16 @@ export async function cancelFutureEngagementsForUser(
       initiatedByUserId,
       notes,
       summary,
+      itemWriteFailures,
     });
+  }
+  if (itemWriteFailures.length > 0) {
+    captureModerationError(
+      new AggregateError(
+        itemWriteFailures,
+        `[moderation] ${itemWriteFailures.length} operator item(s) for seats with no stored sessions could not be written for user ${targetUserId}`,
+      ),
+    );
   }
 
   return summary;
@@ -326,6 +348,7 @@ async function runWorkItem(
     initiatedByUserId: string;
     notes?: string;
     summary: BulkCancelSummary;
+    itemWriteFailures: unknown[];
   },
 ): Promise<void> {
   const { initiatedByUserId, notes, summary } = ctx;
@@ -366,6 +389,10 @@ async function runWorkItem(
     // A held refund marker refused the cancel with nothing committed; a re-run retries it.
     if (isRefusal(error)) await recordRefundNeedsSupport(error);
     else captureModerationError(error);
+    // A failed operator-item write is collected and reported once; the bulk cancel moves on.
+    await reportSeatSessionsUnknownFrom(error).catch((itemError: unknown) =>
+      ctx.itemWriteFailures.push(itemError),
+    );
   }
 }
 
@@ -406,6 +433,7 @@ async function loadExclusiveEngagement(
   } as const;
 
   if (kind === "consultation") {
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const row = await prisma.consultation.findUnique({
       where: { id: engagementId },
       select: {
@@ -423,6 +451,7 @@ async function loadExclusiveEngagement(
     };
   }
 
+  // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
   const row = await prisma.mentorship.findUnique({
     where: { id: engagementId },
     select: {
@@ -471,6 +500,7 @@ async function quoteModerationRefund(
     scheduledStarts: bookingCtx.scheduledStarts,
     nowMs: bookingCtx.quotedAtMs,
     alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+    outageVoids: bookingCtx.outageVoids,
     isSubscription: kind === "subscription",
     isConsultantInitiated: true,
     isFreeCreditFunded:
@@ -698,6 +728,7 @@ async function notifyExclusiveCancellation(
     userIds,
     {
       ...notificationScope(engagementOrgId),
+      appointmentId: engagement.appointments[0]?.id,
       appointmentType,
       consultantName: engagement.consultantUser?.name || "Consultant",
       consulteeName: engagement.consulteeUser?.name || "Consultee",
@@ -716,10 +747,11 @@ async function notifyExclusiveCancellation(
       {
         appointmentId: engagementAppointmentId,
         userIds,
-        requiredFor: userIds,
+        // Required only for the learner; the expert's copy follows their switch, unlike the bell.
+        attendeeUserIds: [engagement.consulteeUser?.id],
         cancelledBy: "Familiarise",
         reason: "Account moderation",
-        dashboardUrl: notificationHref(engagementOrgId, "appointments"),
+        dashboardUrl: appointmentItemHref(engagementAppointmentId),
       },
       EMAIL_BUDGET_MS.JOB,
     );
@@ -1004,6 +1036,7 @@ async function cancelGroupEvent(
       attendeeIds,
       {
         ...notificationScope(eventOrgId),
+        appointmentId: eventAppointment?.id,
         appointmentType: isWebinar ? "WEBINAR" : "CLASS",
         consultantName: "Consultant",
         consulteeName: "Attendee",
@@ -1026,7 +1059,8 @@ async function cancelGroupEvent(
         {
           appointmentId: eventAppointment.id,
           userIds: attendeeIds,
-          requiredFor: attendeeIds,
+          // Required only for seat holders; collaborators' copies follow their switch, unlike the bell.
+          attendeeUserIds: attendees.map((p) => p.userId),
           cancelledBy: "Familiarise",
           reason: "Account moderation",
           dashboardUrl: notificationHref(eventOrgId, "appointments"),
