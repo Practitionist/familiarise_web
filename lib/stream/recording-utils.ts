@@ -7,6 +7,7 @@ import prisma from "@/lib/prisma";
 import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
+  paidParticipant,
 } from "@/lib/booking/participants";
 import { isPresenterRole } from "@/lib/collaborators/roles";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
@@ -233,10 +234,12 @@ export async function getEventAttendeeIds(
   const seats = await prisma.appointmentParticipant.findMany({
     where: { ...scope, ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
     select: {
+      id: true,
       userId: true,
       appointmentId: true,
       role: true,
       status: true,
+      paymentId: true,
       createdAt: true,
       holdStartedAt: true,
       payment: { select: { createdAt: true } },
@@ -253,6 +256,8 @@ export async function getEventAttendeeIds(
       deletedAt: null,
     },
     select: {
+      id: true,
+      description: true,
       userId: true,
       appointmentId: true,
       amountPaise: true,
@@ -261,6 +266,16 @@ export async function getEventAttendeeIds(
     },
   });
   const isGroup = Boolean(appointment.webinar ?? appointment.class);
+  const admitted = new Set(
+    isGroup
+      ? (
+          await prisma.appointmentParticipant.findMany({
+            where: { ...scope, ...paidParticipant(), role: "LEARNER" },
+            select: { id: true },
+          })
+        ).map((seat) => seat.id)
+      : [],
+  );
   const slot =
     appointment.class && ordinal !== undefined
       ? await sessionHiddenFromLateJoiners(appointment.class.id, ordinal)
@@ -272,7 +287,7 @@ export async function getEventAttendeeIds(
     if (isFullyRefundedPurchase(own)) return false;
     if (!isGroup || seat.role !== "LEARNER") return true;
     return (
-      holdsRecordingSeat(seat.status, own) &&
+      holdsRecordingSeat({ ...seat, admitted: admitted.has(seat.id) }, own) &&
       (slot === null || !slotHiddenFrom(slot, seatJoinedAt(seat, seat.payment)))
     );
   });

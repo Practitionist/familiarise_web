@@ -43,19 +43,28 @@ export const DIGITAL_PRODUCT_SALE_PREFIX = "Digital product sale:";
 /** A row no sweep can settle; it leaves every sweep's cohort until an operator acts. */
 export const MANUAL_RECOVERY_PREFIX = "REQUIRES_MANUAL_RECOVERY:";
 
+const SETTLED_ELSEWHERE_PREFIXES = [
+  AUTO_REFUND_PENDING_PREFIX,
+  AUTO_REFUNDED_PREFIX,
+  AUTO_REFUND_STUCK_PREFIX,
+  DIGITAL_PRODUCT_SALE_PREFIX,
+  MANUAL_RECOVERY_PREFIX,
+];
+
+/** {@link notSettledElsewhereWhere} negated, for a row already read. */
+export function isSettledElsewhere(description: string | null): boolean {
+  return SETTLED_ELSEWHERE_PREFIXES.some((prefix) =>
+    description?.startsWith(prefix),
+  );
+}
+
 /**
  * SUCCEEDED rows another owner settles (digital product sales and every
  * auto-refund marker): the orphan sweeps neither page, link nor refund them, and a HELD
  * seat on one opens no room.
  */
 export const notSettledElsewhereWhere: Prisma.PaymentWhereInput =
-  descriptionWithoutPrefixes([
-    AUTO_REFUND_PENDING_PREFIX,
-    AUTO_REFUNDED_PREFIX,
-    AUTO_REFUND_STUCK_PREFIX,
-    DIGITAL_PRODUCT_SALE_PREFIX,
-    MANUAL_RECOVERY_PREFIX,
-  ]);
+  descriptionWithoutPrefixes(SETTLED_ELSEWHERE_PREFIXES);
 
 function descriptionWithoutPrefixes(
   prefixes: readonly string[],

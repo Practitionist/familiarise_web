@@ -49,6 +49,7 @@ import {
   type RecordingBookingView,
   type SessionRow,
 } from "@/lib/stream/recording-slots";
+import { holdsRecordingSeat } from "../../lib/stream/recording-seat";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-10-12T12:00:00Z");
@@ -301,6 +302,7 @@ describe("the batched loader and library pages", () => {
   it("reads a page of bookings in a fixed number of queries", async () => {
     const bookings = ["b1", "b2", "b3"].map((id) => ({
       ...classBooking(id),
+      _count: { participants: 1 },
       participants: [
         {
           status: "CONFIRMED",
@@ -333,6 +335,7 @@ describe("the batched loader and library pages", () => {
     // The first attempt's rows predate session 1; the hold that was paid began after it.
     const rebought = {
       ...classBooking("b4"),
+      _count: { participants: 1 },
       participants: [
         {
           status: "CONFIRMED",
@@ -387,6 +390,7 @@ describe("the batched loader and library pages", () => {
       .calls[1][0];
     expect(select).toHaveProperty("payments");
     expect(select).not.toHaveProperty("participants");
+    expect(select).not.toHaveProperty("_count");
     expect(loaded.size).toBe(0);
   });
 
@@ -416,6 +420,7 @@ describe("playback follows the list", () => {
       occurrences: SessionRow[],
     ) => ({
       ...classBooking(id),
+      _count: { participants: 1 },
       participants: [
         { status: "CONFIRMED", createdAt: ago(seatDaysAgo), payment: null },
       ],
@@ -603,4 +608,23 @@ describe("the recordings list's 1:1 previews", () => {
     await expect(previewShown(50_000)).resolves.toBe(false);
     await expect(previewShown(10_000)).resolves.toBe(true);
   });
+});
+
+it("a learner back in checkout keeps the recordings of the run they part-paid for before", () => {
+  const kept = {
+    id: "first",
+    description: null,
+    amountPaise: 50_000,
+    refunds: [{ amountPaise: 10_000, status: "SUCCEEDED" as const }],
+  };
+  const held = {
+    admitted: false,
+    status: "HELD" as const,
+    paymentId: "second",
+  };
+  expect(holdsRecordingSeat(held, [kept])).toBe(true);
+  // The payment of the live seat itself is the room's to judge.
+  expect(holdsRecordingSeat({ ...held, paymentId: "first" }, [kept])).toBe(
+    false,
+  );
 });

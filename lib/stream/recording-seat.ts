@@ -3,25 +3,37 @@ import type {
   ParticipantStatus,
 } from "@prisma/client";
 
+import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import { isPaymentEntitled } from "@/lib/payments/utils/refund-balance";
+import { isSettledElsewhere } from "@/lib/payments/webhooks/auto-refund-marker";
 
-/** Seat statuses that open a group run's recordings by themselves. */
-export const ENTITLED_SEAT = [
-  "CONFIRMED",
-  "ATTENDED",
-] as const satisfies readonly ParticipantStatus[];
+/** A learner's seat on a group run, as the recording rule reads it. */
+export interface RecordingSeat {
+  /** The room's own rule (`paidParticipant`) admits this seat. */
+  admitted: boolean;
+  status: ParticipantStatus;
+  paymentId: string | null;
+}
 
 /**
- * Whether a learner's seat on a group run, or one of their own succeeded payments for it,
- * opens its recordings. Playback and the recording notices both ask this, so a seat still in checkout gets neither.
+ * Recordings follow the same seat rule as the room. A learner whose seat was released keeps those of a run they
+ * paid for and kept in part: a succeeded payment not returned in full and not settled elsewhere. The payment of a
+ * live seat is the room's to judge. Playback, the library's slots and the recording notices all ask this.
  */
 export function holdsRecordingSeat(
-  seatStatus: ParticipantStatus | undefined,
-  payments: readonly Parameters<typeof isPaymentEntitled>[0][],
+  seat: RecordingSeat | undefined,
+  payments: readonly (Parameters<typeof isPaymentEntitled>[0] & {
+    id: string;
+    description: string | null;
+  })[],
 ): boolean {
-  return (
-    ENTITLED_SEAT.some((status) => status === seatStatus) ||
-    payments.some(isPaymentEntitled)
+  if (seat?.admitted) return true;
+  const live = seat && LIVE_PARTICIPANT_STATUSES.includes(seat.status);
+  return payments.some(
+    (payment) =>
+      !(live && payment.id === seat.paymentId) &&
+      isPaymentEntitled(payment) &&
+      !isSettledElsewhere(payment.description),
   );
 }
 
