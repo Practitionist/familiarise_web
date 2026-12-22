@@ -72,6 +72,7 @@ const mockPrisma = {
   meeting: {
     findMany: jest.fn(async () => [{ id: "m1", streamCallId: "occurrence-1" }]),
     findFirst: jest.fn(async () => null),
+    findUnique: jest.fn(async () => ({ isRecording: false })),
   },
   streamRevocationOutbox: {
     updateMany: jest.fn(async () => ({ count: 0 })),

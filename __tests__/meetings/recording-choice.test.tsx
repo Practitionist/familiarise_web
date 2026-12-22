@@ -1,0 +1,234 @@
+/**
+ * @jest-environment jsdom
+ *
+ * The recording question in the lobby and in the call: what each person is shown, and that
+ * what every control sends is what the consent route parses.
+ */
+import * as React from "react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+
+import {
+  consentRequestSchema,
+  type RecordingNotice,
+} from "@/lib/stream/recording-consent-contract";
+
+const toast = jest.fn();
+jest.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+jest.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: { user: { id: "me" } } }),
+}));
+const mockCall = {
+  id: "call-1",
+  on: jest.fn(() => () => {}),
+  requestPermissions: jest.fn(async () => undefined),
+  state: { recording: true },
+};
+let mockCapabilities: string[] = [];
+jest.mock("@stream-io/video-react-sdk", () => ({
+  OwnCapability: { SEND_AUDIO: "send-audio", SEND_VIDEO: "send-video" },
+  useCall: () => mockCall,
+  useCallStateHooks: () => ({
+    useCallCustomData: () => ({}),
+    useOwnCapabilities: () => mockCapabilities,
+    useIsCallLive: () => true,
+    useCallSettings: () => ({ backstage: { enabled: true } }),
+  }),
+}));
+
+import { RecordingConsentNotice } from "@/app/meetings/[id]/components/RecordingConsentNotice";
+import RecordingControls from "@/app/meetings/[id]/components/RecordingControls";
+import { StageControls } from "@/app/meetings/[id]/components/StageControls";
+import { useRecordingNotice } from "@/app/meetings/[id]/hooks/useRecordingNotice";
+
+const LEARNER: RecordingNotice = {
+  required: true,
+  regime: "ONE_TO_ONE",
+  audience: "LEARNER",
+  noticeVersion: 2,
+  decision: null,
+  canChange: true,
+};
+const SPEAKER: RecordingNotice = {
+  ...LEARNER,
+  regime: "GROUP",
+  audience: "SPEAKER",
+};
+const VIEWER: RecordingNotice = { ...SPEAKER, audience: "VIEWER" };
+
+let server: RecordingNotice | null;
+let refuseWith: string | null;
+const posted: unknown[] = [];
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCall.state.recording = true;
+  mockCapabilities = [];
+  server = null;
+  refuseWith = null;
+  posted.length = 0;
+  global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+    if (init?.method !== "POST") {
+      return { ok: server !== null, json: async () => server };
+    }
+    if (refuseWith) {
+      return { ok: false, json: async () => ({ error: refuseWith }) };
+    }
+    const { decision } = consentRequestSchema.parse(
+      JSON.parse(String(init.body)),
+    );
+    posted.push(decision);
+    server = { ...(server ?? LEARNER), decision };
+    const recordingStopped =
+      server.regime === "ONE_TO_ONE" &&
+      decision === "DECLINED" &&
+      mockCall.state.recording;
+    return {
+      ok: true,
+      json: async () => ({
+        ...server,
+        canChange: !recordingStopped,
+        recordingStopped,
+      }),
+    };
+  }) as unknown as typeof fetch;
+});
+
+const press = async (name: string) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+};
+
+describe("in the lobby", () => {
+  beforeEach(() => {
+    mockCall.state.recording = false;
+  });
+  const lobby = () => render(<RecordingConsentNotice meetingId="call-1" />);
+
+  it("offers a yes and a no that look the same, and saves either", async () => {
+    server = LEARNER;
+    lobby();
+    const allow = await screen.findByRole("button", {
+      name: "Allow recording",
+    });
+    const refuse = screen.getByRole("button", { name: "Don't record me" });
+    expect(allow.className).toBe(refuse.className);
+
+    await press("Don't record me");
+    await press("Allow recording");
+    expect(posted).toEqual(["DECLINED", "GRANTED"]);
+    expect(allow).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says so when the question did not load", async () => {
+    lobby();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "We could not load the recording choice",
+    );
+  });
+
+  it("asks nothing where nothing is recorded", async () => {
+    server = { ...LEARNER, required: false };
+    const { container } = lobby();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("in the call", () => {
+  function Room({ isHost = false }: { isHost?: boolean }) {
+    const choice = useRecordingNotice("call-1");
+    return (
+      <>
+        <RecordingControls
+          meetingId="m-1"
+          recordingEnabled
+          showOnlyIndicator
+          isHost={isHost}
+          choice={choice}
+        />
+        <StageControls
+          appointmentType={
+            server?.regime === "GROUP" ? "WEBINAR" : "CONSULTATION"
+          }
+          isHost={isHost}
+          recordingChoice={choice}
+        />
+      </>
+    );
+  }
+  const NOT_RECORDED = "You are not being recorded";
+
+  it("a 1:1 learner stops and discards the recording, and cannot undo that", async () => {
+    server = { ...LEARNER, decision: "GRANTED" };
+    render(<Room />);
+    expect(await screen.findByText("Stop recording me")).toBeInTheDocument();
+    expect(screen.queryByText(NOT_RECORDED)).toBeNull();
+
+    await press("Stop recording me");
+    await press("Stop and discard");
+    expect(posted).toEqual(["DECLINED"]);
+    expect(toast).toHaveBeenCalledWith({
+      title: "Recording stopped",
+      description: "It will be discarded at your request.",
+    });
+    expect(screen.queryByText("Allow recording")).toBeNull();
+  });
+
+  it("shows the server's reason when the recording could not be changed", async () => {
+    server = { ...SPEAKER, decision: "GRANTED" };
+    refuseWith = "Please leave the call while we investigate.";
+    render(<Room />);
+    fireEvent.click(await screen.findByText("Stop recording me"));
+    await press("Stop recording me");
+    expect(toast).toHaveBeenCalledWith({
+      title: "Could not stop recording you",
+      description: refuseWith,
+      variant: "destructive",
+    });
+  });
+
+  it("a co-host who has not said yes is told so, and allows it from the call", async () => {
+    server = SPEAKER;
+    render(<Room isHost />);
+    expect(await screen.findByText(NOT_RECORDED)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Allow recording"));
+    await press("Allow recording");
+    expect(posted).toEqual(["GRANTED"]);
+    expect(screen.queryByText(NOT_RECORDED)).toBeNull();
+  });
+
+  it("a silent speaker is offered the recording choice, not a raised hand", async () => {
+    server = SPEAKER;
+    render(<Room />);
+    expect(await screen.findByText("Allow recording")).toBeInTheDocument();
+    expect(screen.queryByTestId("raise-hand-button")).toBeNull();
+  });
+
+  it("a viewer says yes before their hand goes up, and only once", async () => {
+    server = VIEWER;
+    render(<Room />);
+    expect(await screen.findByText(NOT_RECORDED)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("raise-hand-button"));
+    expect(mockCall.requestPermissions).not.toHaveBeenCalled();
+    await press("Allow and raise hand");
+    expect(posted).toEqual(["GRANTED"]);
+    expect(mockCall.requestPermissions).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("raise-hand-button"));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("raise-hand-button"));
+    });
+    expect(mockCall.requestPermissions).toHaveBeenCalledTimes(2);
+    expect(posted).toHaveLength(1);
+  });
+});

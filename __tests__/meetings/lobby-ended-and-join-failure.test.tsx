@@ -35,7 +35,7 @@ jest.mock("../../app/meetings/[id]/session-info", () => ({
   useSessionClock: () => ({ phase: "in-progress", status: null }),
 }));
 jest.mock("../../app/meetings/[id]/components/RecordingConsentNotice", () => ({
-  useRecordingConsent: () => ({ loading: false, satisfied: true, node: null }),
+  RecordingConsentNotice: () => null,
 }));
 jest.mock("@stream-io/video-react-sdk", () => ({
   ...jest.requireActual("@stream-io/video-react-sdk"),

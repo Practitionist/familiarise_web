@@ -883,6 +883,18 @@ Nothing is renamed. The verbs that wrote one availability row at a time are remo
 
 The `?expertProfileId=` row of section 5.4 part 3 still holds for `GET /api/scheduling/availability/weekly`; its `availability/custom` entry and the `PATCH /api/scheduling/availability/{weekly,custom}/[id]` entry of the request-body row name routes this section removes.
 
+### 6.28 Recording consent is opt-in (`claude/comms-recording-consent`)
+
+A client that records or asks for consent must change: no answer now means no ([decision](../decisions/2026-12-22-recording-consent-opt-in.md)).
+
+| Route or reader                                    | Dir | Old                                           | New                                                                                                                                                                                                |
+| -------------------------------------------------- | --- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/meetings/[meetingId]/recording-consent`  | res | `regime` `OPT_OUT` or `ACKNOWLEDGE`           | `regime` `ONE_TO_ONE` or `GROUP`; adds `audience` (`LEARNER`, `SPEAKER`, `VIEWER`) and `canChange`; `noticeVersion` is 2; `required` is true for a webinar or class host someone else could record |
+| `POST /api/meetings/[meetingId]/recording-consent` | res | 409 for a group `DECLINED`; 403 for a host    | 200 for both where the person is asked, 400 where they are not; 409 when `canChange` is false                                                                                                      |
+| `POST /api/stream/recordings/start`                | res | 409 `RECORDING_DECLINED`                      | also 409 `RECORDING_CONSENT_MISSING`; both carry `waiting`, a count                                                                                                                                |
+| `POST /api/meetings/[meetingId]/stage`             | res | grants without a question                     | 409 `RECORDING_CONSENT_REQUIRED` when the plan may be recorded and the person has not said yes                                                                                                     |
+| `GET /api/appointments/[appointmentId]/recordings` | res | `uploads[].regime` `OPT_OUT` or `ACKNOWLEDGE` | `ONE_TO_ONE` or `GROUP`                                                                                                                                                                            |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

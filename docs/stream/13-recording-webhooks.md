@@ -716,97 +716,62 @@ Mirrors the caller's recordings from Stream into the database. It never sends a 
 
 ### Recording Consent Routes
 
-Consent is asked for in the lobby before anyone joins, and a 1:1 participant
-can also decline from inside the call while a recording is running. Both
-handlers are gated by `resolveMeetingAccess`, the same resolver the join gate
-uses, so only somebody actually on this appointment can read the notice or
-record a decision about it. Without that gate the endpoint would leak which
-meeting identifiers exist and which of them are recorded.
+Nobody is recorded without their own yes to the current notice, and no answer means no. The rule and its reasons are in the [decision record](../decisions/2026-12-22-recording-consent-opt-in.md); this section is the wire.
+
+Both handlers are gated by `resolveMeetingAccess`, the resolver the join gate uses, so only somebody the room admits can read the notice or answer it, and only for themselves. The choice between 404 and 403 comes from `access.reason`, never from the message text. The handlers read the meeting and the appointment off the access result and do not load them again ([ADR](../decisions/2026-08-13-meeting-access-returns-what-it-loaded.md)). The shapes are in `lib/stream/recording-consent-contract.ts`, which the client parses too.
 
 #### GET /api/meetings/[meetingId]/recording-consent
-
-Returns the notice this person must be shown before joining, if any.
-
-**Authorization:** any participant on the appointment.
-
-**Response:**
 
 ```json
 {
   "required": true,
-  "regime": "OPT_OUT",
-  "noticeVersion": 1,
-  "decision": null
+  "regime": "GROUP",
+  "audience": "SPEAKER",
+  "noticeVersion": 2,
+  "decision": null,
+  "canChange": true
 }
 ```
 
-`regime` is `OPT_OUT` for one-to-one sessions, where declining is real and
-costs nothing — the person still joins and the host's recording endpoint
-refuses. It is `ACKNOWLEDGE` for group events, where the recording is part of
-what attendees bought and the only action available is to understand it.
-
-`required: false` means there is nothing to disclose, and the client should not
-block joining.
+- `required` is false when the plan has recording off, for a 1:1 host, and for a webinar or class host whom nobody else could record.
+- `regime` is `ONE_TO_ONE` or `GROUP`.
+- `audience` picks the words: `LEARNER` in a 1:1, `SPEAKER` for anyone whose role can be heard, `VIEWER` for anyone who watches.
+- `decision` is null when the person never answered, or answered an older notice.
+- `canChange` is false after a no in a 1:1 that had been recorded.
 
 #### POST /api/meetings/[meetingId]/recording-consent
 
-Records a decision.
+Takes `{ "decision": "GRANTED" | "DECLINED" }`. It saves the answer first, then reads the room, and answers with the notice plus `recordingStopped`.
 
-**Authorization:** any participant on the appointment, for their own decision
-only.
+| Who                        | `DECLINED`                                                                       | `GRANTED`                                        |
+| -------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 1:1 learner                | A running recording stops and is discarded ([below](#mid-session-decline))       | Saved. 409 once a recorded session was declined. |
+| Speaker in a group         | If a recording runs, their publish rights are revoked. The recording goes on.    | Publish rights are granted again.                |
+| Viewer or learner on stage | Publish rights are revoked and they leave the stage list. The recording goes on. | Saved. A host may now bring them on stage.       |
 
-**Request:**
+It answers 400 when the person is not asked, and 502 when Stream could not be told. The answer is saved in that case, and the message tells the person to leave the call, because they may still be recorded.
 
-```json
-{ "decision": "GRANTED" }
+#### Who a recording waits for
+
+`POST /api/stream/recordings/start` answers 409 `RECORDING_CONSENT_MISSING` with `waiting`, the number of people without a yes, or `RECORDING_DECLINED` after a no in a 1:1. In a group a no is reported as missing, so nobody learns who refused.
+
+```mermaid
+flowchart TD
+    R["A host presses Record"] --> K{"1:1 or group?"}
+    K -- "1:1" --> L["Wait for: every live learner seat"]
+    K -- "Webinar or class" --> G["Wait for: owner, occurrence host, presenters, speaking crew, anyone on stage; not the person who pressed"]
+    L --> C{"Does each one have a GRANTED row for notice version 2?"}
+    G --> C
+    C -- "No" --> X["409 with the count"]
+    C -- "Yes" --> S["Save the host's own yes and claim the room"]
+    S --> A{"Read the answers again: still a yes from each?"}
+    A -- "No" --> U["Give the claim back, 409"]
+    A -- "Yes" --> V["Stream starts recording"]
 ```
 
-`decision` is `GRANTED` or `DECLINED`.
+Two more routes hold the rule while a recording runs. The stage route refuses a grant with 409 `RECORDING_CONSENT_REQUIRED` in any room whose plan may be recorded, and checks again after the grant. The join route lets in a team member without a yes and revokes their publish rights until they give one (`mustStaySilent`).
 
-**Implementation notes.** Three details of these handlers are easy to
-reintroduce incorrectly.
-
-Neither handler loads the meeting a second time. `resolveMeetingAccess` already
-joins the session, its slot and all four plan relations in order to decide
-whether the caller is the host, so it returns `meetingId` and
-`appointment` and the handlers read them off the result. Both used to re-run the
-same `findUnique` immediately after the access check, which on this deployment
-is serialized latency rather than parallel work. See the
-[ADR](../decisions/2026-08-13-meeting-access-returns-what-it-loaded.md).
-
-The choice between 404 and 403 comes from `access.reason === "not_found"`, never
-from comparing `access.message` against a string. Rewording a user-facing
-message must not be able to change a status code.
-
-Enforcement covers the whole session. Before recording starts, the `DECLINED`
-check lives inside the atomic claim in `POST /api/stream/recordings/start`, so a
-decline arriving between the read and the write loses the race rather than
-being ignored. A `DECLINED` posted while a recording is running stops it
-server-side, the response carries `recordingStopped: true`, and the file is
-discarded when it lands (see [Mid-session decline](#mid-session-decline)). For
-`ACKNOWLEDGE` sessions the route answers a `DECLINED` with 409, because the
-recording is part of what attendees bought; the only way out is cancelling the
-booking for a refund. See the
-[ADR](../decisions/2026-08-13-mid-session-recording-decline.md).
-
-**Client.** `useRecordingConsent` in
-`app/meetings/[id]/components/RecordingConsentNotice.tsx` returns a
-`ConsentGate` of `{ satisfied, loading, node }`. `loading` is true only while
-the fetch is outstanding, which the lobby needs in order to distinguish that
-window from a genuinely outstanding decision — `satisfied` is false in both, and
-the Join button is disabled in both. `MeetingSetup` reads it and labels the
-button "Checking recording notice..." rather than leaving it disabled with
-nothing on screen accounting for it.
-
-Both the lobby and the in-call control post through
-`useRecordingConsentDecision` (`app/meetings/[id]/hooks/`), which allows one
-request in flight, parses the response with Zod, and shows the decliner the
-"Recording stopped. It will be discarded at your request." toast when the route
-reports `recordingStopped`. In the call, `RecordingControls` renders
-`DeclineRecordingButton` ("Stop recording me") beside the REC indicator only for
-a non-host in a session that is not a webinar or class. The button opens a
-confirmation dialog that explains the recording stops and is discarded, and a
-failure surfaces the server's message in an error toast.
+**Client.** `useRecordingNotice` (`app/meetings/[id]/hooks/`) reads and saves the answer, one request at a time. `RecordingConsentNotice` asks in the lobby with two equal buttons and never blocks Join; when the question does not load it says so. In the call, `RecordingControls` shows REC, "You are not being recorded" to anyone without a yes, and `RecordingChoiceButton`, which gives or takes back the yes after one confirmation. `StageControls` asks a viewer before raising their hand.
 
 ---
 
@@ -1023,6 +988,7 @@ The ticker job `stream-control-plane-drift` (`lib/stream/control-plane-drift.ts`
 
 ## Deprecated & Superseded Approaches
 
+- **Opt-out consent (`OPT_OUT`, `ACKNOWLEDGE`, `getRecordingBlock`)**: a recording started unless a 1:1 learner had declined, group learners could only acknowledge it, and hosts and speakers were never asked. Superseded by the opt-in rule above.
 - **Raw Stream payloads in `WebhookEvent.payload`, and a find-then-create receipt**: the full event, including participant names, was stored for 30 to 90 days, and every first delivery cost two round trips. Superseded by the schema-parsed payload and the single-`create` receipt above.
 - **`livestream` in `OWNED_CALL_TYPES`**: livestream is unused at launch, and an authentic event from a type this app does not run can collide with a real Meeting id. Removed; the drift detector guards that `user` holds no create-call on it.
 - **Shared `recordings/{id}/composite.mp4` R2 keys during transfer retries**: Using a single static object key across retry attempts allowed a stalled worker's late `deleteR2Object` cleanup on CAS loss to delete a newer winning attempt's published MP4. Superseded by attempt-scoped `recordings/{recordingId}/attempt-{attempt}.mp4` keys with asynchronous cleanup of prior `attempt-1..{attempt-1}.mp4` objects after `status = AVAILABLE` commits.

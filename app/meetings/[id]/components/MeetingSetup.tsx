@@ -52,7 +52,7 @@ import { toJoinFailure, type JoinFailure } from "../join-failure";
 import { ExitMeetingButton } from "./ExitMeetingButton";
 import { JoinFailureCard } from "./JoinFailureCard";
 import { LobbyEndedPanel } from "./LobbyEndedPanel";
-import { useRecordingConsent } from "./RecordingConsentNotice";
+import { RecordingConsentNotice } from "./RecordingConsentNotice";
 
 interface MeetingSetupProps {
   setIsSetupComplete: (value: boolean) => void;
@@ -208,9 +208,6 @@ const MeetingSetup = ({
   // One automatic check per ended call id, so a room the server still admits cannot loop.
   const checkedEndedCid = useRef<string | null>(null);
 
-  // #1134 P1-7 — nobody reaches the call before seeing the recording notice.
-  const consent = useRecordingConsent(meetingId);
-
   const info = useSessionInfo(role);
   const clock = useSessionClock(info.startsAt, info.endsAt);
   const { data: session } = useSession();
@@ -324,12 +321,8 @@ const MeetingSetup = ({
     }
   };
 
-  const joinLabel = consent.loading
-    ? // The button is disabled for as long as this fetch is out. Without a
-      // label for it the control just looks broken, and the notice it is
-      // waiting on has not rendered yet to explain itself.
-      "Checking recording notice..."
-    : clock.phase === "in-progress" || clock.phase === "overrunning"
+  const joinLabel =
+    clock.phase === "in-progress" || clock.phase === "overrunning"
       ? "Join now"
       : clock.phase === "early"
         ? "Join early"
@@ -509,7 +502,7 @@ const MeetingSetup = ({
               </div>
             )}
 
-            {consent.node && <div className="mt-4">{consent.node}</div>}
+            <RecordingConsentNotice meetingId={meetingId} />
 
             {callEndedAt ? (
               <LobbyEndedPanel
@@ -530,7 +523,7 @@ const MeetingSetup = ({
             ) : (
               <Button
                 onClick={handleJoinMeeting}
-                disabled={isJoining || !consent.satisfied}
+                disabled={isJoining}
                 className="mt-6 h-12 w-full rounded-xl bg-primary text-base font-semibold text-primary-foreground shadow-lg transition-colors hover:bg-primary/90 disabled:opacity-70"
               >
                 {isJoining ? (

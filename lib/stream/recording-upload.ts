@@ -44,7 +44,10 @@ import {
 } from "@/lib/storage/r2-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { canonicalCallId } from "@/lib/stream/call-cid";
-import { consentRegimeFor } from "@/lib/stream/recording-consent";
+import {
+  consentRefusal,
+  consentRegimeFor,
+} from "@/lib/stream/recording-consent";
 import { stageAndSendRecordingReadyNotifications } from "@/lib/stream/recording-handlers";
 import {
   retentionOccurrenceSelect,
@@ -146,7 +149,9 @@ const uploadGateSelect = {
           },
         },
       },
-      recordingConsents: { select: { userId: true, decision: true } },
+      recordingConsents: {
+        select: { userId: true, decision: true, noticeVersion: true },
+      },
     },
   },
   multipartUploads: {
@@ -234,23 +239,6 @@ interface UploadGateInput {
   selfUploadId: string | null;
 }
 
-/** 1:1 consent: a room, no decline, and a GRANTED decision from every learner seat. */
-function oneToOneConsentRefusal(row: UploadGateRow): UploadRefusal | null {
-  const consents = row.meeting?.recordingConsents;
-  if (!consents) return "RECORDING_CONSENT_MISSING";
-  if (consents.some((c) => c.decision === "DECLINED")) {
-    return "RECORDING_DECLINED";
-  }
-  const granted = new Set(
-    consents.filter((c) => c.decision === "GRANTED").map((c) => c.userId),
-  );
-  const learners = row.appointment.participants.map((p) => p.userId);
-  if (learners.length === 0 || learners.some((id) => !granted.has(id))) {
-    return "RECORDING_CONSENT_MISSING";
-  }
-  return null;
-}
-
 /** The first gate the session fails, or null when the caller may upload to it. */
 export function uploadGateRefusal(
   row: UploadGateRow,
@@ -274,9 +262,13 @@ export function uploadGateRefusal(
     return "SESSION_NOT_HELD";
   }
   if (row.endsAt > input.now) return "SESSION_NOT_ENDED";
-  if (consentRegimeFor(row.appointment) === "OPT_OUT") {
-    const refusal = oneToOneConsentRefusal(row);
-    if (refusal) return refusal;
+  if (consentRegimeFor(row.appointment) === "ONE_TO_ONE") {
+    const refusal = consentRefusal(
+      "ONE_TO_ONE",
+      row.meeting?.recordingConsents ?? [],
+      row.appointment.participants.map((p) => p.userId),
+    );
+    if (refusal) return refusal.code;
   } else if (!input.attested) {
     return "RECORDING_ATTESTATION_REQUIRED";
   }
@@ -621,7 +613,7 @@ export async function verifyRecordingUpload(
       // A room saved by a visit that won the insert race may be recording by now.
       if (meeting.isRecording) return refuse("RECORDING_IN_PROGRESS");
       const meetingId = meeting.id;
-      const group = consentRegimeFor(row.appointment) === "ACKNOWLEDGE";
+      const group = consentRegimeFor(row.appointment) === "GROUP";
       await tx.recording.create({
         data: {
           id: recordingId,

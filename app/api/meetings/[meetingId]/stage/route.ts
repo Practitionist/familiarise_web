@@ -32,6 +32,10 @@ import {
   assertValidUpdateUserPermissions,
   STREAM_PUBLISH_PERMISSIONS,
 } from "@/lib/stream/video-contracts";
+import { setPublishRights } from "@/lib/stream/publish-rights";
+import { allowsRecording } from "@/lib/stream/recording-consent";
+import { RECORDING_CONSENT_REQUIRED } from "@/lib/stream/recording-consent-contract";
+import { isRecordingEnabledForAppointment } from "@/lib/stream/recording-utils";
 import { reportSentryError } from "@/lib/observability/report";
 
 type StageAccess = MeetingRouteGrant["access"];
@@ -217,6 +221,25 @@ export async function POST(
         );
       }
     }
+    // Anyone on stage of a recordable session may end up in its recording, so they say yes first.
+    const needsConsent =
+      action === "grant" &&
+      isRecordingEnabledForAppointment(access.appointment);
+    const consentRequired = () =>
+      NextResponse.json(
+        {
+          error:
+            "They haven't allowed recording yet. They are asked when they raise their hand.",
+          code: RECORDING_CONSENT_REQUIRED,
+        },
+        { status: 409 },
+      );
+    if (
+      needsConsent &&
+      !(await allowsRecording(access.meetingId, targetUserId))
+    ) {
+      return consentRequired();
+    }
     const permissions =
       parsed.data.permissions ??
       (action === "revoke"
@@ -239,6 +262,15 @@ export async function POST(
       await call.updateUserPermissions(permissionPayload);
     });
     await markStageHolder(resolvedCallId, targetUserId, action === "grant");
+    // A no saved while the grant was in flight found nobody on stage to take off.
+    if (
+      needsConsent &&
+      !(await allowsRecording(access.meetingId, targetUserId))
+    ) {
+      await setPublishRights(resolvedCallId, targetUserId, false);
+      await markStageHolder(resolvedCallId, targetUserId, false);
+      return consentRequired();
+    }
     await announceStageChange(resolvedCallId, userId);
 
     streamLogger.info("Updated attendee stage permissions", {

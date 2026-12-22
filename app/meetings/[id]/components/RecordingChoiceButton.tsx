@@ -1,0 +1,162 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { useToast } from "@/hooks/use-toast";
+import type {
+  ConsentAudience,
+  ConsentDecision,
+} from "@/lib/stream/recording-consent-contract";
+
+import type { RecordingChoice } from "../hooks/useRecordingNotice";
+import { CONSENT_COPY } from "./RecordingConsentNotice";
+
+interface ChoiceCopy {
+  trigger: string;
+  title: string;
+  description: string;
+  confirm: string;
+  done: string;
+}
+
+const ALLOW: Omit<ChoiceCopy, "description"> = {
+  trigger: "Allow recording",
+  title: "Allow this session to be recorded?",
+  confirm: "Allow recording",
+  done: "You allowed recording",
+};
+
+const WITHDRAW: Record<ConsentAudience, ChoiceCopy> = {
+  LEARNER: {
+    trigger: "Stop recording me",
+    title: "Stop recording this session?",
+    description:
+      "The recording stops for everyone straight away, and everything captured so far is discarded. Your expert will not receive any recording of this session. You stay in the call.",
+    confirm: "Stop and discard",
+    done: "Recording stopped",
+  },
+  SPEAKER: {
+    trigger: "Stop recording me",
+    title: "Stop recording you?",
+    description:
+      "You are muted and off camera from now on, and the recording goes on without you. What was recorded earlier is kept. You stay in the call, and can speak again once you allow recording, or rejoin after it stops.",
+    confirm: "Stop recording me",
+    done: "You are not being recorded",
+  },
+  VIEWER: {
+    trigger: "Stop recording me",
+    title: "Stop recording you?",
+    description:
+      "If you are on stage you leave it, and the recording goes on without you. What was recorded earlier is kept. You stay in the call as a viewer.",
+    confirm: "Stop recording me",
+    done: "You are not being recorded",
+  },
+};
+
+/** Before a recording runs there is nothing to stop, only a yes to take back. */
+const TAKE_BACK: Omit<ChoiceCopy, "done"> = {
+  trigger: "Don't record me",
+  title: "Take back your yes?",
+  description:
+    "You will not be recorded from now on. What was recorded earlier is kept. You stay in the call.",
+  confirm: "Don't record me",
+};
+
+/** The in-call recording choice: gives or takes back this person's yes, one confirmation each way. */
+export default function RecordingChoiceButton({
+  choice,
+  isRecording,
+}: Readonly<{ choice: RecordingChoice; isRecording: boolean }>) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const { notice, saving, decide } = choice;
+  if (!notice?.required || !notice.canChange) return null;
+
+  const allowed = notice.decision === "GRANTED";
+  // A viewer is asked when they raise their hand; until then there is nothing to allow.
+  if (!allowed && notice.audience === "VIEWER") return null;
+
+  const withdraw = WITHDRAW[notice.audience];
+  const copy: ChoiceCopy = !allowed
+    ? { ...ALLOW, description: CONSENT_COPY[notice.audience] }
+    : isRecording
+      ? withdraw
+      : { ...TAKE_BACK, done: "You will not be recorded" };
+  const next: ConsentDecision = allowed ? "DECLINED" : "GRANTED";
+
+  const confirm = async () => {
+    const result = await decide(next);
+    if (!result) return;
+    if (!result.ok) {
+      toast({
+        title: allowed
+          ? "Could not stop recording you"
+          : "Could not save your choice",
+        description: result.error,
+        variant: "destructive",
+      });
+      return;
+    }
+    setOpen(false);
+    toast({
+      title: result.recordingStopped ? "Recording stopped" : copy.done,
+      ...(result.recordingStopped
+        ? { description: "It will be discarded at your request." }
+        : {}),
+    });
+  };
+
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!saving) setOpen(nextOpen);
+      }}
+    >
+      <AlertDialogTrigger asChild>
+        <button
+          type="button"
+          className="rounded-lg border border-zinc-600 px-3 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          {copy.trigger}
+        </button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
+          <AlertDialogDescription>{copy.description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={saving}
+            onClick={(event) => {
+              event.preventDefault();
+              void confirm();
+            }}
+          >
+            {saving && (
+              <Loader2
+                className="mr-2 h-4 w-4 animate-spin"
+                aria-hidden="true"
+              />
+            )}
+            {copy.confirm}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

@@ -22,7 +22,7 @@ async function wasDeclinedDuringRecording(
   appointment: AppointmentWithOwnership | null | undefined,
   endTime: Date,
 ): Promise<boolean> {
-  if (consentRegimeFor(appointment) !== "OPT_OUT") return false;
+  if (consentRegimeFor(appointment) !== "ONE_TO_ONE") return false;
   if (!Number.isFinite(endTime.getTime())) return false;
   const declined = await prisma.recordingConsent.count({
     where: {
@@ -39,7 +39,7 @@ async function hasErasedParty(
   meetingId: string,
   appointment: AppointmentWithOwnership | null | undefined,
 ): Promise<boolean> {
-  if (consentRegimeFor(appointment) !== "OPT_OUT") return false;
+  if (consentRegimeFor(appointment) !== "ONE_TO_ONE") return false;
   const erased = await prisma.meeting.count({
     where: {
       id: meetingId,

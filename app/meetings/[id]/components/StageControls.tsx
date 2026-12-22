@@ -8,16 +8,29 @@ import {
   useCallStateHooks,
 } from "@stream-io/video-react-sdk";
 import { Hand, Radio, Check, X, Loader2 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import {
   isAwaitingHostGoLive,
   isOneToManyAppointmentType,
 } from "@/lib/meetings/room-ready";
 import { filterStreamPublishPermissions } from "@/lib/stream/video-contracts";
+import type { RecordingChoice } from "../hooks/useRecordingNotice";
 
 interface StageControlsProps {
   appointmentType: string | null;
   isHost: boolean;
+  /** This person's recording answer; absent where the session is never recorded. */
+  recordingChoice?: RecordingChoice;
 }
 
 const useDefaultTrue = () => true;
@@ -26,6 +39,7 @@ const useDefaultUndefined = () => undefined;
 export function StageControls({
   appointmentType,
   isHost,
+  recordingChoice,
 }: Readonly<StageControlsProps>) {
   const call = useCall();
   const { toast } = useToast();
@@ -43,6 +57,7 @@ export function StageControls({
   >([]);
   const [isGoingLive, setIsGoingLive] = useState(false);
   const [hasRequestedStage, setHasRequestedStage] = useState(false);
+  const [askingConsent, setAskingConsent] = useState(false);
 
   useEffect(() => {
     if (!call) return;
@@ -75,9 +90,12 @@ export function StageControls({
   const canSendVideo = Boolean(
     ownCapabilities?.includes(OwnCapability.SEND_VIDEO),
   );
+  // A speaker who has not allowed a running recording is silent, not off the stage: their yes brings the voice back.
+  const isSpeaker = recordingChoice?.notice?.audience === "SPEAKER";
   const needsStageRequest =
     isOneToMany &&
     !isHost &&
+    !isSpeaker &&
     ownCapabilities !== undefined &&
     (!canSendAudio || !canSendVideo);
 
@@ -91,7 +109,7 @@ export function StageControls({
   const isOnStage = isOneToMany && !isHost && (canSendAudio || canSendVideo);
   const wasOnStage = useRef(false);
   useEffect(() => {
-    if (wasOnStage.current && !isOnStage) {
+    if (wasOnStage.current && !isOnStage && !isSpeaker) {
       toast({
         title: "You're off the stage",
         description:
@@ -99,7 +117,7 @@ export function StageControls({
       });
     }
     wasOnStage.current = isOnStage;
-  }, [isOnStage, toast]);
+  }, [isOnStage, isSpeaker, toast]);
 
   const handleGoLive = async () => {
     if (!call || isGoingLive) return;
@@ -141,6 +159,34 @@ export function StageControls({
       });
       return;
     }
+    // Being on stage of a recordable session needs a yes, so the person is asked before the host is.
+    if (
+      recordingChoice?.notice?.required &&
+      recordingChoice.notice.decision !== "GRANTED"
+    ) {
+      setAskingConsent(true);
+      return;
+    }
+    await raiseHand();
+  };
+
+  const handleAllowAndRaise = async () => {
+    const result = await recordingChoice?.decide("GRANTED");
+    if (!result) return;
+    if (!result.ok) {
+      toast({
+        title: "Could not save your choice",
+        description: result.error,
+        variant: "destructive",
+      });
+      return;
+    }
+    setAskingConsent(false);
+    await raiseHand();
+  };
+
+  const raiseHand = async () => {
+    if (!call) return;
     try {
       await call.requestPermissions({
         permissions: [OwnCapability.SEND_AUDIO, OwnCapability.SEND_VIDEO],
@@ -300,6 +346,38 @@ export function StageControls({
             : "Raise Hand / Request to Speak"}
         </button>
       )}
+
+      <AlertDialog
+        open={askingConsent}
+        onOpenChange={(open) => {
+          if (!recordingChoice?.saving) setAskingConsent(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Allow recording to speak?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This session may be recorded and shared with everyone enrolled.
+              While you are on stage your voice and video can be part of it. You
+              can change your answer at any time.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={recordingChoice?.saving}>
+              Keep watching
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={recordingChoice?.saving}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleAllowAndRaise();
+              }}
+            >
+              Allow and raise hand
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {isHost && permissionRequests.length > 0 && (
         <div

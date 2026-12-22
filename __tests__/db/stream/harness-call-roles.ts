@@ -19,6 +19,7 @@ class FakeCall {
   readonly roles = new Map<string, string>();
   readonly overrides = new Map<string, Map<string, boolean>>();
   readonly permissionWrites: { user_id: string }[] = [];
+  recording = false;
   constructor(readonly createdBy: string) {}
 
   publishes(userId: string): boolean {
@@ -98,6 +99,14 @@ const videoCall = (id: string) => ({
   },
   kickUser: async () => ({}),
   sendCallEvent: async () => ({}),
+  startRecording: async () => {
+    fakeRooms.call(id).recording = true;
+    return {};
+  },
+  stopRecording: async () => {
+    fakeRooms.call(id).recording = false;
+    return {};
+  },
   get: async () => ({ call: { ended_at: null, session: null } }),
 });
 

@@ -20,8 +20,8 @@ jest.mock("../../lib/stream/recording-service", () => ({
   },
 }));
 jest.mock("../../lib/stream/recording-consent", () => ({
-  consentRegimeFor: () => "ACKNOWLEDGE",
-  getRecordingBlock: async () => ({ blocked: false }),
+  recordingConsentRefusal: jest.fn(async () => null),
+  recordRecordingConsent: jest.fn(async () => undefined),
 }));
 jest.mock("../../lib/stream/recording-utils", () => ({
   getMeetingOwnershipInfo: () => ({ isOwner: true, recordingEnabled: true }),
@@ -43,6 +43,8 @@ jest.mock("../../lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
+import { recordingConsentRefusal } from "../../lib/stream/recording-consent";
+import { RecordingService } from "../../lib/stream/recording-service";
 import { POST as start } from "../../app/api/stream/recordings/start/route";
 import { POST as stop } from "../../app/api/stream/recordings/stop/route";
 
@@ -61,6 +63,8 @@ describe("recording start/stop reverts", () => {
       id: "m-1",
       streamCallId: "occurrence-1",
       isRecording: false,
+      recordingStartedAt: null,
+      recordingStartedBy: null,
       endedAt: null,
       occurrence: {
         completionStatus: "SCHEDULED",
@@ -94,6 +98,44 @@ describe("recording start/stop reverts", () => {
       },
     });
     expect(prisma.meeting.update).not.toHaveBeenCalled();
+  });
+
+  it("a yes withdrawn while the room is being claimed gives the claim back and records nothing", async () => {
+    const earlier = new Date("2026-10-03T09:00:00.000Z");
+    (prisma.meeting.findUnique as jest.Mock).mockResolvedValue({
+      id: "m-1",
+      streamCallId: "occurrence-1",
+      isRecording: false,
+      recordingStartedAt: earlier,
+      recordingStartedBy: "host-2",
+      endedAt: null,
+      occurrence: {
+        completionStatus: "SCHEDULED",
+        outcome: null,
+        deletedAt: null,
+        appointment: {},
+      },
+    });
+    (recordingConsentRefusal as jest.Mock)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        code: "RECORDING_CONSENT_MISSING",
+        waiting: 1,
+      });
+
+    const res = await start(post("/api/stream/recordings/start"));
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "RECORDING_CONSENT_MISSING",
+      waiting: 1,
+    });
+    expect(RecordingService.startRecording).not.toHaveBeenCalled();
+    expect(updateMany.mock.calls.at(-1)[0].data).toEqual({
+      isRecording: false,
+      recordingStartedAt: earlier,
+      recordingStartedBy: "host-2",
+    });
   });
 
   it("a failed stop restores only the segment it stopped, on a live meeting", async () => {

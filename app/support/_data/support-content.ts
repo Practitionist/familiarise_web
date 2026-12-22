@@ -758,21 +758,23 @@ export const supportArticles: SupportArticle[] = [
     category: "video",
     title: "Will my session be recorded? Can I decline?",
     excerpt:
-      "1-on-1 decline-and-still-join vs group sessions where recording is included.",
-    updated: "September 2026",
+      "Nobody is recorded without their own yes. You can always join, and change your answer.",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["recordings/finding-recordings", "recordings/recording-expiry"],
     sections: [
       {
         heading: "1-on-1 sessions",
         paragraphs: [
-          "For private consultations you can decline recording and still join — the session simply will not be recorded or available afterwards. You can change your choice before joining from the consent prompt.",
+          "Your expert can record only if you choose Allow recording before joining or during the call. If you choose Don't record me, or do not answer, you can still join and nothing is recorded.",
+          "You can choose Stop recording me at any time in the call. The recording stops for everyone, everything captured so far is discarded, and the session can't be recorded again.",
         ],
       },
       {
         heading: "Group sessions, classes, webinars",
         paragraphs: [
-          "Recording is part of what group participants paid for, so joining means accepting it. If you do not consent, cancel for a refund under the normal policy instead of joining. If any participant declines mid-session, recording stops for everyone.",
+          "If you only watch, you are not heard or seen in the recording, whatever you answer. If you ask to speak, you are asked to allow recording first, because your voice and video can then be part of it.",
+          "Hosts and speakers are asked too, and the recording starts only once each of them has allowed it. If you stop being recorded during the session, you go off the stage and the recording continues without you. What was recorded earlier is kept.",
         ],
       },
     ],

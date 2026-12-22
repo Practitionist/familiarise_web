@@ -374,7 +374,9 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
         endedAt: endsAt,
         recordings: [],
         _count: { recordings: 0 },
-        recordingConsents: [{ userId: "learner-1", decision: "GRANTED" }],
+        recordingConsents: [
+          { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+        ],
       },
     });
     state.rows = [

@@ -26,6 +26,7 @@ import {
   assertValidUpdateCallMembers,
   assertValidUpdateUserPermissions,
 } from "@/lib/stream/video-contracts";
+import { mustStaySilent } from "@/lib/stream/recording-consent";
 import { reportSentryError } from "@/lib/observability/report";
 import {
   fenceCollaboratorGrant,
@@ -100,6 +101,12 @@ export async function POST(
     const isOneToMany = isOneToManyAppointmentType(appointmentType);
     const role = callRoleFor(access, isOneToMany);
 
+    // Someone who has not allowed a running recording is let in, and not heard until they do.
+    const silent =
+      isOneToMany &&
+      role !== VIEWER_CALL_ROLE &&
+      (await mustStaySilent(access.meetingId, userId));
+
     await upsertUsersToStream([userId]);
     const appointmentId = access.appointment?.id;
     const grant = withStreamCircuitBreaker(async () => {
@@ -122,7 +129,7 @@ export async function POST(
       const mayHoldFormerGrant =
         role === VIEWER_CALL_ROLE && heldRole !== role && heldRole !== null;
       try {
-        if (mayHoldFormerGrant) {
+        if (mayHoldFormerGrant || silent) {
           const revokePayload = {
             user_id: userId,
             revoke_permissions: [...PUBLISH_PERMISSIONS],
@@ -155,7 +162,7 @@ export async function POST(
       }
 
       // A revoke outlives the role it was written under, so a publishing role is granted publish again on joining.
-      if (isOneToMany && role !== VIEWER_CALL_ROLE) {
+      if (isOneToMany && role !== VIEWER_CALL_ROLE && !silent) {
         const grantPayload = {
           user_id: userId,
           grant_permissions: [...PUBLISH_PERMISSIONS],

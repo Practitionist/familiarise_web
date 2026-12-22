@@ -103,7 +103,7 @@ export function RecordingUploadControl({
   const resumeInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [attested, setAttested] = useState(false);
-  const group = slot.regime === "ACKNOWLEDGE";
+  const group = slot.regime === "GROUP";
 
   const upload = useMultipartUpload({
     livePath: slot.liveUploadId ? recordingUploadPath(slot.liveUploadId) : null,

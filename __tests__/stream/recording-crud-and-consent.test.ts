@@ -33,8 +33,6 @@ jest.mock("../../lib/meetings/access", () => ({
 }));
 
 jest.mock("../../lib/stream/recording-consent", () => ({
-  RECORDING_NOTICE_VERSION: 1,
-  consentRegimeFor: () => "OPT_OUT",
   getRecordingNotice: (...args: unknown[]) => mockGetRecordingNotice(...args),
   recordRecordingConsent: (...args: unknown[]) =>
     mockRecordRecordingConsent(...args),
@@ -51,7 +49,11 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
     },
     meeting: {
-      update: (...args: unknown[]) => mockMeetingUpdate(...args),
+      updateMany: (...args: unknown[]) => mockMeetingUpdate(...args),
+      findUniqueOrThrow: async () => ({
+        isRecording: true,
+        streamCallId: "consultation-slot-1",
+      }),
     },
   },
 }));
@@ -94,10 +96,7 @@ import {
   PATCH as patchRecording,
   DELETE as deleteRecording,
 } from "../../app/api/stream/recordings/[recordingId]/route";
-import {
-  GET as getRecordingConsent,
-  POST as postRecordingConsent,
-} from "../../app/api/meetings/[meetingId]/recording-consent/route";
+import { POST as postRecordingConsent } from "../../app/api/meetings/[meetingId]/recording-consent/route";
 
 describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
   beforeEach(() => {
@@ -370,85 +369,66 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
   });
 
   describe("POST /api/meetings/[meetingId]/recording-consent", () => {
-    it("immediately stops an active recording when a 1:1 participant withdraws consent", async () => {
-      mockGetSession.mockResolvedValue({
-        user: { id: "consultee-user-1", role: "LEARNER" },
-      });
+    const withdraw = () => {
+      mockGetSession.mockResolvedValue({ user: { id: "consultee-user-1" } });
       mockResolveMeetingAccess.mockResolvedValue({
         hasAccess: true,
+        role: "participant",
         meetingId: "meeting-1",
-        streamCallId: "consultation-slot-1",
-        isRecording: true,
-        appointment: {
-          consultationId: "cons-1",
-        },
+        appointment: { consultationId: "cons-1" },
       });
       mockGetRecordingNotice.mockResolvedValue({
         required: true,
-        regime: "CO_CONSENT",
-        noticeVersion: "v1",
+        regime: "ONE_TO_ONE",
+        audience: "LEARNER",
+        noticeVersion: 2,
+        decision: "GRANTED",
+        canChange: true,
       });
-      mockRecordRecordingConsent.mockResolvedValue(undefined);
-      mockStopRecording.mockResolvedValue({ success: true });
-      mockMeetingUpdate.mockResolvedValue({});
-
-      const req = new NextRequest(
-        "http://localhost:3000/api/meetings/meeting-1/recording-consent",
-        {
-          method: "POST",
-          body: JSON.stringify({ decision: "DECLINED" }),
-          headers: { "Content-Type": "application/json" },
-        },
+      return postRecordingConsent(
+        new NextRequest(
+          "http://localhost:3000/api/meetings/meeting-1/recording-consent",
+          {
+            method: "POST",
+            body: JSON.stringify({ decision: "DECLINED" }),
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+        { params: Promise.resolve({ meetingId: "meeting-1" }) },
       );
+    };
 
-      const res = await postRecordingConsent(req, {
-        params: Promise.resolve({ meetingId: "meeting-1" }),
-      });
+    it("immediately stops an active recording when a 1:1 participant withdraws consent", async () => {
+      mockStopRecording.mockResolvedValue({ success: true });
+
+      const res = await withdraw();
+
       expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.decision).toBe("DECLINED");
-      expect(data.recordingStopped).toBe(true);
+      expect(await res.json()).toMatchObject({ recordingStopped: true });
       expect(mockStopRecording).toHaveBeenCalledWith(
         "consultation-slot-1",
         "consultee-user-1",
       );
       expect(mockMeetingUpdate).toHaveBeenCalledWith({
-        where: { id: "meeting-1" },
+        where: { id: "meeting-1", streamCallId: "consultation-slot-1" },
         data: { isRecording: false },
       });
     });
 
-    it("never asks or stores a decision for the host", async () => {
-      mockGetSession.mockResolvedValue({
-        user: { id: "consultant-user-1" },
-      });
-      mockResolveMeetingAccess.mockResolvedValue({
-        hasAccess: true,
-        role: "host",
-        meetingId: "meeting-1",
-        appointment: { consultationId: "cons-1" },
-      });
-      const params = { params: Promise.resolve({ meetingId: "meeting-1" }) };
-      const url =
-        "http://localhost:3000/api/meetings/meeting-1/recording-consent";
+    it("tells the person to leave when Stream could not stop the recording", async () => {
+      mockStopRecording.mockResolvedValue({ success: false, error: "504" });
 
-      const getRes = await getRecordingConsent(new NextRequest(url), params);
-      expect(await getRes.json()).toMatchObject({
-        required: false,
-        decision: null,
-      });
+      const res = await withdraw();
 
-      const postRes = await postRecordingConsent(
-        new NextRequest(url, {
-          method: "POST",
-          body: JSON.stringify({ decision: "DECLINED" }),
-          headers: { "Content-Type": "application/json" },
-        }),
-        params,
+      expect(res.status).toBe(502);
+      expect((await res.json()).error).toMatch(/leave the call/);
+      // The no itself is saved, so nothing can be started again.
+      expect(mockRecordRecordingConsent).toHaveBeenCalledWith(
+        "meeting-1",
+        "consultee-user-1",
+        "DECLINED",
       );
-      expect(postRes.status).toBe(403);
-      expect(mockGetRecordingNotice).not.toHaveBeenCalled();
-      expect(mockRecordRecordingConsent).not.toHaveBeenCalled();
+      expect(mockMeetingUpdate).not.toHaveBeenCalled();
     });
   });
 });

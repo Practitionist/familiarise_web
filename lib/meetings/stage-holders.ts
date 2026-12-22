@@ -2,7 +2,7 @@ import redis from "@/lib/redis";
 import { STAGE_QUESTION_TTL_MS } from "@/lib/meetings/stage-qa";
 import { streamLogger } from "@/lib/stream-logger";
 
-/** Only decides who is offered "Take off stage"; Stream holds and enforces the grant, so never read a right from it. */
+/** Decides who is offered "Take off stage" and whose yes a recording waits for. Stream holds and enforces the grant, so never read a right from it. */
 const stageHoldersKey = (callId: string) => `stage-holders:${callId}`;
 
 const warn = (op: string, callId: string, error: unknown) =>

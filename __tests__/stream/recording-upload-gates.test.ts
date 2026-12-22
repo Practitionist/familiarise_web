@@ -133,7 +133,9 @@ function oneToOne(over: Record<string, unknown> = {}) {
       endedAt: ago(60 * 60 * 1000),
       recordings: [],
       _count: { recordings: 0 },
-      recordingConsents: [{ userId: "learner-1", decision: "GRANTED" }],
+      recordingConsents: [
+        { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+      ],
     } as Record<string, unknown> | null,
     multipartUploads: [] as Array<{
       id: string;
@@ -556,7 +558,7 @@ describe("a failed session insert", () => {
 
 describe("1:1 consent matrix", () => {
   const consents = (
-    rows: { userId: string; decision: string }[],
+    rows: { userId: string; decision: string; noticeVersion: number }[],
     learners = ["learner-1"],
   ) => {
     const row = withMeeting(oneToOne(), { recordingConsents: rows });
@@ -582,19 +584,34 @@ describe("1:1 consent matrix", () => {
     ["no consent row", consents([]), 409, "RECORDING_CONSENT_MISSING"],
     [
       "GRANTED",
-      consents([{ userId: "learner-1", decision: "GRANTED" }]),
+      consents([
+        { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+      ]),
       201,
       null,
     ],
     [
+      "a yes to an older notice",
+      consents([
+        { userId: "learner-1", decision: "GRANTED", noticeVersion: 1 },
+      ]),
+      409,
+      "RECORDING_CONSENT_MISSING",
+    ],
+    [
       "DECLINED",
-      consents([{ userId: "learner-1", decision: "DECLINED" }]),
+      consents([
+        { userId: "learner-1", decision: "DECLINED", noticeVersion: 2 },
+      ]),
       409,
       "RECORDING_DECLINED",
     ],
     [
       "one learner granted, one undecided",
-      consents([{ userId: "a", decision: "GRANTED" }], ["a", "b"]),
+      consents(
+        [{ userId: "a", decision: "GRANTED", noticeVersion: 2 }],
+        ["a", "b"],
+      ),
       409,
       "RECORDING_CONSENT_MISSING",
     ],
@@ -602,8 +619,8 @@ describe("1:1 consent matrix", () => {
       "one granted, one declined",
       consents(
         [
-          { userId: "a", decision: "GRANTED" },
-          { userId: "b", decision: "DECLINED" },
+          { userId: "a", decision: "GRANTED", noticeVersion: 2 },
+          { userId: "b", decision: "DECLINED", noticeVersion: 2 },
         ],
         ["a", "b"],
       ),

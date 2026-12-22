@@ -10,9 +10,9 @@ import {
   friendlyErrorFromResponse,
   friendlyFileError,
 } from "@/lib/documents/file-errors";
-import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
 import { useSessionInfo } from "../session-info";
-import DeclineRecordingButton from "./DeclineRecordingButton";
+import type { RecordingChoice } from "../hooks/useRecordingNotice";
+import RecordingChoiceButton from "./RecordingChoiceButton";
 
 interface RecordingControlsProps {
   meetingId: string;
@@ -20,6 +20,8 @@ interface RecordingControlsProps {
   showOnlyButton?: boolean;
   showOnlyIndicator?: boolean;
   isHost?: boolean;
+  /** This person's own recording answer, shown beside the indicator. */
+  choice?: RecordingChoice;
 }
 
 /** How long a start/stop waits for Stream's recording event before re-reading the call. */
@@ -31,10 +33,11 @@ const RecordingControls = ({
   showOnlyButton = false,
   showOnlyIndicator = false,
   isHost: isHostProp,
+  choice,
 }: RecordingControlsProps) => {
   const call = useCall();
   const { toast } = useToast();
-  const { isHost: sessionIsHost, appointmentType } = useSessionInfo();
+  const { isHost: sessionIsHost } = useSessionInfo();
   const [isRecording, setIsRecording] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   // Set once a start/stop POST succeeded; the ack fallback re-reads only then.
@@ -235,12 +238,18 @@ const RecordingControls = ({
     }
   };
 
-  if (!isHost) {
-    if (isRecording) {
-      return (
-        <div className="flex items-center gap-2">
+  if (!isHost || showOnlyIndicator) {
+    // An unread or missing answer counts as a no on the server, so say the same here.
+    const notRecorded =
+      choice !== undefined &&
+      choice.status !== "loading" &&
+      (choice.notice === null ||
+        (choice.notice.required && choice.notice.decision !== "GRANTED"));
+    return (
+      <div className="flex items-center gap-2">
+        {isRecording && (
           <div
-            className="flex items-center gap-2 px-3 py-2 bg-red-500/20 rounded-lg border border-red-500/30 cursor-not-allowed"
+            className="flex items-center gap-2 px-3 py-2 bg-red-500/20 rounded-lg border border-red-500/30"
             title="Recording in progress"
           >
             <Circle className="w-3 h-3 fill-red-500 text-red-500 animate-pulse" />
@@ -248,24 +257,15 @@ const RecordingControls = ({
               REC {formatDuration(recordingDuration)}
             </span>
           </div>
-          {/* Group recordings are acknowledge-only; the consent route refuses their declines. */}
-          {call && !isOneToManyAppointmentType(appointmentType) && (
-            <DeclineRecordingButton callId={call.id} />
-          )}
-        </div>
-      );
-    }
-    return null;
-  }
-
-  if (showOnlyIndicator) {
-    if (!isRecording) return null;
-    return (
-      <div className="flex items-center gap-2 px-3 py-2 bg-red-500/20 rounded-lg border border-red-500/30">
-        <Circle className="w-3 h-3 fill-red-500 text-red-500 animate-pulse" />
-        <span className="text-sm font-medium text-red-400">
-          REC {formatDuration(recordingDuration)}
-        </span>
+        )}
+        {isRecording && notRecorded && (
+          <span role="status" className="text-xs text-zinc-300">
+            You are not being recorded
+          </span>
+        )}
+        {choice && (
+          <RecordingChoiceButton choice={choice} isRecording={isRecording} />
+        )}
       </div>
     );
   }
