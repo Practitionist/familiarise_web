@@ -18,7 +18,7 @@ jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import {
   classEndRefundPaise,
-  occurrenceRefundsPaise,
+  sessionsOwedPaiseFrom,
   seatLedger,
   seatLedgerFrom,
   type LedgerOccurrence,
@@ -129,28 +129,21 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
   });
 });
 
-describe("occurrenceRefundsPaise counts a class-end refund", () => {
-  it("counts a class-end refund as sessions already returned on the payment, from the payment's live refunds", async () => {
-    const findMany = jest.fn(async () => [
-      {
-        paymentId: "pay-a",
-        dedupeKey: "class-end:cls-1:pay:pay-a",
-        amountPaise: 2_000,
-        metadata: null,
-      },
-    ]);
-    const total = await occurrenceRefundsPaise(
-      { refund: { findMany } } as unknown as Pick<Tx, "refund">,
-      "pay-a",
-    );
-    expect(total).toBe(2_000);
-    const calls = findMany.mock.calls as unknown as [
-      { where: { paymentId: unknown; status: unknown } },
-    ][];
-    expect(calls[0][0].where).toMatchObject({
-      paymentId: { in: ["pay-a"] },
-      status: { in: ["SUCCEEDED", "PENDING"] },
-    });
+describe("a class-end refund", () => {
+  it("counts as sessions already returned on the payment", () => {
+    expect(
+      sessionsOwedPaiseFrom(
+        "pay-a",
+        [
+          {
+            dedupeKey: "class-end:cls-1:pay:pay-a",
+            amountPaise: 2_000,
+            metadata: null,
+          },
+        ],
+        null,
+      ),
+    ).toBe(2_000);
   });
 });
 

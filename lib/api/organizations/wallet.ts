@@ -270,28 +270,32 @@ export async function adjustWallet(
   const wallet = { kind: "WALLET" as const, organizationId: ownerOrgId };
   const idempotencyKey = `walletadj:${billingAccountId}:${params.idempotencyKey}`;
   // A key replayed with any other signed amount moves different lines: a reused key.
-  const posted = await postLedgerTxn(tx, {
-    idempotencyKey,
-    kind: "WALLET_ADJUSTMENT",
-    description: params.description,
-    postings: isCredit
-      ? [
-          {
-            account: { kind: "PLATFORM_PROMO" },
-            direction: "DEBIT",
-            amountPaise: magnitude,
-          },
-          { account: wallet, direction: "CREDIT", amountPaise: magnitude },
-        ]
-      : [
-          { account: wallet, direction: "DEBIT", amountPaise: magnitude },
-          {
-            account: { kind: "PLATFORM_FEE" },
-            direction: "CREDIT",
-            amountPaise: magnitude,
-          },
-        ],
-  }).catch((err: unknown) => {
+  const posted = await postLedgerTxn(
+    tx,
+    {
+      idempotencyKey,
+      kind: "WALLET_ADJUSTMENT",
+      description: params.description,
+      postings: isCredit
+        ? [
+            {
+              account: { kind: "PLATFORM_PROMO" },
+              direction: "DEBIT",
+              amountPaise: magnitude,
+            },
+            { account: wallet, direction: "CREDIT", amountPaise: magnitude },
+          ]
+        : [
+            { account: wallet, direction: "DEBIT", amountPaise: magnitude },
+            {
+              account: { kind: "PLATFORM_FEE" },
+              direction: "CREDIT",
+              amountPaise: magnitude,
+            },
+          ],
+    },
+    { replayConflictExpected: true },
+  ).catch((err: unknown) => {
     if (err instanceof LedgerReplayConflictError) {
       throw new WalletAdjustmentKeyReusedError(params.idempotencyKey);
     }

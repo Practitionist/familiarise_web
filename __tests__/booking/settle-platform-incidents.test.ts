@@ -54,6 +54,7 @@ jest.mock("../../lib/prisma", () => {
     __state: state,
     // The plan's advisory lock.
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn(),
     platformIncident: {
       findMany: jest.fn(async () => [
         {

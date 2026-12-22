@@ -6,6 +6,7 @@
 import type { AppointmentsType } from "@prisma/client";
 
 import type { BookingRef } from "@/lib/data/booking-title";
+import type { RefundPurposeChoice } from "@/schemas/refund-purpose";
 
 // ─── Payment, refund and dispute lists ─────────────────────────────
 // Their rows are Zod schemas in lib/backoffice/money-list-schemas.ts, parsed by
@@ -51,6 +52,8 @@ export interface PaymentDetailRefund {
   currency: string;
   status: string;
   reason: string | null;
+  /** What an amount refunded on a plan was for; null on any other refund. */
+  purpose: RefundPurposeChoice | null;
   paymentGateway: string;
   createdAt: string;
 }
