@@ -7,10 +7,19 @@
 /** The user `requireApiAuth` answers with; a suite sets it per test. */
 export const sessionUser = { current: null as null | Record<string, unknown> };
 
-/** Auth answers `sessionUser`, never privileged. */
+/** What `requireOrgAccess` answers with; a suite that drives an organisation's routes sets it. */
+export const orgOperator = { current: null as null | object };
+
+/** Auth answers `sessionUser` and `orgOperator`, never privileged. */
 export function authHelpersMock(): object {
+  const actual: typeof import("../../../lib/auth-helpers") = jest.requireActual(
+    "../../../lib/auth-helpers",
+  );
   return {
-    ...jest.requireActual("../../../lib/auth-helpers"),
+    ...actual,
+    requireOrgAccess: async (
+      ...args: Parameters<typeof actual.requireOrgAccess>
+    ) => orgOperator.current ?? actual.requireOrgAccess(...args),
     requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
     isPrivileged: () => false,
   };
