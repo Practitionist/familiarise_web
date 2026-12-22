@@ -2,13 +2,13 @@
 # Rehearsal 8: the same reads and writes in a session set to Asia/Kolkata and one in UTC, on a migration-built,
 # seeded database; plus where a zone-sensitive expression could hide (the catalog and the source), and whether
 # the application can open a non-UTC session at all (a third run with the database and the role defaulting to
-# Asia/Kolkata). Needs the migration history and the generated client. Takes the heavy lock for the jest runs.
+# Asia/Kolkata). Needs the migration history and the generated client. Queues in heavy.sh for the jest runs.
 # Writes $REH_OUT/rehearsal-8.md and rehearsal-8-<zone>.json.
 # Usage: scripts/dev/cutover-rehearsals/08-time-zone.sh
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
 if [[ -z "${REH_LOCKED:-}" ]]; then
-  exec /usr/bin/lockf -t 7200 "$REH_HEAVY_LOCK" env REH_LOCKED=1 "$0" "$@"
+  exec "$REH_ROOT/scripts/dev/heavy.sh" --mem 3072 --label rehearsal-8 -- env REH_LOCKED=1 "$0" "$@"
 fi
 reh_assert_scratch_branch; reh_assert_history
 R="$REH_OUT/rehearsal-8.md"; : >"$R"

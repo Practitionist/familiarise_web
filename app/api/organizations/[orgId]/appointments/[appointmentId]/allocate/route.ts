@@ -19,7 +19,8 @@
  * - Delegates slot validation and conflict checks to `allocate` (lib/booking/allocation)
  *   with `override: false` (never bypassing the delivering expert's published
  *   availability).
- * - Records an immutable `OrgAuditLog` row with the mandatory `overrideReason`.
+ * - Records an immutable `OrgAuditLog` row with the mandatory `overrideReason`
+ *   inside the allocation's transaction, so it exists exactly when the sessions do.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -30,7 +31,6 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { isActForOrgBooking, isOrgFundedByOrg } from "@/lib/booking/org-actor";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import { allocate } from "@/lib/booking/allocation";
 import { requestDeadline } from "@/lib/api/request-budget";
@@ -179,6 +179,27 @@ export async function POST(
           approvableFrom: [AppointmentStatus.APPROVED],
           actorUserId: access.session.user.id,
           deadline,
+          // The audit row commits or rolls back with the sessions.
+          inTx: async (tx) => {
+            await tx.orgAuditLog.create({
+              data: {
+                organizationId: orgId,
+                actorOrgMembershipId: access.member.id,
+                category: "MEMBER",
+                action: AUDIT_ACTIONS.MEMBER.APPOINTMENT_ALLOCATED_FOR_ORG,
+                description:
+                  "Allocated calendar slots for a booking on behalf of the organization",
+                details: {
+                  appointmentId: appointment.id,
+                  eventType,
+                  eventId,
+                  mode,
+                  slots: body.slots ?? null,
+                  overrideReason: body.overrideReason,
+                },
+              },
+            });
+          },
         }),
     );
 
@@ -200,51 +221,6 @@ export async function POST(
               : { "Retry-After": String(result.retryAfterSeconds) },
         },
       );
-    }
-
-    try {
-      await prisma.orgAuditLog.create({
-        data: {
-          organizationId: orgId,
-          actorOrgMembershipId: access.member.id,
-          category: "MEMBER",
-          action: AUDIT_ACTIONS.MEMBER.APPOINTMENT_ALLOCATED_FOR_ORG,
-          description:
-            "Allocated calendar slots for a booking on behalf of the organization",
-          details: {
-            appointmentId: appointment.id,
-            eventType,
-            eventId,
-            mode,
-            slots: body.slots ?? null,
-            overrideReason: body.overrideReason,
-          },
-        },
-      });
-    } catch (auditErr) {
-      Sentry.captureException(
-        auditErr instanceof Error ? auditErr : new Error(String(auditErr)),
-        {
-          tags: {
-            subsystem: "enterprise",
-            route: "org_appointment_allocate_audit",
-          },
-        },
-      );
-      await recordSystemErrorSafe({
-        organizationId: orgId,
-        category: "MEMBER",
-        summary:
-          "Failed to persist OrgAuditLog after allocating slots for organization booking",
-        err: auditErr,
-        context: {
-          appointmentId: appointment.id,
-          eventType,
-          eventId,
-          mode,
-          overrideReason: body.overrideReason,
-        },
-      });
     }
 
     return NextResponse.json({

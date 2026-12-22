@@ -31,7 +31,7 @@ import { refundOnItsWay } from "@/lib/email";
 import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
 
@@ -1667,10 +1667,8 @@ export async function POST(
           refundUserIds: refund
             ? [consulteeUserId].filter((id): id is string => !!id)
             : [],
-          dashboardUrl: notificationHref(
-            appointment.organizationId,
-            "appointments",
-          ),
+          // An event's ended seats get the list link above; the parties left can open the booking.
+          dashboardUrl: appointmentItemHref(appointmentId),
         }).catch(() => []),
       ]);
       await flushNotificationsAfter(

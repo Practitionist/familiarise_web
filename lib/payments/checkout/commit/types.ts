@@ -36,4 +36,6 @@ export interface CheckoutCommitInput {
   priced: Awaited<ReturnType<typeof calculateAmountAndValidate>>;
   /** An event seat's booked notice on a rail with no capture, rendered before the commit opens; null otherwise. */
   preparedSeatNotice: PreparedSeatNotice | null;
+  /** The paying organisation's name on an organisation-funded rail, which the learner's booked notice names unless the learner owes an overage; null otherwise. */
+  paidBy: string | null;
 }
