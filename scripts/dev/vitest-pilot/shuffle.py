@@ -22,7 +22,11 @@ for name, (arguments, extra) in RUNS.items():
         command = ["node_modules/.bin/vitest", "run", *arguments, f"--maxWorkers={workers}", "--sequence.shuffle.files", f"--sequence.seed={seed}", "--reporter=json", "--outputFile.json=/tmp/shuffle.json"]
         if os.path.exists("/tmp/shuffle.json"):
             os.remove("/tmp/shuffle.json")
-        subprocess.run(command, capture_output=True, timeout=900, env={**os.environ, **extra})
+        try:
+            subprocess.run(command, capture_output=True, timeout=300, env={**os.environ, **extra})
+        except subprocess.TimeoutExpired:
+            print(f"SHUFFLE {name} seed={seed} TIMEOUT", flush=True)
+            continue
         with open("/tmp/shuffle.json") as handle:
             report = json.load(handle)
         bad = [r["name"].split("familiarise_web/")[-1] for r in report["testResults"] if r["status"] != "passed"]

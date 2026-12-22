@@ -18,7 +18,7 @@ jobs:
       - uses: ./.github/actions/setup-app
 
       - name: Three cold runs of each, alternating
-        run: python3 scripts/dev/vitest-pilot/bench.py
+        run: python3 -u scripts/dev/vitest-pilot/bench.py
 
       - name: The same files in random orders
         if: always()

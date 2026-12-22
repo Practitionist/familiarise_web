@@ -1,7 +1,9 @@
 # Times one set of files under several Jest and Vitest set-ups, cold, alternating, on one machine (Linux only).
 # Usage: python3 scripts/dev/vitest-pilot/bench.py   (from the repository root)
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -71,6 +73,12 @@ for number in (1, 2, 3):
             peak = 0
             while process.poll() is None:
                 peak = max(peak, sum(pss_kb(p) for p in tree(process.pid)))
+                if time.time() - started > 300:
+                    for pid in reversed(tree(process.pid)):
+                        with contextlib.suppress(OSError):
+                            os.kill(pid, signal.SIGKILL)
+                    process.wait()
+                    break
                 time.sleep(0.05)
             wall = time.time() - started
             log.seek(0)

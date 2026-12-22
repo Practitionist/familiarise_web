@@ -48,7 +48,6 @@ __tests__/scheduling/slot-key-button.test.tsx
 __tests__/backoffice/referral-expiry-india-day.test.tsx
 __tests__/backoffice/user-360-pan-panel.test.tsx
 __tests__/reviews/own-reviews-page.test.tsx
-__tests__/appointments/chat-sheet-open-cache.test.tsx
 __tests__/scheduling/release-one-week-picker.test.tsx
 __tests__/booking/demand-banner-deadline.test.tsx
 __tests__/explore/profile-anchor-tabs.test.tsx

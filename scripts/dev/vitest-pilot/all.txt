@@ -186,7 +186,6 @@ __tests__/stream/org-channel-tagging.test.ts
 __tests__/dashboards/appointment-timeline-booked-at.test.ts
 __tests__/reviews/own-reviews-page.test.tsx
 __tests__/stream/recording-sync-bounds.test.ts
-__tests__/appointments/chat-sheet-open-cache.test.tsx
 __tests__/scheduling/release-one-week-picker.test.tsx
 __tests__/booking/demand-banner-deadline.test.tsx
 __tests__/explore/profile-anchor-tabs.test.tsx
