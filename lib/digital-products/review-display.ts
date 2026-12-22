@@ -5,6 +5,10 @@ import {
   ERASED_REVIEWER_NAME,
   publicReviewerName,
 } from "@/lib/data/review-privacy";
+import {
+  MIN_DISTINCT_REVIEWERS,
+  NOT_ENOUGH_RATINGS,
+} from "@/lib/reviews-display";
 import type {
   ProductReviewsView,
   ReviewForViewer,
@@ -48,26 +52,29 @@ export function reviewerDisplayName(author: {
   return publicReviewerName(author.name) || "Buyer";
 }
 
-/** A product's star average (to one decimal) and review count; null before the first review. */
+/** A product's published star average (to one decimal) and the reviews it rests on. */
 export interface ProductRating {
   average: number;
   count: number;
 }
 
+/** Null until `MIN_DISTINCT_REVIEWERS` buyers have reviewed; a buyer holds one review per product. */
 export function productRating(
   avg: number | null,
   count: number,
 ): ProductRating | null {
-  if (count === 0 || avg === null) return null;
+  if (avg === null || count < MIN_DISTINCT_REVIEWERS) return null;
   return { average: Math.round(avg * 10) / 10, count };
 }
 
-/** "4.6 · 12 reviews"; "No reviews yet" before the first. */
-export function ratingSummaryText(rating: ProductRating | null): string {
-  if (!rating) return "No reviews yet";
-  return `${rating.average.toFixed(1)} · ${rating.count} ${
-    rating.count === 1 ? "review" : "reviews"
-  }`;
+/** "4.6 · 12 reviews"; before the average publishes, "Not enough ratings yet" and how many are listed. */
+export function ratingSummaryText(
+  rating: ProductRating | null,
+  reviewCount: number,
+): string {
+  const lead = rating ? rating.average.toFixed(1) : NOT_ENOUGH_RATINGS;
+  if (reviewCount === 0) return lead;
+  return `${lead} · ${reviewCount} ${reviewCount === 1 ? "review" : "reviews"}`;
 }
 
 /** " · 1,204 product sales" on the seller line; nothing before the first paid sale. */
