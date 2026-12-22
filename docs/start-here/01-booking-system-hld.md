@@ -475,14 +475,15 @@ A platform-wide outage leaves no presence evidence, so without help it could be 
 
 What each product's learner gets is a property of the sweep (`lib/booking/platform-incidents.ts`, `scripts/appointments/settle-platform-incidents.ts`):
 
-| Product      | Remedy                                                                                                          |
-| ------------ | --------------------------------------------------------------------------------------------------------------- |
-| Consultation | Full refund of the remaining balance 48 hours after the void.                                                   |
-| Paid trial   | Full refund 48 hours after the void; the trial is cancelled in the same commit, which frees the expert pair.    |
-| Free trial   | The trial is cancelled straight away, which frees the pair so the learner can ask again.                        |
-| Subscription | The session returns to the allowance and the plan end moves seven days later, straight away.                    |
-| Webinar      | Full refund of the seat straight away.                                                                          |
-| Class        | Nothing beyond the void: the existing 14-day make-up window, then a one-unit refund, or the exit right applies. |
+| Product                                   | Remedy                                                                                                          |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Consultation                              | Full refund of the remaining balance 48 hours after the void.                                                   |
+| Paid trial                                | Full refund 48 hours after the void; the trial is cancelled in the same commit, which frees the expert pair.    |
+| Free trial                                | The trial is cancelled straight away, which frees the pair so the learner can ask again.                        |
+| Mentorship                                | The session returns to the allowance and the plan end moves seven days later, straight away.                    |
+| Mentorship that can no longer be extended | The session's share of the price is refunded straight away.                                                     |
+| Webinar                                   | Full refund of the seat straight away.                                                                          |
+| Class                                     | Nothing beyond the void: the existing 14-day make-up window, then a one-unit refund, or the exit right applies. |
 
 The free-rebook offer within 48 hours for a voided one-to-one session is landing next (W1-b2); until then the learner's choice is the refund. A re-run door for a voided webinar is tracked in #2185.
 

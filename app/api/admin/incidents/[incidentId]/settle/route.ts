@@ -2,7 +2,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { settlePlatformIncidentForOne } from "@/scripts/appointments/settle-platform-incidents";
 
-/** Runs the settle sweep for one incident now, under the sweep's own cron lock. */
+/** Runs the settle sweep for one incident now, under the sweep's own cron lock; remedies that gave up are tried again. */
 export const POST = withOpsAction(
   "incidents.declare",
   "incident.settle",
@@ -15,7 +15,9 @@ export const POST = withOpsAction(
     }),
     run: async ({ params }) => {
       await assertMoneyEffectMayRun("incident-settle");
-      const result = await settlePlatformIncidentForOne(params.incidentId);
+      const result = await settlePlatformIncidentForOne(params.incidentId, {
+        replayCapped: true,
+      });
       return {
         target: { kind: "PlatformIncident", id: params.incidentId },
         correlationId: `incident:${params.incidentId}`,

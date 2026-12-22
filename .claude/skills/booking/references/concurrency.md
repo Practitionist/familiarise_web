@@ -163,7 +163,8 @@ plan session, the incident void of a plan session and auto-complete's plan
 completion. The tranche writers (`settleSubscriptionCycle`,
 `redateTranchesAfterVoid`) take none themselves; their caller holds it. The incident void takes the booking's appointment lock
 first, like every other door, and reads the session and its plan again under
-both locks before it chooses a remedy. Writer table, atom rules and
+both locks before it chooses a remedy; the incident worker does the same
+before it applies one. Writer table, atom rules and
 limits: `docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host
 time".
 

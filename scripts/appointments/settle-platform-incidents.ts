@@ -11,10 +11,13 @@
 import type { IncidentRemedyKind, Prisma } from "@prisma/client";
 
 import prisma from "../../lib/prisma";
-import type { PrismaLike } from "@/lib/prisma";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
+import { lockPlanTranches } from "@/lib/booking/subscription-cycle";
+import { sessionsTotalOf } from "@/lib/booking/entitlement";
+import { queuePartialCreditReturn } from "@/lib/booking/plan-late-no-show-refund";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import {
   DEAD_LETTER_PREFIX,
@@ -26,8 +29,12 @@ import {
   freeTrialPair,
   hasUnreportedClaims,
   incidentsWithUnreportedClaims,
+  OtherRefundOwedError,
+  owePlanVoidInCash,
   reportClaimedNoShows,
+  RETRO_SELECT,
   type IncidentRow,
+  type RetroOccurrence,
 } from "@/lib/booking/platform-incidents";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { refundIncidentSeat } from "@/lib/payments/operations/incident-refunds";
@@ -69,6 +76,9 @@ type IncidentState = IncidentRow & {
   reportedAt: Date | null;
 };
 
+/** The verdict a remedy answers no longer stands. */
+const UNVOIDED_NOTE = "skipped: the session is no longer voided";
+
 const REMEDY_SELECT = {
   id: true,
   incidentId: true,
@@ -82,7 +92,11 @@ const REMEDY_SELECT = {
       appointmentId: true,
       completionStatus: true,
       appointment: {
-        select: { mentorshipId: true, trial: { select: { id: true } } },
+        select: {
+          mentorshipId: true,
+          classId: true,
+          trial: { select: { id: true } },
+        },
       },
     },
   },
@@ -96,6 +110,8 @@ type Step =
   | { kind: "done"; note?: string }
   /** The effect and its done stamp already committed together. */
   | { kind: "applied"; count: number }
+  /** An extension the plan can no longer take, now committed as the session's cash remedy. */
+  | { kind: "recast"; remedy: DueRemedy }
   | { kind: "retry"; error: string; countAttempt: boolean };
 
 // Shared by the run's reads and the ticker's idle probe.
@@ -191,21 +207,35 @@ export async function settlePlatformIncidents(
   );
 }
 
-/** The console's "Run now": the same lock, keys and steps, scoped to one incident. */
+/**
+ * The same lock, keys and steps, scoped to one incident. The console's Settle
+ * now passes `replayCapped`, so the incident's dead-lettered remedies are due again.
+ */
 export async function settlePlatformIncidentForOne(
   incidentId: string,
+  opts: { replayCapped?: boolean } = {},
 ): Promise<SettlePlatformIncidentsResult> {
   const pastDeadline = startDeadline();
   return withCronLock(
     "settle-platform-incidents",
     { failMode: "closed" },
-    ({ signal }) =>
-      settleUnlocked(
+    async ({ signal }) => {
+      if (opts.replayCapped) await reopenCappedRemedies(incidentId);
+      return settleUnlocked(
         DEFAULT_LIMIT,
         untilAborted(pastDeadline, signal),
         incidentId,
-      ),
+      );
+    },
   );
+}
+
+/** Gives the incident's dead-lettered remedies their attempts back; every step is keyed, so a replay pays nothing twice. */
+async function reopenCappedRemedies(incidentId: string): Promise<void> {
+  await prisma.incidentRemedy.updateMany({
+    where: { incidentId, doneAt: null, attempts: { gte: MAX_REMEDY_ATTEMPTS } },
+    data: { attempts: 0, lastError: null },
+  });
 }
 
 async function settleUnlocked(
@@ -329,6 +359,7 @@ async function applyOne(
     });
     return;
   }
+  if (step.kind === "recast") return applyOne(step.remedy, result);
   if (step.kind === "applied") {
     result.remediesDone += step.count;
     return;
@@ -351,61 +382,127 @@ async function applyOne(
   }
 }
 
-/** What one due remedy does now; non-money kinds commit their effect with the done stamp. */
+/** What one due remedy does now, under the booking's lock; non-money kinds commit their effect with the done stamp. */
 async function stepFor(remedy: DueRemedy): Promise<Step> {
   const occ = remedy.occurrence;
   if (occ.completionStatus !== "VOIDED") {
-    return { kind: "done", note: "skipped: the session is no longer voided" };
+    return { kind: "done", note: UNVOIDED_NOTE };
   }
   switch (remedy.kind) {
     case "CLASS_EXISTING":
       return { kind: "done" };
     case "TRIAL_REOFFER":
     case "MENTORSHIP_EXTEND":
-      try {
-        return { kind: "applied", count: await applyInTx(remedy) };
-      } catch (error) {
-        if (!(error instanceof PlanNotExtendableError)) throw error;
-        return { kind: "retry", error: error.message, countAttempt: true };
-      }
+      return withAppointmentLock(occ.appointmentId, () => applyInTx(remedy));
     case "REFUND_AT_DUE":
     case "REFUND_NOW":
       return withAppointmentLock(occ.appointmentId, () => refundStep(remedy));
   }
 }
 
-/** A plan the incident would extend has ended or been cancelled: the session is owed in another way, never stamped done. */
-class PlanNotExtendableError extends Error {
-  constructor(subscriptionId: string) {
-    super(
-      `Subscription ${subscriptionId} can no longer be extended; the voided session is owed by an operator`,
-    );
-    this.name = "PlanNotExtendableError";
+/** The remedy moved since it was read; thrown so the transaction rolls its effect back. */
+class RemedyMovedError extends Error {
+  constructor(remedyId: string) {
+    super(`Remedy ${remedyId} changed while it was applied`);
+    this.name = "RemedyMovedError";
   }
 }
 
-/** The trial re-offer or plan extension and its done stamp, in one commit; a plan that cannot be extended rolls the stamp back. */
-function applyInTx(remedy: DueRemedy): Promise<number> {
-  const now = new Date();
-  return prisma.$transaction(async (tx) => {
-    const { count } = await tx.incidentRemedy.updateMany({
-      where: { id: remedy.id, doneAt: null },
-      data: { doneAt: now },
-    });
-    if (count === 0) return 0;
-    const appt = remedy.occurrence.appointment;
-    if (remedy.kind === "TRIAL_REOFFER" && appt.trial) {
-      await freeTrialPair(tx, appt.trial.id, remedy.incidentId);
-    }
-    if (
-      remedy.kind === "MENTORSHIP_EXTEND" &&
-      appt.mentorshipId &&
-      !(await extendPlanForIncident(tx, appt.mentorshipId, now))
-    ) {
-      throw new PlanNotExtendableError(appt.mentorshipId);
-    }
-    return count;
+/** Closes or recasts the remedy by CAS on the open row of the kind read, in the commit of its effect. */
+async function claimRemedy(
+  tx: Tx,
+  remedy: DueRemedy,
+  data: Prisma.IncidentRemedyUncheckedUpdateManyInput,
+): Promise<void> {
+  const { count } = await tx.incidentRemedy.updateMany({
+    where: { id: remedy.id, doneAt: null, kind: remedy.kind },
+    data,
   });
+  if (count === 0) throw new RemedyMovedError(remedy.id);
+}
+
+/**
+ * The trial re-offer or the plan's remedy and its stamp, in one commit: the
+ * plan's tranche lock, then the verdict read again, then rows. The caller
+ * holds the booking's lock.
+ */
+async function applyInTx(remedy: DueRemedy): Promise<Step> {
+  const now = new Date();
+  const { mentorshipId, trial } = remedy.occurrence.appointment;
+  try {
+    return await prisma.$transaction(async (tx): Promise<Step> => {
+      if (mentorshipId) {
+        await lockPlanTranches(tx, remedy.occurrence.appointmentId);
+      }
+      const occ = await tx.appointmentOccurrence.findUnique({
+        where: { id: remedy.occurrenceId },
+        select: RETRO_SELECT,
+      });
+      if (occ?.completionStatus !== "VOIDED") {
+        await claimRemedy(tx, remedy, {
+          doneAt: now,
+          lastError: UNVOIDED_NOTE,
+        });
+        return { kind: "applied", count: 1 };
+      }
+      if (
+        remedy.kind === "MENTORSHIP_EXTEND" &&
+        mentorshipId &&
+        !(await extendPlanForIncident(tx, mentorshipId, now))
+      ) {
+        return settleUnextendable(tx, remedy, occ, now);
+      }
+      if (remedy.kind === "TRIAL_REOFFER" && trial) {
+        await freeTrialPair(tx, trial.id, remedy.incidentId);
+      }
+      await claimRemedy(tx, remedy, { doneAt: now });
+      return { kind: "applied", count: 1 };
+    });
+  } catch (error) {
+    if (!(error instanceof OtherRefundOwedError)) throw error;
+    // Waits its turn behind the other refund, so the incident never settles with this session owed.
+    return { kind: "retry", error: error.message, countAttempt: false };
+  }
+}
+
+/** An extension the plan can no longer take: the session's cash remedy takes its place, unless the plan's own close pays for the session. */
+async function settleUnextendable(
+  tx: Tx,
+  remedy: DueRemedy,
+  occ: RetroOccurrence,
+  now: Date,
+): Promise<Step> {
+  const owed = await owePlanVoidInCash(tx, occ, remedy.incidentId, now);
+  const close = async (note: string): Promise<Step> => {
+    await claimRemedy(tx, remedy, { doneAt: now, lastError: note });
+    return { kind: "applied", count: 1 };
+  };
+  if (owed === "paid-by-close") {
+    return close("skipped: the plan's own close paid for this session");
+  }
+  if (owed === "credit") {
+    const plan = occ.appointment.mentorship;
+    // A plan still waiting for its end returns the credit there; a closed one needs an operator.
+    if (plan && plan.status !== "APPROVED" && remedy.paymentId) {
+      await queuePartialCreditReturn(tx, {
+        paymentId: remedy.paymentId,
+        appointmentId: occ.appointmentId,
+        occurrenceId: occ.id,
+        sessionsTotal: sessionsTotalOf(plan),
+      });
+    }
+    return close("skipped: the plan was bought in referral credit");
+  }
+  const [cash] = owed;
+  if (!cash) return close("skipped: no payment holds this session");
+  const recast = {
+    kind: cash.kind,
+    userId: cash.userId,
+    paymentId: cash.paymentId ?? null,
+    attempts: 0,
+  };
+  await claimRemedy(tx, remedy, { ...recast, dueAt: now, lastError: null });
+  return { kind: "recast", remedy: { ...remedy, ...recast } };
 }
 
 async function refundStep(remedy: DueRemedy): Promise<Step> {
@@ -421,7 +518,7 @@ async function refundStep(remedy: DueRemedy): Promise<Step> {
     select: { completionStatus: true },
   });
   if (occ?.completionStatus !== "VOIDED") {
-    return { kind: "done", note: "skipped: the session is no longer voided" };
+    return { kind: "done", note: UNVOIDED_NOTE };
   }
   if (!remedy.paymentId) return { kind: "done", note: "skipped: no payment" };
   const outcome = await refundIncidentSeat({
@@ -430,6 +527,9 @@ async function refundStep(remedy: DueRemedy): Promise<Step> {
     userId: remedy.userId,
     paymentId: remedy.paymentId,
     trialId: remedy.occurrence.appointment.trial?.id ?? null,
+    oneSession:
+      !!remedy.occurrence.appointment.mentorshipId ||
+      !!remedy.occurrence.appointment.classId,
   });
   switch (outcome.kind) {
     case "done":
