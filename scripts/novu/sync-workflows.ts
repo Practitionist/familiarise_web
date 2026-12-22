@@ -283,7 +283,7 @@ async function main() {
   const named = option("--retire");
   const unnamed = named === undefined ? [] : unnamedRetirements(planned, named);
   if (unnamed.length > 0) {
-    const branch = process.env.GITHUB_REF_NAME ?? "<branch>";
+    const branch = targetEnvironment() === "production" ? "prod" : "dev";
     console.log(
       `NOTE stop: nothing is written, because the plan retires workflows that were not named. To retire them, run: gh workflow run novu-sync.yml --ref ${branch} -f retire=${planned
         .filter((p) => p.action === "retire")
