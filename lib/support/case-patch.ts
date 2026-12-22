@@ -106,7 +106,11 @@ export async function patchCaseAndNotify(
   now: Date = new Date(),
 ): Promise<PatchResult> {
   const result = await patchSupportCaseLifecycle(input, now, grant);
-  if (result.ok && result.previousStatus !== result.supportCase.status)
+  if (
+    result.ok &&
+    !result.resolutionNoticed &&
+    result.previousStatus !== result.supportCase.status
+  )
     await notifyStatusChange(result.supportCase);
   return result;
 }
