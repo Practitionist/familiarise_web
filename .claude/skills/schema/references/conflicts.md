@@ -38,7 +38,7 @@ It applies after the cutover in `runbook-cutover.md`.
      ([shadow database](https://www.prisma.io/docs/orm/v7/prisma-migrate/understanding-prisma-migrate/shadow-database)).
 
    The check is `scripts/ci/check-migrations.ts`, run by the "Migration history
-   gate" step of the `checks` job in `.github/workflows/ci.yaml` against
+   gate" step of the `db-tests` job in `.github/workflows/ci.yaml` against
    `origin/<base>` on every pull request that changes `prisma/`. It does not make
    pull requests wait for each other: one schema pull request merges at a time,
    and the others merge `dev` in and rename their folder when this check fails

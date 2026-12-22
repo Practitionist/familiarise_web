@@ -1,7 +1,6 @@
 import {
   ORG_FILED_CASE_TITLE,
   canCorrespondOnCase,
-  isPresenterOnCase,
   projectCaseForViewer,
   visibleCaseWhere,
 } from "./case-access";
@@ -44,13 +43,11 @@ export async function readOwnSupportCase(
   });
   if (!c) return null;
   const canReply = await canCorrespondOnCase(c, { userId, role: "USER" });
-  const isPresenter = !canReply && (await isPresenterOnCase(c, userId));
-  const canRead = canReply || isPresenter;
-  if (!canRead && c.requesterUserId !== userId) return null;
+  if (!canReply && c.requesterUserId !== userId) return null;
   const redact =
-    !canRead || projectCaseForViewer(c, userId, canRead).summaryOnly;
+    !canReply || projectCaseForViewer(c, userId, canReply).summaryOnly;
   const [payment, rows] = await Promise.all([
-    redact || !canReply
+    redact
       ? null
       : readPayment(
           c.subjects.find((s) => s.subjectType === "PAYMENT")?.subjectId ??
@@ -77,12 +74,11 @@ export async function readOwnSupportCase(
     ackDueAt: c.ackDueAt?.toISOString() ?? null,
     firstReplyAt: c.firstAgentReplyAt?.toISOString() ?? null,
     // Only the person who can reply is told their follow-up is pending.
-    followUpPending: !redact && canReply && followUpPending(c),
+    followUpPending: !redact && followUpPending(c),
     resolvedAt: c.resolvedAt?.toISOString() ?? null,
-    csatRating: redact || !canReply ? null : c.csatRating,
+    csatRating: redact ? null : c.csatRating,
     filedByOrganizationNotice: redact,
-    canReply: !redact && canRead,
-    viewerIsPresenter: isPresenter,
+    canReply: !redact,
     createdAt: c.createdAt.toISOString(),
     // The customer view carries the payment without its funding rail.
     payment: payment && {
