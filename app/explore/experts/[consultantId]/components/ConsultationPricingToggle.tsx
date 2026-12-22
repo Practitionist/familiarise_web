@@ -697,6 +697,7 @@ export default function ConsultationPricingToggle({
                       usingDeviceZone={displayZone.usingDeviceZone}
                       canSwitch={displayZone.canSwitch}
                       onToggle={displayZone.toggle}
+                      times={pick ? [new Date(pick.startsAt)] : undefined}
                       className="pt-1 text-zinc-400 [&_button]:text-zinc-100"
                     />
                   </DialogHeader>

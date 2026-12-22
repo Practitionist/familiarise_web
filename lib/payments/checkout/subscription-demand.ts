@@ -200,10 +200,8 @@ export async function assertPlanNotHeldWithSessionsLeft(
 }
 
 /**
- * What a viewer's own live plans of this offering mean for its checkout page.
- * Checkout resumes, replaces or refuses on each of them before it counts the
- * expert's demand, so none counts against the viewer; `alreadyHeld` is that
- * refusal for a paid plan. An unpaid hold stays payable, so it never refuses here.
+ * Checkout settles a viewer's own live plans of this offering before it counts demand, so none counts
+ * against them. `alreadyHeld` is its refusal for a paid one; an unpaid hold stays payable.
  */
 export async function ownPlansAtCheckout(
   db: Pick<Tx, "mentorship">,

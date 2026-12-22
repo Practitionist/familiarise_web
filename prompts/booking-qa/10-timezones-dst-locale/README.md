@@ -45,7 +45,6 @@ Grid zone rendering and the zone switch on grids (02 `HM-28`, `HM-29`, `HM-52`),
 
 ## Things found while writing this folder (report them, don't assume)
 
-- The booking dialog's `ZoneSwitch` names the offset in force **now**, not on the picked date (TZ-31).
 - Several non-grid surfaces format in the browser or server zone: consultation checkout (TZ-35), subscription start and cycle (TZ-36), the calendar view (TZ-38), the lapsed-link row (server, TZ-38), `limitBucketNote` (TZ-09), quiet hours default (TZ-40), the payment-link email (server zone, TZ-45).
 - The payment-link email promises "24 hours after approval" even when the link is clamped to start − 15 min (TZ-45).
 - `.ics` files have no `SEQUENCE`; the consultant has no calendar export (TZ-46).

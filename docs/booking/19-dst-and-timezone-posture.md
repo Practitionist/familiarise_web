@@ -213,6 +213,14 @@ repeated time both take the first occurrence.
 them on UTC, Los Angeles and Kolkata hosts in child processes; Home's
 boundaries are pinned in `__tests__/dashboards/home-boundaries-clock-change.test.ts`.
 
+- **A stored zone is always a real one.** Every door that stores a zone a person
+  or their browser sent (`PUT /api/user/[id]`, both onboarding bodies, the quiet
+  hours, the weekly-hours conversion) parses it with `timeZoneSchema`
+  (`schemas/common/time-zone.ts`): an IANA name, never a bare offset such as
+  `+05:30`, which has no clock changes. An older bad value never crashes a page:
+  `resolveViewerZone` and `useDisplayZone` fall back to the scheduling zone, the
+  device's or UTC.
+
 ## How a time is printed
 
 A time on screen is one instant read in one zone, so the words have to stay
