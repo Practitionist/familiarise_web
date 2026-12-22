@@ -4,7 +4,8 @@
 # one runs pull-request code, so keep it that way.
 # The workflow runs on every change so the required check always reports: drafts run
 # nothing, and a docs-only change runs just the suites that read docs. At most 8 jobs run
-# at once, 9 on a release.
+# at once, 9 on a release. A newer push to dev cancels the run before it, so a dev push
+# run covers everything since the last dev run that succeeded.
 
 # CodeRabbit reviews dev-target PRs once when ready; other bases and later rounds
 # are manual. Triage findings by risk: blocking defects must be fixed before merge.
@@ -16,11 +17,11 @@ name: CI
 permissions:
   contents: read
 
-# Only superseded pull-request runs are cancelled. Every dev push keeps its own run, since
-# a later docs-only push would otherwise cancel the tests of the code before it.
+# Superseded pull-request and dev push runs are cancelled; staging and prod runs are not.
+# A manual or re-run dev run has its own group, so it neither cancels nor is cancelled.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.run_id) || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && (github.event_name != 'push' || github.run_attempt != 1) && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
 
 on:
   # A direct push to a release branch deploys without a PR, so the same checks
@@ -47,7 +48,12 @@ jobs:
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # `actions: read` lists this workflow's past runs.
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      before: ${{ steps.since.outputs.before }}
       code: ${{ steps.pick.outputs.code }}
       db: ${{ steps.pick.outputs.db }}
     steps:
@@ -55,6 +61,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Find what a push run has to cover
+        # The commit a push run compares with. On dev it is the last one whose run succeeded,
+        # not the previous tip, whose run this push may have cancelled; empty runs everything.
+        id: since
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          before="$BEFORE"
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
+            before="$(bash scripts/ci/last-green-base.sh)"
+          fi
+          echo "before=$before" >> "$GITHUB_OUTPUT"
 
       - name: Is this code, and does it need the database tier?
         # A manual run or one with no usable base runs everything; release runs always run
@@ -64,7 +86,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ steps.since.outputs.before }}
         run: |
           code=true
           db=true
@@ -125,7 +147,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ needs.changes.outputs.before }}
         run: |
           : > /tmp/changed.z
           full=true
@@ -351,14 +373,16 @@ jobs:
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/migrations_shadow
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-        # Every event compares against a base: the PR base, the pre-push tip, or dev for a
-        # manual run. A base that is not a commit here (a new branch's zero SHA) fails the gate.
+          BEFORE: ${{ needs.changes.outputs.before }}
+          PREVIOUS_TIP: ${{ github.event.before }}
+        # Every event compares against a base: the PR base, what `changes` picked for a push
+        # (else the previous tip), or dev for a manual run. A base that is not a commit here
+        # (a new branch's zero SHA) fails the gate.
         run: |
           docker exec pg createdb -U postgres migrations_shadow
           case "$EVENT" in
             pull_request) base="origin/${BASE_REF}" ;;
-            push) base="$BEFORE" ;;
+            push) base="${BEFORE:-$PREVIOUS_TIP}" ;;
             *) base="origin/dev" ;;
           esac
           node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
