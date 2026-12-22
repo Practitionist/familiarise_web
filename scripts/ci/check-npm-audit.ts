@@ -18,6 +18,12 @@ export const ALLOWLIST: readonly Allowance[] = [
     reason:
       "domutils 3 has no patched release and react-email's html-to-text needs it; it is reached only through htmlparser2, whose parser never calls the affected removeSubsets().",
   },
+  {
+    id: "GHSA-67qx-9g9r-35qr",
+    until: "2027-01-22",
+    reason:
+      "domutils 3 has no patched release; the affected getFeed() runs only from htmlparser2's parseFeed(), and html-to-text calls only parseDocument().",
+  },
 ];
 
 const BLOCKING = new Set(["high", "critical"]);
