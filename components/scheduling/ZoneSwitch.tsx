@@ -2,7 +2,7 @@
 
 import { Globe } from "lucide-react";
 
-import { canonicalZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
+import { canonicalZone, zoneSpanLabel } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
 
 export interface ZoneSwitchProps {
@@ -13,8 +13,8 @@ export interface ZoneSwitchProps {
   /** False hides the switch (no profile zone, or it equals the device zone). */
   canSwitch: boolean;
   onToggle: () => void;
-  /** The wall clock the zone label is read at (DST-dependent abbreviation). */
-  now?: Date;
+  /** The times on screen, so the label names every offset they are read at; now when left out. */
+  times?: readonly Date[];
   className?: string;
 }
 
@@ -27,10 +27,10 @@ export function ZoneSwitch({
   usingDeviceZone,
   canSwitch,
   onToggle,
-  now,
+  times,
   className,
 }: Readonly<ZoneSwitchProps>) {
-  const label = zoneDisplayLabel(now ?? new Date(), zone);
+  const label = zoneSpanLabel(times?.length ? times : [new Date()], zone);
   return (
     <p
       className={cn(
