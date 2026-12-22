@@ -20,6 +20,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
+    // A VM context per file, as Jest has; fresh forks re-import everything and ran twice as slow.
+    pool: "vmForks",
     include: ["__tests__/**/*.vt.test.{ts,tsx}"],
     setupFiles: ["./jest.setup.ts", "./vitest.setup.ts"],
     sequence: { hooks: "list" },
