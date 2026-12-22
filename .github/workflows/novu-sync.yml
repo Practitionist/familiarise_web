@@ -35,8 +35,8 @@ jobs:
       actions: read
     env:
       # Everything the sync's output depends on; a unit test holds this list to its imports.
-      # A step, not `on.push.paths`, decides: GitHub reads only a diff's first 300 files there,
-      # which a release exceeds.
+      # A step, not `on.push.paths`, decides: GitHub reads only a large diff's first files there,
+      # and a release is large.
       SYNC_PATHS: >-
         lib/novu/templates
         lib/novu/workflows.ts
