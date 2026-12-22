@@ -147,7 +147,7 @@ describe("#829 — cleanup release re-states the tentative + unpaid guards", () 
   });
 });
 
-describe("a session being moved, or held by a live trial, is not a stale hold", () => {
+describe("a session being moved, held by a live trial or planned by a draft is not a stale hold", () => {
   const OPEN_MOVE_GUARD = {
     rescheduleRequests: { none: { status: { in: ["PENDING_REVIEW"] } } },
   };
@@ -177,6 +177,30 @@ describe("a session being moved, or held by a live trial, is not a stale hold", 
       expect.arrayContaining([LIVE_TRIAL_GUARD]),
     );
   });
+
+  it.each(["webinar", "class"])(
+    "leaves out the times a draft %s was saved with, in the read and the release",
+    async (kind) => {
+      const guard = {
+        OR: [
+          { [kind]: null },
+          { [kind]: { status: { notIn: ["DRAFT", "SCHEDULED"] } } },
+        ],
+      };
+      mocked.appointmentOccurrence.findMany.mockResolvedValue([STALE_SLOT]);
+      mocked.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
+        { id: "slot-1" },
+      ]);
+      await cleanupTentativeOccurrences();
+
+      const [cohortRead] = mocked.appointmentOccurrence.findMany.mock.calls[0];
+      const [release] =
+        mocked.appointmentOccurrence.updateManyAndReturn.mock.calls[0];
+      for (const { where } of [cohortRead, release]) {
+        expect(where.appointment.AND).toEqual(expect.arrayContaining([guard]));
+      }
+    },
+  );
 
   it("re-states both guards in the release compare-and-set", async () => {
     mocked.appointmentOccurrence.findMany.mockResolvedValue([STALE_SLOT]);

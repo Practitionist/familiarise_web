@@ -115,16 +115,14 @@ export async function writeCheckoutPayment(
     }
   }
 
+  // No instrument when the org or a credit pays; the rail is the payment's leg.
+  const noInstrument = isOrgSponsoredPayment || isZeroAmountPayment;
   const paymentData = {
     amountPaise: amount,
     originalAmountPaise: originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
     taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
-    // No instrument when the org or a credit pays; the rail is the payment's leg.
-    paymentMethod:
-      isOrgSponsoredPayment || isZeroAmountPayment
-        ? PaymentMethod.NONE
-        : PaymentMethod.CARD,
+    paymentMethod: noInstrument ? PaymentMethod.NONE : PaymentMethod.CARD,
     paymentIntent: mintedOrder.id,
     // Random v4, not newId(): an idempotency key.
     clientIdempotencyKey:
@@ -134,8 +132,8 @@ export async function writeCheckoutPayment(
     paymentStatus: skipPayment
       ? PaymentStatus.SUCCEEDED
       : PaymentStatus.PENDING,
-    isMockPayment:
-      isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment,
+    // Only a development mock order; a NONE-rail sale is real even under Mock Pay.
+    isMockPayment: isMockPayment && !noInstrument,
     discountCodeId,
     expiresAt: skipPayment ? null : holdExpiresAt,
     buyerCountry: CONSUMER_TAX_COUNTRY,
