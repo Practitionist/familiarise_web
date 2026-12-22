@@ -20,7 +20,7 @@ import {
 import { markChatDirty } from "../../../lib/stream/chat-channel/dirty-mark";
 import { openChatChannel } from "../../../lib/stream/chat-channel/reconcile";
 import { getDmChannelId } from "../../../lib/stream-utils";
-import { backfillChatChannelMarks } from "../../../scripts/stream/backfill-chat-channel-marks";
+import { backfillChatChannelMarks } from "../../../scripts/backfill/backfill-chat-channel-marks";
 import {
   HOUR_MS,
   seedConsultee,
