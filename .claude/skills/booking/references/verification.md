@@ -88,17 +88,16 @@ A warm incremental `tsc` can also hide type errors here: clear the
 The only workflow that runs unconditionally on every pull request is
 `.github/workflows/ci.yaml` (`pull_request` against `dev`, `staging`, `prod`).
 
-CI's `test-and-build` job is the gate: it passes only when the `checks` job
-(lint on changed files, the `check-npm-audit.ts` advisory gate, `prisma generate`, `npx tsc --noEmit`, the
-money-column, auth-schema and workflow-hygiene guards, `jest --changedSince` on
-non-prod PRs, and the DB-sidecar guard plus the database tier
-`jest -c jest.db.config.ts` against a throwaway Postgres whenever `prisma/**`
-or `scripts/ci/check-db*` changed) passes, and, on PRs into `prod` and pushes to
-`staging` or `prod`, the full sharded `unit-tests` and the `build` job
-(`npm run build`) pass too. Draft PRs run nothing. There is no `typecheck`
+CI's `test-and-build` job (`TypeScript, Tests & Build`) is the gate: it passes
+only when lint and guards (`guards`), the cold type check (`typecheck`) and the
+whole jest suite (`unit-tests`, sharded) passed, plus the database tier
+(`db-tests`, sharded, on throwaway Postgres) when the change touches the code the
+`changes` job lists, and the `build` job on PRs into `prod` and pushes to
+`staging` or `prod`. A docs-only change runs just the suites that read docs.
+Draft PRs run nothing. There is no `typecheck`
 script, so type-check locally by typing `npx tsc --noEmit` yourself.
 
-In the `checks` job ESLint errors fail the job, and on non-release runs ESLint
+In the `guards` job ESLint errors fail the job, and on non-release runs ESLint
 checks only the changed files with `--max-warnings=0`, so a warning in a touched
 file fails; release runs lint everything with warnings advisory. The Prettier
 step carries `continue-on-error: true`, so formatting is advisory in CI. The
@@ -308,7 +307,7 @@ With `--log-statements` first (`scripts/dev/db-tier-local.sh --log-statements <l
 
 The script never runs `prisma db push` or an `npm run db:*` script, and its `migrate deploy` can only reach the container.
 
-CI runs this tier inside its lint job only when its changed-paths step sets `db` in `.github/workflows/ci.yaml`: a change under the database paths it lists, or a full run. A PR that changes booking, payment or Stream state without either has not had the tier run until someone runs it this way.
+CI runs this tier in the `db-tests` shards of `.github/workflows/ci.yaml` when the `changes` job sets `db`: a change under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the jest, TypeScript or package config, or the workflow itself, and every release run.
 
 The whole tier passes without extra Node flags, here and in CI (295 suites,
 2,334 tests on 2026-12-18). React Email's renderer loads through a dynamic

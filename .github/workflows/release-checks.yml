@@ -1,6 +1,5 @@
-# The slim gate for release pull requests into prod. ci.yaml stays disabled while
-# dev pull requests are gated by the Netlify preview build and local checks; its
-# own release run costs about 26 minutes, this one about 8.
+# A slim second gate on release pull requests into prod. It reads no secret, and it
+# alone runs the comment archaeology guard.
 name: Release Checks
 
 permissions:

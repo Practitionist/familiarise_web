@@ -153,7 +153,7 @@ the owner's statement in step 6.
 
 ### Step 5. Prove the history reproduces the schema
 
-Build two scratch Postgres 17 databases (local containers; neither is a project). Run `npx prisma migrate deploy` against the first. Against the second, apply `prisma/schema.prisma` and the three sidecar files the way CI's `db-guards` job does today (`prisma db push`, then `scripts/db/apply-sidecars.ts --all`). Then run the same read-only catalog queries against both and diff the output:
+Build two scratch Postgres 17 databases (local containers; neither is a project). Run `npx prisma migrate deploy` against the first. Against the second, apply `prisma/schema.prisma` and the three sidecar files the way CI's `db-tests` job does today (`prisma db push`, then `scripts/db/apply-sidecars.ts --all`). Then run the same read-only catalog queries against both and diff the output:
 
 ```sql
 SELECT conrelid::regclass::text AS tbl, conname, pg_get_constraintdef(oid) AS def
@@ -317,7 +317,7 @@ If the owner accepts every DROP row, the freeze removes 31 columns, three enum t
 - `prisma/sql/check-constraints.sql`, `prisma/sql/ledger-triggers.sql`, `prisma/sql/payment-legs-triggers.sql`, `known-drift.json`: the sidecars and the allowlist.
 - `prisma.config.ts`: the CLI datasource (`DIRECT_URL`) and the `prisma/migrations` path.
 - `preflight-push.ts`, `apply-sidecars.ts`, `scripts/db/sidecar-objects.ts`, `sql-chunks.ts`: the push guard, the replay, the object parser and the splitter.
-- `scripts/ci/check-db-sidecars.ts`, `scripts/ci/check-db-live-drift.ts`: the assertion and the live drift check; `.github/workflows/ci.yaml` (`db-guards`) and `.github/workflows/db-live-drift.yml`.
+- `scripts/ci/check-db-sidecars.ts`, `scripts/ci/check-db-live-drift.ts`: the assertion and the live drift check; `.github/workflows/ci.yaml` (`db-tests`) and `.github/workflows/db-live-drift.yml`.
 - `scripts/ci/check-migrations.ts`, `scripts/ci/migration-ddl-exceptions.json`, `scripts/ci/migrate-gate.ts`, `.github/workflows/db-migrate.yml` and the build command in `netlify.toml`: the migration tooling; the gate and the workflow refuse a checkout without `prisma/migrations/migration_lock.toml` (`docs/decisions/2026-12-08-migration-cutover-tooling.md`).
 - `cutover-migration-plan.ts`: which planned migration owns each `prisma/sql` statement, and the renderer for step 4 (`07-sidecars-to-migrations-plan.md`).
 - `cutover-rehearsal.ts`, `cutover-rehearsal-allowlist.json` and `cutover-rehearsal.sh`: rehearsals 1 and 2 (build the history from empty, diff its catalog against the old-way build), run in CI's database job.

@@ -1,6 +1,6 @@
 # ADR: CI stays on GitHub-hosted runners, with workflow cuts and a hard spend cap
 
-- **Status**: Accepted (owner decision, 2026-10-30)
+- **Status**: Superseded by [CI in parallel jobs on free public runners](2026-12-22-ci-parallel-on-free-public-runners.md)
 - **Date**: 2026-10-31
 - **Author**: Platform engineering
 - **Related**: issue #2466 (the full CI cost study is a comment on it), the workflow `.github/workflows/ci.yaml`, [Architecture at scale review](2026-10-30-architecture-at-scale-review.md), [Deployment and pooling](../deployment/README.md)
