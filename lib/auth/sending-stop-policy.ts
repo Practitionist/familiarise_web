@@ -1,4 +1,8 @@
 import type { BetterAuthPlugin } from "better-auth";
+import {
+  getCurrentRequestState,
+  hasRequestState,
+} from "@better-auth/core/context";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import prisma from "@/lib/prisma";
@@ -21,33 +25,64 @@ const CREDENTIAL_MAIL_PATHS = new Set([
   "/email-otp/send-verification-otp",
 ]);
 
-/** The slot one request was admitted with, and whether a credential send took it. */
+/** One auth request's admission, shared by its hooks and its credential callback. */
 interface Handoff {
   slot: SignInSlot | null;
+  /** A credential callback took over the slot: its send gives it back. */
   claimed: boolean;
+  /** The person was told to wait, so the send this request scheduled makes none. */
+  refused: boolean;
 }
 
-/** Per request, so the send a request starts finds the slot its admission took. */
-const handoffs = new WeakMap<Request, Handoff>();
+const HANDOFF = {};
 
-function handoffFor(request: Request): Handoff {
-  const known = handoffs.get(request);
+/**
+ * Kept in Better Auth's per-request state, not by the `Request`: sign-up and
+ * sign-in hand their callbacks a clone. Read and created in one step, so two
+ * readers of one request share it. Null outside an auth request.
+ */
+async function currentHandoff(): Promise<Handoff | null> {
+  if (!(await hasRequestState())) return null;
+  const store: WeakMap<object, Handoff> = await getCurrentRequestState();
+  const known = store.get(HANDOFF);
   if (known) return known;
-  const fresh: Handoff = { slot: null, claimed: false };
-  handoffs.set(request, fresh);
+  const fresh: Handoff = { slot: null, claimed: false, refused: false };
+  store.set(HANDOFF, fresh);
   return fresh;
 }
 
 /**
- * Called by a credential callback while its request runs: the send it
- * schedules takes the request's slot (read when it runs, since an unverified
- * sign-in is admitted after its callback) and gives it back when done.
+ * How a credential callback sends: after the response, on the slot its request
+ * was admitted with, which it gives back; not at all when the request was
+ * refused. An unverified sign-in is decided after this is scheduled, so both
+ * are read when the send starts.
  */
-export function claimSignInSlot(request?: Request): () => SignInSlot | null {
-  if (!request) return () => null;
-  const handoff = handoffFor(request);
-  handoff.claimed = true;
-  return () => handoff.slot;
+export async function scheduleCredentialMail(
+  send: (slot: SignInSlot | null) => Promise<unknown>,
+  op: string,
+): Promise<void> {
+  const handoff = await currentHandoff();
+  if (handoff) handoff.claimed = true;
+  void scheduleAfter(async () => {
+    if (handoff?.refused) return;
+    const slot = handoff?.slot ?? null;
+    try {
+      await send(slot);
+    } finally {
+      if (slot) await releaseSignInSlot(prisma, slot);
+    }
+  }, op);
+}
+
+/** Gives back, after the response, the slot of a request that has no credential mail to send. */
+export async function returnSignInSlot(): Promise<void> {
+  const handoff = await currentHandoff();
+  if (!handoff?.slot) return;
+  void scheduleAfter(async () => {
+    if (handoff.slot && !handoff.claimed) {
+      await releaseSignInSlot(prisma, handoff.slot);
+    }
+  }, "auth:sign-in-slot");
 }
 
 function refusal(notice: SendingStopNotice): APIError {
@@ -61,24 +96,32 @@ function refusal(notice: SendingStopNotice): APIError {
 /**
  * Admission for credential mail, the same one statement for every address so
  * it reveals no account: refused honestly while sending is stopped or no
- * sign-in slot is left; otherwise a slot is taken for the request. A slot no
- * credential send took is given back after the response (`releaseUnclaimed`).
+ * sign-in slot is left; otherwise a slot is taken for the request. The request
+ * counts as refused until it is admitted, so a failed admission sends nothing.
  */
-async function admit(request?: Request): Promise<APIError | null> {
-  const admission = await admitSignInMail(prisma, request ? newId() : null);
+async function admit(): Promise<APIError | null> {
+  const handoff = await currentHandoff();
+  if (handoff) handoff.refused = true;
+  const admission = await admitSignInMail(prisma, handoff ? newId() : null);
   if (!admission.admitted) return refusal(admission.notice);
-  if (admission.slot && request) handoffFor(request).slot = admission.slot;
+  if (handoff) {
+    handoff.refused = false;
+    handoff.slot = admission.slot;
+  }
   return null;
 }
 
-/** After the endpoint ran: a slot no credential callback claimed is given back once the response is sent. */
-function releaseUnclaimed(request?: Request): void {
-  const handoff = request ? handoffs.get(request) : undefined;
-  const slot = handoff?.slot;
-  if (!handoff || !slot || handoff.claimed) return;
-  void scheduleAfter(
-    () => releaseSignInSlot(prisma, slot),
-    "auth:sign-in-slot",
+/**
+ * Whether the request may still claim its slot once its endpoint has answered:
+ * an accepted sign-up issues its code in the background. Its code or
+ * existing-account callback settles the slot; every other request's callback
+ * has run by then.
+ */
+function mayStillClaim(path: string | undefined, returned: unknown): boolean {
+  return (
+    path === "/sign-up/email" &&
+    !isAPIError(returned) &&
+    !(returned instanceof Response)
   );
 }
 
@@ -94,7 +137,7 @@ export const sendingStopPolicy = {
       {
         matcher: (ctx) => CREDENTIAL_MAIL_PATHS.has(ctx.path ?? ""),
         handler: createAuthMiddleware(async (ctx) => {
-          const error = await admit(ctx.request);
+          const error = await admit();
           if (error) throw error;
         }),
       },
@@ -103,7 +146,8 @@ export const sendingStopPolicy = {
       {
         matcher: (ctx) => CREDENTIAL_MAIL_PATHS.has(ctx.path ?? ""),
         handler: createAuthMiddleware(async (ctx) => {
-          releaseUnclaimed(ctx.request);
+          if (mayStillClaim(ctx.path, ctx.context.returned)) return;
+          await returnSignInSlot();
         }),
       },
       {
@@ -116,7 +160,7 @@ export const sendingStopPolicy = {
           ) {
             return;
           }
-          const error = await admit(ctx.request);
+          const error = await admit();
           // A Response, because a thrown error here keeps the endpoint's 403 status.
           if (error)
             return Response.json(error.body, { status: error.statusCode });

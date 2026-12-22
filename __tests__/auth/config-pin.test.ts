@@ -140,7 +140,7 @@ describe("lib/auth.ts config pin", () => {
     expect(mockSendCode).not.toHaveBeenCalled();
     expect(mockSendExisting).not.toHaveBeenCalled();
     for (const [task] of after.mock.calls) await task();
-    // A direct call carries no request, so no sign-in slot goes with the send.
+    // Called outside an auth request, so no sign-in slot goes with the send.
     expect(mockSendReset).toHaveBeenCalledWith(
       expect.objectContaining({ token: "reset-token", userId: "u-1" }),
       {},
