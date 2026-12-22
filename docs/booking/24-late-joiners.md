@@ -85,6 +85,16 @@ A seat paid in referral credit is sold the same sessions. When the sweep settles
 
 A seat's sold session is refunded at most once, whichever occurrence carried its number: the original, its make-up, or a make-up of that make-up. The make-up skip, the settle sweep, the operator's one-session refund and a cancelled class's incident refund all ask one read, `sessionNumberRefunded` in `lib/booking/session-number-refunds.ts`, whether the payment already got back, or owes, that session number under any of those occurrences' keys; a leave and every release net what was refunded by amount. On the ₹7,000 seat sold sessions 2 to 8: the learner skips session 2's make-up and gets ₹1,000; the host then cancels the make-up, and its lapse refunds nothing more. If the sweep refunded session 2 first, a skip of a later make-up is refused with "This session can no longer be refunded." and the operator's door refuses it with `SESSION_ALREADY_REFUNDED` and the same sentence. A capture refuses a seat only when every miss of a sold session number is settled; while the number's later miss is still owed, the seat is kept and that miss is refunded once when it lapses.
 
+### The buyer's own calendar at a class checkout
+
+A learner cannot buy a seat whose sessions clash with a live booking they already have, or with one they host or co-host. Checkout asks this twice, once under the lock and once inside the commit that writes the seat, and answers "You already have a session booked during this time."
+
+Only some of the class's sessions are checked, and `seatSessionsToClear` in `lib/payments/checkout/seat-sessions.ts` names them: the sessions the seat is sold, and the session under way if there is one. A session that has ended is not checked. A missed session is checked at the time of its make-up, and not at all while it has none. For example, Arjun joins before session 3 and has another booking on 16 November at 19:00 IST, when session 1 ran: he is sold the seat. With another booking on 14 December at 19:00 IST, the time of session 5, he is refused.
+
+The session under way is not sold to him, and is still checked, because the capture refuses a seat whose buyer is busy during any session that has not ended. If checkout let him through, he would pay and then be refunded.
+
+The whole list is asked in one read (`findConsulteeOverlaps` in `lib/payments/checkout/occupancy-validate.ts`), so a 32-session class makes as many reads as a 4-session one. It returns the sessions that clash.
+
 ## 4. Worked example: a webinar
 
 Hannah runs a one-session webinar on Sat 12 Dec 2026, 11:00 to 12:30 IST, for ₹1,500.00 (150,000 paise).
@@ -102,9 +112,10 @@ Hannah runs a one-session webinar on Sat 12 Dec 2026, 11:00 to 12:30 IST, for �
 
 ## 5. Where the code departs from the principle
 
-One place does not follow "the seat's hold time decides" today, and one kind of old row is dated by a fallback.
+Two places do not follow "the seat's hold time decides" today, and one kind of old row is dated by a fallback.
 
 - **A late class purchase's referral can bind to an earlier session.** At capture, `firstLiveOccurrenceId` (`lib/referrals/capture.ts`) selects the first live session of the whole appointment by start time, not the first session the buyer's seat holds. A learner who joins after session 1 completed can therefore have their referrer's credit vest against that earlier completed session, before any session they paid for has run. This is a known gap, tracked in issue 3005. Until it is fixed, a referral on a late class purchase can vest earlier than the principle says.
+- **A clash with the session under way refuses a late class buyer.** They are not sold that session, but the capture (`heldSeatRefusal` in `lib/payments/webhooks/handlers.ts`) reads every session that has not ended, so checkout refuses first.
 - **A seat row older than the stamp.** A seat written before `holdStartedAt` existed carries none, and no backfill was run. `seatJoinedAt` dates it by the later of the seat's and the payment's creation times. A seat that was bought again before the stamp existed kept its first attempt's times, so that fallback can count sessions held before its paid purchase. Such rows exist only on data older than the stamp.
 
 ## 6. Where in code
@@ -137,3 +148,4 @@ Issue 3005 (late class purchases can vest against an earlier session).
 - **A class seat holding every row that starts after its join time, then a replay of the sale.** A make-up of a session the seat was not sold counted in its leave and its sweep claim depended on the original time alone; a replay of `classSessionsSold` at the join time, with a guess for seats sold before it, replaced that briefly. Both are gone: the seat stores the sessions it was sold.
 - **Refusing every new class seat while one session is cancelled.** Checkout once counted only live sessions against the plan's total and refused a class with a host-cancelled session until its make-up was placed, while the quote still priced it. Both now read `classSessionsSold`.
 - **Judging a lapsed class hold's enrolment at each door's own time.** A fetch door could refund a class seat paid inside its hold before the signed event arrived; a class seat now waits for it like a webinar seat.
+- **Checking a buyer's calendar against every session of a class, one session at a time.** It refused a late joiner for a session already held, and a 32-session class made about 128 reads in a row. Checkout now asks once about the sessions `seatSessionsToClear` names. Do not loop `assertConsulteeHasNoOverlappingSession` over sessions; pass it the list.
