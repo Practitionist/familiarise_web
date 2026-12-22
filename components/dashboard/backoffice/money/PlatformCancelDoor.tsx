@@ -22,6 +22,7 @@ import {
   outageRefundLine,
   supportDecidedSeatsLine,
 } from "@/lib/appointments/payment-display";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { DoorDialog } from "./DoorDialog";
 
 /** The staff refund caps refuse with these codes; the copy names who can finish the cancel. */
@@ -73,7 +74,7 @@ function RefundLine({
 
 /**
  * The platform cancel door for a whole booking: the refund it will send, a
- * reason and step-up. The door has no per-session scope.
+ * reason, the typed CANCEL and step-up. The door has no per-session scope.
  */
 export function PlatformCancelDoor({
   appointmentId,
@@ -119,6 +120,9 @@ export function PlatformCancelDoor({
           "Cancels the whole booking for everyone on it, not one session, and both parties are notified.",
         confirm: "Cancel booking",
         success: () => "Booking cancelled",
+        typed: TYPED_CONFIRM_WORDS.cancel,
+        warning:
+          "Everyone on the booking loses their sessions and the refund shown below is sent. A cancel cannot be undone.",
         body: {
           cancellationReason: "OTHER",
           expectedRefundPaise: 0,

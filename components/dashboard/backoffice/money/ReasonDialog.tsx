@@ -13,6 +13,10 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  DestructiveNotice,
+  TypedConfirmField,
+} from "@/components/dashboard/TypedConfirm";
 
 export const MIN_REASON_LENGTH = 5;
 
@@ -30,6 +34,8 @@ export function ReasonDialog({
   pending,
   canConfirm = true,
   onConfirm,
+  requireTyped,
+  warning,
   children,
 }: Readonly<{
   open: boolean;
@@ -41,16 +47,28 @@ export function ReasonDialog({
   reasonLabel?: string;
   pending: boolean;
   canConfirm?: boolean;
-  onConfirm: (reason: string) => void;
+  /** The reason, and the word as typed and matched when one is asked; send that word, never a constant. */
+  onConfirm: (reason: string, typed?: string) => void;
+  /** Confirm stays off until the operator types exactly this. */
+  requireTyped?: string;
+  /** What the action does and whether it can be undone, shown as a destructive banner. */
+  warning?: ReactNode;
   children?: ReactNode;
 }>) {
   const [reason, setReason] = useState("");
+  const [typed, setTyped] = useState("");
   // A parent closing the dialog (success, Cancel) must not leave this
-  // reason for the next door's audit row.
+  // reason or word for the next door.
   useEffect(() => {
-    if (!open) setReason("");
+    if (!open) {
+      setReason("");
+      setTyped("");
+    }
   }, [open]);
-  const ready = reason.trim().length >= MIN_REASON_LENGTH && canConfirm;
+  const ready =
+    reason.trim().length >= MIN_REASON_LENGTH &&
+    canConfirm &&
+    (!requireTyped || typed === requireTyped);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -59,6 +77,7 @@ export function ReasonDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          {warning && <DestructiveNotice>{warning}</DestructiveNotice>}
           {children}
           <div className="space-y-1.5">
             <Label htmlFor="ops-reason">{reasonLabel}</Label>
@@ -69,6 +88,14 @@ export function ReasonDialog({
               placeholder="Why are you doing this?"
             />
           </div>
+          {requireTyped && (
+            <TypedConfirmField
+              word={requireTyped}
+              value={typed}
+              onChange={setTyped}
+              disabled={pending}
+            />
+          )}
         </div>
         <DialogFooter>
           <Button
@@ -79,7 +106,9 @@ export function ReasonDialog({
             Cancel
           </Button>
           <Button
-            onClick={() => onConfirm(reason.trim())}
+            onClick={() =>
+              onConfirm(reason.trim(), requireTyped ? typed : undefined)
+            }
             disabled={!ready || pending}
           >
             {pending ? "Working…" : confirmLabel}

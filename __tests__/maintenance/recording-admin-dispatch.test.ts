@@ -93,7 +93,11 @@ beforeEach(() => {
   dispatch.mockResolvedValue({ accepted: true, job: "transfer-recordings" });
 });
 
-function request(jobId = "transfer-recordings", idempotencyKey?: string) {
+function request(
+  jobId = "transfer-recordings",
+  idempotencyKey?: string,
+  confirm?: string,
+) {
   return new NextRequest(
     "https://untrusted-request-host.test/api/admin/system-jobs/run",
     {
@@ -102,6 +106,7 @@ function request(jobId = "transfer-recordings", idempotencyKey?: string) {
         jobId,
         reason: "Recover verified recording",
         idempotencyKey,
+        confirm,
       }),
     },
   );
@@ -154,7 +159,7 @@ it("records FAILED with the route's stable message when worker admission fails",
 
 it("commits the payout request and its audit row before the 202, then dispatches after it", async () => {
   create.mockImplementationOnce(created);
-  const response = await post(request("process-payouts"));
+  const response = await post(request("process-payouts", undefined, "PAY"));
   expect(response.status).toBe(202);
   const body = await response.json();
   expect(body).toMatchObject({ status: "REQUESTED", existing: false });
@@ -191,12 +196,45 @@ it("commits the payout request and its audit row before the 202, then dispatches
   }
 });
 
+it.each([
+  ["process-payouts", "PAY", "REFUND"],
+  ["settle-platform-incidents", "REFUND", "PAY"],
+  ["maintenance-booking-remediation", "CANCEL", "REFUND"],
+])(
+  "refuses a hand run of %s before anything is queued or started unless %s is typed",
+  async (jobId, word, otherWord) => {
+    const handlers = registry.getCleanupJobHandlers(jobId);
+    if (!handlers) throw new Error(`${jobId} is not registered`);
+    const invoke = jest
+      .spyOn(handlers, "invoke")
+      .mockResolvedValue(NextResponse.json({}));
+    create.mockImplementation(created);
+
+    for (const typed of [undefined, otherWord, word.toLowerCase()]) {
+      const refused = await post(request(jobId, KEY_A, typed));
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toEqual({
+        error: `Type ${word} to confirm.`,
+        code: "CONFIRM_WORD_REQUIRED",
+      });
+    }
+    expect(windowPhase).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+    expect(after).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+
+    expect((await post(request(jobId, KEY_A, word))).ok).toBe(true);
+    expect(create.mock.calls.length + invoke.mock.calls.length).toBe(1);
+  },
+);
+
 it("returns the job's open request on a unique conflict and dispatches nothing", async () => {
   db.$transaction.mockRejectedValueOnce(
     Object.assign(new Error("unique"), { code: "P2002" }),
   );
   findOpen.mockResolvedValueOnce({ id: "open-1", status: "CLAIMED" });
-  const response = await post(request("process-payouts"));
+  const response = await post(request("process-payouts", undefined, "PAY"));
   expect(response.status).toBe(202);
   expect(await response.json()).toMatchObject({
     requestId: "open-1",
@@ -211,7 +249,7 @@ it("returns a retried click's request in any status without scheduling it again"
     Object.assign(new Error("unique"), { code: "P2002" }),
   );
   findByKey.mockResolvedValueOnce({ id: "req-a", status: "DONE" });
-  const retry = await post(request("process-payouts", KEY_A));
+  const retry = await post(request("process-payouts", KEY_A, "PAY"));
   expect(await retry.json()).toMatchObject({
     requestId: "req-a",
     status: "DONE",
@@ -225,7 +263,7 @@ it("returns a retried click's request in any status without scheduling it again"
   expect(after).not.toHaveBeenCalled();
 
   create.mockImplementationOnce(created);
-  const fresh = await post(request("process-payouts", KEY_B));
+  const fresh = await post(request("process-payouts", KEY_B, "PAY"));
   expect(await fresh.json()).toMatchObject({ existing: false });
   expect(create).toHaveBeenLastCalledWith({
     data: expect.objectContaining({ idempotencyKey: KEY_B }),
@@ -287,7 +325,7 @@ it.each([
       },
     ),
   );
-  await post(request("reconcile-refunds"));
+  await post(request("reconcile-refunds", undefined, "REFUND"));
   expect(audit).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
@@ -308,7 +346,7 @@ describe("the maintenance pre-check reads the Postgres-backed phase before persi
   it("refuses a deferred financial run during OFFLINE without creating the request", async () => {
     windowPhase.mockResolvedValue("OFFLINE");
 
-    const response = await post(request("process-payouts", KEY_A));
+    const response = await post(request("process-payouts", KEY_A, "PAY"));
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ phase: "OFFLINE" });
     expect(create).not.toHaveBeenCalled();
@@ -317,7 +355,7 @@ describe("the maintenance pre-check reads the Postgres-backed phase before persi
   it("refuses when the phase cannot be read at all", async () => {
     windowPhase.mockResolvedValue(null);
 
-    const response = await post(request("process-payouts", KEY_B));
+    const response = await post(request("process-payouts", KEY_B, "PAY"));
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
       code: "MAINTENANCE_STATE_UNREADABLE",

@@ -12,6 +12,8 @@
 import { Prisma } from "@prisma/client";
 
 const tx = {
+  // The account lock at the top of the transaction: one row while the account is live.
+  $queryRaw: jest.fn(async () => [{ id: "user_1" }]),
   orgMembership: { count: jest.fn(), create: jest.fn() },
   invitation: { findFirst: jest.fn(), updateMany: jest.fn() },
   orgAuditLog: { create: jest.fn() },
