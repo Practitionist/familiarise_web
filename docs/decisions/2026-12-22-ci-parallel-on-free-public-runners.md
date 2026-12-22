@@ -1,0 +1,47 @@
+# ADR: CI in parallel jobs on free public runners
+
+- **Status**: Accepted (owner decision, 2026-12-22)
+- **Date**: 2026-12-22
+- **Author**: Platform engineering
+- **Related**: `.github/workflows/ci.yaml`, issues #3180 and #3112, [GitHub Actions billing reference](../../.claude/skills/billing-guardrails/references/github-actions.md)
+
+## Context
+
+The repository is public on purpose. Standard GitHub-hosted runners are free in public repositories and have 4 CPUs and 16 GB, against 2 CPUs and 8 GB in private ones. Larger runners are still billed. The earlier rules rationed minutes: one job did everything in sequence, a schema or money pull request into `dev` took 25 to 60 minutes, and the database tier ran only for database paths.
+
+## Decision
+
+| Job           | Runs                                                                   |
+| ------------- | ---------------------------------------------------------------------- |
+| `changes`     | Always. Decides whether this is code and needs the database tier.      |
+| `docs-guards` | Docs-only changes. The suites that read docs, hooks or prompts.        |
+| `guards`      | Code. Lint, format, static guards, migration lock-risk lint.           |
+| `typecheck`   | Code. Cold `tsc --noEmit`.                                             |
+| `unit-tests`  | Code. The whole jest suite in 2 shards.                                |
+| `db-tests`    | When `changes` says so. 4 shards, each with its own Postgres 17.       |
+| `build`       | Release runs only (PRs into `prod`, pushes to `staging` or `prod`).    |
+| required      | `TypeScript, Tests & Build`: passes only when every applicable passed. |
+
+- The database tier runs for changes under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the jest, TypeScript and package config, the workflow and its composite actions. The database suites import most of `lib/` and `utils/`, so a narrower list would let a change that breaks them pass.
+- The workflow has no path filter, so the required check reports on every pull request. A change only under `docs/`, `.claude/`, `prompts/` or in `.md` files is docs-only, except the required-secrets manifest.
+- A push to `dev` is never cancelled; only superseded pull-request runs are.
+- One jest worker per database. Shards never share one.
+- A shard is meant to finish in under 10 minutes. Add a shard when one gets close.
+- A pull request runs at most 8 jobs at once, 9 on a release run. The account limit is 20 on Free, 40 on Pro and 60 on Team.
+- Dependabot pull requests run the same jobs. No job outside `build` reads a secret, so their read-only, secretless token is enough. Skipping them let the required check pass with nothing tested. `build` still skips Dependabot, so a release run by it fails the required check.
+- A fork pull request gets no secret and no write token. Every job is skipped and the required check fails.
+
+## If the repository becomes private again
+
+Minutes are billed again and the runner halves. Set the Actions budget with stop-usage first, then cut in this order:
+
+1. Run the database tier only for `prisma/`, `__tests__/db/` and the money, booking and job folders.
+2. Run only changed-file tests (`jest --changedSince`) on pull requests into `dev`, and the whole suite on release runs.
+3. Merge `guards` and `typecheck` into one job, and run the database tier in one shard, so setup is paid once.
+4. Lower the type check heap to 6144.
+
+## Deprecated & Superseded Approaches
+
+- [CI on GitHub-hosted runners with cuts](2026-10-31-ci-on-github-hosted-with-cuts.md): one `checks` job on changed files and a spend cap.
+- [CI before and at launch](2026-11-07-ci-before-and-at-launch.md): CI off before launch and rejection of a public repository.
+- The `db-reset` pull request label and the rehearsal database secrets: no job reads them.
