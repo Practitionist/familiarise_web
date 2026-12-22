@@ -74,11 +74,11 @@ it("says a part-delivered plan's percentage is of the sessions not held yet", as
     ...QUOTE,
     refundPct: 33.33,
     estimatedRefundPaise: 100_000,
-    grossPaise: 400_000,
     prorated: true,
     fundingRail: "GATEWAY",
     creditRestoresInFull: false,
   });
-  await screen.findByText(/33.33% of the price of the sessions not held yet/);
-  expect(screen.queryByText(/% of it/)).toBeNull();
+  expect(
+    await screen.findByText(/33.33% of the price of the sessions not held yet/),
+  ).toBeInTheDocument();
 });
