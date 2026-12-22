@@ -89,8 +89,6 @@ export function slotStateText(slot: RecordingSlot, day: DayFormat): string {
       }.`;
     case "upcoming":
       return "Upcoming";
-    case "processing":
-      return "Processing — the recording will appear here shortly.";
     case "before_you_joined":
       return "This session took place before you joined.";
     case "cancelled":
@@ -141,8 +139,6 @@ export function rowBadge(row: LibraryRecording, day: DayFormat): string | null {
         : "Not recorded · recording was declined";
     case "not_recorded":
       return "Not recorded";
-    case "preparing":
-      return "Being prepared";
     case "expired":
       return "Expired";
     case "upcoming":
