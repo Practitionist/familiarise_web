@@ -8,6 +8,7 @@
  *   npm run novu:sync -- --only <id>    one family
  *   npm run novu:sync                   apply
  *   npm run novu:sync -- --env production   apply to Production
+ *   … --retire <id,id>                  write nothing if the plan retires others
  *
  * One workflow per FAMILY (lib/novu/templates/families.ts); the 19 legacy
  * workflows carry event ids as their workflow id and are retired first, since
@@ -186,6 +187,46 @@ export async function apply(
   }
 }
 
+/** The planned retirements that `--retire` does not name. */
+export function unnamedRetirements(plans: Plan[], named: string): string[] {
+  const allowed = new Set(named.split(",").map((id) => id.trim()));
+  return plans
+    .filter((p) => p.action === "retire" && !allowed.has(p.id))
+    .map((p) => p.id);
+}
+
+/**
+ * The plan lines a reader must not miss. `codeChanged` holds, per family, the
+ * fields the code changed since the last synced commit; without it an edit made
+ * in Novu cannot be told apart from a change in the code.
+ */
+export function planNotes(
+  plans: Plan[],
+  codeChanged?: Record<string, string[]>,
+): string[] {
+  return plans.flatMap((p) => {
+    if (p.action === "retire") {
+      return [`retire: ${p.id} is deleted from Novu with its history.`];
+    }
+    if (p.action === "foreign") {
+      return [`foreign: ${p.id} is live in Novu, not in the code; left alone.`];
+    }
+    if (p.action !== "update" || !codeChanged) return [];
+    const fields = p.changed.filter((f) => !codeChanged[p.id]?.includes(f));
+    return fields.length === 0
+      ? []
+      : [
+          `overwrite: ${p.id} (${fields.join(", ")}) differs in Novu although the code did not change it: an edit in the Novu dashboard, or an earlier run that stopped part way. The sync overwrites it.`,
+        ];
+  });
+}
+
+/** The value after `name`, or undefined when the option is absent. */
+function option(name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i === -1 ? undefined : (args[i + 1] ?? "");
+}
+
 /** `--env production` targets Production; anything else is Development. */
 function targetEnvironment(): NovuEnvironment {
   const i = process.argv.indexOf("--env");
@@ -230,6 +271,27 @@ async function main() {
     `\n${plans.length} live+wanted: ${pending.length} to change, ${plans.length - pending.length} unchanged`,
   );
 
+  const planned = plans.map(({ p }) => p);
+  const codeChanged = option("--code-changed");
+  for (const note of planNotes(
+    planned,
+    codeChanged ? JSON.parse(codeChanged) : undefined,
+  )) {
+    console.log(`NOTE ${note}`);
+  }
+  // Without `--retire` a run by hand retires what the plan says.
+  const named = option("--retire");
+  const unnamed = named === undefined ? [] : unnamedRetirements(planned, named);
+  if (unnamed.length > 0) {
+    const branch = process.env.GITHUB_REF_NAME ?? "<branch>";
+    console.log(
+      `NOTE stop: nothing is written, because the plan retires workflows that were not named. To retire them, run: gh workflow run novu-sync.yml --ref ${branch} -f retire=${planned
+        .filter((p) => p.action === "retire")
+        .map((p) => p.id)
+        .join(",")}`,
+    );
+  }
+
   if (CHECK) {
     if (pending.length > 0) {
       console.error("novu:check — the environment does not match the manifest");
@@ -238,6 +300,7 @@ async function main() {
     return;
   }
   if (DRY_RUN || pending.length === 0) return;
+  if (unnamed.length > 0) process.exit(1);
 
   // The cap counts live workflows, so a retirement must precede a create on
   // a full environment — but only ONE at a time, so a create that fails

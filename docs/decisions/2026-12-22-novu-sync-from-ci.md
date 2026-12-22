@@ -11,20 +11,20 @@ The templates are code, but a person had to run the sync after a merge and again
 
 ## Decision
 
-A push to `dev` syncs Development without asking. A push to `prod` syncs Production after a required reviewer approves, on the model of DB Migrate. Each key is an environment secret. Production uses two environments, so the reviewer approves the read, reads the real plan, and then approves the write.
+A push to `dev` syncs Development without asking. A push to `prod` syncs Production after one approval by a required reviewer, on the model of DB Migrate. Each key is an environment secret. The reviewer reads a comparison made from the code, with no key. The approved job prints the real plan and writes; it writes nothing when the plan retires a workflow that the hand-started run did not name, as DB Migrate does for `_contract` folders.
 
 ## Alternatives
 
 - **Keep it manual.** Rejected: it depends on memory, and it needs a Production key on a laptop.
-- **One approval, with a preview made from the code alone.** It cannot list what is retired or what was edited in the dashboard.
+- **Two approvals: one to read the real plan, one to write.** It shows the whole plan before the write, but asks twice at every release and needs a third environment holding the Production key. A control that costs two clicks each time is skipped sooner or later. The one step that cannot be undone, a retirement, is stopped by name instead.
 - **A plan job with the Production key and no approval.** Rejected: Novu's secret key can write, so no unapproved job gets it.
 - **Novu's `novuhq/actions-novu-sync` action.** It syncs workflows defined with Novu Framework from a public bridge endpoint. These workflows are written through Novu's API, so the repository's own script stays.
 - **`on.push.paths` to choose when to run.** Rejected: GitHub matches paths against the first 300 changed files only, and a release changes more. A step compares the commits instead.
 
 ## Source
 
-Novu recommends syncing from CI with the secret key stored as a GitHub secret: <https://docs.novu.co/framework/deployment/actions>.
+Novu's guide for Novu Framework syncs from a GitHub Actions workflow on pushes, with the secret key stored as a GitHub secret: <https://docs.novu.co/framework/deployment/actions>. It does not speak of one key per environment.
 
 ## Consequences
 
-The owner creates three GitHub environments once. A template must tolerate a payload that lacks its newest field, because old and new code overlap at a release.
+The owner creates two GitHub environments once. A dashboard edit is reported and overwritten, not prevented. A template must tolerate a payload that lacks its newest field, because old and new code overlap at a release.

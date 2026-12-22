@@ -3,6 +3,7 @@
  *
  *   tsx scripts/novu/manifest-diff.ts render <out.json>
  *   tsx scripts/novu/manifest-diff.ts compare <base.json> <head.json>
+ *   tsx scripts/novu/manifest-diff.ts fields <base.json> <head.json>
  *
  * It reads no live state, so it cannot name the live workflows a sync retires;
  * only the keyed `--dry-run` can.
@@ -72,6 +73,29 @@ function familyChanges(
   return lines;
 }
 
+/** Per live family, the fields the code changed, named as the sync's plan names them. */
+export function changedFields(
+  base: Manifest,
+  head: Manifest,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [id, want] of Object.entries(head.families)) {
+    const had = base.families[id];
+    if (!had) continue;
+    const before = had.steps?.[0]?.controlValues ?? {};
+    const after = want.steps?.[0]?.controlValues ?? {};
+    out[id] = [
+      ...Object.keys({ ...had, ...want }).filter(
+        (k) => k !== "steps" && !same(had[k], want[k]),
+      ),
+      ...Object.keys({ ...before, ...after })
+        .filter((k) => !same(before[k], after[k]))
+        .map((k) => `in_app.${k}`),
+    ];
+  }
+  return out;
+}
+
 export function describeChanges(base: Manifest, head: Manifest): string[] {
   const lines: string[] = [];
   for (const [id, want] of Object.entries(head.families)) {
@@ -99,9 +123,13 @@ function main() {
     fs.writeFileSync(first, JSON.stringify(renderManifest()));
     return;
   }
+  const read = (file: string) =>
+    JSON.parse(fs.readFileSync(file, "utf8")) as Manifest;
+  if (mode === "fields" && first && second) {
+    console.log(JSON.stringify(changedFields(read(first), read(second))));
+    return;
+  }
   if (mode === "compare" && first && second) {
-    const read = (file: string) =>
-      JSON.parse(fs.readFileSync(file, "utf8")) as Manifest;
     const lines = describeChanges(read(first), read(second));
     console.log(
       [
@@ -114,7 +142,9 @@ function main() {
     );
     return;
   }
-  console.error("usage: manifest-diff.ts render <out> | compare <base> <head>");
+  console.error(
+    "usage: manifest-diff.ts render <out> | compare|fields <base> <head>",
+  );
   process.exit(2);
 }
 

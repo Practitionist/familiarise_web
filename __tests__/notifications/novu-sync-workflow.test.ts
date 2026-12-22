@@ -4,10 +4,16 @@ import path from "node:path";
 import ts from "typescript";
 
 import {
+  changedFields,
   describeChanges,
   renderManifest,
   type Manifest,
 } from "@/scripts/novu/manifest-diff";
+import {
+  planNotes,
+  unnamedRetirements,
+  type Plan,
+} from "@/scripts/novu/sync-workflows";
 
 const ROOT = path.join(__dirname, "..", "..");
 
@@ -64,6 +70,35 @@ describe("novu-sync.yml", () => {
   });
 });
 
+describe("what a CI run stops on and reports", () => {
+  const plans: Plan[] = [
+    { action: "retire", id: "old-a", reason: "" },
+    { action: "retire", id: "old-b", reason: "" },
+    { action: "foreign", id: "by-hand" },
+    { action: "update", id: "payment", changed: ["name", "in_app.body"] },
+    { action: "create", id: "refund" },
+  ];
+
+  it("stops on a retirement the run does not name", () => {
+    expect(unnamedRetirements(plans, "")).toEqual(["old-a", "old-b"]);
+    expect(unnamedRetirements(plans, "old-a")).toEqual(["old-b"]);
+    expect(unnamedRetirements(plans, "old-a, old-b")).toEqual([]);
+  });
+
+  it("names an overwrite only for a field the code left alone", () => {
+    const notes = planNotes(plans, { payment: ["in_app.body"] });
+
+    expect(notes.map((n) => n.split(" ").slice(0, 2).join(" "))).toEqual([
+      "retire: old-a",
+      "retire: old-b",
+      "foreign: by-hand",
+      "overwrite: payment",
+    ]);
+    expect(notes[3]).toContain("(name)");
+    expect(planNotes(plans).some((n) => n.startsWith("overwrite"))).toBe(false);
+  });
+});
+
 describe("manifest-diff", () => {
   it("is empty for the same documents", () => {
     expect(describeChanges(renderManifest(), renderManifest())).toEqual([]);
@@ -85,6 +120,7 @@ describe("manifest-diff", () => {
       events: ["payment-failed", "refund-failed"],
     };
 
+    expect(changedFields(base, head)).toEqual({ payment: ["in_app.body"] });
     expect(describeChanges(base, head)).toEqual([
       "update payment: in_app.body for payment-failed",
       "  before: Old",
