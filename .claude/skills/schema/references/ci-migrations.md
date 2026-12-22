@@ -115,19 +115,18 @@ The `build` job of `ci.yaml` runs for a release pull request into `prod` and for
 
 1. `Start Postgres 17` and `Wait for Postgres`: both call the composite action `.github/actions/postgres-17` (phases `start` and `wait`), the same throwaway `postgres:17` container the `db-tests` job uses. Never replace it with a `services:` block, because one registry's anonymous pull quota fails the job.
 2. `Build the database from the migration history`: runs `prisma migrate deploy` from the pull request's own migrations, with `DATABASE_URL` and `DIRECT_URL` set in the step to the container (`localhost:5432/ci`), and sets the database time zone to UTC.
-3. `Load environment`: writes `.env` from `secrets.ENV_FILE` with every `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line removed (`grep -Ev`), then appends the container's two URLs. Dotenv keeps the last value, so the appended pair must stay after the filtered file.
-4. In the same step, when the repository secret `NEXT_PUBLIC_SUPABASE_URL` is set, appends it as `NEXT_PUBLIC_SUPABASE_URL` after the filtered file, so it overrides the stale project URL that `ENV_FILE` may still hold. An unset secret appends nothing. The prerendered landing page lists images from the `assets` bucket; a missing or unreachable bucket only logs `Error listing images from Supabase bucket` and the page falls back to its placeholder, so the build does not fail either way, but the log line shows which project the build reached. The build reads no storage key of its own: `SUPABASE_SERVICE_ROLE_KEY` stays whatever `ENV_FILE` holds, and putting a service key in CI is an owner decision. No code reads the anon key, so the job does not override it.
+3. `Build`: runs `npm run build`. The job's `env:` block holds every value the build reads, all fake: the container's two database URLs, a `.invalid` storage and Redis URL, and a placeholder auth secret. No `.env` file is written.
 
-**Never put a hosted database URL in the `build` job.** Do not reference `secrets.DATABASE_URL` or `secrets.DIRECT_URL` there, do not paste a Supabase URL into a step, and do not move the `Load environment` step before `Build the database from the migration history`. Those secrets belong to `db-live-drift.yml`, `race-condition-tests.yml` and `db-migrate.yml`, and a `build` job that read them would prerender against the dev project and fail on every pull request that adds a column. A new step that needs a database in this job uses the container's URLs.
+**Never put a secret or a hosted URL in the `build` job.** It runs pull-request code and its logs are public. Do not reference `secrets.` there and do not paste a Supabase URL into it. The repository database secrets belong to `db-live-drift.yml`, `race-condition-tests.yml` and `db-migrate.yml`, and a `build` job that read them would also prerender against the dev project and fail on every pull request that adds a column. When the build starts needing a new variable, add a fake value to the job's `env:` block; change no application guard to make the build pass.
 
 **Verify the wiring** from the repository root after any edit to `ci.yaml`. Both commands must print nothing:
 
 ```bash
-awk '/^  build:/,/^  test-and-build:/' .github/workflows/ci.yaml | grep -nE 'secrets\.(DATABASE_URL|DIRECT_URL)'
+awk '/^  build:/,/^  test-and-build:/' .github/workflows/ci.yaml | grep -nE 'secrets\.'
 awk '/^  build:/,/^  test-and-build:/' .github/workflows/ci.yaml | grep -nE 'postgres(ql)?://' | grep -v 'localhost:5432/ci'
 ```
 
-The first finds a repository database secret in the job; the second finds a connection string that is not the container's. No test pins this wiring, so these two commands, and a green `Build` job in a dispatched run, are the check.
+The first finds a secret in the job; the second finds a connection string that is not the container's. No test pins this wiring, so these two commands, and a green `Build` job in a dispatched run, are the check.
 
 The container holds only the history, so a prerendered page reads zero rows or its fallback (`readActiveFeeSchedule`, `ensurePlatformCancellationPolicy`). That proves the tables and columns that the prerendered queries reach. A page that works only when a table has rows (a `notFound()` on an empty list, say) is not exercised, and the decision record lists what stays untested. Netlify's own builds still prerender against dev or prod behind the build check below. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
 
