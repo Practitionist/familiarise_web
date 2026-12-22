@@ -7,6 +7,7 @@ import "./harness-guard-mocks";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import { Client } from "pg";
 import prisma from "../../../lib/prisma";
 import { caseVersion, rowId, seedCase, seedUser } from "../seed";
 import { performCaseAction } from "../../../lib/support/case-actions";
@@ -16,11 +17,14 @@ import { POST as issueDoor } from "../../../app/api/admin/refunds/issue/route";
 import { POST as adminDoor } from "../../../app/api/admin/refunds/route";
 import { HOUR_MS, seedHost } from "./harness";
 import {
+  hostCancels,
   learnerCancels,
   seatClassBuyer,
   seedClassUnderWay,
 } from "./harness-class-series";
+import { shownCancelBody } from "./harness-cancel-quote";
 import { opsAdmin, refundDoor } from "./harness-edges";
+import { gateHolder } from "./harness-gates";
 import { declareOver } from "./harness-incident";
 import {
   payFromWallet,
@@ -30,6 +34,7 @@ import {
 } from "./harness-outage-plan";
 import { noRefundPolicy } from "./harness-plans";
 import { refundedPaise } from "./harness-refunds";
+import { sessionUser } from "./harness-session";
 
 const DAY_MS = 24 * HOUR_MS;
 const GIFT = 50_000;
@@ -79,8 +84,8 @@ async function post(
   return { status: res.status, body: (await res.json()) as { code?: string } };
 }
 
-/** A support refund on the plan, recommended by staff and approved by the admin. */
-async function supportRefunds(
+/** Staff recommend a support refund on the plan; the answer is the admin's approval, which sends it. */
+async function supportRecommends(
   plan: SeededPlan,
   paise: number,
   what: {
@@ -109,16 +114,23 @@ async function supportRefunds(
       ...what,
     },
   );
-  await performCaseAction(supportCase.id, admin, {
-    action: "REVIEW_REFUND",
+  const review = {
+    action: "REVIEW_REFUND" as const,
     clientActionId: randomUUID(),
     expectedUpdatedAt: await caseVersion(supportCase.id),
     recommendationId: rowId(recommendation),
     approve: true,
     reason: "Checked the session log",
     expectedRefundablePaise: 600_000 - (await refundedPaise(plan.paymentId)),
-  });
+  };
+  return () => performCaseAction(supportCase.id, admin, review);
 }
+
+const supportRefunds = async (
+  ...args: Parameters<typeof supportRecommends>
+): Promise<unknown> => (await supportRecommends(...args))();
+
+const errorCode = (body: unknown) => (body as { code?: string }).code;
 
 const DOORS: Record<
   string,
@@ -149,9 +161,7 @@ const LATER: Record<string, (plan: SeededPlan) => Promise<unknown>> = {
     const cancel = () => learnerCancels(plan.learner, plan.appointmentId);
     const first = await cancel();
     // A figure that moved since the dialog showed it is refused, and the learner confirms the new one.
-    const moved =
-      first.status === 409 &&
-      (await first.json()).code === "REFUND_QUOTE_CHANGED";
+    const moved = errorCode(first.body) === "REFUND_QUOTE_CHANGED";
     expect((moved ? await cancel() : first).status).toBe(200);
   },
   "the plan's end": async (plan) => {
@@ -160,6 +170,30 @@ const LATER: Record<string, (plan: SeededPlan) => Promise<unknown>> = {
       data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
     });
     await settleCancelledSessions();
+  },
+};
+
+/** Every close, the expert's cancel included: it returns what was not held in full, on any terms. */
+const CLOSES: typeof LATER = {
+  ...LATER,
+  "the expert's cancel": async (plan) => {
+    const cancel = async () => {
+      sessionUser.current = {
+        id: plan.host.userId,
+        role: "CONSULTANT",
+        expertProfileId: plan.host.expertProfileId,
+        learnerProfileId: null,
+        name: "Host",
+      };
+      return hostCancels(
+        plan.host,
+        plan.appointmentId,
+        await shownCancelBody(plan.appointmentId),
+      );
+    };
+    const first = await cancel();
+    const moved = errorCode(first.body) === "REFUND_QUOTE_CHANGED";
+    expect((moved ? await cancel() : first).status).toBe(200);
   },
 };
 
@@ -327,36 +361,81 @@ it("support cannot name a session that was not lost, or more sessions than it re
   }
 });
 
-it.each(
-  Object.keys(LATER).flatMap((later) => [
-    [later, "PART_OF_OWED", 2 * SHARE] as const,
-    [later, "GOODWILL", 2 * SHARE + GIFT] as const,
+/** What the payment gave back and still owes, once everything under way has finished. */
+async function returnedOrOwed(paymentId: string) {
+  const { refundOwedPaise } = await prisma.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { refundOwedPaise: true },
+  });
+  return (await refundedPaise(paymentId)) + Number(refundOwedPaise ?? 0);
+}
+
+const RACES = Object.keys(DOORS).flatMap((door) =>
+  Object.keys(CLOSES).flatMap((close) => [
+    [door, close, "PART_OF_OWED", 2 * SHARE] as const,
+    [door, close, "GOODWILL", 2 * SHARE + GIFT] as const,
   ]),
-)(
-  "₹500 sent at the same moment as %s ends as one after the other would: %s, %i in all",
-  async (later, purpose, total) => {
-    for (let round = 0; round < 4; round += 1) {
-      const plan = await planPaidByWallet();
+);
 
-      const [gift] = await Promise.all([
-        post(issueDoor, {
-          paymentId: plan.paymentId,
-          amountPaise: GIFT,
-          purpose,
-        }),
-        LATER[later](plan),
-      ]);
+/** The door's refund, ready to send; an advance the close left nothing to pay towards may be refused, goodwill may not. */
+async function ready(plan: SeededPlan, door: string, purpose: Purpose) {
+  const send =
+    door === "a support case"
+      ? await supportRecommends(plan, GIFT, { purpose })
+      : () => DOORS[door](plan, GIFT, purpose);
+  return (): Promise<unknown> =>
+    purpose === "GOODWILL" ? send() : send().catch(() => undefined);
+}
 
-      const { refundOwedPaise } = await prisma.payment.findUniqueOrThrow({
-        where: { id: plan.paymentId },
-        select: { refundOwedPaise: true },
-      });
-      // A hand refund that meets the owed refund in flight is refused, and sends nothing.
-      const refused = gift.status === 200 ? 0 : GIFT;
-      expect(
-        (await refundedPaise(plan.paymentId)) + Number(refundOwedPaise ?? 0),
-      ).toBe(purpose === "GOODWILL" ? total - refused : total);
+it.each(RACES)(
+  "₹500 through %s is being written when %s starts: %s ends at %i in all",
+  async (door, close, purpose, total) => {
+    const plan = await planPaidByWallet();
+    const send = await ready(plan, door, purpose);
+    const holder = await gateHolder();
+    try {
+      await holder.hold("refund", plan.paymentId);
+      const refund = send();
+      const writing = await holder.waiterAtGate();
+      const closing = CLOSES[close](plan);
+      await Promise.race([closing, holder.waiterBehind(writing)]);
+      await holder.letGo("refund");
+      await Promise.all([refund, closing]);
+    } finally {
+      await holder.end();
     }
+
+    expect(await returnedOrOwed(plan.paymentId)).toBe(total);
+  },
+);
+
+it.each(RACES)(
+  "₹500 through %s starts while %s is being written: %s ends at %i in all",
+  async (door, close, purpose, total) => {
+    const plan = await planPaidByWallet();
+    const send = await ready(plan, door, purpose);
+    const holder = await gateHolder();
+    const stop = new Client({ connectionString: process.env.DATABASE_URL });
+    await stop.connect();
+    try {
+      // The close has read the refunds and waits to write the plan's row.
+      await stop.query("BEGIN");
+      const { rows } = await stop.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid FROM "Mentorship" WHERE id = $1 FOR UPDATE',
+        [plan.mentorshipId],
+      );
+      const closing = CLOSES[close](plan);
+      const writing = (await holder.waiterBehind(rows[0].pid)).pid;
+      const refund = send();
+      await Promise.race([refund, holder.waiterBehind(writing)]);
+      await stop.query("COMMIT");
+      await Promise.all([refund, closing]);
+    } finally {
+      await stop.end();
+      await holder.end();
+    }
+
+    expect(await returnedOrOwed(plan.paymentId)).toBe(total);
   },
 );
 

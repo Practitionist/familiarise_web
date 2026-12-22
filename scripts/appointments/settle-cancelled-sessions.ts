@@ -919,6 +919,7 @@ async function settleCompletedPlanVoids(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
+            await lockPlanPayments(tx, appointmentId);
             const sub = await tx.mentorship.findUnique({
               where: { id: planId },
               select: {
@@ -1255,6 +1256,7 @@ async function settleEndedPlan(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
+            await lockPlanPayments(tx, appointmentId);
             const sub = await tx.mentorship.findUnique({
               where: { id: plan.id },
               select: PLAN_SETTLE_SELECT,
@@ -1388,7 +1390,6 @@ async function settlePlanPayments(
 ): Promise<RefundOwedMarker[]> {
   // A wholly credit-funded plan (amount 0) settles too: its value is the
   // referral credit the buyer spent.
-  await lockPlanPayments(tx, args.appointmentId);
   const payments = await tx.payment.findMany({
     where: {
       appointmentId: args.appointmentId,
