@@ -48,14 +48,14 @@ const EMPTY: Progress = {
   pausedUntil: null,
 };
 
-/** "email, name" per line; a header row or blank lines are skipped. */
+/** "email, name" per line; a header row or blank lines are skipped. Lower case, as the route names an address it did not reach. */
 function parseBulkEntries(text: string): Entry[] {
   return text
     .split(/\r?\n/)
     .map((line) => line.split(",").map((part) => part.trim()))
     .filter(([email]) => email?.includes("@"))
     .map(([email, ...rest]) => ({
-      email,
+      email: email.toLowerCase(),
       name: rest.join(",").trim() || email.split("@")[0],
     }));
 }

@@ -1,10 +1,11 @@
 /**
  * POST /api/organizations/[orgId]/invitations/send-unsent
  *
- * "Send all unsent": sends again, oldest first, every pending invitation of
- * this organisation whose newest email did not go out, the same link with a
- * new expiry, for at most the send window of the request; `remaining` counts
- * the unsent ones it did not reach. A MAINTAINER's request leaves the roles
+ * "Send all unsent": sends again every pending invitation of this organisation
+ * whose newest email did not go out, the same link with a new expiry, for at
+ * most the send window of the request; `remaining` counts the unsent ones it
+ * did not reach. The one tried longest ago goes first (never tried, then the
+ * oldest), so emails that keep failing hold no other back. A MAINTAINER's request leaves the roles
  * only an OWNER may grant to an OWNER (`ownerOnly`).
  */
 
@@ -12,7 +13,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { canCallerAssignRole } from "@/lib/enterprise/invitations";
-import { readInvitationEmailDelivery } from "@/lib/enterprise/invitation-email";
+import { readInvitationEmailStates } from "@/lib/enterprise/invitation-email";
 import {
   issueAndSendWithinWindow,
   issueOne,
@@ -48,14 +49,17 @@ export async function POST(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, email: true, role: true, persona: true },
   });
-  const delivery = await readInvitationEmailDelivery(
+  const states = await readInvitationEmailStates(
     prisma,
     pending.map((i) => i.id),
   );
-  const unsent = pending.filter((i) => {
-    const state = delivery.get(i.id);
-    return state === "not_sent" || state === "daily_limit";
-  });
+  const triedAt = (id: string) => states.get(id)?.triedAt?.getTime() ?? 0;
+  const unsent = pending
+    .filter((i) => {
+      const state = states.get(i.id)?.delivery;
+      return state === "not_sent" || state === "daily_limit";
+    })
+    .sort((a, b) => triedAt(a.id) - triedAt(b.id));
   const mine = unsent.filter((i) =>
     canCallerAssignRole(access.member.role, i.role),
   );

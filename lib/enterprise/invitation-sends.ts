@@ -275,10 +275,15 @@ export interface Reissuer {
   member: { id: string; role: OrgRole };
 }
 
-/** A pending invitation sent again by `by`: its stored email, role and persona, a new expiry, the same link. */
+/** A pending invitation sent again by `by`: its stored email, role and persona as the transaction finds them, a new expiry, the same link. */
 export function reissueInput(
   by: Reissuer,
-  invitation: { email: string; role: OrgRole; persona: Persona | null },
+  invitation: {
+    id: string;
+    email: string;
+    role: OrgRole;
+    persona: Persona | null;
+  },
   origin: string,
   startedAt: number,
 ): IssueInvitationInput {
@@ -297,6 +302,7 @@ export function reissueInput(
     },
     origin,
     emailLimit: "refuse",
+    reissueId: invitation.id,
   };
 }
 

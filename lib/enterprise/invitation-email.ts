@@ -25,20 +25,26 @@ export function emailDeliveryOf(
   return unsettled && row.lastError === null ? "sending" : "not_sent";
 }
 
-/** Each invitation's delivery from its newest email row, in one read. */
-export async function readInvitationEmailDelivery(
+interface InvitationEmailState {
+  delivery: InvitationEmailDelivery;
+  /** When its newest email was issued; null when none was. */
+  triedAt: Date | null;
+}
+
+/** Each invitation's delivery and last try, from its newest email row, in one read. */
+export async function readInvitationEmailStates(
   db: Pick<Tx, "emailOutbox">,
   invitationIds: readonly string[],
-): Promise<Map<string, InvitationEmailDelivery>> {
-  const delivery = new Map<string, InvitationEmailDelivery>();
-  if (invitationIds.length === 0) return delivery;
+): Promise<Map<string, InvitationEmailState>> {
+  const states = new Map<string, InvitationEmailState>();
+  if (invitationIds.length === 0) return states;
   const rows = await db.emailOutbox.findMany({
     where: {
       entityRef: { in: invitationIds.map(invitationEntityRef) },
       emailType: "ORG_INVITATION",
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { entityRef: true, status: true, lastError: true },
+    select: { entityRef: true, status: true, lastError: true, createdAt: true },
   });
   const newest = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
@@ -47,9 +53,22 @@ export async function readInvitationEmailDelivery(
     }
   }
   for (const id of invitationIds) {
-    delivery.set(id, emailDeliveryOf(newest.get(invitationEntityRef(id))));
+    const row = newest.get(invitationEntityRef(id));
+    states.set(id, {
+      delivery: emailDeliveryOf(row),
+      triedAt: row?.createdAt ?? null,
+    });
   }
-  return delivery;
+  return states;
+}
+
+/** Each invitation's delivery alone. */
+export async function readInvitationEmailDelivery(
+  db: Pick<Tx, "emailOutbox">,
+  invitationIds: readonly string[],
+): Promise<Map<string, InvitationEmailDelivery>> {
+  const states = await readInvitationEmailStates(db, invitationIds);
+  return new Map([...states].map(([id, { delivery }]) => [id, delivery]));
 }
 
 export interface InvitationEmailUse {

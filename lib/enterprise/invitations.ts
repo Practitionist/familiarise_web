@@ -57,6 +57,11 @@ export interface IssueInvitationInput {
    * and records its email as not sent; `refuse` (a re-send) writes nothing.
    */
   emailLimit: "record" | "refuse";
+  /**
+   * "Send again": this invitation, read in the transaction. Its role and
+   * persona are the stored ones, and one no longer pending is refused.
+   */
+  reissueId?: string;
 }
 
 /** Invitations issued or sent again expire like a single invite does by default. */
@@ -103,9 +108,27 @@ export function canCallerAssignRole(
  * be invited back, and accepting reactivates their row. An ERASED member
  * cannot be invited again. Over the organisation's daily invitation email
  * limit the email is recorded not sent, or the call refused (`emailLimit`).
+ * A re-send (`reissueId`) never creates: a revoked invitation stays revoked.
  */
 export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
-  const { orgId, email, role, persona, expiresAt, inviter } = input;
+  const { orgId, email, expiresAt, inviter } = input;
+  const reissued = input.reissueId
+    ? await tx.invitation.findFirst({
+        where: {
+          id: input.reissueId,
+          organizationId: orgId,
+          status: "PENDING",
+        },
+      })
+    : null;
+  if (input.reissueId && !reissued) {
+    throw new MembershipGuardError(
+      "INVITATION_NOT_PENDING",
+      "This invitation is no longer pending: it was accepted, revoked or has expired.",
+      409,
+    );
+  }
+  const { role, persona } = reissued ?? input;
   const actor = {
     kind: "member" as const,
     orgMembershipId: inviter.orgMembershipId,
@@ -139,9 +162,11 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
     );
   }
 
-  const existing = await tx.invitation.findFirst({
-    where: { organizationId: orgId, email, status: "PENDING" },
-  });
+  const existing =
+    reissued ??
+    (await tx.invitation.findFirst({
+      where: { organizationId: orgId, email, status: "PENDING" },
+    }));
   if (existing) {
     if (!canCallerAssignRole(inviter.role, existing.role)) {
       throw new InvitationRoleEscalationError();

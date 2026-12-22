@@ -99,10 +99,11 @@ async function sendAgain(orgId: string, invitationId: string) {
   );
 }
 
-/** Posts send-unsent until nothing is left, a request makes no progress, or sending or the daily limit stops it. */
+/** Posts send-unsent until each invitation unsent at the start had one try, a request makes no progress, or sending or the daily limit stops it. */
 async function sendAllUnsent(orgId: string) {
   let total = { reissued: 0, sent: 0, notSent: 0, ownerOnly: 0 };
   let last: SendUnsentInvitationsResponse;
+  let unsentAtStart: number | null = null;
   do {
     last = SendUnsentInvitationsResponseSchema.parse(
       await postInvitationAction(
@@ -110,6 +111,7 @@ async function sendAllUnsent(orgId: string) {
         "Couldn't send the invitations.",
       ),
     );
+    unsentAtStart ??= last.reissued + last.remaining;
     total = {
       reissued: total.reissued + last.reissued,
       sent: total.sent + last.sent,
@@ -119,6 +121,7 @@ async function sendAllUnsent(orgId: string) {
   } while (
     last.remaining > 0 &&
     last.reissued > 0 &&
+    total.reissued < unsentAtStart &&
     !last.sendingStop &&
     !last.dailyLimit
   );
