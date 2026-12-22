@@ -7,7 +7,7 @@
 
 ## Context
 
-An organisation owns plans, and each names one of its experts, who delivers it. When the organisation removed or suspended that expert, the bookings on those plans stayed. The expert could no longer approve, move or cancel them, but could still open the room, and the plans stayed on sale. The owner's question was whether such an expert may still host what is already booked.
+An organisation owns plans, and each names one of its experts, who delivers it. A learner books the plan and that expert together. When the organisation ends its relationship with the expert, something has to happen to the bookings that are still open and to the plans that name them. The owner was asked whether the expert may still host what is already booked.
 
 Zoom answers the same question at the same moment: before an administrator deletes a user, it asks who receives that user's meetings.
 
@@ -34,7 +34,7 @@ A ban or suspension by our own administrators is a different event. It cancels a
 
 ## Options not chosen
 
-- **Let the expert finish what is booked.** This was the behaviour before. The organisation has ended the relationship and would still have that person in a room with its learners.
+- **Let the expert finish what is booked.** The organisation has ended the relationship and would still have that person in a room with its learners.
 - **Cancel and refund everything automatically on removal.** One click would move money on many bookings, and the organisation might prefer to let tomorrow's session run.
 - **Hand the sessions to another expert.** Nothing in the code can change who delivers a booking, and the learner chose the expert. It stays possible as later work.
 - **Filter unhostable plans in every list by a live membership read.** Prisma cannot compare the plan's expert with the member's in one filter, and twenty readers would each have to remember it. The archive flag is already read by all of them.
@@ -44,7 +44,6 @@ A ban or suspension by our own administrators is a different event. It cancels a
 - An organisation cannot remove an expert at once while a session is booked. In an urgent case it cancels the bookings first, or asks our support team.
 - An organisation operator cannot cancel a trial: only its expert, its learner or platform staff can. The refusal says so.
 - A booking with an open payment dispute cannot be cancelled, so it holds the expert until the dispute is decided or the session is over.
-- A co-host suspended while already inside a live room stays until they leave; they cannot come back.
 
 ## Deprecated & Superseded Approaches
 
