@@ -169,12 +169,13 @@ limited per user (5 per 15 minutes).
 
 Gated for operators:
 
-| Surface                           | Actions                                                                                                        |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| BetterAuth (`hooks.before`)       | `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`, `/passkey/generate-register-options` |
-| `withOpsAction({ stepUp: true })` | Team: add, suspend, reactivate, resend setup link, reset 2FA                                                   |
-| `withOpsAction({ stepUp: true })` | Refunds and credits, payout override, SSO provider approval and enforcement                                    |
-| `requireFreshSession`             | Back-office payout processing and refund routes                                                                |
+| Surface                                 | Actions                                                                                                        |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| BetterAuth (`hooks.before`)             | `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`, `/passkey/generate-register-options` |
+| `withOpsAction({ stepUp: true })`       | Team: add, suspend, reactivate, resend setup link, reset 2FA                                                   |
+| `withOpsAction({ stepUp: true })`       | Refunds and credits, payout override, SSO provider approval and enforcement                                    |
+| `withOpsAction({ stepUp: (ctx) => … })` | A ban or suspension from a report or User 360; no other report decision                                        |
+| `requireFreshSession`                   | Back-office payout processing and refund routes                                                                |
 
 The same window guards consumer and consultant account deletion and payout
 writes; see [architecture.md §5.5](./architecture.md#55-step-up-re-authentication).
@@ -185,13 +186,13 @@ All are ADMIN-only (`users.moderate`), take a reason, need a fresh session,
 and write an `OpsActionLog` row. Any operator can view the roster
 (`team.read`).
 
-| Action            | Shown when                  | Route                                             | Effect                                                                                                                                                                                                    |
-| ----------------- | --------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add staff         | Always                      | `POST /api/admin/team/members`                    | §1                                                                                                                                                                                                        |
-| Resend setup link | Not enrolled, not suspended | `POST /api/admin/team/members/{id}/setup-link`    | New 30-minute set-password link                                                                                                                                                                           |
-| Suspend           | Not yourself, not suspended | `PATCH /api/admin/team/members/{id}` `suspend`    | `banned` + `banExpires` (1 to 365 days, required) and **every session deleted**, in one transaction. Needs CANCEL typed: their own bookings are cancelled after it commits. Refuses the last active ADMIN |
-| Reactivate        | Suspended                   | `PATCH /api/admin/team/members/{id}` `reactivate` | Clears the ban                                                                                                                                                                                            |
-| Reset 2FA         | Enrolled, not yourself      | `DELETE /api/admin/team/members/{id}/two-factor`  | In one transaction: deletes the TwoFactor row and passkeys, clears `twoFactorEnabled`, replaces the password with random bytes, deletes every session. Then emails a setup link and a reset notice        |
+| Action            | Shown when                  | Route                                             | Effect                                                                                                                                                                                                                                                                 |
+| ----------------- | --------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add staff         | Always                      | `POST /api/admin/team/members`                    | §1                                                                                                                                                                                                                                                                     |
+| Resend setup link | Not enrolled, not suspended | `POST /api/admin/team/members/{id}/setup-link`    | New 30-minute set-password link                                                                                                                                                                                                                                        |
+| Suspend           | Not yourself, not suspended | `PATCH /api/admin/team/members/{id}` `suspend`    | `banned` + `banExpires` (1 to 365 days, required) and **every session deleted**, in one transaction. Needs CANCEL typed and a fresh sign-in, as a ban from a report or User 360 does: their own bookings are cancelled after it commits. Refuses the last active ADMIN |
+| Reactivate        | Suspended                   | `PATCH /api/admin/team/members/{id}` `reactivate` | Clears the ban                                                                                                                                                                                                                                                         |
+| Reset 2FA         | Enrolled, not yourself      | `DELETE /api/admin/team/members/{id}/two-factor`  | In one transaction: deletes the TwoFactor row and passkeys, clears `twoFactorEnabled`, replaces the password with random bytes, deletes every session. Then emails a setup link and a reset notice                                                                     |
 
 Reset refuses the caller's own account (403 `SELF_RESET_FORBIDDEN`), so an
 ADMIN cannot use it to drop their own second factor.
