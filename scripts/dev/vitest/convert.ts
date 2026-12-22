@@ -413,7 +413,9 @@ function imports(file: string, input: string, types: Set<string>) {
   });
   const names = [...used]
     .sort()
-    .concat([...types].sort().map((t) => `type ${t}`));
+    .concat(
+      [...types].sort((a, b) => a.localeCompare(b)).map((t) => `type ${t}`),
+    );
   if (names.length === 0) return input;
   const line = `import { ${names.join(", ")} } from "vitest";\n`;
   // After the docblock, so the environment comment stays first in the file.
