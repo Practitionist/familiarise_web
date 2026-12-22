@@ -33,6 +33,7 @@ import {
 import {
   readStreamDeletionTask,
   startChannelHardDelete,
+  STREAM_DELETE_LANDS_WITHIN_MS,
   STREAM_TASK_POLL_MS,
   streamHoldsDeletedChannel,
 } from "@/lib/stream/deletion-task";
@@ -561,6 +562,18 @@ async function savePurge(
 
 const nextTaskPoll = () => new Date(Date.now() + STREAM_TASK_POLL_MS);
 
+/**
+ * When the row's latest attempt can no longer land, or null once that is past.
+ * A lost answer proves nothing before then, whether the channel is visible or not.
+ */
+function deleteMayLandUntil(row: ChatChannelRecord): Date | null {
+  if (!row.purgeStartedAt) return null;
+  const until = new Date(
+    row.purgeStartedAt.getTime() + STREAM_DELETE_LANDS_WITHIN_MS,
+  );
+  return until > new Date() ? until : null;
+}
+
 /** Starts the hard delete and keeps the task to wait on. The caller holds the row's lock. */
 async function startPurgeTask(
   row: ChatChannelRecord,
@@ -578,34 +591,36 @@ async function startPurgeTask(
 /**
  * Finds out what became of a delete, for a channel Stream's query no longer
  * returns or a row that started one. Returns the row to go on with, or null
- * while Stream is still deleting. Only a completed task, or Stream holding the
- * channel neither live nor deleted, confirms it.
+ * while a delete may still land. Only a completed task, or, when Stream names
+ * no task, its holding the channel neither live nor deleted, confirms it.
  */
 async function followPurge(
   read: ChatChannelRecord,
   channel: Channel | undefined,
   ctx: RunContext,
 ): Promise<ChatChannelRecord | null> {
-  let row = read;
-  const taskId = row.purgeTaskId;
-  if (taskId) {
-    const task = await stream(ctx, () => readStreamDeletionTask(taskId));
-    if (task.state === "running") {
-      await savePurge(row, { dueAt: nextTaskPoll() });
-      ctx.result.purgesPending++;
-      return null;
-    }
-    if (task.state === "completed" && !channel) return confirmPurged(row, ctx);
-    row = await savePurge(row, { purgeTaskId: null });
-    if (task.state === "failed") {
-      throw new Error(`Stream's delete task ${taskId} failed: ${task.cause}`);
-    }
+  const taskId = read.purgeTaskId;
+  const task = taskId
+    ? await stream(ctx, () => readStreamDeletionTask(taskId))
+    : null;
+  if (task?.state === "completed" && !channel) return confirmPurged(read, ctx);
+  const until =
+    task?.state === "running" ? nextTaskPoll() : deleteMayLandUntil(read);
+  if (until) {
+    await savePurge(read, { dueAt: until });
+    ctx.result.purgesPending++;
+    return null;
   }
-  if (channel) return row;
-  if (!row.purgeStartedAt) {
-    row = await savePurge(row, { purgeStartedAt: ctx.now });
+  if (task?.state === "failed") {
+    if (channel) await savePurge(read, { purgeTaskId: null });
+    else await reissueFailedPurge(read, ctx);
+    throw new Error(`Stream's delete task ${taskId} failed: ${task.cause}`);
   }
-  const started = row;
+  if (channel) return savePurge(read, { purgeTaskId: null });
+  const started = await savePurge(read, {
+    purgeTaskId: null,
+    purgeStartedAt: new Date(),
+  });
   // The lock waits for a delete another run is issuing, whose task this row then no longer matches.
   const deleting = await underRowLock(started, async (tx) => {
     const held = await stream(ctx, () =>
@@ -615,6 +630,15 @@ async function followPurge(
     return held;
   });
   return deleting ? null : confirmPurged(started, ctx);
+}
+
+/** After a failure a missing channel proves nothing, so the delete runs again and only its own task settles it. */
+async function reissueFailedPurge(
+  row: ChatChannelRecord,
+  ctx: RunContext,
+): Promise<void> {
+  const started = await savePurge(row, { purgeStartedAt: new Date() });
+  await underRowLock(started, (tx) => startPurgeTask(started, {}, ctx, tx));
 }
 
 async function confirmPurged(
@@ -635,7 +659,7 @@ async function confirmPurged(
  * Starts the delete of a read-only channel past its retention date. Eligibility
  * is read fresh from Postgres, then the channel's state is read fresh from
  * Stream under the row lock, so a reopen or a newer message stops the delete.
- * The start is committed before Stream is asked, so a lost task id is known.
+ * Each attempt's start is committed before Stream is asked, so a lost answer is known.
  */
 async function purgeUnderLock(
   read: ChatChannelRecord,
@@ -648,7 +672,7 @@ async function purgeUnderLock(
   const fresh = (await desiredChatChannelStates([read], now)).get(read.id);
   if (!fresh?.purgeAt || now < fresh.purgeAt) throw new Moved();
   const row = await savePurge(read, {
-    purgeStartedAt: read.purgeStartedAt ?? now,
+    purgeStartedAt: new Date(),
     purgedAt: null,
   });
   return underRowLock(row, async (tx) => {

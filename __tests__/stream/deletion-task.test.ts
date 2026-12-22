@@ -40,6 +40,48 @@ describe("a Stream delete task", () => {
     },
   );
 
+  it.each([
+    ["an error", { [CID]: { status: "error", error: "boom" } }, "boom"],
+    ["an error beside ok", { [CID]: { status: "ok", error: "boom" } }, "boom"],
+    ["status error", { [CID]: { status: "error" } }, "error"],
+    ["status failed", { [CID]: { status: "failed", error: "" } }, "failed"],
+    ["a bare error status", { [CID]: "error" }, "error"],
+    [
+      "an error for the second item",
+      { "messaging:a": { status: "ok" }, [CID]: { error: "boom" } },
+      "boom",
+    ],
+  ])("completed with %s failed", async (_name, result, cause) => {
+    fakes.getTask.mockResolvedValue({ status: "completed", result });
+
+    await expect(readStreamDeletionTask("t1")).resolves.toEqual({
+      state: "failed",
+      cause: expect.stringContaining(cause),
+    });
+    await expect(polledDeletionOutcome("t1", NOW)).resolves.toMatchObject({
+      kind: "failed",
+      payload: { failedStreamTaskId: "t1" },
+    });
+  });
+
+  it.each([
+    ["no result", undefined],
+    ["a null result", null],
+    ["ok", { [CID]: { status: "ok" } }],
+    ["an empty error", { [CID]: { status: "ok", error: "" } }],
+    ["a bare ok", { [CID]: "ok" }],
+    ["entries of another shape", { count: 1, items: [CID], [CID]: null }],
+    ["fields of another type", { [CID]: { status: 7, error: null } }],
+    ["a list", [1, 2]],
+    ["a text", "done"],
+  ])("completed with %s stays completed", async (_name, result) => {
+    fakes.getTask.mockResolvedValue({ status: "completed", result });
+
+    await expect(readStreamDeletionTask("t1")).resolves.toEqual({
+      state: "completed",
+    });
+  });
+
   it("Stream no longer knows is neither done nor failed for a chat, and never settles an erasure", async () => {
     fakes.getTask.mockRejectedValue(notFound());
 

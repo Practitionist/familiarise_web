@@ -39,6 +39,11 @@ jest.mock(
 jest.mock("../../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: jest.fn(async () => ({ droppedIds: [] })),
 }));
+jest.mock("../../../lib/observability/report", () => ({
+  ...jest.requireActual("../../../lib/observability/report"),
+  ...jest.requireActual("../../fixtures/chat-channel-harness").sideModules
+    .report,
+}));
 jest.mock("../../../lib/stream/system-message", () => ({
   sendSystemMessage: jest.fn(async () => true),
 }));
@@ -50,9 +55,14 @@ const daysAgo = (n: number) => new Date(Date.now() - n * DAY_MS);
 const mockStream = {
   live: new Set<string>(),
   hidden: new Set<string>(),
-  tasks: new Map<string, { status: string; cids: string[] }>(),
+  tasks: new Map<
+    string,
+    { status: string; cids: string[]; result?: Record<string, unknown> }
+  >(),
   /** The delete is accepted, and the answer never arrives. */
   loseAnswer: false,
+  /** Deletes on their way to Stream, which has not hidden the channel yet. */
+  inFlight: null as null | (() => void)[],
 };
 
 function endTask(id: string, status: "completed" | "failed") {
@@ -71,6 +81,7 @@ beforeEach(() => {
   mockStream.hidden.clear();
   mockStream.tasks.clear();
   mockStream.loseAnswer = false;
+  mockStream.inFlight = null;
   fakes.channels.clear();
   fakes.queryChannels.mockImplementation(
     async ({ cid }: { cid: { $in: string[] } }) =>
@@ -80,11 +91,18 @@ beforeEach(() => {
   );
   fakes.deleteChannels.mockImplementation(async (cids: string[]) => {
     const id = `task-${randomUUID()}`;
-    mockStream.tasks.set(id, { status: "pending", cids });
-    for (const cid of cids) {
-      mockStream.live.delete(cid);
-      mockStream.hidden.add(cid);
+    const land = () => {
+      mockStream.tasks.set(id, { status: "pending", cids });
+      for (const cid of cids) {
+        mockStream.live.delete(cid);
+        mockStream.hidden.add(cid);
+      }
+    };
+    if (mockStream.inFlight) {
+      mockStream.inFlight.push(land);
+      throw new Error("Transaction already closed");
     }
+    land();
     if (mockStream.loseAnswer) throw new Error("socket hang up");
     return { result: {}, task_id: id };
   });
@@ -94,6 +112,7 @@ beforeEach(() => {
     return {
       task_id: id,
       status: task.status,
+      result: task.result,
       ...(task.status === "failed"
         ? { error: { type: "internal", description: "storage unavailable" } }
         : {}),
@@ -151,6 +170,14 @@ async function reconcile(rowId: string) {
     markChatDirty(tx, [{ scope: "CHANNEL", scopeId: rowId }]),
   );
   await reconcileChatScopeNow("CHANNEL", rowId);
+}
+
+/** The same, once the row's last delete can no longer land late. */
+async function reconcileLater(rowId: string) {
+  await prisma.$executeRaw`
+    UPDATE "ChatChannel" SET "purgeStartedAt" = "purgeStartedAt" - interval '6 minutes'
+    WHERE "id" = ${rowId}::uuid`;
+  await reconcile(rowId);
 }
 
 const rowOf = (id: string) =>
@@ -215,11 +242,11 @@ describe("a chat past 180 days", () => {
     const { id, cid } = await expiredDm();
     const waits: number[] = [];
 
+    await reconcile(id);
     for (let failure = 1; failure <= 2; failure++) {
-      await reconcile(id);
-      expect(fakes.deleteChannels).toHaveBeenCalledTimes(failure);
       endTask(taskIds()[failure - 1], "failed");
-      await reconcile(id);
+      await reconcileLater(id);
+      expect(fakes.deleteChannels).toHaveBeenCalledTimes(failure + 1);
       const row = await rowOf(id);
       expect(row).toMatchObject({ purgedAt: null, attempts: failure });
       expect(row.lastError).toContain("storage unavailable");
@@ -228,7 +255,6 @@ describe("a chat past 180 days", () => {
     expect(mockStream.hidden.has(cid)).toBe(true);
     expect(waits[1]).toBeGreaterThan(waits[0] * 1.5);
 
-    await reconcile(id);
     endTask(taskIds()[2], "completed");
     await reconcile(id);
     await expect(rowOf(id)).resolves.toMatchObject({
@@ -238,13 +264,39 @@ describe("a chat past 180 days", () => {
   });
 });
 
+describe("a task that completes with an error for the chat", () => {
+  it("leaves it due, reports it once and deletes it again, though Stream no longer lists it", async () => {
+    const { id, cid } = await expiredDm();
+    await reconcile(id);
+    Object.assign(mockStream.tasks.get(taskIds()[0])!, {
+      status: "completed",
+      result: { [cid]: { status: "error", error: "messages not deleted" } },
+    });
+    mockStream.hidden.delete(cid);
+
+    await reconcileLater(id);
+
+    const row = await rowOf(id);
+    expect(row).toMatchObject({ purgedAt: null, attempts: 1 });
+    expect(row.dueAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(row.lastError).toContain("messages not deleted");
+    expect(fakes.sentry).toHaveBeenCalledTimes(1);
+    expect(fakes.deleteChannels).toHaveBeenCalledTimes(2);
+
+    mockStream.tasks.get(taskIds()[1])!.result = { [cid]: { status: "ok" } };
+    endTask(taskIds()[1], "completed");
+    await reconcile(id);
+    expect((await rowOf(id)).purgedAt).not.toBeNull();
+  });
+});
+
 describe("a delete whose task tells nothing", () => {
   it("deletes again when Stream no longer knows the task and still holds the channel", async () => {
     const { id } = await expiredDm();
     await reconcile(id);
     mockStream.tasks.clear();
 
-    await reconcile(id);
+    await reconcileLater(id);
 
     expect((await rowOf(id)).purgedAt).toBeNull();
     expect(fakes.deleteChannels).toHaveBeenCalledTimes(2);
@@ -260,7 +312,7 @@ describe("a delete whose task tells nothing", () => {
     mockStream.tasks.clear();
     mockStream.hidden.clear();
 
-    await reconcile(id);
+    await reconcileLater(id);
 
     expect((await rowOf(id)).purgedAt).not.toBeNull();
     expect(fakes.post).toHaveBeenCalled();
@@ -273,7 +325,7 @@ describe("a delete whose task tells nothing", () => {
     mockStream.tasks.clear();
     fakes.post.mockRejectedValueOnce(new Error("Stream 503"));
 
-    await reconcile(id);
+    await reconcileLater(id);
 
     await expect(rowOf(id)).resolves.toMatchObject({
       purgedAt: null,
@@ -288,7 +340,7 @@ describe("a delete whose task tells nothing", () => {
     mockStream.loseAnswer = false;
     expect(mockStream.hidden.has(cid)).toBe(true);
 
-    await reconcile(id);
+    await reconcileLater(id);
     expect((await rowOf(id)).purgedAt).toBeNull();
     expect(fakes.deleteChannels).toHaveBeenCalledTimes(2);
 
@@ -303,7 +355,7 @@ describe("a delete whose task tells nothing", () => {
     await reconcile(id);
     mockStream.loseAnswer = false;
 
-    await Promise.all([reconcile(id), reconcile(id)]);
+    await Promise.all([reconcileLater(id), reconcile(id)]);
 
     expect(fakes.deleteChannels).toHaveBeenCalledTimes(2);
     expect((await rowOf(id)).purgedAt).toBeNull();
@@ -356,7 +408,7 @@ describe("a pair that books again", () => {
       await bookAgain(dm);
       const channel = newChannel(dm.cid);
 
-      await reconcile(dm.id);
+      await reconcileLater(dm.id);
       expect(channel.create).not.toHaveBeenCalled();
       expect((await rowOf(dm.id)).purgedAt).toBeNull();
 
@@ -371,6 +423,51 @@ describe("a pair that books again", () => {
       });
     },
   );
+
+  it("keeps its old chat closed while the latest delete may still land, though Stream shows the channel", async () => {
+    const dm = await expiredDm();
+    mockStream.inFlight = [];
+    await reconcile(dm.id);
+    // A second attempt starts the wait again.
+    await reconcileLater(dm.id);
+    expect(mockStream.inFlight).toHaveLength(2);
+    await bookAgain(dm);
+
+    await reconcile(dm.id);
+
+    expect(mockStream.live.has(dm.cid)).toBe(true);
+    expect(fakes.channels.get(dm.cid)!.data.frozen).toBe(true);
+    const waiting = await rowOf(dm.id);
+    expect(waiting.purgedAt).toBeNull();
+    expect(waiting.dueAt!.getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
+
+    // The delete lands late, on the closed chat, and is finished before the new one is made.
+    mockStream.inFlight.at(-1)!();
+    mockStream.inFlight = null;
+    const channel = newChannel(dm.cid);
+    await reconcileLater(dm.id);
+    expect(channel.create).not.toHaveBeenCalled();
+    endTask(taskIds().at(-1)!, "completed");
+    await reconcile(dm.id);
+    expect(channel.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("gets its old chat back once a delete that never landed no longer can", async () => {
+    const dm = await expiredDm();
+    mockStream.inFlight = [];
+    await reconcile(dm.id);
+    await bookAgain(dm);
+
+    await reconcileLater(dm.id);
+
+    expect(fakes.channels.get(dm.cid)!.data.frozen).toBe(false);
+    await expect(rowOf(dm.id)).resolves.toMatchObject({
+      purgedAt: null,
+      purgeStartedAt: null,
+      frozenReason: null,
+      dirtyAt: null,
+    });
+  });
 
   it("gets a new chat after the old one was recorded deleted", async () => {
     const dm = await expiredDm();

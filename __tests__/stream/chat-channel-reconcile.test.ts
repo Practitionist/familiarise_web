@@ -441,7 +441,7 @@ describe("a delete Stream reports failed", () => {
     expect(reporter.flush).toHaveBeenCalledTimes(1);
     expect(mockSentry).not.toHaveBeenCalled();
     expect(result).toMatchObject({ rowsFailed: 2, channelsPurged: 0 });
-    expect(mockDeleteChannels).not.toHaveBeenCalled();
+    expect(mockDeleteChannels).toHaveBeenCalledTimes(2);
   });
 });
 

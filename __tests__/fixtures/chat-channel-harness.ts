@@ -48,11 +48,12 @@ export const fakes = {
 
 /** The locked row as the run's own writes left it. */
 export function lockedRow(id: unknown, revision = 3) {
+  const read = worldRows.find((r) => r.id === id);
   const row = {
     revision,
-    purgedAt: null as Date | null,
-    purgeStartedAt: null as Date | null,
-    purgeTaskId: null as string | null,
+    purgedAt: (read?.purgedAt ?? null) as Date | null,
+    purgeStartedAt: (read?.purgeStartedAt ?? null) as Date | null,
+    purgeTaskId: (read?.purgeTaskId ?? null) as string | null,
   };
   for (const [{ where, data }] of fakes.rows.updateMany.mock.calls) {
     if (where.id !== id) continue;
@@ -150,12 +151,15 @@ export function desired(
   };
 }
 
+let worldRows: ReturnType<typeof record>[] = [];
+
 /** Rows the job reads, the state each should reach, and the channels Stream holds. */
 export function world(
   rows: ReturnType<typeof record>[],
   states: Record<string, DesiredChatChannelState>,
   found: FakeChannel[],
 ) {
+  worldRows = rows;
   fakes.channels.clear();
   for (const c of found) fakes.channels.set(c.cid, c);
   fakes.rows.findMany.mockResolvedValue(rows);
