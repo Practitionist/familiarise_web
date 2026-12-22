@@ -28,9 +28,11 @@ jest.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
 }));
 
+import { getStreamVideoClient } from "../../lib/stream-client";
 import {
+  backfillCallMemberRole,
   iterateOpenCalls,
-  anyOpenCallMemberHolds,
+  openCallMembersCanJoin,
   OpenCallScanTruncatedError,
 } from "../../scripts/stream/backfill-call-member-role";
 import { CALL_MEMBER_ROLE } from "../../lib/stream/call-cid";
@@ -106,7 +108,7 @@ describe("open-call scan window", () => {
     mockQueryCalls.mockResolvedValue(page(3));
     const since = new Date("2026-10-11T00:00:00.000Z");
 
-    await anyOpenCallMemberHolds(client, CALL_MEMBER_ROLE, {
+    await openCallMembersCanJoin(client, {
       createdSince: since,
     });
 
@@ -127,7 +129,7 @@ describe("open-call scan window", () => {
   });
 });
 
-describe("anyOpenCallMemberHolds", () => {
+describe("openCallMembersCanJoin", () => {
   it("reports the members missing the role, with their calls", async () => {
     mockQueryCalls.mockResolvedValue(page(2));
     mockQueryMembers
@@ -140,22 +142,48 @@ describe("anyOpenCallMemberHolds", () => {
         next: undefined,
       });
 
-    const scan = await anyOpenCallMemberHolds(client, CALL_MEMBER_ROLE);
+    const scan = await openCallMembersCanJoin(client);
 
     // A PARTIAL roster is a refusal: the write makes this role the only thing
     // that admits anyone, so one uncovered member is one lockout.
     expect(scan.callsScanned).toBe(2);
     expect(scan.membersMissingRole).toBe(1);
-    expect(scan.found).toBe(false);
+    expect(scan.allCanJoin).toBe(false);
     expect(scan.callsWithUncoveredMembers).toContain("slot-1");
+  });
+
+  it("the backfill leaves a viewer, a host and a co-presenter in their role and repairs only a role that cannot join", async () => {
+    const mockUpdateCallMembers = jest.fn();
+    jest.mocked(getStreamVideoClient).mockReturnValue({
+      video: {
+        ...client.video,
+        call: () => ({
+          queryMembers: mockQueryMembers,
+          updateCallMembers: mockUpdateCallMembers,
+        }),
+      },
+    } as unknown as Client);
+    mockQueryCalls.mockResolvedValue(page(1));
+    mockQueryMembers.mockResolvedValue({
+      members: ["viewer", "host", "co_presenter", "user"].map((role) => ({
+        user_id: role,
+        role,
+      })),
+    });
+
+    await backfillCallMemberRole({ apply: true });
+
+    expect(mockUpdateCallMembers.mock.calls).toEqual([
+      [{ update_members: [{ user_id: "user", role: CALL_MEMBER_ROLE }] }],
+    ]);
   });
 
   it("passes only when EVERY member is covered", async () => {
     mockQueryCalls.mockResolvedValue(page(2));
 
-    const scan = await anyOpenCallMemberHolds(client, CALL_MEMBER_ROLE);
+    const scan = await openCallMembersCanJoin(client);
 
-    expect(scan.found).toBe(true);
+    expect(scan.allCanJoin).toBe(true);
     expect(scan.membersMissingRole).toBe(0);
   });
 });
