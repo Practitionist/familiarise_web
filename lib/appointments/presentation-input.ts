@@ -131,6 +131,7 @@ export type LifecycleRows = {
     | (Requested & {
         /** #1766 — the frozen entitlement; a read without it falls back to the plan. */
         sessionsTotal?: number | null;
+        sessionsRefunded?: number | null;
         mentorshipPlan?: (Priced & { totalSessions: number }) | null;
       })
     | null;
@@ -217,6 +218,7 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
         sessionsTotal: a.mentorship.sessionsTotal ?? null,
         mentorshipPlan: p,
       }),
+      sessionsRefunded: a.mentorship.sessionsRefunded ?? 0,
     };
   }
   const p =

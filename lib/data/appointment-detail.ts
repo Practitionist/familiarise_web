@@ -280,6 +280,8 @@ async function loadAppointmentDetail(appointmentId: string) {
           expiresAt: true,
           initiatorRole: true,
           initiatedById: true,
+          // A whole-booking move parks a sold plan at PENDING; progress still counts it sold.
+          originStatus: true,
           proposedTimes: {
             orderBy: { startsAt: "asc" },
             select: { startsAt: true, endsAt: true },

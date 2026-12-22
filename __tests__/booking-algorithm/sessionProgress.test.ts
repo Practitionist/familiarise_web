@@ -92,6 +92,7 @@ describe("calculateSessionProgress with the subscription's entitlement", () => {
     const group = {
       ...base,
       mentorship: {
+        status: "APPROVED",
         sessionsTotal: 12,
         schedulingPeriodStartsAt: new Date("2025-05-01T00:00:00Z"),
         schedulingTimezone: "UTC",
