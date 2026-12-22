@@ -1,7 +1,7 @@
 "use client";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { format } from "date-fns";
+import { format, formatDuration, intervalToDuration } from "date-fns";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Attachment,
@@ -20,6 +20,7 @@ import {
   FlagIcon,
   ShieldCheckIcon,
 } from "lucide-react";
+import { z } from "zod";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -54,6 +55,34 @@ import { SystemMessage } from "./SystemMessage";
 import { LEGACY_BOOKING_CONTEXT_USER_ID } from "@/lib/stream/system-users";
 import { BOOKING_TAG_FIELD } from "@/lib/stream/booking-tag";
 import { MessageBookingTag } from "./BookingTag";
+
+/** Seconds on the channel type; 0 or absent means no limit. */
+const messageWindowsSchema = z.object({
+  message_edit_window: z.number().int().nonnegative().default(0),
+  message_delete_window: z.number().int().nonnegative().default(0),
+});
+/** Stream's refusal of an edit or delete after the window. */
+const windowClosedError = z.object({ code: z.literal(142) });
+
+/** True until `deadline` (epoch ms, null for none), re-rendering when it passes. */
+function useBeforeDeadline(deadline: number | null): boolean {
+  const [passed, setPassed] = useState<number | null>(null);
+  const open =
+    deadline === null || (passed !== deadline && Date.now() < deadline);
+  useEffect(() => {
+    if (deadline === null || !open) return;
+    const timer = setTimeout(() => setPassed(deadline), deadline - Date.now());
+    return () => clearTimeout(timer);
+  }, [deadline, open]);
+  return open;
+}
+
+function windowSentence(seconds: number): string {
+  const length = formatDuration(
+    intervalToDuration({ start: 0, end: seconds * 1000 }),
+  );
+  return `Messages can be changed for ${length} after sending`;
+}
 
 export const CustomMessage = () => {
   const { message, handleRetry } = useMessageContext();
@@ -98,6 +127,25 @@ export const CustomMessage = () => {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [actionsOpen]);
+
+  const windows = messageWindowsSchema.safeParse(channel?.getConfig() ?? {});
+  const editWindow = windows.data?.message_edit_window ?? 0;
+  // Stream exempts a holder of delete-any-message from the delete window.
+  const deleteWindow = channel?.data?.own_capabilities?.includes(
+    "delete-any-message",
+  )
+    ? 0
+    : (windows.data?.message_delete_window ?? 0);
+  const sentAt =
+    isMyMessage && message.created_at
+      ? new Date(message.created_at).getTime()
+      : null;
+  const canEdit = useBeforeDeadline(
+    sentAt && editWindow ? sentAt + editWindow * 1000 : null,
+  );
+  const canDelete = useBeforeDeadline(
+    sentAt && deleteWindow ? sentAt + deleteWindow * 1000 : null,
+  );
 
   // Map Stream reaction types to actual emoji characters
   const reactionTypeToEmoji: Record<string, string> = {
@@ -183,6 +231,27 @@ export const CustomMessage = () => {
     setEditText(message.text || "");
   };
 
+  const explainFailure = (
+    error: unknown,
+    action: "edit" | "delete",
+    seconds: number,
+  ) => {
+    const late = windowClosedError.safeParse(error).success;
+    const tooLate = seconds
+      ? `${windowSentence(seconds)}.`
+      : "It is too long since this message was sent.";
+    toast({
+      title: late
+        ? `Too late to ${action}`
+        : `${action === "edit" ? "Edit" : "Delete"} failed`,
+      description: late
+        ? tooLate
+        : `Could not ${action} the message. Please try again.`,
+      variant: "destructive",
+    });
+    return late;
+  };
+
   const handleEditSave = async () => {
     if (!client || !editText.trim()) return;
     try {
@@ -191,12 +260,9 @@ export const CustomMessage = () => {
         text: editText,
       });
       setIsEditing(false);
-    } catch {
-      toast({
-        title: "Edit failed",
-        description: "Could not edit the message. Please try again.",
-        variant: "destructive",
-      });
+    } catch (error) {
+      // A late edit can never succeed, so the editor closes on the sent text.
+      if (explainFailure(error, "edit", editWindow)) handleEditCancel();
     }
   };
 
@@ -213,12 +279,8 @@ export const CustomMessage = () => {
     if (!client) return;
     try {
       await client.deleteMessage(message.id);
-    } catch {
-      toast({
-        title: "Delete failed",
-        description: "Could not delete the message. Please try again.",
-        variant: "destructive",
-      });
+    } catch (error) {
+      explainFailure(error, "delete", deleteWindow);
     }
     setShowDeleteDialog(false);
   };
@@ -370,17 +432,26 @@ export const CustomMessage = () => {
           <DropdownMenuContent align="end" className="min-w-[140px]">
             {isMyMessage ? (
               <>
-                <DropdownMenuItem onSelect={handleEditClick}>
-                  <EditIcon className="mr-2 h-4 w-4" />
-                  Edit
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={handleDeleteClick}
-                  className="text-destructive focus:text-destructive"
-                >
-                  <Trash2Icon className="mr-2 h-4 w-4" />
-                  Delete
-                </DropdownMenuItem>
+                {canEdit && (
+                  <DropdownMenuItem onSelect={handleEditClick}>
+                    <EditIcon className="mr-2 h-4 w-4" />
+                    Edit
+                  </DropdownMenuItem>
+                )}
+                {canDelete && (
+                  <DropdownMenuItem
+                    onSelect={handleDeleteClick}
+                    className="text-destructive focus:text-destructive"
+                  >
+                    <Trash2Icon className="mr-2 h-4 w-4" />
+                    Delete
+                  </DropdownMenuItem>
+                )}
+                {!canEdit && !canDelete && (
+                  <DropdownMenuItem disabled className="max-w-[220px]">
+                    {windowSentence(Math.max(editWindow, deleteWindow))}
+                  </DropdownMenuItem>
+                )}
               </>
             ) : (
               <DropdownMenuItem
@@ -529,6 +600,7 @@ export const CustomMessage = () => {
           {isEditing ? (
             <div className="flex flex-col gap-2">
               <Input
+                aria-label="Edit message"
                 value={editText}
                 onChange={(e) => setEditText(e.target.value)}
                 className={`w-full min-w-[200px] ${isMyMessage ? "bg-primary-foreground/10 text-primary-foreground placeholder:text-primary-foreground/60 border-primary-foreground/30" : "bg-background text-foreground"}`}
@@ -604,6 +676,7 @@ export const CustomMessage = () => {
           <div
             className={`text-xs mt-1 text-right ${isMyMessage ? "text-primary-foreground/80" : "text-muted-foreground"}`}
           >
+            {message.message_text_updated_at && "Edited · "}
             {message.created_at && format(new Date(message.created_at), "p")}
           </div>
 
@@ -642,8 +715,9 @@ export const CustomMessage = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Message</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete this message? This action cannot
-              be undone.
+              Others in this chat will see “This message was deleted”. Our
+              support team can still read it if it is part of a report or a
+              support case. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

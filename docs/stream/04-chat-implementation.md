@@ -151,10 +151,8 @@ same context are one conversation. A personal booking and an org-funded one are
 two, because ADR 19 splits dashboards by org-ness and a single thread cannot
 live in both.
 
-`dm_consultant_user_id` is what decides moderation: `createChannel` grants
-`channel_moderator` to that user. A DM created without it — the peer path — gets
-no moderator at all, deliberately, so a consultee cannot mute or remove the
-consultant.
+A DM has no moderator: both people are plain members, so neither can remove or
+rewrite the other's messages.
 
 ### Who may open one
 
@@ -330,6 +328,20 @@ Message custom fields are written by the sender's browser, so a member could put
 - It answers only when the DM's two human members (Familiarise Support and the retired booking-card user are ignored) are the caller and one other person, `resolveVerifiedBookingContextTitle` confirms both are parties to the appointment (consultee, consultant, or an accepted presenter collaborator on a webinar or class), and `isDmChannelIdEligible` confirms the DM is one the pair may open under the open route's org-scope rules.
 - The next session is the earliest live, non-tentative occurrence that has not ended (`pickSessionAnchor` in `lib/stream/booking-tag.ts`); with none left it is the latest one.
 - `MessageBookingTag` renders a message's tag only from that response, through react-query keyed on `(appointmentId, cid)`. It reads nothing else from the message and has no Get help link. Old server-posted cards are left out of the message list (`withoutLegacyBookingCards` in `lib/stream/system-users.ts`), so a DM holding only those shows the normal empty state.
+
+### Editing and deleting messages
+
+A person can change or remove their own message for 15 minutes after sending it, and never anyone else's words. The windows live on the Stream channel types (`message_edit_window` and `message_delete_window`, from `TARGET_CHAT_MESSAGE_WINDOWS`); Stream enforces them and `CustomMessage` mirrors them from the channel config, where 0 or absent means no limit.
+
+| Who                                                                                                  | Own messages                         | Others' messages                                         |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------- |
+| Learner, or host in a DM; collaborators who are plain members                                        | Edit and delete for 15 minutes       | Report                                                   |
+| `channel_moderator` (host, co-host, co-instructor, moderator, or the plan owner in a plan team chat) | Edit for 15 minutes; delete any time | Stream allows delete (no button in the chat UI); no edit |
+| Organisation owner, maintainer or member                                                             | As their role in that chat           | As that role                                             |
+
+- The menu drops **Edit** and **Delete** when their window closes, even while open, and shows a disabled line naming the window if neither is left. A refused late edit or delete (Stream code 142) closes the editor on the sent text and says it is too late.
+- An edited message shows **Edited** beside its time, to both sides.
+- A delete is soft: others see "This message was deleted", and the support transcript can still read the text ([support chat access](../support/06-chat-access-and-intervention.md)). Stream keeps no earlier versions of an edit on our plan; the transcript marks the message **Edited**.
 
 ### Message actions, dates and previews
 
