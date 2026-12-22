@@ -303,7 +303,7 @@ The fallback, a ticker job calling `unread_counts_batch` for users with recent b
 
 - The unread count is derived from the last five messages (new messages since the recipient's own latest one), because the event carries no unread count; the digest shows "5+" when all five are new.
 - A user who wants appointment notices but no chat digest cannot separate the two until a dedicated preference column exists.
-- Turning the feature on is an owner action: `npx tsx scripts/stream/ensure.ts --apply --routes-are-deployed` for the reminder settings and `NEXT_PUBLIC_APP_URL=https://familiarisenow.com npx tsx scripts/stream/ensure-webhook-subscription.ts --apply` for the chat hook, after the handler is deployed.
+- Turning the feature on is an owner action: `npx tsx scripts/stream/ensure.ts --apply --additive` for the reminder settings and `NEXT_PUBLIC_APP_URL=https://familiarisenow.com npx tsx scripts/stream/ensure-webhook-subscription.ts --apply` for the chat hook, after the handler is deployed.
 
 ---
 
