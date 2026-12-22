@@ -27,4 +27,4 @@ Novu's guide for Novu Framework syncs from a GitHub Actions workflow on pushes, 
 
 ## Consequences
 
-The owner creates two GitHub environments once. A dashboard edit is reported and overwritten, not prevented. A template must tolerate a payload that lacks its newest field, because old and new code overlap at a release.
+The owner creates two GitHub environments once. A dashboard edit is reported and overwritten, not prevented. A template must tolerate a payload that lacks its newest field, because old and new code overlap at a release. A release can publish before the sync is approved. A bell for a new family then waits on the relay's retry ladder, about 10 h 35 min. A known limit is a new event in an existing family: Novu accepts it with no text and no retry helps, so approve at once or ship the template one release earlier.

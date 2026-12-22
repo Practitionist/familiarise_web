@@ -46,9 +46,12 @@ A retirement cannot be undone and the preview cannot show it, so the run writes 
 Old and new code can both be running while the templates change, and bells staged before the deploy are sent after it. Two rules follow:
 
 - **A template must still read well when the new field is missing.** Guard a new field with `{% if payload.x %}` and keep the old wording in the other branch. Add a branch for a new event freely; old code never sends it. Do not remove a branch or a field in the release that stops sending it; remove it in the next one. Nothing checks this, so check it in review.
-- **The templates go first, straight after DB Migrate.** Approve [DB Migrate](../deployment/README.md) (if the release has one), then approve Novu Sync without waiting for the site build. If the new code is live before the sync, a new event has no text in Novu and its bell is lost, and a new family is refused and dead-lettered.
+- **The templates go first, straight after DB Migrate.** Approve [DB Migrate](../deployment/README.md) (if the release has one), then approve Novu Sync without waiting for the site build.
 
-The push to `prod` starts Netlify and this workflow together. A release with no migration can therefore publish before you approve, so approve at once when a release adds an event or a family.
+The push to `prod` starts Netlify and this workflow together, so the new code can be live before the sync. What that costs depends on what the release adds:
+
+- **A new family:** Novu refuses the bell, and the relay keeps retrying it. It is sent once the sync is approved, unless that takes longer than the retry ladder, about 10 h 35 min from the first retry; then it is dead-lettered and nothing replays it.
+- **Known limit, a new event in an existing family:** Novu accepts the bell and it has no text, so no retry can help and that bell is lost. Approve at once, or ship the template one release before the code that sends the event.
 
 If a change cannot follow the first rule, ship the tolerant template in one release and the code in the next.
 
