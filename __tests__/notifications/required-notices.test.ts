@@ -250,10 +250,10 @@ describe("credit-funded refunds keep their cause", () => {
 
 describe("refund wording", () => {
   it("a refund still pending has started; only a settled one is on its way", () => {
-    expect(refundNoticeText(50_000, "INR", true)).toBe(
+    expect(refundNoticeText(50_000, "INR", true, "GATEWAY")).toBe(
       "Your ₹500.00 refund has started and usually reaches you in 5–7 working days.",
     );
-    expect(refundNoticeText(50_000, "INR", false)).toBe(
+    expect(refundNoticeText(50_000, "INR", false, "GATEWAY")).toBe(
       "A refund of ₹500.00 is on its way",
     );
   });

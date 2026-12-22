@@ -535,8 +535,9 @@ SSO, or change org status. It is intentionally “operator blind”: a numeric r
 
 Removing a member first queries obligations. Active program assignments and upcoming sessions or unsettled money can block ordinary removal. An
 OWNER may use the force path after the UI asks them to confirm the member email; live assignments are closed/canceled and the audit row records
-the forced action and what obligations it overrode. Removal changes status to `REMOVED`; it preserves the row and the user's personal profile.
-SUSPENDED members keep already booked sessions and can see their own allowed past/upcoming org context, but cannot start normal new work.
+the forced action and what obligations it overrode. No role forces past sessions an expert still hosts on the organization's plans: those
+bookings are cancelled or finished first, for a suspension too, and the expert's plans there then come off sale. Removal changes status to `REMOVED`; it preserves the row and the user's personal profile.
+SUSPENDED learners keep already booked sessions, and suspended members can see their own allowed past/upcoming org context, but cannot start normal new work.
 `ERASED` is a privacy tombstone state; erasure scrubs identifiers while maintaining the financial/audit trail.
 
 The membership guard, role transition helper, invitation acceptance route, and membership PATCH route are the enforcement points. The UX copy and

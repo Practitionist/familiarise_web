@@ -174,14 +174,18 @@ into `ACTIVE` for a `PENDING` row. The members PATCH refuses `PENDING` to
 The transition from `ACTIVE` to `SUSPENDED` is triggered by an operator suspending
 the member. The reverse, `SUSPENDED` back to `ACTIVE`, is an
 operator reactivation. While suspended, the member's role is inert and the API
-returns a 403.
+returns a 403. An expert who still hosts open bookings on the organization's plans
+cannot be suspended (`409 EXPERT_HOSTS_SESSIONS`). The suspension takes their plans
+there off sale, and the reactivation puts those plans back.
 
 The transition to `REMOVED` is triggered by an operator removing the member, and it
 can be reached from either `ACTIVE` or `SUSPENDED`. DELETE and a PATCH to
 `REMOVED` share one removal path (`lib/enterprise/member-removal.ts`), which
 refuses a non-OWNER with `MEMBER_HAS_OBLIGATIONS` while the member has upcoming
 org sessions, live program seats or money still moving at this organization,
-and lets an OWNER force the removal. Removing a member mid-cycle is what cascades
+and lets an OWNER force the removal. Nobody forces past sessions an expert still
+hosts on the organization's plans (`EXPERT_HOSTS_SESSIONS`, `lib/enterprise/hosted-sessions.ts`).
+Removing a member mid-cycle is what cascades
 the member's `ACTIVE` program assignments to `CANCELLED` (see the
 `AssignmentStatus` section below). A free claim of an organisation-only digital
 product holds the claimer's `ACTIVE` membership row until it commits, so a removal

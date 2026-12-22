@@ -13,7 +13,7 @@ The repository is public on purpose. Standard GitHub-hosted runners are free in 
 
 | Job           | Runs                                                                   |
 | ------------- | ---------------------------------------------------------------------- |
-| `changes`     | Always. Decides whether this is code and needs the database tier.      |
+| `changes`     | Always. Picks the base, whether this is code and needs the database.   |
 | `docs-guards` | Docs-only changes. The suites that read docs, hooks or prompts.        |
 | `guards`      | Code. Lint, format, static guards, migration lock-risk lint.           |
 | `typecheck`   | Code. Cold `tsc --noEmit`.                                             |
@@ -24,7 +24,9 @@ The repository is public on purpose. Standard GitHub-hosted runners are free in 
 
 - The database tier runs for changes under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the jest, TypeScript and package config, the workflow and its composite actions. The database suites import most of `lib/` and `utils/`, so a narrower list would let a change that breaks them pass.
 - The workflow has no path filter, so the required check reports on every pull request. A change only under `docs/`, `.claude/`, `prompts/` or in `.md` files is docs-only, except the required-secrets manifest.
-- A push to `dev` is never cancelled; only superseded pull-request runs are.
+- A newer push to `dev` cancels the queued or running CI run of the push before it, as a newer commit does on a pull request. Runs on `staging` and `prod`, and every other workflow (DB Migrate, deploys), are not cancelled. A manual or re-run `dev` run has its own group.
+- So a push to `dev` compares with the last `dev` commit whose push run succeeded, not with its own predecessor (`scripts/ci/last-green-base.sh`, which needs `actions: read`). That range picks the jobs, the files that are linted and the base of the migration history gate, so a docs-only push cannot hide untested code. When no such commit can be found or read, everything runs and the history gate compares with the previous tip.
+- While merges arrive faster than a run finishes, `dev` gets no finished run; the next one covers them all.
 - One jest worker per database. Shards never share one.
 - A shard is meant to finish in under 10 minutes. Add a shard when one gets close.
 - A pull request runs at most 8 jobs at once, 9 on a release run. The account limit is 20 on Free, 40 on Pro and 60 on Team.
@@ -49,4 +51,5 @@ Minutes are billed again and the runner halves. Set the Actions budget with stop
 
 - [CI on GitHub-hosted runners with cuts](2026-10-31-ci-on-github-hosted-with-cuts.md): one `checks` job on changed files and a spend cap.
 - [CI before and at launch](2026-11-07-ci-before-and-at-launch.md): CI off before launch and rejection of a public repository.
+- Every push to `dev` keeping its own run, so that old commits queued ahead of pull requests.
 - The `db-reset` pull request label and the rehearsal database secrets: no job reads them.

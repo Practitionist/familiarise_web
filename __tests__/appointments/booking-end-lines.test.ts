@@ -130,3 +130,46 @@ describe("a cancelled booking's reason line", () => {
     ).toBe("Cancelled by Daniel Brown on 12 Nov.");
   });
 });
+
+describe("a refunded booking's reason line", () => {
+  const refunded = (
+    by: "CONSULTANT" | "REQUESTER" | null,
+    viewer: "LEARNER" | "EXPERT",
+  ) =>
+    bookingStatus(
+      {
+        kind: "CONSULTATION",
+        status: "CANCELLED",
+        refunded: {
+          paise: 50_000,
+          currency: "INR",
+          at: new Date("2026-11-13T10:00:00Z"),
+        },
+        history: [
+          {
+            fromStatus: "APPROVED",
+            toStatus: "CANCELLED",
+            by,
+            createdAt: new Date("2026-11-12T10:00:00Z"),
+          },
+        ],
+        names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
+      },
+      viewer,
+      { now: NOW, zone: "UTC" },
+    );
+
+  it.each([
+    ["CONSULTANT", "LEARNER", "Cancelled by Lauren Anderson on 12 Nov."],
+    ["CONSULTANT", "EXPERT", "Cancelled by you on 12 Nov."],
+    ["REQUESTER", "LEARNER", "Cancelled by you on 12 Nov."],
+    [null, "LEARNER", "Cancelled on 12 Nov."],
+  ] as const)(
+    "names who cancelled before the refund (%s, read by %s)",
+    (by, viewer, who) => {
+      const status = refunded(by, viewer);
+      expect(status.label).toBe("Refunded");
+      expect(status.line).toBe(`${who} ₹500.00 refunded on 13 Nov.`);
+    },
+  );
+});

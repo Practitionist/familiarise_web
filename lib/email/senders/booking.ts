@@ -105,7 +105,7 @@ function serviceSpec(
 }
 
 export function refundOnItsWay(amountPaise: number, currency: string): string {
-  return refundNoticeText(amountPaise, currency, false);
+  return refundNoticeText(amountPaise, currency, false, "GATEWAY");
 }
 
 function humanType(appointmentType: string): string {
@@ -1383,6 +1383,12 @@ function buildDocumentAndRecordingEmail(args: DocumentAndRecordingEmailArgs): {
 
 export const stageDocumentAndRecordingEmail =
   defineLifecycleStager<DocumentAndRecordingEmailArgs>(
+    buildDocumentAndRecordingEmail,
+  );
+
+/** The before-the-transaction half of {@link stageDocumentAndRecordingEmail}. */
+export const prepareDocumentAndRecordingEmail =
+  defineLifecyclePreparer<DocumentAndRecordingEmailArgs>(
     buildDocumentAndRecordingEmail,
   );
 

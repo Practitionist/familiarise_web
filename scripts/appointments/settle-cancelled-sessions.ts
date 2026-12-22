@@ -103,7 +103,10 @@ import { reportSentryError } from "@/lib/observability/report";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  isFreeCreditIntent,
+  REFUND_RETURNED_TO,
+} from "@/lib/payments/funding-rail";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -723,6 +726,7 @@ async function refundAndTell(
     );
     const dashboardUrl = goHref("client", "appointments");
     // A refund still settling at the gateway has started; only a settled one is on its way.
+    const returnedTo = REFUND_RETURNED_TO[refund.rail];
     const pending = refund.status === "PENDING";
     // A refund the host caused reaches the seat whatever their switches say.
     const hostCaused = refundNoticeKind(args.reason) !== null;
@@ -736,6 +740,7 @@ async function refundAndTell(
           // The seat holder is always a consultee.
           dashboardUrl,
           ...(pending ? { refundStarted: true } : {}),
+          returnedTo,
         },
         dedupeKey: args.dedupeKey,
         ...(hostCaused ? { required: "CLASS_SESSION_REFUNDED" as const } : {}),
@@ -751,6 +756,7 @@ async function refundAndTell(
           refund.amountRefundedPaise,
           SETTLEMENT_CURRENCY,
           pending,
+          refund.rail,
         ),
         refundUserIds: [payment.userId],
         ...(hostCaused ? { requiredFor: [payment.userId] } : {}),

@@ -30,7 +30,9 @@ import {
 } from "@/lib/email/send-report";
 import {
   EmailSendingStoppedError,
+  mayProbeMonth,
   readSendingState,
+  reserveCloses,
   stopActive,
   stopOf,
   stoppedByOf,
@@ -428,8 +430,11 @@ export async function runCampaignTick(
     const stop = stopOf(state, now);
     if (stop && stopActive(stop, now)) {
       run.result.stoppedBy = stoppedByOf(stop.reason);
-    } else if (state && tierHold("CAMPAIGN", usageOf(state, now), now)) {
-      run.result.reserved = true;
+    } else if (state) {
+      const hold = tierHold("CAMPAIGN", usageOf(state, now), now);
+      // Past an elapsed stop, or an hour after the month's last count, one message may ask; its own gate claims that.
+      const mayAsk = stop !== null || mayProbeMonth(state, now);
+      run.result.reserved = reserveCloses(hold, mayAsk);
     }
     const claim =
       mayClaim && run.result.stoppedBy === null && !run.result.reserved;

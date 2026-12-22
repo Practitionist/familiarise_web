@@ -59,6 +59,23 @@ it("keeps a capture parked 401 days ago listed for an operator after the event p
   ).not.toBeNull();
 });
 
+it("keeps what a plan's cancel priced 401 days ago, which an outage found later is paid against", async () => {
+  const quote = await prisma.systemEvent.create({
+    data: {
+      category: "BOOKING",
+      message: "Database tier plan cancel",
+      correlationId: `plan-cancel-quote:${randomUUID()}`,
+      createdAt: daysAgo(401),
+    },
+  });
+
+  await pruneSystemEvents({ limit: 500 });
+
+  expect(
+    await prisma.systemEvent.findUnique({ where: { id: quote.id } }),
+  ).not.toBeNull();
+});
+
 it("keeps a row-failure report Sentry never accepted, however old, and prunes a sent one", async () => {
   const key = randomUUID();
   const finding = (category: string) =>

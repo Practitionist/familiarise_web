@@ -305,7 +305,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
           row.appointment?.organization?.name,
         ),
         paymentId: paymentResult.paymentId,
-        appointmentId: row.appointment?.id ?? row.id,
+        appointmentId: row.appointment?.id,
         amount: paymentResult.amountPaise,
         currency: SETTLEMENT_CURRENCY,
         consultantName,

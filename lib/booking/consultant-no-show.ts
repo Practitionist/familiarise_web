@@ -28,6 +28,10 @@ import {
 } from "@/lib/email";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
+  fundingRailForIntent,
+  type FundingRail,
+} from "@/lib/payments/funding-rail";
+import {
   driveRefundOwed,
   stampOwedOrHeld,
   type OwedRefundAlreadyHeld,
@@ -595,6 +599,8 @@ type NoShowRefundNotice = {
   refundedPaise: number;
   /** Still settling at the gateway: the cancellation says it started, and its settlement announces it. */
   pending: boolean;
+  /** Where the money went back to, which the cancellation line names. */
+  rail: FundingRail;
   /** What no settle path announces: a gateway refund answered with no settlement status. */
   unannouncedPaise: number;
 };
@@ -602,8 +608,17 @@ type NoShowRefundNotice = {
 const NO_REFUND: NoShowRefundNotice = {
   refundedPaise: 0,
   pending: false,
+  rail: "GATEWAY",
   unannouncedPaise: 0,
 };
+
+async function railOfPayment(paymentId: string): Promise<FundingRail> {
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: { paymentIntent: true },
+  });
+  return fundingRailForIntent(payment?.paymentIntent);
+}
 
 /**
  * Drives a full refund a no-show stamped, through the booking front door so
@@ -619,7 +634,9 @@ async function driveNoShowRefund(
   const claim = { consultationId, payment: { id: marker.paymentId } };
   const outcome = await driveRefundOwed(marker);
   if (outcome.kind === "refunded" || outcome.kind === "replayed") {
-    const { amountRefundedPaise, rail, status } = outcome.refund;
+    const { amountRefundedPaise, status } = outcome.refund;
+    // A replayed refund carries no rail; the payment's own intent says where it went.
+    const rail = outcome.refund.rail ?? (await railOfPayment(marker.paymentId));
     // A settled refund was announced by its settle; a PENDING one is announced when it settles.
     const unannounced =
       outcome.kind === "refunded" && rail === "GATEWAY" && !status;
@@ -627,6 +644,7 @@ async function driveNoShowRefund(
       succeeded: true,
       refundedPaise: amountRefundedPaise,
       pending: status === "PENDING",
+      rail,
       unannouncedPaise: unannounced ? amountRefundedPaise : 0,
     };
   }
@@ -687,7 +705,12 @@ async function notifyNoShowParties(
       reason: "Consultant did not attend the scheduled session.",
       refundText:
         refundedPaise > 0
-          ? refundNoticeText(refundedPaise, SETTLEMENT_CURRENCY, refund.pending)
+          ? refundNoticeText(
+              refundedPaise,
+              SETTLEMENT_CURRENCY,
+              refund.pending,
+              refund.rail,
+            )
           : undefined,
       refundUserIds: [claim.consulteeUserId],
       dashboardUrl,

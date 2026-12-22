@@ -305,8 +305,10 @@ Booking writes commit mail rows, and a refused send or an erasure then updates
 many of them at once. Every transaction that writes more than one mail row takes
 them in this order: the account row (`EmailSendingStop`), then `EmailOutbox` rows
 in id order, then `EmailBatchOutbox` rows in id order. `lib/email/queue-lock.ts`
-holds the locking statements; a sending stop with its bulk hold, the release of
-held mail and the erasure's mail scrub call them before their first write.
+holds the locking statements. A refusal's own transaction takes only the account
+row and the refused row; the hold behind it and the release of held mail pass
+over a row another writer holds (`SKIP LOCKED`); the erasure's mail scrub waits
+for the person's rows.
 
 ## 7. Constraints Prisma cannot express live in SQL sidecars
 

@@ -1,9 +1,10 @@
 /**
  * The mentorship checkout names the item it buys only once the plan has loaded,
- * so the page's reads about that item are never sent for an empty plan id.
+ * so the page's reads about that item are never sent for an empty plan id. A
+ * buyer who already holds the plan is told so, not that the expert has no time.
  */
 import * as React from "react";
-import { renderHook, waitFor } from "@testing-library/react";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -11,6 +12,7 @@ jest.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
+import { NOT_PLACEABLE_MESSAGE } from "@/schemas/plan-feasibility";
 import { useSubscriptionCheckout } from "@/app/checkout/plans/adapters/use-subscription-checkout";
 
 const PLAN_ID = "0196f0a0-0000-7000-8000-000000000001";
@@ -71,4 +73,38 @@ it("names no item while the plan loads, then the loaded plan's id", async () => 
       renewsSubscriptionId: undefined,
     }),
   );
+});
+
+it("a buyer who holds the plan reads that, not that the expert has no free time", async () => {
+  const alreadyHeld =
+    "You already have this plan with 4 sessions left to schedule.";
+  global.fetch = jest.fn(
+    async (url: RequestInfo | URL) =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () =>
+          String(url).includes("/feasibility")
+            ? {
+                verdict: "tight",
+                firstWeekPlaceable: 0,
+                sessionsPerWeek: 1,
+                notice: null,
+                fullyBooked: false,
+                alreadyHeld,
+                zone: "Asia/Kolkata",
+                renewalStartsAt: null,
+              }
+            : plan,
+      }) as Response,
+  );
+  const { result } = renderHook(
+    () => useSubscriptionCheckout(PLAN_ID, { schedulingPeriodStartsAt: START }),
+    { wrapper: Wrapper },
+  );
+  await waitFor(() => expect(result.current.soldOut).toBe(true));
+  expect(result.current.soldOutLabel).toBe("You already have this plan");
+  render(<>{result.current.detailsBanner}</>);
+  expect(screen.getByRole("alert").textContent).toBe(alreadyHeld);
+  expect(screen.queryByText(NOT_PLACEABLE_MESSAGE)).toBeNull();
 });

@@ -2,7 +2,11 @@ import { BookingMode, ExpertVerificationStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
-import { expertNotVerifiedError } from "@/lib/booking/booking-rule-error";
+import {
+  expertNotVerifiedError,
+  planWithdrawnError,
+} from "@/lib/booking/booking-rule-error";
+import { mayDeliverPlan } from "@/lib/enterprise/membership-guards";
 import { isPublicExpertProfile } from "@/lib/profiles/public-profile";
 
 const StandingRowsSchema = z.array(
@@ -51,6 +55,23 @@ export async function assertExpertStandsInTx(
   return row;
 }
 
+/**
+ * Refuses a request or trial on an organisation's plan whose expert is not its
+ * active expert. It writes the membership instead of share-locking it: a removal
+ * waiting behind a mere lock would keep its old snapshot and miss this booking,
+ * while a write makes it retry. Call it before `assertExpertStandsInTx`.
+ */
+export async function holdOrgPlanHostInTx(
+  tx: Pick<Tx, "$executeRaw">,
+  plan: { organizationId: string | null; expertProfileId: string },
+  label: string,
+): Promise<void> {
+  if (!plan.organizationId) return;
+  const held =
+    await tx.$executeRaw`UPDATE "OrgMembership" SET "status" = "status" WHERE "organizationId" = ${plan.organizationId}::uuid AND "expertProfileId" = ${plan.expertProfileId}::uuid AND "status" = 'ACTIVE' AND "persona" = 'EXPERT'`;
+  if (held === 0) throw planWithdrawnError(label);
+}
+
 /** The refusal copy each checkout type answers with. */
 export const CHECKOUT_LABEL: Record<string, string> = {
   CONSULTATION: "This consultation",
@@ -68,10 +89,13 @@ function readPlanOwner(
   tx: PlanOwnerTx,
   appointmentType: string,
   planId: string,
-): Promise<{ expertProfileId: string | null } | null> {
+): Promise<{
+  expertProfileId: string | null;
+  organizationId: string | null;
+} | null> {
   const where = {
     where: { id: planId },
-    select: { expertProfileId: true },
+    select: { expertProfileId: true, organizationId: true },
   } as const;
   switch (appointmentType) {
     case "CONSULTATION":
@@ -87,7 +111,11 @@ function readPlanOwner(
   }
 }
 
-/** The plan's expert, re-read with the sale's write; an ownerless event plan has none. */
+/**
+ * The plan's expert, re-read with the sale's write; an ownerless event plan has
+ * none. The caller is Serializable, so a removal or suspension from the plan's
+ * organisation that crosses this read aborts one of the two.
+ */
 export async function assertPlanExpertStandsInTx(
   tx: Pick<
     Tx,
@@ -95,6 +123,7 @@ export async function assertPlanExpertStandsInTx(
     | "mentorshipPlan"
     | "webinarPlan"
     | "classPlan"
+    | "orgMembership"
     | "$queryRaw"
   >,
   appointmentType: string,
@@ -102,9 +131,9 @@ export async function assertPlanExpertStandsInTx(
 ): Promise<void> {
   const plan = await readPlanOwner(tx, appointmentType, planId);
   if (!plan?.expertProfileId) return;
-  await assertExpertStandsInTx(
-    tx,
-    plan.expertProfileId,
-    CHECKOUT_LABEL[appointmentType] ?? "This booking",
-  );
+  const label = CHECKOUT_LABEL[appointmentType] ?? "This booking";
+  if (!(await mayDeliverPlan(tx, plan, plan.expertProfileId))) {
+    throw planWithdrawnError(label);
+  }
+  await assertExpertStandsInTx(tx, plan.expertProfileId, label);
 }

@@ -691,6 +691,55 @@ describe("the sending quota", () => {
     expect(await statuses(campaignId)).toEqual(["SENT", "SENT", "SENT"]);
   });
 
+  it("tries one message an hour when the month's reset is unknown and nothing is staged, and goes on once its answer shows room", async () => {
+    const tag = randomUUID();
+    await Promise.all([1, 2, 3].map(() => subscribed(tag)));
+    const campaignId = await queued(tag, { mode: "all" });
+    const month = (at: Date) =>
+      recordQuotaUsage(
+        prisma,
+        {
+          read: false,
+          monthly: { used: 120 },
+          plan: { daily: null, monthly: 200, opsActionId: randomUUID() },
+        },
+        at,
+      );
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000);
+    const answer = (monthlyCount: number) =>
+      mockSend.mockResolvedValue({
+        data: { id: `re_${randomUUID()}` },
+        error: null,
+        headers: { "x-resend-monthly-quota": String(monthlyCount) },
+      });
+
+    await month(new Date());
+    answer(4);
+    expect((await runCampaignTick()).reserved).toBe(true);
+    expect(mockSend).not.toHaveBeenCalled();
+
+    // A known daily limit still holds, however old the month's count is.
+    await prisma.emailSendingStop.deleteMany();
+    await month(hoursAgo(2));
+    await recordQuotaUsage(
+      prisma,
+      {
+        read: false,
+        daily: { used: 60, resetsAt: nextMidnight(new Date()) },
+        plan: { daily: 100, monthly: 200, opsActionId: randomUUID() },
+      },
+      hoursAgo(2),
+    );
+    expect((await runCampaignTick()).reserved).toBe(true);
+    expect(mockSend).not.toHaveBeenCalled();
+
+    await prisma.emailSendingStop.deleteMany();
+    await month(hoursAgo(2));
+    expect((await runCampaignTick()).sent).toBe(3);
+    expect(await campaignStatus(campaignId)).toBe("FINISHED");
+  });
+
   it("sends nothing from the campaign step once the relay holds a campaign row", async () => {
     const tag = randomUUID();
     const member = await subscribed(tag);

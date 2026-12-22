@@ -80,8 +80,8 @@ describe("the buyer's doors", () => {
   it("a consultation checkout refuses it; a plan's first session does not", () => {
     const body = (appointmentType: string, start: Date) => ({
       appointmentType,
-      planId: "plan-1",
-      availabilityWindowWeeklyId: "w-1",
+      planId: "0196f0a0-0000-7000-8000-000000000001",
+      availabilityWindowWeeklyId: "0196f0a0-0000-7000-8000-000000000002",
       ...window(start),
     });
     expect(
