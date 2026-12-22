@@ -29,8 +29,10 @@ import {
   type OrgPayoutListItem,
 } from "@/lib/backoffice/money-list-schemas";
 import { payoutStatusBadge } from "@/lib/labels/session-labels";
+import { ORG_PAYOUT_PLATFORM_APPROVAL_RULE } from "@/lib/payments/payouts/payout-requirements";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
 
 type OrgPayoutRow = OrgPayoutListItem;
 
@@ -79,7 +81,7 @@ const COPY: Record<
     label: "Approve",
     title: "Co-approve this payout",
     description:
-      "The organisation has approved it; your approval lets the next payout run send it. You cannot co-approve a payout you created or approved for the organisation.",
+      "The organisation has approved it, and your approval lets the next payout run send it. You cannot approve it here if you approved it for the organisation, or created it as one of its members. A payout you started from the back office is yours to approve.",
     done: "Payout approved",
   },
   hold: {
@@ -201,6 +203,13 @@ const columns: ResponsiveColumn<OrgPayoutRow>[] = [
 
 type Acting = { row: OrgPayoutRow; action: Action };
 
+/** What a co-approval lets happen; hold and release move no money. */
+function approvalWarning({ row, action }: Acting): string | undefined {
+  if (action !== "approve") return undefined;
+  const amount = formatCurrencyAmount(row.amountPaise, row.currency);
+  return `The next payout run sends ${amount} to ${row.organization.name}'s bank account. Once sent, it cannot be taken back from here.`;
+}
+
 /** Row actions built outside render, so the table never remounts them. */
 function payoutActions(onAct: (acting: Acting) => void) {
   return function OrgPayoutAction(r: OrgPayoutRow) {
@@ -243,13 +252,16 @@ export function OrgPayoutsTab() {
     onDone: () => setActing(null),
   });
   const filtered = status !== DEFAULT_STATUS || orgFiltered;
+  const typed =
+    acting?.action === "approve"
+      ? typedWordFor(TYPED_CONFIRM_WORDS.approve, acting.row.amountPaise)
+      : undefined;
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        An organisation payout above ₹50,000, or created within 7 days of a
-        change to its payout account, needs your approval after the organisation
-        approves it.
+        An organisation payout {ORG_PAYOUT_PLATFORM_APPROVAL_RULE}, needs your
+        approval after the organisation approves it.
       </p>
       <ResponsiveTable<OrgPayoutRow>
         toolbar={
@@ -313,11 +325,13 @@ export function OrgPayoutsTab() {
         description={acting ? COPY[acting.action].description : ""}
         confirmLabel={acting ? COPY[acting.action].label : ""}
         pending={run.isPending}
-        onConfirm={(reason) =>
+        requireTyped={typed}
+        warning={acting ? approvalWarning(acting) : undefined}
+        onConfirm={(reason, confirm) =>
           acting &&
           run.mutate({
             url: `/api/admin/org-payouts/${acting.row.id}/${acting.action}`,
-            body: { reason },
+            body: { reason, ...(confirm ? { confirm } : {}) },
           })
         }
       />

@@ -3,7 +3,7 @@
  */
 
 // Settling an incident now refunds its seats, so the door refuses in DEGRADED,
-// OFFLINE and an unreadable phase before the settlement runs.
+// OFFLINE and an unreadable phase before the settlement runs, and always asks for REFUND.
 
 import { NextRequest } from "next/server";
 
@@ -46,14 +46,24 @@ jest.mock("../../scripts/appointments/settle-platform-incidents", () => ({
 
 import { POST as settle } from "../../app/api/admin/incidents/[incidentId]/settle/route";
 
-const run = () =>
+const run = (body: Record<string, unknown> = { confirm: "REFUND" }) =>
   settle(
     new NextRequest("http://test/door", {
       method: "POST",
-      body: JSON.stringify({ reason: "Settle the outage refunds now" }),
+      body: JSON.stringify({
+        reason: "Settle the outage refunds now",
+        ...body,
+      }),
     }),
     { params: Promise.resolve({ incidentId: "inc-1" }) },
   );
+
+it("refuses a settle without the typed REFUND before anything runs: it refunds every affected booking", async () => {
+  mockPhase.mockResolvedValue("OFF");
+  const res = await run({});
+  expect(res.status).toBe(400);
+  expect(mockSettle).not.toHaveBeenCalled();
+});
 
 beforeEach(() => jest.clearAllMocks());
 

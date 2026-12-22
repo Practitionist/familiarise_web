@@ -4,7 +4,7 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-18
 ---
 
 # Money remedies: recommendations, refunds, staff caps and holds
@@ -119,7 +119,7 @@ The caps are defined once in `lib/support/staff-refund-limits.ts` (`STAFF_REFUND
 - **ADMIN** skips both caps. Any role other than STAFF or ADMIN gets 403 `FORBIDDEN`.
 - **One admin's call.** No refund door, platform cancel or support refund, waits for a second admin. A privileged non-party who calls the participant cancel route directly gets 403 `PLATFORM_CANCEL_DOOR_REQUIRED`.
 
-The refund review dialog tells a STAFF reviewer what they can still refund: `staffRefundRoomPaise()` in `lib/support/money-policy.ts` is the rolling limit less that sum, never below zero, and `assertBoundedRefund()` refuses a refund above the same figure. The preview route (`GET /api/support/cases/[caseId]/recommendations/[recommendationId]/preview`) sends it as `roomLeftPaise`, null for an ADMIN. An admin lists staff refunds with the Audit log's "Refunds by staff" preset.
+The refund review dialog tells a STAFF reviewer what they can still refund: `staffRefundRoomPaise()` in `lib/support/money-policy.ts` is the rolling limit less that sum, never below zero, and `assertBoundedRefund()` refuses a refund above the same figure. A cash refund larger than that figure is held in the dialog, with the rolling limit's amount and "Ask an admin to send it", as one past the per-payment limit already is. The dialog says a refund cannot be undone, and an approval whose cash amount is ₹10,000 or more asks for REFUND, which the door's precheck requires (`assertReviewConfirmed` in `lib/support/refund-door.ts`, 400 `CONFIRM_WORD_REQUIRED`); only an admin approves that much. The execution transaction checks the word again where it claims the send or the retry (`assertRefundExecutable` in `lib/support/case-actions.ts`), against the recommendation's cash amount, so a refund that turns FAILED between the precheck and the claim still needs the word. The claim answers what it decided (`refundDispatch`: `SEND`, `RETRY` or `REPLAY`), and the send after the commit follows it: a request whose claim found the refund PENDING or SUCCEEDED passes `replayOnly`, so if that refund fails before the send, the answer is 409 `REFUND_REPLAY_EXPIRED`, nothing is sent, and the operator approves again with the word. The preview route (`GET /api/support/cases/[caseId]/recommendations/[recommendationId]/preview`) sends it as `roomLeftPaise`, null for an ADMIN. An admin lists staff refunds with the Audit log's "Refunds by staff" preset.
 
 ### Worked example: caps
 
@@ -188,6 +188,7 @@ Not built yet; the rules above still apply until each one lands.
 - **Seat eviction on goodwill refunds, and a misleading seat label.** A partial refund once marked the buyer's seat REFUNDED, which revoked recordings and class access. `keepSeat` is now the default and `releasesSeat` is explicit. The option was first labelled "Also cancel the service", which it never did; it is now "Also release the customer's seat", and the hint points to Cancel booking for a real cancellation.
 - **Case-version guard on an approval.** The approval used to replay a stale `expectedUpdatedAt`, so any message on the case left it stuck. The claim is now guarded by the recommendation row and the previewed balance.
 - **Admin-only execution.** Every support refund once needed an admin. STAFF now execute within caps, and one recommendation per payment can be open.
+- **A staff review sent past the rolling limit.** The dialog showed what was left of a STAFF reviewer's rolling limit but let them confirm a larger cash refund, which the approval then refused. It now holds the review and says an admin sends it.
 - **A ₹50,000 STAFF day.** The rolling STAFF limit was ₹50,000; it is ₹30,000, and the daily large-action digest lists every refund above ₹5,000 for the admins.
 - **Second-admin proposals and the author-versus-approver rule.** A support refund approval priced above ₹25,000 (this remedy plus what was committed on the payment) was held as an `OpsActionProposal` for a different ADMIN while two or more were active, and the author of a remedy could not approve it (`assertNotOwnRemedy`, `SAME_AUTHOR`). Both are removed: one admin decides ([one admin decides](../decisions/2026-12-15-one-admin-decides.md)).
 - **Money doors open during maintenance and STAFF refunds through the participant cancel route.** Both are closed: money doors check `assertMoneyDoorsOpen()`, and a non-party operator cancels only through the platform cancel door, whose refunds count toward the staff caps.

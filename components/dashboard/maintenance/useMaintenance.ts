@@ -33,6 +33,10 @@ interface ChangeRequest {
   warned?: string;
 }
 
+/** The word the operator typed in a dialog, forwarded as given; the hook never adds one. */
+const typedConfirm = (confirm: string | undefined) =>
+  confirm ? { confirm } : {};
+
 /**
  * The maintenance page's state and its three changes (start, update, end).
  * Every change re-reads the status and the site banner afterwards, whether it
@@ -154,12 +158,17 @@ export function useMaintenance() {
     return iso;
   };
 
-  const start = async (phase: ActivePhase) => {
+  const start = async (phase: ActivePhase, confirm?: string) => {
     const estimatedEndIso = readEstimatedEnd();
     if (estimatedEndIso === false) return;
     const data = await change({
       method: "POST",
-      body: { phase, reason, estimatedEnd: estimatedEndIso },
+      body: {
+        phase,
+        reason,
+        estimatedEnd: estimatedEndIso,
+        ...typedConfirm(confirm),
+      },
       refused: "Failed to start maintenance",
       warned: "Maintenance started with warnings",
     });
@@ -169,7 +178,7 @@ export function useMaintenance() {
     setHasEdits(false);
   };
 
-  const update = async (phase?: ActivePhase) => {
+  const update = async (phase?: ActivePhase, confirm?: string) => {
     const estimatedEndIso = readEstimatedEnd();
     if (estimatedEndIso === false) return;
     const data = await change({
@@ -178,6 +187,7 @@ export function useMaintenance() {
         reason,
         estimatedEnd: estimatedEndIso,
         ...(phase ? { phase } : {}),
+        ...typedConfirm(confirm),
       },
       refused: "Failed to update maintenance",
       warned: "Maintenance updated with warnings",
