@@ -8,7 +8,7 @@
 
 Production and everything else were separated at the database on 12 December 2026, and nowhere else. Netlify held 58 variable names, and 27 of them had a single value on the `all` context, including the Razorpay, Stream, Upstash, R2 and `BETTER_AUTH_SECRET` values. A value on `all` is a value on production, so a preview, a laptop and production shared those vendors. One Resend key served every context except the webhook, which goes to production only.
 
-The Cloudflare R2 bucket was the live example. Both buckets and one account-wide token were shared by every environment, so a destructive sweep in one environment could see storage written by another. The digital-products sweep (`deleteOrphanPage` in `lib/digital-products/storage-sweep.ts`) deletes any key older than 24 hours that no row of its own database names, and it has no guard against deleting most of a page (issue #3477). Previews already wrote into that bucket, so production's sweep could delete a preview's product files, and a laptop holding the shared credentials could delete production's.
+The Cloudflare R2 bucket was the live example. Both buckets and one account-wide token were shared by every environment, so a destructive sweep in one environment could see storage written by another. The digital-products sweep (`deleteOrphanPage` in `lib/digital-products/storage-sweep.ts`) deletes any key older than 24 hours that no row of its own database names, and at the time of this decision it had no guard against deleting most of a page. Previews already wrote into that bucket, so production's sweep could delete a preview's product files, and a laptop holding the shared credentials could delete production's.
 
 ## Decision
 
