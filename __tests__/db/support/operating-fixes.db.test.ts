@@ -13,6 +13,7 @@ import { visibleCaseAccess } from "../../../lib/support/case-access";
 import { readInboxPage } from "../../../lib/support/case-read";
 import { patchCaseAndNotify } from "../../../lib/support/case-patch";
 import { readOwnSupportCase } from "../../../lib/support/own-case-read";
+import { OwnTicketCaseSchema } from "../../../components/support/own-case-schema";
 import {
   EXTERNAL_EMAIL_VERIFIED,
   confirmExternalRequesterEmail,
@@ -900,7 +901,12 @@ describe("staff record a complaint on someone's behalf", () => {
 });
 
 describe("the customer's case page shows the case's refund", () => {
-  it("says a sent refund is on its way, then the day it settled, and nothing for a failed one", async () => {
+  /** A learner's filed case with one approved remedy and its refund row on their paid booking. */
+  async function caseWithRefund(sent: {
+    amountPaise: number;
+    status: "PENDING" | "SUCCEEDED";
+    paymentIntent?: string;
+  }) {
     const staff = await seedUser("STAFF");
     const learner = await seedConsultee();
     const { appointmentId, payment } = await seedOneToOne(
@@ -918,11 +924,17 @@ describe("the customer's case page shows the case's refund", () => {
       activeChannel: "HUMAN",
       appointmentId,
     });
+    if (sent.paymentIntent) {
+      await prisma.payment.update({
+        where: { id: payment!.id },
+        data: { paymentIntent: `${sent.paymentIntent}${filed.id}` },
+      });
+    }
     const refund = await prisma.refund.create({
       data: {
         paymentId: payment!.id,
-        amountPaise: BigInt(40_000),
-        status: "PENDING",
+        amountPaise: BigInt(sent.amountPaise),
+        status: sent.status,
         refundId: `case_refund_${filed.id}`,
         paymentGateway: "RAZORPAY",
       },
@@ -945,13 +957,25 @@ describe("the customer's case page shows the case's refund", () => {
     await recommend(refund.id, "approved-sent");
     // Approved but not sent yet: not on its way.
     await recommend(null, "approved-unsent");
-    const refunds = async () =>
-      (await readOwnSupportCase(filed.id, learner.userId))?.refunds;
+    // What the customer's page receives: the reader's output through the client schema.
+    const refunds = async () => {
+      const own = await readOwnSupportCase(filed.id, learner.userId);
+      return OwnTicketCaseSchema.parse(JSON.parse(JSON.stringify(own))).refunds;
+    };
+    return { filed, refund, refunds };
+  }
+
+  it("says a sent refund is on its way, then the day it settled, and nothing for a failed one", async () => {
+    const { filed, refund, refunds } = await caseWithRefund({
+      amountPaise: 40_000,
+      status: "PENDING",
+    });
 
     expect(await refunds()).toEqual([
       {
         id: refund.id,
         amountPaise: 40_000,
+        returnedTo: "BANK",
         state: "ON_ITS_WAY",
         settledAt: null,
       },
@@ -966,6 +990,7 @@ describe("the customer's case page shows the case's refund", () => {
       {
         id: refund.id,
         amountPaise: 40_000,
+        returnedTo: "BANK",
         state: "REFUNDED",
         settledAt: settledAt.toISOString(),
       },
@@ -981,4 +1006,22 @@ describe("the customer's case page shows the case's refund", () => {
       await readOwnSupportCase(filed.id, (await seedUser()).userId),
     ).toBeNull();
   });
+
+  it.each([
+    ["ORGANISATION", "org_wallet_", 40_000],
+    ["CREDITS", "free_", 0],
+  ] as const)(
+    "says %s for a refund that reaches no bank of the learner's",
+    async (returnedTo, paymentIntent, amountPaise) => {
+      const { refunds } = await caseWithRefund({
+        amountPaise,
+        status: "SUCCEEDED",
+        paymentIntent,
+      });
+
+      expect(await refunds()).toEqual([
+        expect.objectContaining({ returnedTo, state: "REFUNDED" }),
+      ]);
+    },
+  );
 });

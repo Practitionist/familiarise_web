@@ -258,7 +258,37 @@ function SessionRequest({
   );
 }
 
-/** The case's sent refunds: on its way with the usual bank wait, or the day it settled. */
+/** One refund's words by where the money went; only a bank refund has a wait to quote. */
+function refundLine(
+  refund: OwnCaseRefund,
+  day: string | null,
+): { label: string; detail: string } {
+  const amount = formatCurrencyAmount(refund.amountPaise, "INR");
+  switch (refund.returnedTo) {
+    case "BANK":
+      return day
+        ? { label: `Refunded on ${day}`, detail: amount }
+        : {
+            label: "Refund on its way",
+            detail: `${amount} · usually 5 to 7 working days to reach the account that paid`,
+          };
+    case "ORGANISATION":
+      return {
+        label: day
+          ? `Returned to the paying organisation on ${day}`
+          : "Being returned to the paying organisation",
+        detail: amount,
+      };
+    case "CREDITS":
+      // The refund row holds no money on this rail, so no amount is named.
+      return {
+        label: day ? `Credits returned on ${day}` : "Credits being returned",
+        detail: "",
+      };
+  }
+}
+
+/** The case's refunds: on its way, or the day it settled, and to whom it went. */
 function CaseRefunds({ refunds }: Readonly<{ refunds: OwnCaseRefund[] }>) {
   const clock = useZoneClock();
   if (refunds.length === 0) return null;
@@ -268,21 +298,18 @@ function CaseRefunds({ refunds }: Readonly<{ refunds: OwnCaseRefund[] }>) {
       className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm"
     >
       {refunds.map((refund) => {
-        const amount = formatCurrencyAmount(refund.amountPaise, "INR");
-        return refund.state === "REFUNDED" && refund.settledAt ? (
+        const { label, detail } = refundLine(
+          refund,
+          refund.state === "REFUNDED" && refund.settledAt
+            ? clock.date(refund.settledAt)
+            : null,
+        );
+        return (
           <p key={refund.id}>
-            <span className="font-medium">
-              Refunded on {clock.date(refund.settledAt)}
-            </span>
-            <span className="text-muted-foreground"> · {amount}</span>
-          </p>
-        ) : (
-          <p key={refund.id}>
-            <span className="font-medium">Refund on its way</span>
-            <span className="text-muted-foreground">
-              {" "}
-              · {amount} · usually 5 to 7 working days to reach your account
-            </span>
+            <span className="font-medium">{label}</span>
+            {detail ? (
+              <span className="text-muted-foreground"> · {detail}</span>
+            ) : null}
           </p>
         );
       })}

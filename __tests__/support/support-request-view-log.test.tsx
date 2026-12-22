@@ -309,12 +309,33 @@ it("shows a refund on its way with the usual wait, and a settled one with its da
     organization: null,
     timeline: [],
     refunds: [
-      { id: "r1", amountPaise: 40_000, state: "ON_ITS_WAY", settledAt: null },
+      {
+        id: "r1",
+        amountPaise: 40_000,
+        returnedTo: "BANK",
+        state: "ON_ITS_WAY",
+        settledAt: null,
+      },
       {
         id: "r2",
         amountPaise: 15_000,
+        returnedTo: "BANK",
         state: "REFUNDED",
         settledAt: "2026-10-22T06:00:00.000Z",
+      },
+      {
+        id: "r3",
+        amountPaise: 25_000,
+        returnedTo: "ORGANISATION",
+        state: "REFUNDED",
+        settledAt: "2026-10-23T06:00:00.000Z",
+      },
+      {
+        id: "r4",
+        amountPaise: 0,
+        returnedTo: "CREDITS",
+        state: "REFUNDED",
+        settledAt: "2026-10-24T06:00:00.000Z",
       },
     ],
   });
@@ -335,5 +356,10 @@ it("shows a refund on its way with the usual wait, and a settled one with its da
   expect(refunds).toHaveTextContent("usually 5 to 7 working days");
   expect(refunds).toHaveTextContent("Refunded on 22 Oct 2026");
   expect(refunds).toHaveTextContent("₹150.00");
+  expect(refunds).toHaveTextContent(
+    "Returned to the paying organisation on 23 Oct 2026 · ₹250.00",
+  );
+  expect(refunds).toHaveTextContent("Credits returned on 24 Oct 2026");
+  expect(refunds).not.toHaveTextContent("₹0.00");
   qc.clear();
 });

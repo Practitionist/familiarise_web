@@ -1,5 +1,8 @@
 import type { SupportChannel, SupportPriority } from "@prisma/client";
-import type { FundingRail } from "@/lib/payments/funding-rail";
+import type {
+  FundingRail,
+  RefundReturnedTo,
+} from "@/lib/payments/funding-rail";
 
 import type { UserSentryIssues } from "@/lib/observability/sentry-issues-types";
 import type { CaseTopic } from "@/lib/support/case-topic";
@@ -179,7 +182,9 @@ export interface CaseWorkspace {
 /** A refund on the customer's own case: sent and on its way, or settled on `settledAt`. */
 export interface OwnCaseRefund {
   id: string;
+  /** The refund row's money; 0 when only credits came back. */
   amountPaise: number;
+  returnedTo: RefundReturnedTo;
   state: "ON_ITS_WAY" | "REFUNDED";
   settledAt: string | null;
 }

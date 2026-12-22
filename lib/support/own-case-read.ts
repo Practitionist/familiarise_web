@@ -7,6 +7,10 @@ import {
 import prisma from "@/lib/prisma";
 import type { OwnCaseRefund, OwnTicketCase } from "@/types/support-case";
 import { caseKeyOf } from "./case-key";
+import {
+  REFUND_RETURNED_TO,
+  fundingRailForIntent,
+} from "@/lib/payments/funding-rail";
 import { isPresenterAuthoredMessage } from "./case-message-actor";
 import { ticketTopic } from "./case-topic";
 import { TIMELINE_LIMIT, readPayment } from "./case-workspace";
@@ -30,12 +34,13 @@ function followUpPending(c: {
 }
 
 /**
- * The case's approved refunds sent to the gateway: on its way while PENDING, refunded once
- * SUCCEEDED (dated by the settle cascade's claim, else the row's last write). A failed or
- * voided refund, or one not yet sent, shows nothing.
+ * The case's approved refunds that have a refund row: on its way while PENDING, returned once
+ * SUCCEEDED (dated by the settle cascade's claim, else the row's last write), with where the
+ * money went by funding rail. A failed or voided refund, or one not yet sent, shows nothing.
  */
 async function readCaseRefunds(caseId: string): Promise<OwnCaseRefund[]> {
   const rows = await prisma.supportFinancialRecommendation.findMany({
+    relationLoadStrategy: "join",
     where: {
       caseId,
       isApproved: true,
@@ -46,6 +51,7 @@ async function readCaseRefunds(caseId: string): Promise<OwnCaseRefund[]> {
     },
     orderBy: { createdAt: "asc" },
     select: {
+      payment: { select: { paymentIntent: true } },
       refund: {
         select: {
           id: true,
@@ -57,13 +63,15 @@ async function readCaseRefunds(caseId: string): Promise<OwnCaseRefund[]> {
       },
     },
   });
-  return rows.flatMap(({ refund }) => {
+  return rows.flatMap(({ refund, payment }) => {
     if (!refund) return [];
     const settled = refund.status === "SUCCEEDED";
     return [
       {
         id: refund.id,
         amountPaise: refund.amountPaise,
+        returnedTo:
+          REFUND_RETURNED_TO[fundingRailForIntent(payment.paymentIntent)],
         state: settled ? ("REFUNDED" as const) : ("ON_ITS_WAY" as const),
         settledAt: settled
           ? (refund.cascadedAt ?? refund.updatedAt).toISOString()

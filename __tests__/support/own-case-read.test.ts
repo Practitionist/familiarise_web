@@ -191,3 +191,30 @@ it("shows a resolved case's unanswered follow-up as pending, and not once staff 
     followUpPending: false,
   });
 });
+
+it.each([
+  ["BANK", "pay_individual", 40_000],
+  ["ORGANISATION", "org_wallet_booking", 40_000],
+  ["CREDITS", "free_booking", 0],
+] as const)(
+  "says a refund went to %s for a payment %s",
+  async (returnedTo, paymentIntent, amountPaise) => {
+    cases.mockResolvedValue(fixture);
+    db.supportFinancialRecommendation.findMany.mockResolvedValue([
+      {
+        payment: { paymentIntent },
+        refund: {
+          id: "refund-1",
+          amountPaise,
+          status: "SUCCEEDED",
+          cascadedAt: now,
+          updatedAt: now,
+        },
+      },
+    ]);
+    const view = await readOwnSupportCase("case-1", "user-1");
+    expect(view?.refunds).toEqual([
+      expect.objectContaining({ returnedTo, state: "REFUNDED" }),
+    ]);
+  },
+);
