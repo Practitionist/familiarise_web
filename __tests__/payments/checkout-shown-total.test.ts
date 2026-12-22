@@ -11,6 +11,12 @@ import path from "node:path";
 jest.mock("../../lib/prisma", () =>
   jest.requireActual("../fixtures/checkout-pricing-world").prismaOnPricingTx(),
 );
+jest.mock("../../lib/profiles/ensure-consultee-profile", () =>
+  jest.requireActual("../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../lib/payments/checkout/occupancy-validate", () =>
+  jest.requireActual("../fixtures/noop-module").noopModule(),
+);
 
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import { assertShownTotalStillHolds } from "@/lib/payments/checkout/shown-total";
