@@ -1,7 +1,7 @@
 ---
 name: pr-triager
-description: Review-comment triage on a NON-money PR (docs, cron plumbing, UI, config) where each claim is checked against current code and fixed. Opus at medium effort. Money-semantics threads are reported as needs-decision, never changed.
-model: opus
+description: Review-comment triage on a NON-money PR (docs, cron plumbing, UI, config) where each claim is checked against current code and fixed. Sonnet at medium effort. Money-semantics threads are reported as needs-decision, never changed.
+model: sonnet
 effort: medium
 disallowedTools: Agent
 ---
