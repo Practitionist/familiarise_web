@@ -75,6 +75,14 @@ export const sendSecurityNoticeEmail =
     buildSecurityEventSpec,
   );
 
+/** Renders the notice before the transaction that stages it. */
+export const prepareSecurityNoticeEmail =
+  defineLifecyclePreparer<SecurityEventEmailArgs>(buildSecurityEventSpec);
+
+/** Stages the notice in the transaction of the change it reports. */
+export const stageSecurityNoticeEmail =
+  defineLifecycleStager<SecurityEventEmailArgs>(buildSecurityEventSpec);
+
 export interface AdminsSecurityNoticeArgs {
   /** The account the notice is about. */
   subjectUserId: string;
@@ -83,20 +91,11 @@ export interface AdminsSecurityNoticeArgs {
   occurredAt: Date;
 }
 
-/** One notice to several administrators about another account, reported once. */
-export const sendAdminsSecurityNoticeEmail =
-  defineFixedBudgetEmailSender<AdminsSecurityNoticeArgs>(
-    EMAIL_BUDGET_MS.AUTH,
+/** Stages one notice to several administrators about another account, in the transaction of its change. */
+export const stageAdminsSecurityNoticeEmail =
+  defineLifecycleStager<AdminsSecurityNoticeArgs>(
     ({ subjectUserId, adminIds, event, occurredAt }) => ({
       userIds: adminIds,
       spec: securityEventSpec(subjectUserId, event, occurredAt),
     }),
   );
-
-/** Renders the notice before the transaction that stages it. */
-export const prepareSecurityNoticeEmail =
-  defineLifecyclePreparer<SecurityEventEmailArgs>(buildSecurityEventSpec);
-
-/** Stages the notice in the transaction of the change it reports. */
-export const stageSecurityNoticeEmail =
-  defineLifecycleStager<SecurityEventEmailArgs>(buildSecurityEventSpec);

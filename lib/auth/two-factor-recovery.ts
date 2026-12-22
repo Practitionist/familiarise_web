@@ -7,11 +7,21 @@
 import { randomBytes } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
-import prisma from "@/lib/prisma";
+import { z } from "zod";
+import prisma, { type Tx } from "@/lib/prisma";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { postOpsChat } from "@/lib/observability/ops-chat";
 import { stampedClientIp } from "@/lib/request-ip";
+import {
+  emailOtpVerificationIdentifiers,
+  storedVerificationIdentifier,
+} from "@/lib/auth/account-lifecycle";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
+import { EMAIL_BUDGET_MS } from "@/lib/email/config";
+import {
+  flushNotificationsAfter,
+  type StagedNotificationBundle,
+} from "@/lib/novu/stage-then-attempt";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import {
   stampSessionEnds,
@@ -51,6 +61,12 @@ interface RecoveringAdmin {
   email: string;
   name: string;
 }
+
+/** Random part of a link's token; the password's version follows it, so the stored hash covers both. */
+const RANDOM_LENGTH = 43;
+
+const passwordVersionOf = (token: string) =>
+  Number.parseInt(token.slice(RANDOM_LENGTH), 36);
 
 type MintLink = (token: string, expiresAt: Date) => Promise<unknown>;
 
@@ -136,7 +152,7 @@ async function startRecovery(
     ]);
     return;
   }
-  const token = randomBytes(32).toString("base64url");
+  const token = `${randomBytes(32).toString("base64url")}${passwordChangedAt.getTime().toString(36)}`;
   const expiresAt = new Date(Date.now() + LINK_TTL_MS);
   await recordOpsAction(
     prisma,
@@ -159,87 +175,144 @@ async function startRecovery(
   ]);
 }
 
-/** In one transaction: clears every second factor, pending token and session; the password stays. */
-async function resetSecondFactor(
+/** Rolls the reset back: the link, the account or its password is not what the request saw. */
+class RecoveryRefusedError extends Error {}
+
+/** Whether the password is still the one the link was made under; its row stays locked until the reset ends. */
+async function passwordUnchanged(
+  tx: Tx,
   userId: string,
-  ip: string | null,
-): Promise<{ user: RecoveringAdmin; ended: EndedSessions[] } | null> {
-  return prisma.$transaction(async (tx) => {
-    const user = await tx.user.findUnique({
-      where: { id: userId },
-      select: { id: true, email: true, name: true, twoFactorEnabled: true },
-    });
-    const claimed = await tx.user.updateMany({
-      where: {
-        id: userId,
-        role: "ADMIN",
-        banned: false,
-        // Decided again here: a password change after the request may not have deleted the link.
-        accounts: {
-          some: {
-            providerId: "credential",
-            updatedAt: { lte: new Date(Date.now() - PASSWORD_CHANGE_HOLD_MS) },
-          },
-        },
-      },
-      data: { twoFactorEnabled: false },
-    });
-    if (!user || claimed.count !== 1) return null;
-    const secrets = await tx.twoFactor.deleteMany({ where: { userId } });
-    const passkeys = await tx.passkey.deleteMany({ where: { userId } });
-    const tokens = await tx.verification.deleteMany({
-      where: { value: userId },
-    });
-    const { revoked, ended } = await revokeAllUserSessions(tx, userId);
-    await recordOpsAction(
-      tx,
-      auditRow(userId, "completed", {
-        before: { twoFactorEnabled: user.twoFactorEnabled === true },
-        after: {
-          twoFactorEnabled: false,
-          secretsRemoved: secrets.count,
-          passkeysRemoved: passkeys.count,
-          tokensRemoved: tokens.count,
-          sessionsRevoked: revoked,
-          passwordRotated: false,
-          ip,
-        },
-      }),
-    );
-    return { user, ended };
-  });
+  passwordVersion: number,
+): Promise<boolean> {
+  const rows = z.array(z.object({ updatedAt: z.date() })).parse(
+    await tx.$queryRaw`
+      SELECT "updatedAt" FROM "Account"
+      WHERE "userId" = ${userId}::uuid AND "providerId" = 'credential' FOR UPDATE`,
+  );
+  return rows.length === 1 && rows[0].updatedAt.getTime() === passwordVersion;
 }
 
-async function announceReset(
+/**
+ * In one transaction: takes the link, clears every second factor, every other
+ * pending link, challenge and emailed code of the account, and every session,
+ * and saves the notices; the password stays. Any refusal or failure rolls all
+ * of it back, the link included. Rows go in the order the admin's Reset 2FA
+ * takes them. Null when the link cannot be used.
+ */
+async function resetSecondFactor(
+  token: string,
+  ip: string | null,
+): Promise<{
+  user: RecoveringAdmin;
+  ended: EndedSessions[];
+  notices: StagedNotificationBundle;
+} | null> {
+  const identifier = storedVerificationIdentifier(
+    `${IDENTIFIER_PREFIX}${token}`,
+  );
+  const link = await prisma.verification.findFirst({
+    where: { identifier, expiresAt: { gt: new Date() } },
+    select: { value: true },
+  });
+  if (!link) return null;
+  const userId = link.value;
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const secrets = await tx.twoFactor.deleteMany({ where: { userId } });
+      const passkeys = await tx.passkey.deleteMany({ where: { userId } });
+      const taken = await tx.verification.deleteMany({
+        where: { identifier, value: userId, expiresAt: { gt: new Date() } },
+      });
+      if (taken.count !== 1) throw new RecoveryRefusedError();
+      const claimed = await tx.user.updateManyAndReturn({
+        where: {
+          id: userId,
+          role: "ADMIN",
+          banned: false,
+          twoFactorEnabled: true,
+        },
+        data: { twoFactorEnabled: false },
+        select: { id: true, email: true, name: true },
+      });
+      const user = claimed.at(0);
+      if (!user) throw new RecoveryRefusedError();
+      if (!(await passwordUnchanged(tx, userId, passwordVersionOf(token)))) {
+        throw new RecoveryRefusedError();
+      }
+      const tokens = await tx.verification.deleteMany({
+        where: {
+          OR: [
+            { value: userId },
+            { identifier: { in: emailOtpVerificationIdentifiers(user.email) } },
+          ],
+        },
+      });
+      const { revoked, ended } = await revokeAllUserSessions(tx, userId);
+      const notices = await stageResetNotices(tx, user, ip);
+      await recordOpsAction(
+        tx,
+        auditRow(userId, "completed", {
+          before: { twoFactorEnabled: true },
+          after: {
+            twoFactorEnabled: false,
+            secretsRemoved: secrets.count,
+            passkeysRemoved: passkeys.count,
+            tokensRemoved: tokens.count + taken.count,
+            sessionsRevoked: revoked,
+            passwordRotated: false,
+            ip,
+          },
+        }),
+      );
+      return { user, ended, notices };
+    });
+  } catch (error) {
+    if (error instanceof RecoveryRefusedError) return null;
+    throw error;
+  }
+}
+
+/** The account's own notice and one to every other active administrator, saved with the reset. */
+async function stageResetNotices(
+  tx: Tx,
   user: RecoveringAdmin,
   ip: string | null,
-): Promise<void> {
-  const others = await prisma.user.findMany({
+): Promise<StagedNotificationBundle> {
+  // Loaded on use: the email senders reach this config through the session helpers.
+  const [{ stageSecurityEvent }, { stageAdminsSecurityNoticeEmail }] =
+    await Promise.all([
+      import("@/lib/auth/stage-security-event"),
+      import("@/lib/email/senders/security"),
+    ]);
+  const others = await tx.user.findMany({
     where: { role: "ADMIN", banned: false, id: { not: user.id } },
     select: { id: true },
   });
-  const { sendAdminsSecurityNoticeEmail } = await import("@/lib/email");
-  await Promise.all([
-    sendSecurityEventEmail(user, {
-      kind: "two-factor-reset-by-email-link",
+  const own = await stageSecurityEvent(tx, user.id, {
+    kind: "two-factor-reset-by-email-link",
+    ip,
+  });
+  const toAdmins = await stageAdminsSecurityNoticeEmail(tx, {
+    subjectUserId: user.id,
+    adminIds: others.map((o) => o.id),
+    event: {
+      kind: "admin-two-factor-reset-by-email-link",
+      adminEmail: user.email,
       ip,
-    }),
-    postOpsChat(
-      `:rotating_light: 2FA for ${user.email} was reset by email link ${where(ip)}. They must enrol again at their next sign-in.`,
-    ),
-    others.length > 0
-      ? sendAdminsSecurityNoticeEmail({
-          subjectUserId: user.id,
-          adminIds: others.map((o) => o.id),
-          event: {
-            kind: "admin-two-factor-reset-by-email-link",
-            adminEmail: user.email,
-            ip,
-          },
-          occurredAt: new Date(),
-        })
-      : undefined,
-  ]);
+    },
+    occurredAt: new Date(),
+  });
+  return {
+    ...own,
+    emails: [
+      ...(own.emails ?? []),
+      {
+        list: toAdmins,
+        emailType: "SECURITY_EVENT",
+        budgetMs: EMAIL_BUDGET_MS.AUTH,
+      },
+    ],
+  };
 }
 
 export const twoFactorRecovery = {
@@ -290,17 +363,16 @@ export const twoFactorRecovery = {
       TWO_FACTOR_RECOVERY_CONFIRM_PATH,
       { method: "POST", body: recoveryConfirmBodySchema },
       async (ctx) => {
-        const consumed =
-          await ctx.context.internalAdapter.consumeVerificationValue(
-            `${IDENTIFIER_PREFIX}${ctx.body.token}`,
-          );
-        if (!consumed) throw invalidLink();
         const ip = clientIp(ctx.headers);
-        const reset = await resetSecondFactor(consumed.value, ip);
+        const reset = await resetSecondFactor(ctx.body.token, ip);
         if (!reset) throw invalidLink();
         await stampSessionEnds(reset.ended);
+        void flushNotificationsAfter(reset.notices, "auth:2fa-recovery-used");
         void scheduleAfter(
-          () => announceReset(reset.user, ip),
+          () =>
+            postOpsChat(
+              `:rotating_light: 2FA for ${reset.user.email} was reset by email link ${where(ip)}. They must enrol again at their next sign-in.`,
+            ),
           "auth:2fa-recovery-used",
         );
         return ctx.json({ status: true });

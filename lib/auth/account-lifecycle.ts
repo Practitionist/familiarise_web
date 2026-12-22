@@ -176,16 +176,16 @@ export async function notifyExistingAccountSignUp(
     });
 }
 
-/**
- * Stored identifiers of the user's emailOTP codes, matching BetterAuth's
- * `${type}-otp-${email}` key under `verification.storeIdentifier: "hashed"`.
- */
+/** The stored form of a verification identifier under `verification.storeIdentifier: "hashed"`. */
+export function storedVerificationIdentifier(identifier: string): string {
+  return createHash("sha256").update(identifier).digest("base64url");
+}
+
+/** Stored identifiers of the user's emailOTP codes: BetterAuth's `${type}-otp-${email}` key. */
 export function emailOtpVerificationIdentifiers(email: string): string[] {
   const normalized = email.toLowerCase();
   return ["email-verification", "forget-password"].map((type) =>
-    createHash("sha256")
-      .update(`${type}-otp-${normalized}`)
-      .digest("base64url"),
+    storedVerificationIdentifier(`${type}-otp-${normalized}`),
   );
 }
 

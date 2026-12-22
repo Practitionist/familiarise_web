@@ -10,7 +10,7 @@ export const TWO_FACTOR_RECOVERY_CONFIRM_PATH = "/two-factor-recovery/confirm";
 /** The confirm answer for a spent, expired or no-longer-valid link. */
 export const RECOVERY_LINK_INVALID = "RECOVERY_LINK_INVALID";
 
-/** The link carries 32 random bytes as base64url (43 characters). */
+/** The link carries 32 random bytes as base64url (43 characters), then the password's version. */
 export const recoveryConfirmBodySchema = z.object({
   token: z
     .string()

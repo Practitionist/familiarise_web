@@ -242,20 +242,27 @@ the request and answer shapes are in `lib/auth/two-factor-recovery-contract.ts`.
   (`twoFactorRecoveryLimiter`); per address the credential cap of 5 a day.
 - **`POST /api/auth/two-factor-recovery/confirm`** `{ token }`. The page the
   link opens (`/auth/two-factor/recover`, no referrer) changes nothing until
-  its button posts the token. The token is taken atomically and once
-  (`consumeVerificationValue`); then one transaction re-checks by
-  compare-and-set that the account is a non-banned ADMIN whose password is
-  still unchanged for 48 hours, and deletes the `TwoFactor` row,
-  passkeys, every `Verification` row of the user and every session, clears
-  `twoFactorEnabled` and writes `team.member.recover-2fa.completed`. The
-  password is kept, because enrolling again needs it. A spent, expired or
-  refused link answers 400 `RECOVERY_LINK_INVALID`.
+  its button posts the token. One transaction does the rest
+  (`resetSecondFactor`): it takes the link; checks by compare-and-set that the
+  account is a non-banned ADMIN with a second factor; locks the credential
+  `Account` row and checks that the password is the very one the link was made
+  under (its version, `Account.updatedAt`, is part of the token, so it was
+  already 48 hours old then); deletes the `TwoFactor` row, passkeys, every
+  other `Verification` row of the user, the emailed codes stored under the
+  address and every session; clears `twoFactorEnabled`; and saves the notices
+  and the `team.member.recover-2fa.completed` row. The password is kept,
+  because enrolling again needs it. Any refusal or failure rolls all of it
+  back: a passing error does not use up the link, and of two links only one can
+  complete, ending the other. A spent, expired or refused link answers 400
+  `RECOVERY_LINK_INVALID`. A passkey sign-in or registration under way cannot
+  finish afterwards: the first needs the deleted passkey, the second a session.
 - **Who hears of it.** A request posts to ops chat and writes
-  `team.member.recover-2fa.requested`. A use posts to ops chat, mails the
-  account a "two-factor was reset" notice (bell `TWO_FACTOR_DISABLED`) and
-  mails every other active ADMIN, whatever their number.
+  `team.member.recover-2fa.requested`. A use posts to ops chat; its notices, a
+  "two-factor was reset" one to the account (bell `TWO_FACTOR_DISABLED`) and one
+  email to every other active ADMIN, are staged with the reset itself.
 - **What kills a link.** A password reset or change and the admin **Reset
-  2FA** both delete the user's `Verification` rows, the link's included.
+  2FA** both delete the user's `Verification` rows, the link's included, and any
+  password change also makes the version in the token stale.
 
 STAFF keep the admin's **Reset 2FA**, which checks the person out of band and
 rotates the password. Organisation operators, organisation SSO users and
