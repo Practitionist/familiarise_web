@@ -52,7 +52,7 @@ Every path that makes a recording unplayable writes `EXPIRED` together with two 
 
 The notice lasts as long as the booking's recordings would have been kept (`tombstoneVisible` in `lib/stream/recording-slots.ts`): a retention label with a date ends it on that date, and a label that keeps recordings while the plan is active, or forever, never ends it. After that the slot reads as `expired`. A session that was recorded never reads "Not recorded": that text is only for a session where nothing was ever recorded.
 
-The removal notice is sent after the row has expired, on a best-effort basis: it names the actual remover (the host's name, or "Familiarise support"), and a notice failure is logged and never fails the delete.
+The removal notice commits with the removal: the bell and the email are staged in the transaction that sets the row `EXPIRED` and attempted after it (`prepareRecordingRemovedNotice` and `stageRecordingRemovedNotice`, `lib/stream/recording-removal-notice.ts`). It names the actual remover (the host's name, the organisation, or "Familiarise support"). An email that fails to render is dropped and never stops the delete. The delete's compare-and-set on the row's status lets one request win, and a repeat finds the row `EXPIRED` and answers `410`, so learners are told once. The bell is keyed on the recording (`recording.removed:<recordingId>`), so two removed parts that share a title ring twice.
 
 When a session has several parts and one is removed, that part shows as its own "Part 2 of 2 · Removed by the expert on 11 Oct 2026" row in its slot, and the remaining parts keep their k-of-n numbers.
 

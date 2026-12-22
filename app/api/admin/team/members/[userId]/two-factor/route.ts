@@ -5,7 +5,7 @@ import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import { stampSessionEnds } from "@/lib/auth/session-access-log";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { sendOperatorSetupLink } from "@/lib/auth/operators";
-import { stageSecurityEvent } from "@/lib/auth/security-email";
+import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 
 /**

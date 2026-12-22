@@ -46,7 +46,7 @@ jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: (opts: unknown) => mockRequireApiAuth(opts),
 }));
 const mockStageNotice = jest.fn();
-jest.mock("../../lib/auth/security-email", () => ({
+jest.mock("../../lib/auth/stage-security-event", () => ({
   stageSecurityEvent: (...a: unknown[]) => mockStageNotice(...a),
 }));
 jest.mock("../../lib/rate-limit", () => ({

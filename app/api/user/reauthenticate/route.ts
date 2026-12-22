@@ -8,7 +8,7 @@ import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, reauthLimiter } from "@/lib/rate-limit";
-import { stageSecurityEvent } from "@/lib/auth/security-email";
+import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   isTwoFactorLocked,

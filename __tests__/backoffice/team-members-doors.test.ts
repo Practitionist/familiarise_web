@@ -64,7 +64,7 @@ jest.mock("../../lib/rate-limit", () => ({
   staffCreateLimiter: {},
 }));
 const mockStageSecurityEvent = jest.fn(async (..._a: unknown[]) => ({}));
-jest.mock("../../lib/auth/security-email", () => ({
+jest.mock("../../lib/auth/stage-security-event", () => ({
   __esModule: true,
   stageSecurityEvent: (...a: unknown[]) => mockStageSecurityEvent(...a),
 }));
