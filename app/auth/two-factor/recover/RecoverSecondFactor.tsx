@@ -19,14 +19,14 @@ const sentence = (copy: AuthErrorCopy) => `${copy.title}. ${copy.description}`;
 
 /**
  * Mail scanners open links, so opening this page sends nothing: the button
- * posts the token. Once the server has answered, the token leaves the address.
+ * posts the token. Once the server has decided, the token leaves the address.
  */
 export function RecoverSecondFactor() {
   const searchParams = useSearchParams();
   const [token] = useState(() => searchParams.get("token"));
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  // True once the server has answered (or there is no token): no retry helps then.
+  // True once the server has decided on the link (or there is no token): no retry helps then.
   const [answered, setAnswered] = useState(!token);
   const [error, setError] = useState<string | null>(
     token ? null : sentence(AUTH_ERROR_COPY.RECOVERY_LINK_INVALID),
@@ -41,13 +41,12 @@ export function RecoverSecondFactor() {
         TWO_FACTOR_RECOVERY_CONFIRM_PATH,
         { method: "POST", body: { token } },
       );
+      if (failure) setError(sentence(humanizeAuthError("signin", failure)));
+      // A limit or a server error decided nothing about the link: the button stays.
+      if (failure && (failure.status === 429 || failure.status >= 500)) return;
       window.history.replaceState(null, "", window.location.pathname);
       setAnswered(true);
-      if (failure) {
-        setError(sentence(humanizeAuthError("signin", failure)));
-        return;
-      }
-      setDone(true);
+      setDone(!failure);
     } catch {
       setError(sentence(UNREACHABLE));
     } finally {

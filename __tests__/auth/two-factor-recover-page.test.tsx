@@ -109,6 +109,20 @@ describe("the recovery link page", () => {
     );
   });
 
+  it("keeps the button and the link when a limit or a server error answered, so a retry works", async () => {
+    await open("token=tok_abc-123");
+    for (const status of [429, 503]) {
+      authFetch.mockResolvedValueOnce({ data: null, error: { status } });
+      await press("Reset my second factor");
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+      expect(window.location.search).toBe("?token=tok_abc-123");
+    }
+    authFetch.mockResolvedValueOnce({ data: { status: true }, error: null });
+    await press("Reset my second factor");
+
+    expect(container.textContent).toContain("Two-factor is reset.");
+  });
+
   it("offers no button without a token", async () => {
     await open("");
     expect(container.querySelector("button")).toBeNull();
