@@ -84,6 +84,7 @@ export type AllocationConflictCode = Extract<
   | "TIMES_TAKEN"
   | "ALLOCATION_RACE"
   | "AVAILABILITY_CHANGED"
+  | "COHOST_OUTSIDE_HOURS"
   | "RESCHEDULE_NO_LONGER_OPEN"
   | "SESSION_HAS_REMEDY"
   | "DISPUTE_ACTIVE"
@@ -104,6 +105,15 @@ export class AllocationConflictError extends AllocationError {
   ) {
     super(message, details);
     this.errorCode = code;
+  }
+}
+
+/** 409 — a session outside an accepted co-host's published hours, with its start so the grid drops that pick alone. */
+export class CohostOutsideHoursError extends AllocationConflictError {
+  readonly takenSlotStarts: string[];
+  constructor(message: string, sessionStart: Date) {
+    super(message, "COHOST_OUTSIDE_HOURS");
+    this.takenSlotStarts = [sessionStart.toISOString()];
   }
 }
 

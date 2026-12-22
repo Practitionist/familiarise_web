@@ -62,11 +62,11 @@ function consultationInput(notes: string): CheckoutInput {
   const endsAt = new Date(startsAt.getTime() + HOUR_MS);
   return {
     appointmentType: "CONSULTATION",
-    planId: "plan-1",
+    planId: "0196f0a0-0000-7000-8000-000000000001",
     paymentGateway: "RAZORPAY",
     startsAt: startsAt.toISOString(),
     endsAt: endsAt.toISOString(),
-    availabilityWindowWeeklyId: "weekly-1",
+    availabilityWindowWeeklyId: "0196f0a0-0000-7000-8000-000000000002",
     notes,
   } as CheckoutInput;
 }

@@ -13,6 +13,7 @@ import {
   AllocationConflictError,
   AllocationError,
   AllocationIdempotencyMismatchError,
+  CohostOutsideHoursError,
   PickedTimesBookedError,
   SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
@@ -24,6 +25,7 @@ import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import {
   classifyError,
+  isLearnerCalendarBusy,
   isModeledOutcome,
 } from "@/lib/booking/allocation/classify";
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
@@ -109,7 +111,8 @@ export async function allocate(
           }
         : {}),
       ...(error instanceof SlotsTakenError ||
-      error instanceof PickedTimesBookedError
+      error instanceof PickedTimesBookedError ||
+      error instanceof CohostOutsideHoursError
         ? { takenSlotStarts: error.takenSlotStarts }
         : {}),
       ...(error instanceof AllocationRaceError
@@ -210,7 +213,9 @@ function allocationFailureCopy(
   }
   switch (errorCode) {
     case "LOCK_CONTENTION":
-      return "Another change to this booking is in progress. Please try again in a moment.";
+      return isLearnerCalendarBusy(error)
+        ? "The learner's calendar is being updated by another booking. Please try again in a moment."
+        : "Another change to this booking is in progress. Please try again in a moment.";
     case "BOOKING_LOCK_UNAVAILABLE":
       return "Booking is briefly unavailable. Please try again in a minute.";
     case "ILLEGAL_TRANSITION":
@@ -308,6 +313,7 @@ export async function dispatch(
     actorUserId: request.actorUserId,
     checkOnly: request.checkOnly,
     deadline: request.deadline,
+    viewer: request.viewer,
     historyReason: scheduleReason({
       mode:
         request.mode === "auto" || request.mode === "manual"

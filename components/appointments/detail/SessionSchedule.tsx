@@ -21,7 +21,6 @@ import {
 import {
   buildScheduleModel,
   lengthLabel,
-  timeRangeLabel,
   weekRangeLabel,
   type ScheduleSession,
 } from "@/lib/appointments/session-schedule";
@@ -30,16 +29,13 @@ import {
   type StoredSessionNumber,
 } from "@/lib/appointments/stored-session-numbers";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
-import { useDisplayZone } from "@/lib/time/use-display-zone";
-import {
-  DisplayZoneProvider,
-  useProvidedZone,
-  useZonedFormat,
-} from "@/lib/time/zoned-format";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { useZonedFormat, useZoneSwitch } from "@/lib/time/zoned-format";
 import { cn } from "@/utils/tailwind";
 
 import { CountdownBadge } from "../CountdownBadge";
 import { slotStatus } from "../SessionTimeline";
+import { timeRange } from "@/lib/time/time-range";
 
 /** One thing a viewer can do to a single session, offered on its row. */
 export interface SessionRowAction {
@@ -132,8 +128,6 @@ interface SessionScheduleProps {
   rowActions?: (session: OccurrenceVM) => SessionRowAction[];
   /** The plan's weekly count, so a week with fewer sessions is called out. */
   sessionsPerWeek?: number | null;
-  /** The viewer's profile zone; null hides the zone line. */
-  profileZone?: string | null;
   /** Rendered under the list, e.g. a rule the row actions follow. */
   footnote?: ReactNode;
   /** A cancelled session's state ("make-up owed"); a non-null note keeps the row listed. */
@@ -151,26 +145,23 @@ interface SessionScheduleProps {
  * status and its own actions, so no second list repeats the dates.
  */
 export function SessionSchedule(props: Readonly<SessionScheduleProps>) {
-  const provided = useProvidedZone();
-  const profileZone = props.profileZone ?? provided;
-  const display = useDisplayZone(profileZone);
-  const body = <ScheduleBody {...props} zone={display.zone} />;
+  const page = useZoneSwitch();
+  const { zone } = useZoneClock();
   return (
     <div className="space-y-3">
-      {profileZone && (
+      {page && (
         <ZoneSwitch
-          zone={display.zone}
-          usingDeviceZone={display.usingDeviceZone}
-          canSwitch={display.canSwitch}
-          onToggle={display.toggle}
-          now={props.occurrences[0]?.startsAt}
+          zone={page.zone}
+          usingDeviceZone={page.usingDeviceZone}
+          canSwitch={page.canSwitch}
+          onToggle={page.toggle}
+          times={props.occurrences.flatMap((session) => [
+            session.startsAt,
+            session.endsAt ?? session.startsAt,
+          ])}
         />
       )}
-      {display.usingDeviceZone ? (
-        <DisplayZoneProvider zone={display.zone}>{body}</DisplayZoneProvider>
-      ) : (
-        body
-      )}
+      <ScheduleBody {...props} zone={zone} />
     </div>
   );
 }
@@ -272,6 +263,7 @@ function ScheduleBody({
       cancelledNote={noteOf(s.session.vm)}
       makeUp={storedNumbers?.get(s.session.key)?.makeUp ?? false}
       format={format}
+      zone={zone}
       now={now}
     />
   );
@@ -290,7 +282,7 @@ function ScheduleBody({
                     <span className="sr-only">
                       {format(row.startsAt, "EEEE d MMMM")},{" "}
                     </span>
-                    {timeRangeLabel(format, row.startsAt, row.endsAt)}
+                    {timeRange(row.startsAt, row.endsAt, zone)}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {label.startsWith("Held")
@@ -412,6 +404,7 @@ function SessionRow({
   cancelledNote,
   makeUp,
   format,
+  zone,
   now,
 }: Readonly<{
   entry: ScheduleSession<Row>;
@@ -427,6 +420,7 @@ function SessionRow({
   renderSessionFiles?: (session: OccurrenceVM) => ReactNode;
   actions: SessionRowAction[];
   format: (d: Date, p: string) => string;
+  zone: string;
   now: Date;
 }>) {
   const { session: row } = entry;
@@ -455,7 +449,7 @@ function SessionRow({
           <span className="sr-only">
             {format(row.startsAt, "EEEE d MMMM")},{" "}
           </span>
-          {timeRangeLabel(format, row.startsAt, row.endsAt)}
+          {timeRange(row.startsAt, row.endsAt, zone)}
         </p>
         <p className="text-xs text-muted-foreground">{details.join(" · ")}</p>
         {!cancelled && renderSessionFiles?.(row.vm)}

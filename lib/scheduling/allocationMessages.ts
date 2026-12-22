@@ -301,15 +301,6 @@ export const notEnoughConsecutive = (
 
 // --- selection progress ---
 
-export const sessionAdded = (
-  completed: number,
-  total: number,
-): AllocationToast => ({
-  variant: "default",
-  title: "Session added",
-  description: `${completed} of ${total} session${plural(total)} selected — ${total - completed} more to go.`,
-});
-
 export const keepGoing = (
   remainingInCall: number,
   sessionNumber: number,
@@ -480,6 +471,10 @@ const ALLOCATION_ERROR_TOASTS: Record<
   },
   COLLABORATOR_UNAVAILABLE: {
     title: "Co-host unavailable",
+    variant: "destructive",
+  },
+  COHOST_OUTSIDE_HOURS: {
+    title: "Outside a co-host's hours",
     variant: "destructive",
   },
   USE_RETIME: {

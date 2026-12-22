@@ -16,16 +16,16 @@ import {
   resolveWeeklyUtcOffsetMinutes,
 } from "@/lib/scheduling/weeklyUtcOffset";
 import {
-  isKnownTimeZone,
   partitionWeeklyRows,
   sameTimeZone,
   weeklySaveProbeOffsetMinutes,
   weeklyWriterColumnsFromLocal,
 } from "@/utils/schedule/weekly-projection";
+import { timeZoneSchema } from "@/schemas/common/time-zone";
 
 const convertWeeklyZoneSchema = z
   .object({
-    timezone: z.string().max(64).refine(isKnownTimeZone, "Unknown time zone"),
+    timezone: timeZoneSchema,
   })
   .strict();
 

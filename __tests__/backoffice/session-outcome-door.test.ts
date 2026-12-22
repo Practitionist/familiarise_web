@@ -37,7 +37,15 @@ jest.mock("../../lib/novu/stage-then-attempt", () => ({
 import { setSessionOutcome } from "@/lib/backoffice/session-outcomes";
 import type { Tx } from "@/lib/prisma";
 
-const voidedTx = (refund: { id: string } | null) =>
+/** The session's own refund, as the refund table holds it. */
+const SESSION_REFUND = {
+  paymentId: "pay-1",
+  dedupeKey: "occ:occ-1:pay:pay-1",
+  amountPaise: 10_000,
+  metadata: null,
+};
+
+const voidedTx = (refund: typeof SESSION_REFUND | null) =>
   ({
     appointmentOccurrence: {
       findUnique: async () => ({
@@ -55,13 +63,16 @@ const voidedTx = (refund: { id: string } | null) =>
       }),
       findFirst: async () => null,
     },
-    refund: { findFirst: async () => refund },
+    // The booking's payment lock.
+    $queryRaw: async () => [],
+    refund: { findMany: async () => (refund ? [refund] : []) },
+    payment: { findMany: async () => [] },
   }) as unknown as Tx;
 
 beforeEach(() => jest.clearAllMocks());
 
 it("refuses to overturn a void once an occ: refund exists (409)", async () => {
-  const tx = voidedTx({ id: "rf-1" });
+  const tx = voidedTx(SESSION_REFUND);
   await expect(
     setSessionOutcome(tx, {
       occurrenceId: "occ-1",

@@ -43,7 +43,7 @@ export default function ReviewsPolicyPage() {
           </h1>
           <p className="text-muted-foreground max-w-3xl mx-auto">
             How {COMPANY_INFO.name} collects, shows and moderates reviews of
-            experts.
+            experts and digital products.
           </p>
         </div>
 
@@ -122,7 +122,25 @@ export default function ReviewsPolicyPage() {
                 </p>
               </Section>
 
-              <Section title="4. How reviews are shown">
+              <Section title="4. Ratings of digital products">
+                <p>
+                  Digital products are rated apart from experts, and a product
+                  review never changes an expert&apos;s score. You can review a
+                  product once you have played or downloaded it, and you hold
+                  one review of it, which you can edit or delete.
+                </p>
+                <p>
+                  A product&apos;s average shows once {MIN_DISTINCT_REVIEWERS}{" "}
+                  different buyers have reviewed it. Until then its page and
+                  card say there are not enough ratings yet, and every review is
+                  still listed. Unlike an expert&apos;s score, a review of a
+                  free or refunded product counts. The seller can reply once to
+                  a review and can report it, and we can remove a review, which
+                  then leaves the list and the average.
+                </p>
+              </Section>
+
+              <Section title="5. How reviews are shown">
                 <ul>
                   <li>
                     Reviews are listed newest first, {PUBLIC_REVIEWS_PAGE_SIZE}{" "}
@@ -151,7 +169,7 @@ export default function ReviewsPolicyPage() {
                 </ul>
               </Section>
 
-              <Section title="5. Editing and deleting your review">
+              <Section title="6. Editing and deleting your review">
                 <p>
                   You can edit your review from the session&apos;s page. When
                   you change its stars or words, it shows an
@@ -163,7 +181,7 @@ export default function ReviewsPolicyPage() {
                 </p>
               </Section>
 
-              <Section title="6. The expert's reply">
+              <Section title="7. The expert's reply">
                 <p>
                   The expert can post one public reply under your review, and
                   change or delete it. A reply cannot change your rating, hide
@@ -172,10 +190,11 @@ export default function ReviewsPolicyPage() {
                 </p>
               </Section>
 
-              <Section title="7. Reporting a review">
+              <Section title="8. Reporting a review">
                 <p>
-                  Anyone signed in can report a review they did not write, from
-                  the menu on the review, on one of these grounds:
+                  Anyone signed in can report a review of an expert that they
+                  did not write, from the menu on the review, on one of these
+                  grounds:
                 </p>
                 <ul>
                   {REVIEW_REPORT_REASONS.map((reason) => (
@@ -185,29 +204,41 @@ export default function ReviewsPolicyPage() {
                 <p>
                   You can have one open report on a review at a time. You get a
                   reference such as <code>RPT-XXXXXXXX</code>, and we tell you
-                  in the app and by email when it is decided. A person decides
-                  every report; no automated decision removes or hides a review.
+                  in the app and by email when it is decided.
+                </p>
+                <p>
+                  A review of a digital product can be reported by its seller. A
+                  person decides every report of either kind; no automated
+                  decision removes or hides a review.
                 </p>
               </Section>
 
-              <Section title="8. Removal">
+              <Section title="9. Removal">
                 <p>
-                  Only an administrator can remove a review. When one does, the
-                  author is told in the app and by email which review was
+                  A review of an expert can be removed only by an administrator.
+                  The author is told in the app and by email which review was
                   removed and how to ask us to look again; when a report led to
-                  the removal, the notice also names the report&apos;s ground. A
-                  removed review leaves the profile and the score, and cannot be
-                  posted again.
+                  the removal, the notice also names the report&apos;s ground.
+                  The review leaves the profile and the score.
                 </p>
                 <p>
+                  A review of a digital product can be removed by an
+                  administrator or a staff member. We send no message; the
+                  author sees that it was removed on the product page and in
+                  their library. The review leaves the product page and its
+                  average.
+                </p>
+                <p>A removed review of either kind cannot be posted again.</p>
+                <p>
                   If you disagree with a decision, open a request from{" "}
-                  <Link href="/support">Support</Link> within 6 months and quote
-                  its reference. You can also use our{" "}
+                  <Link href="/support">Support</Link> within 6 months, quoting
+                  the reference in our notice or, for a product review, naming
+                  the product. You can also use our{" "}
                   <Link href="/grievance">Grievance Redressal</Link> page.
                 </p>
               </Section>
 
-              <Section title="9. If you delete your account">
+              <Section title="10. If you delete your account">
                 <p>
                   Your reviews keep their stars, so no rating changes, but their
                   words and earlier versions are deleted and your name comes off

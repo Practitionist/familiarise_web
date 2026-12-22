@@ -11,6 +11,7 @@ import {
   reportSentryMessage,
 } from "@/lib/observability/report";
 import {
+  linkParticipantsToPayment,
   transitionParticipant,
   RELEASED_PARTICIPANT_STATUSES,
 } from "@/lib/booking/participants";
@@ -229,6 +230,13 @@ type PaymentSuccessTxResult =
     };
 
 const PHASE_2_DEADLINE_MS = 5_000;
+
+/** Bookings whose every participant row is funded by the one payment on the appointment. */
+const ONE_TO_ONE_TYPES: ReadonlySet<AppointmentsType> = new Set([
+  AppointmentsType.CONSULTATION,
+  AppointmentsType.MENTORSHIP,
+  AppointmentsType.TRIAL,
+]);
 
 /** Resolves to `undefined` when `work` exceeds the Phase 2 deadline so a slow external call cannot hold the DB pool. */
 async function withPhase2Deadline<T>(
@@ -1205,6 +1213,11 @@ export async function handlePaymentSuccess(
             if (recoverable) {
               await releaseUnappliedReceipt(tx, payment.id);
             }
+            // A 1:1 booking's seats carry the payment that funds them, so a
+            // settled refund of it ends them REFUNDED; an event seat links at checkout.
+            if (ONE_TO_ONE_TYPES.has(appointment.appointmentType)) {
+              await linkParticipantsToPayment(tx, appointment.id, payment.id);
+            }
             await tx.$executeRaw`SAVEPOINT sp_phase1_earnings`;
             try {
               const resolvedInTx =
@@ -1668,18 +1681,15 @@ export async function handlePaymentSuccess(
         consultantProfileData?.user?.name || "Consultant";
       const consultantUserId = consultantProfileData?.user?.id;
 
-      const resolvedPlanTitle =
-        metadata.appointmentType === AppointmentsType.TRIAL
-          ? "Trial session"
-          : planTitleOrSessionLabel(
-              appointmentForNotif?.consultation?.consultationPlan?.title ??
-                appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
-                appointmentForNotif?.webinar?.webinarPlan?.title ??
-                appointmentForNotif?.class?.classPlan?.title ??
-                appointmentForNotif?.trial?.mentorshipPlan?.title ??
-                null,
-              metadata.appointmentType,
-            );
+      const resolvedPlanTitle = planTitleOrSessionLabel(
+        appointmentForNotif?.consultation?.consultationPlan?.title ??
+          appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
+          appointmentForNotif?.webinar?.webinarPlan?.title ??
+          appointmentForNotif?.class?.classPlan?.title ??
+          appointmentForNotif?.trial?.mentorshipPlan?.title ??
+          null,
+        metadata.appointmentType,
+      );
 
       const orgId = appointmentForNotif?.organizationId ?? null;
       const scope = notificationScope(

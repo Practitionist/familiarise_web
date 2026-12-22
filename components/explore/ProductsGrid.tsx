@@ -99,7 +99,7 @@ export async function ProductsGrid({
                     {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]}
                   </span>
                   <span className="flex items-center gap-2">
-                    {product.rating && <RatingBadge rating={product.rating} />}
+                    <RatingBadge rating={product.rating} />
                     <span className="font-semibold text-primary">
                       <ProductCardPrice
                         pricePaise={product.pricePaise}

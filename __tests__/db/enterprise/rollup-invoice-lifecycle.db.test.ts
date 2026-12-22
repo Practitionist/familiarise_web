@@ -18,6 +18,7 @@ import {
   remainingOrgInvoiceCreditPaise,
 } from "../../../lib/payments/operations/refund";
 import { handleOverageMemberSuccess } from "../../../lib/payments/webhooks/overage-handlers";
+import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { seedConsultee } from "../booking/harness";
@@ -580,6 +581,131 @@ describe("a licence renewal held as a draft", () => {
     expect(await invoices()).toEqual([
       expect.objectContaining({ id: draft.id, status: "DRAFT" }),
     ]);
+  });
+
+  it.each([
+    ["terminated", { status: "TERMINATED" as const }],
+    ["past its term", { effectiveTo: new Date(Date.now() - 60_000) }],
+  ])(
+    "is not cancelled once its contract is %s, and the period stays billed",
+    async (_label, ended) => {
+      const { orgId, contract, subscriptionId, invoices } = await seedRenewal();
+      await runGenerateSubscriptionInvoices({});
+      const [draft] = await invoices();
+      const advanced = await prisma.billingSubscription.findUniqueOrThrow({
+        where: { id: subscriptionId },
+      });
+      await prisma.contract.update({ where: { id: contract.id }, data: ended });
+
+      const refused = await cancelDraft(orgId, draft.id);
+
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error).toMatch(/has ended/);
+      expect(
+        await prisma.billingSubscription.findUniqueOrThrow({
+          where: { id: subscriptionId },
+        }),
+      ).toMatchObject({
+        currentCycleStart: advanced.currentCycleStart,
+        nextInvoiceAt: advanced.nextInvoiceAt,
+      });
+      expect(await invoices()).toEqual([
+        expect.objectContaining({ id: draft.id, status: "DRAFT" }),
+      ]);
+    },
+  );
+});
+
+describe("a licence renewal whose terms change after the job reads them", () => {
+  const DAY_MS = 86_400_000;
+
+  async function seedDue(nextInvoiceAt: Date, status: "ACTIVE" | "TERMINATED") {
+    const orgId = await seedOrg("IN", { gstStateCode: "29" });
+    const { billingAccountId } = await prisma.organization.findUniqueOrThrow({
+      where: { id: orgId },
+      select: { billingAccountId: true },
+    });
+    const contract = await prisma.contract.create({
+      data: {
+        organizationId: orgId,
+        billingAccountId: billingAccountId!,
+        status,
+        effectiveFrom: new Date(Date.now() - 90 * DAY_MS),
+      },
+    });
+    const subscription = await prisma.billingSubscription.create({
+      data: {
+        contractId: contract.id,
+        billingAccountId: billingAccountId!,
+        model: "FLAT_FEE",
+        cycle: "MONTHLY",
+        flatFeePaise: 100_000,
+        currentCycleStart: new Date(nextInvoiceAt.getTime() - 30 * DAY_MS),
+        currentCycleEnd: nextInvoiceAt,
+        nextInvoiceAt,
+        startsAt: new Date(Date.now() - 90 * DAY_MS),
+      },
+    });
+    return { orgId, subscriptionId: subscription.id };
+  }
+
+  /** Runs `between` after the job's due-subscription read, before its claim. */
+  function afterDueRead(between: () => Promise<unknown>) {
+    const read = prisma.billingSubscription.findMany.bind(
+      prisma.billingSubscription,
+    );
+    return jest
+      .spyOn(prisma.billingSubscription, "findMany")
+      .mockImplementation((async (args: Parameters<typeof read>[0]) => {
+        const rows = await read(args);
+        if (args?.where?.renewalReminderSentAt === undefined) await between();
+        return rows;
+      }) as unknown as typeof read);
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("bills the new fee on the next run, not the fee it read", async () => {
+    const { orgId, subscriptionId } = await seedDue(
+      new Date(Date.now() - DAY_MS),
+      "ACTIVE",
+    );
+    const spy = afterDueRead(() =>
+      prisma.billingSubscription.update({
+        where: { id: subscriptionId },
+        data: { flatFeePaise: 250_000 },
+      }),
+    );
+    // A money row is a result-extension proxy carrying an inspect symbol; compare its plain fields.
+    const billed = async () =>
+      toPlain(
+        await prisma.organizationInvoice.findMany({
+          where: { organizationId: orgId },
+          select: { subtotalPaise: true },
+        }),
+      );
+
+    await runGenerateSubscriptionInvoices({});
+    expect(await billed()).toEqual([]);
+
+    spy.mockRestore();
+    await runGenerateSubscriptionInvoices({});
+    expect(await billed()).toEqual([{ subtotalPaise: 250_000 }]);
+  });
+
+  it("sends no renewal reminder for a terminated contract", async () => {
+    const { subscriptionId } = await seedDue(
+      new Date(Date.now() + 3 * DAY_MS),
+      "TERMINATED",
+    );
+
+    await runGenerateSubscriptionInvoices({});
+    expect(
+      await prisma.billingSubscription.findUniqueOrThrow({
+        where: { id: subscriptionId },
+        select: { renewalReminderSentAt: true },
+      }),
+    ).toEqual({ renewalReminderSentAt: null });
   });
 });
 

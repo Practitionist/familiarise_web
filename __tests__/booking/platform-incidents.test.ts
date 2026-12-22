@@ -13,14 +13,20 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: jest.fn(),
     // The plan's advisory lock, taken before a void re-reads its sessions.
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn(),
     appointment: { findUnique: jest.fn() },
     appointmentOccurrence: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
+      count: jest.fn(async () => 0),
       updateMany: jest.fn(),
       updateManyAndReturn: jest.fn(),
     },
-    bookingStatusHistory: { create: jest.fn() },
+    // The close of a settled plan is not on record here.
+    bookingStatusHistory: {
+      create: jest.fn(),
+      findFirst: jest.fn(async () => null),
+    },
     expertEarnings: { updateMany: jest.fn() },
     organizationEarnings: { updateMany: jest.fn() },
     incidentRemedy: {
@@ -39,8 +45,11 @@ jest.mock("../../lib/prisma", () => ({
       findMany: jest.fn(),
       updateMany: jest.fn(),
     },
-    refund: { findFirst: jest.fn(), findMany: jest.fn() },
+    refund: { findMany: jest.fn() },
     systemEvent: { findMany: jest.fn(), create: jest.fn() },
+    // Support took no session off any plan.
+    supportFinancialRecommendation: { findMany: jest.fn(async () => []) },
+    mentorship: { updateMany: jest.fn(async () => ({ count: 0 })) },
     trial: { findUnique: jest.fn(), updateMany: jest.fn() },
   },
 }));
@@ -116,7 +125,6 @@ import {
   stageAndSendIncidentReport,
 } from "@/lib/booking/platform-incident-notices";
 import { countExpertStrikes } from "@/lib/booking/expert-reliability";
-import { occurrenceRefundsPaise } from "@/lib/booking/class-series";
 import { voidRefundExists } from "@/lib/backoffice/session-outcomes";
 import { BACKOFFICE_PERMISSIONS } from "@/lib/auth/backoffice-permissions";
 import { suggestIncidentWindows } from "@/lib/backoffice/incidents-read";
@@ -171,6 +179,13 @@ const classify = (
     maintenanceWindows: windows,
   }).outcome;
 const learnerOnly = [{ userId: "l", joinedAt: at(0), leftAt: at(60) }];
+
+const incidentRefundRow = (dedupeKey: string) => ({
+  paymentId: "pay-1",
+  dedupeKey,
+  amountPaise: 10_000,
+  metadata: null,
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -240,6 +255,7 @@ const openEndedPlan = {
   planEndsAt: null,
   schedulingPeriodStartsAt: at(0),
   schedulingTimezone: "UTC",
+  sessionsRefunded: 0,
 };
 
 function occ(
@@ -256,6 +272,7 @@ function occ(
     outcome: "HELD",
     voidedAt: null,
     seatsSettledAt: null,
+    deletedAt: null,
     ...over,
     appointment: {
       organizationId: null,
@@ -388,7 +405,7 @@ const voidScanned = (
 
 describe("the retroactive void", () => {
   it("moves a held session to VOIDED by CAS and writes its remedy in the same commit", async () => {
-    db.refund.findFirst.mockResolvedValue(null);
+    db.refund.findMany.mockResolvedValue([]);
     db.appointmentOccurrence.findMany.mockResolvedValue([
       { id: "occ-1", completionStatus: "COMPLETED" },
     ]);
@@ -416,7 +433,7 @@ describe("the retroactive void", () => {
   });
 
   it("un-stamps the tranche and the organisation earning a live plan's voided session un-delivers, in the void's commit", async () => {
-    db.refund.findFirst.mockResolvedValue(null);
+    db.refund.findMany.mockResolvedValue([]);
     db.appointmentOccurrence.findMany.mockResolvedValue([
       { id: "occ-1", completionStatus: "COMPLETED" },
     ]);
@@ -490,7 +507,7 @@ describe("the retroactive void", () => {
   });
 
   it("relabels a host-blamed void as the platform's miss and clears its confirmation", async () => {
-    db.refund.findFirst.mockResolvedValue(null);
+    db.refund.findMany.mockResolvedValue([]);
     db.appointmentOccurrence.updateMany.mockResolvedValue({ count: 1 });
     db.incidentRemedy.createMany.mockResolvedValue({ count: 1 });
     const voided = occ(
@@ -600,7 +617,9 @@ describe("the retroactive void", () => {
   });
 
   it("skips a void that already carries a refund", async () => {
-    db.refund.findFirst.mockResolvedValue({ id: "r1" });
+    db.refund.findMany.mockResolvedValue([
+      incidentRefundRow("incident:inc-1:occ-1:u1"),
+    ]);
     const voided = occ(
       { consultationId: "c" },
       { completionStatus: "VOIDED", outcome: "CUT_SHORT" },
@@ -735,30 +754,13 @@ describe("notices", () => {
   });
 });
 
-describe("readers that must count incident refunds and skip incident strikes", () => {
-  it("counts incident refunds in a payment's per-session refunds", async () => {
-    db.refund.findMany.mockResolvedValue([
-      {
-        paymentId: "pay-1",
-        dedupeKey: "incident:inc-1:o1:u1",
-        amountPaise: BigInt(10_000),
-      },
-    ]);
-    await expect(occurrenceRefundsPaise(db as never, "pay-1")).resolves.toBe(
-      10_000,
-    );
-    expect(db.refund.findMany.mock.calls[0][0].where).toMatchObject({
-      paymentId: { in: ["pay-1"] },
-      status: { in: ["SUCCEEDED", "PENDING"] },
-    });
-  });
-
+describe("readers of incident refunds and incident strikes", () => {
   it("treats an incident refund as one that blocks an un-void", async () => {
-    db.refund.findFirst.mockResolvedValue({ id: "r1" });
+    db.refund.findMany.mockResolvedValue([
+      incidentRefundRow("incident:inc-1:occ-1:u1"),
+    ]);
     await expect(voidRefundExists(db as never, "occ-1")).resolves.toBe(true);
-    expect(db.refund.findFirst.mock.calls[0][0].where.OR).toContainEqual({
-      dedupeKey: { startsWith: "incident:", contains: ":occ-1:" },
-    });
+    await expect(voidRefundExists(db as never, "occ-2")).resolves.toBe(false);
   });
 
   it("drops a strike whose session sat inside a declared incident", async () => {

@@ -97,11 +97,11 @@ describe("the schedule on a collaboration card", () => {
       <WebinarScheduleSummary plan={webinarPlan} />,
     );
     expect(kathmandu).toContain("Wed, 18 Nov 2026");
-    expect(kathmandu).toContain("6:15 PM – 7:45 PM GMT+5:45");
+    expect(kathmandu).toContain("6:15 – 7:45 PM GMT+5:45");
 
     const newYork = inZone(NEW_YORK, <WebinarEventList plan={webinarPlan} />);
     expect(newYork).toContain("Wed, 18 Nov 2026");
-    expect(newYork).toContain("7:30 AM – 9:00 AM EST");
+    expect(newYork).toContain("7:30 – 9:00 AM EST");
   });
 
   it("prints a class's next session and its batch on the viewer's calendar day", () => {

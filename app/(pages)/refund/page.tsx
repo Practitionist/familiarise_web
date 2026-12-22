@@ -144,7 +144,8 @@ export default function RefundPolicyPage() {
                   <li>
                     <strong>Leaving a class:</strong>{" "}
                     {REFUND_POLICY_COPY.classLeave}{" "}
-                    {REFUND_POLICY_COPY.classSeries}
+                    {REFUND_POLICY_COPY.classSeries}{" "}
+                    {REFUND_POLICY_COPY.classOutageMakeUp}
                   </li>
                   <li>
                     Missed sessions due to student absence are not refundable

@@ -20,6 +20,7 @@ import {
   EventCheckoutBusyError,
   EventCheckoutLockUnavailableError,
 } from "@/utils/appointmentlock";
+import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
 const BodySchema = z.object({
   starts: z.array(z.string().datetime()).min(1).max(MAX_ALLOCATION_SLOTS),
@@ -119,6 +120,7 @@ async function moveSeries(
       hosted: gate.hosted,
       starts: body.data.starts.map((iso) => new Date(iso)),
       actorUserId: gate.session.user.id,
+      viewer: await getViewerZone(),
     });
     return NextResponse.json(result);
   } catch (error) {

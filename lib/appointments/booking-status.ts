@@ -110,6 +110,8 @@ export interface BookingStatusFacts {
   planWait?: "CYCLE_1" | "NEXT_CYCLE" | null;
   allocateBy?: Date | string | null;
   nextBatch?: number;
+  /** A session of the plan's last week was held; without one the wait never says "Week done". */
+  weekHeld?: boolean;
   history?: HistoryEdgeInput[];
   cancelledAt?: Date | string | null;
   /** A short line a completed plan carries (the sessions it never held). */
@@ -387,7 +389,15 @@ function reasonOf(
   if (word === "Refunded" && f.refunded) {
     const at = asDate(f.refunded.at);
     const amount = formatCurrencyAmount(f.refunded.paise, f.refunded.currency);
-    return at ? `${amount} refunded on ${day(at)}.` : `${amount} refunded.`;
+    const money = at
+      ? `${amount} refunded on ${day(at)}.`
+      : `${amount} refunded.`;
+    // How it ended, and by whom, is read before what came back.
+    const ended =
+      stage === "CANCELLED" || stage === "DECLINED"
+        ? endedReason(cause, f, viewer, consultant, payer, day)
+        : "";
+    return [ended, money].filter(Boolean).join(" ");
   }
   switch (stage) {
     case "REQUESTED":
@@ -408,9 +418,10 @@ function reasonOf(
       const by = asDate(f.allocateBy);
       if (f.planWait === "NEXT_CYCLE") {
         const next = f.nextBatch ?? 0;
-        return isExpert
-          ? `Week done. Schedule the next ${next}.`
-          : `Week done. ${cap(consultant)} is placing the next ${next}.`;
+        const wait = isExpert
+          ? `Schedule the next ${next}.`
+          : `${cap(consultant)} is placing the next ${next}.`;
+        return f.weekHeld ? `Week done. ${wait}` : wait;
       }
       if (isExpert) {
         return by

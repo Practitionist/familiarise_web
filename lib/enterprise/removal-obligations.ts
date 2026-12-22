@@ -1,11 +1,28 @@
+import { z } from "zod";
+
 import type { RemovalObligations } from "./membership-guards";
 
 /**
- * #1854 — the Remove-member dialog lists what the removal guard would refuse
- * on, before the operator confirms. This module is pure (no Prisma) so the
- * client can describe the counts a 409 `MEMBER_HAS_OBLIGATIONS` carries with
- * the same words the obligations read returns.
+ * What the removal guard refuses on, in the words both the obligations read and
+ * a 409 use. Pure (no Prisma client), so the members page can import it.
  */
+
+/** One booking an expert still has to host; `startsAt` is null when it has no time yet. */
+export const HostedSessionSchema = z.object({
+  appointmentId: z.string(),
+  kind: z.enum(["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS", "TRIAL"]),
+  title: z.string(),
+  startsAt: z.string().nullable(),
+});
+export type HostedSession = z.infer<typeof HostedSessionSchema>;
+
+/** The bookings a refusal body names; empty when it names none. */
+export function refusedSessions(body: unknown): HostedSession[] {
+  const parsed = z
+    .object({ sessions: z.array(HostedSessionSchema) })
+    .safeParse(body);
+  return parsed.success ? parsed.data.sessions : [];
+}
 
 /** Display order; `satisfies` keeps it in step with the guard's counts. */
 export const REMOVAL_OBLIGATION_KEYS = [
@@ -43,7 +60,7 @@ export const REMOVAL_OBLIGATION_RESOLUTION: Record<
   string
 > = {
   upcomingSessions:
-    "Cancel or reassign these sessions from the Appointments page.",
+    "Cancel these sessions from the Appointments page, or let them finish.",
   liveSeats: "End the seat from the program's assignments.",
   overageInflight: "Settle the overage charges from Billing first.",
   unpaidEarnings: "Settle these earnings from Payouts first.",

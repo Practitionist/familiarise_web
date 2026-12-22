@@ -31,7 +31,7 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/payments/payouts/payout-account-change", () => ({
   consultantDefaultSwitchStamp: jest.fn(),
   consultantPayoutFreezeUrl: jest.fn(),
-  emailPayoutAccountChanged: jest.fn(),
+  prepareAccountChangedNotice: jest.fn(),
 }));
 jest.mock("@/lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: jest.fn(),

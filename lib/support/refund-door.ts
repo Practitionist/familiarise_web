@@ -8,6 +8,7 @@ import { assertMoneyDoorsOpen } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { UserRoleEnum } from "@/schemas/user";
+import { refundPurposeSchema } from "@/schemas/refund-purpose";
 import {
   CaseRefundReviewSchema,
   hasRefundablePreview,
@@ -72,6 +73,7 @@ const ReviewOutcome = z.object({
   paymentId: z.string(),
   amountPaise: z.coerce.number(),
   movedPaise: z.number().optional(),
+  purpose: refundPurposeSchema.nullish(),
   refund: z
     .object({
       refundId: z.string(),
@@ -153,6 +155,7 @@ export const reviewSupportRefundDoor = withOpsAction(
           paymentId: outcome?.paymentId ?? null,
           amountPaise: outcome?.amountPaise ?? null,
           movedPaise: outcome?.movedPaise ?? 0,
+          purpose: outcome?.purpose ?? null,
           // A success whose moved paise cannot be read keeps its reservation counted.
           reservedPaise: outcome?.movedPaise === undefined ? reservedPaise : 0,
           refundId: outcome?.refund?.refundId ?? null,

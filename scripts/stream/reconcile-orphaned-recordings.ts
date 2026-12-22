@@ -11,6 +11,7 @@ import {
 } from "@/lib/stream/recording-service";
 import { isStreamConfigured } from "@/lib/stream-client";
 import type { RecordingRow } from "@/lib/stream/recording-types";
+import { RECORDING_OVERDUE_MS } from "@/lib/stream/recording-utils";
 
 export interface OrphanedRecordingResult {
   /** Sessions that claim a recording and have no `Recording` row. */
@@ -41,17 +42,6 @@ export interface OrphanedRecordingResult {
  * counted as unrecoverable and reported rather than retried forever.
  */
 const STREAM_RETENTION_DAYS = 14;
-
-/**
- * How long to let the normal path finish before treating a session as orphaned.
- *
- * `call.recording_ready` is not immediate — Stream has to finish the egress and
- * upload the file, which takes minutes for a long session. Sweeping too early
- * would race the webhook and issue a `listRecordings` for a file that is still
- * being written, so this is generous: a recording that has not arrived two
- * hours after the call is not late, it is lost.
- */
-const MIN_AGE_HOURS = 2;
 
 /** Bounded per run so one backlog cannot hold the workflow open. */
 const MAX_SESSIONS_PER_RUN = 25;
@@ -145,7 +135,7 @@ async function reconcileOrphanedRecordingsUnlocked(
 
   const now = Date.now();
   const notBefore = new Date(now - STREAM_RETENTION_DAYS * DAY_MS);
-  const notAfter = new Date(now - MIN_AGE_HOURS * HOUR_MS);
+  const notAfter = new Date(now - RECORDING_OVERDUE_MS);
 
   const eligible = {
     recordingStartedAt: { gte: notBefore, lt: notAfter },
