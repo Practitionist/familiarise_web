@@ -1,9 +1,10 @@
-# Cost rule: Actions minutes are capped, so a PR pays only for what it can break.
-# Docs-only changes and draft PRs skip every job, non-release runs (PRs into dev or
-# feat/**, pushes to dev) pay setup once in one job and lint and test changed files
-# only (changed-file jest runs on pull requests only, never on pushes to dev), and
-# the cold tsc, full sharded suite and build run on PRs into prod and on pushes to
-# staging or prod. New jobs must state which of these they follow.
+# The repository is public, so standard GitHub-hosted runners cost nothing: checks run as
+# parallel jobs, and every run gets the whole unit suite. Larger runners are billed; use none.
+# Fork pull requests get no secret and a read-only token. Only the release Build reads a
+# secret, so never add one to a job that runs on a pull request into any other branch.
+# The workflow runs on every change so the required check always reports: drafts run
+# nothing, and a docs-only change runs just the suites that read docs. At most 8 jobs run
+# at once, 9 on a release.
 
 # CodeRabbit reviews dev-target PRs once when ready; other bases and later rounds
 # are manual. Triage findings by risk: blocking defects must be fixed before merge.
@@ -15,62 +16,102 @@ name: CI
 permissions:
   contents: read
 
-# A newer dev tip contains the older one, so superseded runs on PRs and on dev are
-# cancelled; staging/prod pushes deploy and always finish. A label other than
-# `db-reset` gets its own group and skips every job, so it never cancels a run in flight.
+# Only superseded pull-request runs are cancelled. Every dev push keeps its own run, since
+# a later docs-only push would otherwise cancel the tests of the code before it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ ((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'db-reset' && github.run_id) || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 on:
   # A direct push to a release branch deploys without a PR, so the same checks
   # run on push too.
   push:
     branches: [dev, staging, prod]
-    # Docs-only changes skip CI; the secrets manifest is re-included because the
-    # workflow hygiene guard reads it.
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "!.claude/**"
-      - "!prompts/**"
-      - "docs/enterprise/50-operations/07-required-secrets.md"
   pull_request:
     # `feat/**` is here because a sub-PR whose base is a feature branch would
     # otherwise run no checks until the integration PR.
     branches: [dev, staging, prod, "feat/**"]
-    # labeled/unlabeled: the `db-reset` label decides which database the guards
-    # and the build run against, so toggling it must re-run the job.
     # ready_for_review: draft PRs are skipped, so marking one ready starts its run.
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-    # Docs-only changes skip CI; the secrets manifest is re-included because the
-    # workflow hygiene guard reads it.
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "!.claude/**"
-      - "!prompts/**"
-      - "docs/enterprise/50-operations/07-required-secrets.md"
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 # `release` = PRs into prod, pushes to staging or prod, manual runs. Every other
-# run (PRs into dev, staging or feat/**, pushes to dev) is a changed-files run.
-jobs:
-  checks:
-    name: Lint, TypeScript & guards
-    if: >-
-      github.actor != 'dependabot[bot]' &&
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false)) &&
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'db-reset')
-    runs-on: ubuntu-latest
-    # A pull request into dev that changes prisma/ runs the whole database tier and the whole jest suite here: about 40 minutes.
-    # A release run leaves jest to the sharded job below.
-    timeout-minutes: 60
-    env:
-      RELEASE: ${{ github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging' }}
+# run (PRs into dev, staging or feat/**, pushes to dev) lints changed files only.
+env:
+  RELEASE: ${{ github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging' }}
 
+jobs:
+  changes:
+    name: Pick the jobs
+    if: >-
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.pick.outputs.code }}
+      db: ${{ steps.pick.outputs.db }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Is this code, and does it need the database tier?
+        # A manual run or one with no usable base runs everything; release runs always run
+        # the database tier. NUL-delimited, so any filename survives; deletions and both
+        # sides of a rename count. The secrets manifest is code: a guard reads it.
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          code=true
+          db=true
+          case "$EVENT" in
+            pull_request) range="origin/${BASE_REF}...HEAD" base="origin/${BASE_REF}" ;;
+            push) range="${BEFORE}..HEAD" base="$BEFORE" ;;
+            *) range="" base="" ;;
+          esac
+          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git diff -z --name-only --no-renames "$range" -- > /tmp/all.z
+            if ! grep -zvE '^(docs/|\.claude/|prompts/)|\.md$' /tmp/all.z > /dev/null &&
+              ! grep -zqxF docs/enterprise/50-operations/07-required-secrets.md /tmp/all.z; then
+              code=false
+              db=false
+            elif [ "$RELEASE" != "true" ] && ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|jest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then
+              db=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "db=$db" >> "$GITHUB_OUTPUT"
+
+  # A docs-only change can still break a suite that reads docs, hooks or prompts.
+  docs-guards:
+    name: Docs guards
+    needs: changes
+    if: needs.changes.outputs.code == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-app
+
+      - name: Suites that read docs
+        run: |
+          shellcheck .claude/hooks/*.sh
+          grep -rlE --include='*.test.ts' --include='*.test.tsx' "docs/|[\"'\`/]docs[\"'\`/]|\.claude|prompts/|\.md[\"'\`]" __tests__ |
+            grep -v '\.db\.test\.ts$' | xargs node_modules/.bin/jest --coverage=false --runTestsByPath
+
+  guards:
+    name: Lint, format & guards
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,11 +119,8 @@ jobs:
           persist-credentials: false
 
       - name: Select changed files
-        # Writes NUL-delimited lists (never newline text, so any filename survives):
-        # /tmp/changed.z = existing changed files for the linters, /tmp/all.z = every
-        # touched path (deletions, type changes, both sides of renames) for the gates.
-        # Outputs `full` (config changed or no base: also lint everything) and `db`
-        # (build the database from the history and run its checks). Release runs always do both.
+        # Writes a NUL-delimited list of the existing changed files for the linters.
+        # `full` (config changed or no base) also lints everything; release runs always do.
         id: changed
         env:
           EVENT: ${{ github.event_name }}
@@ -90,121 +128,19 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           : > /tmp/changed.z
-          : > /tmp/all.z
           full=true
           if [ "$RELEASE" != "true" ]; then
             if [ "$EVENT" = pull_request ]; then base="origin/${BASE_REF}"; else base="$BEFORE"; fi
             if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
               git diff -z --name-only --diff-filter=ACMR "${base}...HEAD" -- > /tmp/changed.z
-              git diff -z --name-only --no-renames "${base}...HEAD" -- > /tmp/all.z
               full=false
               # Config and lockfile changes alter what every file is checked against.
-              if grep -zEq '^(eslint\.config|\.prettier|package(-lock)?\.json$)' /tmp/all.z; then full=true; fi
+              if git diff --name-only --no-renames "${base}...HEAD" -- | grep -Eq '^(eslint\.config|\.prettier|package(-lock)?\.json$)'; then full=true; fi
             fi
           fi
-          db=true
-          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/(check-db|check-migrations|database-target|migration-ddl-exceptions)|scripts/db/|lib/db/|lib/prisma(-extensions|-sso-secret-extension)?\.ts$|jest\.db\.config|__tests__/db/|\.github/(workflows/ci\.yaml|actions/postgres-17/action\.yml)$)' /tmp/all.z; then db=false; fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
-          echo "db=$db" >> "$GITHUB_OUTPUT"
 
-      - name: Start Postgres 17
-        # Started before the install so it initialises meanwhile.
-        if: steps.changed.outputs.db == 'true'
-        uses: ./.github/actions/postgres-17
-        with:
-          phase: start
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Restore Prisma engines
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/prisma
-          key: prisma-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Generate Prisma Client
-        run: npm run db:generate
-
-      - name: Wait for Postgres
-        if: steps.changed.outputs.db == 'true'
-        uses: ./.github/actions/postgres-17
-        with:
-          phase: wait
-
-      - name: Build the database from the migration history
-        # Only ever the throwaway container above, and before `.env` exists, so these
-        # are the only URLs prisma.config.ts and lib/prisma.ts see. The history sets no
-        # time zone, because that is a database setting; every database must be UTC.
-        if: steps.changed.outputs.db == 'true'
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
-          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
-        run: |
-          node_modules/.bin/prisma migrate deploy
-          docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
-
-      - name: Declared database objects present
-        if: steps.changed.outputs.db == 'true'
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
-          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
-        run: node_modules/.bin/tsx scripts/ci/check-db-sidecars.ts
-
-      - name: Migration history gate
-        # Transaction shape, destructive DDL
-        # only in _contract folders, pinned search_path, linear history against the PR base,
-        # and the history-versus-schema diff on a shadow database in the same container.
-        if: steps.changed.outputs.db == 'true'
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
-          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
-          SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/migrations_shadow
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-        # Every event compares against a base: the PR base, the pre-push tip, or dev for a
-        # manual run. A base that is not a commit here (a new branch's zero SHA) fails the gate.
-        run: |
-          docker exec pg createdb -U postgres migrations_shadow
-          case "$EVENT" in
-            pull_request) base="origin/${BASE_REF}" ;;
-            push) base="$BEFORE" ;;
-            *) base="origin/dev" ;;
-          esac
-          node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
-
-      - name: Migration lock-risk lint (Squawk)
-        # Only the migration files a pull request adds or changes; rules in .squawk.toml.
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'prisma/migrations/*/migration.sql' > /tmp/migrations.z
-          if [ ! -s /tmp/migrations.z ]; then echo "No migration in this pull request."; exit 0; fi
-          xargs -0 node_modules/.bin/squawk --config .squawk.toml --no-error-on-unmatched-pattern < /tmp/migrations.z
-
-      - name: Support transaction races on disposable Postgres
-        # __tests__/db/guard.ts refuses any DATABASE_URL other than this container.
-        if: steps.changed.outputs.db == 'true'
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
-          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
-        run: node_modules/.bin/jest -c jest.db.config.ts
-
-      - name: Load environment
-        # The production environment is materialised here, so only a branch
-        # inside this repository may run this job: a pull request from a fork
-        # would otherwise run untrusted test code with the production
-        # credentials in its environment. The job condition carries the same
-        # same-repo guard.
-        run: echo "${{ secrets.ENV_FILE }}" | base64 -d > .env
+      - uses: ./.github/actions/setup-app
 
       - name: Shell syntax + shellcheck
         # scripts/ci/notify-ops-failure.sh is the alert path for every money cron;
@@ -275,28 +211,6 @@ jobs:
         # npm audit exits non-zero on any finding; the gate decides from its JSON.
         run: "{ npm audit --omit=dev --json || true; } | node_modules/.bin/tsx scripts/ci/check-npm-audit.ts"
 
-      - name: Runner resources
-        # Private-repo ubuntu-latest is ~2 vCPU / ~7 GB. Printed so a future
-        # OOM can be read against the real ceiling instead of guessed.
-        run: nproc && free -m
-
-      - name: Restore tsc incremental state
-        # Release runs stay cold: a warm tsc can mask errors.
-        if: env.RELEASE != 'true'
-        uses: actions/cache@v6
-        with:
-          path: tsconfig.tsbuildinfo
-          key: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
-          restore-keys: |
-            tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
-
-      - name: TypeScript Check
-        # The type check peaks near 6 GB and exits 134 at its heap limit. The hosted Linux runner
-        # has 16 GB while this repository is public; a private one gets 7 to 8 GB and needs 6144 again.
-        run: npx tsc --noEmit
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
-
       - name: Money-column guard
         # No money column may be declared Int (int4 overflows at ₹2.14cr).
         # BigInt columns must also be in the lib/prisma.ts boundary map; that
@@ -326,62 +240,135 @@ jobs:
         continue-on-error: true
         run: node_modules/.bin/tsx scripts/ci/check-docs-drift.ts
 
-      - name: Unit Tests (changed since base)
-        # Release runs use the sharded full suite below. Inputs outside Jest's
-        # import graph (schema, config, lockfile) run the full suite here.
-        if: env.RELEASE != 'true' && github.event_name == 'pull_request'
+      - name: Migration lock-risk lint (Squawk)
+        # Only the migration files a pull request adds or changes; rules in .squawk.toml.
+        if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if git diff --name-only "origin/${BASE_REF}...HEAD" | grep -Eq '^(prisma/|jest\.|package(-lock)?\.json$|tsconfig)'; then
-            npx jest --coverage=false
-          else
-            npx jest --changedSince="origin/${BASE_REF}" --passWithNoTests --coverage=false
-          fi
+          git diff -z --name-only --diff-filter=ACMR "origin/${BASE_REF}...HEAD" -- 'prisma/migrations/*/migration.sql' > /tmp/migrations.z
+          if [ ! -s /tmp/migrations.z ]; then echo "No migration in this pull request."; exit 0; fi
+          xargs -0 node_modules/.bin/squawk --config .squawk.toml --no-error-on-unmatched-pattern < /tmp/migrations.z
 
-  # Release runs only (PRs into prod, pushes to staging or prod): the full suite, sharded.
-  unit-tests:
-    name: Unit tests (${{ matrix.shard }})
-    if: >-
-      github.actor != 'dependabot[bot]' &&
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false)) &&
-      (github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging') &&
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'db-reset')
+  typecheck:
+    name: Type check
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-app
+
+      - name: TypeScript Check
+        # Cold on purpose: an incremental cache can mask errors. It peaks near 6 GB and exits
+        # 134 at its heap limit; a private repository's smaller runner needs 6144.
+        run: node_modules/.bin/tsc --noEmit
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+
+  unit-tests:
+    name: Unit tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        shard: [1, 2]
     # No redis service: nothing in the app speaks TCP redis (it uses Upstash
     # over REST, and tests mock it).
     steps:
       - uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
         with:
-          node-version: "22"
-          cache: "npm"
+          persist-credentials: false
 
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Restore Prisma engines
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/prisma
-          key: prisma-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Load environment
-        # Same-repo only: see the note on the `checks` job.
-        run: echo "${{ secrets.ENV_FILE }}" | base64 -d > .env
-
-      - name: Generate Prisma Client
-        run: npm run db:generate
+      - uses: ./.github/actions/setup-app
 
       - name: Unit Tests
-        run: npx jest --shard=${{ matrix.shard }} --coverage=false
+        run: node_modules/.bin/jest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --coverage=false
+
+  # Each shard has its own disposable Postgres and runs its suites one at a time.
+  db-tests:
+    name: Database tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The migration history gate compares with the base.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Started before the install so it initialises meanwhile.
+      - uses: ./.github/actions/postgres-17
+        with:
+          phase: start
+
+      - uses: ./.github/actions/setup-app
+
+      - name: Wait for Postgres
+        uses: ./.github/actions/postgres-17
+        with:
+          phase: wait
+
+      - name: Build the database from the migration history
+        # Only ever the throwaway container above, and before `.env` exists, so these
+        # are the only URLs prisma.config.ts and lib/prisma.ts see. The history sets no
+        # time zone, because that is a database setting; every database must be UTC.
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+        run: |
+          node_modules/.bin/prisma migrate deploy
+          docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
+
+      - name: Declared database objects present
+        if: matrix.shard == 1
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+        run: node_modules/.bin/tsx scripts/ci/check-db-sidecars.ts
+
+      - name: Migration history gate
+        # Transaction shape, destructive DDL
+        # only in _contract folders, pinned search_path, linear history against the PR base,
+        # and the history-versus-schema diff on a shadow database in the same container.
+        if: matrix.shard == 1
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+          SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/migrations_shadow
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        # Every event compares against a base: the PR base, the pre-push tip, or dev for a
+        # manual run. A base that is not a commit here (a new branch's zero SHA) fails the gate.
+        run: |
+          docker exec pg createdb -U postgres migrations_shadow
+          case "$EVENT" in
+            pull_request) base="origin/${BASE_REF}" ;;
+            push) base="$BEFORE" ;;
+            *) base="origin/dev" ;;
+          esac
+          node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
+
+      - name: Database tests
+        # __tests__/db/guard.ts refuses any DATABASE_URL other than this container.
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+        run: node_modules/.bin/jest -c jest.db.config.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Release runs only; non-release PRs are built by the Netlify deploy preview.
   # The build prerenders pages that query the database, so it gets a throwaway Postgres
@@ -389,35 +376,25 @@ jobs:
   # checked together before either is merged, and no hosted database credential is needed.
   build:
     name: Build
+    needs: changes
     if: >-
+      needs.changes.outputs.code == 'true' &&
       github.actor != 'dependabot[bot]' &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false)) &&
-      (github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging') &&
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'db-reset')
+      (github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Start Postgres 17
         uses: ./.github/actions/postgres-17
         with:
           phase: start
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Restore Prisma engines
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/prisma
-          key: prisma-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - uses: ./.github/actions/setup-app
 
       - name: Wait for Postgres
         uses: ./.github/actions/postgres-17
@@ -435,7 +412,8 @@ jobs:
           docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
 
       - name: Load environment
-        # Same-repo only: see the note on the `checks` job. The build prerenders against
+        # The production environment is materialised here, and `npm run build` below runs with
+        # it: the job's same-repo condition keeps fork code away. The build prerenders against
         # the throwaway database, so every database line in ENV_FILE is dropped and the
         # container's URLs are appended; no repository database secret reaches this job.
         # The storage URL is appended only when its repository secret is set; dotenv keeps
@@ -462,35 +440,60 @@ jobs:
             next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
       - name: Build
-        # Raise the V8 heap so `next build` does not flaky-OOM on the runner; a
-        # 6144 heap left the OS nothing on a ~7 GB VM. CI_LEAN_BUILD
-        # (next.config.mjs) drops the type-check phase (the `checks` job covers
-        # it) plus Sentry source maps / release, so the build fits in 5 GB.
+        # A raised V8 heap stops `next build` running out of memory. CI_LEAN_BUILD
+        # (next.config.mjs) drops the type check (the `typecheck` job covers it) and the
+        # Sentry source maps and release.
         run: npm run build
         env:
           NODE_OPTIONS: --max-old-space-size=5120
           CI_LEAN_BUILD: "true"
 
-  # The one required check: passes only when every job that applies to this run passed.
-  # Skipped (reported as passing) where its inputs skip for Dependabot, except on release runs, which fail closed.
+  # The one required check: passes only when every job result matches what `changes` decided.
+  # A failed, cancelled or wrongly skipped job fails it, and so does a fork pull request.
   test-and-build:
     name: TypeScript, Tests & Build
-    needs: [checks, unit-tests, build]
+    needs:
+      [changes, docs-guards, guards, typecheck, unit-tests, db-tests, build]
     if: >-
       always() &&
-      (github.actor != 'dependabot[bot]' || github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging') &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false) &&
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'db-reset')
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: All applicable jobs passed
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          DB_NEEDED: ${{ needs.changes.outputs.db }}
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_GUARDS: ${{ needs.docs-guards.result }}
+          GUARDS: ${{ needs.guards.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
+          UNIT_TESTS: ${{ needs.unit-tests.result }}
+          DB_TESTS: ${{ needs.db-tests.result }}
+          BUILD: ${{ needs.build.result }}
         run: |
-          test "${{ needs.checks.result }}" = success
-          if [ "${{ github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging' }}" = true ]; then
-            test "${{ needs.unit-tests.result }}" = success
-            test "${{ needs.build.result }}" = success
+          failed=0
+          expect() {
+            if [ "$2" != "$3" ]; then echo "::error::$1 is '$2', expected '$3'"; failed=1; fi
+          }
+          expect changes "$CHANGES" success
+          case "$CODE" in
+            true) docs=skipped code=success ;;
+            false) docs=success code=skipped ;;
+            *) echo "::error::the changes job did not say whether this is code"; exit 1 ;;
+          esac
+          expect docs-guards "$DOCS_GUARDS" "$docs"
+          expect guards "$GUARDS" "$code"
+          expect typecheck "$TYPECHECK" "$code"
+          expect unit-tests "$UNIT_TESTS" "$code"
+          case "$DB_NEEDED" in
+            true) expect db-tests "$DB_TESTS" "$code" ;;
+            false) expect db-tests "$DB_TESTS" skipped ;;
+            *) echo "::error::the changes job did not say whether to run the database tier"; failed=1 ;;
+          esac
+          if [ "$RELEASE" = true ]; then
+            expect build "$BUILD" "$code"
           else
-            test "${{ needs.unit-tests.result }}" = skipped
-            test "${{ needs.build.result }}" = skipped
+            expect build "$BUILD" skipped
           fi
+          exit "$failed"

@@ -110,8 +110,11 @@ separate coverage limits; do not claim discovery of every superseded order.
 Use `applyOrgInvoiceCapture` with the transaction client for webhook, checkout
 read-back and recovery. Keep receipt, journal, PAID audit and notification staging
 atomic. An unreleased unapplied receipt stays in operator recovery; a later amount
-match must not settle it again. Failed payment attempts retain retryable order
-references. Keep provider waits inside the remaining admission budget and gateway
+match must not settle it again. Its park posts `unapplied:<pay_id>` and inserts a
+`ParkedCapture` row (`INVOICE_UNSETTLED`, the capture's `gatewayOrderId`) with its
+`unapplied-capture:<pay_id>` finding in the same transaction, so its refund reaches
+`applyParkedCaptureRefund`; never park a gateway capture with only a journal.
+Failed payment attempts retain retryable order references. Keep provider waits inside the remaining admission budget and gateway
 calls outside transactions. An SDK timeout does not cancel a provider effect.
 Before dunning suspension, inspect the retained order and hold live, uncertain or
 parked evidence, then recheck debt/order identity inside the claim transaction.
