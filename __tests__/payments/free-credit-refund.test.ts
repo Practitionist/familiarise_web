@@ -43,8 +43,6 @@ jest.mock("../../lib/booking/subscription-cycle", () => ({
 
 const tx = {
   ...creditRailTxBase(),
-  // The payment lock a hand refund takes.
-  $queryRaw: jest.fn(async () => []),
   payment: {
     findUniqueOrThrow: jest.fn(),
     // No owed-refund marker on the payment: the operator's return settles nothing.

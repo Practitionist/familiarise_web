@@ -91,7 +91,7 @@ export function planAdvancesPaise(
 
 /**
  * Locks the plan's payments, first in the closing transaction: a hand refund already writing is waited for and read
- * as an advance, and one that starts later waits and meets the owed marker. Order: payments by id, then the plan.
+ * as an advance, and one that writes later waits, restarts and meets the owed marker. Order: payments by id, then the plan.
  */
 export async function lockPlanPayments(
   tx: Pick<Tx, "$queryRaw">,

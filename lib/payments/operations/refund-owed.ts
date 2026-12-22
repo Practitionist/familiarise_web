@@ -192,13 +192,11 @@ export type HandRefundCover =
  * it after this refund read the payment (`sentBefore`: the keys sent by then).
  */
 export async function settleOwedByHand(
-  tx: Pick<Tx, "payment" | "refund" | "$queryRaw">,
+  tx: Pick<Tx, "payment" | "refund">,
   paymentId: string,
   cover: HandRefundCover,
   sentBefore?: readonly string[],
 ): Promise<HandSettledOwed | null> {
-  // Meets a door stamping a debt at this moment: it waits here, or its commit restarts this Serializable refund.
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`;
   const row = await tx.payment.findUnique({
     where: { id: paymentId },
     select: {
@@ -439,7 +437,7 @@ export const settlesOwed = (input: OwedMarkerInput): boolean =>
 
 /** The marker side of a refund's own transaction; what a hand refund settled, if anything. */
 export async function claimOwedMarker(
-  tx: Pick<Tx, "payment" | "refund" | "dispute" | "$queryRaw">,
+  tx: Pick<Tx, "payment" | "refund" | "dispute">,
   paymentId: string,
   input: OwedMarkerInput,
   cover: HandRefundCover,
