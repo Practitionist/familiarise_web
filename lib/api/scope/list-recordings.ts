@@ -10,8 +10,8 @@ import prisma from "@/lib/prisma";
 import type { Prisma, RecordingStatus } from "@prisma/client";
 import { playbackAccess } from "@/lib/stream/recording-slots";
 import {
-  liveParticipant,
   NOT_COLLABORATOR_ROW,
+  paidParticipant,
 } from "@/lib/booking/participants";
 import type { Scope } from "./parse";
 import { assertNeverScope, ORG_SCOPE_READABLE_STATUSES } from "./parse";
@@ -119,7 +119,7 @@ export interface ListRecordingsResult {
 import { buildUserAppointmentAccessOr } from "./list-documents";
 import { orgOwnedAppointmentWhere } from "./list-appointments";
 
-/** Own appointments, plus every run of a shared-recordings webinar plan the caller holds a live seat in. */
+/** Own appointments, plus every run of a shared-recordings webinar plan the caller holds a seat in. */
 function recordingAppointmentAccessOr(
   userId: string,
 ): Prisma.AppointmentWhereInput[] {
@@ -132,9 +132,9 @@ function recordingAppointmentAccessOr(
           webinars: {
             some: {
               appointment: {
-                // Same seat predicate as playback: a released (CANCELLED/REFUNDED) seat sees nothing.
+                // The room's seat rule, as playback: a seat not paid for, or released, lists nothing.
                 participants: {
-                  some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+                  some: { ...paidParticipant(userId), ...NOT_COLLABORATOR_ROW },
                 },
               },
             },

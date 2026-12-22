@@ -59,8 +59,8 @@ describe("org appointment detail binds both ids", () => {
     const checks = [
       "if (access.error)",
       "if (!detail) notFound()",
-      "if (appointment.organizationId !== orgId && !ownedByOrg) notFound()",
-      "if (suspended || !ownedByOrg) notFound()",
+      "if (appointment.organizationId !== orgId && !ownedByOrg && !onOrgTrial) {",
+      "if (suspended || !(ownedByOrg || managesTrial)) notFound()",
     ];
     for (const c of checks) expect(src).toContain(c);
     // #1527 — no act-for-org grant and no operations.read → 404.
@@ -80,6 +80,7 @@ describe("org appointment detail binds both ids", () => {
     const oneToOne = {
       status: "APPROVED",
       eventStatus: null,
+      trialStatus: null,
       fundedByOrg: false,
       onOrgPlan: false,
     } as const;
@@ -87,6 +88,11 @@ describe("org appointment detail binds both ids", () => {
       ...oneToOne,
       status: null,
       eventStatus: "SCHEDULED",
+    } as const;
+    const trial = {
+      ...oneToOne,
+      status: null,
+      trialStatus: "SCHEDULED",
     } as const;
     const ROLES: OrgRole[] = [
       "OWNER",
@@ -117,6 +123,22 @@ describe("org appointment detail binds both ids", () => {
         "a webinar or class on its plan",
         { ...event, onOrgPlan: true },
         CATALOG_MANAGERS,
+      ],
+      ["a trial on its plan", { ...trial, onOrgPlan: true }, CATALOG_MANAGERS],
+      [
+        "a trial on its plan awaiting payment",
+        { ...trial, trialStatus: "AWAITING_PAYMENT", onOrgPlan: true },
+        CATALOG_MANAGERS,
+      ],
+      [
+        "a trial it only paid for",
+        { ...trial, fundedByOrg: true, onOrgPlan: false },
+        [],
+      ],
+      [
+        "a finished trial",
+        { ...trial, trialStatus: "COMPLETED", onOrgPlan: true },
+        [],
       ],
       ["a 1:1 that is only tagged to it", oneToOne, []],
       [
