@@ -14,10 +14,7 @@ const startLabel = (startsAt: string | null) =>
       })
     : "No time booked yet";
 
-/**
- * The bookings an expert still hosts here, each linked to the page that
- * cancels it. A trial has no organisation page: its two sides, or support, cancel it.
- */
+/** The bookings an expert still hosts here, each linked to the page that cancels it. */
 export function HostedSessionsList({
   orgId,
   sessions,
@@ -39,20 +36,14 @@ export function HostedSessionsList({
       <ul className="max-h-60 space-y-2 overflow-y-auto">
         {sessions.map((s) => (
           <li key={s.appointmentId}>
-            {s.kind === "TRIAL" ? (
-              <span className="font-medium text-foreground">{s.title}</span>
-            ) : (
-              <Link
-                href={`/dashboard/organization/${orgId}/appointments/${s.appointmentId}`}
-                className="font-medium text-foreground underline underline-offset-2"
-              >
-                {s.title}
-              </Link>
-            )}
+            <Link
+              href={`/dashboard/organization/${orgId}/appointments/${s.appointmentId}`}
+              className="font-medium text-foreground underline underline-offset-2"
+            >
+              {s.title}
+            </Link>
             <span className="block text-muted-foreground">
               {humanizeEnum(s.kind)} · {startLabel(s.startsAt)}
-              {s.kind === "TRIAL" &&
-                " · Ask the expert, the learner or our support team to cancel it"}
             </span>
           </li>
         ))}

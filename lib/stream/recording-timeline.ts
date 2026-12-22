@@ -23,6 +23,7 @@ const ROW_STATE: Record<SlotState, RecordingRowState> = {
   shared: "shared",
   catch_up: "catch_up",
   upcoming: "upcoming",
+  preparing: "preparing",
   not_recorded: "not_recorded",
   declined: "declined",
   removed: "removed",

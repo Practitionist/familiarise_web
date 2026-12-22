@@ -113,7 +113,7 @@ const txStub = {
     create: appointmentCreate,
     findUnique: appointmentFindUnique,
     // The seat capture reads the buyer's calendar: free.
-    findFirst: jest.fn().mockResolvedValue(null),
+    findMany: jest.fn().mockResolvedValue([]),
   },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   // #1583 A-P0-01 — the subscription confirm arm and its history row.

@@ -47,6 +47,9 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   // A door that released the seat or cancelled the booking.
   ...SEAT_RELEASE_KEY_PREFIXES,
   "cancel:",
+  // The plan's end, and a request declined after it was paid.
+  "plan-end:",
+  "rejection:",
   // A support remedy: separate money by rule.
   "case-recommendation:",
   // The capture, expiry and no-show doors, each priced by its own rule.
