@@ -22,6 +22,7 @@ jest.mock("@/lib/data/home", () => ({
 
 import { TestimonialsSection } from "@/components/home/TestimonialsSection";
 import { AuthSidePanel } from "@/components/auth/AuthSidePanel";
+import { CreateReviewSchema } from "@/schemas/feedbacks";
 import type { PublicReviewCard } from "@/schemas/public-reviews";
 
 const review: PublicReviewCard = {
@@ -61,4 +62,18 @@ it("labels the sign-in panel's review Selected reviews", async () => {
   expect(
     screen.getByRole("figure", { name: "Selected reviews" }),
   ).toHaveTextContent("Clear and practical.");
+});
+
+it.each([
+  ["   ", null],
+  ["", null],
+  ["  Clear and practical.\n", "Clear and practical."],
+  [null, null],
+])("saves the review text %j as %j", (typed, saved) => {
+  const parsed = CreateReviewSchema.parse({
+    rating: 5,
+    appointmentId: "a1",
+    reviewDescription: typed,
+  });
+  expect(parsed.reviewDescription).toBe(saved);
 });
