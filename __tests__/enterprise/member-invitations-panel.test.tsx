@@ -127,6 +127,35 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     );
   });
 
+  it("Send all unsent tries each invitation once, though every send fails", async () => {
+    const answerOther = fetchMock.getMockImplementation()!;
+    let posts = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!url.endsWith("/send-unsent")) return answerOther(url);
+      posts += 1;
+      if (posts > 10) throw new Error("still posting");
+      return json({
+        reissued: 2,
+        sent: 0,
+        notSent: 2,
+        ownerOnly: 0,
+        remaining: 3,
+        sendingStop: null,
+        dailyLimit: null,
+      });
+    });
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send all unsent (2)" }),
+    );
+
+    // Five were unsent at the start: two a request.
+    await waitFor(() => expect(posts).toBeGreaterThanOrEqual(3));
+    await screen.findByRole("button", { name: "Send all unsent (2)" });
+    expect(posts).toBe(3);
+  });
+
   it("Send all unsent names the count and posts to send-unsent", async () => {
     renderPanel();
 

@@ -44,7 +44,7 @@ beforeEach(() => {
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
 
-function open() {
+function open(people = "a@acme.test, A\nb@acme.test, B\nc@acme.test, C") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -55,7 +55,7 @@ function open() {
   );
   fireEvent.click(screen.getByRole("button", { name: /bulk import/i }));
   fireEvent.change(screen.getByLabelText("People"), {
-    target: { value: "a@acme.test, A\nb@acme.test, B\nc@acme.test, C" },
+    target: { value: people },
   });
   fireEvent.click(screen.getByRole("button", { name: "Import" }));
 }
@@ -79,6 +79,19 @@ describe("BulkImportDialog continues a large import", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(posted(0)).toEqual(["a@acme.test", "b@acme.test", "c@acme.test"]);
     expect(posted(1)).toEqual(["b@acme.test", "c@acme.test"]);
+  });
+
+  it("goes on to a person typed with capitals, whom the answer names in lower case", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        answer({ results: [sent("a@acme.test")], notReached: ["b@acme.test"] }),
+      )
+      .mockResolvedValueOnce(answer({ results: [sent("b@acme.test")] }));
+
+    open("A@Acme.test, A\nB@Acme.test, B");
+
+    expect(await screen.findByText(/Invited 2/)).toBeInTheDocument();
+    expect(posted(1)).toEqual(["b@acme.test"]);
   });
 
   it("stops when sending is stopped and keeps the people it did not reach", async () => {

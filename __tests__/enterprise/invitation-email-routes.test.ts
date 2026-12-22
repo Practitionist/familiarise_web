@@ -50,9 +50,10 @@ const mockTx = {
   orgMembership: { findFirst: jest.fn(async () => null) },
   user: { findUnique: jest.fn(async () => null) },
   invitation: {
-    findFirst: jest.fn(async ({ where }: { where: Partial<Inv> }) =>
-      byWhere(where),
-    ),
+    findFirst: jest.fn(async ({ where }: { where: Partial<Inv> }) => {
+      const found = byWhere(where);
+      return found && { ...found };
+    }),
     findMany: jest.fn(
       async ({
         where,
@@ -322,6 +323,36 @@ describe("POST resend: Send again", () => {
     },
   );
 
+  it("never makes an invitation again that was revoked while the request ran", async () => {
+    store.invitations = [inv("a")];
+    // Revoked after the route read it, before its transaction.
+    mockStop.mockImplementation(async () => {
+      store.invitations[0].status = "CANCELED";
+      return null;
+    });
+
+    const res = await callResend("a");
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("INVITATION_NOT_PENDING");
+    expect(mockTx.invitation.create).not.toHaveBeenCalled();
+    expect(mockStageEmail).not.toHaveBeenCalled();
+  });
+
+  it("keeps the role the invitation has now, not the one the request read", async () => {
+    store.invitations = [inv("a")];
+    mockStop.mockImplementation(async () => {
+      Object.assign(store.invitations[0], { role: "MANAGER", persona: null });
+      return null;
+    });
+
+    expect((await callResend("a")).status).toBe(200);
+    expect(store.invitations[0]).toMatchObject({
+      role: "MANAGER",
+      persona: null,
+    });
+  });
+
   it("is refused while sending is stopped, naming the time, and refreshes nothing", async () => {
     store.invitations = [inv("a")];
     const until = new Date("2026-12-23T00:00:00Z");
@@ -405,6 +436,30 @@ describe("POST send-unsent: Send all unsent", () => {
 
     expect(body.reissued).toBe(10);
     expect(body.remaining).toBe(20);
+  });
+});
+
+describe("POST send-unsent: emails that keep failing", () => {
+  it("reaches every unsent invitation in turn, though the first ones fail each time", async () => {
+    store.invitations = Array.from({ length: 14 }, (_, i) =>
+      inv(`i${i}`, { createdAt: new Date(+NOW - (40 - i) * 60_000) }),
+    );
+    mockAttemptOne.mockImplementation(async () => {
+      jest.setSystemTime(Date.now() + 2_000);
+      const { email } = mockStageEmail.mock.calls.at(-1)![0];
+      store.outbox.push({
+        ...row(email.split("@")[0], "DEAD_LETTER", "suppressed:BOUNCE"),
+        createdAt: new Date(),
+      });
+      return { sent: false, stoppedBy: null };
+    });
+
+    await callSendUnsent();
+    await callSendUnsent();
+
+    const tried = mockStageEmail.mock.calls.map(([args]) => args.email);
+    expect(tried).toHaveLength(20);
+    expect(new Set(tried).size).toBe(14);
   });
 });
 

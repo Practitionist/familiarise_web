@@ -208,6 +208,30 @@ describe("organisation invitation emails", () => {
   });
 });
 
+describe("sending again an invitation that was revoked", () => {
+  it("writes nothing: the person gets no new link", async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      const { invitation } = await issueInvitation(tx, w.base(address()));
+      await tx.invitation.update({
+        where: { id: invitation.id },
+        data: { status: "CANCELED" },
+      });
+
+      await expect(
+        issueInvitation(tx, {
+          ...w.base(invitation.email),
+          emailLimit: "refuse",
+          reissueId: invitation.id,
+        }),
+      ).rejects.toMatchObject({ code: "INVITATION_NOT_PENDING" });
+      expect(
+        await tx.invitation.count({ where: { organizationId: w.orgId } }),
+      ).toBe(1);
+    });
+  });
+});
+
 describe("the invitation's bell", () => {
   it("rings the invitee's own account when one exists, and nobody otherwise", async () => {
     await inRolledBackTransaction(async (tx) => {
