@@ -1,5 +1,6 @@
 /** Review rows in the shape `scorableReviewSelect` reads, for the pure score rules. */
-import type { ReviewPlan, ScorableReview } from "@/lib/reviews";
+import type { ScorableReview } from "@/lib/reviews";
+import type { ReviewPlan } from "@/lib/reviews-plan";
 import { engagementPayment } from "./review-engagement";
 
 export interface ScorableOptions {

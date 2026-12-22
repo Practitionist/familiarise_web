@@ -45,20 +45,6 @@ export function timeStringToMinutes(timeStr: string): number {
 }
 
 /**
- * Convert minute-of-day UTC to a concrete Date on a given reference date.
- * Used when the calendar needs to plot weekly availability slots on specific dates.
- *
- * @param minuteUtc - Minutes since midnight UTC (0-1439)
- * @param referenceDate - The date to use as the base (time portion is overwritten)
- * @returns Date object with UTC time set to the specified minutes
- */
-export function minuteUtcToDate(minuteUtc: number, referenceDate: Date): Date {
-  const result = new Date(referenceDate);
-  result.setUTCHours(Math.floor(minuteUtc / 60), minuteUtc % 60, 0, 0);
-  return result;
-}
-
-/**
  * Map DayOfWeek enum string to JS getUTCDay() index (Sunday=0 ... Saturday=6)
  *
  * Shared constant used by the allocator (lib/booking/allocation) and ScheduleValidationService

@@ -67,7 +67,7 @@ import { deriveTransactionId } from "@/lib/novu/outbox";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import type { Tx } from "@/lib/prisma";
 import {
   REQUEST_EXPIRING_EMAIL_TYPE,
@@ -1062,10 +1062,7 @@ async function releaseStaleRescheduledSlots(
           const consultee = sub.requestedBy.user;
           const reason =
             "it was not rebooked within 30 days, so it went back to the plan to be booked again";
-          const dashboardUrl = notificationHref(
-            wrapper.organizationId,
-            "appointments",
-          );
+          const dashboardUrl = appointmentItemHref(appointmentId);
           const firstStart = rows[0].startsAt;
           const zones = await resolveRecipientTimezones(
             [expert.id, consultee.id],

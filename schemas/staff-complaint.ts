@@ -1,7 +1,11 @@
 import { z } from "zod";
+import { fromOperatorWallTime } from "@/lib/time/operator-zone";
 import { PRIVACY_COMPLAINT_LIMITS } from "./privacy-complaint";
 
 export const STAFF_COMPLAINT_CHANNELS = ["PHONE", "EMAIL"] as const;
+
+/** How far back staff may date a complaint's arrival. */
+export const STAFF_COMPLAINT_RECEIVED_MAX_DAYS = 30;
 
 /**
  * The body of `POST /api/support/complaints`, without the ops door's `reason`:
@@ -31,17 +35,33 @@ export const StaffComplaintShape = {
     .min(PRIVACY_COMPLAINT_LIMITS.descriptionMin)
     .max(PRIVACY_COMPLAINT_LIMITS.descriptionMax),
   clientIntakeId: z.string().trim().min(1).max(128),
+  /** When the call or email arrived; the clocks count from it. Absent means now. */
+  receivedAt: z.string().datetime({ offset: true }).optional(),
 };
 
 export type StaffComplaint = z.infer<z.ZodObject<typeof StaffComplaintShape>>;
 
-/** Why the door refuses a parsed complaint, or null: a privacy complaint is recorded on the complainant's account. */
+/**
+ * Why the door refuses a parsed complaint, or null: a privacy complaint is recorded on the
+ * complainant's account, and its arrival is never in the future nor more than 30 days back.
+ */
 export function staffComplaintRefusal(
   complaint: StaffComplaint,
+  now: Date = new Date(),
 ): string | null {
-  return complaint.category === "PRIVACY_COMPLAINT" &&
+  if (
+    complaint.category === "PRIVACY_COMPLAINT" &&
     !("userId" in complaint.complainant)
-    ? "A privacy complaint is recorded on the complainant's account."
+  )
+    return "A privacy complaint is recorded on the complainant's account.";
+  if (!complaint.receivedAt) return null;
+  const received = new Date(complaint.receivedAt).getTime();
+  if (received > now.getTime())
+    return "The time it was received can't be in the future.";
+  const earliest =
+    now.getTime() - STAFF_COMPLAINT_RECEIVED_MAX_DAYS * 86_400_000;
+  return received < earliest
+    ? `Record a complaint received in the last ${STAFF_COMPLAINT_RECEIVED_MAX_DAYS} days.`
     : null;
 }
 
@@ -56,7 +76,12 @@ export function staffComplaintBody(form: {
   description: string;
   reason: string;
   clientIntakeId: string;
+  /** The India-time wall clock from the dialog's datetime field; empty means now. */
+  receivedAt: string;
 }) {
+  const receivedAt = form.receivedAt
+    ? fromOperatorWallTime(form.receivedAt)
+    : null;
   return {
     category: form.category,
     channel: form.channel,
@@ -67,5 +92,6 @@ export function staffComplaintBody(form: {
     description: form.description.trim(),
     reason: form.reason.trim(),
     clientIntakeId: form.clientIntakeId,
+    ...(receivedAt ? { receivedAt: receivedAt.toISOString() } : {}),
   };
 }

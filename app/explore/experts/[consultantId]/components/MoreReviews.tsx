@@ -8,17 +8,18 @@ import {
   publicReviewsPageResponseSchema,
   publicReviewsPageUrl,
   type PublicReviewCard,
+  type PublicReviewsSource,
 } from "@/schemas/public-reviews";
 import Review from "./Review";
 
 /** "Show more reviews" under the first page: each press appends the next page. */
 export function MoreReviews({
-  consultantId,
+  source,
   firstIds,
   firstCursor,
   actionsFor,
 }: Readonly<{
-  consultantId: string;
+  source: PublicReviewsSource;
   /** The first page's ids; a page that repeats one drops it. */
   firstIds: string[];
   firstCursor: string;
@@ -28,7 +29,7 @@ export function MoreReviews({
     firstIds,
     firstCursor,
     async (from) => {
-      const res = await fetch(publicReviewsPageUrl(consultantId, from));
+      const res = await fetch(publicReviewsPageUrl(source, from));
       const parsed = res.ok
         ? publicReviewsPageResponseSchema.safeParse(await res.json())
         : null;
