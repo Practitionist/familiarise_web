@@ -162,6 +162,11 @@ import {
 const MAX_BATCH = 50;
 const MAX_ATTEMPTS = 5;
 const MAX_BATCH_ROWS = 5;
+/**
+ * No relay send starts this long after the relay began; the rest stays due.
+ * The campaign step after it starts sends until 12 s.
+ */
+const RELAY_SEND_START_BUDGET_MS = 8_000;
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -376,6 +381,8 @@ export interface EmailRetryRunResult {
   usageUnread: string | null;
   /** Set when the account's sending is stopped; no later step of the run sends. */
   stoppedBy: StoppedBy | null;
+  /** Set when the relay's send window ended with mail still due; that mail holds no campaign back. */
+  outOfTime: boolean;
   batchesScanned: number;
   batchesSent: number;
   batchesRetried: number;
@@ -507,6 +514,8 @@ interface RunContext {
   result: EmailRetryRunResult;
   /** One alert per key, added to the run's one report at its end. */
   alerts: Map<string, RunAlert>;
+  /** True once no further send may start: the lease aborted, or the send window ended, which the result records. */
+  noNewSend: () => boolean;
 }
 
 /** The run's alerts as a report: a quota crossing joins them under one key. */
@@ -820,7 +829,7 @@ async function relayRows(
     if (await settleWithoutSend(ctx, row, nowDate)) continue;
 
     if (index > 0) await sleep(SEND_GAP_MS);
-    if (signal?.aborted) return;
+    if (ctx.noNewSend()) return;
 
     let refusal: string | null;
     try {
@@ -1026,6 +1035,7 @@ function emptyResult(): EmailRetryRunResult {
     reserved: 0,
     usageUnread: null,
     stoppedBy: null,
+    outOfTime: false,
     batchesScanned: 0,
     batchesSent: 0,
     batchesRetried: 0,
@@ -1086,11 +1096,18 @@ export async function runEmailRetryTick(params: {
       return result;
     }
 
+    const sendBy = now() + RELAY_SEND_START_BUDGET_MS;
+    const noNewSend = () => {
+      if (params.signal?.aborted) return true;
+      if (now() > sendBy) result.outOfTime = true;
+      return result.outOfTime;
+    };
     const ctx: RunContext = {
       prisma,
       now,
       result,
       alerts: new Map(),
+      noNewSend,
     };
     const recheckFailures: RecheckFailures = { count: 0 };
     const report = params.report ?? createRunReport();
@@ -1433,7 +1450,7 @@ async function drainBatches(
     if (!parsed) continue;
 
     if (index > 0) await sleep(SEND_GAP_MS);
-    if (signal?.aborted) break;
+    if (ctx.noNewSend()) break;
 
     let checked: Awaited<ReturnType<typeof batchRecipientRefusal>>;
     try {
@@ -1549,10 +1566,10 @@ async function drainBatches(
 }
 
 /**
- * Whether transactional mail is still due when the relay hands over to the
- * campaign step (a row whose recheck failed, or one that fell due during the
- * run): one bounded read. Campaign and credential rows, and rows whose retry
- * is still ahead, never hold a campaign back.
+ * Whether transactional mail is still due when a relay that had time to spare
+ * hands over to the campaign step (a row whose recheck failed, or one that fell
+ * due during the run): one bounded read. Campaign and credential rows, and rows
+ * whose retry is still ahead, never hold a campaign back.
  */
 export async function relayLeftDueMail(
   db: {
@@ -1596,7 +1613,8 @@ function buildResendSender(): RelaySender | null {
 // keeping two overlapping ticks from double-sending a row. It fails closed: an
 // unavailable lock fails the tick loudly, and deferred rows resume next tick.
 // The newsletter campaign step runs after the relay, on the same lock, clock
-// and report; it claims nobody while sending is stopped or due mail is left.
+// and report; it claims nobody while sending is stopped or while a relay that
+// had time to spare left due mail.
 export async function retryFailedEmails(opts?: {
   /** The ticker's bite; omitted, the run drains MAX_BATCH. */
   limit?: number;
@@ -1618,9 +1636,10 @@ export async function retryFailedEmails(opts?: {
           signal,
           startedAt,
           report,
+          // Mail left only because the relay ran out of time does not take the campaign's turn.
           heldMailLeft:
             relay.stoppedBy !== null ||
-            (await relayLeftDueMail(prisma, new Date())),
+            (!relay.outOfTime && (await relayLeftDueMail(prisma, new Date()))),
         });
         return {
           ...relay,

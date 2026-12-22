@@ -6,8 +6,8 @@
  * QUEUED -> STAGED compare-and-set; the inline attempt or the relay sends that
  * row under one idempotency key. A crash after the commit leaves the row to
  * the relay, and a re-run never stages it again. While the account's sending
- * is stopped, campaign mail is past its reserve line, or due mail is still
- * ahead of it, no recipient is claimed.
+ * is stopped, campaign mail is past its reserve line, or a relay that had time
+ * to spare left due mail, no recipient is claimed.
  */
 
 import type {
@@ -374,8 +374,8 @@ async function finishIfDone(campaignId: string): Promise<boolean> {
 
 /**
  * One run of the campaign step. It claims nobody while the account's sending
- * is stopped or `heldMailLeft` (due mail the relay has not reached yet goes
- * first), but still copies outcomes and finishes campaigns. Step errors and
+ * is stopped or `heldMailLeft` (the relay was stopped, or left due mail with
+ * time to spare), but still copies outcomes and finishes campaigns. Step errors and
  * send failures reach Sentry once per run, through the job's `report` when given.
  */
 export async function runCampaignTick(
@@ -421,7 +421,7 @@ export async function runCampaignTick(
       take: MAX_CAMPAIGNS,
       select: { id: true, subject: true, htmlBody: true, textBody: true },
     });
-    // The relay's mail goes first; otherwise one read of the stop and the quota decides.
+    // Mail the relay holds goes first; otherwise one read of the stop and the quota decides.
     const mayClaim = due.length > 0 && opts.heldMailLeft !== true;
     const state = mayClaim ? await readSendingState(prisma) : null;
     const now = new Date();
