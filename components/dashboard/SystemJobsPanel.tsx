@@ -34,6 +34,11 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useListParams } from "@/hooks/useListParams";
 import {
+  MANUAL_RUN_WARNING,
+  MANUAL_RUN_WORDS,
+} from "@/lib/backoffice/manual-run-words";
+import { reconcileCheckWord } from "@/lib/backoffice/reconcile-jobs";
+import {
   JOB_HEALTH,
   jobLines,
   problemLines,
@@ -228,7 +233,7 @@ interface SystemJobsPanelProps {
 
 /**
  * System health's two job tables. Run now posts to the audited run route with
- * a reason, and a money job also asks for a typed phrase.
+ * a reason, and a money job also asks for a typed phrase. A check asks for its job's word.
  */
 export function SystemJobsPanel({
   view,
@@ -279,13 +284,19 @@ export function SystemJobsPanel({
     job: SystemJobRow,
     reason: string,
     idempotencyKey: string,
+    typed: string | undefined,
   ) => {
     setRunningJobs((prev) => new Set(prev).add(job.id));
     try {
       const response = await fetch("/api/admin/system-jobs/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobId: job.id, reason, idempotencyKey }),
+        body: JSON.stringify({
+          jobId: job.id,
+          reason,
+          idempotencyKey,
+          ...(typed ? { confirm: typed } : {}),
+        }),
       });
       const result = await response.json();
       const runOutcome = response.headers.get("x-run-outcome");
@@ -370,6 +381,10 @@ export function SystemJobsPanel({
   );
 
   const problems = problemLines(lines);
+  const runWord = confirmJob ? MANUAL_RUN_WORDS[confirmJob.id] : undefined;
+  const checkWord = checking?.check
+    ? reconcileCheckWord(checking.check)
+    : undefined;
 
   const search = q.trim().toLowerCase();
   const matching = search
@@ -468,8 +483,9 @@ export function SystemJobsPanel({
           tone={confirmJob.confirmPhrase ? "destructive" : "default"}
           requireReason={{ label: "Why run it by hand?" }}
           requireTyped={confirmJob.confirmPhrase ?? undefined}
-          onConfirm={async ({ reason }) => {
-            await handleRunJob(confirmJob, reason ?? "", runKey);
+          warning={runWord && MANUAL_RUN_WARNING[runWord]}
+          onConfirm={async ({ reason, typed }) => {
+            await handleRunJob(confirmJob, reason ?? "", runKey, typed);
             setConfirmJob(null);
           }}
         />
@@ -482,11 +498,13 @@ export function SystemJobsPanel({
         description="Runs one batch. Repeat to continue unfinished work."
         confirmLabel="Run"
         pending={check.isPending}
-        onConfirm={(reason) =>
+        requireTyped={checkWord}
+        warning={checkWord && MANUAL_RUN_WARNING[checkWord]}
+        onConfirm={(reason, typed) =>
           checking?.check &&
           check.mutate({
             url: `/api/admin/reconcile/${checking.check}`,
-            body: { reason },
+            body: { reason, ...(typed ? { confirm: typed } : {}) },
           })
         }
       />

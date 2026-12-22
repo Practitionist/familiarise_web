@@ -228,7 +228,7 @@ const click = (
   refundToSource(
     new NextRequest("https://x.test/api/admin/refunds/parked-capture", {
       method: "POST",
-      body: JSON.stringify({ gatewayPaymentId, ...body }),
+      body: JSON.stringify({ gatewayPaymentId, confirm: "REFUND", ...body }),
     }),
     { params: Promise.resolve({}) },
   );
