@@ -193,12 +193,7 @@ export default function ProgramsInteractiveContent({
         <div className="absolute inset-0 grid-pattern opacity-20" />
 
         <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 relative z-10">
-          <motion.div
-            className="max-w-4xl mx-auto text-center"
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-          >
+          <div className="max-w-4xl mx-auto text-center">
             <div className="inline-flex items-center gap-2 px-4 py-2 bg-zinc-800/50 backdrop-blur-sm border border-zinc-700/50 rounded-full mb-8">
               <Sparkles className="w-4 h-4 text-white" />
               <span className="text-sm font-medium text-zinc-300">
@@ -217,16 +212,10 @@ export default function ProgramsInteractiveContent({
 
             {stats.length > 0 ? (
               <div className="flex flex-wrap justify-center gap-8 md:gap-16">
-                {stats.map((stat, index) => {
+                {stats.map((stat) => {
                   const Icon = PROGRAM_STAT_ICONS[stat.key];
                   return (
-                    <motion.div
-                      key={stat.key}
-                      className="text-center"
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.5, delay: 0.2 + index * 0.1 }}
-                    >
+                    <div key={stat.key} className="text-center">
                       <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-zinc-800/50 border border-zinc-700/50 flex items-center justify-center">
                         <Icon className="w-6 h-6 text-white" />
                       </div>
@@ -234,7 +223,7 @@ export default function ProgramsInteractiveContent({
                         {stat.display}
                       </div>
                       <div className="text-sm text-zinc-500">{stat.label}</div>
-                    </motion.div>
+                    </div>
                   );
                 })}
               </div>
@@ -243,7 +232,7 @@ export default function ProgramsInteractiveContent({
                 Check back for new classes and webinars.
               </p>
             )}
-          </motion.div>
+          </div>
         </div>
       </section>
 
