@@ -346,6 +346,7 @@ export function entitlementSummary(
     ? {
         remaining: e.remaining,
         nextBatch: e.cycle.nextBatch,
+        weekHeld: e.cycle.filled > 0 || e.cycle.previousFilled > 0,
         notHeld: e.remaining,
         planEnded: now.getTime() >= e.planEndsAt.getTime(),
       }

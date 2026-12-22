@@ -124,19 +124,21 @@ export function sessionSubheading(info: SessionInfo): string | null {
   return info.offeringTitle;
 }
 
-import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
+import {
+  formatInViewerZone,
+  resolveViewerZone,
+  zoneLabel,
+} from "@/lib/time/viewer-zone";
 
 export function formatScheduledAt(
   startsAt: Date | null,
   zone?: string | null,
 ): string | null {
   if (!startsAt) return null;
-  const resolvedZone =
-    zone ||
-    (typeof Intl !== "undefined"
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : "UTC") ||
-    "UTC";
+  const resolvedZone = resolveViewerZone({
+    userTimezone: zone,
+    fallbackZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
   const tz = zoneLabel(startsAt, resolvedZone);
   const time = `${formatInViewerZone(startsAt, resolvedZone, "h:mm a")} ${tz}`;
   const dayNumber = (key: string): number => {
