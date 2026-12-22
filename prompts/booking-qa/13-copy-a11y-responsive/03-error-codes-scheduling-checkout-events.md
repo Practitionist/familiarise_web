@@ -186,9 +186,7 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 **Trigger:** SU-29.
 
-**Expect:** "You already have this plan with N sessions left — schedule those first." (with "session" when N = 1).
-
-**Probe further:** the buyer can't schedule; the expert does. "schedule those first" asks the buyer to do something they can't. **FALSE-INFO** (P2).
+**Expect:** "You already have this plan with N sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled." (with "session" when N = 1), on the checkout page before Pay as well as in the refusal.
 
 ## UX-67 — Seats: `EVENT_FULL`, `EVENT_SOLD_OUT`, `ALREADY_REGISTERED`, `SEAT_REBUY_UNSUPPORTED`
 

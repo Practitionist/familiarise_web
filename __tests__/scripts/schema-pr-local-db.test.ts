@@ -4,7 +4,17 @@
 
 /** The local-only guard of `npm run db:schema-pr-local`, the check of a schema PR's UI before it merges. */
 
-import { localDatabasePlan } from "@/scripts/dev/schema-pr-local-db";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+
+import {
+  currentBranch,
+  localDatabasePlan,
+} from "@/scripts/dev/schema-pr-local-db";
+
+jest.mock("node:child_process", () => ({
+  spawnSync: jest.fn(() => ({ status: 0, stdout: "feat/a\n" })),
+}));
 
 const A = "a".repeat(20);
 const LOCAL = "postgresql://postgres:pw@localhost:5432/postgres";
@@ -63,4 +73,9 @@ describe("localDatabasePlan", () => {
   ])("refuses the database name %p", (name) => {
     expect(localDatabasePlan(LOCAL, name, "dev").refusal).toMatch(/refusing/);
   });
+});
+
+it("runs git from a fixed location, never through PATH", () => {
+  expect(currentBranch()).toBe("feat/a");
+  expect(path.isAbsolute(jest.mocked(spawnSync).mock.calls[0][0])).toBe(true);
 });

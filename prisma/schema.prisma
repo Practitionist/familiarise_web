@@ -8995,8 +8995,12 @@ model ChatChannel {
   /// The read-only state last applied at Stream (`chat_channel_frozen_has_reason`).
   frozenAt          DateTime?         @db.Timestamptz(3)
   frozenReason      ChatFrozenReason?
-  /// The Stream channel was hard-deleted; a new booking revives the row.
+  /// Stream confirmed the hard delete of the channel and its messages; a new booking revives the row.
   purgedAt          DateTime?         @db.Timestamptz(3)
+  /// The latest hard delete attempt, until one is confirmed; written before Stream is asked to delete.
+  purgeStartedAt    DateTime?         @db.Timestamptz(3)
+  /// The Stream task that hard delete waits on.
+  purgeTaskId       String?           @db.Text
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)

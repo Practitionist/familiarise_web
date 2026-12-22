@@ -40,6 +40,7 @@ import {
   useReportPlanLoadError,
   searchParamsKey,
 } from "./shared";
+import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
 export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
@@ -301,9 +302,12 @@ export function useClassCheckout(
               )}
             </CheckoutDetailRow>
             <CheckoutDetailRow label="Time">
-              {formatForViewer(nextClassSession.startsAt, viewer, "h:mm a")}
-              {" - "}
-              {formatForViewer(nextClassSession.endsAt, viewer, "h:mm a")}
+              {timeRange(
+                new Date(nextClassSession.startsAt),
+                new Date(nextClassSession.endsAt),
+                viewer.zone,
+                { named: true },
+              )}
             </CheckoutDetailRow>
           </>
         )}

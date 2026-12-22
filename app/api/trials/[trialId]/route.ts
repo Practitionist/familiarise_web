@@ -67,6 +67,10 @@ import {
   type TrialCancelBody,
 } from "@/schemas/trials";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
+import {
+  isNamedExpertOfPlan,
+  trialPlanOf,
+} from "@/lib/enterprise/membership-guards";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -76,6 +80,32 @@ import { NO_ROW_ID } from "@/schemas/common/id";
 
 interface RouteContext {
   params: Promise<{ trialId: string }>;
+}
+
+/**
+ * The trial's expert once out of the organisation that owns its plan: they
+ * change nothing on it. Its learner and platform staff are judged on their own.
+ */
+async function isFormerTrialExpert(
+  trial: Parameters<typeof trialPlanOf>[0] & { learnerProfileId: string },
+  user: {
+    role?: string | null;
+    expertProfileId?: string | null;
+    learnerProfileId?: string | null;
+  },
+): Promise<boolean> {
+  if (
+    isPrivileged(user.role) ||
+    user.expertProfileId !== trial.expertProfileId ||
+    user.learnerProfileId === trial.learnerProfileId
+  ) {
+    return false;
+  }
+  return !(await isNamedExpertOfPlan(
+    prisma,
+    trialPlanOf(trial),
+    user.expertProfileId,
+  ));
 }
 
 /**
@@ -276,7 +306,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       },
     });
 
-    if (!existingTrial) {
+    if (
+      !existingTrial ||
+      (await isFormerTrialExpert(existingTrial, session.user))
+    ) {
       return NextResponse.json(
         { error: "Trial session not found", code: "NOT_FOUND" },
         { status: 404 },
@@ -814,11 +847,14 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         learnerProfile: {
           include: { user: { select: { id: true, name: true } } },
         },
-        mentorshipPlan: { select: { title: true } },
+        mentorshipPlan: { select: { title: true, organizationId: true } },
       },
     });
 
-    if (!existingTrial) {
+    if (
+      !existingTrial ||
+      (await isFormerTrialExpert(existingTrial, session.user))
+    ) {
       return NextResponse.json(
         { error: "Trial session not found", code: "NOT_FOUND" },
         { status: 404 },
@@ -1000,11 +1036,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       quote,
       owed,
     });
-    // A refund still pending says it has started; the settlement's refund notice says it arrived.
+    // A settled refund rang `refund-processed` itself; only one still pending says it has started.
     if (
       isConsultantInitiated &&
-      refund &&
-      !refund.failed &&
+      refund?.pending &&
       refund.amountRefundedPaise > 0
     ) {
       const refundedBell = await stageTrialRefundedBell(prisma, {
@@ -1015,7 +1050,6 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         required: staffCancel
           ? "REFUND_FROM_STAFF_CANCEL"
           : "REFUND_FROM_HOST_CANCEL",
-        started: refund.pending === true,
         amountPaise: refund.amountRefundedPaise,
       }).catch(() => undefined);
       await flushNotificationsAfter(

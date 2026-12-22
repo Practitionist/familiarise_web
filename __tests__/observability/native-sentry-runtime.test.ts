@@ -19,6 +19,7 @@ it("captures, scrubs and flushes native ESM job telemetry through the shared SDK
     "lib/observability/caller-request",
     "lib/observability/sentry-scrubber",
     "lib/observability/translate-dom-noise",
+    "lib/observability/request-noise",
     "lib/observability/report",
     "lib/observability/job-sentry",
     "lib/cron/cron-lock-errors",

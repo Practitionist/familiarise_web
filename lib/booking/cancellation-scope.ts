@@ -41,6 +41,7 @@ import {
 } from "@/lib/payments/operations/cancellation-policy-store";
 import { occurrenceRefundsPaise } from "@/lib/booking/class-series";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
+import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { countedReleases } from "@/lib/booking/released-sessions";
 import {
   cancelWindowState,
@@ -120,7 +121,7 @@ export type BookingRefundContext = {
    * for every other booking, which quotes off its slots.
    */
   sessionsTotal: number | null;
-  /** Sessions a support refund removed from the plan (0 for any other booking). */
+  /** Sessions a support or incident refund took off the plan (0 for any other booking). */
   sessionsRefunded: number;
   /**
    * One entry (soonest notice first) per session a plan cancel prices at a
@@ -132,13 +133,15 @@ export type BookingRefundContext = {
   /** The instant `scheduledStarts` were measured at; the quote reads the same clock. */
   quotedAtMs: number;
   /**
-   * Subscriptions: what the payment already got back for single sessions
-   * (voids, incidents) and money-only support remedies. A session-count remedy
-   * is counted through `sessionsRefunded` instead, never both.
+   * Subscriptions: what the payment already got back for single voided
+   * sessions and money-only support remedies. A session-count remedy and an
+   * incident's refund are counted through `sessionsRefunded` instead, never both.
    */
   alreadyRefundedPaise: number;
-  /** A plan's sessions voided by a platform problem, whatever happened to them since; 0 for any other booking. */
+  /** A plan's sessions a platform problem voided and no refund paid by name; 0 for any other booking. */
   outageVoids: number;
+  /** Every session of the plan a platform problem voided. */
+  outageVoidIds: string[];
   /**
    * Slots of ANY status on the booking. Zero means no session was ever
    * scheduled, which is a different fact from "every session is terminal" —
@@ -387,6 +390,14 @@ export async function resolveBookingRefundContext(
       .filter((s) => MAKE_UP_STATUSES.has(s.completionStatus))
       .map((s) => s.ordinal),
   );
+  const outageVoidIds = row?.mentorship
+    ? slots.filter(isOutageVoid).map((s) => s.id)
+    : [];
+  // With nothing taken off the plan, no refund paid one of them by name.
+  const refundedByName =
+    payment && sessionsRefunded > 0
+      ? await outagesRefundedByName(db, payment.id, outageVoidIds)
+      : new Set<string>();
   const unsettledVoidIds = row?.mentorship
     ? []
     : slots
@@ -412,7 +423,8 @@ export async function resolveBookingRefundContext(
     scheduledStarts,
     quotedAtMs: nowMs,
     alreadyRefundedPaise,
-    outageVoids: row?.mentorship ? slots.filter(isOutageVoid).length : 0,
+    outageVoids: outageVoidIds.length - refundedByName.size,
+    outageVoidIds,
     windowState,
     unsettledVoidIds,
   };

@@ -145,6 +145,7 @@ import {
   useAppointmentDetailQuery,
 } from "./use-appointment-detail-query";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { timeRangeParts, clockTime } from "@/lib/time/time-range";
 
 const PARTICIPANTS_PREVIEW = 5;
 
@@ -404,7 +405,7 @@ export function AppointmentDetailClient({
   const sessionFeedback = useSessionFeedback(appointmentId);
   useSetBreadcrumbLabel(mapped?.vm.title);
   const viewerZone = useProvidedZone();
-  // The provided zone, else the browser's once hydrated: what every printed hold time reads in.
+  // The page's zone, else the browser's once hydrated: every range and hold time reads in it.
   const { zone: clockZone } = useZoneClock();
   const now = useNowTick();
   const refreshDetail = () => {
@@ -567,7 +568,7 @@ export function AppointmentDetailClient({
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
     role === "consultant" ? "EXPERT" : "LEARNER",
-    // Every deadline and time on the page reads in the viewer's profile zone.
+    // Every deadline and time on the page reads in the one zone it shows.
     {
       joinWindowMs,
       viewerZone: clockZone,
@@ -853,6 +854,10 @@ export function AppointmentDetailClient({
       formatInViewerZone(vm.nextAt, viewerZone, "xxx")
       ? `${formatInViewerZone(vm.nextAt, counterpartZone, "EEE h:mm a")} for ${vm.counterpart.name.split(" ")[0]} (${zoneLabel(vm.nextAt, counterpartZone)})`
       : null;
+  const nextHours =
+    vm.nextAt && anchorSession?.endsAt
+      ? timeRangeParts(vm.nextAt, anchorSession.endsAt, clockZone)
+      : null;
   // The next session's Join lives in the Next up panel the whole time: live
   // once the join window opens, and until then a disabled button that says
   // when it opens, so nobody hunts for it at the last minute.
@@ -1061,7 +1066,9 @@ export function AppointmentDetailClient({
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No sessions scheduled yet.
+          {vm.bucket === "cancelled" || vm.bucket === "past"
+            ? "This booking has ended, so it has no sessions."
+            : "No sessions scheduled yet."}
         </p>
       )}
     </Section>
@@ -1537,11 +1544,11 @@ export function AppointmentDetailClient({
                   {heroCaption}
                 </p>
                 <p className="mt-0.5 text-base font-semibold text-foreground tabular-nums">
-                  {format(vm.nextAt, "h:mm a")}
-                  {anchorSession?.endsAt && (
+                  {nextHours?.from ?? clockTime(vm.nextAt, clockZone)}
+                  {nextHours && (
                     <span className="font-normal text-muted-foreground">
                       {" – "}
-                      {format(anchorSession.endsAt, "h:mm a")}
+                      {nextHours.to}
                     </span>
                   )}
                 </p>
@@ -1585,7 +1592,7 @@ export function AppointmentDetailClient({
                     id="join-opens-at"
                     className="text-[11px] text-muted-foreground"
                   >
-                    Opens at {format(joinOpensAt, "h:mm a")}
+                    Opens at {clockTime(joinOpensAt, clockZone)}
                   </span>
                 </div>
               ) : null}

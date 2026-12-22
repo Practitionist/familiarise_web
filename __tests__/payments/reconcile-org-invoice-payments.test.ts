@@ -36,6 +36,8 @@ jest.mock("@/lib/prisma", () => ({
     organizationInvoice: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
     },
+    // Nothing was parked on any order.
+    parkedCapture: { findMany: async () => [] },
     $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));

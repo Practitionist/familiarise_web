@@ -13,6 +13,7 @@ jest.mock("@/lib/data/expert-reviews", () => ({
 }));
 
 import ReviewsPolicyPage from "@/app/(pages)/reviews-policy/page";
+import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 
 it("renders the thresholds and the page size from the code's constants", () => {
   render(<ReviewsPolicyPage />);
@@ -38,4 +39,26 @@ it("says an account's deletion keeps the stars of its reviews and deletes their 
     screen.getByText(/keep their stars, so no rating changes/),
   ).toBeVisible();
   expect(screen.getByText(/their words and earlier versions/)).toBeVisible();
+});
+
+it("says who can remove each kind of review, as the two doors' permissions stand", () => {
+  // The expert review door takes `users.moderate`, the product one `moderation.manage`.
+  expect(hasBackofficePermission("STAFF", "users.moderate")).toBe(false);
+  expect(hasBackofficePermission("STAFF", "moderation.manage")).toBe(true);
+
+  render(<ReviewsPolicyPage />);
+
+  expect(
+    screen.getByText(
+      /A review of an expert can be removed only by an administrator\./,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      /A review of a digital product can be removed by an administrator or a staff member\. We send no message/,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.queryByText(/Only an administrator can remove a review/),
+  ).toBeNull();
 });

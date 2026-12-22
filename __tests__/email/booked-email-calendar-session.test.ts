@@ -68,3 +68,31 @@ it("links the next upcoming session when the first live one is already past", as
   );
   expect(dates?.startsWith(stamp(next))).toBe(true);
 });
+
+it("names a paid trial by its plan's title", async () => {
+  const appointment = {
+    id: "appt-trial",
+    organizationId: null,
+    occurrences: [
+      { startsAt: next, endsAt: new Date(next.getTime() + 1800_000) },
+    ],
+    trial: {
+      id: "trial-1",
+      mentorshipPlan: {
+        title: "Career mentorship",
+        expertProfile: { user: { id: "host", name: "Hannah" } },
+      },
+    },
+  } as unknown as AppointmentForEmails;
+  const payment = {
+    userId: "buyer",
+    user: { name: "Priya" },
+  } as unknown as Parameters<typeof prepareBookedEmails>[0];
+  renderEmail.mockClear();
+
+  await prepareBookedEmails(payment, appointment, "TRIAL");
+
+  expect(renderEmail.mock.calls[0][0]).toMatchObject({
+    props: { planTitle: "Career mentorship", appointmentType: "trial" },
+  });
+});
