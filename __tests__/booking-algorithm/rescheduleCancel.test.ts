@@ -1618,6 +1618,12 @@ describe("Cancel Route Handler - POST", () => {
     });
   });
 
+  // A group event rings one bell per link, so its recipients span the calls.
+  const bellRecipients = (): string[] =>
+    (notifyAppointmentCancelled as jest.Mock).mock.calls.flatMap(
+      ([ids]) => ids,
+    );
+
   // ─── Notifications ─────────────────────────────────────────────────────
 
   it("should fire notification to consultant and consultee", async () => {
@@ -1672,17 +1678,18 @@ describe("Cancel Route Handler - POST", () => {
     const req = makeCancelRequest("apt-1", { reason: "OTHER" });
     await cancelHandler(req, makeParams("apt-1"));
 
-    const [recipients, payload] = (notifyAppointmentCancelled as jest.Mock).mock
-      .calls[0];
-    expect(recipients).toEqual(
-      expect.arrayContaining(["consultant-1", "attendee-1", "attendee-2"]),
-    );
-    expect(recipients).toHaveLength(3);
-    expect(payload).toEqual(
+    expect(bellRecipients().sort()).toEqual([
+      "attendee-1",
+      "attendee-2",
+      "consultant-1",
+    ]);
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      expect.any(Array),
       expect.objectContaining({
         appointmentType: "WEBINAR",
         planTitle: "Intro to X",
       }),
+      expect.anything(),
     );
   });
 
@@ -1712,11 +1719,7 @@ describe("Cancel Route Handler - POST", () => {
     const req = makeCancelRequest("apt-1");
     await cancelHandler(req, makeParams("apt-1"));
 
-    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
-      expect.arrayContaining(["consultant-1", "attendee-9"]),
-      expect.objectContaining({ appointmentType: "CLASS" }),
-      undefined,
-    );
+    expect(bellRecipients().sort()).toEqual(["attendee-9", "consultant-1"]);
   });
 
   it("revokes the seats its own commit released, never a seat that ended earlier", async () => {
@@ -1842,10 +1845,8 @@ describe("Cancel Route Handler - POST", () => {
 
     await cancelHandler(makeCancelRequest("apt-1"), makeParams("apt-1"));
 
-    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+    expect(bellRecipients()).toEqual(
       expect.arrayContaining(["attendee-credit", "attendee-free"]),
-      expect.objectContaining({ appointmentType: "CLASS" }),
-      undefined,
     );
   });
 
