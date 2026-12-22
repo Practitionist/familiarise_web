@@ -131,8 +131,8 @@ function wallClock(date: Date, zone: string): WallClock {
   };
 }
 
-/** The zone's UTC offset at `date` as "+05:30". */
-function offsetText(date: Date, clock: WallClock): string {
+/** Minutes the zone is ahead of UTC at `date`, whose fields there are `clock`. */
+function offsetMinutes(date: Date, clock: WallClock): number {
   const wall = Date.UTC(
     clock.year,
     clock.month - 1,
@@ -141,9 +141,29 @@ function offsetText(date: Date, clock: WallClock): string {
     clock.minute,
     clock.second,
   );
-  const minutes = Math.round(
-    (wall - Math.floor(date.getTime() / 1000) * 1000) / 60_000,
-  );
+  return Math.round((wall - Math.floor(date.getTime() / 1000) * 1000) / 60_000);
+}
+
+/** Longer than any clock change repeats, shorter than the gap between two changes. */
+const NEAR_CHANGE_MS = 3 * 60 * 60_000;
+
+/** True when the clocks go back over `date`: that night `zone` reads this same time at another instant too. */
+export function repeatsClock(date: Date, zone: string): boolean {
+  const offsetAt = (ms: number) => {
+    const at = new Date(ms);
+    return offsetMinutes(at, wallClock(at, zone));
+  };
+  const ms = date.getTime();
+  const own = offsetAt(ms);
+  return [ms - NEAR_CHANGE_MS, ms + NEAR_CHANGE_MS].some((near) => {
+    const other = offsetAt(near);
+    return other !== own && offsetAt(ms + (own - other) * 60_000) === other;
+  });
+}
+
+/** The zone's UTC offset at `date` as "+05:30". */
+function offsetText(date: Date, clock: WallClock): string {
+  const minutes = offsetMinutes(date, clock);
   const sign = minutes < 0 ? "-" : "+";
   const abs = Math.abs(minutes);
   return `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
@@ -289,10 +309,17 @@ export function zoneDisplayLabel(
   return `${zoneLabel(date, canonical)} (UTC${offset === "+00:00" ? "" : offset})`;
 }
 
+/** The zone line over a list or a week: "EDT (UTC-04:00) and EST (UTC-05:00)" when its times span a clock change. */
+export function zoneSpanLabel(times: readonly Date[], zone: string): string {
+  return [...new Set(times.map((at) => zoneDisplayLabel(at, zone)))].join(
+    " and ",
+  );
+}
+
 /**
  * Format for the page's viewer: no suffix in their own zone, a short zone
  * label otherwise, so a time shown in a fallback zone is never mistaken for
- * theirs.
+ * theirs. In the hour their own clocks repeat, the label says which time it is.
  */
 export function formatForViewer(
   date: Date | string | number,
@@ -300,5 +327,8 @@ export function formatForViewer(
   pattern: string,
 ): string {
   const text = formatInViewerZone(date, viewer.zone, pattern);
-  return viewer.own ? text : `${text} ${zoneLabel(date, viewer.zone)}`;
+  const plain =
+    viewer.own &&
+    !(pattern.includes("mm") && repeatsClock(new Date(date), viewer.zone));
+  return plain ? text : `${text} ${zoneLabel(date, viewer.zone)}`;
 }
