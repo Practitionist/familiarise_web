@@ -28,15 +28,15 @@ URL whose host is not `localhost` or `127.0.0.1`.
    it and put it back, so the scripts that use it run only on a `wip/…` branch.
 3. **Then any of the scripts**, from the scratch worktree:
 
-| Rehearsal                              | Command                                                 | Time                                                          | Queued          |
-| -------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------- | --------------- |
-| 1, 2 and the 9 dry run, without Docker | `scripts/dev/cutover-rehearsals/01-02-native.sh`        | seconds                                                       | no              |
-| 3, the migration gate                  | `scripts/dev/cutover-rehearsals/03-gate.sh`             | 2 minutes                                                     | no              |
-| 4, a migration that fails halfway      | `scripts/dev/cutover-rehearsals/04-failed-migration.sh` | 1 minute                                                      | no              |
-| 5, dump and restore                    | `scripts/dev/cutover-rehearsals/05-dump-restore.sh`     | 30 seconds                                                    | no              |
-| 6, the database tier on the history    | `scripts/dev/cutover-rehearsals/06-db-tier.sh history`  | the tier, about 30 minutes; run on GitHub instead (section 6) | by itself       |
-| 7, booking to refund and a payout      | `scripts/dev/cutover-rehearsals/07-money-path.sh`       | 1 minute                                                      | by itself       |
-| 8, Asia/Kolkata against UTC            | `scripts/dev/cutover-rehearsals/08-time-zone.sh`        | 3 minutes                                                     | by itself       |
+| Rehearsal                              | Command                                                 | Time                                                          | Queued    |
+| -------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------- | --------- |
+| 1, 2 and the 9 dry run, without Docker | `scripts/dev/cutover-rehearsals/01-02-native.sh`        | seconds                                                       | no        |
+| 3, the migration gate                  | `scripts/dev/cutover-rehearsals/03-gate.sh`             | 2 minutes                                                     | no        |
+| 4, a migration that fails halfway      | `scripts/dev/cutover-rehearsals/04-failed-migration.sh` | 1 minute                                                      | no        |
+| 5, dump and restore                    | `scripts/dev/cutover-rehearsals/05-dump-restore.sh`     | 30 seconds                                                    | no        |
+| 6, the database tier on the history    | `scripts/dev/cutover-rehearsals/06-db-tier.sh history`  | the tier, about 30 minutes; run on GitHub instead (section 6) | by itself |
+| 7, booking to refund and a payout      | `scripts/dev/cutover-rehearsals/07-money-path.sh`       | 1 minute                                                      | by itself |
+| 8, Asia/Kolkata against UTC            | `scripts/dev/cutover-rehearsals/08-time-zone.sh`        | 3 minutes                                                     | by itself |
 
 Each writes a result file to `/tmp/fw-rehearsals` (`REH_OUT` overrides it), and
 the full logs beside it. The shared helpers are in `lib.sh`; the two scenario
