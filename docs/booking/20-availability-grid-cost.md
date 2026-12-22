@@ -77,9 +77,10 @@ pool of one. `MARKER_VERSION` (`lib/scheduling/availabilityGridMarker.ts`)
 is folded into the ETag alongside the tuple, so a client holding a tag from an
 older shape can never collide with the new shape's tag. The version moves
 whenever the tuple's or the body's shape changes: window scoping was `av3`, the
-seat arm described under "The change marker" was `av5`, and it is `av6` today,
-the version that added the two host-only cell flags (`outsidePublishedHours`,
-`onHold`) to a detail viewer's body.
+seat arm described under "The change marker" was `av5`, the two host-only cell
+flags (`outsidePublishedHours`, `onHold`) on a detail viewer's body were `av6`,
+and it is `av7` today, the version that counts a draft's confirmed sessions as
+busy and adds `draft` to a detail viewer's booking entry.
 
 ## A conditional GET that computes the right tag and still never 304s (#1723)
 
