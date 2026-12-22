@@ -11,22 +11,25 @@ The repository is public on purpose. Standard GitHub-hosted runners are free in 
 
 ## Decision
 
-| Job          | Runs                                                                   |
-| ------------ | ---------------------------------------------------------------------- |
-| `changes`    | Always. Decides whether the database tier is needed.                   |
-| `guards`     | Always. Lint, format, static guards, migration lock-risk lint.         |
-| `typecheck`  | Always. Cold `tsc --noEmit`.                                           |
-| `unit-tests` | Always. The whole jest suite in 2 shards.                              |
-| `db-tests`   | When `changes` says so. 4 shards, each with its own Postgres 17.       |
-| `build`      | Release runs only (PRs into `prod`, pushes to `staging` or `prod`).    |
-| required     | `TypeScript, Tests & Build`: passes only when every applicable passed. |
+| Job           | Runs                                                                   |
+| ------------- | ---------------------------------------------------------------------- |
+| `changes`     | Always. Decides whether this is code and needs the database tier.      |
+| `docs-guards` | Docs-only changes. The suites that read docs, hooks or prompts.        |
+| `guards`      | Code. Lint, format, static guards, migration lock-risk lint.           |
+| `typecheck`   | Code. Cold `tsc --noEmit`.                                             |
+| `unit-tests`  | Code. The whole jest suite in 2 shards.                                |
+| `db-tests`    | When `changes` says so. 4 shards, each with its own Postgres 17.       |
+| `build`       | Release runs only (PRs into `prod`, pushes to `staging` or `prod`).    |
+| required      | `TypeScript, Tests & Build`: passes only when every applicable passed. |
 
 - The database tier runs for changes under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the jest, TypeScript and package config, the workflow and its composite actions. The database suites import most of `lib/` and `utils/`, so a narrower list would let a change that breaks them pass.
+- The workflow has no path filter, so the required check reports on every pull request. A change only under `docs/`, `.claude/`, `prompts/` or in `.md` files is docs-only, except the required-secrets manifest.
+- A push to `dev` is never cancelled; only superseded pull-request runs are.
 - One jest worker per database. Shards never share one.
 - A shard is meant to finish in under 10 minutes. Add a shard when one gets close.
 - A pull request runs at most 8 jobs at once, 9 on a release run. The account limit is 20 on Free, 40 on Pro and 60 on Team.
 - Dependabot pull requests run the same jobs. No job outside `build` reads a secret, so their read-only, secretless token is enough. Skipping them let the required check pass with nothing tested. `build` still skips Dependabot, so a release run by it fails the required check.
-- A fork pull request gets no secret and no write token. The jobs are skipped and the required check fails.
+- A fork pull request gets no secret and no write token. Every job is skipped and the required check fails.
 
 ## If the repository becomes private again
 

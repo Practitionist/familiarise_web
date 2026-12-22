@@ -2,7 +2,9 @@
 # parallel jobs, and every run gets the whole unit suite. Larger runners are billed; use none.
 # Fork pull requests get no secret and a read-only token. Only the release Build reads a
 # secret, so never add one to a job that runs on a pull request into any other branch.
-# Docs-only changes and drafts skip every job. At most 8 jobs run at once, 9 on a release.
+# The workflow runs on every change so the required check always reports: drafts run
+# nothing, and a docs-only change runs just the suites that read docs. At most 8 jobs run
+# at once, 9 on a release.
 
 # CodeRabbit reviews dev-target PRs once when ready; other bases and later rounds
 # are manual. Triage findings by risk: blocking defects must be fixed before merge.
@@ -14,41 +16,23 @@ name: CI
 permissions:
   contents: read
 
-# A newer dev tip contains the older one, so superseded runs on PRs and on dev are
-# cancelled; staging/prod pushes deploy and always finish.
+# Only superseded pull-request runs are cancelled. Every dev push keeps its own run, since
+# a later docs-only push would otherwise cancel the tests of the code before it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 on:
   # A direct push to a release branch deploys without a PR, so the same checks
   # run on push too.
   push:
     branches: [dev, staging, prod]
-    # Docs-only changes skip CI; the secrets manifest is re-included because the
-    # workflow hygiene guard reads it.
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "!.claude/**"
-      - "!prompts/**"
-      - "docs/enterprise/50-operations/07-required-secrets.md"
   pull_request:
     # `feat/**` is here because a sub-PR whose base is a feature branch would
     # otherwise run no checks until the integration PR.
     branches: [dev, staging, prod, "feat/**"]
     # ready_for_review: draft PRs are skipped, so marking one ready starts its run.
     types: [opened, synchronize, reopened, ready_for_review]
-    # Docs-only changes skip CI; the secrets manifest is re-included because the
-    # workflow hygiene guard reads it.
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "!.claude/**"
-      - "!prompts/**"
-      - "docs/enterprise/50-operations/07-required-secrets.md"
   workflow_dispatch:
 
 # `release` = PRs into prod, pushes to staging or prod, manual runs. Every other
@@ -64,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      code: ${{ steps.pick.outputs.code }}
       db: ${{ steps.pick.outputs.db }}
     steps:
       - uses: actions/checkout@v7
@@ -71,29 +56,60 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Does this change need the database tier?
-        # Release runs and runs with no usable base always do. NUL-delimited, so any
-        # filename survives; deletions and both sides of a rename count.
+      - name: Is this code, and does it need the database tier?
+        # A manual run or one with no usable base runs everything; release runs always run
+        # the database tier. NUL-delimited, so any filename survives; deletions and both
+        # sides of a rename count. The secrets manifest is code: a guard reads it.
         id: pick
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         run: |
+          code=true
           db=true
-          if [ "$RELEASE" != "true" ]; then
-            if [ "$EVENT" = pull_request ]; then base="origin/${BASE_REF}"; else base="$BEFORE"; fi
-            if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
-              git diff -z --name-only --no-renames "${base}...HEAD" -- > /tmp/all.z
-              if ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|jest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then db=false; fi
+          case "$EVENT" in
+            pull_request) range="origin/${BASE_REF}...HEAD" base="origin/${BASE_REF}" ;;
+            push) range="${BEFORE}..HEAD" base="$BEFORE" ;;
+            *) range="" base="" ;;
+          esac
+          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git diff -z --name-only --no-renames "$range" -- > /tmp/all.z
+            if ! grep -zvE '^(docs/|\.claude/|prompts/)|\.md$' /tmp/all.z > /dev/null &&
+              ! grep -zqxF docs/enterprise/50-operations/07-required-secrets.md /tmp/all.z; then
+              code=false
+              db=false
+            elif [ "$RELEASE" != "true" ] && ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|jest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then
+              db=false
             fi
           fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "db=$db" >> "$GITHUB_OUTPUT"
+
+  # A docs-only change can still break a suite that reads docs, hooks or prompts.
+  docs-guards:
+    name: Docs guards
+    needs: changes
+    if: needs.changes.outputs.code == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-app
+
+      - name: Suites that read docs
+        run: |
+          shellcheck .claude/hooks/*.sh
+          grep -rlE --include='*.test.ts' --include='*.test.tsx' "docs/|[\"'\`/]docs[\"'\`/]|\.claude|prompts/|\.md[\"'\`]" __tests__ |
+            grep -v '\.db\.test\.ts$' | xargs node_modules/.bin/jest --coverage=false --runTestsByPath
 
   guards:
     name: Lint, format & guards
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false))
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -236,8 +252,8 @@ jobs:
 
   typecheck:
     name: Type check
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false))
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -256,8 +272,8 @@ jobs:
 
   unit-tests:
     name: Unit tests (${{ matrix.shard }}/${{ strategy.job-total }})
-    if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false))
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -360,7 +376,9 @@ jobs:
   # checked together before either is merged, and no hosted database credential is needed.
   build:
     name: Build
+    needs: changes
     if: >-
+      needs.changes.outputs.code == 'true' &&
       github.actor != 'dependabot[bot]' &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false)) &&
       (github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging')
@@ -430,11 +448,12 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=5120
           CI_LEAN_BUILD: "true"
 
-  # The one required check: passes only when every job that applies to this run passed.
+  # The one required check: passes only when every job result matches what `changes` decided.
   # A failed, cancelled or wrongly skipped job fails it, and so does a fork pull request.
   test-and-build:
     name: TypeScript, Tests & Build
-    needs: [changes, guards, typecheck, unit-tests, db-tests, build]
+    needs:
+      [changes, docs-guards, guards, typecheck, unit-tests, db-tests, build]
     if: >-
       always() &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
@@ -443,8 +462,10 @@ jobs:
     steps:
       - name: All applicable jobs passed
         env:
+          CODE: ${{ needs.changes.outputs.code }}
           DB_NEEDED: ${{ needs.changes.outputs.db }}
           CHANGES: ${{ needs.changes.result }}
+          DOCS_GUARDS: ${{ needs.docs-guards.result }}
           GUARDS: ${{ needs.guards.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
@@ -456,16 +477,22 @@ jobs:
             if [ "$2" != "$3" ]; then echo "::error::$1 is '$2', expected '$3'"; failed=1; fi
           }
           expect changes "$CHANGES" success
-          expect guards "$GUARDS" success
-          expect typecheck "$TYPECHECK" success
-          expect unit-tests "$UNIT_TESTS" success
+          case "$CODE" in
+            true) docs=skipped code=success ;;
+            false) docs=success code=skipped ;;
+            *) echo "::error::the changes job did not say whether this is code"; exit 1 ;;
+          esac
+          expect docs-guards "$DOCS_GUARDS" "$docs"
+          expect guards "$GUARDS" "$code"
+          expect typecheck "$TYPECHECK" "$code"
+          expect unit-tests "$UNIT_TESTS" "$code"
           case "$DB_NEEDED" in
-            true) expect db-tests "$DB_TESTS" success ;;
+            true) expect db-tests "$DB_TESTS" "$code" ;;
             false) expect db-tests "$DB_TESTS" skipped ;;
             *) echo "::error::the changes job did not say whether to run the database tier"; failed=1 ;;
           esac
           if [ "$RELEASE" = true ]; then
-            expect build "$BUILD" success
+            expect build "$BUILD" "$code"
           else
             expect build "$BUILD" skipped
           fi

@@ -18,6 +18,8 @@ function gateScript(): string {
 
 const devRun = {
   RELEASE: "false",
+  CODE: "true",
+  DOCS_GUARDS: "skipped",
   DB_NEEDED: "true",
   CHANGES: "success",
   GUARDS: "success",
@@ -25,6 +27,16 @@ const devRun = {
   UNIT_TESTS: "success",
   DB_TESTS: "success",
   BUILD: "skipped",
+};
+
+const docsOnly = {
+  CODE: "false",
+  DOCS_GUARDS: "success",
+  GUARDS: "skipped",
+  TYPECHECK: "skipped",
+  UNIT_TESTS: "skipped",
+  DB_NEEDED: "false",
+  DB_TESTS: "skipped",
 };
 
 function exitCode(results: Partial<typeof devRun>): number | null {
@@ -37,6 +49,8 @@ it.each([
   ["a run with the database tier", {}],
   ["a run without it", { DB_NEEDED: "false", DB_TESTS: "skipped" }],
   ["a release run", { RELEASE: "true", BUILD: "success" }],
+  ["a docs-only change", docsOnly],
+  ["a docs-only release change", { ...docsOnly, RELEASE: "true" }],
 ])("passes %s", (_name, results) => {
   expect(exitCode(results)).toBe(0);
 });
@@ -57,6 +71,28 @@ it.each([
   ["a release run skipped the build", { RELEASE: "true" }],
   ["a release build failed", { RELEASE: "true", BUILD: "failure" }],
   ["a build ran outside a release", { BUILD: "failure" }],
+])("fails when %s", (_name, results) => {
+  expect(exitCode(results)).toBe(1);
+});
+
+it.each([
+  "CHANGES",
+  "DOCS_GUARDS",
+  "GUARDS",
+  "TYPECHECK",
+  "UNIT_TESTS",
+  "DB_TESTS",
+  "BUILD",
+])("fails a docs-only change when %s does not match", (job) => {
+  expect(exitCode({ ...docsOnly, [job]: "failure" })).toBe(1);
+  expect(exitCode({ ...docsOnly, [job]: "cancelled" })).toBe(1);
+});
+
+it.each([
+  ["the docs guards did not run", { ...docsOnly, DOCS_GUARDS: "skipped" }],
+  ["a code job ran anyway", { ...docsOnly, GUARDS: "success" }],
+  ["the code decision is missing", { ...docsOnly, CODE: "" }],
+  ["a code change also ran the docs guards", { DOCS_GUARDS: "success" }],
 ])("fails when %s", (_name, results) => {
   expect(exitCode(results)).toBe(1);
 });

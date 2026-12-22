@@ -93,7 +93,8 @@ only when lint and guards (`guards`), the cold type check (`typecheck`) and the
 whole jest suite (`unit-tests`, sharded) passed, plus the database tier
 (`db-tests`, sharded, on throwaway Postgres) when the change touches the code the
 `changes` job lists, and the `build` job on PRs into `prod` and pushes to
-`staging` or `prod`. Draft PRs run nothing. There is no `typecheck`
+`staging` or `prod`. A docs-only change runs just the suites that read docs.
+Draft PRs run nothing. There is no `typecheck`
 script, so type-check locally by typing `npx tsc --noEmit` yourself.
 
 In the `guards` job ESLint errors fail the job, and on non-release runs ESLint
