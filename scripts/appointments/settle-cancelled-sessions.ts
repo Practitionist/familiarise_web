@@ -73,7 +73,10 @@ import {
   sessionsTotalOf,
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
-import { goodwillPaise, lockPlanPayments } from "@/lib/booking/plan-advances";
+import {
+  goodwillPaise,
+  lockBookingPayments,
+} from "@/lib/booking/plan-advances";
 import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -919,7 +922,7 @@ async function settleCompletedPlanVoids(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
-            await lockPlanPayments(tx, appointmentId);
+            await lockBookingPayments(tx, appointmentId);
             const sub = await tx.mentorship.findUnique({
               where: { id: planId },
               select: {
@@ -1256,7 +1259,7 @@ async function settleEndedPlan(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
-            await lockPlanPayments(tx, appointmentId);
+            await lockBookingPayments(tx, appointmentId);
             const sub = await tx.mentorship.findUnique({
               where: { id: plan.id },
               select: PLAN_SETTLE_SELECT,
