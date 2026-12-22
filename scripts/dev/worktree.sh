@@ -61,13 +61,19 @@ add() {
 }
 
 remove() {
-  local wanted="${1%/}" dir="" candidate changes unpushed
+  local wanted="${1%/}" dir="" candidate changes unpushed matches=0
+  # A path is compared as git lists it, absolute with links resolved; a bare word is a folder name.
+  if [[ "$wanted" == */* && -d "$wanted" ]]; then wanted="$(cd "$wanted" && pwd -P)"; fi
   while IFS= read -r candidate; do
-    if [[ "$candidate" == "$wanted" || "${candidate##*/}" == "$wanted" ]]; then dir="$candidate"; fi
+    if [[ "$candidate" == "$wanted" || "${candidate##*/}" == "$wanted" ]]; then
+      dir="$candidate"
+      matches=$((matches + 1))
+    fi
   done <<<"$WORKTREES"
   [[ -n "$dir" ]] || die "no worktree named $wanted"
+  ((matches == 1)) || die "$matches worktrees are named $wanted; give the path"
   [[ "$dir" != "$MAIN" ]] || die "$dir is the main checkout"
-  changes="$(git -C "$dir" status --porcelain)"
+  changes="$(git -C "$dir" status --porcelain --untracked-files=normal)"
   [[ -z "$changes" ]] || die "$dir has uncommitted work:"$'\n'"$changes"
   unpushed="$(git -C "$dir" log --oneline HEAD --not --remotes)"
   [[ -z "$unpushed" ]] || die "$dir has commits that are on no remote:"$'\n'"$unpushed"

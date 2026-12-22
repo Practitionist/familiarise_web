@@ -6,8 +6,8 @@
 # Never wrap a command that calls heavy.sh itself: the inner call would wait for the outer one.
 set -u
 
-# FW_HEAVY_DIR exists for the tests; every other caller must share the default.
-STATE="${FW_HEAVY_DIR:-/tmp/fw-heavy}"
+# FW_HEAVY_DIR exists for the tests; every other caller must share the default, one queue per user.
+STATE="${FW_HEAVY_DIR:-/tmp/fw-heavy-$(id -u)}"
 
 usage() {
   echo "usage: $0 [--mem <MB>] [--label <text>] -- <command...> | $0 --machine" >&2
@@ -89,8 +89,14 @@ done
 [[ $# -gt 0 ]] || usage
 [[ -n $LABEL ]] || LABEL="$(basename "$1")"
 
-# queue/<ticket> waits, run/<ticket> holds a reservation; both hold "pid need label".
-mkdir -p "$STATE/queue" "$STATE/run" || exit 2
+# /tmp is shared, so a directory or link that someone else made there is never written into.
+mkdir -m 700 "$STATE" 2>/dev/null
+if [[ -L $STATE || ! -d $STATE || ! -O $STATE ]]; then
+  echo "heavy: $STATE is not a directory you own; remove it" >&2
+  exit 2
+fi
+# queue/<ticket> waits, run/<ticket> holds a reservation; both hold "pid command-pid need label".
+chmod 700 "$STATE" && mkdir -p "$STATE/queue" "$STATE/run" || exit 2
 TICKET=""
 CHILD=""
 LOCKED=false
@@ -144,31 +150,33 @@ trap 'stop 143' TERM
 trap 'stop 129' HUP
 
 reap() {
-  local file pid rest
+  local file pid cmd rest
   for file in "$STATE"/queue/* "$STATE"/run/*; do
     [[ -f $file ]] || continue
-    read -r pid rest 2>/dev/null <"$file" || pid=""
-    kill -0 "$pid" 2>/dev/null || rm -f "$file"
+    read -r pid cmd rest 2>/dev/null <"$file" || pid=""
+    # A killed wrapper leaves its command running, which keeps the reservation.
+    kill -0 "$pid" 2>/dev/null || kill -0 "$cmd" 2>/dev/null || rm -f "$file"
   done
 }
 
 # Sets WAIT to why this ticket cannot start yet, or to nothing when it may.
 decide() {
-  local file pid need label rss head="" running=0 unused=0 names="" table margin slots
+  local file pid cmd need label rss head="" running=0 unused=0 names="" table margin slots
   WAIT=""
   for file in "$STATE"/queue/*; do
     head=$file
     break
   done
   if [[ $head != "$STATE/queue/$TICKET" ]]; then
-    read -r pid need label 2>/dev/null <"$head"
+    read -r pid cmd need label 2>/dev/null <"$head"
     WAIT="behind $label in the queue"
     return
   fi
   table="$(ps -A -o pid=,ppid=,rss=)"
   for file in "$STATE"/run/*; do
     [[ -f $file ]] || continue
-    read -r pid need label 2>/dev/null <"$file" || continue
+    read -r pid cmd need label 2>/dev/null <"$file" || continue
+    [[ $cmd == - ]] || pid=$cmd
     running=$((running + 1))
     names="$names $label"
     # What a job has reserved and not yet used is not visible in the machine's free memory.
@@ -194,7 +202,7 @@ reap
 SEQ=$(($(cat "$STATE/seq" 2>/dev/null || echo 0) + 1))
 echo "$SEQ" >"$STATE/seq"
 TICKET="$(printf '%012d' "$SEQ")"
-echo "$$ $NEED $LABEL" >"$STATE/queue/$TICKET"
+echo "$$ - $NEED $LABEL" >"$STATE/queue/$TICKET"
 unlock
 
 SAID=""
@@ -220,6 +228,7 @@ done
 # In the background so that a signal reaches the traps at once; <&0 keeps the caller's stdin.
 "$@" <&0 &
 CHILD=$!
+echo "$$ $CHILD $NEED $LABEL" >"$STATE/$TICKET.new" && mv "$STATE/$TICKET.new" "$STATE/run/$TICKET"
 wait "$CHILD"
 RC=$?
 CHILD=""

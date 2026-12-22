@@ -65,18 +65,28 @@ describe("worktree.sh", () => {
   it("removes a worktree only when nothing in it would be lost", () => {
     const dir = path.join(tmp, "fw-claude-two");
     expect(run("add", "claude/two").status).toBe(0);
+    git(main, "config", "status.showUntrackedFiles", "no");
     write(path.join(dir, "draft.txt"), "x");
     expect(run("remove", "fw-claude-two").stderr).toContain("uncommitted");
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "work");
     expect(run("remove", "fw-claude-two").stderr).toContain("on no remote");
     git(dir, "push", "-q", "origin", "claude/two");
-    expect(run("remove", "fw-claude-two").status).toBe(0);
+    expect(run("remove", "../fw-claude-two").status).toBe(0);
     expect(fs.existsSync(dir)).toBe(false);
     expect(fs.existsSync(path.join(main, "node_modules/pkg/index.js"))).toBe(
       true,
     );
     expect(run("remove", "repo").stderr).toContain("main checkout");
+  });
+
+  it("refuses a folder name that two worktrees share", () => {
+    for (const parent of ["a", "b"]) {
+      const dir = path.join(tmp, parent, "same");
+      git(main, "worktree", "add", "-q", "--detach", dir);
+    }
+    expect(run("remove", "same").stderr).toContain("give the path");
+    expect(run("remove", path.join(tmp, "a", "same")).status).toBe(0);
   });
 
   it("asks for npm ci when the main checkout has no node_modules", () => {

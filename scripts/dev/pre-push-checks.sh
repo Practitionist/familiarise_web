@@ -26,6 +26,9 @@ for tool in prisma tsc eslint prettier tsx jest; do
   fi
 done
 
+# Without this a Ctrl-C ends only the current step and the later ones still queue.
+trap 'exit 130' INT TERM HUP
+
 SUMMARY="$LOG/summary.txt"
 : >"$SUMMARY"
 FAILED=0

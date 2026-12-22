@@ -129,6 +129,28 @@ describe("heavy.sh", () => {
     expect([...entries("queue"), ...entries("run")]).toEqual([]);
   });
 
+  it("keeps the reservation of a command whose wrapper was killed", async () => {
+    const holder = job(6000, "holder", traced("holder"));
+    await until(() => fs.existsSync(trace));
+    holder.child.kill("SIGKILL");
+
+    expect(await job(6000, "next", traced("next")).done).toBe(0);
+    expect(lines()).toEqual([
+      "start-holder",
+      "end-holder",
+      "start-next",
+      "end-next",
+    ]);
+  });
+
+  it("refuses a state directory that is a link", async () => {
+    fs.mkdirSync(path.join(tmp, "elsewhere"));
+    fs.symlinkSync(path.join(tmp, "elsewhere"), state);
+
+    expect(await job(100, "refused", "exit 0").done).toBe(2);
+    expect(fs.readdirSync(path.join(tmp, "elsewhere"))).toEqual([]);
+  });
+
   it("takes over the state lock of a killed process", async () => {
     const gone = spawnSync("true").pid;
     fs.mkdirSync(path.join(state, "mutex"), { recursive: true });
