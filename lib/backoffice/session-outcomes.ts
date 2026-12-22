@@ -781,11 +781,6 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     to === occ.completionStatus
       ? await relabel(tx, occ, args, now)
       : await moveStatus(tx, occ, args, to, now, closedPlanVoid);
-  // A plan session ruled delivered settles its cycle: the weeks it matures, and the week's notice unless already claimed.
-  const cycle =
-    to === "COMPLETED" && to !== occ.completionStatus && plan
-      ? await settleRuledCycle(tx, occ.appointmentId, now)
-      : null;
   // Once per session: the write above is a compare-and-set on the status, outcome and stamp read,
   // and a session read as already confirmed expert absent carries no strike to write.
   if (strike) await recordExpertStrike(tx, strike);
@@ -793,6 +788,12 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   const planNoShow =
     to === "VOIDED" && args.outcome === "HOST_ABSENT" && plan
       ? await applyPlanNoShow(tx, occ.id, now, closedPlanVoid)
+      : null;
+  // A plan session ops moved settles its cycle as a verdict does: the weeks it matures, and the week's notice unless
+  // already claimed. After the absence, which may extend the window the next sessions are placed in.
+  const cycle =
+    to !== occ.completionStatus && plan
+      ? await settleRuledCycle(tx, occ.appointmentId, now)
       : null;
   const driveRefund = refund
     ? await oweSessionRefund(tx, occ, refund, now)
