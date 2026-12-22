@@ -102,6 +102,7 @@ export async function remindApprovedPayment(args: {
   const row = await prisma.consultation.findUnique({
     where: { id: args.id },
     select: { ...REMIND_SELECT, consultationPlan: REMIND_PLAN_SELECT },
+    relationLoadStrategy: "join",
   });
   if (!row)
     throw new Refusal({
