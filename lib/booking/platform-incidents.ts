@@ -53,6 +53,7 @@ import {
   readPlanClose,
   type PlanClose,
 } from "./late-outage";
+import { lockPlanPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
 import { sessionNumberRefunded } from "./session-number-refunds";
 import { seatReleasedAt } from "./seat-history";
@@ -741,9 +742,10 @@ async function commitIncidentVoid(
       : null;
   const committed = await prisma.$transaction(
     async (tx) => {
-      // Booking lock (held by the caller), then the plan's tranche lock, then rows.
+      // Booking lock (held by the caller), then the plan's tranche lock, then its payments, then rows.
       if (scanned.appointment.mentorshipId) {
         await lockPlanTranches(tx, scanned.appointmentId);
+        await lockPlanPayments(tx, scanned.appointmentId);
       }
       const occ = await tx.appointmentOccurrence.findFirst({
         where: { id: scanned.id, isTentative: false },
