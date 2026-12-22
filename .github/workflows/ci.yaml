@@ -2,7 +2,7 @@
 # parallel jobs, and every run gets the whole unit suite. Larger runners are billed; use none.
 # Fork pull requests get no secret and a read-only token. Only the release Build reads a
 # secret, so never add one to a job that runs on a pull request into any other branch.
-# Docs-only changes and drafts skip every job. Jobs run at once per pull request: at most 8.
+# Docs-only changes and drafts skip every job. At most 8 jobs run at once, 9 on a release.
 
 # CodeRabbit reviews dev-target PRs once when ready; other bases and later rounds
 # are manual. Triage findings by risk: blocking defects must be fixed before merge.

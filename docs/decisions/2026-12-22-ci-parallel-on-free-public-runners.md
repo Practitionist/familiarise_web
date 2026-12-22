@@ -24,8 +24,8 @@ The repository is public on purpose. Standard GitHub-hosted runners are free in 
 - The database tier runs for changes under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the jest, TypeScript and package config, the workflow and its composite actions. The database suites import most of `lib/` and `utils/`, so a narrower list would let a change that breaks them pass.
 - One jest worker per database. Shards never share one.
 - A shard is meant to finish in under 10 minutes. Add a shard when one gets close.
-- A pull request runs at most 8 jobs at once. The account limit is 20 on Free, 40 on Pro and 60 on Team.
-- Dependabot pull requests run the same jobs. No job outside `build` reads a secret, so their read-only, secretless token is enough; skipping them let the required check pass with nothing tested.
+- A pull request runs at most 8 jobs at once, 9 on a release run. The account limit is 20 on Free, 40 on Pro and 60 on Team.
+- Dependabot pull requests run the same jobs. No job outside `build` reads a secret, so their read-only, secretless token is enough. Skipping them let the required check pass with nothing tested. `build` still skips Dependabot, so a release run by it fails the required check.
 - A fork pull request gets no secret and no write token. The jobs are skipped and the required check fails.
 
 ## If the repository becomes private again
