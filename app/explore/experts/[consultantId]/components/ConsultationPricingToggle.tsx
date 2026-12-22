@@ -168,8 +168,7 @@ function RequestSent({
           <p className="text-lg font-semibold">Request sent</p>
           <p className="text-sm text-zinc-200">
             {formatDayLabel(startsAt, { zone })},{" "}
-            {formatClockTime(startsAt, { zone })} to{" "}
-            {formatClockTime(endsAt, { zone })}
+            {timeRange(startsAt, endsAt, zone, { clock: "grid" })}
           </p>
           <p className="text-sm text-zinc-400">
             The expert will confirm or decline soon. You pay only once they

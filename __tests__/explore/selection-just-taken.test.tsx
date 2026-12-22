@@ -241,7 +241,7 @@ it("a sent request is confirmed inside the dialog and the times are read again",
   const dialog = screen.getByRole("dialog");
   await waitFor(() =>
     expect(within(dialog).getByRole("status")).toHaveTextContent(
-      /Request sent.*4 Nov, 11:00 am to 11:30 am.*You pay only once they confirm/,
+      /Request sent.*4 Nov, 11:00 am – 11:30 am.*You pay only once they confirm/,
     ),
   );
   expect(mockRefreshSlots).toHaveBeenCalledTimes(1);
