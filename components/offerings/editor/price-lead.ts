@@ -19,21 +19,31 @@ function positive(value: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** A typed length in whole minutes, or null while it comes to none. */
+function minutesOf(hours: unknown): number | null {
+  return positive(Math.round((positive(hours) ?? 0) * 60));
+}
+
 const lowest = (paise: number) =>
   `The lowest price at this length is ₹${(paise / 100).toLocaleString("en-IN")}.`;
 
 export function sessionPriceLead(values: Values): string {
-  const hours = positive(values.durationInHours);
-  return hours ? lowest(minPriceForSession(Math.round(hours * 60))) : "";
+  const minutes = minutesOf(values.durationInHours);
+  return minutes ? lowest(minPriceForSession(minutes)) : "";
 }
 
 export function mentorshipPriceLead(values: Values): string {
+  // Not a number is a plan sold in months; a cleared weeks box holds NaN.
+  if (typeof values.durationInWeeks !== "number") return FREE_OFFERING_HINT;
   const weeks = positive(values.durationInWeeks);
+  if (!weeks || !Number.isInteger(weeks)) return "";
   if (!isShortPack(weeks)) return FREE_OFFERING_HINT;
-  const hours = positive(values.sessionDurationInHours);
+  const minutes = minutesOf(values.sessionDurationInHours);
   const perWeek = positive(values.sessionsPerWeek);
-  if (!hours || !perWeek || !Number.isInteger(perWeek)) return "";
+  if (!minutes || !perWeek || !Number.isInteger(perWeek)) return "";
   const sessions =
     planWeeksOf({ durationInWeeks: weeks, durationInMonths: 1 }) * perWeek;
-  return lowest(minPriceForPack(Math.round(hours * 60), sessions));
+  return Number.isSafeInteger(sessions)
+    ? lowest(minPriceForPack(minutes, sessions))
+    : "";
 }

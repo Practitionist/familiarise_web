@@ -336,8 +336,26 @@ describe("the price hint names the lowest price the server takes", () => {
     ).toBe(FREE);
   });
 
-  it("says nothing about a price until the length is filled in", () => {
-    expect(lead(CONSULTATION_MANIFEST, { durationInHours: "" })).toBe("");
+  it("says nothing while the length typed so far is not a plan's length", () => {
+    // 0.001 h rounds to no minutes; a cleared weeks box holds NaN.
+    for (const durationInHours of ["", undefined, 0.001, 1e308]) {
+      expect(lead(CONSULTATION_MANIFEST, { durationInHours })).toBe("");
+    }
+    const pack = {
+      durationInWeeks: 2,
+      sessionDurationInHours: 1,
+      sessionsPerWeek: 1,
+    };
+    for (const typed of [
+      { sessionDurationInHours: 0.001 },
+      { sessionsPerWeek: 1.5 },
+      { sessionsPerWeek: 1e16 },
+      { durationInWeeks: 0.5 },
+      { durationInWeeks: Number.NaN },
+      { durationInWeeks: 0 },
+    ]) {
+      expect(lead(SUBSCRIPTION_MANIFEST, { ...pack, ...typed })).toBe("");
+    }
   });
 
   it("a webinar and a class may be free", () => {
