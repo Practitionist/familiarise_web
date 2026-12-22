@@ -3,7 +3,8 @@
  * the series twin of the webinar re-time. Every session that is still at
  * least 24 hours away moves in place (its ordinal, Meeting and recordings stay
  * attached) and is stamped `movedAt`; sessions inside 24 hours keep their
- * time. The host and ACCEPTED co-hosts must be free at every new time;
+ * time. The host and ACCEPTED co-hosts must be free at every new time, which
+ * must also sit inside each co-host's published hours;
  * attendees busy then are flagged, never blocking; every seat may leave with
  * a full refund until `retimeDeadlineAt`. A move is not a cancel, so it is never a
  * host miss and never counts toward a learner's exit right.
@@ -26,6 +27,7 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
+import type { ViewerZone } from "@/lib/time/viewer-zone";
 import { BookingRuleError } from "./booking-rule-error";
 import { assertClassDailyCap } from "./class-daily-cap";
 import { RETIMED_REASON } from "./event-retime";
@@ -180,13 +182,16 @@ async function confirmMovedSessions(
  * Moves the class's movable sessions to `starts` (one per movable session, in
  * order), keeping each session's length. Refuses with RETIME_NOT_ALLOWED when
  * the count differs or the class changed meanwhile, EVENT_TIME_INVALID for an
- * off-grid or too-soon start, SCHEDULE_CONFLICT when the host's calendar is
- * taken.
+ * off-grid or too-soon start, SCHEDULE_CONFLICT when the host's or a co-host's
+ * calendar is taken, COHOST_OUTSIDE_HOURS when a co-host has not published a
+ * new time.
  */
 export async function retimeClassSeries(args: {
   hosted: HostedClass;
   starts: Date[];
   actorUserId: string;
+  /** The zone a refusal names a time in. */
+  viewer?: ViewerZone;
 }): Promise<ClassSeriesRetimeResult> {
   const { hosted, actorUserId } = args;
   const appointmentId = hosted.appointment.id;
@@ -293,15 +298,14 @@ export async function retimeClassSeries(args: {
                 movable,
                 now,
               );
+              await verifyCohostsFreeForMove(tx, {
+                planType: "CLASS",
+                planId: plan.id,
+                windows,
+                appointmentId,
+                viewer: args.viewer,
+              });
               for (const { startsAt, endsAt } of windows) {
-                await verifyCohostsFreeForMove(
-                  tx,
-                  "CLASS",
-                  plan.id,
-                  startsAt,
-                  endsAt,
-                  appointmentId,
-                );
                 if (hostProfileId) {
                   await verifyHostFreeForMove(tx, {
                     expertProfileId: hostProfileId,

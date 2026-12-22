@@ -155,6 +155,14 @@ Refund arithmetic in depth (GST credit notes, earnings reversal across collabora
 - Step 2's copy says "your calendar"; the clash is H3's. **FALSE-INFO** (P2): H2 will look at their own calendar and find nothing.
 - If the picker names the cause as H2's own calendar rather than a co-host's, record it as **COPY** (P3); an unlabelled co-host clash is a **MISSED-OPPORTUNITY**.
 
+## WE-51b — A co-host's published hours block a move
+
+**Setup:** H3 accepted (WE-50), free at time X, which H3 does not publish.
+
+**Steps:** as H2, open Move to a new date for `qa-WE-05` and look at X. Send the re-time to X by hand. Then move to a time that ends exactly when H3's window ends.
+
+**Expect:** X is tagged "Outside a co-host's hours" and cannot be picked; if X is outside H2's hours as well it appears only with **Show times outside my hours** on. By hand: 409 `COHOST_OUTSIDE_HOURS` naming H3 and X; the date is unchanged and nobody is told. The last move succeeds.
+
 ## WE-52 — A pending co-host doesn't constrain the calendar
 
 **Steps:** invite H4 as Co-Host on `qa-WE-06` but don't accept. Give H4 a booking at time Z (H4 publishes a free webinar at Z). As H2, move `qa-WE-06` to Z.

@@ -1086,6 +1086,21 @@ describe("Reschedule Route Handler - POST", () => {
       expect(body.error).toContain("not found");
     });
 
+    it("names the open request, not a missing session, to the side that lost the race for it", async () => {
+      const appointment = makeSubscriptionAppointment();
+      appointment.occurrences[0].completionStatus = "RESCHEDULED";
+      mockTx.appointment.findUnique.mockResolvedValue(appointment);
+      mockTx.rescheduleRequest.findFirst.mockResolvedValueOnce({ id: "rr-1" });
+
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
+        slotIds: ["slot-1"],
+      });
+      const res = await rescheduleHandler(req, makeParams("apt-1"));
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("RESCHEDULE_ALREADY_OPEN");
+    });
+
     it("should support legacy single slotId parameter", async () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);

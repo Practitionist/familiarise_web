@@ -22,6 +22,18 @@ import {
   stampRecordedSeat,
 } from "@/lib/payments/checkout/seats";
 
+/** A new seat is sold exactly the session numbers the buyer's page showed. */
+export function assertSessionsShownOnSale(
+  shown: readonly number[] | undefined,
+  onSale: readonly number[],
+): void {
+  if (sameSessionNumbers(shown, onSale)) return;
+  throw new BookingRuleError(
+    "CLASS_PRICE_CHANGED",
+    CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
+  );
+}
+
 export async function handleClassCheckout(
   tx: Tx,
   data: CheckoutInput,
@@ -143,14 +155,8 @@ export async function handleClassCheckout(
       `Class ${data.eventId}: sold ${enrolment.remaining} sessions but numbered ${sessionsSold.length}`,
     );
   }
-  // A new seat is sold exactly the session numbers the buyer's page showed;
-  // a make-up keeps its session's number, so it changes nothing here.
-  if (!sameSessionNumbers(data.classSessionsShown, sessionsSold)) {
-    throw new BookingRuleError(
-      "CLASS_PRICE_CHANGED",
-      CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
-    );
-  }
+  // A make-up keeps its session's number, so it changes nothing here.
+  assertSessionsShownOnSale(data.classSessionsShown, sessionsSold);
 
   // Class participants attend every session on the consultant's occurrences;
   // the seat is one participant row on the wrapper (#1554), never new rows.

@@ -18,6 +18,7 @@ import { ClassPatternScheduler } from "@/components/scheduling/ClassPatternSched
 
 const SAVED = "2027-03-15T10:00:00.000Z";
 const fetchMock = jest.fn();
+const coHostClosed = { current: false };
 
 /** The grid as the server paints it: the saved time is busy unless the read frees the class's own sessions. */
 function gridAnswer(url: string) {
@@ -33,6 +34,7 @@ function gridAnswer(url: string) {
             startsAt: SAVED,
             endsAt: "2027-03-15T10:30:00.000Z",
             bookingStatus: freesOwn ? "available" : "booked",
+            outsideCoHostHours: coHostClosed.current,
           },
         ],
       },
@@ -77,6 +79,7 @@ const saveButton = () =>
 
 beforeEach(() => {
   fetchMock.mockReset();
+  coHostClosed.current = false;
   fetchMock.mockImplementation(async (url: string) => gridAnswer(String(url)));
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
@@ -110,4 +113,36 @@ it("keeps another booking's time blocked on a first plan", async () => {
   await waitFor(() => expect(screen.getByText("Booked")).toBeInTheDocument());
   expect(saveButton()).toBeDisabled();
   for (const url of gridUrls()) expect(url).not.toContain("replan");
+});
+
+it("blocks the save on a time a co-host has closed, and says whose hours", async () => {
+  coHostClosed.current = true;
+  renderScheduler(true);
+  await waitFor(() =>
+    expect(screen.getByText("Outside a co-host's hours")).toBeInTheDocument(),
+  );
+  expect(saveButton()).toBeDisabled();
+  expect(
+    screen.getByText(/^1 outside a co-host's hours — change/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/clash with your calendar/)).toBeNull();
+  // The read also asks for the co-hosts' closed time beyond the host's own hours.
+  expect(gridUrls().at(-1)).toContain("coHostClosed=1");
+});
+
+it("reads the calendar again when the server refuses the save", async () => {
+  renderScheduler(true);
+  await waitFor(() => expect(screen.getByText("Open")).toBeInTheDocument());
+  // The co-host closes the time while the form is open.
+  coHostClosed.current = true;
+  fetchMock.mockImplementation(async (url: string) =>
+    String(url).includes("/allocate")
+      ? { ok: false, json: async () => ({ error: "Pick another time." }) }
+      : gridAnswer(String(url)),
+  );
+  fireEvent.click(saveButton());
+  await waitFor(() =>
+    expect(screen.getByText("Outside a co-host's hours")).toBeInTheDocument(),
+  );
+  expect(saveButton()).toBeDisabled();
 });

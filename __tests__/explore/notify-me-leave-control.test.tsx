@@ -96,6 +96,7 @@ it("keeps the leave control on a class batch that has a seat again", () => {
       viewerUserId="u-1"
       waitlistEnabled
       batch={batch}
+      zone="UTC"
     />,
   );
   expect(screen.getByText(/Register Now/)).toBeTruthy();

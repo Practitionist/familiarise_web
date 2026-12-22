@@ -311,11 +311,7 @@ export function refundRailLine(
     return "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
   }
   const amount = `~${formatCurrencyAmount(amounts.estimatedRefundPaise, amounts.currency)}`;
-  // With sessions held, the percentage is of the sessions left, not of the price paid.
-  const of = amounts.prorated
-    ? " of the price of the sessions not held yet"
-    : "";
-  const terms = `(${amounts.refundPct}%${of})`;
+  const terms = `(${amounts.refundPct}%${amounts.prorated ? " of the price of the sessions not held yet" : ""})`;
   return fundingRail === "INTERNAL"
     ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.${outageRefundLine(amounts)}`
     : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${outageRefundLine(amounts)}`;

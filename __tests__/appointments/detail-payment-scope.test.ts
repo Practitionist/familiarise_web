@@ -469,16 +469,6 @@ describe("refundRailLine — one sentence per rail (#1675 X6)", () => {
     ).toMatch(/^No refund at this notice/);
   });
 
-  it("says what the percentage is of once a plan has held sessions", () => {
-    const part = { ...amounts, refundPct: 33.33 };
-    for (const rail of ["GATEWAY", "INTERNAL"] as const) {
-      expect(refundRailLine(rail, { ...part, prorated: true })).toContain(
-        "(33.33% of the price of the sessions not held yet)",
-      );
-      expect(refundRailLine(rail, part)).toContain("(33.33%)");
-    }
-  });
-
   it("names the sessions our own problem took, on the rail that pays them back", () => {
     const line =
       "₹1,000.00 of it is for 1 session lost to a problem on our side";

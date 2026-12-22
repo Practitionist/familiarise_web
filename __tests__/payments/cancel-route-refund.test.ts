@@ -445,7 +445,10 @@ describe("a consultee cancelling a paid consultation gets their money back", () 
       bookingRows({ liveSlotHours: [120] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -470,7 +473,10 @@ describe("a consultee cancelling a paid consultation gets their money back", () 
       bookingRows({ liveSlotHours: [6] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS / 2 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(body.refund.refundPct).toBe(50);
@@ -484,7 +490,10 @@ describe("a consultee cancelling a paid consultation gets their money back", () 
       bookingRows({ liveSlotHours: [1] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(body.refund).toEqual({
@@ -505,7 +514,10 @@ describe("a consultee cancelling a paid consultation gets their money back", () 
       }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS - 200_000 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     // 100% of gross would exceed the balance, the operation would reject the
@@ -522,7 +534,10 @@ describe("a consultant cancelling always refunds in full", () => {
       bookingRows({ liveSlotHours: [1] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(body.refund.refundPct).toBe(100);
@@ -598,7 +613,7 @@ describe("a platform cancellation is not the buyer's choice", () => {
       bookingRows({ liveSlotHours: [1] }),
     );
 
-    const request = makeRequest();
+    const request = makeRequest({ expectedRefundPaise: GROSS });
     grantPlatformCancel(request, "ops-1");
     const res = await cancelHandler(request, makeParams(APPT));
     const body = await res.json();
@@ -635,7 +650,10 @@ describe("a platform cancellation is not the buyer's choice", () => {
       bookingRows({ liveSlotHours: [1] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
 
     expect(res.status).toBe(200);
     expect((notifyAppointmentCancelled as jest.Mock).mock.calls[0][2]).toBe(
@@ -663,7 +681,10 @@ describe("subscriptions", () => {
       bookingRows({ liveSlotHours: [72, 96, 120] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(body.refund.amountRefundedPaise).toBe(GROSS);
@@ -674,7 +695,10 @@ describe("subscriptions", () => {
     mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
     mockAppointmentFindMany.mockImplementation(async () => bookingRows({}));
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     // No session was ever scheduled, so notice is infinite, not negative.
@@ -694,7 +718,10 @@ describe("subscriptions", () => {
       bookingRows({ completedSlotHours: [-48], liveSlotHours: [72, 96] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: Math.floor((GROSS * 2) / 3) }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     // 1 of 3 delivered, next session 72h out, so the 100% tier applies to
@@ -724,7 +751,10 @@ describe("subscriptions", () => {
       }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: (GROSS * 3) / 4 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     // 4 sessions bought, 1 delivered: the cancelled session went back to the
@@ -750,7 +780,10 @@ describe("subscriptions", () => {
       }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: Math.floor((GROSS * 7) / 10) }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(body.refund.refundPct).toBe(100);
@@ -770,7 +803,10 @@ describe("subscriptions", () => {
       }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: Math.floor((GROSS * 2) / 3) }),
+      makeParams(APPT),
+    );
     expect(res.status).toBe(200);
 
     const sweeps =
@@ -803,7 +839,10 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
       rail: "INTERNAL",
     });
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     // The restoration rail is reached at all — the amount floor on the payment
@@ -830,7 +869,10 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
       rail: "CREDITS",
     });
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     // No amountPaise: the credits rail restores the whole credit or nothing.
@@ -854,7 +896,10 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
       rail: "CREDITS",
     });
 
-    await cancelHandler(makeRequest(), makeParams(APPT));
+    await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
 
     const { reason } = mockRefundBookingPayment.mock.calls[0][0];
     expect(refundNoticeKind(reason)).toBe("REFUND_FROM_HOST_CANCEL");
@@ -869,7 +914,10 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
       bookingRows({ liveSlotHours: [1], ...freeFunded }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
@@ -887,7 +935,10 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
       new Error("no refundable balance"),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -925,7 +976,10 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       bookingRows({ liveSlotHours: [1] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -1026,7 +1080,10 @@ describe("failure modes leave the cancellation standing", () => {
     );
     mockRefundBookingPayment.mockRejectedValue(new Error("gateway down"));
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -1057,7 +1114,10 @@ describe("failure modes leave the cancellation standing", () => {
       .spyOn(Date, "now")
       .mockImplementation(() => (txCommitted ? startedAt + 22_000 : startedAt));
     try {
-      const res = await cancelHandler(makeRequest(), makeParams(APPT));
+      const res = await cancelHandler(
+        makeRequest({ expectedRefundPaise: GROSS }),
+        makeParams(APPT),
+      );
       const body = await res.json();
 
       expect(res.status).toBe(200);
@@ -1085,7 +1145,10 @@ describe("failure modes leave the cancellation standing", () => {
     );
 
     const body = await (
-      await cancelHandler(makeRequest(), makeParams(APPT))
+      await cancelHandler(
+        makeRequest({ expectedRefundPaise: GROSS }),
+        makeParams(APPT),
+      )
     ).json();
 
     expect(body.refund.status).toBe("PENDING");
@@ -1101,7 +1164,10 @@ describe("failure modes leave the cancellation standing", () => {
       }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     // Nothing failed and nobody was paged; the money was already returned.
@@ -1130,7 +1196,10 @@ describe("failure modes leave the cancellation standing", () => {
       bookingRows({ liveSlotHours: [120] }),
     );
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
 
     expect(res.status).toBe(200);
     // The tx client served the read; the global client never did, so a
@@ -1150,7 +1219,10 @@ describe("failure modes leave the cancellation standing", () => {
     );
     txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
 
     expect(res.status).toBe(409);
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
@@ -1183,6 +1255,49 @@ describe("the refund is bound to the click", () => {
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["paid by card", {}, GROSS, false],
+    [
+      "paid in referral credit",
+      { paymentAmount: 0, paymentIntent: "free_1" },
+      0,
+      true,
+    ],
+    ["that returns nothing at this notice", { liveSlotHours: [1] }, 0, false],
+  ])(
+    "refuses a cancel of a booking %s that names no figure, with the current one, committing nothing",
+    async (_what, rows, refundPaise, creditRestoresInFull) => {
+      mockAppointmentFindMany.mockImplementation(async () =>
+        bookingRows({ liveSlotHours: [120], ...rows }),
+      );
+
+      const res = await cancelHandler(makeRequest(), makeParams(APPT));
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: "Check the refund for this booking, then confirm again.",
+        code: "REFUND_QUOTE_REQUIRED",
+        refundPaise,
+        refundPct: expect.any(Number),
+        creditRestoresInFull,
+      });
+      expect(txStub.consultation.updateMany).not.toHaveBeenCalled();
+      expect(txStub.payment.updateMany).not.toHaveBeenCalled();
+      expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["free", { paymentAmount: 0, listPricePaise: 0, paymentIntent: "free_1" }],
+    ["unpaid", { noPayment: true }],
+  ])("cancels a %s booking that names no figure", async (_what, rows) => {
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({ liveSlotHours: [120], ...rows }),
+    );
+    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    expect(res.status).toBe(200);
+  });
+
   it("stamps the confirmed quote owed in the cancel commit, under the cancel's key", async () => {
     const res = await cancelHandler(
       makeRequest({ expectedRefundPaise: GROSS }),
@@ -1203,41 +1318,44 @@ describe("the refund is bound to the click", () => {
     );
   });
 
-  it("answers a retried click with what the first one committed", async () => {
-    txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
-    mockConsultationFindUnique.mockResolvedValue({
-      status: "CANCELLED",
-      cancelledById: CONSULTEE_USER,
-      cancelledAt: new Date(),
-      cancellationReason: null,
-    });
-    mockPaymentFindMany.mockResolvedValue([
-      {
-        id: "pay-1",
-        refundOwedKey: null,
-        refunds: [
-          {
-            dedupeKey: `cancel:${APPT}:pay-1`,
-            status: "SUCCEEDED",
-            amountPaise: GROSS,
-          },
-        ],
-      },
-    ]);
-
+  it.each([
     // The retry carries the first click's figure; the requote no longer matches.
-    const res = await cancelHandler(
-      makeRequest({ expectedRefundPaise: GROSS / 2 }),
-      makeParams(APPT),
-    );
+    ["the first click's figure", { expectedRefundPaise: GROSS / 2 }],
+    ["no figure", undefined],
+  ])(
+    "answers a retry with %s with what the first click committed",
+    async (_what, click) => {
+      txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
+      mockConsultationFindUnique.mockResolvedValue({
+        status: "CANCELLED",
+        cancelledById: CONSULTEE_USER,
+        cancelledAt: new Date(),
+        cancellationReason: null,
+      });
+      mockPaymentFindMany.mockResolvedValue([
+        {
+          id: "pay-1",
+          refundOwedKey: null,
+          refunds: [
+            {
+              dedupeKey: `cancel:${APPT}:pay-1`,
+              status: "SUCCEEDED",
+              amountPaise: GROSS,
+            },
+          ],
+        },
+      ]);
 
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      replayed: true,
-      refund: { status: "REFUNDED", amountRefundedPaise: GROSS },
-    });
-    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
-  });
+      const res = await cancelHandler(makeRequest(click), makeParams(APPT));
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        replayed: true,
+        refund: { status: "REFUNDED", amountRefundedPaise: GROSS },
+      });
+      expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+    },
+  );
 });
 
 /**
@@ -1258,7 +1376,7 @@ describe("a cancel leaves an audit trail", () => {
     txStub.consultation.findUnique.mockResolvedValue({ status: "APPROVED" });
 
     const res = await cancelHandler(
-      makeRequest({ reason: "SCHEDULE_CONFLICT" }),
+      makeRequest({ reason: "SCHEDULE_CONFLICT", expectedRefundPaise: GROSS }),
       makeParams(APPT),
     );
     expect(res.status).toBe(200);
@@ -1302,7 +1420,10 @@ describe("a cancel leaves an audit trail", () => {
     );
     txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
 
-    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
     const body = await res.json();
 
     // The helper throws ILLEGAL_TRANSITION; the client still sees the code it

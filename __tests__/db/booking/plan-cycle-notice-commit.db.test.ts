@@ -562,7 +562,10 @@ it.each([1, 2, 3])(
     let wroteSessionsWhileOpen = true;
     try {
       await verdictParked.arrived;
-      cancelled = learnerCancels(plan.buyer, plan.appointmentId);
+      // The no-refund policy shows ₹0 before the verdict and after it.
+      cancelled = learnerCancels(plan.buyer, plan.appointmentId, {
+        expectedRefundPaise: 0,
+      });
       refusedWhileOpen = await refusals.until(5_000).then(
         () => true,
         () => false,

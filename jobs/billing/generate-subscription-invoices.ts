@@ -8,7 +8,8 @@
  * Concurrency:
  *   Each due subscription is handled inside a Serializable `$transaction`.
  *   The claim step is a conditional `updateMany` that only advances
- *   `nextInvoiceAt` if it's still `<= now` — this doubles as the
+ *   `nextInvoiceAt` if it's still `<= now` and the priced terms are still the
+ *   row's (`termsAsRead`) — this doubles as the
  *   distributed lock: two cron replicas (or a retried invocation) race
  *   on the UPDATE, exactly one wins, the loser's `claimed.count === 0`
  *   and it silently skips. All three side-effects
@@ -33,6 +34,7 @@ import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numberi
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { drawCoveringPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
+import { billableLicenceContractWhere } from "@/lib/payments/billing/invoice-bookings-release";
 import {
   buyerAddressComplete,
   orgInvoiceGst,
@@ -49,7 +51,12 @@ import { BILLABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
 import { notifyOrgLicenseRenewalUpcoming } from "@/lib/novu/org-workflows";
 import { sendOrgOperationalEmail } from "@/lib/email/senders/money";
 import { getAppUrl } from "@/lib/url";
-import { OrgInvoiceStatus, Prisma } from "@prisma/client";
+import {
+  type BillingCycle,
+  OrgInvoiceStatus,
+  Prisma,
+  type SubscriptionModel,
+} from "@prisma/client";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
 import {
@@ -72,13 +79,12 @@ function dueSubscriptionWhere(
     nextInvoiceAt: { lte: asOf },
     contract: {
       organization: { status: { in: BILLABLE_ORG_STATUSES } },
-      status: "ACTIVE",
-      OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+      ...billableLicenceContractWhere(now),
     },
   };
 }
 
-/** Unreminded subscriptions renewing within the reminder window after `now`. */
+/** Unreminded subscriptions renewing within the window, on a contract still billed. */
 function renewalReminderWhere(now: Date): Prisma.BillingSubscriptionWhereInput {
   const horizon = new Date(now);
   horizon.setDate(horizon.getDate() + RENEWAL_REMINDER_WINDOW_DAYS);
@@ -87,7 +93,31 @@ function renewalReminderWhere(now: Date): Prisma.BillingSubscriptionWhereInput {
     nextInvoiceAt: { gt: now, lte: horizon },
     contract: {
       organization: { status: { in: BILLABLE_ORG_STATUSES } },
+      ...billableLicenceContractWhere(now),
     },
+  };
+}
+
+/** The terms an invoice is priced from, as the run read them. */
+function termsAsRead(sub: {
+  contractId: string;
+  model: SubscriptionModel;
+  cycle: BillingCycle;
+  flatFeePaise: number | null;
+  ratePerSeatPaise: number | null;
+  activeSeatCount: number;
+  currentCycleStart: Date;
+  currentCycleEnd: Date;
+}): Prisma.BillingSubscriptionWhereInput {
+  return {
+    contractId: sub.contractId,
+    model: sub.model,
+    cycle: sub.cycle,
+    flatFeePaise: sub.flatFeePaise,
+    ratePerSeatPaise: sub.ratePerSeatPaise,
+    activeSeatCount: sub.activeSeatCount,
+    currentCycleStart: sub.currentCycleStart,
+    currentCycleEnd: sub.currentCycleEnd,
   };
 }
 
@@ -200,12 +230,10 @@ async function generateSubscriptionInvoices(
             where: {
               id: sub.id,
               nextInvoiceAt: { lte: asOf },
-              // Re-checked AT CLAIM TIME: the contract may have terminated
-              // (or its term ended) between the cohort read and this write.
-              contract: {
-                status: "ACTIVE",
-                OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
-              },
+              // A seat change, re-price or contract swap since the read matches
+              // zero rows; the next run bills the terms as they stand then.
+              ...termsAsRead(sub),
+              contract: billableLicenceContractWhere(now),
             },
             data: {
               currentCycleStart: nextStart,
@@ -506,7 +534,11 @@ async function sendRenewalReminders(
     // next cron tick. Conditional update gates on the still-null
     // value, mirroring the invoice claim pattern below.
     const claimed = await prisma.billingSubscription.updateMany({
-      where: { id: sub.id, renewalReminderSentAt: null },
+      where: {
+        id: sub.id,
+        renewalReminderSentAt: null,
+        contract: billableLicenceContractWhere(now),
+      },
       data: { renewalReminderSentAt: now },
     });
     if (claimed.count === 0) continue;
