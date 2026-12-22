@@ -3,6 +3,7 @@
  * what an expert's dropped or missed session leaves: strikes, the plan's end,
  * and the notices staged for both sides.
  */
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost } from "./harness";
@@ -94,6 +95,43 @@ export async function seedLivePlan(
   };
 }
 export type LivePlan = Awaited<ReturnType<typeof seedLivePlan>>;
+
+/** Repays the ₹6,000 plan wholly in the learner's referral credit: a payment with no cash. */
+export async function payInCredit(plan: LivePlan) {
+  await prisma.$transaction(async (tx) => {
+    await tx.paymentLeg.deleteMany({ where: { paymentId: plan.paymentId } });
+    await tx.payment.update({
+      where: { id: plan.paymentId },
+      data: {
+        amountPaise: BigInt(0),
+        originalAmountPaise: BigInt(0),
+        paymentIntent: `free_dbtier_${randomUUID()}`,
+      },
+    });
+  });
+  const credit = await prisma.referralCredit.create({
+    data: {
+      userId: plan.learner.userId,
+      amountPaise: BigInt(600_000),
+      usedAmountPaise: BigInt(600_000),
+      remainingAmountPaise: BigInt(0),
+      source: "REFEREE_BONUS",
+      state: "VESTED",
+      vestedAt: new Date(),
+      usedAt: new Date(),
+      expiresAt: new Date(Date.now() + 90 * DAY_MS),
+      idempotencyKey: `dbtier-credit:${randomUUID()}`,
+    },
+  });
+  await prisma.referralCreditUsage.create({
+    data: {
+      creditId: credit.id,
+      paymentId: plan.paymentId,
+      amountPaise: BigInt(600_000),
+      originalAmountPaise: BigInt(600_000),
+    },
+  });
+}
 
 const strikeCause = (context: unknown) =>
   z.object({ strike: z.string() }).safeParse(context).data?.strike ?? null;

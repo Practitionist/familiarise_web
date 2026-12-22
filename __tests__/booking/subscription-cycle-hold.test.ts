@@ -23,8 +23,13 @@ jest.mock("@sentry/nextjs", () => ({
   captureMessage: jest.fn(),
 }));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+// A closed cycle's email is pinned in subscription-cycle-bell; here it stages nothing.
+jest.mock("../../lib/email/senders/booking", () => ({
+  stageSubscriptionLifecycleEmailOrAbort: async () => [],
+}));
 
 import {
+  lockPlanTranches,
   settleSubscriptionCycle,
   stampTranchesOnCancel,
   redateTranchesAfterVoid,
@@ -106,6 +111,10 @@ function makeTx(
       }),
     },
     orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
+    // The plan week's notice claim: won unless a test says otherwise.
+    idempotencyRecord: {
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     user: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   return { tx, updateMany };
@@ -121,11 +130,19 @@ function stampCall(updateMany: jest.Mock) {
   };
 }
 
+it("the plan's tranche lock is one advisory lock keyed on the appointment", async () => {
+  const tx = { $executeRaw: jest.fn().mockResolvedValue(1) };
+  await lockPlanTranches(tx as never, "apt-1");
+  const [sql, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
+  expect(sql.join("?")).toContain("pg_advisory_xact_lock(");
+  expect(key).toBe("plan-tranches:apt-1");
+});
+
 it.each([
   ["a completion", settleSubscriptionCycle],
   ["a void", redateTranchesAfterVoid],
 ])(
-  "%s takes the plan's advisory lock as its first statement, then reads the sessions",
+  "%s takes no lock of its own: its caller holds the plan's tranche lock",
   async (_label, write) => {
     const { tx } = makeTx(completed(4));
     const organizationEarnings = {
@@ -136,13 +153,7 @@ it.each([
       now: NOW,
     });
 
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
-    const [sql, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
-    expect(sql.join("?")).toContain("pg_advisory_xact_lock(");
-    expect(key).toBe("plan-tranches:apt-1");
-    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      tx.appointment.findUnique.mock.invocationCallOrder[0],
-    );
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   },
 );
 
@@ -237,7 +248,7 @@ it("the final completion stamps the last tranche even though no bell is due", as
     now: NOW,
   });
   expect(stampCall(updateMany).where.cycleOrdinal).toEqual({ lte: 2 });
-  expect(staged).toEqual([]);
+  expect(staged).toEqual({ bells: [], emails: [] });
 });
 
 describe("a void on a plan", () => {

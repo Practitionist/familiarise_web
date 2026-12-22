@@ -4,10 +4,10 @@ import prisma from "../../../lib/prisma";
 import { createOrReuseSupportCase } from "../../../lib/support/case-service";
 import { intakeFor } from "../seed";
 
-/** The session's ended room, its attendance settled at `settledAt`, with `stayUserId` there from start to end. */
+/** The session's ended room, its attendance settled at `settledAt`, with each of `stayUserIds` there from start to end. */
 export async function settledRoomWithStay(
   occurrenceId: string,
-  stayUserId: string,
+  stayUserIds: string | readonly string[],
   settledAt: Date,
 ) {
   const session = await prisma.appointmentOccurrence.findUniqueOrThrow({
@@ -23,15 +23,15 @@ export async function settledRoomWithStay(
       attendanceSettledAt: settledAt,
     },
   });
-  await prisma.meetingPresence.create({
-    data: {
+  await prisma.meetingPresence.createMany({
+    data: [stayUserIds].flat().map((userId) => ({
       meetingId: meeting.id,
       appointmentOccurrenceId: occurrenceId,
-      userId: stayUserId,
-      userSessionId: `${stayUserId}-${randomUUID()}`,
+      userId,
+      userSessionId: `${userId}-${randomUUID()}`,
       joinedAt: session.startsAt,
       leftAt: session.endsAt,
-    },
+    })),
   });
 }
 

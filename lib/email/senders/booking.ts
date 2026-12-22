@@ -1292,6 +1292,12 @@ export const stageSubscriptionLifecycleEmail =
     buildSubscriptionLifecycleEmail,
   );
 
+/** {@link stageSubscriptionLifecycleEmail} for a cycle settle that must not commit without the subscriber's required email. */
+export const stageSubscriptionLifecycleEmailOrAbort =
+  defineRequiredLifecycleStager<SubscriptionLifecycleEmailArgs>(
+    buildSubscriptionLifecycleEmail,
+  );
+
 // ── Shared documents & session recordings ───────────────────────────────────
 
 export interface DocumentAndRecordingEmailArgs {
