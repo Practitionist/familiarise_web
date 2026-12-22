@@ -88,6 +88,24 @@ it("preserves a dead letter requeued while retention waits for its row lock", as
   }
 });
 
+it("scrubs the stored headers of a sent row that has no body left, once, and nothing younger", async () => {
+  const old = await email(8);
+  const recent = await email(6);
+  await prisma.$executeRaw`UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL
+    WHERE "id" IN (${old.id}::uuid, ${recent.id}::uuid)`;
+
+  expect(await pruneMessagingRetentionTables(NOW)).toMatchObject({
+    failedEmailsBodyScrubbed: 1,
+  });
+  const headersOf = async (id: string) =>
+    (await prisma.emailOutbox.findUniqueOrThrow({ where: { id } })).headers;
+  expect(await headersOf(old.id)).toBeNull();
+  expect(await headersOf(recent.id)).toEqual(LIST_UNSUBSCRIBE);
+  expect(await pruneMessagingRetentionTables(NOW)).toMatchObject({
+    failedEmailsBodyScrubbed: 0,
+  });
+});
+
 it("scrubs legacy payloads without changing the timestamp used by 30-day retention", async () => {
   const mail = await email(8);
   const id = randomUUID();
