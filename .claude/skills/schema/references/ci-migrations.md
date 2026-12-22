@@ -14,11 +14,11 @@ history gate (`check-migrations.ts`) still prints "inert" and exits 0 when
 
 | Piece                   | File                                                                                                                                                              |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job                                                                                                 |
+| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s first `db-tests` shard                                                                                       |
 | The object check        | `scripts/ci/check-db-sidecars.ts`, run by `ci.yaml` and `db-migrate.yml`                                                                                          |
 | The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests                                                                                                     |
 | Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                                                                                                        |
-| The CI build database   | `.github/actions/postgres-17/action.yml`, started by the `checks` and `build` jobs of `ci.yaml`                                                                   |
+| The CI build database   | `.github/actions/postgres-17/action.yml`, started by the `db-tests` and `build` jobs of `ci.yaml`                                                                 |
 | The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command                                                                                         |
 | The migration workflow  | `.github/workflows/db-migrate.yml`; `scripts/ci/pending-contracts.ts` ends a push run while a `_contract` folder is pending                                       |
 | Local migrations        | `npm run db:migrate:dev` (`scripts/dev/migrate-dev.ts`), localhost only                                                                                           |
@@ -26,7 +26,7 @@ history gate (`check-migrations.ts`) still prints "inert" and exits 0 when
 
 ## The history gate here
 
-- `ci.yaml` runs `check-migrations.ts <base>` in the `checks` job whenever the
+- `ci.yaml` runs `check-migrations.ts <base>` in the first `db-tests` shard whenever the
   `db` path filter is set. The base is `origin/<base branch>` on a pull request,
   the previous tip on a push, and `origin/dev` on a manual run.
 - Without a base the script cannot see that an applied migration was edited or
@@ -113,7 +113,7 @@ The `build` job of `ci.yaml` runs for a release pull request into `prod` and for
 
 **Keep these steps of the `build` job, in this order, and change them only together:**
 
-1. `Start Postgres 17` and `Wait for Postgres`: both call the composite action `.github/actions/postgres-17` (phases `start` and `wait`), the same throwaway `postgres:17` container the `checks` job uses. Never replace it with a `services:` block, because one registry's anonymous pull quota fails the job.
+1. `Start Postgres 17` and `Wait for Postgres`: both call the composite action `.github/actions/postgres-17` (phases `start` and `wait`), the same throwaway `postgres:17` container the `db-tests` job uses. Never replace it with a `services:` block, because one registry's anonymous pull quota fails the job.
 2. `Build the database from the migration history`: runs `prisma migrate deploy` from the pull request's own migrations, with `DATABASE_URL` and `DIRECT_URL` set in the step to the container (`localhost:5432/ci`), and sets the database time zone to UTC.
 3. `Load environment`: writes `.env` from `secrets.ENV_FILE` with every `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line removed (`grep -Ev`), then appends the container's two URLs. Dotenv keeps the last value, so the appended pair must stay after the filtered file.
 4. In the same step, when the repository secret `NEXT_PUBLIC_SUPABASE_URL` is set, appends it as `NEXT_PUBLIC_SUPABASE_URL` after the filtered file, so it overrides the stale project URL that `ENV_FILE` may still hold. An unset secret appends nothing. The prerendered landing page lists images from the `assets` bucket; a missing or unreachable bucket only logs `Error listing images from Supabase bucket` and the page falls back to its placeholder, so the build does not fail either way, but the log line shows which project the build reached. The build reads no storage key of its own: `SUPABASE_SERVICE_ROLE_KEY` stays whatever `ENV_FILE` holds, and putting a service key in CI is an owner decision. No code reads the anon key, so the job does not override it.
