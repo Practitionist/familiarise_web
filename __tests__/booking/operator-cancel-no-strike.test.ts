@@ -60,6 +60,7 @@ it("a host-org operator cancels at the consultant tier without striking the expe
   expect(actor.isHostOrgOperator).toBe(true);
   expect(actor.isConsultantInitiated).toBe(true);
   expect(actor.isExpertSideCancel).toBe(false);
+  expect(actor.forOrganisation).toBe(true);
 });
 
 it("the expert's own cancel still earns the strike", async () => {
@@ -81,6 +82,7 @@ it("an operator who is also the buyer cancels as the buyer: no strike, buyer tie
   });
   expect(actor.isConsultantInitiated).toBe(false);
   expect(actor.isExpertSideCancel).toBe(false);
+  expect(actor.forOrganisation).toBe(false);
 });
 
 describe("the expert named on a plan", () => {
@@ -138,6 +140,7 @@ describe("the expert named on a plan", () => {
         isHostOrgOperator: false,
         isConsultantInitiated: true,
         isExpertSideCancel: true,
+        forOrganisation: false,
       });
       expect(activeExpertCount).toHaveBeenCalledTimes(1);
       expect(activeExpertCount).toHaveBeenCalledWith({
@@ -150,13 +153,15 @@ describe("the expert named on a plan", () => {
       });
     });
 
-    it("still cancels as a host-org operator when no longer its active expert", async () => {
+    it("still cancels as a host-org operator when no longer its active expert, without a strike", async () => {
       membership.status = "ACTIVE";
       const actor = await resolveCancelActor(eventOf(kind, "org-host"), expert);
       expect(actor).toMatchObject({
         authorized: true,
         isHostOrgOperator: true,
         isConsultantInitiated: true,
+        isExpertSideCancel: false,
+        forOrganisation: true,
       });
     });
 
@@ -172,7 +177,7 @@ describe("the expert named on a plan", () => {
   });
 
   it.each(["consultation", "mentorship"] as const)(
-    "a former expert who holds the paying organisation's cancel grant cancels a %s through that grant, at the expert's tier and never as the learner",
+    "a former expert who holds the paying organisation's cancel grant cancels a %s through that grant, at the expert's tier, without a strike and never as the learner",
     async (kind) => {
       payerOrgActor.mockResolvedValue({
         organizationId: "org-host",
@@ -185,6 +190,8 @@ describe("the expert named on a plan", () => {
         orgActor: { organizationId: "org-host", orgMembershipId: "mem-1" },
         isLearner: false,
         isConsultantInitiated: true,
+        isExpertSideCancel: false,
+        forOrganisation: true,
       });
     },
   );

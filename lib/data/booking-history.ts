@@ -35,6 +35,7 @@
  * a select allow-list that stops at id and name (#946 — no email, ever).
  */
 
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { scheduleReasonWords } from "@/lib/booking/allocation/schedule-choice";
 import type {
   BookingHistoryEntity,
@@ -366,6 +367,9 @@ const isOutcome = (value: string): value is OccurrenceOutcome =>
 
 /** A scheduling or outcome token reads as words; any other reason is already copy. */
 function scheduleReasonCopy(reason: string | null): string | null {
+  if (reason === CANCELLED_FOR_ORGANISATION) {
+    return "Cancelled for the organisation";
+  }
   const words = scheduleReasonWords(reason);
   if (words) return words;
   for (const [prefix, words] of OUTCOME_REASONS) {
