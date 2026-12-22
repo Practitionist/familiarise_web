@@ -13,7 +13,7 @@ import { scheduleAfter } from "@/lib/api/after-safe";
 import { postOpsChat } from "@/lib/observability/ops-chat";
 import { stampedClientIp } from "@/lib/request-ip";
 import {
-  emailOtpVerificationIdentifiers,
+  singleUseTokensOf,
   storedVerificationIdentifier,
 } from "@/lib/auth/account-lifecycle";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
@@ -240,12 +240,7 @@ async function resetSecondFactor(
         throw new RecoveryRefusedError();
       }
       const tokens = await tx.verification.deleteMany({
-        where: {
-          OR: [
-            { value: userId },
-            { identifier: { in: emailOtpVerificationIdentifiers(user.email) } },
-          ],
-        },
+        where: singleUseTokensOf(user),
       });
       const { revoked, ended } = await revokeAllUserSessions(tx, userId);
       const notices = await stageResetNotices(tx, user, ip);

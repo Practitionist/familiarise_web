@@ -4,6 +4,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import { stampSessionEnds } from "@/lib/auth/session-access-log";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
+import { singleUseTokensOf } from "@/lib/auth/account-lifecycle";
 import { sendOperatorSetupLink } from "@/lib/auth/operators";
 import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -13,7 +14,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
  * 2FA after a lost authenticator and spent backup codes.
  *
  * ADMIN-only (`users.moderate`), never on oneself. In one transaction it
- * deletes the TwoFactor row, passkeys and pending verification tokens, clears
+ * deletes the TwoFactor row, passkeys, pending verification tokens and emailed codes, clears
  * `twoFactorEnabled`, replaces the password with an unusable value and ends
  * every session and stages the operator's security notice; after commit the operator is
  * emailed a set-password link. Re-enrolment therefore needs the mailbox, not
@@ -67,7 +68,7 @@ export const DELETE = withOpsAction(
       const removed = await tx.twoFactor.deleteMany({ where: { userId } });
       const passkeys = await tx.passkey.deleteMany({ where: { userId } });
       const tokens = await tx.verification.deleteMany({
-        where: { value: userId },
+        where: singleUseTokensOf(target),
       });
       await tx.user.update({
         where: { id: userId },

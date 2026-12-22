@@ -189,6 +189,14 @@ export function emailOtpVerificationIdentifiers(email: string): string[] {
   );
 }
 
+/** Every single-use token of the account: reset and recovery links, pending 2FA challenges, and codes emailed to its address. */
+export const singleUseTokensOf = (user: { id: string; email: string }) => ({
+  OR: [
+    { value: user.id },
+    { identifier: { in: emailOtpVerificationIdentifiers(user.email) } },
+  ],
+});
+
 /**
  * After a reset or change: every outstanding single-use token bound to the
  * user (other reset links, pending 2FA challenges, emailed codes) dies, and
@@ -200,12 +208,7 @@ export async function onPasswordChanged(
   opts: { viaReset: boolean; notify: boolean; welcomeIfVerified: boolean },
 ): Promise<void> {
   await prisma.verification.deleteMany({
-    where: {
-      OR: [
-        { value: user.id },
-        { identifier: { in: emailOtpVerificationIdentifiers(user.email) } },
-      ],
-    },
+    where: singleUseTokensOf(user),
   });
   if (opts.viaReset) {
     const verified = await prisma.user.updateMany({
