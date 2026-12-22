@@ -322,31 +322,35 @@ it("support cannot name a session that was not lost, or more sessions than it re
   }
 });
 
-it.each(["PART_OF_OWED", "GOODWILL"] as const)(
-  "₹500 sent while the learner cancels ends in the same total as one after the other: %s",
-  async (purpose) => {
-    for (let round = 0; round < 3; round += 1) {
+it.each(
+  Object.keys(LATER).flatMap((later) => [
+    [later, "PART_OF_OWED", 2 * SHARE] as const,
+    [later, "GOODWILL", 2 * SHARE + GIFT] as const,
+  ]),
+)(
+  "₹500 sent at the same moment as %s ends as one after the other would: %s, %i in all",
+  async (later, purpose, total) => {
+    for (let round = 0; round < 4; round += 1) {
       const plan = await planPaidByWallet();
 
-      const [gift, cancel] = await Promise.all([
+      const [gift] = await Promise.all([
         post(issueDoor, {
           paymentId: plan.paymentId,
           amountPaise: GIFT,
           purpose,
         }),
-        learnerCancels(plan.learner, plan.appointmentId),
+        LATER[later](plan),
       ]);
 
       const { refundOwedPaise } = await prisma.payment.findUniqueOrThrow({
         where: { id: plan.paymentId },
         select: { refundOwedPaise: true },
       });
-      const given = gift.status === 200 ? GIFT : 0;
-      const owed = cancel.status === 200 ? 2 * SHARE : 0;
-      expect(given + owed).toBeGreaterThan(0);
+      // A hand refund that meets the owed refund in flight is refused, and sends nothing.
+      const refused = gift.status === 200 ? 0 : GIFT;
       expect(
         (await refundedPaise(plan.paymentId)) + Number(refundOwedPaise ?? 0),
-      ).toBe(purpose === "GOODWILL" ? given + owed : Math.max(given, owed));
+      ).toBe(purpose === "GOODWILL" ? total - refused : total);
     }
   },
 );

@@ -73,7 +73,7 @@ import {
   sessionsTotalOf,
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
-import { goodwillPaise } from "@/lib/booking/plan-advances";
+import { goodwillPaise, lockPlanPayments } from "@/lib/booking/plan-advances";
 import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -1388,6 +1388,7 @@ async function settlePlanPayments(
 ): Promise<RefundOwedMarker[]> {
   // A wholly credit-funded plan (amount 0) settles too: its value is the
   // referral credit the buyer spent.
+  await lockPlanPayments(tx, args.appointmentId);
   const payments = await tx.payment.findMany({
     where: {
       appointmentId: args.appointmentId,

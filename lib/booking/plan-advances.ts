@@ -89,6 +89,17 @@ export function planAdvancesPaise(
     );
 }
 
+/**
+ * Locks the plan's payments before the close reads what they gave back: a hand refund's insert waits for this
+ * commit and then meets the owed marker, or has committed and is read as an advance. Payment before booking row.
+ */
+export async function lockPlanPayments(
+  tx: Pick<Tx, "$queryRaw">,
+  appointmentId: string,
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE "appointmentId" = ${appointmentId} ORDER BY id FOR UPDATE`;
+}
+
 /** {@link planAdvancesPaise} of the payment's refunds as they stand on the caller's client. */
 export async function readPlanAdvancesPaise(
   db: Pick<Tx, "refund">,

@@ -46,6 +46,8 @@ const mockCreditUsage = jest.fn();
 let txCommitted = false;
 
 const txStub = {
+  // The payment lock a plan's close takes before it reads the refunds.
+  $queryRaw: jest.fn(async () => []),
   // The CAS helpers read the from-status just before the compare-and-set, so
   // every booking model answers a findUnique as well as the updateMany.
   consultation: {

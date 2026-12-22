@@ -23,7 +23,11 @@ import {
 import { refundPaidForPaise } from "./class-series";
 import { sessionShareOf } from "./entitlement";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
-import { PLAN_REFUND_SELECT, planAdvancesPaise } from "./plan-advances";
+import {
+  lockPlanPayments,
+  PLAN_REFUND_SELECT,
+  planAdvancesPaise,
+} from "./plan-advances";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { takenOffByName } from "./plan-refund";
 import { LIVE_SUBSCRIPTION_STATUSES } from "./transitions";
@@ -187,6 +191,7 @@ export async function lateOutageShortfall(
   plan: { paymentId: string; sessionsTotal: number },
 ): Promise<LateOutageShortfall> {
   if (pricedAs(occ, close) === null) return { kind: "not-priced" };
+  await lockPlanPayments(tx, occ.appointmentId);
   const payment = await tx.payment.findUnique({
     where: { id: plan.paymentId },
     select: {
