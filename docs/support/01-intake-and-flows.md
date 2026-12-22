@@ -160,7 +160,7 @@ The privacy complaint form in Settings › Account (`GrievanceSection` in `compo
 
 The generic intake cannot create either statutory category: `refineCreateSupportCaseInput()` (`lib/support/case-service.ts`) refuses `GRIEVANCE` and `PRIVACY_COMPLAINT`, so `POST /api/support/cases` answers 400 `VALIDATION_FAILED` to staff naming one, and `createOrReuseSupportCase()` throws for an internal caller. Only `createGrievanceCaseTx()` files them, with their own scope, deadline and receipt.
 
-The staff queue labels the case "Privacy complaint" and filters it by the `privacy` topic (`PRIVACY_COMPLAINT_CATEGORY` in `lib/support/case-topic.ts`). The monthly compliance report counts it among grievances (`isGrievanceCategory()` in `lib/support/deadline-policy.ts`), and the data export lists it under `supportGrievances`. It is in `ORG_SENSITIVE_PERSONAL_CATEGORIES`, so no presenter and no organisation feed ever shows it; with no organisation and no booking, only staff and the filer can read it.
+The staff queue labels the case "Privacy complaint" and filters it by the `privacy` topic (`PRIVACY_COMPLAINT_CATEGORY` in `lib/support/case-topic.ts`). The monthly compliance report counts it among grievances (`isGrievanceCategory()` in `lib/support/deadline-policy.ts`), and the data export lists it under `supportGrievances`. It is in `ORG_SENSITIVE_PERSONAL_CATEGORIES`, so no organisation feed ever shows it; with no organisation and no booking, only staff and the filer can read it.
 
 Nothing writes `DpdpGrievance` any more, and no row from the old form is imported. A row left from it sits outside the queue, so `GET /api/admin/support/compliance-report` returns `legacyGrievances` (one `count()`) and the compliance grievance summary shows "N complaints from the old form, not in the queue" when N > 0; staff answer such a complaint by hand.
 
@@ -175,7 +175,7 @@ A grievance or privacy complaint that reaches staff by phone or email becomes th
 - `app/api/appointments/[appointmentId]/support/route.ts`, `app/api/support/platform/route.ts`, `app/api/support/cases/route.ts`, `app/api/contact/route.ts`, `app/api/compliance/grievances/route.ts`, `app/api/support/external-verify/route.ts`.
 
 The appointment thread GET retains the guided prompt metadata (`nodeId` and
-`options`) when restoring a conversation. It returns presenter attribution
+`options`) when restoring a conversation. It returns the attribution of messages presenters wrote earlier
 separately and strips other message metadata from this projection.
 
 ## Deprecated & Superseded Approaches
