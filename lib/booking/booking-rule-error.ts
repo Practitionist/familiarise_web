@@ -62,6 +62,7 @@ export type BookingRuleCode =
   | "TOO_CLOSE_TO_START"
   | "RETIME_NOT_ALLOWED"
   | "RETIME_TOO_SOON"
+  | "COHOST_OUTSIDE_HOURS"
   | "USE_RESCHEDULE_RESPOND"
   | "REQUEST_TOO_SOON"
   | "REQUEST_NOT_OFFERED"
@@ -148,6 +149,14 @@ export function expertNotVerifiedError(label: string): BookingRuleError {
   );
 }
 
+/** The refusal for a plan withdrawn from sale, and for an organisation's plan nobody can host. */
+export function planWithdrawnError(label: string): BookingRuleError {
+  return new BookingRuleError(
+    "PLAN_ARCHIVED",
+    `${label} is no longer offered, so it can't be booked.`,
+  );
+}
+
 /**
  * A new sale of a plan that is archived, or kept to an organisation the buyer is not booking
  * for, is refused. Checkout and the trial and request doors share it.
@@ -161,12 +170,7 @@ export function assertPlanOnSale(
   label: string,
   buyerOrganizationId: string | null | undefined,
 ): void {
-  if (plan.archivedAt) {
-    throw new BookingRuleError(
-      "PLAN_ARCHIVED",
-      `${label} is no longer offered, so it can't be booked.`,
-    );
-  }
+  if (plan.archivedAt) throw planWithdrawnError(label);
   // A plan whose org was cleared (onDelete: SetNull) sells to no sponsor.
   const sameOrg =
     !!plan.organizationId &&

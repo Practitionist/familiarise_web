@@ -29,7 +29,7 @@ The first request to each route on a preview may cold-boot for 30 to 60 seconds.
 
 1. Do not spawn sub-agents. Do not edit any repository file. Write only inside `{AUDIT_DIR}` and, for temporary credentials, `/tmp/qa-{PR_NUMBER}/`.
 2. Stay on the checkout you were given. Never check out, stash, commit or push.
-3. The preview shares the production database. Treat every write as touching production: tag it, record it, and revert it.
+3. The preview uses `familiarise-dev`, which people, other previews and CI also use (`familiarise-prod` serves production). Write only to seed personas' rows and your own fixtures, never another person's rows: tag every write, record it, and revert it.
 4. Never run `next dev`, `next build`, `prisma db push` or `npm run db:*`. Never replay a webhook. Never submit dispute evidence (`POST /api/payments/disputes`). Never actually submit a GitHub issue; only read the generated URL.
 5. Never ban or suspend a real seed account. Use ban or suspend only through the API against a throwaway account the run created, otherwise mark the case BLOCKED.
 6. Every database write is a fixture. Tag text fields with `{RUN_TAG}`, record table, id and the original values of any updated row in the report's Fixtures section, and revert or delete at the end of the lane. Rows created through the UI count as fixtures too.

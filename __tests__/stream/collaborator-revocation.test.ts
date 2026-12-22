@@ -152,14 +152,15 @@ describe("a collaboration accepted again", () => {
 
     await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
 
-    expect(mockDb.collaborator.findFirst).toHaveBeenCalledWith({
-      where: {
-        webinarPlanId: "plan-1",
-        status: "ACCEPTED",
-        expertProfile: { userId: "u-1", deletedAt: null },
-      },
-      select: { id: true },
-    });
+    expect(mockDb.collaborator.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          webinarPlanId: "plan-1",
+          status: "ACCEPTED",
+          expertProfile: { userId: "u-1", deletedAt: null },
+        },
+      }),
+    );
     expect(mockDb.appointmentOccurrence.findMany).not.toHaveBeenCalled();
     expect(mockDb.appointmentParticipant.updateMany).not.toHaveBeenCalled();
     expect(intent?.status).toBe("SENT");

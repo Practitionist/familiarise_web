@@ -6,7 +6,10 @@ import type { TScopedAppointmentDetail } from "@/lib/data/appointment-detail";
 import { toPresentationInput } from "@/lib/appointments/presentation-input";
 import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
 import { payPromptRefresh } from "@/lib/dashboard/pay-prompt-refresh";
-import { throwSupportError } from "@/lib/support/error-copy";
+import {
+  SupportRequestError,
+  throwSupportError,
+} from "@/lib/support/error-copy";
 
 /** Whether the booking as read is waiting on its payment, the state that puts a pay prompt on screen. */
 export function awaitsPayment(
@@ -28,6 +31,14 @@ export function awaitsPayment(
   return bookingState.state === "AWAITING_PAYMENT";
 }
 
+/** The server's answer that this viewer may no longer read the booking; a retry gets the same answer. */
+export function detailAccessLost(error: unknown): boolean {
+  return (
+    error instanceof SupportRequestError &&
+    (error.status === 401 || error.status === 403 || error.status === 404)
+  );
+}
+
 /**
  * The booking detail read. While it awaits payment it polls and refetches on
  * every return, fresh or not, so a capture made elsewhere replaces the pay prompt.
@@ -45,6 +56,7 @@ export function useAppointmentDetailQuery(
       const { data } = await res.json();
       return data;
     },
+    retry: (failures, error) => !detailAccessLost(error) && failures < 2,
     ...payPromptRefresh<TScopedAppointmentDetail>((data) =>
       awaitsPayment(data, role, viewerId),
     ),

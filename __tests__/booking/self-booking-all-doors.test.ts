@@ -116,6 +116,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/scheduling/request-for-approval/route";
 import { assertNotSelfBooking } from "../../lib/booking/self-booking";
 import { isRefusal } from "../../lib/errors/refusal";
@@ -195,6 +196,9 @@ describe("request-for-approval", () => {
     mockSessionUser.expertProfileId = "cp_other";
     const res = await POST(request());
     expect(res.status).toBe(201);
+    // The note is the learner's own field: a new request leaves it empty.
+    const [{ data }] = jest.mocked(prisma.consultation.create).mock.calls[0];
+    expect(data.requestNotes).toBeUndefined();
   });
 
   it.each([["EXPERT"], [null]])(

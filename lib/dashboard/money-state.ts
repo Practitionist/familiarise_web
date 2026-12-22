@@ -226,12 +226,16 @@ export interface BookingPresentationInput {
     pricePaise: bigint | number | string;
     currency: string;
     sessions: number;
+    /** Sessions refunded off the plan; they leave its progress total. */
+    sessionsRefunded?: number;
   } | null;
   names: { payer: string; consultant: string };
   /** #1775 C-5 — a subscription's entitlement summary (lib/booking/entitlement). */
   entitlement?: {
     remaining: number;
     nextBatch: number;
+    /** The plan week being filled, or the one before it, holds a session that took place or is over. */
+    weekHeld?: boolean;
     /** Sessions of the plan that were never delivered. */
     notHeld?: number;
     /** The plan's end has passed. */
@@ -518,6 +522,7 @@ function statusFacts(
     planWait: allocationWait(input, live, paid, now),
     allocateBy: allocateDeadline(input.payments),
     nextBatch: input.entitlement?.nextBatch ?? 0,
+    weekHeld: input.entitlement?.weekHeld,
     history: input.history,
     parkedSessions: input.parkedSessions,
     completedNote: planEndedShortWhy(input),
@@ -1193,7 +1198,9 @@ export function deriveBookingPresentation(
   // swapping one for the other never changes what number the viewer sees.
   // #1766 — the plan size is the frozen entitlement; delivered sessions are
   // named once they exist (COMPLETED and UNVERIFIED both count as held).
-  const planSessions = input.plan?.sessions;
+  const planSessions = input.plan
+    ? Math.max(0, input.plan.sessions - (input.plan.sessionsRefunded ?? 0))
+    : undefined;
   // A parked session is UNVERIFIED, so it is held for the entitlement but not completed here.
   const completedCount = Math.max(
     0,

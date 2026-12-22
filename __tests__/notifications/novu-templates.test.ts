@@ -285,6 +285,43 @@ describe("Novu workflow templates", () => {
       "A co-host change",
       "Ravi is no longer co-hosting Systems.",
     ],
+    [
+      "refund-processed",
+      { amountFormatted: "₹1,500.00", returnedTo: "ORGANISATION" },
+      "Refunded to your organisation",
+      "₹1,500.00 went back to your organisation's balance. You were not charged, so nothing will reach your bank account.",
+    ],
+    [
+      "refund-processed",
+      { amountFormatted: "₹1,500.00", returnedTo: "CREDITS" },
+      "Credits restored",
+      "₹1,500.00 in credits is back on your account.",
+    ],
+    // A bell staged without `returnedTo` went to a bank or card.
+    [
+      "refund-processed",
+      { amountFormatted: "₹1,500.00" },
+      "Refund on its way",
+      "Your refund of ₹1,500.00 has been processed. Banks usually post it within 5–7 working days.",
+    ],
+    [
+      "class-session-refunded",
+      { planTitle: "Systems", amount: "₹500.00", returnedTo: "ORGANISATION" },
+      "Session refunded",
+      "A missed session of Systems was not made up, so ₹500.00 went back to your sponsoring organisation's balance.",
+    ],
+    [
+      "class-session-refunded",
+      { planTitle: "Systems", amount: "₹0.00", returnedTo: "CREDITS" },
+      "Session refunded",
+      "A missed session of Systems was not made up, so your credits have been restored.",
+    ],
+    [
+      "class-session-refunded",
+      { planTitle: "Systems", amount: "₹500.00" },
+      "Session refunded",
+      "A missed session of Systems was not made up, so ₹500.00 is on its way back to you.",
+    ],
   ])(
     "%s renders the sentence its reader is owed (%#)",
     (event, payload, subject, body) => {

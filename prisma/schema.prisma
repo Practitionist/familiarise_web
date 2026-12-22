@@ -3019,6 +3019,10 @@ enum GatewaySettlementMatchKind {
   DISPUTE
   TOPUP
   INVOICE
+  /// matchedId is a ParkedCapture row: a capture held with no order to apply it to.
+  PARKED_CAPTURE
+  /// matchedId is a ParkedCaptureRefund row.
+  PARKED_CAPTURE_REFUND
   NONE
 }
 
@@ -6129,8 +6133,8 @@ model Payment {
   // Hard delete remains possible only while no money row references this.
   deletedAt            DateTime?      @db.Timestamptz(3)
   expiresAt            DateTime?      @db.Timestamptz(3) // For tracking payment intent expiration
-  capturedAt           DateTime?      @db.Timestamptz(3) // capture time; the 48 h allocate-or-refund clock (null → createdAt)
-  isMockPayment        Boolean        @default(false) // For development: mock payments skip gateway calls
+  capturedAt           DateTime?      @db.Timestamptz(3) // the capture handler's clock, stamped up to the tx timeout before commit, so never a watermark; the 48 h allocate-or-refund clock (null → createdAt)
+  isMockPayment        Boolean        @default(false) // a development mock order; read via isDevelopmentMockPayment, which ignores it on a NONE row
 
   // The country the sale was taxed in (ISO 3166-1 alpha-2); every consumer sale written now is IN, older rows may differ.
   buyerCountry              String? @db.VarChar(2)
@@ -8991,8 +8995,12 @@ model ChatChannel {
   /// The read-only state last applied at Stream (`chat_channel_frozen_has_reason`).
   frozenAt          DateTime?         @db.Timestamptz(3)
   frozenReason      ChatFrozenReason?
-  /// The Stream channel was hard-deleted; a new booking revives the row.
+  /// Stream confirmed the hard delete of the channel and its messages; a new booking revives the row.
   purgedAt          DateTime?         @db.Timestamptz(3)
+  /// The latest hard delete attempt, until one is confirmed; written before Stream is asked to delete.
+  purgeStartedAt    DateTime?         @db.Timestamptz(3)
+  /// The Stream task that hard delete waits on.
+  purgeTaskId       String?           @db.Text
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)

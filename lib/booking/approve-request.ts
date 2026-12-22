@@ -168,7 +168,6 @@ function report(error: unknown): void {
 async function persistPayLink(
   kind: "consultation",
   id: string,
-  requestNotes: string | null,
   paymentResult: { paymentIntentId: string; checkoutUrl: string },
   reconcile: (typeof import("@/lib/booking/pay-link-persist"))["reconcileOrphanedPayLink"],
 ): Promise<string | null> {
@@ -181,9 +180,6 @@ async function persistPayLink(
       },
       data: {
         pendingPaymentUrl: paymentResult.checkoutUrl,
-        requestNotes: requestNotes
-          ? `${requestNotes}\n\n[System] Payment link generated and sent to user.`
-          : `[System] Payment link generated and sent to user.`,
       },
     };
     const persisted = await prisma.consultation.updateMany(persist);
@@ -293,7 +289,6 @@ export async function mintApprovalPaymentAfterCommit(args: {
   const paymentUrl = await persistPayLink(
     args.kind,
     row.id,
-    row.requestNotes,
     paymentResult,
     reconcileOrphanedPayLink,
   );
@@ -310,7 +305,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
           row.appointment?.organization?.name,
         ),
         paymentId: paymentResult.paymentId,
-        appointmentId: row.appointment?.id ?? row.id,
+        appointmentId: row.appointment?.id,
         amount: paymentResult.amountPaise,
         currency: SETTLEMENT_CURRENCY,
         consultantName,

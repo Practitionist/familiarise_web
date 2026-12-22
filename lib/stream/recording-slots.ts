@@ -8,14 +8,18 @@ import {
 } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import {
-  isFullyRefundedPurchase,
-  isPaymentEntitled,
-} from "@/lib/payments/utils/refund-balance";
+import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
 } from "@/lib/stream/recording-retention";
+import {
+  DEAD_SESSION,
+  ENTITLED_SEAT,
+  holdsRecordingSeat,
+  slotHiddenFrom,
+  slotSession,
+} from "@/lib/stream/recording-seat";
 
 /**
  * The one rule for which recordings a viewer sees on a booking and may play:
@@ -32,20 +36,13 @@ export const PLAYABLE: ReadonlySet<RecordingStatus> = new Set([
   RecordingStatus.TRANSFERRING,
   RecordingStatus.AVAILABLE,
 ]);
-const IN_FLIGHT: ReadonlySet<RecordingStatus> = new Set([
-  RecordingStatus.RECORDING,
-  RecordingStatus.PROCESSING,
-]);
-const DEAD_SESSION = new Set(["CANCELLED", "RESCHEDULED"]);
 const ENDED_SESSION = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
-const ENTITLED_SEAT = ["CONFIRMED", "ATTENDED"] as const;
 
 export type SlotState =
   | "recorded"
   | "shared"
   | "catch_up"
   | "upcoming"
-  | "processing"
   | "not_recorded"
   | "declined"
   | "removed"
@@ -748,12 +745,9 @@ function draftSlots(
   }
   const isLearner = viewer.role === "learner";
   return [...byOrdinal.entries()].map(([ordinal, slotSessions]) => {
-    const live = slotSessions.filter(
-      (s) => !DEAD_SESSION.has(s.completionStatus),
-    );
-    const rep = (live.length > 0 ? live : slotSessions).at(-1)!;
+    const rep = slotSession(slotSessions)!;
     const parts = playableParts(slotSessions);
-    if (isLearner && floor !== null && rep.startsAt < floor) {
+    if (isLearner && floor !== null && slotHiddenFrom(rep, floor)) {
       return {
         ordinal,
         rep,
@@ -780,19 +774,6 @@ function draftSlots(
         parts,
         removed: [],
         state: "upcoming",
-        missing: null,
-      };
-    }
-    const inFlight = slotSessions.some((s) =>
-      (s.meeting?.recordings ?? []).some((r) => IN_FLIGHT.has(r.status)),
-    );
-    if (inFlight) {
-      return {
-        ordinal,
-        rep,
-        parts,
-        removed: [],
-        state: "processing",
         missing: null,
       };
     }
@@ -1324,9 +1305,7 @@ export async function loadRecordingViews(
   const drafts = rows.flatMap((row) => {
     const seat = row.participants?.[0];
     const payments = row.payments ?? [];
-    const holdsSeat =
-      ENTITLED_SEAT.some((status) => status === seat?.status) ||
-      payments.some(isPaymentEntitled);
+    const holdsSeat = holdsRecordingSeat(seat?.status, payments);
     // A learner refunded in full loses playback; a partial refund keeps it.
     const paymentRevoked = isFullyRefundedPurchase(payments);
     const booking: BookingRow = {

@@ -56,7 +56,7 @@ const DAY_MS = 24 * HOUR_MS;
 export const PARKED_CONSULTATION_MAX_DAYS = 7;
 /** ...or this long after the released session's original start, if that is sooner. */
 export const PARKED_CONSULTATION_PAST_START_HOURS = 48;
-/** Rows one run may cancel; the next run continues oldest first. */
+/** Cancellations one run may make, and its page size; rows that wait or fail are paged past. */
 const PARKED_PER_RUN = 25;
 
 const CANCELLABLE_PARKED: AppointmentStatus[] = [AppointmentStatus.APPROVED];
@@ -152,6 +152,7 @@ export async function hasAgedParkedConsultation(
 
 const PARKED_SELECT = {
   id: true,
+  updatedAt: true,
   appointment: {
     select: {
       id: true,
@@ -184,6 +185,28 @@ const PARKED_SELECT = {
 type ParkedRow = Prisma.ConsultationGetPayload<{
   select: typeof PARKED_SELECT;
 }>;
+
+type ParkedKeyset = { updatedAt: Date; id: string };
+
+/** The aged-park filter past the last row of the previous page, in (updatedAt asc, id asc) order. */
+function agedParkedAfter(
+  now: Date,
+  after: ParkedKeyset | null,
+): Prisma.ConsultationWhereInput {
+  const where = agedParkedConsultationWhere(now);
+  if (!after) return where;
+  return {
+    AND: [
+      where,
+      {
+        OR: [
+          { updatedAt: { gt: after.updatedAt } },
+          { updatedAt: after.updatedAt, id: { gt: after.id } },
+        ],
+      },
+    ],
+  };
+}
 
 /** Another door's partial refund already holds the payment: this cancel waits. */
 class ParkedRefundHeldError extends Error {
@@ -401,8 +424,9 @@ async function driveParkedRefunds(
 }
 
 /**
- * Cancels every consultation parked past its deadline, oldest first and
- * bounded by the job's run deadline: the request CAS carries the park and money
+ * Cancels consultations parked past their deadline, oldest first, paging past
+ * rows that wait or fail until the cap's cancellations or the run deadline:
+ * the request CAS carries the park and money
  * predicates, the released rows close and are tombstoned, the participants are
  * cancelled, a full refund is owed in the same commit (driven after it,
  * re-driven by `retry-auto-refunds`), an expert who started the move takes a
@@ -422,17 +446,32 @@ export async function cancelAgedParkedConsultations(
     failures: 0,
     errors: [],
   };
+  const cap = Math.min(opts.maxRows ?? PARKED_PER_RUN, PARKED_PER_RUN);
   try {
-    const rows = await prisma.consultation.findMany({
-      where: agedParkedConsultationWhere(now),
-      select: PARKED_SELECT,
-      orderBy: { updatedAt: "asc" },
-      take: Math.min(opts.maxRows ?? PARKED_PER_RUN, PARKED_PER_RUN),
-    });
     const markers: RefundOwedMarker[] = [];
-    for (const row of rows) {
-      if (pastDeadline()) break;
-      markers.push(...(await settleOneParked(row, now, result, failures)));
+    let after: ParkedKeyset | null = null;
+    while (result.cancelled < cap && !pastDeadline()) {
+      let rows: ParkedRow[];
+      try {
+        rows = await prisma.consultation.findMany({
+          where: agedParkedAfter(now, after),
+          select: PARKED_SELECT,
+          orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+          take: PARKED_PER_RUN,
+        });
+      } catch (error) {
+        // A later page's failed read still drives the markers already committed.
+        failures.add("parked-consultation-read", error);
+        result.errors.push(`Failed to read parked consultations: ${error}`);
+        break;
+      }
+      for (const row of rows) {
+        if (pastDeadline() || result.cancelled >= cap) break;
+        markers.push(...(await settleOneParked(row, now, result, failures)));
+      }
+      const last = rows.at(-1);
+      if (!last || rows.length < PARKED_PER_RUN) break;
+      after = { updatedAt: last.updatedAt, id: last.id };
     }
     await driveParkedRefunds(markers, pastDeadline, result, failures);
   } catch (error) {

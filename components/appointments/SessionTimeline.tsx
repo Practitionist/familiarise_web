@@ -17,6 +17,8 @@ import type { OccurrenceVM } from "@/lib/appointments/view-model";
 import { bookingStatus } from "@/lib/appointments/booking-status";
 import { CountdownBadge } from "./CountdownBadge";
 import { HeldSlotBadge } from "./HeldSlotBadge";
+import { timeRange } from "@/lib/time/time-range";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /**
  * Per-session timeline for multi-session (and one-off) appointments.
@@ -223,6 +225,7 @@ export function SessionTimeline({
   heldRowLabel,
 }: SessionTimelineProps) {
   const format = useZonedFormat();
+  const { zone } = useZoneClock();
   const now = useNowTick();
   const [expanded, setExpanded] = useState(defaultExpanded);
   useEffect(() => {
@@ -316,9 +319,7 @@ export function SessionTimeline({
               {format(group.startTime, "MMM d")}
             </span>
             <span className="text-muted-foreground ml-2">
-              {format(group.startTime, "h:mm a")}
-              {" - "}
-              {format(group.endTime, "h:mm a")}
+              {timeRange(group.startTime, group.endTime, zone)}
             </span>
           </div>
 
@@ -415,9 +416,7 @@ export function SessionTimeline({
                 {format(group.startTime, "MMM d")}
               </span>
               <span className="text-muted-foreground ml-2">
-                {format(group.startTime, "h:mm a")}
-                {" - "}
-                {format(group.endTime, "h:mm a")}
+                {timeRange(group.startTime, group.endTime, zone)}
               </span>
             </div>
 

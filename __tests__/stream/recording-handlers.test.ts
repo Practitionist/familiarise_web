@@ -15,9 +15,16 @@ jest.mock("../../lib/novu/service", () => ({
   notificationScope: jest.fn().mockReturnValue({}),
 }));
 
+const mockPrismaTx = {
+  idempotencyRecord: {
+    createManyAndReturn: async ({ data }: { data: { userId: string }[] }) =>
+      data.map(({ userId }) => ({ userId })),
+  },
+};
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    $transaction: (run: (tx: unknown) => Promise<unknown>) => run(mockPrismaTx),
     meeting: {
       findUniqueOrThrow: async () => ({
         occurrence: { expertProfileId: null, appointment: {} },
@@ -136,6 +143,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     mockRecordingFindUnique.mockResolvedValue({
       status: "READY",
       removedAt: null,
+      meeting: { occurrence: { ordinal: 1 } },
     });
   });
 
@@ -168,7 +176,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     });
   });
 
-  it("upgrades a PROCESSING placeholder in place with expiry from end_time and starts no transfer", async () => {
+  it("upgrades a FAILED row in place with expiry from end_time and starts no transfer", async () => {
     mockMeetingFindUnique.mockResolvedValue({
       id: "m-1",
       streamCallId: "slot-1",
@@ -188,13 +196,13 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
       },
     });
-    // By filename, then the erased-row lookup, then the placeholder.
+    // By filename, then the erased-row lookup, then the FAILED row.
     mockRecordingFindFirst
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
-        id: "rec-placeholder",
-        status: "PROCESSING",
+        id: "rec-failed",
+        status: "FAILED",
         storageType: "STREAM_S3",
       });
 
@@ -213,8 +221,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          id: "rec-placeholder",
-          status: { in: ["RECORDING", "PROCESSING", "FAILED"] },
+          id: "rec-failed",
+          status: "FAILED",
         },
         data: expect.objectContaining({
           status: "READY",
@@ -324,7 +332,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     expect(mockNotifyRecordingAvailable).not.toHaveBeenCalled();
   });
 
-  it("throws, notifying nobody, when the placeholder left the pre-READY states before the CAS", async () => {
+  it("throws, notifying nobody, when the FAILED row changed before the CAS", async () => {
     mockMeetingFindUnique.mockResolvedValue({
       id: "m-1",
       streamCallId: "slot-1",
@@ -344,8 +352,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
-        id: "rec-placeholder",
-        status: "RECORDING",
+        id: "rec-failed",
+        status: "FAILED",
         storageType: "STREAM_S3",
       });
     mockRecordingUpdateMany.mockResolvedValue({ count: 0 });
@@ -415,7 +423,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         consultantName: "Dr. Rao",
       }),
       "recording.ready:rec-existing-ready",
-      { deferAttempt: true, entityRef: "recording:rec-existing-ready" },
+      { tx: mockPrismaTx, entityRef: "recording:rec-existing-ready" },
     );
     expect(mockNotifyRecordingAvailable.mock.calls[0][1]).not.toHaveProperty(
       "recordingUrl",
@@ -493,15 +501,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       },
     });
     mockDeclines.mockResolvedValue([{ userId: "learner-1" }]);
-    mockRecordingUpdateManyAndReturn.mockResolvedValueOnce([
-      {
-        id: "rec-placeholder",
-        storagePath: null,
-        thumbnailUrl: null,
-        streamCallId: null,
-        streamRecordingId: null,
-      },
-    ]);
+    // No row carries the file yet, so nothing is expired.
+    mockRecordingUpdateManyAndReturn.mockResolvedValueOnce([]);
 
     await handleRecordingReady({
       type: "call.recording_ready",
@@ -524,12 +525,14 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       },
       select: { userId: true },
     });
+    expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledTimes(1);
     expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
+        where: {
           meetingId: "m-4",
           status: { not: "EXPIRED" },
-        }),
+          streamRecordingId: "rec-4.mp4",
+        },
         data: expect.objectContaining({
           status: "EXPIRED",
           recordingUrl: null,
@@ -537,24 +540,10 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         }),
       }),
     );
-    // The filename lands on the expired placeholder, so expire-recordings can retry the delete.
-    expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: "rec-placeholder",
-          status: "EXPIRED",
-          streamRecordingId: null,
-        },
-        data: { streamRecordingId: "rec-4.mp4", streamCallId: "slot-4" },
-      }),
-    );
-    expect(mockDeleteStreamRecordingCopy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "rec-placeholder",
-        streamCallId: "slot-4",
-        streamRecordingId: "rec-4.mp4",
-      }),
-    );
+    expect(mockDeleteStreamRecordingCopy).toHaveBeenCalledWith({
+      streamCallId: "slot-4",
+      streamRecordingId: "rec-4.mp4",
+    });
     expect(mockDeleteStreamRecording).not.toHaveBeenCalled();
     expect(mockRecordingCreate).not.toHaveBeenCalled();
     expect(mockNotifyRecordingAvailable).not.toHaveBeenCalled();
@@ -788,7 +777,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       ["attendee-existing"],
       expect.any(Object),
       "recording.ready:rec-already-persisted",
-      { deferAttempt: true, entityRef: "recording:rec-already-persisted" },
+      { tx: mockPrismaTx, entityRef: "recording:rec-already-persisted" },
     );
   });
 
@@ -869,7 +858,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       ["attendee-1"],
       expect.any(Object),
       "recording.ready:rec-seg-2",
-      { deferAttempt: true, entityRef: "recording:rec-seg-2" },
+      { tx: mockPrismaTx, entityRef: "recording:rec-seg-2" },
     );
   });
 
@@ -1070,7 +1059,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         async (args: {
           where: {
             streamRecordingId?: string | null;
-            status?: string | { in?: string[] };
+            status?: string;
           };
         }) => {
           const { where } = args;
@@ -1091,9 +1080,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
               ) ?? null
             );
           }
-          if (typeof where.status === "object" && where.status.in) {
-            const statuses = where.status.in;
-            return rows.find((row) => statuses.includes(row.status)) ?? null;
+          if (typeof where.status === "string") {
+            return rows.find((row) => row.status === where.status) ?? null;
           }
           return rows[rows.length - 1] ?? null;
         },

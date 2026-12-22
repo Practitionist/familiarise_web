@@ -3,6 +3,8 @@
 import { Loader2 } from "lucide-react";
 import { useId, useState } from "react";
 
+import { CancelImpactNotice } from "@/components/dashboard/backoffice/door-impact";
+import { TypedConfirmField } from "@/components/dashboard/TypedConfirm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +18,7 @@ import {
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
 import { Textarea } from "@/components/ui/textarea";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 
 /** A suspension lapses on its own after `days`; a ban holds until an admin lifts it. */
 export type AccountAction = { kind: "SUSPEND"; days: number } | { kind: "BAN" };
@@ -30,12 +33,14 @@ const validDays = (days: number) =>
 
 /**
  * The one dialog that suspends or bans an account. The suspension length shows
- * only once Suspend is picked. The caller posts the decision: `onConfirm`
+ * only once Suspend is picked. Both cancel the account's bookings, so both say
+ * how many and ask for CANCEL. The caller posts the decision: `onConfirm`
  * throws to keep the dialog open with the message shown.
  */
 export function AccountActionDialog({
   open,
   onOpenChange,
+  userId,
   accountName,
   canBan,
   reason: givenReason,
@@ -43,16 +48,24 @@ export function AccountActionDialog({
 }: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The account acted on; its bookings are counted when the dialog opens. */
+  userId: string;
   accountName: string;
   /** Banning needs its own grant; without it only Suspend is offered. */
   canBan: boolean;
   /** A reason the caller already collected; without one the dialog asks for it. */
   reason?: string;
-  onConfirm: (action: AccountAction, reason: string) => Promise<void> | void;
+  /** The decision, its reason and the word as typed; send that word, never a constant. */
+  onConfirm: (
+    action: AccountAction,
+    reason: string,
+    typed: string,
+  ) => Promise<void> | void;
 }>) {
   const [kind, setKind] = useState<AccountAction["kind"] | null>(null);
   const [days, setDays] = useState<number>(SUSPENSION_PRESET_DAYS[0]);
   const [typedReason, setTypedReason] = useState("");
+  const [typedWord, setTypedWord] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
@@ -62,7 +75,17 @@ export function AccountActionDialog({
     setKind(null);
     setDays(SUSPENSION_PRESET_DAYS[0]);
     setTypedReason("");
+    setTypedWord("");
     setError(null);
+  };
+  // The word confirms one action and length, so changing either clears it.
+  const pickKind = (next: AccountAction["kind"]) => {
+    setKind(next);
+    setTypedWord("");
+  };
+  const pickDays = (next: number) => {
+    setDays(next);
+    setTypedWord("");
   };
   const setOpen = (next: boolean) => {
     // A request in flight cannot be abandoned by closing the dialog.
@@ -75,6 +98,7 @@ export function AccountActionDialog({
   const ready =
     kind !== null &&
     (kind === "BAN" || validDays(days)) &&
+    typedWord === TYPED_CONFIRM_WORDS.cancel &&
     reason.length >= MIN_REASON_LENGTH;
 
   const confirm = async () => {
@@ -85,6 +109,7 @@ export function AccountActionDialog({
       await onConfirm(
         kind === "BAN" ? { kind: "BAN" } : { kind: "SUSPEND", days },
         reason,
+        typedWord,
       );
       setPending(false);
       reset();
@@ -120,16 +145,17 @@ export function AccountActionDialog({
                 : `Suspend ${accountName}`}
             </ResponsiveModalTitle>
             <ResponsiveModalDescription>
-              The account loses access and chat, and its upcoming appointments
-              are cancelled.
+              The account loses access and chat.
             </ResponsiveModalDescription>
           </ResponsiveModalHeader>
+
+          <CancelImpactNotice userId={userId} />
 
           <RadioGroup
             aria-label="Account action"
             value={kind ?? ""}
             onValueChange={(value) =>
-              setKind(value === "BAN" ? "BAN" : "SUSPEND")
+              pickKind(value === "BAN" ? "BAN" : "SUSPEND")
             }
             disabled={pending}
           >
@@ -166,7 +192,7 @@ export function AccountActionDialog({
                     size="sm"
                     variant={days === preset ? "default" : "outline"}
                     aria-pressed={days === preset}
-                    onClick={() => setDays(preset)}
+                    onClick={() => pickDays(preset)}
                     disabled={pending}
                   >
                     {preset} days
@@ -182,7 +208,7 @@ export function AccountActionDialog({
                   value={Number.isFinite(days) ? days : ""}
                   // An empty or fractional entry is not a length; Confirm waits for a whole number.
                   onChange={(e) =>
-                    setDays(
+                    pickDays(
                       e.target.value === ""
                         ? Number.NaN
                         : Number(e.target.value),
@@ -222,6 +248,13 @@ export function AccountActionDialog({
               </span>
             </p>
           )}
+
+          <TypedConfirmField
+            word={TYPED_CONFIRM_WORDS.cancel}
+            value={typedWord}
+            onChange={setTypedWord}
+            disabled={pending}
+          />
 
           {error && (
             <p role="alert" className="text-sm text-destructive">

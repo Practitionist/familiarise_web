@@ -3,8 +3,8 @@
  * cleanup job. It runs the registry's own handler in-process, inside an admin
  * run context, so a manual run and a ticker run share one implementation and
  * one execution trail. No CRON_SECRET reaches the browser. Off production the
- * route refuses every job (409 `JOB_RUN_PRODUCTION_ONLY`); the database is shared.
- * A job that can refund, pay or cancel for people needs its typed word (`MANUAL_RUN_WORDS`) first.
+ * route refuses every job (409 `JOB_RUN_PRODUCTION_ONLY`).
+ * A job that can refund, pay or cancel for people first needs a fresh sign-in and its typed word (`MANUAL_RUN_WORDS`).
  * A `manualRun: "after"` job is persisted as an `AdminRunRequest` before its 202.
  */
 
@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { MANUAL_RUN_WORDS } from "@/lib/backoffice/manual-run-words";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -149,7 +150,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const word = MANUAL_RUN_WORDS[jobId];
-    if (word) assertTypedConfirm(parsed.data.confirm, word, true);
+    if (word) {
+      // The dedicated money doors ask for a fresh sign-in, so a hand run of the same work does too.
+      const stale = requireFreshSession(auth.session);
+      if (stale) return stale;
+      assertTypedConfirm(parsed.data.confirm, word, true);
+    }
 
     // Where jobs may run, the Postgres-backed phase is checked before a run request is persisted,
     // so a deferred payout run is refused at once; elsewhere the handler answers its 409 instead.

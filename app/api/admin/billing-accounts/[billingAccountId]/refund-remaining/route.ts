@@ -81,6 +81,8 @@ export const POST = withOpsAction(
         startingBalancePaise: result.startingBalancePaise,
         balanceAfterPaise: result.balanceAfterPaise,
         pendingPaise: result.pendingPaise,
+        committedPaise: result.committedPaise,
+        committedPendingPaise: result.committedPendingPaise,
         refundCount: result.refunds.length,
         stoppedOn: result.stoppedOn,
         frozen: !unfrozen,

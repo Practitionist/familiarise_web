@@ -8,10 +8,10 @@ A recording is a `Recording` row hanging off a `Meeting`, which hangs off one `A
 
 ```mermaid
 stateDiagram-v2
-    [*] --> RECORDING: Start Recording
-    RECORDING --> PROCESSING: call.recording_stopped
-    PROCESSING --> READY: call.recording_ready
-    PROCESSING --> FAILED: call.recording_failed
+    [*] --> READY: call.recording_ready
+    [*] --> FAILED: call.recording_failed
+    FAILED --> READY: call.recording_ready
+    [*] --> AVAILABLE: host upload
 
     READY --> TRANSFERRING: transfer claim (CAS READY)
     TRANSFERRING --> AVAILABLE: size-verified R2 copy (CAS TRANSFERRING)
@@ -28,14 +28,14 @@ Each transition has one enforcer, and every write is a conditional `updateMany` 
 
 | Transition                                        | Enforcer                                                                                                    |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `PROCESSING` or placeholder to `READY`            | `handleRecordingReady` in `lib/stream/recording-handlers.ts`, CAS on the pre-ready statuses                 |
+| `FAILED` to `READY`                               | `handleRecordingReady` in `lib/stream/recording-handlers.ts`, CAS on `FAILED`                               |
 | `READY` to `TRANSFERRING` to `AVAILABLE`          | `lib/stream/recording-transfer-service.ts`; `transferredAt` is written only after a HEAD size check matches |
 | `READY` to `EXPIRED` (`COPY_LAPSED`)              | `expireLapsedCopies` in `lib/stream/recording-retention.ts`                                                 |
 | Stream copy deleted on `AVAILABLE`                | `deleteTransferredStreamCopies` in the same file, which clears `recordingUrl`                               |
 | `AVAILABLE` or `READY` to `EXPIRED` (`RETENTION`) | `expireGroup` in the same file, CAS on `retainableWhere`                                                    |
 | Any live status to `EXPIRED` by a person          | `DELETE /api/stream/recordings/:id`, the decline discard and erasure                                        |
 
-A failed copy never lands in `FAILED`; every transfer failure returns the row to `READY` so the next run retries it. `FAILED` is reached only through `call.recording_failed`.
+Starting or stopping a recording writes the `Meeting` flags only; the first `Recording` row appears with Stream's ready or failed event. The enum values `RECORDING` and `PROCESSING` are never written. A failed copy never lands in `FAILED`; every transfer failure returns the row to `READY` so the next run retries it. `FAILED` is reached only through `call.recording_failed`.
 
 ### The removal tombstone
 
@@ -52,7 +52,7 @@ Every path that makes a recording unplayable writes `EXPIRED` together with two 
 
 The notice lasts as long as the booking's recordings would have been kept (`tombstoneVisible` in `lib/stream/recording-slots.ts`): a retention label with a date ends it on that date, and a label that keeps recordings while the plan is active, or forever, never ends it. After that the slot reads as `expired`. A session that was recorded never reads "Not recorded": that text is only for a session where nothing was ever recorded.
 
-The removal notice is sent after the row has expired, on a best-effort basis: it names the actual remover (the host's name, or "Familiarise support"), and a notice failure is logged and never fails the delete.
+The removal notice commits with the removal: the bell and the email are staged in the transaction that sets the row `EXPIRED` and attempted after it (`prepareRecordingRemovedNotice` and `stageRecordingRemovedNotice`, `lib/stream/recording-removal-notice.ts`). It names the actual remover (the host's name, the organisation, or "Familiarise support"). An email that fails to render is dropped and never stops the delete. The delete's compare-and-set on the row's status lets one request win, and a repeat finds the row `EXPIRED` and answers `410`, so learners are told once. The bell is keyed on the recording (`recording.removed:<recordingId>`), so two removed parts that share a title ring twice.
 
 When a session has several parts and one is removed, that part shows as its own "Part 2 of 2 · Removed by the expert on 11 Oct 2026" row in its slot, and the remaining parts keep their k-of-n numbers.
 
@@ -234,7 +234,7 @@ flowchart TD
   E -- no --> UP[upcoming]
   E -- yes --> C{Learner, plan allows catch-up, another run's same ordinal ended with a playable recording?}
   C -- yes --> CU[catch_up: the most recently ended such run]
-  C -- no --> OWN[processing, not_recorded, declined, removed, expired or cancelled]
+  C -- no --> OWN[not_recorded, declined, removed, expired or cancelled]
 ```
 
 `sharedOrdinals` and `pickSharedSources` pick the shared slots; `readSharedRows` reads the pinned runs' sessions for a whole page in one query, issued only when a booking on the page has a pin, and filters their recordings to `AVAILABLE` on `PLATFORM` in the query itself.
@@ -245,7 +245,7 @@ The rule lives in `lib/stream/recording-slots.ts` as one pure core and one batch
 
 - **Pure core.** `recordingViewerOf` decides the viewer's role (hosts and 1:1 learners are matched by profile id), `sharedOrdinals` and `pickSharedSources` choose which sessions the pinned run fills, `catchUpOrdinals` and `pickCatchUpSources` which need a catch-up and from which run, and `buildRecordingView` turns the loaded rows into slots. None of them touch the database.
 - **Batched loader.** `loadRecordingViews` reads identity, bookings with their sessions, late-join floors, pinned-run sessions, catch-up candidates and retention labels once per request for any number of bookings.
-- **Shared by every caller.** The library, the per-appointment recordings route and page, and playback access (`crossRunPlaybackAccess`, `viewerPlaybackAccess`) all call the same core, so the list and playback cannot disagree. Each slot is in exactly one state: `recorded`, `shared`, `catch_up`, `upcoming`, `processing`, `not_recorded`, `declined`, `removed`, `expired`, `before_you_joined` or `cancelled`. A slot that is `not_recorded`, `declined`, `removed` or `expired` also carries a `missingReason`, and a `catch_up` or `shared` slot keeps the reason its own session has nothing to play (none when it has not been held).
+- **Shared by every caller.** The library, the per-appointment recordings route and page, and playback access (`crossRunPlaybackAccess`, `viewerPlaybackAccess`) all call the same core, so the list and playback cannot disagree. Each slot is in exactly one state: `recorded`, `shared`, `catch_up`, `upcoming`, `not_recorded`, `declined`, `removed`, `expired`, `before_you_joined` or `cancelled`. A slot that is `not_recorded`, `declined`, `removed` or `expired` also carries a `missingReason`, and a `catch_up` or `shared` slot keeps the reason its own session has nothing to play (none when it has not been held).
 
 ### Who may rename or delete
 
@@ -317,7 +317,9 @@ sequenceDiagram
 
 The owner and accepted co-presenters always have access, a platform `ADMIN` has full access (audited), `STAFF` and organisation roles see metadata only. Every link is minted by the access-checked playback route (`getBestRecordingUrl` in `lib/stream/recording-storage.ts`): a `READY` or `TRANSFERRING` recording plays from Stream's own signed link until it is copied, and after that every link is a short-lived presigned R2 link. No list or page payload carries a recording's object key; the one exception is the back-office refused-pages panel, which lists recordings-bucket objects that no row names (see [the refused-page how-to](#the-recordings-sweep-reports-a-refused-page)).
 
-**A full refund revokes playback, 1:1 or group.** A learner's Recordings page says so in one line under who can watch (`REFUND_ENDS_RECORDING_ACCESS`, `lib/stream/recording-copy.ts`). `PaymentStatus` has no `REFUNDED` value, so a fully refunded payment still reads `SUCCEEDED`. `loadRecordingViews` reads the viewer's own succeeded payments for the booking with their refunds and passes `paymentRevoked` (`isFullyRefundedPurchase` in `lib/payments/utils/refund-balance.ts`) to `recordingViewerOf`: a learner whose every bought payment for the booking is fully refunded is no longer a viewer, whether a 1:1 learner or a group learner whose seat still reads confirmed, so neither the list, catch-up, a shared slot nor playback signs a link. A partial refund keeps access, and so do a free seat with no payment row, a seat sponsored in another user's name and a repurchase (one payment refunded, another not). A seat paid by an organisation in the learner's name gets no exception: reversed in full, it is unpaid whoever paid, and loses playback. A credit-funded payment (amount 0 with a free-credit intent, `isFreeCreditIntent`) revokes on one `SUCCEEDED` or `PENDING` whole credit restoration; an ops return of some sessions' credit (a ₹0 refund whose metadata source is `free-credit-partial`, `isPartialCreditReturn`) never revokes, except that the stage that gives back the last consumed credit is written as a whole restoration (`free-credit`), so a seat whose credit came back in several stages loses playback on the last one, as one whole return would, and a `FAILED` or `CANCELLED` restoration moved no value and revokes nothing. The recordings list shows a recording's thumbnail exactly when that viewer could play it: for the participant scopes (`personal`, `orgMember`) `listRecordingsScoped` asks `playbackAccess` in `lib/stream/recording-slots.ts`, the batched form of the rule `viewerPlaybackAccess` applies to one recording, so a refund and a seat on another run whose catch-up or shared slot lists the recording decide the thumbnail as they decide playback; a row the viewer cannot play is still listed, without its thumbnail. The organisation and staff scopes (`org`, `all`) of the same query receive metadata only, from `recordingMetadataSelect`; only the participant scopes use the wider `recordingParticipantSelect`, so the one field list depends on the viewer's scope. A link signed before a refund keeps working until it expires (`playbackUrlTtlSeconds`, at least 4 hours); the refund stops new links. The recording-ready and recording-failed notices (`getEventAttendeeIds`) leave such a seat holder out.
+**A full refund revokes playback, 1:1 or group.** A learner's Recordings page says so in one line under who can watch (`REFUND_ENDS_RECORDING_ACCESS`, `lib/stream/recording-copy.ts`). `PaymentStatus` has no `REFUNDED` value, so a fully refunded payment still reads `SUCCEEDED`. `loadRecordingViews` reads the viewer's own succeeded payments for the booking with their refunds and passes `paymentRevoked` (`isFullyRefundedPurchase` in `lib/payments/utils/refund-balance.ts`) to `recordingViewerOf`: a learner whose every bought payment for the booking is fully refunded is no longer a viewer, whether a 1:1 learner or a group learner whose seat still reads confirmed, so neither the list, catch-up, a shared slot nor playback signs a link. A partial refund keeps access, and so do a free seat with no payment row, a seat sponsored in another user's name and a repurchase (one payment refunded, another not). A seat paid by an organisation in the learner's name gets no exception: reversed in full, it is unpaid whoever paid, and loses playback. A credit-funded payment (amount 0 with a free-credit intent, `isFreeCreditIntent`) revokes on one `SUCCEEDED` or `PENDING` whole credit restoration; an ops return of some sessions' credit (a ₹0 refund whose metadata source is `free-credit-partial`, `isPartialCreditReturn`) never revokes, except that the stage that gives back the last consumed credit is written as a whole restoration (`free-credit`), so a seat whose credit came back in several stages loses playback on the last one, as one whole return would, and a `FAILED` or `CANCELLED` restoration moved no value and revokes nothing. The recordings list shows a recording's thumbnail exactly when that viewer could play it: for the participant scopes (`personal`, `orgMember`) `listRecordingsScoped` asks `playbackAccess` in `lib/stream/recording-slots.ts`, the batched form of the rule `viewerPlaybackAccess` applies to one recording, so a refund and a seat on another run whose catch-up or shared slot lists the recording decide the thumbnail as they decide playback; a row the viewer cannot play is still listed, without its thumbnail. The organisation and staff scopes (`org`, `all`) of the same query receive metadata only, from `recordingMetadataSelect`; only the participant scopes use the wider `recordingParticipantSelect`, so the one field list depends on the viewer's scope. A link signed before a refund keeps working until it expires (`playbackUrlTtlSeconds`, at least 4 hours); the refund stops new links. The recording-ready and recording-failed notices leave such a seat holder out.
+
+**Notices follow playback.** The recording-ready and recording-failed bells and emails go to the live seat holders whom playback lets in (`getEventAttendeeIds` in `lib/stream/recording-utils.ts`). Playback and the notices ask the same function, `holdsRecordingSeat` (`lib/stream/recording-seat.ts`), whether a group learner's seat or own payment opens the run, and the same refund rule, so three kinds of seat get no notice: one still in checkout, one refunded in full, and, on a class that keeps past sessions from late joiners, one the session's slot is hidden from. The slot is dated by its last live session (`slotSession` and `slotHiddenFrom`, shared with playback), so a seat that joined after a voided session and before its make-up is told of both recordings. A 1:1 tells its two sides. A seat paid after the recording became ready gets no notice of its own: the recording is already listed on the booking's Recordings page when the seat is confirmed. If a later pass announces the same recording again (a retried webhook, or `reconcile-orphaned-recordings`, which re-reads a session for 14 days), only the people not told before are told. Example: Asha has paid and Ravi is in checkout when a webinar's recording becomes ready at 19:10. Asha is told. Ravi pays at 19:20 and sees the recording on his booking; the next daily pass tells Ravi once and does not ring Asha again.
 
 ## The Recording details page
 
@@ -363,7 +365,6 @@ SESSION          RECORDING                              LENGTH
 | Cancelled         | "Cancelled" (every session of that ordinal was cancelled or moved and nothing was recorded); the row is muted                                                                                                                                                               |
 | Declined          | "Not recorded · <name> declined recording" (1:1 only)                                                                                                                                                                                                                       |
 | Not recorded      | "Not recorded"                                                                                                                                                                                                                                                              |
-| Being prepared    | "Being prepared"                                                                                                                                                                                                                                                            |
 | Upcoming          | "Upcoming"                                                                                                                                                                                                                                                                  |
 | Before you joined | "Before you joined"                                                                                                                                                                                                                                                         |
 | Expired           | "Expired"                                                                                                                                                                                                                                                                   |
@@ -399,7 +400,6 @@ type Slot = {
     | "shared"
     | "catch_up"
     | "upcoming"
-    | "processing"
     | "not_recorded"
     | "declined"
     | "removed"
@@ -460,7 +460,6 @@ type LibraryRecording = {
     | "removed"
     | "declined"
     | "not_recorded"
-    | "preparing"
     | "expired"
     | "upcoming"
     | "before_you_joined"
@@ -542,6 +541,7 @@ Recordings live in the private R2 bucket and are served by per-request presigned
 
 ## Deprecated & Superseded Approaches
 
+- **A "Being prepared" row between the stop and the ready event.** The slot state `processing` and the timeline state `preparing` were read from `RECORDING` or `PROCESSING` rows that nothing creates. An ended session with no row reads "Not recorded" until Stream's ready event.
 - **`resolveRecordingViewer` and `readRecordingSlots`.** They resolved the viewer and read slots once per booking, so a learner page issued hundreds of serial statements and hit the platform timeout. Superseded by the pure core plus `loadRecordingViews`; delete any remaining caller.
 
 - **Plan-wide class access.** A viewer with an entitled seat on any batch could play every batch of a class plan (`lib/stream/recording-attendee-scope.ts`, applied in the playback route), and the webinar arm let one share flag widen access to every run. Superseded by the slot-aware catch-up rule; delete the plan-wide arm.

@@ -294,7 +294,7 @@ describe("cleanupRoute", () => {
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
-  it("refuses every job on a preview deploy, which shares production's database", async () => {
+  it("refuses every job on a preview deploy", async () => {
     process.env.SITE_ID = "site";
     process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
     const run = jest.fn();

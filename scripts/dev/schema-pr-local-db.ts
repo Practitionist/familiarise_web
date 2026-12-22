@@ -13,6 +13,7 @@ import path from "node:path";
 import { Client } from "pg";
 
 import { localMigrateRefusal } from "../ci/database-target";
+import { gitBin } from "../ci/git-bin";
 
 const NAME = /^[a-z][a-z0-9_]{0,62}$/;
 
@@ -54,15 +55,20 @@ function run(bin: string, args: string[], env: Record<string, string>): number {
   return result.status ?? 1;
 }
 
-async function main(): Promise<number> {
-  const branch =
-    spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+/** The checked-out branch, which names the database. */
+export function currentBranch(): string {
+  return (
+    spawnSync(gitBin(), ["rev-parse", "--abbrev-ref", "HEAD"], {
       encoding: "utf8",
-    }).stdout.trim() || "checkout";
+    }).stdout.trim() || "checkout"
+  );
+}
+
+async function main(): Promise<number> {
   const plan = localDatabasePlan(
     process.env.DIRECT_URL,
     process.argv[2],
-    branch,
+    currentBranch(),
   );
   if (plan.refusal !== null) {
     console.error(`db:schema-pr-local: ${plan.refusal}`);

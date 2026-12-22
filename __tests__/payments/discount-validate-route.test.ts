@@ -23,7 +23,10 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     discountCode: { findUnique: (...a: unknown[]) => findUnique(...a) },
     expertProfile: {
-      findUnique: async () => ({ id: "cp_1", userId: "expert_1" }),
+      findUnique: async () => ({
+        id: "0196f0a0-0000-7000-8000-000000000001",
+        userId: "expert_1",
+      }),
     },
   },
 }));
@@ -78,7 +81,7 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
     const res = await post({
       code: "save25",
       amount: 118_000,
-      expertProfileId: "cp_1",
+      expertProfileId: "0196f0a0-0000-7000-8000-000000000001",
     });
     const body = await res.json();
 

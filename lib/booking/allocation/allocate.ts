@@ -24,6 +24,7 @@ import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import {
   classifyError,
+  isLearnerCalendarBusy,
   isModeledOutcome,
 } from "@/lib/booking/allocation/classify";
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
@@ -210,7 +211,9 @@ function allocationFailureCopy(
   }
   switch (errorCode) {
     case "LOCK_CONTENTION":
-      return "Another change to this booking is in progress. Please try again in a moment.";
+      return isLearnerCalendarBusy(error)
+        ? "The learner's calendar is being updated by another booking. Please try again in a moment."
+        : "Another change to this booking is in progress. Please try again in a moment.";
     case "BOOKING_LOCK_UNAVAILABLE":
       return "Booking is briefly unavailable. Please try again in a minute.";
     case "ILLEGAL_TRANSITION":

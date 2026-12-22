@@ -2,6 +2,11 @@ import type { RescheduleInitiatorRole } from "@prisma/client";
 import type { Session } from "@/lib/auth";
 import { resolveEventHostActor } from "@/lib/auth-helpers";
 import { isOrgAdminOfAppointment } from "@/lib/booking/org-actor";
+import {
+  isNamedExpertOfPlan,
+  trialPlanOf,
+} from "@/lib/enterprise/membership-guards";
+import prisma from "@/lib/prisma";
 import { isSuspendedInFundingOrg } from "@/lib/enterprise/suspended-member-sessions";
 
 /** The booking fields an open reschedule's side check reads. */
@@ -15,6 +20,7 @@ export const RESCHEDULE_SIDE_APPOINTMENT_SELECT = {
     select: {
       expertProfileId: true,
       learnerProfile: { select: { userId: true } },
+      mentorshipPlan: { select: { organizationId: true } },
     },
   },
 } as const;
@@ -28,6 +34,7 @@ type SideAppointment = {
   trial: {
     expertProfileId: string;
     learnerProfile: { userId: string };
+    mentorshipPlan: { organizationId: string | null };
   } | null;
 };
 
@@ -54,7 +61,8 @@ export function consulteeUserIdOf(
 /**
  * Whether this caller acts for one side of a booking today: the consultee side
  * is the buyer or the paying org's admin; the consultant side is the expert or
- * a host-org operator, and for a trial only its own expert.
+ * a host-org operator, and for a trial only its own expert, under the same
+ * organisation rule as every other booking.
  */
 export async function actsForRescheduleSide(
   side: RescheduleInitiatorRole,
@@ -67,7 +75,11 @@ export async function actsForRescheduleSide(
     return isOrgAdminOfAppointment(session.user.id, appointment, "reschedule");
   }
   if (appointment.trial) {
-    return session.user.expertProfileId === appointment.trial.expertProfileId;
+    return isNamedExpertOfPlan(
+      prisma,
+      trialPlanOf(appointment.trial),
+      session.user.expertProfileId,
+    );
   }
   const event = eventOf(appointment);
   if (!event) return false;

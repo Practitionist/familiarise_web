@@ -187,7 +187,8 @@ async function lockSeatThenPaymentTx(
 /**
  * A class leave from its ledger on the platform ladder, never the booking's own
  * policy. A next session moved on the buyer refunds in full unless the class
- * was re-timed, whose free leave is bounded by its retimeDeadlineAt instead.
+ * was re-timed, whose free leave is bounded by its retimeDeadlineAt instead. An
+ * outage's make-up refunds in full until it starts.
  */
 export function classSeatQuote(
   ledger: SeatLedger,
@@ -209,6 +210,9 @@ export function classSeatQuote(
       movesForgive && next && movedAfter(next.movedAt, joinedAt)
         ? [next.startsAt.getTime()]
         : [],
+    outageMakeUpStartsMs: ledger.remaining
+      .filter((r) => r.replacesOutage)
+      .map((r) => r.startsAt.getTime()),
     // What is already owed or paid, and the balance, are the released-seat share's.
     refundablePaise: Number(payment.amountPaise),
     nowMs: now.getTime(),

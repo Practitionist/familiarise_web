@@ -6,6 +6,7 @@ import {
 } from "@/lib/booking/participants";
 import { currentTeam, type PlanRef } from "@/lib/collaborators/team";
 import { isPresenterRole } from "@/lib/collaborators/roles";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import {
   guardMeetingRoute,
   type MeetingRouteGrant,
@@ -91,9 +92,14 @@ async function hostsTheRoom(
       access.appointment?.webinar?.webinarPlan?.expertProfileId,
       access.appointment?.class?.classPlan?.expertProfileId,
       access.occurrence?.expertProfileId,
-    ].includes(profile.id)
+    ].includes(profile.id) &&
+    mayHostSession(prisma, stagePlanOf(access), profile.id)
   );
 }
+
+const stagePlanOf = (access: StageAccess) =>
+  access.appointment?.webinar?.webinarPlan ??
+  access.appointment?.class?.classPlan;
 
 /** Tells every open People tab to read the stage again. Best effort: the grant has already changed. */
 async function announceStageChange(callId: string, hostUserId: string) {
@@ -198,9 +204,17 @@ export async function POST(
               (member) => member.userId === targetUserId,
             )
           : undefined;
+      // A member the plan's organisation suspended is taken off like anyone, and never brought on by their place.
+      const activeMember =
+        teamMember &&
+        (await mayHostSession(
+          prisma,
+          stagePlanOf(access),
+          teamMember.expertProfileId,
+        ));
       if (
         action === "revoke" &&
-        ((teamMember && isPresenterRole(teamMember.role)) ||
+        ((activeMember && isPresenterRole(teamMember.role)) ||
           (await hostsTheRoom(access, targetUserId)))
       ) {
         return NextResponse.json(
@@ -211,7 +225,11 @@ export async function POST(
           { status: 403 },
         );
       }
-      if (!targetSeat && !teamMember) {
+      if (
+        !targetSeat &&
+        !activeMember &&
+        !(teamMember && action === "revoke")
+      ) {
         return NextResponse.json(
           {
             error: "Target user is not an active participant of this session.",

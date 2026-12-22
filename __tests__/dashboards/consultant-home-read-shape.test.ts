@@ -153,6 +153,7 @@ describe("consultant Home read shape", () => {
         id: "appt-1",
         appointmentType: "CONSULTATION",
         organizationId: null,
+        _count: { occurrences: 0 },
         occurrences: [],
         consultation: {
           id: "c-1",
@@ -181,6 +182,52 @@ describe("consultant Home read shape", () => {
       expiresAt: true,
     });
     expect(consultantHomeStatus(appointments[0]).label).toBe("Being moved");
+  });
+
+  it("marks a session parked for ops, so Home's progress does not count it completed", async () => {
+    slotFindMany.mockImplementation(
+      (args: { select: { id?: boolean }; where: { AND?: unknown } }) =>
+        Promise.resolve(
+          args.where.AND
+            ? [{ id: "occ-parked" }]
+            : args.select.id
+              ? []
+              : [{ appointmentId: "appt-1" }],
+        ),
+    );
+    const slot = (id: string) => ({
+      id,
+      startsAt: new Date("2026-10-30T10:00:00Z"),
+      endsAt: new Date("2026-10-30T11:00:00Z"),
+      isTentative: false,
+      completionStatus: "UNVERIFIED",
+      meeting: null,
+    });
+    apptFindMany.mockResolvedValue([
+      {
+        id: "appt-1",
+        appointmentType: "MENTORSHIP",
+        organizationId: null,
+        _count: { occurrences: 1 },
+        occurrences: [slot("occ-parked"), slot("occ-unverified")],
+        consultation: null,
+        mentorship: null,
+        webinar: null,
+        class: null,
+        trial: null,
+        rescheduleRequests: [],
+      },
+    ]);
+
+    const { appointments } = await getConsultantDashboard("cp-1", NOW);
+
+    const [display] = apptFindMany.mock.calls[0];
+    expect(display.select._count).toBeDefined();
+    expect(
+      appointments[0].occurrences.map(
+        (o) => (o as { parked?: boolean }).parked,
+      ),
+    ).toEqual([true, undefined]);
   });
 
   it("derives Available from one grouped earnings read of READY and BATCHED", async () => {

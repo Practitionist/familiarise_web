@@ -472,6 +472,12 @@ async function detectDoubleBookings(now: Date): Promise<{
                 consultantProfileId: current.expertProfileId,
                 occurrenceIds: [current.slot.id, next.slot.id],
                 appointmentIds: doubleBooking.appointments,
+                // A webinar's or class's status per side; DRAFT is an unpublished event's placed session.
+                eventStatuses: [current, next].map(
+                  ({ slot }) =>
+                    (slot.appointment.class ?? slot.appointment.webinar)
+                      ?.status ?? null,
+                ),
               },
               correlationId: pairKey,
             });

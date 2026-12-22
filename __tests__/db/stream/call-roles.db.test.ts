@@ -6,13 +6,17 @@
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
+import { PATCH as patchMember } from "../../../app/api/organizations/[orgId]/members/[memberId]/route";
 import { POST as joinRoute } from "../../../app/api/meetings/[meetingId]/join/route";
 import {
   GET as stageHoldersRoute,
   POST as stageRoute,
 } from "../../../app/api/meetings/[meetingId]/stage/route";
 import { addPaidSeatsToOpenCalls } from "../../../lib/meetings/seat-call-members";
-import { revokeCollaboratorAccess } from "../../../lib/stream/access-revocation";
+import {
+  redriveAccessRevocation,
+  revokeCollaboratorAccess,
+} from "../../../lib/stream/access-revocation";
 import { SYSTEM_VIDEO_USER_ID } from "../../../lib/stream/system-users";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
 import {
@@ -23,6 +27,7 @@ import {
   seedOneToOne,
 } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
+import { seedOrgWithExpert, type SeededOrg } from "../enterprise/harness-org";
 import { seedUser } from "../seed";
 import { fakeRooms } from "./harness-call-roles";
 
@@ -34,8 +39,15 @@ const mockCaller: { user: Record<string, unknown> | null } = { user: null };
 jest.mock("../../../lib/auth-server", () => ({
   getSession: async () => (mockCaller.user ? { user: mockCaller.user } : null),
 }));
+/** The Owner who edits memberships through the members route. */
+const mockOperator = { id: "", membershipId: "" };
 jest.mock("../../../lib/auth-helpers", () => ({
   isPrivileged: () => false,
+  requireOrgAccess: async () => ({
+    member: { id: mockOperator.membershipId, role: "OWNER" },
+    org: { canHost: true, canSponsor: false, name: "Host org" },
+    session: { user: { id: mockOperator.id, name: "Owner" } },
+  }),
   requireApiAuth: async () => ({ session: { user: mockCaller.user } }),
 }));
 jest.mock("../../../lib/rate-limit", () => ({
@@ -441,4 +453,152 @@ it("creates its owner on Stream once, not on every visit", async () => {
   await join(callId, host.userId);
 
   expect(fakeRooms.upserts).toBe(1);
+});
+
+/** A webinar room of an organisation, its expert, and team members who belong to the organisation. */
+async function orgRoom() {
+  const webinar = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const org = await seedOrgWithExpert(webinar.host);
+  await prisma.webinarPlan.update({
+    where: { id: webinar.planId },
+    data: { organizationId: org.orgId },
+  });
+  const orgTeamMember = async (role: TeamRole) => {
+    const person = await seedDualRole();
+    const { userId } = await teamMember(
+      webinar.planId,
+      role,
+      Promise.resolve(person),
+    );
+    const { id: memberId } = await prisma.orgMembership.create({
+      data: {
+        userId,
+        organizationId: org.orgId,
+        role: "MEMBER",
+        persona: "EXPERT",
+        expertProfileId: person.expertProfileId,
+      },
+      select: { id: true },
+    });
+    return { userId, memberId };
+  };
+  return { ...webinar, org, orgTeamMember };
+}
+
+/** The organisation's Owner suspends or reinstates a member on the members page. */
+async function setStatus(
+  org: SeededOrg,
+  memberId: string,
+  status: "SUSPENDED" | "ACTIVE",
+) {
+  Object.assign(mockOperator, {
+    id: org.ownerUserId,
+    membershipId: org.ownerMembershipId,
+  });
+  const response = await patchMember(
+    new NextRequest("http://localhost/api/members", {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+    { params: Promise.resolve({ orgId: org.orgId, memberId }) },
+  );
+  expect(response.status).toBe(200);
+}
+
+it("an organisation's expert who is out gets no role in the room's member list, and is refused at the door", async () => {
+  const { appointmentId, host, org } = await orgRoom();
+  const buyer = await seatOn(appointmentId, await learner());
+  await prisma.orgMembership.update({
+    where: { id: org.memberId },
+    data: { status: "SUSPENDED" },
+  });
+
+  const callId = await openRoom(appointmentId, buyer);
+
+  expect(fakeRooms.call(callId).roles.size).toBe(0);
+  expect(await join(callId, host.userId)).toBe(403);
+  expect(await join(callId, buyer)).toBe(200);
+});
+
+it("a co-host suspended before the room opens holds no role, no controls and no stage; on a paid seat they watch", async () => {
+  const { appointmentId, host, org, orgTeamMember } = await orgRoom();
+  const coHost = await orgTeamMember("CO_HOST");
+  const speaker = await orgTeamMember("GUEST_SPEAKER");
+  await seatOn(appointmentId, speaker.userId);
+  const buyer = await seatOn(appointmentId, await learner());
+  for (const { memberId } of [coHost, speaker]) {
+    await setStatus(org, memberId, "SUSPENDED");
+  }
+
+  const callId = await openRoom(appointmentId, buyer);
+  const room = fakeRooms.call(callId);
+  expect(Object.fromEntries(room.roles)).toEqual({ [host.userId]: "host" });
+
+  expect(await join(callId, coHost.userId)).toBe(403);
+  expect(await stage(callId, coHost.userId, buyer, "grant")).toBe(403);
+  expect(await stage(callId, host.userId, coHost.userId, "grant")).toBe(403);
+  await addPaidSeatsToOpenCalls(appointmentId);
+  expect(room.roles.get(speaker.userId)).toBe("viewer");
+  expect(await join(callId, speaker.userId)).toBe(200);
+  expect(room.publishes(speaker.userId)).toBe(false);
+  expect(room.publishes(coHost.userId)).toBe(false);
+});
+
+it("suspending a co-host or speaker takes their place in an open room at once, and reinstating them gives it back on the next join", async () => {
+  const { appointmentId, host, org, orgTeamMember } = await orgRoom();
+  const coHost = await orgTeamMember("CO_HOST");
+  const speaker = await orgTeamMember("GUEST_SPEAKER");
+  await seatOn(appointmentId, speaker.userId);
+  const callId = await openRoom(appointmentId, host.userId);
+  const room = fakeRooms.call(callId);
+  for (const { userId } of [host, coHost, speaker]) await join(callId, userId);
+  expect(room.publishes(coHost.userId)).toBe(true);
+  expect(room.publishes(speaker.userId)).toBe(true);
+
+  for (const { memberId } of [coHost, speaker]) {
+    await setStatus(org, memberId, "SUSPENDED");
+  }
+  expect(room.roles.has(coHost.userId)).toBe(false);
+  expect(room.roles.get(speaker.userId)).toBe("viewer");
+  expect(room.publishes(speaker.userId)).toBe(false);
+  expect(await join(callId, coHost.userId)).toBe(403);
+  expect(room.publishes(host.userId)).toBe(true);
+
+  await setStatus(org, coHost.memberId, "ACTIVE");
+  expect(await join(callId, coHost.userId)).toBe(200);
+  expect(room.roles.get(coHost.userId)).toBe("co_presenter");
+  expect(room.publishes(coHost.userId)).toBe(true);
+});
+
+it("a suspension Stream could not act on stays owed, and the sweep finishes it", async () => {
+  const { appointmentId, planId, host, org, orgTeamMember } = await orgRoom();
+  const speaker = await orgTeamMember("GUEST_SPEAKER");
+  await seatOn(appointmentId, speaker.userId);
+  const callId = await openRoom(appointmentId, host.userId);
+  const room = fakeRooms.call(callId);
+  await join(callId, speaker.userId);
+
+  room.permissionsDown = true;
+  await setStatus(org, speaker.memberId, "SUSPENDED");
+  expect(room.publishes(speaker.userId)).toBe(true);
+  const owed = await prisma.streamRevocationOutbox.findFirstOrThrow({
+    where: { kind: "COLLAB_REVOKE", planId, userId: speaker.userId },
+  });
+
+  // A host can still take them off the stage by hand.
+  room.permissionsDown = false;
+  expect(await stage(callId, host.userId, speaker.userId, "revoke")).toBe(200);
+  expect(
+    await redriveAccessRevocation({
+      ...owed,
+      kind: "COLLAB_REVOKE",
+      userId: speaker.userId,
+      planId,
+    }),
+  ).toBeNull();
+  expect(room.roles.get(speaker.userId)).toBe("viewer");
+  expect(room.publishes(speaker.userId)).toBe(false);
 });

@@ -1,7 +1,8 @@
 /**
  * Closing the Razorpay sheet on a fresh checkout offers "Cancel checkout",
  * which releases the hold through DELETE /api/checkout/pending/[paymentId]; a
- * pay-link order (minted elsewhere) is never offered it.
+ * pay-link order (minted elsewhere) is never offered it. A confirmed release or
+ * a lapsed-hold refusal ends the attempt, so the next press sends a new key.
  */
 
 (
@@ -17,7 +18,9 @@ jest.mock("../../app/checkout/plans/utils", () => ({
   busyRetryToast: jest.fn(),
   checkoutNeedsGateway: () => true,
   fetchCheckoutWithBusyRetry: (call: () => Promise<unknown>) => call(),
-  useCheckoutAttemptKey: () => () => "idem_1",
+  useCheckoutAttemptKey: jest.requireActual<
+    typeof import("../../app/checkout/plans/utils")
+  >("../../app/checkout/plans/utils").useCheckoutAttemptKey,
   reportPaymentsError: jest.fn(),
 }));
 jest.mock("../../lib/auth-client", () => ({
@@ -28,7 +31,7 @@ import React, { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { render } from "@testing-library/react";
 import RazorpayCheckout from "../../app/checkout/components/RazorpayCheckout";
-import type { CheckoutInput } from "../../schemas/checkout";
+import { checkoutSchema, type CheckoutInput } from "../../schemas/checkout";
 
 type SheetOptions = { modal?: { ondismiss?: () => void } };
 
@@ -221,4 +224,127 @@ it("hands a refused checkout's whole body to the page, so a typed refusal can ca
     body: refusal,
   });
   page.unmount();
+});
+
+/** A JSON answer the checkout component reads. */
+const answer = (status: number, body: unknown) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  headers: new Headers({ "content-type": "application/json" }),
+  json: async () => body,
+});
+const orderMinted = answer(200, {
+  success: true,
+  paymentId: "pay-1",
+  paymentIntent: { id: "order_1", amount: 500000, currency: "INR" },
+});
+const seatCheckout = {
+  appointmentType: "WEBINAR",
+  planId: "0196f0a0-0000-7000-8000-000000000001",
+  eventId: "0196f0a0-0000-7000-8000-000000000002",
+} as CheckoutInput;
+
+/** Two Pay presses on one mount, with `between` run after the first; returns the keys each POST sent. */
+async function twoPresses(
+  answers: { checkout: unknown[]; cancel?: () => Promise<unknown> },
+  between: (dismissToast: {
+    action?: ReactElement<{ onClick: () => void }>;
+  }) => Promise<void>,
+) {
+  const Razorpay = jest.fn((options: SheetOptions) => ({
+    on: jest.fn(),
+    open: () => options.modal?.ondismiss?.(),
+  }));
+  Object.assign(window, { Razorpay });
+  process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
+  const checkoutAnswers = [...answers.checkout];
+  const fetchMock = jest.fn(async (url: string, _init?: RequestInit) =>
+    url === "/api/checkout"
+      ? checkoutAnswers.shift()
+      : (answers.cancel ?? (async () => answer(200, { success: true })))(),
+  );
+  global.fetch = fetchMock as unknown as typeof fetch;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <RazorpayCheckout
+        checkoutData={seatCheckout}
+        onPaymentSuccess={jest.fn()}
+        onPaymentError={jest.fn()}
+      />,
+    ),
+  );
+  const press = () =>
+    act(async () => container.querySelector("button")?.click());
+  await press();
+  await between(
+    mockToast.mock.calls.at(-1)?.[0] as {
+      action?: ReactElement<{ onClick: () => void }>;
+    },
+  );
+  await press();
+  act(() => root.unmount());
+  // Each sent body is what the checkout route's schema reads.
+  return fetchMock.mock.calls
+    .filter(([url]) => url === "/api/checkout")
+    .map(
+      ([, init]) =>
+        checkoutSchema.parse(JSON.parse(String(init?.body)))
+          .clientIdempotencyKey,
+    );
+}
+
+const pressCancel = async (dismissToast: {
+  action?: ReactElement<{ onClick: () => void }>;
+}) => {
+  await act(async () => dismissToast.action?.props.onClick());
+};
+
+it("a confirmed Cancel checkout ends the attempt, so the next press sends a new key", async () => {
+  const keys = await twoPresses(
+    { checkout: [orderMinted, orderMinted] },
+    pressCancel,
+  );
+
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeDefined();
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
+it.each([
+  [
+    "a refused cancel",
+    async () => answer(409, { error: "Payment is no longer pending" }),
+  ],
+  [
+    "a cancel that never answered",
+    async () => Promise.reject(new TypeError("Failed to fetch")),
+  ],
+])(
+  "%s keeps the key, so the next press resumes the hold",
+  async (_case, cancel) => {
+    const keys = await twoPresses(
+      { checkout: [orderMinted, orderMinted], cancel },
+      pressCancel,
+    );
+
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  },
+);
+
+it("a CHECKOUT_HOLD_EXPIRED refusal ends the attempt, so the next press sends a new key", async () => {
+  const holdExpired = answer(409, {
+    error:
+      "Your reserved time ran out before this payment finished. Wait a few minutes, then press Pay to start a new checkout.",
+    errorType: "CHECKOUT_HOLD_EXPIRED",
+  });
+  const keys = await twoPresses(
+    { checkout: [holdExpired, orderMinted] },
+    async () => undefined,
+  );
+
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).not.toBe(keys[0]);
 });

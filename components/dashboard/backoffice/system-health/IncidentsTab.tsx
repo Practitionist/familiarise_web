@@ -377,15 +377,17 @@ export function IncidentsTab({
         open={declaring}
         onOpenChange={(o) => !o && setDeclaring(false)}
         title="Declare a platform incident"
-        description="Every session overlapping this window is voided and its learners are made whole. This cannot be undone."
+        description="Only sessions that overlap the window are touched; if none do, nothing is refunded."
         confirmLabel="Declare"
         pending={declare.isPending}
         canConfirm={windowReady}
-        onConfirm={(reason) =>
+        requireTyped={TYPED_CONFIRM_WORDS.refund}
+        warning="Within about an hour every session that overlaps this window is voided and each affected booking gets its remedy, refunds included. This cannot be undone."
+        onConfirm={(reason, typed) =>
           declared &&
           declare.mutate({
             url: "/api/admin/incidents",
-            body: { ...declared, reason },
+            body: { ...declared, reason, confirm: typed },
           })
         }
       />

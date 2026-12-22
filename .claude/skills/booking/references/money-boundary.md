@@ -73,10 +73,15 @@ Inside checkout it feeds `skipPayment = isMockPayment || isZeroAmountPayment ||
 isOrgSponsoredPayment`, and that one flag drives the whole bypass: the payment
 is written `SUCCEEDED` rather than `PENDING`, `expiresAt` is null, slots are
 created non-tentative (`isTentative: !skipPayment`), the gateway call is skipped
-and earnings are created inline instead of by webhook. Note the trap: the
-persisted `Payment.isMockPayment` column is set true for all three cases, so the
-column does **not** mean "a developer's mock" — do not filter production
-analytics on it expecting only test rows.
+and earnings are created inline instead of by webhook. `skipPayment` is not the
+column: `writeCheckoutPayment` stores `Payment.isMockPayment` only for a
+development mock order (a `CARD` row with an `order_mock_` id), and a zero-amount
+or org-funded sale stores `paymentMethod: NONE` with the flag false, even under
+Mock Pay. Rows written before that rule carry the flag on `NONE` too, so read
+"is a development mock" through `isDevelopmentMockPayment` (or
+`NOT_DEVELOPMENT_MOCK_WHERE`) and "has a real gateway order" through
+`GATEWAY_ORDER_WHERE`, all in `lib/payments/operations/mock.ts`; never the bare
+column.
 
 A zero-amount order is one with nothing left to charge after credits, a full
 discount or both (`isZeroAmountOrder` in `lib/payments/checkout/zero-amount.ts`).
@@ -147,10 +152,12 @@ hours, 0% below.
 An expert, admin or host-org cancel refunds 100 % on every ladder
 (`CONSULTANT_INITIATED_PCT`); the org policy route pins it and the engine ignores
 any stored value below it. A subscription quote nets out per-session refunds
-already paid (a void, an incident) before it applies the tier
-(`alreadyRefundedPaise`). A plan session voided as `PLATFORM_OUTAGE` that the
-plan has not made up is priced at 100 % on every ladder: `outageVoids` less the
-sessions support refunded, never more than the sessions still undelivered, so it
+already paid under `occ:` keys and money-only support refunds
+(`alreadyRefundedPaise`); a session support or an incident refunded by count is in
+`sessionsRefunded` instead, never both. A plan session voided as `PLATFORM_OUTAGE` that the
+plan has not made up is priced at 100 % on every ladder: the outage voids not
+refunded by name (an incident's cash, or a support removal whose case names that
+session: `takenOffByName`), never more than the sessions still undelivered, so it
 re-prices sessions the quote already counts and cannot add one. Unplaced ones
 go first, then the placed one that really runs last (`startsAt` beside
 `noticeAt` in `scheduledStarts`), never the one with the most notice. Every caller of
@@ -235,7 +242,11 @@ session's number, so it passes. A class attempt is identified by that list:
 the page's key, `checkoutRequestFingerprint` and the open-order match in
 `findReusablePendingOrderPayment` all carry it, so a replay or a resume returns
 only an order whose seat stores the list the page shows, and any other open
-order is superseded through `releaseSupersededHolds`. Every refund and holding
+order is superseded through `releaseSupersededHolds`. That release commits before
+the sale does, so `assertNewSaleStands` (`lib/payments/checkout/new-sale.ts`)
+judges the new sale first and a refused checkout leaves the open order `PENDING`
+with its seat `HELD`. A new refusal in the commit that an earlier read could show
+is added there too. Every refund and holding
 reader reads that list; a paid class seat with none is refused with
 `SEAT_SESSIONS_UNKNOWN`, never guessed from its join time.
 
@@ -489,7 +500,8 @@ refund. A payment that already owes a different key is a marker conflict: the
 remedy counts an attempt and, at `MAX_REMEDY_ATTEMPTS` (3), is dead-lettered
 with the `dead-letter:` prefix for an operator, whose Settle now on the incident
 (`replayCapped`) tries it again. The refund re-checks under the
-appointment lock that the session is still `VOIDED`, so an ops un-void wins.
+appointment lock that the session is still lost (`standsLost`), and the un-void is
+refused while a marker or a refund names the session (`assertUnvoidable`).
 
 A plan session is extended only while `planIsExtendable`
 (`lib/booking/platform-incidents.ts`) says so; the void that records the remedy
@@ -497,10 +509,18 @@ and the worker that applies it both ask it, under the appointment lock and then
 the tranche lock. On a plan past its end or closed, the session's one-session
 share is stamped under the same incident key in the transaction that records
 `REFUND_NOW`, and `refundIncidentSeat` drives only that marker (`oneSession`): a
-missing one was settled by hand, never re-stamped as the whole balance. A void
-older than the plan's close is owed nothing more, since the close returns its full share
-(`closePricedVoid`), and the
-plan-end settlement nets the incident's refund. A plan session's refund keeps the
+missing one was settled by hand, never re-stamped as the whole balance. That
+commit also takes the session off a plan still approved (`takeRefundedSessionOff`),
+so a reopened plan never offers it. A void older than the plan's close is owed
+nothing more, since a plan end or an expert-side cancel returns its full share
+(`closePricedVoid`); a learner's cancel stores its quote (`recordPlanCancelQuote`),
+and `lateOutageShortfall` (`lib/booking/late-outage.ts`) pays what that quote left
+short once a session void or not judged at the cancel is named an outage, less every
+money-only refund live at that moment. Match a refund to a session through
+`refundPaidForPaise`, never by its outer key alone: a hand refund keeps an `ops:` key
+and names the session in its record. Any new
+door that ends a plan on its own terms stores its quote too. The plan-end
+settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
 `occurrenceRefundsPaise` and `voidRefundExists` read the `incident:` prefix, so
 never add a new refund-key family without teaching those two scans.
@@ -594,7 +614,11 @@ dialog's `expectedRefundPaise` (and `expectedCreditRestoresInFull` on the credit
 rail). A difference commits nothing and answers 409 `REFUND_QUOTE_CHANGED` with
 the new `refundPaise`, `refundPct` and `creditRestoresInFull`; the client
 (`lib/appointments/cancel-requote.ts`) shows the new figure and re-asks. A body
-without `expectedRefundPaise` is an older client and is accepted unbound. A retry
+without `expectedRefundPaise` on a payment that carries money or credit answers
+409 `REFUND_QUOTE_REQUIRED` with the same fields, also before any write; an unpaid
+or price-free (`isPriceFreePayment`) booking needs no figure, and a webinar or
+class cancel has none. Every dialog therefore offers no confirm until its preview
+has loaded. A retry
 after a lost response gets the committed result, not `NOT_CANCELLABLE`:
 `replayCommittedCancel` answers `replayed: true` for a booking this caller already
 cancelled, reading the keyed `Refund` row or the owed marker rather than
@@ -685,7 +709,8 @@ A published webinar is never rescheduled; its host re-times it
 (`POST /api/appointments/[appointmentId]/retime`, `retimeWebinar` in
 `lib/booking/event-retime.ts`). The session row moves in place and is stamped
 `movedAt`, and the move needs the new time at least 24 hours out and on the half
-hour (409 `RETIME_TOO_SOON`). The host and every ACCEPTED co-host must be free;
+hour (409 `RETIME_TOO_SOON`). The host and every ACCEPTED co-host must be free, and
+the time inside every such co-host's published hours (409 `COHOST_OUTSIDE_HOURS`);
 an attendee already busy then is flagged and notified, never a reason to refuse.
 The move opens a free leave: every seat bought before it may leave with a full
 refund of what is undelivered until `Webinar.retimeDeadlineAt`, which is the earlier of 7
@@ -747,7 +772,9 @@ before the stamp's statement holds it; one committed after is fixed by `session.
 A weak, disputed or reported verdict stays for ops, who confirm it with
 `session.confirm-outcome` (`confirmSessionOutcome`, which leaves `outcomeAt` alone)
 or decide it with `session.set-outcome` (a negative outcome is stamped at once, any
-other clears the stamp). Never let a reader treat a null stamp as confirmed.
+other clears the stamp). On a class or webinar both doors need `confirm: "REFUND"` for an
+outcome that voids the session (`assertGroupVoidConfirmed` in `lib/backoffice/group-void.ts`).
+Never let a reader treat a null stamp as confirmed.
 
 The consultant no-show is the second reader. `detect-consultant-no-shows` only
 proposes (every judged session `UNVERIFIED` with its verdict, unconfirmed, which
@@ -873,6 +900,13 @@ and reverses the refunded share.
 
 ## Deprecated & Superseded Approaches
 
+- **The unbound older client.** A booking cancel without `expectedRefundPaise` was
+  once accepted at the server's own quote. It is refused with
+  `REFUND_QUOTE_REQUIRED` now, as a seat leave and a trial cancel are.
+- **`Payment.isMockPayment` as "confirmed at checkout".** Checkout once stored
+  the flag for every zero-amount and org-funded sale, so the back office labelled
+  them "Mock" and readers used it as the no-capture signal. The flag now means a
+  development mock only; the rail is `paymentMethod: NONE`.
 - **The notice floor from history.** The floor once read `BookingStatusHistory`
   timed from `updatedAt`, counted expert reschedules, and was used when no live
   session remained, which let a delivered booking quote 100 %. It now reads the

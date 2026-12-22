@@ -1,5 +1,7 @@
 "use client";
 
+import { useVoidWarning } from "@/components/dashboard/backoffice/door-impact";
+import { voidWord } from "@/lib/backoffice/void-word";
 import type { NegativeMoneyOutcome } from "@/lib/booking/misses";
 import { SESSION_OUTCOME_LABEL } from "@/lib/labels/session-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
@@ -18,6 +20,8 @@ export interface ConfirmSession {
   /** A consultation's expert absence still parked as a proposal: confirming runs the no-show claim. */
   proposal: boolean;
 }
+
+const GROUP_TYPES: ReadonlySet<string> = new Set(["CLASS", "WEBINAR"]);
 
 const VOID_EFFECT: Record<string, string> = {
   CLASS:
@@ -47,7 +51,7 @@ export function confirmEffect(
   );
 }
 
-/** The `session.confirm-outcome` door: confirms the verdict the operator sees, unchanged. */
+/** The `session.confirm-outcome` door: confirms the verdict the operator sees, unchanged. A group session's void asks for REFUND. */
 export function ConfirmOutcomeDialog({
   occurrenceId,
   outcome,
@@ -61,6 +65,8 @@ export function ConfirmOutcomeDialog({
   invalidate: readonly (readonly unknown[])[];
   onClose: () => void;
 }>) {
+  const word = voidWord(GROUP_TYPES.has(session.bookingType), outcome);
+  const warning = useVoidWarning(occurrenceId, word !== undefined);
   const door = useOpsDoor({
     success: "Outcome confirmed",
     invalidate,
@@ -77,10 +83,12 @@ export function ConfirmOutcomeDialog({
       description={`${confirmEffect(outcome, session)} To change the outcome, use Set outcome instead.`}
       confirmLabel="Confirm outcome"
       pending={door.isPending}
-      onConfirm={(reason) =>
+      requireTyped={word}
+      warning={warning}
+      onConfirm={(reason, typed) =>
         door.mutate({
           url: `/api/admin/sessions/${occurrenceId}/confirm`,
-          body: { outcome, reason },
+          body: { outcome, reason, ...(typed ? { confirm: typed } : {}) },
         })
       }
     >

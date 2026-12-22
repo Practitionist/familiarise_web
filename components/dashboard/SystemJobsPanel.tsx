@@ -32,6 +32,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { useListParams } from "@/hooks/useListParams";
 import {
   MANUAL_RUN_WARNING,
@@ -288,7 +289,8 @@ export function SystemJobsPanel({
   ) => {
     setRunningJobs((prev) => new Set(prev).add(job.id));
     try {
-      const response = await fetch("/api/admin/system-jobs/run", {
+      // A job with a word needs a fresh sign-in; this asks for it and sends the run again.
+      const response = await fetchWithReauth("/api/admin/system-jobs/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

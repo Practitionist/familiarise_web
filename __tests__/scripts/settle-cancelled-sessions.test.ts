@@ -27,6 +27,11 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: async () => null,
 }));
 jest.mock("../../lib/novu/outbox", () => ({ stageTrigger: jest.fn() }));
+const mockStageCancelledEmail = jest.fn(async (..._a: unknown[]) => []);
+jest.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentCancelledEmail: (...a: unknown[]) =>
+    mockStageCancelledEmail(...a),
+}));
 jest.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
 }));
@@ -86,22 +91,18 @@ jest.mock("../../lib/prisma", () => {
       findUnique: async () => ({ refunds: [], disputes: [] }),
     },
     appointmentParticipant: {
-      // The seat row answers only its own payment's lookup (or any, when unlinked).
-      findFirst: async ({
-        where,
-      }: {
-        where: { OR?: { paymentId: string | null }[] };
-      }) =>
-        state.seatPaymentId &&
-        !where.OR?.some((o) => o.paymentId === state.seatPaymentId)
-          ? null
-          : {
-              id: "seat-1",
-              status: state.seatStatus,
-              createdAt: new Date("2026-08-01T00:00:00Z"),
-              // The class seat was sold every session, session 5 among them.
-              sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
-            },
+      // Each buyer's one seat row, linked to `seatPaymentId` when a case sets it.
+      findMany: async ({ where }: { where: { userId: { in: string[] } } }) =>
+        where.userId.in.map((userId) => ({
+          id: "seat-1",
+          userId,
+          paymentId: state.seatPaymentId,
+          status: state.seatStatus,
+          createdAt: new Date("2026-08-01T00:00:00Z"),
+          holdStartedAt: null,
+          // The class seat was sold every session, session 5 among them.
+          sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
+        })),
     },
     bookingStatusHistory: {
       findFirst: async () =>
@@ -243,6 +244,33 @@ describe("the delayed refund notice of a host-cancelled session", () => {
     expect(stagedPayload().requiredNotice).toBeUndefined();
   });
 });
+
+it.each([
+  [
+    "INTERNAL",
+    "ORGANISATION",
+    "The amount has been returned to the sponsoring organisation's balance.",
+  ],
+  ["CREDITS", "CREDITS", "Your credits have been restored."],
+  ["GATEWAY", "BANK", "A refund of ₹100.00 is on its way"],
+])(
+  "a seat refunded on the %s rail is told where the money went",
+  async (rail, returnedTo, refundText) => {
+    refundBookingPayment.mockResolvedValueOnce({
+      refundId: "rf",
+      amountRefundedPaise: 10_000,
+      rail,
+    });
+    await settleCancelledSessions();
+    const { stageTrigger } = jest.requireMock("../../lib/novu/outbox") as {
+      stageTrigger: jest.Mock;
+    };
+    expect(stageTrigger.mock.calls[0][0].payload).toMatchObject({ returnedTo });
+    expect(mockStageCancelledEmail.mock.calls[0][1]).toMatchObject({
+      refundText,
+    });
+  },
+);
 
 it("leaves an unconfirmed negative void out of the 14-day cohort, counts a confirmed one's 14 days from its confirmation and an outage void's from the void", async () => {
   await settleCancelledSessions();

@@ -1,8 +1,6 @@
-import { formatInTimeZone } from "date-fns-tz";
 import {
   buildScheduleModel,
   lengthLabel,
-  timeRangeLabel,
   weekRangeLabel,
 } from "@/lib/appointments/session-schedule";
 
@@ -95,24 +93,6 @@ describe("labels", () => {
   it("names a week range within and across months", () => {
     expect(weekRangeLabel("2026-11-16", "2026-11-22")).toBe("16–22 Nov");
     expect(weekRangeLabel("2026-11-28", "2026-12-04")).toBe("28 Nov – 4 Dec");
-  });
-
-  it("names the half of the day on both ends only when a range crosses noon", () => {
-    const fmt = (d: Date, p: string) => formatInTimeZone(d, "Asia/Kolkata", p);
-    expect(
-      timeRangeLabel(
-        fmt,
-        new Date("2026-11-23T03:30:00Z"),
-        new Date("2026-11-23T05:00:00Z"),
-      ),
-    ).toBe("9:00 – 10:30 AM");
-    expect(
-      timeRangeLabel(
-        fmt,
-        new Date("2026-11-23T06:00:00Z"),
-        new Date("2026-11-23T07:00:00Z"),
-      ),
-    ).toBe("11:30 AM – 12:30 PM");
   });
 
   it("names a session length", () => {

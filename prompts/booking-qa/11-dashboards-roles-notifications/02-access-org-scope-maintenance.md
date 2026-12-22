@@ -137,7 +137,7 @@ Salvaged from old 017 Phases 1–4; CO-15 runs the core journey. This case reads
 
 ## DB-27 — Maintenance controls on a non-production deploy
 
-**Why it matters:** maintenance state is shared with production; a preview must never flip it.
+**Why it matters:** maintenance changes are accepted only on the production deploy; a preview must refuse them and say so.
 
 **Steps:**
 
@@ -151,7 +151,7 @@ Salvaged from old 017 Phases 1–4; CO-15 runs the core journey. This case reads
 
 ## DB-28 — What users would see during maintenance (owner drill)
 
-Salvaged from old `e2e-booking-agent-008` (the UI parts; 09 owns the money invariants). **NEEDS-OWNER-RUN**: only production can enter maintenance, and the suite never runs on production. If a production window is live while you test (the banner reads from shared state), record what you see; never start one.
+Salvaged from old `e2e-booking-agent-008` (the UI parts; 09 owns the money invariants). **NEEDS-OWNER-RUN**: only the production deploy can open a maintenance window, and the suite never runs on production. A production window does not reach a preview, which reads `familiarise-dev`; never try to start one.
 
 **What to verify in the drill (give the owner this list):**
 
@@ -171,7 +171,7 @@ Salvaged from old `e2e-booking-agent-008` (the UI parts; 09 owns the money invar
 
 **Expect:** on a preview, 409 `JOB_RUN_PRODUCTION_ONLY` with a sentence that says jobs run only on production; the page shows it.
 
-**Probe further:** `jobsMayRunHere()` (`lib/cron/dispatch-refusal.ts`) returns true for a local `development` process not on Netlify, so a local run would act on the shared database. Report this to the coordinator as an open question for 12; don't test it. Are "last run" times labelled with a zone? Does the page say why a job can't run here before you click?
+**Probe further:** `jobsMayRunHere()` (`lib/cron/dispatch-refusal.ts`) returns true for a local `development` process not on Netlify, so a local run acts on whatever database its `.env` names, usually the shared `familiarise-dev` (12's README says when an owner may do that); don't test it. Are "last run" times labelled with a zone? Does the page say why a job can't run here before you click?
 
 ## DB-30 — A suspended or deactivated org on its members' dashboards
 

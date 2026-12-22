@@ -77,41 +77,6 @@ const DECLINED_ROW_SELECT = {
   streamRecordingId: true,
 } satisfies Prisma.RecordingSelect;
 
-type DeclinedRow = Prisma.RecordingGetPayload<{
-  select: typeof DECLINED_ROW_SELECT;
-}>;
-
-/** Puts the filename on one expired pre-ready row so expire-recordings can retry Stream's copy. */
-async function stampDeclinedFilename(
-  expired: DeclinedRow[],
-  streamCallId: string,
-  filename: string,
-): Promise<DeclinedRow | null> {
-  const unnamed = expired.find((row) => row.streamRecordingId === null);
-  if (!unnamed) return null;
-  try {
-    const [stamped] = await prisma.recording.updateManyAndReturn({
-      where: {
-        id: unnamed.id,
-        status: RecordingStatus.EXPIRED,
-        streamRecordingId: null,
-      },
-      data: { streamRecordingId: filename, streamCallId },
-      select: DECLINED_ROW_SELECT,
-    });
-    return stamped ?? null;
-  } catch (error) {
-    // Another row already holds this file; it carries the retry instead.
-    const unique =
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2002";
-    if (unique) return null;
-    throw error;
-  }
-}
-
 /**
  * Expire any row for this file, delete its assets and Stream's copy. Safe to
  * retry: rows already EXPIRED are skipped and a recording Stream no longer has is a no-op.
@@ -128,15 +93,7 @@ export async function discardRecording(args: {
     where: {
       meetingId: args.meetingId,
       status: { not: RecordingStatus.EXPIRED },
-      OR: [
-        { streamRecordingId: args.filename },
-        {
-          streamRecordingId: null,
-          status: {
-            in: [RecordingStatus.PROCESSING, RecordingStatus.RECORDING],
-          },
-        },
-      ],
+      streamRecordingId: args.filename,
     },
     data: {
       status: RecordingStatus.EXPIRED,
@@ -147,13 +104,8 @@ export async function discardRecording(args: {
     select: DECLINED_ROW_SELECT,
   });
 
-  const carrier =
-    expired.find((row) => row.streamRecordingId === args.filename) ??
-    (await stampDeclinedFilename(expired, args.streamCallId, args.filename));
-  const rows = expired.map((row) => (row.id === carrier?.id ? carrier : row));
-
   const failures = createRunFailureReporter("stream");
-  for (const row of rows) {
+  for (const row of expired) {
     if (!row.storagePath && !row.thumbnailUrl && !row.streamRecordingId) {
       continue;
     }
@@ -170,7 +122,7 @@ export async function discardRecording(args: {
   }
   failures.flush();
 
-  if (!carrier) {
+  if (expired.length === 0) {
     // No row carries the filename, so nothing would retry a failed delete.
     const { deleteStreamRecordingCopy } =
       await import("@/lib/stream/recording-stream-delete");

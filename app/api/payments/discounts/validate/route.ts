@@ -16,6 +16,7 @@ import { isRefusal } from "@/lib/errors/refusal";
 import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
 import { ownOpenOrderHoldsForCheckout } from "@/lib/payments/checkout/own-open-order";
 import { checkoutSchema } from "@/schemas/checkout";
+import { idSchema } from "@/schemas/common/id";
 import {
   EXPERT_VIA_COOKIE,
   parseViaToken,
@@ -28,7 +29,7 @@ const validateDiscountRequestSchema = z
     code: z.string().min(1, "Discount code is required"),
     amount: z.number().int().nonnegative().safe().optional(),
     /** The plan's expert, whose take caps the code exactly as checkout does. */
-    expertProfileId: z.string().min(1).max(64).optional(),
+    expertProfileId: idSchema.optional(),
     /** The item being bought; the buyer's own open order for it does not use up the code. */
     checkout: checkoutSchema.optional(),
   })
