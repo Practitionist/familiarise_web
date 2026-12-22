@@ -10,7 +10,7 @@ import { newId } from "../../../lib/ids/new-id";
 import { markChatDirty } from "../../../lib/stream/chat-channel/dirty-mark";
 import { seedUser } from "../seed";
 import { gate } from "../booking/harness";
-import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
+import { seedWebinar } from "../booking/harness-seats";
 
 const CHECK_VIOLATION = /23514|check constraint/i;
 const UNIQUE_VIOLATION = /P2002|Unique constraint|23505/i;
@@ -162,28 +162,15 @@ describe("the booking history trigger", () => {
 describe("two buyers of one webinar", () => {
   it("both commit while each marks the same appointment inside a Serializable transaction", async () => {
     const webinar = await seedWebinar({ capacity: 5 });
-    const [first, second] = await Promise.all([
-      seedHeldSeat(webinar, { status: "SUCCEEDED", expiresAt: null }),
-      seedHeldSeat(webinar, { status: "SUCCEEDED", expiresAt: null }),
-    ]);
     const bothIn = gate();
     let parked = 0;
-    const buy = (userId: string) =>
+    const buy = () =>
       prisma.$transaction(
         async (tx) => {
-          // Each buyer reads the shared appointment and writes only its own seat, as a capture does.
+          // The mark is the only write: a seat write can conflict on its own when Postgres scans the small table whole.
           await tx.appointment.findUniqueOrThrow({
             where: { id: webinar.appointmentId },
             select: { id: true },
-          });
-          await tx.appointmentParticipant.update({
-            where: {
-              appointmentId_userId: {
-                appointmentId: webinar.appointmentId,
-                userId,
-              },
-            },
-            data: { holdStartedAt: new Date() },
           });
           await markChatDirty(tx, [
             { scope: "APPOINTMENT", scopeId: webinar.appointmentId },
@@ -195,9 +182,7 @@ describe("two buyers of one webinar", () => {
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
 
-    await expect(
-      Promise.all([buy(first.buyer.userId), buy(second.buyer.userId)]),
-    ).resolves.toHaveLength(2);
+    await expect(Promise.all([buy(), buy()])).resolves.toHaveLength(2);
     await expect(marksFor([webinar.appointmentId])).resolves.toHaveLength(2);
   });
 });
