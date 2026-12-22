@@ -56,9 +56,9 @@ Two jobs run the programme, both on the ticker. `vest-referral-credits` runs eve
 The programme is off until the owner completes two actions. The first creates the budget and the second activates the launch take rates. Setting the review-hold thresholds is a third, optional edit of the same configuration row.
 
 1. Set `monthlyBudgetPaise` through `PATCH /api/admin/referrals/config` with a reason. The default of 0 keeps the programme off.
-2. Approve the launch fee schedule (`fee-schedule-launch`) through `POST /api/admin/fee-schedules/[scheduleId]/approve`. Until a schedule is approved, both rails use the marketplace rate.
+2. Approve the launch fee schedule through `POST /api/admin/fee-schedules/[scheduleId]/approve`. Until a schedule is approved, both rails use the marketplace rate.
 
-The shared database already holds a pending schedule with the id `fee-schedule-launch` (20 % marketplace, 10 % own-link), drafted by `system-seed`, so the owner approves it as the second person. A freshly seeded database gets a pre-approved 20 % and 10 % schedule from the seed file instead.
+No migration creates a pending schedule, so on production an admin first drafts it (20 % marketplace, 10 % own-link) with `POST /api/admin/fee-schedules`; an admin, who may be the same person, then approves it at the route above after the typed confirm. A freshly seeded development database gets a pre-approved 20 % and 10 % schedule from the seed file instead.
 
 ## Not built yet
 

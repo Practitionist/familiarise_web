@@ -105,9 +105,10 @@ async function readDigestVerdicts(db: Db, environment: string) {
 /**
  * The queue gauges read now, uncached. Published beside the verdict, never in it:
  * backlog age pages through its own alerts, and a failed sample reads as unknown.
+ * `notRead` names each gauge the sample does not carry, which is unknown too.
  */
 async function readBacklog(db: Db, now: Date) {
-  const { gaugesOverLimit, samplePendingAges } =
+  const { gaugesNotRead, gaugesOverLimit, samplePendingAges } =
     await import("@/lib/cron/pending-ages");
   const ages = await samplePendingAges(db, now);
   return ages
@@ -116,6 +117,7 @@ async function readBacklog(db: Db, now: Date) {
         sampledAt: now.toISOString(),
         ages,
         overLimit: gaugesOverLimit(ages),
+        notRead: gaugesNotRead(ages),
       }
     : { status: "unknown" as const, sampledAt: null };
 }

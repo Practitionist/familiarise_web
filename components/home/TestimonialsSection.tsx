@@ -7,10 +7,12 @@ import { Star } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import type { TPublicConsultantReview } from "@/types/review";
+import type { PublicReviewCard } from "@/schemas/public-reviews";
 import { avatarInitial } from "@/lib/data/review-privacy";
 
-function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
+/** Quotes the learner's own words, so a review without any has no card. */
+function TestimonialCard({ review }: { review: PublicReviewCard }) {
+  if (!review.reviewDescription?.trim()) return null;
   return (
     <Card className="w-[350px] flex-shrink-0 mx-3 border border-zinc-800 bg-zinc-900/50 backdrop-blur-sm">
       <CardContent className="p-6">
@@ -24,8 +26,7 @@ function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
         </div>
         <p className="text-zinc-300 mb-6 line-clamp-4 leading-relaxed">
           &ldquo;
-          {review.reviewDescription ||
-            "Great experience working with this expert!"}
+          {review.reviewDescription}
           &rdquo;
         </p>
         <div className="flex items-center gap-3">
@@ -57,7 +58,7 @@ function TestimonialLoadingSkeleton() {
 }
 
 interface TestimonialsSectionProps {
-  reviews: TPublicConsultantReview[];
+  reviews: PublicReviewCard[];
   isLoading: boolean;
 }
 

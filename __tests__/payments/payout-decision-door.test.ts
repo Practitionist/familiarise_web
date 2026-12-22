@@ -64,6 +64,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/admin/payouts/[id]/route";
 import { payoutListWhere } from "../../lib/api/operators/payouts";
 import { PayoutExpertPausedError } from "../../lib/payments/payouts/payout-controls";
@@ -98,6 +99,27 @@ it("answers 409 EXPERT_PAYOUTS_PAUSED when the payout's expert is paused", async
     error:
       "This expert's payouts are paused. Resume them before approving a payout.",
   });
+});
+
+it("refuses an approval of ₹10,000 or more without the typed word before any audit row, and takes it with the word", async () => {
+  const large = { status: "PENDING", isInstant: false, amountPaise: 1_250_000 };
+  jest
+    .mocked(prisma.expertPayout.findUnique)
+    .mockResolvedValueOnce(large as never)
+    .mockResolvedValueOnce(large as never)
+    .mockResolvedValueOnce(large as never);
+  const refused = await post({ action: "approve", reason: "Bank verified" });
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+  expect(approvePayout).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+  const res = await post({
+    action: "approve",
+    reason: "Bank verified",
+    confirm: "APPROVE",
+  });
+  expect(res.status).toBe(200);
+  expect(approvePayout).toHaveBeenCalledTimes(1);
 });
 
 it("approves with a reason and logs payout.approve once", async () => {

@@ -48,7 +48,11 @@ jest.mock("@/hooks/use-toast", () => ({
 }));
 const mockFetchWithReauth = jest.fn();
 jest.mock("@/lib/auth/reauth-client", () => ({
-  fetchWithReauth: (...a: unknown[]) => mockFetchWithReauth(...a),
+  // A run goes on to the served routes; a money check answers what its test sets.
+  fetchWithReauth: (url: string, init: RequestInit) =>
+    url === "/api/admin/system-jobs/run"
+      ? fetch(url, { ...init, cache: "no-store" })
+      : mockFetchWithReauth(url, init),
 }));
 
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
@@ -59,7 +63,10 @@ import type {
   JobRunMetrics,
 } from "@/lib/backoffice/job-run-metrics";
 import type { SystemJobRow } from "@/lib/cron/job-categories";
+import { MANUAL_RUN_WORDS } from "@/lib/backoffice/manual-run-words";
+import { typedConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 import type { ReconcileOverview } from "@/schemas/backoffice/reconciliation";
+import { runJobSchema } from "@/schemas/backoffice/system-job-run";
 
 const NOW = Date.now();
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -110,7 +117,7 @@ const JOBS: SystemJobRow[] = [
     id: "reconcile-refunds",
     jobName: "reconcile-pending-refunds",
     title: "Reconcile pending refunds",
-    confirmPhrase: "reconcile-refunds",
+    confirmPhrase: "REFUND",
   }),
   job({
     id: "reconcile-ledgers",
@@ -235,11 +242,12 @@ const renderPanel = (
   view: "problems" | "all",
   metrics: JobRunMetrics | null = METRICS,
   schedulePaused = false,
+  jobs: SystemJobRow[] = JOBS,
 ) =>
   wrap(
     <SystemJobsPanel
       view={view}
-      jobs={JOBS}
+      jobs={jobs}
       metrics={metrics}
       environment="production"
       schedulePaused={schedulePaused}
@@ -488,10 +496,52 @@ describe("Run now", () => {
     typeReason("gateway was down earlier");
     expect((confirm() as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/to confirm/), {
-      target: { value: "reconcile-refunds" },
+      target: { value: "REFUND" },
     });
     expect((confirm() as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it.each([
+    ["process-payouts", "PAY", /send payouts to more than one person/],
+    ["settle-platform-incidents", "REFUND", /refund more than one person/],
+    [
+      "maintenance-booking-remediation",
+      "CANCEL",
+      /cancel bookings for more than one person/,
+    ],
+  ])(
+    "warns before %s and sends the typed %s in a body the route's schema takes",
+    async (id, word, warning) => {
+      renderPanel("all", METRICS, false, [
+        job({
+          id,
+          title: "Money run",
+          confirmPhrase: MANUAL_RUN_WORDS[id] ?? null,
+        }),
+      ]);
+      fireEvent.click(
+        rowOf("Money run").getByRole("button", { name: "Run now" }),
+      );
+      expect(screen.getByText(warning)).toBeTruthy();
+      typeReason("the run was missed overnight");
+      expect((confirm() as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText(/to confirm/), {
+        target: { value: word },
+      });
+      fireEvent.click(confirm());
+
+      await waitFor(() =>
+        expect(calls("/api/admin/system-jobs/run")).toHaveLength(1),
+      );
+      const [, init] = calls("/api/admin/system-jobs/run")[0];
+      // Sent through the helper that opens the sign-in dialog on REAUTH_REQUIRED.
+      expect(init.cache).toBe("no-store");
+      expect(runJobSchema.parse(JSON.parse(init.body))).toMatchObject({
+        jobId: id,
+        confirm: word,
+      });
+    },
+  );
 
   it("keeps the dialog open with the route's refusal when the job lock is held", async () => {
     runAnswer = {
@@ -594,7 +644,7 @@ describe("money checks", () => {
     status,
   });
 
-  it("runs one batch of a check through its own audited route, with the reason, from the job's row", async () => {
+  it("runs one batch of a check through its own audited route, with the reason and its job's word, from the job's row", async () => {
     mockFetchWithReauth.mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -615,13 +665,21 @@ describe("money checks", () => {
     fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
       target: { value: "refunds look stuck" },
     });
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Run" }),
-    );
+    expect(screen.getByText(/refund more than one person/)).toBeTruthy();
+    const run = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Run",
+    });
+    expect((run as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/to confirm/), {
+      target: { value: "REFUND" },
+    });
+    fireEvent.click(run);
     await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
     const [url, init] = mockFetchWithReauth.mock.calls[0];
     expect(url).toBe("/api/admin/reconcile/refunds");
-    expect(JSON.parse(init.body)).toEqual({ reason: "refunds look stuck" });
+    const body = JSON.parse(init.body);
+    expect(body).toEqual({ reason: "refunds look stuck", confirm: "REFUND" });
+    expect(typedConfirmShape.confirm.parse(body.confirm)).toBe("REFUND");
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
         title: "Checked a full batch of 25; more may remain, so run it again",

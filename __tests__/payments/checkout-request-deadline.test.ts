@@ -79,6 +79,9 @@ jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   }),
   resolveCheckoutCancellationPolicyId: jest.fn(),
 }));
+jest.mock("../../lib/payments/billing/overage-settlement", () => ({
+  notifyOverageDueAfterCommit: jest.fn(),
+}));
 jest.mock("../../lib/payments/checkout/booked-notice", () => ({
   prepareSeatNotice: jest.fn(async () => {
     clock.now += delays.notice;
@@ -246,6 +249,23 @@ const DATABASE_BUSY_BODY = {
   yourCardWasNotCharged: true,
 };
 
+/** The checkout is paid by an organisation, on the rail named. */
+const orgPays = (fundingSource: "WALLET" | "INVOICE" | "LICENSE") =>
+  jest
+    .mocked(resolveOrgFunding)
+    .mockImplementationOnce(async (validatedData) => ({
+      validatedData,
+      organizationId: "org-1",
+      organizationName: "Acme Corp",
+      programAssignmentId: "pa-1",
+      fundingProgramId: "prog-1",
+      callerMembershipId: "mem-1",
+      referralCreditsDropped: false,
+      billingAccountId: "ba-1",
+      fundingSource,
+      creditEffectiveLimit: null,
+    }));
+
 beforeEach(() => {
   jest.clearAllMocks();
   clock.now = T0;
@@ -394,19 +414,7 @@ describe("nothing irreversible starts once the checks' 12 s have passed", () => 
   });
 
   it("an organisation-funded booking that crosses the deadline while preparing its policy writes nothing", async () => {
-    jest
-      .mocked(resolveOrgFunding)
-      .mockImplementationOnce(async (validatedData) => ({
-        validatedData,
-        organizationId: "org-1",
-        programAssignmentId: "pa-1",
-        fundingProgramId: "prog-1",
-        callerMembershipId: "mem-1",
-        referralCreditsDropped: false,
-        billingAccountId: "ba-1",
-        fundingSource: "WALLET" as const,
-        creditEffectiveLimit: null,
-      }));
+    orgPays("WALLET");
     stages(EARLY);
     delays.policy = 1_000;
     expect(await outcome(consultationCheckout())).toEqual(STOPPED_CLEAN);
@@ -620,21 +628,7 @@ describe("a booking confirmed at checkout", () => {
   ])(
     "a %s consultation sends the booked notice its commit staged",
     async (_rail, fundingSource) => {
-      if (fundingSource) {
-        jest
-          .mocked(resolveOrgFunding)
-          .mockImplementationOnce(async (validatedData) => ({
-            validatedData,
-            organizationId: "org-1",
-            programAssignmentId: "pa-1",
-            fundingProgramId: "prog-1",
-            callerMembershipId: "mem-1",
-            referralCreditsDropped: false,
-            billingAccountId: "ba-1",
-            fundingSource,
-            creditEffectiveLimit: null,
-          }));
-      }
+      if (fundingSource) orgPays(fundingSource);
       stages({}, FREE);
       const committed = {
         paymentId: "pay-new",
@@ -648,10 +642,50 @@ describe("a booking confirmed at checkout", () => {
       const res = await POST(consultationCheckout());
 
       expect(res.status).toBe(200);
+      // Only an organisation's own rail names it to the learner as the payer.
+      expect(commitCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          paidBy: fundingSource ? "Acme Corp" : null,
+        }),
+      );
       expect(flushNotificationsAfter).toHaveBeenCalledWith(
         committed.bookedNotice,
         "checkout.booked",
       );
+    },
+  );
+
+  const OVERAGE = {
+    userId: "buyer",
+    programAssignmentId: "pa-1",
+    marginalPaise: 50_000,
+    overageEventId: "overage-1",
+  };
+
+  it.each([
+    [
+      "owes an extra amount",
+      OVERAGE,
+      /^Your booking is confirmed\. .*is due from you/,
+    ],
+    ["owes nothing", null, /^Payment completed via organization funding/],
+  ])(
+    "an organisation's booking tells the learner who %s",
+    async (_case, overageBell, message) => {
+      orgPays("WALLET");
+      stages({});
+      commitCheckout.mockResolvedValueOnce({
+        paymentId: "pay-new",
+        appointmentId: "appt-new",
+        holdExpiresAt: null,
+        creditNotices: { bells: [], emails: [] },
+        overageBell,
+      } as never);
+
+      // The checkout page shows `message` as its toast.
+      const answer = await (await POST(consultationCheckout())).json();
+
+      expect(answer.message).toMatch(message);
     },
   );
 });

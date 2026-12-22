@@ -29,7 +29,7 @@ Because Netlify Deploy Previews run over HTTPS (`https://deploy-preview-<PR>--fa
 
 ### Step A — Insert Active Session Row in Supabase (operator-run SQL)
 ```sql
--- Project ID: pzmbxqdgibfkhjwzeprf
+-- Project: familiarise-dev
 INSERT INTO "Session" (
   id,
   token,
@@ -95,7 +95,7 @@ mcp__chrome-devtools__take_snapshot()
 Because `occurrence_no_confirmed_overlap` blocks any two confirmed occurrences for the same `consultantProfileId` from overlapping, shift test occurrences into sequential non-overlapping windows around `NOW()` when testing live video join:
 
 ```sql
--- Project ID: pzmbxqdgibfkhjwzeprf
+-- Project: familiarise-dev
 -- Shift target occurrence into an active live window [NOW() - 5m, NOW() + 55m) after verifying zero overlap:
 UPDATE "AppointmentOccurrence"
 SET
@@ -117,7 +117,7 @@ When setting up multiple occurrences for the **same** consultant in one test run
 
 ## §4. `BEGIN ... ROLLBACK` Constraint Probe Recipe (operator-run SQL)
 
-To verify PostgreSQL exclusion (`23P01`) and check (`23514`) constraints safely on `pzmbxqdgibfkhjwzeprf` without leaving dirty rows:
+To verify PostgreSQL exclusion (`23P01`) and check (`23514`) constraints safely on `familiarise-dev` without leaving dirty rows:
 
 ```sql
 -- Expect ERROR: 23P01: conflicting key value violates exclusion constraint "occurrence_no_confirmed_overlap"

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { DesktopOnlyNotice } from "@/components/scheduling/DesktopOnlyNotice";
 import { MobileDayListPicker } from "@/components/scheduling/MobileDayListPicker";
 import { SafeUnifiedCalendar } from "@/components/scheduling/SafeUnifiedCalendar";
+import { UnsavedPicksGuard } from "@/components/scheduling/UnsavedPicksGuard";
 import { CalendarGridSkeleton } from "@/components/scheduling/CalendarSkeletons";
 import {
   groupReleasableSessions,
@@ -246,6 +247,15 @@ export function TimePicker({
   const [timeOfDay, setTimeOfDay] = React.useState<string>(NO_PREFERENCE);
   const [days, setDays] = React.useState<string>(NO_PREFERENCE);
   const [blocked, setBlocked] = React.useState(false);
+  const [unsavedPicks, setUnsavedPicks] = React.useState(false);
+  const [picksKept, setPicksKept] = React.useState(false);
+  const handleUnsavedPicks = React.useCallback(
+    (unsaved: boolean, kept: boolean) => {
+      setUnsavedPicks(unsaved);
+      setPicksKept(kept);
+    },
+    [],
+  );
 
   const isSelectMode = policy.calendarMode === "select";
   const wide = useWideViewport();
@@ -472,11 +482,13 @@ export function TimePicker({
           : undefined
       }
       showAllocationButtons={!isSelectMode}
+      outsideHoursAllowed={policy.placesOutsideHours}
       onSlotsSelected={handleSlotsSelected}
       onAllocationComplete={handleAllocationComplete}
       onAllocationConflict={policy.onConflict}
       onRequestRefresh={onRequestRefresh}
       onBlockingIssueChange={setBlocked}
+      onUnsavedPicksChange={handleUnsavedPicks}
       onClose={onCancel}
     />
   );
@@ -587,6 +599,8 @@ export function TimePicker({
       )}
 
       {picker}
+      {/* Mounted only while the allocate grid holds picks that are not saved. */}
+      {unsavedPicks && <UnsavedPicksGuard active picksKept={picksKept} />}
 
       {/* Only "select" needs a footer — the allocate grid renders its own. */}
       {isSelectMode && (

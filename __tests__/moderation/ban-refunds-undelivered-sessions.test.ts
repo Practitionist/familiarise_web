@@ -8,6 +8,7 @@
  * a live plan is collected whether or not a session is placed ahead. A banned
  * learner's class or webinar seat is refunded the same way, from its ledger.
  */
+import { unmoved } from "../fixtures/scheduled-starts";
 import { PLATFORM_DEFAULT_TERMS } from "@/lib/payments/operations/cancellation-policy";
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
 
@@ -274,9 +275,11 @@ function planContext(opts: {
     sessionsRemaining: opts.placedAhead,
     sessionsTotal: 24,
     sessionsRefunded,
-    scheduledStarts: Array.from(
-      { length: opts.placedAhead },
-      (_, i) => NOW + (i + 1) * HOUR,
+    scheduledStarts: unmoved(
+      ...Array.from(
+        { length: opts.placedAhead },
+        (_, i) => NOW + (i + 1) * HOUR,
+      ),
     ),
     quotedAtMs: NOW,
     alreadyRefundedPaise: 0,
@@ -463,7 +466,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
     expertIsBanned();
     mockContext.mockResolvedValue({
       ...planContext({ delivered: 8, placedAhead: 1 }),
-      scheduledStarts: [NOW - HOUR / 2],
+      scheduledStarts: unmoved(NOW - HOUR / 2),
       windowState: "IN_PROGRESS",
     });
 

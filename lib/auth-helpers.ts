@@ -29,7 +29,7 @@ import {
   hasAnyOrgPermission,
   type OrgSurface,
 } from "@/lib/auth/org-permissions";
-import { orgPlanEditRefusal } from "@/lib/enterprise/membership-guards";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 
 const SESSION_LOOKUP_REPORT_WINDOW_MS = 60 * 60 * 1000;
 
@@ -250,25 +250,9 @@ async function authorizeOneToOneEvent(
   const plan =
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   return (
-    (Boolean(consultantProfileId) &&
-      consultantProfileId === plan.expertProfileId) ||
     (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
+    (await isNamedExpertOfPlan(prisma, plan, consultantProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
-  );
-}
-
-/**
- * Whether the caller is the expert named on a webinar or class plan; on an
- * organisation's plan, only while its active expert.
- */
-async function isNamedExpertOfGroupPlan(
-  plan: { expertProfileId: string | null; organizationId: string | null },
-  consultantProfileId: string | undefined,
-): Promise<boolean> {
-  return (
-    !!consultantProfileId &&
-    consultantProfileId === plan.expertProfileId &&
-    !(await orgPlanEditRefusal(prisma, plan, consultantProfileId))
   );
 }
 
@@ -309,7 +293,7 @@ async function authorizeGroupEvent(
 
   const plan = "webinarPlan" in row ? row.webinarPlan : row.classPlan;
   if (
-    (await isNamedExpertOfGroupPlan(plan, consultantProfileId)) ||
+    (await isNamedExpertOfPlan(prisma, plan, consultantProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   ) {
     return true;
@@ -639,8 +623,8 @@ async function findEventPlanOwner(
 
 /**
  * Host-side actor for an event: ADMIN/STAFF, the plan's own consultant (on an
- * organisation's webinar or class plan, only while its active expert), or an
- * operator of the plan's host org; `null` for anyone else, the consultee included.
+ * organisation's plan, only while its active expert), or an operator of the
+ * plan's host org; `null` for anyone else, the consultee included.
  * `asParty` judges only the party identity, so a privileged non-party is `null`.
  */
 export async function resolveEventHostActor(
@@ -656,12 +640,9 @@ export async function resolveEventHostActor(
   const plan = await findEventPlanOwner(eventType, eventId);
   if (!plan) return null;
 
-  const consultantProfileId = session.user.expertProfileId;
-  const isPlanConsultant =
-    eventType === "webinar" || eventType === "class"
-      ? await isNamedExpertOfGroupPlan(plan, consultantProfileId)
-      : !!consultantProfileId && consultantProfileId === plan.expertProfileId;
-  if (isPlanConsultant) return "consultant";
+  if (await isNamedExpertOfPlan(prisma, plan, session.user.expertProfileId)) {
+    return "consultant";
+  }
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))
     ? "host-org"
     : null;

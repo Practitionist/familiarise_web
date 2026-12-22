@@ -60,7 +60,11 @@ const refundEvent = (body: { classId: string } | { webinarId: string }) =>
     new NextRequest("https://x.test/api/admin/refunds", {
       method: "POST",
       headers: { "Idempotency-Key": `event-${randomUUID()}` },
-      body: JSON.stringify({ ...body, reason: "the host never showed" }),
+      body: JSON.stringify({
+        ...body,
+        reason: "the host never showed",
+        confirm: "REFUND",
+      }),
     }),
     { params: Promise.resolve({}) },
   );
@@ -113,6 +117,7 @@ async function partialRefund(paymentId: string, amountPaise: number) {
         amountPaise,
         idempotencyKey: randomUUID(),
         reason: "goodwill for a late start",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },

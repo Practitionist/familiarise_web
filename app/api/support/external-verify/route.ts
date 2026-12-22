@@ -11,7 +11,7 @@ import { getAppUrl } from "@/lib/url";
 import { confirmExternalRequesterEmail } from "@/lib/support/external-requester";
 
 const LinkSchema = z.object({
-  case: z.string().min(1).max(64),
+  case: z.string().uuid(),
   issued: z.coerce.number().int().positive(),
   token: z.string().regex(/^[0-9a-f]{64}$/),
 });

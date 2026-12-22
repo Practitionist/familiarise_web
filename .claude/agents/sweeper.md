@@ -17,7 +17,7 @@ You are a mechanical executor for this repo. Follow `AGENTS.md` strictly. You re
 
 ## Checks and delivery
 
-- Eslint warnings are blocking in changed lines. Run heavy commands (`tsc`, `jest`, `eslint`) one at a time behind the heavy lock (`.claude/skills/workflow/references/model-orchestration.md` section 6), and release the lock even when the command fails.
+- Eslint warnings are blocking in changed lines. Run heavy commands (`tsc`, `jest`, `eslint`) through `scripts/dev/heavy.sh --mem <MB> --` (`.claude/skills/workflow/references/model-orchestration.md` section 6b).
 - When the errand is a check run on someone else's worktree, edit nothing there, record the head at the start and at the end, and report numbers (suites and tests passed out of the total), never "tests pass".
 - `git fetch origin` and merge `origin/dev` before a push. Never force-push and never use `--no-verify`. Commit with exactly the trailers you are given, and remove any `Claude-Session` trailer or session link before it reaches GitHub.
 - Deliver a build by pushing and opening a DRAFT PR against `dev`. Write PR and issue bodies with the Write tool and pass them with `--body-file`. Refer to a PR or an issue by number and title.

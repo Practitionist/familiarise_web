@@ -11,6 +11,7 @@ import {
   claimOnboardingCompletion,
   recordOnboardingConsent,
 } from "@/utils/onboarding-completion";
+import { OnboardingRefusedError } from "@/utils/onboarding-shared";
 
 export type OnboardingGateResult =
   | { success: true }
@@ -64,11 +65,16 @@ export async function completeOnboardingGateAction(
 
   const gate = parsed.data;
   const provenance = consentProvenance(await headers());
-  await prisma.$transaction(async (tx) => {
-    const claimed = await claimOnboardingCompletion(tx, user.id, {
-      dateOfBirth: gate.dateOfBirth,
+  try {
+    await prisma.$transaction(async (tx) => {
+      const claimed = await claimOnboardingCompletion(tx, user.id, {
+        dateOfBirth: gate.dateOfBirth,
+      });
+      if (claimed) await recordOnboardingConsent(tx, user.id, gate, provenance);
     });
-    if (claimed) await recordOnboardingConsent(tx, user.id, gate, provenance);
-  });
+  } catch (error) {
+    if (!(error instanceof OnboardingRefusedError)) throw error;
+    return { success: false, code: error.code, error: error.message };
+  }
   return { success: true };
 }

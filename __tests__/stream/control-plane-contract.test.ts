@@ -9,15 +9,20 @@
  */
 
 import {
+  CALL_ROLE_GRANTS,
   CHAT_TYPES_IN_USE,
   UNUSED_CALL_TYPES,
   UNUSED_CHAT_TYPES,
+  additiveDefaultCallTypeGrants,
   grantDifferences,
   hardenedUnusedChatTypeGrants,
   hardenedUnusedTypeGrants,
   intendedChatTypeGrants,
   intendedDefaultCallTypeGrants,
+  matchesPermissionWithScope,
+  splitPlannedGrantRemovals,
 } from "../../lib/stream/control-plane-contract";
+import { isPresenterRole, isSpeakingCrew } from "../../lib/collaborators/roles";
 import { getChannelTypeFromId } from "../../lib/stream-channel-ids";
 import {
   CHANNEL_MODERATOR_KEPT,
@@ -213,50 +218,123 @@ describe("unused call types", () => {
 });
 
 describe("the default call type", () => {
-  const STRUCTURE =
-    /^(update-call|update-call-settings|update-call-permissions|update-call-member|update-call-member-role|remove-call-member)(-owner|-any-team)?$/;
+  /** Structure, moderation, recordings, transcripts and everything billable happen in server routes only. */
+  const SERVER_ONLY = [
+    "block-user",
+    "create-call",
+    "delete-call",
+    "delete-recording",
+    "delete-transcription",
+    "enable-noise-cancellation",
+    "end-call",
+    "join-ended-call",
+    "kick-user",
+    "list-recordings",
+    "list-transcriptions",
+    "remove-call-member",
+    "start-broadcasting",
+    "start-closed-captions",
+    "start-frame-recording",
+    "start-individual-recording",
+    "start-raw-recording",
+    "start-recording",
+    "start-rtmp-broadcasts",
+    "start-transcription",
+    "stop-all-rtmp-broadcasts",
+    "stop-broadcasting",
+    "stop-closed-captions",
+    "stop-frame-recording",
+    "stop-individual-recording",
+    "stop-raw-recording",
+    "stop-recording",
+    "stop-rtmp-broadcast",
+    "stop-transcription",
+    "transcode",
+    "update-call",
+    "update-call-member",
+    "update-call-member-role",
+    "update-call-permissions",
+    "update-call-settings",
+    "use-noise-cancellation",
+  ];
+  const WATCH = ["create-call-reaction", "join-call", "read-call"];
+  const PUBLISH = ["screenshare", "send-audio", "send-event", "send-video"];
+  const LEAD = ["join-backstage", "mute-users", "pin-call-track"];
 
-  it("a user or guest who is not a member holds nothing: no read-call, no transcripts", () => {
+  it.each([
+    ["host", [...WATCH, ...PUBLISH, ...LEAD]],
+    ["co_presenter", [...WATCH, ...PUBLISH, ...LEAD]],
+    ["call_member", [...WATCH, ...PUBLISH]],
+    ["viewer", WATCH],
+  ])("%s holds exactly its allow-list", (role, expected) => {
     const intended = intendedDefaultCallTypeGrants(liveDefaultCallType());
-    expect(intended.user).toEqual([]);
-    expect(intended.guest).toEqual([]);
+    expect([...intended[role]].sort()).toEqual([...expected].sort());
   });
 
-  it("call_member holds no structural grant in any scope, and no transcripts", () => {
-    const live = liveDefaultCallType();
+  it("no allow-list holds a server-only grant or a creator- or team-scoped one", () => {
+    expect(Object.keys(CALL_ROLE_GRANTS)).toHaveLength(4);
+    for (const held of Object.values(CALL_ROLE_GRANTS)) {
+      expect(
+        held.filter((p) => matchesPermissionWithScope(p, SERVER_ONLY)),
+      ).toEqual([]);
+      expect(held.filter((p) => /-(owner|any-team)$/.test(p))).toEqual([]);
+    }
+  });
+
+  it("intends the same grants from an empty app as from the live app", () => {
+    const { admin, ...fromLive } = intendedDefaultCallTypeGrants(
+      liveDefaultCallType(),
+    );
+    expect(admin).toEqual(liveDefaultCallType().admin);
+    expect(intendedDefaultCallTypeGrants({})).toEqual(fromLive);
+  });
+
+  it("a non-member and a role the contract does not name hold nothing", () => {
     const intended = intendedDefaultCallTypeGrants({
-      ...live,
-      call_member: [
-        ...live.call_member,
-        "update-call-owner",
-        "update-call-member-role-owner",
-        "update-call-permissions-any-team",
-        "remove-call-member",
-      ],
+      ...liveDefaultCallType(),
+      user: ["read-call"],
+      guest: ["read-call"],
+      speaker: ["send-audio"],
     });
-    expect(intended.call_member.filter((p) => STRUCTURE.test(p))).toEqual([]);
-    expect(intended.call_member).not.toContain("list-transcriptions");
+    for (const role of ["user", "guest", "speaker"]) {
+      expect(intended[role]).toEqual([]);
+    }
   });
 
-  it("the creator, a member, keeps mute and pin through call_member, which the host's Mute all uses", () => {
-    const intended = intendedDefaultCallTypeGrants(liveDefaultCallType());
-    expect(intended.call_member).toEqual(
-      expect.arrayContaining([
-        "join-call",
-        "read-call",
-        "mute-users-owner",
-        "pin-call-track-owner",
-      ]),
+  it("an accepted presenter collaborator leads the room as the host does; a speaking crew member only publishes", () => {
+    const { host, co_presenter, call_member } = CALL_ROLE_GRANTS;
+    expect(isPresenterRole("CO_HOST")).toBe(true);
+    expect(co_presenter).toEqual(host);
+    expect(isSpeakingCrew("GUEST_SPEAKER")).toBe(true);
+    expect(call_member).toEqual(expect.arrayContaining(PUBLISH));
+    expect(call_member.filter((p) => LEAD.includes(p))).toEqual([]);
+  });
+
+  it("the additive grants only add, and only for host and viewer on the live app", () => {
+    const live = liveDefaultCallType();
+    const added = grantDifferences(live, additiveDefaultCallTypeGrants(live));
+    expect(added).toEqual(
+      ["host", "viewer"].flatMap((role) =>
+        [...CALL_ROLE_GRANTS[role]].sort().map((perm) => `${role}:-${perm}`),
+      ),
     );
   });
 
-  it("co_presenter keeps publish, mute and pin and loses transcripts", () => {
-    const coPresenter = ["join-call", "mute-users", "pin-call-track"];
-    expect(
-      intendedDefaultCallTypeGrants({
-        ...liveDefaultCallType(),
-        co_presenter: [...coPresenter, "list-transcriptions"],
-      }).co_presenter,
-    ).toEqual(coPresenter);
+  it("everything the full write takes off the live app is a planned removal", () => {
+    const live = additiveDefaultCallTypeGrants(liveDefaultCallType());
+    const { planned, unplanned } = splitPlannedGrantRemovals(
+      grantDifferences(live, intendedDefaultCallTypeGrants(live)),
+    );
+    expect(unplanned).toEqual([]);
+    expect(planned).toEqual([
+      "call_member:join-call-any-team",
+      "call_member:mute-users-owner",
+      "call_member:pin-call-track-owner",
+      "call_member:send-call-data",
+      "call_member:send-closed-captions",
+      "call_member:transcode",
+      "co_presenter:list-recordings",
+      "co_presenter:send-closed-captions",
+    ]);
   });
 });

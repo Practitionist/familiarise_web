@@ -10,6 +10,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 
 **Why it matters:** CO-40 asserts the outcome; the edge decides whether a slow expert still gets to answer.
 
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. No suite proves the 48-hour edge itself.
+
 **Setup:** H1 in request mode (03's switch). Three fresh B2 requests (CO-20 body, different windows). Owner-approved: set `requestedAt` to `now() - interval '49 hours'` (A), `'47 hours'` (B), and A' = 49 h but with an open consultee proposal on it (C; create the proposal through the product first if the shape is reachable, else skip C).
 
 **Steps:** NEEDS-OWNER-RUN `expire-stale-requests`; run again.
@@ -21,6 +23,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 ## SW-10 — The slow backstops: 30-day pending plans and 7-day unpaid approvals `[sweep]`
 
 **Why it matters:** these catch rows the fast paths missed; they must not catch rows still alive.
+
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Mocked suite covers the logic: `__tests__/booking-algorithm/expiry-refunds.test.ts`.
 
 **Setup (owner-approved shifts on QA rows):** a `PENDING` subscription request (B1) with `requestedAt` 31 days ago; an `APPROVED_PENDING_PAYMENT` consultation (B3) with the request's `updatedAt` 8 days ago (the 7-day cohort reads `updatedAt`) and its `Payment` still `PENDING`; controls at 29 days and 6 days.
 
@@ -34,6 +38,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 
 **Why it matters:** SU-81 asserts the refund; the nudges must arrive once each and stop when the expert acts.
 
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Mocked suites cover the logic: `__tests__/booking-algorithm/unscheduled-subscription-nudges.test.ts` and `__tests__/booking-algorithm/expiry-refunds.test.ts`.
+
 **Setup:** two fresh paid plans (B1 and B2, H1's weeks plan, Mock Pay). Owner-approved: move B1's `Payment.capturedAt` (and the subscription's age the cohort reads) to 13 h ago; B2's to 49 h ago.
 
 **Steps:** NEEDS-OWNER-RUN `expire-stale-requests`. Then shift B1 to 25 h, run; 37 h, run. Then H1 places week 1 for B1 and shift to 49 h, run.
@@ -46,6 +52,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 
 **Why it matters:** SU-82 tests never-started vs started; this tests the clock and the "nothing open" rule.
 
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Database tier covers the rule: `__tests__/db/booking/approved-unallocated-never-started.db.test.ts`.
+
 **Setup:** the SU-82 shape (an `APPROVED` plan that never had a confirmed session), three copies: A with `updatedAt` 31 days ago, B 29 days, C 31 days with an open reschedule request (the cohort reads `Subscription.updatedAt`, so any later write to the plan restarts the clock: record that as a design question).
 
 **Steps:** NEEDS-OWNER-RUN `expire-stale-requests`; run again.
@@ -55,6 +63,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 ## SW-13 — A released subscription session nobody re-places goes back to the plan `[sweep]`
 
 **Why it matters:** a released session must not sit as a ghost hold forever.
+
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Mocked suite covers the logic: `__tests__/booking/stale-reschedule-return.test.ts`.
 
 **Setup:** B1's weeks plan: B1 releases a session with "Any time works" (SU-62) and H1 doesn't place it. Owner-approved: set the released row's `updatedAt` to 31 days ago; a second released row at 29 days as control. The cohort (from code): `isTentative = true`, `completionStatus = RESCHEDULED`, not deleted, `updatedAt` older than 30 days, on a subscription whose status is `APPROVED`. A live subscription stays `APPROVED` from approval to completion (it never enters `SCHEDULED`, `lib/booking/transitions.ts`), so a live plan qualifies.
 
@@ -68,6 +78,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 
 **Why it matters:** CO-89/CO-90 assert the cancel and the strike; the two clocks must each trigger on their own.
 
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Database tier covers the rule: `__tests__/db/booking/parked-consultation-sweep.db.test.ts`.
+
 **Setup:** two parked consultations (CO-87 shape). P-A: park 7 days + 1 h ago, original session 5 days in the future. P-B: park 2 days ago, original session start 49 h in the past. Control P-C: park 6 days ago, original start 47 h ago. Owner-approved shifts (the declined proposal's `resolvedAt` for the park time; the released row's original start).
 
 **Steps:** NEEDS-OWNER-RUN `expire-stale-requests`; run again.
@@ -79,6 +91,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 ## SW-15 — An unanswered proposal lapses and restores, or reports when it can't `[sweep]`
 
 **Why it matters:** CO-55 / TR-26 assert the restore; this case covers the branch where the original time was taken meanwhile.
+
+**How to run now:** not provable on a preview. Local run by the owner: `reschedule-proposals`. Database tier covers the rule: `__tests__/db/booking/reschedule-lifecycle.db.test.ts`.
 
 **Setup:** two consultee proposals waiting on H1 (CO-47 shape). For proposal B, book the original time for another buyer (B3, Mock Pay) while it's open, so the restore would overlap. Owner-approved: both proposals' `expiresAt` to 1 minute ago.
 
@@ -92,6 +106,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 
 **Why it matters:** stale "notify me" entries send notices for seats or times that no longer exist.
 
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Mocked suite covers the logic: `__tests__/booking-algorithm/backup-interest.test.ts`. No suite found for the waitlist lapse.
+
 **Setup:** B4 on a sold-out webinar's waitlist (WE-22) and any QA backup-interest entry on a busy window (if the product offers "notify me if this frees up" on the booking page; record). Owner-approved: move the webinar's start into the past (or wait until it passes) and age the backup interest past its window.
 
 **Steps:** NEEDS-OWNER-RUN `expire-stale-requests`.
@@ -101,6 +117,8 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 ## SW-17 — Plan-week nudges reach the expert once per open week `[sweep]`
 
 **Why it matters:** SU-52 asserts a nudge exists; it must not repeat every tick.
+
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Mocked suites cover the logic: `__tests__/booking/week-nudge.test.ts` and `__tests__/booking/week-nudge-scan.test.ts`.
 
 **Setup:** B1's weeks plan with week 1 full and week 2 now open with sessions left to place (shift `schedulingPeriodStartsAt` back 7 days, owner-approved, keeping H1's existing sessions valid).
 

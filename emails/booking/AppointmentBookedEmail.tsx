@@ -15,8 +15,12 @@ export interface AppointmentBookedEmailProps {
   otherPartyName: string;
   planTitle: string;
   appointmentType: string;
-  /** Pre-formatted in the recipient's zone, zone label included. */
-  startsAtText: string;
+  /** Pre-formatted in the recipient's zone, zone label included; null only when `subscribed`. */
+  startsAtText: string | null;
+  /** A subscription bought before any session, told to its expert. */
+  subscribed?: boolean;
+  /** The organisation that paid for the learner's booking. */
+  paidBy?: string;
   dashboardUrl: string;
   cancellationWindowText?: string;
   /** The attendee's own add-to-calendar links; absent for the host. */
@@ -24,8 +28,8 @@ export interface AppointmentBookedEmailProps {
   unsubscribeUrl?: string | null;
 }
 
-// #1653 — one payload reaches both parties, so the copy switches on `role`:
-// the consultee hears "confirmed", the consultant hears "new booking".
+// One payload reaches both parties, so the copy switches on `role`: the
+// consultee hears "confirmed", the consultant "new booking" or "new subscriber".
 export default function AppointmentBookedEmail({
   role,
   recipientName,
@@ -33,11 +37,39 @@ export default function AppointmentBookedEmail({
   planTitle,
   appointmentType,
   startsAtText,
+  subscribed,
+  paidBy,
   dashboardUrl,
   cancellationWindowText,
   calendar,
   unsubscribeUrl,
 }: AppointmentBookedEmailProps) {
+  if (subscribed || !startsAtText) {
+    return (
+      <EmailLayout
+        preview={`${planTitle} — new subscriber`}
+        unsubscribeUrl={unsubscribeUrl}
+      >
+        <Text
+          style={heading}
+        >{`New subscriber: ${otherPartyName} for ${planTitle}`}</Text>
+        <Text style={paragraph}>Hi {recipientName},</Text>
+        <Text style={paragraph}>
+          {otherPartyName} subscribed to <strong>{planTitle}</strong> — schedule
+          their sessions.
+        </Text>
+        <Text style={paragraph}>
+          The sessions appear on your dashboard and theirs once you schedule
+          them.
+        </Text>
+        <Section style={buttonContainer}>
+          <Button style={button} href={dashboardUrl}>
+            Schedule sessions
+          </Button>
+        </Section>
+      </EmailLayout>
+    );
+  }
   const title =
     role === "consultee"
       ? `Your ${appointmentType} with ${otherPartyName} is confirmed`
@@ -62,6 +94,11 @@ export default function AppointmentBookedEmail({
           </>
         )}
       </Text>
+      {paidBy ? (
+        <Text style={paragraph}>
+          Booked by {paidBy} — nothing for you to pay.
+        </Text>
+      ) : null}
       <Text style={paragraph}>
         A meeting room is created for this session and the join link appears on
         your dashboard on the day.

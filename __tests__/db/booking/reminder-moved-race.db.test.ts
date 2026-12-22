@@ -62,7 +62,7 @@ async function remindersOf(occurrenceId: string) {
   return { emails, bells };
 }
 
-const sweep = () => sendAppointmentReminders({ maxPerWindow: 500 });
+const sweep = () => sendAppointmentReminders({ pageSize: 500 });
 
 afterEach(() => jest.restoreAllMocks());
 

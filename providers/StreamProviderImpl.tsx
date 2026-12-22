@@ -24,7 +24,6 @@ import {
   tokenProvider,
 } from "@/actions/stream/chat/stream.action";
 import { upsertUserToStream } from "@/actions/stream/chat/user.action";
-import { syncUserEventChannels } from "@/actions/stream/chat/event-channel.action";
 import { useUserData } from "@/hooks/useUserData";
 import { useSession } from "@/lib/auth-client";
 import { mapRoleToStream } from "@/lib/user";
@@ -220,15 +219,6 @@ import {
 // and by both dashboard layouts).
 import "stream-chat-react/dist/css/index.css";
 import "@stream-io/video-react-sdk/dist/css/styles.css";
-
-// Users whose channel sync was kicked in this page load. The sync only tidies the
-// viewer's own list; revocation is enforced server-side, so nothing here gates it.
-const clientSyncCompletedUsers = new Set<string>();
-
-/** Lets a later connect re-run the sync; called once the previous one settled. */
-function markSyncIncomplete(userId: string) {
-  clientSyncCompletedUsers.delete(userId);
-}
 
 const apiKey = process.env.NEXT_PUBLIC_STREAM_API_KEY;
 
@@ -551,41 +541,6 @@ const StreamProviderImpl = ({
     return withJitter(base);
   }, []);
 
-  const kickChannelSync = useCallback((targetUserId: string): void => {
-    if (clientSyncCompletedUsers.has(targetUserId)) {
-      streamLogger.debug("Skipping channel sync (already completed)", {
-        userId: targetUserId,
-      });
-      return;
-    }
-
-    streamLogger.info("Starting initial channel sync (background)", {
-      userId: targetUserId,
-    });
-    clientSyncCompletedUsers.add(targetUserId);
-    void syncUserEventChannels(targetUserId)
-      .then((result) => {
-        if (!result?.success) {
-          markSyncIncomplete(targetUserId);
-          streamLogger.warn("Channel sync reported failure", {
-            userId: targetUserId,
-            error: result?.error,
-          });
-          return;
-        }
-        streamLogger.info("Initial channel sync completed", {
-          userId: targetUserId,
-        });
-      })
-      .catch((syncError) => {
-        markSyncIncomplete(targetUserId);
-        streamLogger.warn("Channel sync failed", {
-          userId: targetUserId,
-          error: syncError,
-        });
-      });
-  }, []);
-
   const adoptOrReopenChatSingleton = useCallback(
     async (client: StreamChat, targetUserId: string) => {
       if (!client.userID || client.userID !== targetUserId) return null;
@@ -598,7 +553,6 @@ const StreamProviderImpl = ({
           userId: targetUserId,
         });
         setChatConnected(true);
-        kickChannelSync(targetUserId);
         return client;
       }
 
@@ -609,7 +563,6 @@ const StreamProviderImpl = ({
             userId: targetUserId,
           },
         );
-        kickChannelSync(targetUserId);
         return client;
       }
 
@@ -618,10 +571,9 @@ const StreamProviderImpl = ({
       });
       await client.openConnection();
       setChatConnected(true);
-      kickChannelSync(targetUserId);
       return client;
     },
-    [kickChannelSync],
+    [],
   );
 
   // connectChat/connectVideo RESOLVE to their client (or null) instead of each
@@ -656,18 +608,16 @@ const StreamProviderImpl = ({
           return adoptedSingleton;
         }
 
-        if (!clientSyncCompletedUsers.has(user.id)) {
-          try {
-            await upsertUserToStream(user.id);
-            streamLogger.debug("User upserted to Stream", { userId: user.id });
-          } catch (upsertError) {
-            // Rejects so connectServices records the consent failure instead of clearing it.
-            if (isConsentUpsertError(upsertError)) throw upsertError;
-            streamLogger.warn("User upsert failed, continuing", {
-              userId: user.id,
-              error: upsertError,
-            });
-          }
+        try {
+          await upsertUserToStream(user.id);
+          streamLogger.debug("User upserted to Stream", { userId: user.id });
+        } catch (upsertError) {
+          // Rejects so connectServices records the consent failure instead of clearing it.
+          if (isConsentUpsertError(upsertError)) throw upsertError;
+          streamLogger.warn("User upsert failed, continuing", {
+            userId: user.id,
+            error: upsertError,
+          });
         }
 
         await client.connectUser(
@@ -683,7 +633,6 @@ const StreamProviderImpl = ({
         setGlobalChatClient(client);
         setCurrentStreamUserId(user.id);
         setChatConnected(true);
-        kickChannelSync(user.id);
 
         streamLogger.info("Chat connection established", { userId: user.id });
         return client;
@@ -695,13 +644,7 @@ const StreamProviderImpl = ({
         throw error;
       }
     });
-  }, [
-    enableChat,
-    userDetails,
-    sdkTokenProvider,
-    kickChannelSync,
-    adoptOrReopenChatSingleton,
-  ]);
+  }, [enableChat, userDetails, sdkTokenProvider, adoptOrReopenChatSingleton]);
 
   const connectVideo =
     useCallback(async (): Promise<StreamVideoClient | null> => {
@@ -1029,7 +972,6 @@ const StreamProviderImpl = ({
       label: "Chat socket" | "Video coordinator";
       setConnected: (connected: boolean) => void;
       setReconnecting?: (reconnecting: boolean) => void;
-      onBeforeReconnect?: () => void;
     }) => {
       let graceTimeout: ReturnType<typeof setTimeout> | undefined;
       let disconnectTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -1077,7 +1019,6 @@ const StreamProviderImpl = ({
             `${opts.label} still offline after the grace window; reconnecting`,
             { userId: userDetails?.id },
           );
-          opts.onBeforeReconnect?.();
           void connectServices().catch(() => {});
         }, RECONNECT_GRACE_MS);
       };
@@ -1102,11 +1043,6 @@ const StreamProviderImpl = ({
       label: "Chat socket",
       setConnected: setChatConnected,
       setReconnecting: setChatReconnecting,
-      onBeforeReconnect: () => {
-        if (userDetails?.id) {
-          markSyncIncomplete(userDetails.id);
-        }
-      },
     });
 
     const handler = chat.on((event) => {
@@ -1118,7 +1054,7 @@ const StreamProviderImpl = ({
       observer.dispose();
       handler.unsubscribe();
     };
-  }, [clients?.chat, userDetails?.id, createConnectionChangeObserver]);
+  }, [clients?.chat, createConnectionChangeObserver]);
 
   useEffect(() => {
     const video = clients?.video;

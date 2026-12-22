@@ -35,6 +35,7 @@ const tx = {
     findFirst: jest.fn(async () => null),
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   appointmentParticipant: {
     findMany: jest.fn(async () => []),
     updateMany: jest.fn(async () => ({ count: 2 })),
@@ -164,10 +165,6 @@ jest.mock("../../lib/payments/webhooks/legacy-appointment-creation", () => ({
 jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
   mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
 }));
 jest.mock("../../lib/payments/operations/refund", () => ({
   __esModule: true,
