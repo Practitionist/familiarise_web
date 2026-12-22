@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   canCorrespondOnCase,
-  caseThreadPartyIds,
+  caseCorrespondentIds,
   visibleCaseAccess,
 } from "../../../lib/support/case-access";
 import {
@@ -73,7 +73,7 @@ async function reachOf(
       where: { AND: [access.where, { id: supportCase.id }] },
     }),
     corresponds: await canCorrespondOnCase(supportCase, viewer),
-    notified: (await caseThreadPartyIds(supportCase)).includes(viewerId),
+    notified: (await caseCorrespondentIds(supportCase)).includes(viewerId),
   };
 }
 

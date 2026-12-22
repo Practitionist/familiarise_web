@@ -140,7 +140,7 @@ between due slots, `paging` unless the target is in the housekeeping set
 `WATCHED_TARGETS`, 503 when a paging job lapses. Each job row publishes
 `lastActivityAt` (the verdict's input: completed, partial or idle),
 `lastCompletedAt` (completed runs only), `lastPartialAt`, `lastIdleAt` and
-`lastConfigSkipAt`, and the response carries `backlog` (the fourteen gauges sampled
+`lastConfigSkipAt`, and the response carries `backlog` (the sixteen gauges sampled
 uncached, `sampledAt`, `overLimit`, `notRead` for a scheduling gauge the sample
 did not read, or `status: "unknown"`), which never changes
 the status: backlog pages through the gauge alerts. An external Better Stack monitor

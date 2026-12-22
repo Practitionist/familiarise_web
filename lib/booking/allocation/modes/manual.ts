@@ -83,6 +83,7 @@ import {
 } from "@/lib/booking/allocation/collaborators";
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
 import { deleteExistingAppointments } from "@/lib/booking/allocation/commit/release-tentative";
+import { numberClassSessionsInTx } from "@/lib/booking/allocation/commit/number-class-sessions";
 import {
   reconnectEnrolledUsers,
   collectEventParticipantIds,
@@ -329,6 +330,7 @@ export async function manualAllocate(
       existingNonTentativeSlotCount,
       isReschedule,
       topUp,
+      { config, slotsPerCall, pickedAtoms: slots.length },
     );
     if (initialAllocation && eventType === "subscription" && !isTopUp) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
@@ -409,7 +411,8 @@ export async function manualAllocate(
           topUpTotalSessions - existingConfirmedSessionCount,
         );
         const pickedSessions = assertPickedSessionCount({
-          subject: "This cycle",
+          subject:
+            eventType === "class" ? "The rest of this class" : "This cycle",
           pickedAtoms: slots.length,
           owedSessions: cycleTarget,
           slotsPerCall,
@@ -533,8 +536,8 @@ export async function manualAllocate(
         if (lockedReplay) return lockedReplay;
         // The plan row, before any read of the team (see autoAllocate).
         await lockPlanForAllocation(tx, eventType, planId, batchProfiles);
-        // A sold webinar or class is re-timed, never re-planned.
-        if (!isTopUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
+        // A sold webinar or class takes only a top-up the request asks for.
+        if (!topUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
         // #1766 — see autoAllocate: a stale tab must not append twice.
         if (isTopUp) {
           await assertHeldSessionCountInTx(
@@ -633,6 +636,12 @@ export async function manualAllocate(
           freedOrdinals, // #1554 — replacements keep their position
           { isReschedule, freedWindows }, // #1780 decision 9 — moves
         );
+
+        // A class is numbered in date order after every save; the numbering
+        // step itself leaves a class that ever had a learner seat alone.
+        if (eventType === "class") {
+          await numberClassSessionsInTx(tx, appointments[0]);
+        }
 
         // Reconnect enrolled users to new slots (for group events like classes)
         if (enrolledUserIds.length > 0) {

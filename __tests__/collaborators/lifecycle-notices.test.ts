@@ -192,6 +192,7 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
     findMany: jest.fn(async () => [{ id: row.id }]),
     updateManyAndReturn: jest.fn(async () => [row]),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   programAssignment: { updateMany: jest.fn(async () => ({ count: 0 })) },
   orgAuditLog: { create: jest.fn() },
   organization: { findUnique: jest.fn(async () => null) },

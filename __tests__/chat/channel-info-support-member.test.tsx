@@ -28,10 +28,6 @@ jest.mock("../../actions/stream/chat/member.action", () => ({
   addMemberToChannel: jest.fn(),
 }));
 const removeUserFromEventChannel = jest.fn();
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  removeUserFromEventChannel: (...args: unknown[]) =>
-    removeUserFromEventChannel(...args),
-}));
 jest.mock("../../components/ui/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));

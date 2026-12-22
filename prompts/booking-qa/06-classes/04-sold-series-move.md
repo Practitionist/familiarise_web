@@ -14,12 +14,13 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Steps:**
 
-1. As H2, open Appointments; open `qa-CL-38`'s row menu.
+1. As H2, open Appointments; open `qa-CL-38`'s row menu. Then open its detail page and read the Sessions card header.
 2. `PATCH /api/bookings/classes/[classId]/allocate` with a manual body of 16 new atoms, then with `{ isAuto: true }`.
 
 **Expect:**
 
 - Menu: no **Timings** (record what is there).
+- Detail page: no **Timings** either; **Move upcoming sessions** in the Sessions card header. On an unsold class (`qa-CL-01`) the header has **Timings** and no **Move upcoming sessions**; either page showing both is a **BUG** (P2).
 - API: 409 `errorCode: "USE_RETIME"`, "This class already has 2 booked seats, so its times can't be re-planned. Use \"Move upcoming sessions\" to move it: attendees are told and may leave with a full refund." No change (R-03).
 
 **Probe further:** the refusal now names the button, "Move upcoming sessions". A refusal that still says "Use Re-time" is **COPY** (P2), as CL-26; the toast title is the known remaining one.
@@ -89,7 +90,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 3. Send one start 10 h from now.
 4. Send one start at :15 UTC.
 5. Move a DRAFT class.
-6. Move a class whose sessions are all inside 24 h.
+6. Move a class whose sessions are all inside 24 h (its detail page shows no **Move upcoming sessions**, so send the POST).
 7. Send a start where H2 is busy (an H2 1:1 or webinar).
 8. As ST, as B2.
 9. Send `{ "starts": ["monday"] }`.

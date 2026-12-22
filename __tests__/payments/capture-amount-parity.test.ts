@@ -152,12 +152,6 @@ const reverseCreditsForPayment = jest.fn();
 jest.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: (...a: unknown[]) => reverseCreditsForPayment(...a),
 }));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: { info: jest.fn(), error: jest.fn() },
 }));

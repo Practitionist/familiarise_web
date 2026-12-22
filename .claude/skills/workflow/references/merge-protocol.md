@@ -31,7 +31,7 @@ Owner decision of 2026-10-26, recorded in `docs/decisions/2026-10-26-launch-swee
 
 - Close an issue by hand only when it is a duplicate, superseded, not an issue, or a verify-and-close item whose fix already shipped.
 - Every manual close carries a comment with the evidence: the duplicate's number, the superseding pull request, the code reference that shows there is no bug, or the SHA and command that prove the fix.
-- Otherwise leave the issue to the merged pull request's `Fixes #<n>` and do not close it early.
+- Otherwise leave the issue to the merged pull request's `Closes #<n>` (or `Fixes #<n>`; they do the same) and do not close it early. A pull request that fixes only part of an issue says `Part of #<n>`; any wording that contains "fixes #<n>", such as "partly fixes #<n>", closes the issue on merge.
 
 ## Bucketing
 

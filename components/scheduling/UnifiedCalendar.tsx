@@ -70,11 +70,13 @@ import {
   sessionTooSoon,
   sessionBeingRescheduled,
   otherSessionOfBooking,
+  savedClassSession,
   selectionDropped,
   slotUnavailable,
   notEnoughConsecutive,
 } from "@/lib/scheduling/allocationMessages";
 import { useToast } from "@/hooks/use-toast";
+import { classProgress } from "@/lib/appointments/class-progress";
 import {
   FIT_COUNT_TEXT_CLASS,
   isFreeStatusKey,
@@ -253,6 +255,8 @@ function classFooterText(
     sessionDurationInHours?: number;
     totalSessions?: number;
     pastEventSlotCount: number;
+    /** Sessions the class keeps while the grid adds the missing ones. */
+    scheduledSessions: number;
   }>,
 ): string {
   const slotsPerSession = getSlotsPerCall(params.sessionDurationInHours);
@@ -263,6 +267,7 @@ function classFooterText(
     pastCompletedSessions: Math.floor(
       params.pastEventSlotCount / slotsPerSession,
     ),
+    scheduledSessions: params.scheduledSessions,
   });
 }
 
@@ -400,12 +405,14 @@ function computeClassFooter(params: {
   sessionDurationInHours?: number;
   totalSessions?: number;
   pastCompletedSessions?: number;
+  scheduledSessions?: number;
 }): string {
   const {
     selectedSlots,
     sessionDurationInHours,
     totalSessions,
     pastCompletedSessions = 0,
+    scheduledSessions = 0,
   } = params;
   const slotsPerSession = getSlotsPerCall(sessionDurationInHours);
   const scheduled = countCompletedSelectedClasses(
@@ -414,6 +421,18 @@ function computeClassFooter(params: {
   );
   const totalScheduled = scheduled + pastCompletedSessions;
   const durationText = formatDurationLabel((sessionDurationInHours || 1) * 60);
+
+  // The grid adds to a partly scheduled class: count against the whole plan.
+  if (scheduledSessions > 0 && typeof totalSessions === "number") {
+    const placed = scheduledSessions + scheduled;
+    const remaining = totalSessions - placed;
+    if (scheduled === 0) {
+      return `${scheduledSessions} of ${totalSessions} scheduled · pick ${remaining} more (${durationText} each)`;
+    }
+    return remaining > 0
+      ? `${placed} of ${totalSessions} (${scheduledSessions} scheduled + ${scheduled} new) · ${remaining} to go`
+      : `All ${sessionsPhrase(totalSessions)} placed (${scheduledSessions} scheduled + ${scheduled} new)`;
+  }
 
   if (typeof totalSessions === "number" && totalSessions > 0) {
     const remaining = totalSessions - totalScheduled;
@@ -757,22 +776,40 @@ export function UnifiedCalendar({
     onRequestRefreshRef.current?.();
   }, [refreshGridData, onRequestRefreshRef]);
 
-  const maxTotalCalls = resolveMaxTotalCalls(
-    entitlement,
-    eventType,
-    totalSessions,
-    allowedStart,
-    allowedEnd,
-    sessionsPerWeek,
-    mode,
+  // A class with some sessions scheduled and some missing: a save adds, so
+  // the grid takes only the missing ones and never picks over a scheduled one.
+  const classPlan = useMemo(
+    () =>
+      eventType === "class" && mode === "allocate" && (totalSessions ?? 0) > 0
+        ? classProgress(eventOccurrences, totalSessions ?? 0)
+        : null,
+    [eventType, mode, totalSessions, eventOccurrences],
   );
-  const pastConfirmedSlotCount = resolvePastConfirmedSlotCount(
-    entitlement,
-    eventType,
-    slotsPerCallForCycle,
-    pastEventSlotCount,
-    mode,
-  );
+  const classAdds =
+    classPlan !== null && classPlan.scheduled > 0 && classPlan.toPlace > 0
+      ? classPlan
+      : null;
+
+  const maxTotalCalls = classAdds
+    ? classAdds.toPlace
+    : resolveMaxTotalCalls(
+        entitlement,
+        eventType,
+        totalSessions,
+        allowedStart,
+        allowedEnd,
+        sessionsPerWeek,
+        mode,
+      );
+  const pastConfirmedSlotCount = classAdds
+    ? 0
+    : resolvePastConfirmedSlotCount(
+        entitlement,
+        eventType,
+        slotsPerCallForCycle,
+        pastEventSlotCount,
+        mode,
+      );
   const topUp =
     mode === "allocate" && entitlement
       ? !hasReschedule && entitlement.held > 0
@@ -850,8 +887,8 @@ export function UnifiedCalendar({
     if (partialOffer) setShownOffer(partialOffer);
   }, [partialOffer]);
   const offer = partialOffer ?? shownOffer;
-  // A class saved in part is replaced, not added to, by its next save: no partial save is offered.
-  const classOffer = eventType === "class";
+  const offerShortfall =
+    (offer?.requiredSessions ?? 0) - (offer?.placeableSessions ?? 0);
 
   const eventStarts = useMemo(() => startsOf(eventSlots), [eventSlots]);
   const holdStarts = useMemo(
@@ -862,14 +899,14 @@ export function UnifiedCalendar({
     () => startsOf(eventTentativeSlots),
     [eventTentativeSlots],
   );
-  // On a reschedule only the sessions being moved may be picked over.
-  const stayingStarts = useMemo(
-    () =>
-      mode === "select" && releasingOccurrenceIds
-        ? stayingSessionStarts(eventOccurrences, releasingOccurrenceIds)
-        : EMPTY_STARTS,
-    [mode, releasingOccurrenceIds, eventOccurrences],
-  );
+  // On a reschedule only the sessions being moved may be picked over; a class
+  // taking its missing sessions keeps every scheduled one.
+  const stayingStarts = useMemo(() => {
+    if (classAdds) return eventStarts;
+    return mode === "select" && releasingOccurrenceIds
+      ? stayingSessionStarts(eventOccurrences, releasingOccurrenceIds)
+      : EMPTY_STARTS;
+  }, [classAdds, eventStarts, mode, releasingOccurrenceIds, eventOccurrences]);
   const selectedStarts = useMemo(
     () => startsOf(selectedSlots),
     [selectedSlots],
@@ -1299,7 +1336,7 @@ export function UnifiedCalendar({
         return;
       }
       if (cell.isStaying) {
-        toast(otherSessionOfBooking());
+        toast(classAdds ? savedClassSession() : otherSessionOfBooking());
         return;
       }
       // The request's own hold may be picked up to the allocate lead; a
@@ -1401,15 +1438,15 @@ export function UnifiedCalendar({
       slotLimits.slotsPerSession,
       weekCells,
       holdStarts,
+      classAdds,
     ],
   );
 
   const tooltipOf = useCallback(
     (cell: CellView): CellTooltip | null => {
       if (cell.isThisEvent) {
-        const action = cell.isStaying
-          ? "Not being moved"
-          : "Click to change this time";
+        const staying = classAdds ? "Stays as scheduled" : "Not being moved";
+        const action = cell.isStaying ? staying : "Click to change this time";
         return {
           title: SLOT_STATUS_TOKENS.thisEvent.label,
           lines: [
@@ -1426,7 +1463,7 @@ export function UnifiedCalendar({
       }
       return null;
     },
-    [eventType],
+    [eventType, classAdds],
   );
 
   const pageWeek = useCallback((direction: -1 | 1) => {
@@ -1673,6 +1710,14 @@ export function UnifiedCalendar({
           },
         ]
       : []),
+    ...(classAdds
+      ? [
+          {
+            label: "Plan total",
+            value: `${classAdds.scheduled + pickedSessions} of ${classAdds.total} placed`,
+          },
+        ]
+      : []),
     ...(perDayCap
       ? [
           {
@@ -1708,6 +1753,15 @@ export function UnifiedCalendar({
       </>
     ) : null;
 
+  // The stored dates of a class start at its first scheduled session.
+  const trayWarnings =
+    classAdds && allowedStart
+      ? [
+          ...(warnings ?? []),
+          `This class's dates start at its first scheduled session, ${formatDateTimeLabel(allowedStart, { zone: gridZone })}. A new session can't be placed before it.`,
+        ]
+      : warnings;
+
   const footerText = (() => {
     try {
       if (eventType === "subscription") {
@@ -1729,8 +1783,9 @@ export function UnifiedCalendar({
         return classFooterText({
           selectedSlots,
           sessionDurationInHours,
-          totalSessions: slotLimits.totalSessions,
-          pastEventSlotCount,
+          totalSessions: classAdds ? classAdds.total : slotLimits.totalSessions,
+          pastEventSlotCount: classAdds ? 0 : pastEventSlotCount,
+          scheduledSessions: classAdds ? classAdds.scheduled : 0,
         });
       }
       const duration =
@@ -2032,7 +2087,7 @@ export function UnifiedCalendar({
             needed={neededSessions}
             picks={trayPicks}
             meters={trayMeters}
-            warnings={warnings}
+            warnings={trayWarnings}
             legend={legend}
             status={statusNotes}
             liveText={`${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`}
@@ -2057,7 +2112,9 @@ export function UnifiedCalendar({
                     title={
                       isAllocating
                         ? "Saving times — wait for the current attempt to finish."
-                        : "Automatically place every session on free times."
+                        : classAdds
+                          ? "Automatically place the sessions still missing on free times."
+                          : "Automatically place every session on free times."
                     }
                   >
                     <Zap className="mr-2 h-4 w-4" />
@@ -2095,69 +2152,47 @@ export function UnifiedCalendar({
               sessions fit
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {classOffer ? (
+              {offer?.mode === "manual"
+                ? "You picked times for "
+                : "Your published availability in this period can hold "}
+              {eventType === "class" ? (
                 <>
-                  {offer?.mode === "manual"
-                    ? "You picked times for "
-                    : "Your open hours in this period can hold "}
-                  {offer?.placeableSessions} of this class&apos;s{" "}
-                  {offer?.requiredSessions} sessions. A class is scheduled with
-                  every session at once, so nothing was saved.{" "}
-                  {offer?.mode === "manual"
-                    ? "Pick the remaining sessions, or open more hours if there is no room for them."
-                    : "Open more hours, then schedule the class again."}
+                  {offer?.placeableSessions} of the {offer?.requiredSessions}{" "}
+                  sessions still to schedule. Schedule{" "}
+                  {offer?.placeableSessions} now and add the other{" "}
+                  {offerShortfall} later from Timings. The class cannot be sold
+                  until every session is scheduled.
                 </>
               ) : (
                 <>
-                  {offer?.mode === "manual"
-                    ? "You picked times for "
-                    : "Your published availability in this period can hold "}
                   {offer?.placeableSessions} session
                   {offer?.placeableSessions === 1 ? "" : "s"}. Schedule those
-                  now and leave the remaining{" "}
-                  {(offer?.requiredSessions ?? 0) -
-                    (offer?.placeableSessions ?? 0)}{" "}
-                  pending? The client is told how many are booked, and you can
-                  schedule the rest later.
+                  now and leave the remaining {offerShortfall} pending? The
+                  client is told how many are booked, and you can schedule the
+                  rest later.
                 </>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {classOffer ? (
-            <AlertDialogFooter>
-              <AlertDialogCancel>Close</AlertDialogCancel>
-              <Button asChild>
-                <a
-                  href={`/dashboard/consultant/${encodeURIComponent(consultantId)}/availability`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Open Availability{" "}
-                  <span className="sr-only">(opens in a new tab)</span>
-                </a>
-              </Button>
-            </AlertDialogFooter>
-          ) : (
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={isAllocating}>
-                Not now
-              </AlertDialogCancel>
-              <AlertDialogAction
-                disabled={isAllocating}
-                onClick={(event) => {
-                  // Stays under the hook's control so the retry reports into it.
-                  event.preventDefault();
-                  if (offer?.mode === "manual") {
-                    void manualAllocate({ allowPartial: true });
-                  } else {
-                    void autoAllocate(availableSlots, { allowPartial: true });
-                  }
-                }}
-              >
-                Schedule {offer?.placeableSessions} now
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isAllocating}>
+              Not now
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isAllocating}
+              onClick={(event) => {
+                // Stays under the hook's control so the retry reports into it.
+                event.preventDefault();
+                if (offer?.mode === "manual") {
+                  void manualAllocate({ allowPartial: true });
+                } else {
+                  void autoAllocate(availableSlots, { allowPartial: true });
+                }
+              }}
+            >
+              Schedule {offer?.placeableSessions} now
+            </AlertDialogAction>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </div>

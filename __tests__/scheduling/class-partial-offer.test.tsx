@@ -1,7 +1,7 @@
 /**
- * The grid's "Only N of M sessions fit" dialog: a mentorship may place the N
- * that fit now; a class is told how many fit and to open more hours, and is
- * offered no partial save.
+ * The grid's "Only N of M sessions fit" dialog: a mentorship and a class may
+ * both place the N that fit now; a class is told the rest is added later and
+ * that it cannot be sold until then.
  */
 
 jest.mock("../../hooks/use-toast", () => ({
@@ -87,31 +87,42 @@ describe("a mentorship", () => {
   });
 });
 
-describe.each(["auto", "manual"])("a class, scheduled by %s", (mode) => {
-  it("is told how many fit and to open more hours, and is offered no partial save", () => {
+describe("a class", () => {
+  it("is offered the sessions the open hours hold, placed with the partial save", () => {
     const dialog = renderGrid("class", {
       placeableSessions: 25,
       requiredSessions: 36,
-      mode,
+      mode: "auto",
     });
     expect(dialog).toHaveTextContent("Only 25 of 36 sessions fit");
-    expect(dialog).toHaveTextContent("nothing was saved");
-    expect(dialog).toHaveTextContent(/open more hours/i);
-    expect(
-      within(dialog).queryByRole("button", { name: /Schedule/ }),
-    ).toBeNull();
-
-    const hours = within(dialog).getByRole("link", { name: /Availability/ });
-    expect(hours).toHaveAttribute(
-      "href",
-      "/dashboard/consultant/consultant-1/availability",
+    expect(dialog).toHaveTextContent(
+      "add the other 11 later from Timings. The class cannot be sold until every session is scheduled.",
     );
-    expect(hours).toHaveAttribute("target", "_blank");
+    expect(dialog).not.toHaveTextContent("nothing was saved");
+    expect(within(dialog).queryByRole("link")).toBeNull();
 
-    for (const button of within(dialog).getAllByRole("button")) {
-      fireEvent.click(button);
-    }
-    expect(autoAllocate).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Schedule 25 now" }),
+    );
+    expect(autoAllocate).toHaveBeenCalledWith(expect.anything(), {
+      allowPartial: true,
+    });
     expect(manualAllocate).not.toHaveBeenCalled();
+  });
+
+  it("is offered the sessions picked by hand, saved with the partial save", () => {
+    const dialog = renderGrid("class", {
+      placeableSessions: 1,
+      requiredSessions: 11,
+      mode: "manual",
+    });
+    expect(dialog).toHaveTextContent(
+      "You picked times for 1 of the 11 sessions still to schedule.",
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Schedule 1 now" }),
+    );
+    expect(manualAllocate).toHaveBeenCalledWith({ allowPartial: true });
+    expect(autoAllocate).not.toHaveBeenCalled();
   });
 });

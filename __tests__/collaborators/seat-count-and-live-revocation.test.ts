@@ -31,8 +31,6 @@ jest.mock("../../lib/stream-client", () => ({
 }));
 
 jest.mock("../../lib/stream/event-channel-service", () => ({
-  addUserToEventChannel: jest.fn(async () => ({ success: true })),
-  checkEventChannelExists: jest.fn(async () => false),
   getChannelId: (type: string, id: string) => `${type}-${id}`,
   getChannelType: () => "team",
   removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),

@@ -9,6 +9,7 @@
  * sessions are ahead, and a cancelled class offers neither.
  */
 
+import "../fixtures/detail-page-mocks";
 import { detailWorld } from "../fixtures/detail-page-modules";
 import {
   expert,
@@ -23,31 +24,6 @@ type Row = Record<string, unknown>;
 jest.mock("@/lib/prisma", () =>
   jest.requireActual("../fixtures/detail-page-modules").detailPrismaModule(),
 );
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
-}));
-jest.mock("@tanstack/react-query", () =>
-  jest.requireActual("../fixtures/detail-page-modules").detailQueryModule(),
-);
-jest.mock("../../lib/auth-client", () =>
-  jest.requireActual("../fixtures/detail-page-modules").detailSessionModule(),
-);
-jest.mock("../../hooks/useSessionFeedback", () =>
-  jest
-    .requireActual("../fixtures/detail-page-modules")
-    .noSessionFeedbackModule(),
-);
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
-  useSetBreadcrumbLabel: () => undefined,
-}));
-jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
-  AppointmentSupportStatusCard: () => null,
-}));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
-  ResourceSnapshot: () => null,
-  SessionFiles: () => null,
-}));
 jest.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: () => null,
 }));

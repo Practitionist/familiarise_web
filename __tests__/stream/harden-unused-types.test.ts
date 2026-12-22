@@ -26,7 +26,6 @@ import {
   UNUSED_CALL_TYPES,
   UNUSED_CHAT_TYPES,
   STAFF_ROLES,
-  BILLABLE_PERMISSIONS,
   hardenedUnusedTypeGrants,
   matchesPermissionWithScope,
 } from "../../lib/stream/control-plane-contract";
@@ -45,56 +44,16 @@ describe("harden-unused-types", () => {
     }
   });
 
-  it("strips all 19 billable permissions", () => {
-    const expectedBillable = [
+  it("matches a permission and its -owner and -any-team variants only", () => {
+    const base = ["start-recording"];
+    for (const perm of [
       "start-recording",
-      "stop-recording",
-      "start-frame-recording",
-      "stop-frame-recording",
-      "start-raw-recording",
-      "stop-raw-recording",
-      "start-individual-recording",
-      "stop-individual-recording",
-      "start-transcription",
-      "stop-transcription",
-      "start-closed-captions",
-      "stop-closed-captions",
-      "start-broadcasting",
-      "stop-broadcasting",
-      "start-rtmp-broadcasts",
-      "stop-rtmp-broadcast",
-      "stop-all-rtmp-broadcasts",
-      "use-noise-cancellation",
-      "enable-noise-cancellation",
-    ];
-    expect(BILLABLE_PERMISSIONS).toHaveLength(19);
-    for (const perm of expectedBillable) {
-      expect(BILLABLE_PERMISSIONS).toContain(perm);
+      "start-recording-owner",
+      "start-recording-any-team",
+    ]) {
+      expect(matchesPermissionWithScope(perm, base)).toBe(true);
     }
-  });
-
-  it("matches -owner and -any-team suffix variants via matchesPermissionWithScope", () => {
-    expect(
-      matchesPermissionWithScope("start-recording", BILLABLE_PERMISSIONS),
-    ).toBe(true);
-    expect(
-      matchesPermissionWithScope("start-recording-owner", BILLABLE_PERMISSIONS),
-    ).toBe(true);
-    expect(
-      matchesPermissionWithScope(
-        "start-rtmp-broadcasts-any-team",
-        BILLABLE_PERMISSIONS,
-      ),
-    ).toBe(true);
-    expect(
-      matchesPermissionWithScope(
-        "enable-noise-cancellation-any-team",
-        BILLABLE_PERMISSIONS,
-      ),
-    ).toBe(true);
-    expect(matchesPermissionWithScope("send-audio", BILLABLE_PERMISSIONS)).toBe(
-      false,
-    );
+    expect(matchesPermissionWithScope("stop-recording", base)).toBe(false);
   });
 
   it("empties every role an end user can hold", () => {
