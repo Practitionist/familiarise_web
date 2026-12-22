@@ -1,9 +1,9 @@
 # ADR: The CI Build job prerenders against a throwaway database
 
-- **Status**: Accepted by the owner on 2026-12-12. Ships in the pull request that adds this record.
+- **Status**: Accepted by the owner on 2026-12-12. Ships in the pull request that adds this record. The `ENV_FILE` parts (decisions 3 and 5) are superseded by [CI in parallel jobs](2026-12-22-ci-parallel-on-free-public-runners.md): the Build job reads no secret.
 - **Date**: 2026-12-12
 - **Author**: Platform engineering
-- **Related**: [CI's `.env` comes from the `ENV_FILE` secret](../prisma/09-cutover-lessons.md), [Running migrations from CI](../../.claude/skills/schema/references/ci-migrations.md), [Schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md)
+- **Related**: [CI's build reads no hosted database](../prisma/09-cutover-lessons.md), [Running migrations from CI](../../.claude/skills/schema/references/ci-migrations.md), [Schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md)
 
 ## Context
 

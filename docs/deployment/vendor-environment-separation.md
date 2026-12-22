@@ -123,7 +123,7 @@ Three corrections bring the contexts to the table in section 2, and two items re
 - `BETTERSTACK_API_KEY`, a management key that can edit monitors and pause heartbeats, is set on production only. Its two readers, `lib/betterstack.ts` and `lib/observability/ops-digest.ts`, run only in production jobs.
 - `ERASURE_SALT` is set on `branch-deploy` with a value of its own. That is safe because an erasure pseudonym is stored on the row when it is made and is never derived again.
 - **(Planned)** `NOVU_PRODUCTION_KEY` is removed from every laptop's `.env`, where it can only mislead.
-- **(Planned)** Unused repository-level GitHub secrets that duplicate Netlify values are deleted after each is compared with `docs/enterprise/50-operations/07-required-secrets.md` and the rotation runbook's usage notes, and the CI `ENV_FILE`, which cannot be read, is rebuilt from the non-production set. Check `SONAR_TOKEN` first, because the Sonar integration may use it outside the workflows.
+- **(Planned)** Unused repository-level GitHub secrets that duplicate Netlify values are deleted after each is compared with `docs/enterprise/50-operations/07-required-secrets.md` and the rotation runbook's usage notes and the CI `ENV_FILE`, which no workflow reads, is deleted with them. Check `SONAR_TOKEN` first, because the Sonar integration may use it outside the workflows.
 
 Verify: read the contexts of `NOVU_DEVELOPMENT_KEY`, `BETTERSTACK_API_KEY` and `ERASURE_SALT` with the command above. `NOVU_DEVELOPMENT_KEY` does not list `production`, `BETTERSTACK_API_KEY` lists only `production`, and `ERASURE_SALT` lists `branch-deploy`. On `/api/health`, production reports Better Stack configured and `dev` reports it not configured.
 
