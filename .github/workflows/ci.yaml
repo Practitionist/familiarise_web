@@ -126,7 +126,9 @@ jobs:
         run: |
           shellcheck .claude/hooks/*.sh
           grep -rlE --include='*.test.ts' --include='*.test.tsx' "docs/|[\"'\`/]docs[\"'\`/]|\.claude|prompts/|\.md[\"'\`]" __tests__ |
-            grep -v '\.db\.test\.ts$' | xargs node_modules/.bin/jest --coverage=false --runTestsByPath
+            grep -v '\.db\.test\.ts$' > /tmp/docs-suites.txt
+          grep -v '\.vt\.test\.' /tmp/docs-suites.txt | xargs -r node_modules/.bin/jest --coverage=false --runTestsByPath
+          grep '\.vt\.test\.' /tmp/docs-suites.txt | xargs -r node_modules/.bin/vitest run --passWithNoTests
 
   guards:
     name: Lint, format & guards
@@ -313,6 +315,11 @@ jobs:
 
       - name: Unit Tests
         run: node_modules/.bin/jest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --coverage=false
+
+      # Both runners until the last Jest file has moved (docs/testing/jest-to-vitest.md).
+      - name: Unit Tests (Vitest)
+        if: ${{ !cancelled() }}
+        run: node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Each shard has its own disposable Postgres and runs its suites one at a time.
   db-tests:

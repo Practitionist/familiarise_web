@@ -1609,8 +1609,8 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     const result = await tick(stub, resend);
 
     expect(result.sent).toBe(2);
-    // The claim, then the end of the stop on the trial's success.
-    expect(stub.stop.emailSendingStop.updateMany).toHaveBeenCalledTimes(2);
+    // The claim; the recording of the accepted send ends the stop.
+    expect(stub.stop.emailSendingStop.updateMany).toHaveBeenCalledTimes(1);
     expect(stub.stop.current()).toBeNull();
   });
 

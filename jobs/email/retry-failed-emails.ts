@@ -87,7 +87,6 @@ import { DELIVERY_UNCONFIRMED } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import {
   confirmDispatch,
-  endSendingStop,
   limitOutgrown,
   passSendingGate,
   readSendingState,
@@ -932,14 +931,13 @@ async function relayRows(
     await noteSendQuota(
       prisma,
       sent.headers,
-      "resendId" in sent ? 1 : 0,
+      { accepted: "resendId" in sent ? 1 : 0, trialUntil },
       quotaSink(ctx),
     );
     if (!("resendId" in sent)) {
       if (await settleFailedRow(ctx, row, sent, anchorSet)) return;
       continue;
     }
-    if (trialUntil) await endSendingStop(prisma, trialUntil);
     if (
       await settleEmail(prisma, row, {
         status: "SENT",
@@ -1551,11 +1549,10 @@ async function drainBatches(
     await noteSendQuota(
       prisma,
       headers,
-      failure ? 0 : messages.length,
+      { accepted: failure ? 0 : messages.length, trialUntil },
       quotaSink(ctx),
     );
     if (!failure) {
-      if (trialUntil) await endSendingStop(prisma, trialUntil);
       if (
         await settleBatch(prisma, row, {
           status: "SENT",

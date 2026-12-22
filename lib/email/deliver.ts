@@ -35,7 +35,6 @@ import {
 import {
   EmailSendingStoppedError,
   confirmDispatch,
-  endSendingStop,
   passCredentialGate,
   passSendingGate,
   releaseTrial,
@@ -1151,10 +1150,14 @@ export async function attempt(
     }
     return holdFor(staged, payload, emailType, ready.closed);
   }
-  const trial = target.trial;
   const { outcome, refused: refusedRetry } = await sendWithRetry(target);
   // Every answer may carry the quota counts; an accepted message counts without them.
-  await noteSendQuota(prisma, outcome.headers, outcome.ok ? 1 : 0, opts.report);
+  await noteSendQuota(
+    prisma,
+    outcome.headers,
+    { accepted: outcome.ok ? 1 : 0, trialUntil: target.trial.until },
+    opts.report,
+  );
   if (refusedRetry) return refusedRetry;
   if (!outcome.ok) {
     const stopAlert =
@@ -1178,7 +1181,6 @@ export async function attempt(
     };
   }
   const { data } = outcome;
-  if (trial.until) await endSendingStop(prisma, trial.until);
   const resendId = data.data?.id ?? null;
   console.log(`[email] ${emailType} sent id=${resendId ?? "unknown"}`);
   if (staged) {

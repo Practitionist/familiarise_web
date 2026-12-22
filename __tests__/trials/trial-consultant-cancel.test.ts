@@ -77,6 +77,7 @@ jest.mock("../../lib/trials/refund-bell", () => ({
   stageTrialRefundedBell: jest.fn(async () => undefined),
 }));
 jest.mock("../../lib/booking/transitions", () => ({
+  ...jest.requireActual("../../lib/booking/transitions"),
   transitionTrial: (...a: unknown[]) => transitionTrial(...(a as [])),
 }));
 jest.mock("../../lib/booking/reschedule-decline", () => ({

@@ -32,8 +32,24 @@ minimise (dayKey(s), timeOfDay(s))
 ```
 
 subject to the hard constraints — published availability, the consultant's and
-the consultee's live bookings, the per-day cap (`sessionCaps.ts`), the
+the consultee's live bookings, for a webinar or class every accepted co-host's
+published hours and live bookings, the per-day cap (`sessionCaps.ts`), the
 `sessionsPerWeek` ceiling, and the scheduling period.
+
+### A co-host narrows the candidates, not the objective
+
+For a webinar or class with an accepted co-host the walk is the same earliest-fit
+walk over the host's hours, with every half-hour some co-host has not published
+or is busy at treated as booked (`loadCohostBlockedStarts` in
+`lib/collaborators/availability.ts`). For example, a host open Tuesday 04:00 to
+09:00 and Wednesday 06:00 to 12:00, with a co-host open Wednesday 10:00 to
+14:00, gets Wednesday 10:00: the earlier host-only time is passed over. The
+co-hosts' time is read once per run, before the first search, and reused by every
+re-search; a plan with no co-host reads nothing more. The read covers today, or
+the class's first day if that is later, to the end of the search, and counts
+against the same 10 s search budget (503 `SEARCH_TIMEOUT` once spent). When too few sessions fit,
+the answer is the ordinary `SLOT_SHORTAGE` with `placeableSessions` and
+`requiredSessions`, and its sentence says shared time was searched.
 
 ### Preference scoring reorders; it never removes
 
@@ -133,6 +149,10 @@ were chosen moments earlier by the server. See the comment in
 
 ## Deprecated & Superseded Approaches
 
+- **A search that did not know the co-hosts.** The walk used the host's calendar
+  alone and the validator then refused the result, so auto-schedule answered 400
+  "One of these times is outside a co-host's available hours" on every attempt
+  while a complete shared series existed.
 - **A custom row offered on its start day only.** The day walk once matched a
   custom row to the UTC day of its `startsAt` (`matchCustomSlotToDay`) and walked
   at most 48 starts from there, so a row spanning several days offered only its
