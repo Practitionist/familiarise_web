@@ -896,6 +896,8 @@ Nothing is renamed. A class checkout body gains one required key, and the class 
 
 ### 6.28 A draft class or webinar holds its host's time (`fix/draft-class-holds-time`)
 
+### 6.29 A draft class or webinar holds its host's time (`fix/draft-class-holds-time`)
+
 Nothing is renamed and nothing is removed. The grid read counts one more kind of busy time, and a detail viewer's booking entry gains one optional key.
 
 | Route or reader                                                               | Dir | Old                                                                | New                                                                                                                                                                           |
