@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AppointmentsType, PaymentGateway } from "@prisma/client";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { GST_STATE_OPTIONS } from "@/lib/compliance/state-codes";
+import { idSchema } from "@/schemas/common/id";
 
 /**
  * The 2-digit GST state codes that actually exist, derived from the same map
@@ -116,12 +117,12 @@ const classSessionsShownSchema = z
 export const checkoutSchema = z
   .object({
     appointmentType: appointmentTypeSchema,
-    planId: z.string().min(1),
-    eventId: z.string().optional(),
+    planId: idSchema,
+    eventId: idSchema.optional(),
     startsAt: z.string().datetime().optional(),
     endsAt: z.string().datetime().optional(),
-    availabilityWindowWeeklyId: z.string().optional(),
-    availabilityWindowCustomId: z.string().optional(),
+    availabilityWindowWeeklyId: idSchema.optional(),
+    availabilityWindowCustomId: idSchema.optional(),
     schedulingPeriodStartsAt: z.string().datetime().optional(),
     schedulingPeriodEndsAt: z.string().datetime().optional(),
     discountCode: z.string().optional(),
@@ -151,10 +152,10 @@ export const checkoutSchema = z
     //   LICENSE   → covered by an active LICENSED_SEAT ProgramAssignment.
     //   INVOICE   → deferred billing; line item lands on next invoice.
     //   PROJECT   → reserved for v2.
-    organizationId: z.string().optional(),
+    organizationId: idSchema.optional(),
     // #1743 — optional renewal link to an APPROVED or COMPLETED subscription
     // for the same plan and consultee.
-    renewsSubscriptionId: z.string().optional(),
+    renewsSubscriptionId: idSchema.optional(),
     // The class session numbers the checkout page showed the buyer; the seat
     // is sold exactly these or the checkout is refused. Required for a class.
     classSessionsShown: classSessionsShownSchema.optional(),
