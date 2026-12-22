@@ -16,6 +16,7 @@ import {
 } from "@/scripts/payments/reconcile-standalone-purchases";
 import { handleDigitalProductPurchaseFailure } from "@/lib/payments/webhooks/digital-product-purchase";
 import { reportSentryError } from "@/lib/observability/report";
+import { buyerPurchaseStatus } from "@/lib/digital-products/purchase-status";
 
 type RouteParams = { params: Promise<{ purchaseId: string }> };
 
@@ -63,10 +64,15 @@ export async function POST(_request: Request, { params }: RouteParams) {
   }
   const current = await prisma.digitalProductPurchase.findUnique({
     where: { id: purchaseId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, gatewayOrderId: true },
   });
   return NextResponse.json(
-    { data: current },
+    {
+      data: current && {
+        id: current.id,
+        status: await buyerPurchaseStatus(prisma, current),
+      },
+    },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

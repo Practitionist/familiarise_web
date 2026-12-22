@@ -287,8 +287,13 @@ export default function RazorpayCheckout({
       if (isOutcomeUnknown(refusal)) return unknownOutcome();
       const refused = refusalTypeSchema.safeParse(refusal.body);
       const errorType = refused.success ? refused.data.errorType : undefined;
-      // That attempt is over (its seat or order was released); the next press starts a new one.
-      if (errorType === "IDEMPOTENT_REPLAY_TERMINAL") attemptKey.forget();
+      // That attempt is over (released, failed or past its gateway deadline); the next press starts a new one.
+      if (
+        errorType === "IDEMPOTENT_REPLAY_TERMINAL" ||
+        errorType === "CHECKOUT_HOLD_EXPIRED"
+      ) {
+        attemptKey.forget();
+      }
       onPaymentError({
         description: refusal.message,
         // #1583 E-P1-03 — the route's TYPED refusal when it sent one
@@ -370,6 +375,8 @@ export default function RazorpayCheckout({
         `/api/checkout/pending/${encodeURIComponent(paymentId)}`,
         { method: "DELETE" },
       );
+      // Only a confirmed release ends the attempt; any other answer keeps the key, so the next press replays the hold.
+      if (response.ok) attemptKey.forget();
       toast(
         response.ok
           ? {
