@@ -154,6 +154,21 @@ it.each([
   expect(existsSync(`${runsFile()}.calls`)).toBe(false);
 });
 
+// Jest runs suites side by side, so a step run from a test must not use a shared path.
+it("keeps a step's scratch file inside the repository it runs in", () => {
+  repo.commit("lib/a.ts");
+  runStep("pick", repo.dir, { EVENT: "push", BEFORE: "", RELEASE: "false" });
+  const before = repo.git("rev-parse", "HEAD");
+  repo.commit("lib/b.ts");
+  runStep("pick", repo.dir, {
+    EVENT: "push",
+    BEFORE: before,
+    RELEASE: "false",
+  });
+
+  expect(existsSync(path.join(repo.dir, ".git", "all.z"))).toBe(true);
+});
+
 it("hands every comparing step that base, not the previous tip", () => {
   const befores = ciYaml().match(/^ +BEFORE: .+$/gm) ?? [];
 

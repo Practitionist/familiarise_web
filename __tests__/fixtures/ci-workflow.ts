@@ -44,7 +44,10 @@ export function throwawayRepo() {
   return { dir, git, commit };
 }
 
-/** Runs a step's script in `cwd` and returns what it wrote to GITHUB_OUTPUT. */
+/**
+ * Runs a step's script in the repository `cwd` and returns what it wrote to GITHUB_OUTPUT.
+ * The runner's `/tmp` becomes the repository's own, because suites run side by side.
+ */
 export function runStep(
   id: string,
   cwd: string,
@@ -52,7 +55,8 @@ export function runStep(
 ): string {
   const output = path.join(cwd, ".git", `output-${id}`);
   writeFileSync(output, "");
-  execFileSync("bash", ["-e", "-c", stepScript(id)], {
+  const script = stepScript(id).replaceAll("/tmp/", `${cwd}/.git/`);
+  execFileSync("bash", ["-e", "-c", script], {
     cwd,
     env: { ...process.env, ...env, GITHUB_OUTPUT: output },
   });
