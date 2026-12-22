@@ -6,9 +6,7 @@
 
 - [Channel Types](#channel-types)
 - [Channel ID Conventions](#channel-id-conventions)
-- [Creating Channels](#creating-channels)
-- [Member Management](#member-management)
-- [Channel Creation Flow](#channel-creation-flow)
+- [Who Writes Channels and Members](#who-writes-channels-and-members)
 - [Code Examples](#code-examples)
 - [Appointment Chat Sheet and Booking Tag](#appointment-chat-sheet-and-booking-tag)
 - [Best Practices](#best-practices)
@@ -126,16 +124,6 @@ channel with both members.
 **There is no `consultation-<id>` or `subscription-<id>` channel.** Both reuse
 the pair's DM above.
 
-This section used to document two separate formats with their own member lists.
-They never worked. `createConsultationChannel` minted a DM and always had; the
-`consultation-` id existed only in this document and in a reconciler blocklist.
-Worse, `syncUserEventChannels` built its expected set from webinars, classes and
-DMs while treating both prefixes as MANAGED — so any channel that _did_ carry
-one was classified stale and the buyer was removed from it on their very next
-dashboard load. The current architecture eliminated the separate channel type outright: the
-pair already has a thread, and removing the second one removed a contradiction
-rather than a feature.
-
 `CONSULTATION_PREFIX` and `SUBSCRIPTION_PREFIX` remain exported from
 `lib/stream-channel-ids.ts` so `getChannelTypeFromId` can still resolve rows
 created before the change. They are deliberately absent from
@@ -170,373 +158,60 @@ consultant.
 
 ### Who may open one
 
-A DM requires that the two people have transacted. `canDirectMessage`
-(`lib/stream/dm-eligibility.ts`) is the only implementation of that rule:
+A DM requires that the two people have transacted, in the channel's scope.
+`desiredChatChannelStates` (`lib/stream/chat-channel/desired-state.ts`) decides
+it for the reconciler, and `canDirectMessage` (`lib/stream/dm-eligibility.ts`)
+for the open route, from the same rules:
 
-- a `Consultation` or `Subscription` in `APPROVED`,
-  `APPROVED_PENDING_PAYMENT`, `SCHEDULED` or `COMPLETED`, in either direction;
-- or a shared, non-deleted `AppointmentOccurrence`.
+- a consultation or subscription in `APPROVED` or `COMPLETED`
+  (`DM_ELIGIBLE_STATUSES`), not a trial and not a refunded seat;
+- or a paid, confirmed free or sponsored seat (`paidParticipant()`) on a
+  `SCHEDULED` or `COMPLETED` webinar or class, with its host or an accepted
+  presenter. A seat an organisation paid for counts only while the buyer stays
+  in that organisation, and scopes the DM to it when the plan has none.
 
-Permanent once established — a lapsed subscription still leaves the thread
-open. `DM_ELIGIBLE_STATUSES` is shared by the gate, the two search routes, and
-`getDmPairsForUser`. **Those must move together**: the reconciler removes users
-from any managed DM channel absent from the expected set it builds from that
-constant, so narrowing it evicts people from live conversations.
+When every booking of the pair has ended, both people leave the DM; the history
+stays until the 180-day deletion and both return on a new booking. The DM goes
+read-only 30 days after the pair's last session (an active subscription keeps it
+open until its paid period ends plus 30 days).
 
-### Webinars
+### Webinars and classes
 
-**Format**: `webinar-{webinarId}` · **Stream type**: `team`
+**Format**: `webinar-{webinarId}` / `class-{classId}` · **Stream type**: `team`
 
-```typescript
-{
-  channelType: "team",
-  channelId: `webinar-${webinarId}`,
-  channelName: webinar.webinarPlan.title,
-  members: [consultantUserId, ...participantIds],
-  createdById: consultantUserId,
-  additionalData: { webinar_id: webinarId }
-}
-```
-
-Members come from `appointment.appointmentOccurrences[].user`, deduplicated — a
-webinar's registrants are connected to every one of its slots, so the same id
-appears once per slot. The host is added separately and is always a member.
-
-### Classes
-
-**Format**: `class-{classId}` · **Stream type**: `team`
-
-Identical in shape; the roster walks `class.appointments[].appointmentOccurrences[].user`.
+Members: the host (`channel_moderator`), every `ACCEPTED` collaborator
+(`channel_moderator` for co-host, co-instructor and moderator roles) and every
+learner whose seat passes `paidParticipant()`. Platform staff may stay but are
+never added. The chat goes read-only 7 days after the last live session and is
+deleted 180 days after it.
 
 ### Collaborators
 
 **Format**: `collab-{webinar|class}-{planId}` · **Stream type**: `messaging`
 
-Host plus `ACCEPTED` collaborators, reconciled two-way against the collaborator
-list on every accept.
-
-### Event channel lifecycle
-
-`jobs/stream/expire-event-channels.ts` freezes a webinar or class channel 7 days
-after its last session ends (readable, not writable) and hard-deletes it at the
-org's `streamRecordingRetentionDays`, default 90. DM channels are deliberately
-excluded: the pair's thread outlives any single booking.
-
-## Creating Channels
-
-### Server-Side Pattern (Recommended)
-
-All channel creation operations are performed server-side using Stream's Node SDK.
-
-**Why Server-Side?**
-
-- Secure API secret management
-- Atomic member addition during creation
-- Centralized error handling
-- Consistent validation
-- Database transaction support
-
-### Generic Channel Creation
-
-**File**: `actions/stream/chat/channel.action.ts`
-
-```typescript
-export async function createChannel({
-  channelType,
-  channelId,
-  channelName,
-  members,
-  createdById,
-  additionalData = {},
-}: {
-  channelType: "messaging" | "team";
-  channelId: string;
-  channelName?: string;
-  members: string[];
-  createdById: string;
-  additionalData?: Record<string, any>;
-}) {
-  if (!apiKey || !apiSecret) {
-    throw new Error("Stream API keys not configured");
-  }
-
-  const serverClient = StreamChat.getInstance(apiKey, apiSecret);
-
-  // Ensure creator is always included in members list
-  const allMembers = Array.from(new Set([createdById, ...members]));
-  console.log(
-    `Creating ${channelType} channel ${channelId} with ${allMembers.length} members`,
-  );
-
-  // Create the channel with members atomically
-  const channel = serverClient.channel(channelType, channelId, {
-    name: channelName,
-    created_by_id: createdById,
-    members: allMembers,
-    ...additionalData,
-  });
-
-  await channel.create();
-  console.log(`Channel ${channelId} created successfully`);
-
-  // Verify membership was established
-  const channelData = await channel.query();
-  const actualMembers = Object.keys(channelData.members || {});
-  console.log(`Channel ${channelId} actual members:`, actualMembers);
-
-  return { channelId, members: actualMembers, channelData };
-}
-```
-
-**Key Features**:
-
-- Deduplicates members (creator + specified members)
-- Atomic creation with members
-- Post-creation verification
-- Comprehensive logging
-
-### Specialized Channel Creators
-
-#### Direct Message Channel
-
-```typescript
-export async function createDirectMessageChannel(
-  currentUserId: string,
-  targetUserId: string,
-  // Context this conversation belongs to. Omitted or null means personal, and
-  // the channel then carries no org tag. Every caller must pass the same value
-  // the reconciler will later derive, or the two compute different ids.
-  organizationId?: string | null,
-) {
-  const channelId = getDmChannelId(currentUserId, targetUserId, organizationId);
-
-  return createChannel({
-    channelType: "messaging",
-    channelId,
-    members: [currentUserId, targetUserId],
-    createdById: currentUserId,
-  });
-}
-```
-
-#### Webinar Channel
-
-```typescript
-export async function createWebinarChannel(webinarId: string) {
-  const webinar = await prisma.webinar.findUnique({
-    where: { id: webinarId },
-    include: {
-      webinarPlan: {
-        include: {
-          consultantProfile: { include: { user: true } },
-        },
-      },
-      appointment: {
-        include: {
-          appointmentOccurrences: { include: { user: true } },
-        },
-      },
-    },
-  });
-
-  if (!webinar) {
-    throw new Error("Webinar not found");
-  }
-
-  const consultantUserId = webinar.webinarPlan.consultantProfile?.user?.id;
-  if (!consultantUserId) {
-    throw new Error("Consultant not found for webinar");
-  }
-
-  // Members are everyone connected to the webinar's session slots.
-  const appointmentParticipantIds =
-    webinar.appointment?.appointmentOccurrences?.flatMap((slot) =>
-      slot.user.map((user) => user.id),
-    ) || [];
-
-  const allParticipantIds = Array.from(new Set(appointmentParticipantIds));
-
-  console.log(
-    `Webinar ${webinarId} participants: ${allParticipantIds.length} unique`,
-  );
-
-  return createChannel({
-    channelType: "team",
-    channelId: `webinar-${webinarId}`,
-    channelName: webinar.webinarPlan.title,
-    members: [consultantUserId, ...allParticipantIds],
-    createdById: consultantUserId,
-    additionalData: { webinar_id: webinarId },
-  });
-}
-```
-
----
-
-## Member Management
-
-### Adding Members
-
-**Server-Side**: `actions/stream/chat/channel.action.ts`
-
-```typescript
-export async function addMemberToChannel(channelId: string, userId: string) {
-  if (!apiKey || !apiSecret) {
-    throw new Error("Stream API keys not configured");
-  }
-  if (!channelId || !userId) {
-    throw new Error("Channel ID and User ID are required");
-  }
-
-  const serverClient = StreamChat.getInstance(apiKey, apiSecret);
-
-  // Infer channel type from ID pattern
-  const channelType =
-    channelId.startsWith("consultation-") ||
-    channelId.startsWith("subscription-")
-      ? "messaging"
-      : "team";
-
-  console.log(`Adding member ${userId} to ${channelType} channel ${channelId}`);
-
-  try {
-    const channel = serverClient.channel(channelType, channelId);
-
-    // Ensure channel exists before adding members
-    await channel.create(); // No-op if exists
-
-    const response = await channel.addMembers([userId]);
-    console.log(`Successfully added member ${userId} to channel ${channelId}`);
-
-    return { success: true, response };
-  } catch (error) {
-    console.error(
-      `Error adding member ${userId} to channel ${channelId}:`,
-      error,
-    );
-    throw error;
-  }
-}
-```
-
-### Removing Members
-
-```typescript
-const channel = serverClient.channel(channelType, channelId);
-await channel.removeMembers([userId]);
-```
-
-### Permission Management
-
-Stream Chat uses role-based permissions:
-
-**Default Roles**:
-
-- `owner` - Full control over channel
-- `moderator` - Can moderate content and members
-- `member` - Can send and receive messages
-- `guest` - Limited read-only access
-
-**Assigning Roles**:
-
-```typescript
-await channel.addMembers([{ user_id: userId, role: "moderator" }]);
-```
-
----
-
-## Channel Creation Flow
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant SA as Server Action
-    participant DB as Database
-    participant Stream as Stream API
-    participant User as Stream Users
-
-    C->>SA: createWebinarChannel(webinarId)
-    SA->>DB: Query webinar with participants
-    DB-->>SA: Webinar data + participants
-
-    Note over SA: Collect participant IDs<br/>from the event's session slots
-    Note over SA: Deduplicate IDs
-
-    SA->>Stream: channel.create({ · type: "team", · id: "webinar-{id}", · members: [...] · })
-
-    Note over Stream: Validate members exist
-
-    alt Members don't exist
-        Stream-->>SA: Error: User not found
-        SA->>SA: upsertUsersToStream(userIds)
-        SA->>Stream: Retry channel.create()
-    end
-
-    Stream->>Stream: Create channel atomically · with all members
-    Stream-->>SA: Channel created
-
-    SA->>Stream: channel.query()
-    Stream-->>SA: Channel data + member list
-
-    Note over SA: Verify membership count
-
-    SA-->>C: { channelId, members, channelData }
-
-    Note over C: Channel ready for use
-```
-
-**Flow Steps**:
-
-1. **Client Request**: Client calls server action with entity ID
-2. **Database Query**: Fetch entity data with all participants
-3. **Member Collection**: Gather IDs from the event's session slots
-4. **Deduplication**: Remove duplicate participant IDs
-5. **Channel Creation**: Atomically create channel with members
-6. **Error Handling**: If users don't exist, upsert and retry
-7. **Verification**: Query channel to verify member count
-8. **Response**: Return channel details to client
-
----
+The host and `ACCEPTED` collaborators are members. An active owner, maintainer
+or manager of the plan's organisation may enter when they open it, and is kept
+while that role holds. It is created when the plan's first collaborator accepts
+or when someone allowed in opens it, even with only the host; it goes read-only
+7 days after the plan's last session and reopens when a new one is scheduled.
+
+## Who Writes Channels and Members
+
+One job writes managed chats: `reconcile-chat-channels`
+(`lib/stream/chat-channel/reconcile.ts`). It creates the channel, adds and
+removes members, sets channel roles, freezes, unfreezes and deletes, always from
+the state `desiredChatChannelStates` reads from Postgres. A request that changes
+access writes a dirty mark in its own transaction and calls `scheduleChatPass`
+after the commit; the open route (`POST /api/stream/channels/open`) calls
+`openChatChannel`, which admits the caller from the state the write itself
+reads and answers success only when the channel exists. Full rules:
+[the channel lifecycle](./17-channel-lifecycle.md).
+
+`addMemberToChannel` (`actions/stream/chat/member.action.ts`) refuses every add
+to a managed channel, staff included (`DERIVED_CHANNEL_MEMBERSHIP`), before any
+Stream call. It adds only to a staff custom channel, for its creator or staff.
 
 ## Code Examples
-
-### Complete Consultation Channel Setup
-
-```typescript
-// Server action
-export async function createConsultationChannel(consultationId: string) {
-  const consultation = await prisma.consultation.findUnique({
-    where: { id: consultationId },
-    include: {
-      consultationPlan: {
-        include: {
-          consultantProfile: { include: { user: true } },
-        },
-      },
-      requestedBy: { include: { user: true } },
-    },
-  });
-
-  if (!consultation) {
-    throw new Error("Consultation not found");
-  }
-
-  const consultantId = consultation.consultationPlan.consultantProfile.user.id;
-  const consulteeId = consultation.requestedBy.user.id;
-
-  if (!consultantId || !consulteeId) {
-    throw new Error("Consultant or consultee not found");
-  }
-
-  return createChannel({
-    channelType: "messaging",
-    channelId: `consultation-${consultationId}`,
-    members: [consultantId, consulteeId],
-    createdById: consultantId,
-    additionalData: { consultation_id: consultationId },
-  });
-}
-```
 
 ### Client-Side Channel Access
 
@@ -670,47 +345,14 @@ For a `webinar-` or `class-` channel, `CustomChannelHeader` shows the title and 
 
 ## Best Practices
 
-### 1. Always Use Server-Side Creation
+### 1. Never Write Membership Outside the Reconciler
 
-**Good**:
+Write a dirty mark (`markChatDirty(tx, marks)`) in the transaction that changes
+access and let the reconciler apply it. A channel create, member add or freeze
+from a request, a payment step, a login sync or another job is a second writer
+that the next reconcile undoes.
 
-```typescript
-// Server action
-export async function createChannel(...) {
-  const serverClient = StreamChat.getInstance(apiKey, apiSecret);
-  // Create channel
-}
-```
-
-**Bad**:
-
-```typescript
-// Client component - NEVER do this!
-const channel = client.channel("messaging", channelId);
-await channel.create(); // API secret exposed!
-```
-
-### 2. Atomic Member Addition
-
-**Good**:
-
-```typescript
-// Add members during creation
-const channel = serverClient.channel(channelType, channelId, {
-  members: allMembers, // Atomic
-});
-await channel.create();
-```
-
-**Bad**:
-
-```typescript
-// Create then add members separately - race condition!
-await channel.create();
-await channel.addMembers(members); // Separate operation
-```
-
-### 3. Consistent ID Formatting
+### 2. Consistent ID Formatting
 
 **Good** — one helper owns the derivation, so every call site agrees:
 
@@ -737,60 +379,6 @@ const channelId = [userId1, userId2]
 
 This second form looks correct and has already shipped once. See the note under
 [Direct Messages](#direct-messages) for what it cost.
-
-### 4. Proper Error Handling
-
-**Good**:
-
-```typescript
-try {
-  await createChannel({ ... });
-  console.log("Channel created successfully");
-} catch (error) {
-  console.error("Channel creation failed:", error);
-  // Handle specific error types
-  if (error.code === 16) {
-    // Channel already exists
-  }
-}
-```
-
-### 5. Verify Membership
-
-**Good**:
-
-```typescript
-await channel.create();
-const channelData = await channel.query();
-const actualMembers = Object.keys(channelData.members || {});
-console.log(`Expected: ${members.length}, Actual: ${actualMembers.length}`);
-```
-
-### 6. Deduplicate Members
-
-**Good**:
-
-```typescript
-const allMembers = Array.from(new Set([createdById, ...members]));
-```
-
-**Bad**:
-
-```typescript
-const allMembers = [createdById, ...members]; // Possible duplicates
-```
-
-### 7. Use Meaningful Custom Data
-
-**Good**:
-
-```typescript
-additionalData: {
-  webinar_id: webinarId,
-  event_type: "live_session",
-  starts_at: webinar.startTime.toISOString(),
-}
-```
 
 ---
 
@@ -829,6 +417,7 @@ The window is the 30-minute slot that contains the event's `created_at`, so a re
 - **Channels Listed Above Conversations**: The sidebar used to show event channels first, so the only DM could sit below several empty ones. Conversations now lead and pinned chats lead within each list.
 - **Leaving a 1:1 to Tidy the List, and Relying on `create()` to Re-Add**: There is no leave or delete for a 1:1; "Remove from list" hides it per user. `create()` does not add members to an existing channel, so a person who had left was sent to a channel they were not in. `/open` now re-adds both people.
 - **A Pin Change Kept Only in the Browser's Order**: The sidebar used to reorder a pinned or unpinned row locally and leave the paging offset alone, so an unpin or hide shifted a row behind the offset and "Load more" never showed it. Superseded by `rebaseList`.
+- **Per-call channel creators and member writers** (`createChannel` and its webinar, class, consultation, subscription and collaborator variants, `addMemberToChannel` for staff on managed chats, the dashboard sync and the expiry job): each held its own reading of who belongs. Superseded by the `ChatChannel` table and its one reconciler.
 - **Unmoderated Consultant-Consultee Threads**: Superseded by explicit `channel_moderator` assignment to `dm_consultant_user_id` at channel creation.
 
 ---

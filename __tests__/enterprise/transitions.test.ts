@@ -42,7 +42,13 @@ function mockTx(count: number) {
       contract: { updateMany },
       program: { updateMany },
       programAssignment: { updateMany },
-      orgMembership: { updateMany },
+      orgMembership: {
+        updateMany,
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ organizationId: "org-1", userId: "u-1" }),
+      },
+      chatChannelDirtyMark: { createMany: jest.fn() },
       organizationInvoice: { updateMany },
       purchaseOrder: { updateMany },
       organizationPayoutAccount: { updateMany },

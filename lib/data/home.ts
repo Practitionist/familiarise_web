@@ -96,7 +96,22 @@ export const getHomeExperts = unstable_cache(
   { revalidate: 3600, tags: ["experts", "home"] },
 );
 
-/** Selected reviews for the landing page: 4 stars and up, newest first; every review is on the expert's profile. */
+/** A review with words of its own: a quote is never shown for one that has none. */
+const WITH_TEXT = {
+  AND: [
+    { reviewDescription: { not: null } },
+    { reviewDescription: { not: "" } },
+  ],
+};
+
+/** Drops a review whose text is only spaces, which the query cannot tell from words. */
+function quotable<T extends { reviewDescription: string | null }>(
+  reviews: T[],
+): T[] {
+  return reviews.filter((r) => r.reviewDescription?.trim());
+}
+
+/** Selected reviews for the landing page: 4 stars and up with text, newest first; every review is on the expert's profile. */
 export const getHomeReviews = unstable_cache(
   async () => {
     const reviews = await prisma.expertReview.findMany({
@@ -107,6 +122,7 @@ export const getHomeReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
+        ...WITH_TEXT,
       },
       take: 20,
       // #1300 — the allowlist, not a bare `include`: these rows are cached for an
@@ -115,9 +131,9 @@ export const getHomeReviews = unstable_cache(
       select: publicReviewSelect,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
-    return toPlain(sanitisePublicReviews(reviews));
+    return toPlain(sanitisePublicReviews(quotable(reviews)));
   },
-  ["home-reviews", "v3"],
+  ["home-reviews", "v5"],
   { revalidate: 3600, tags: ["reviews", "home"] },
 );
 
@@ -130,16 +146,13 @@ export const getFeaturedReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
-        AND: [
-          { reviewDescription: { not: null } },
-          { reviewDescription: { not: "" } },
-        ],
+        ...WITH_TEXT,
       },
       take: 5,
       select: publicReviewSelect,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
-    return toPlain(sanitisePublicReviews(reviews));
+    return toPlain(sanitisePublicReviews(quotable(reviews)));
   },
   ["featured-reviews", "v3"],
   { revalidate: 3600, tags: ["reviews"] },

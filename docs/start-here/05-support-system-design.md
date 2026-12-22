@@ -354,7 +354,7 @@ flowchart LR
 | "My refund still hasn't arrived."                                         | Finance, support                | A refund still failing after 72 hours opens a customer-visible case on its own.                                                                                                                                                                                                                                                                                                                                                                                                         | Planned, [#2563](https://github.com/Practitionist/familiarise_web/issues/2563)                                                                                            |
 | "Give me extra sessions instead of money."                                | Booking, support                | Staff grant a no-money remedy from the case ("add N sessions" or "add up to 4 weeks"), logged and visible to both sides; the same mechanism as the plan-end extra-weeks choice.                                                                                                                                                                                                                                                                                                         | Planned, [#2563](https://github.com/Practitionist/familiarise_web/issues/2563), [#2561](https://github.com/Practitionist/familiarise_web/issues/2561)                     |
 | A money action above ₹25,000 by the one ADMIN                             | Back office, finance            | Built: no second-admin proposal; the ADMIN acts with step-up sign-in, a typed confirm and the ops log. Planned: a daily digest lists actions over ₹10,000, and STAFF caps become ₹5,000 per payment and ₹30,000 per rolling 24 hours.                                                                                                                                                                                                                                                   | Planned, [#2572](https://github.com/Practitionist/familiarise_web/issues/2572) (multi-admin later: [#2573](https://github.com/Practitionist/familiarise_web/issues/2573)) |
-| "Delete my data" or "send me my data"                                     | Compliance (DPDP)               | Support data is in the DPDP export and is scrubbed on erasure. Evidence is purged 180 days after closure unless held.                                                                                                                                                                                                                                                                                                                                                                   | Live                                                                                                                                                                      |
+| "Delete my data" or "send me my data"                                     | Compliance (DPDP)               | Support data is in the DPDP export and is scrubbed on erasure. Files are purged 1 year and text 3 years after closure unless held.                                                                                                                                                                                                                                                                                                                                                      | Live                                                                                                                                                                      |
 | Platform in maintenance                                                   | Maintenance                     | In `DEGRADED`, intake and messaging stay open while money doors refuse. In `OFFLINE`, every support route is closed.                                                                                                                                                                                                                                                                                                                                                                    | Live                                                                                                                                                                      |
 
 ## 9. Chat access, transcripts and intervention
@@ -441,7 +441,7 @@ flowchart TD
   T["Ticker every 30 min<br/>limit 20, cron lease"] --> A1["1. SLA warn and breach notices<br/>deduped per case and level"]
   A1 --> A2["2. Auto-close RESOLVED after 28 days<br/>releases holds, ends chat grants"]
   A2 --> A3["3. Problem cascade<br/>cap 10 incidents"]
-  A3 --> A4["4. Evidence purge after 180 days<br/>cap 5 cases"]
+  A3 --> A4["4. Evidence purge: files 1 year, text 3 years<br/>cap 5 cases"]
   A4 --> A5["5. Chat-access backstop<br/>cap 10: expire, leave, rejoin, notice"]
   A5 --> A6["6. Dispute deadline alerts<br/>T-72 h, T-24 h, page under 12 h"]
   A6 --> A7["7. Moderation deadline bells"]
@@ -480,7 +480,7 @@ sequenceDiagram
 
 Support data is part of the DPDP export: a user's own cases (cases filed about them by an organisation appear as summaries), their messages without staff notes, evidence requests addressed to them, attachment metadata, ratings and, with the chat-intervention change, staff chat-access grants on cases where the user is a party: only once that grant's "we reviewed messages" notice was released, never when any grant on the case was withheld, and never with the operator's identity or any chat content; a party who did not file the case sees neither the basis nor the case reference (`readSupportExport()`). On erasure, `scrubSupportPiiTx()` replaces the user's case text, messages and evidence answers with "[erased]" and renames their attachments; confirmed files stay for the evidence purge, their unconfirmed uploads are tombstoned, and an erased person gets no new upload. Decisions stay, because they are immutable records.
 
-Evidence does not live forever. **180 days** after a case closes, the sweep deletes its attachment files and scrubs its free text, one case per transaction, at most five cases per run (`purgeExpiredSupportEvidence()`). The clock runs from the latest close across the case and any appeal of its decisions. The case skeleton, the decisions, the refund recommendations and the money links are kept, and an `EVIDENCE_PURGED` event records how many files went.
+Evidence does not live forever. **1 year** after a case closes, the sweep deletes its attachment files; **3 years** after, it scrubs its free text. A stage is due while its content is still there, so files and text added after a reopen follow the same periods from the next close; one case per transaction, at most five cases per run (`purgeExpiredSupportEvidence()`). The clock runs from the latest close across the case and any appeal of its decisions. The case skeleton, the decisions, the refund recommendations and the money links are kept, and an `EVIDENCE_PURGED` event records the stage and how many files went.
 
 ```mermaid
 sequenceDiagram
@@ -491,7 +491,7 @@ sequenceDiagram
   participant AD as ADMIN
   AD->>DB: PATCH legalHold on or off, LEGAL_HOLD_CHANGED event
   SW->>DB: list live chargebacks, purge nothing if 2,000 or more
-  SW->>DB: candidates closed 180 days ago with appeals closed too, no legal hold, no live chargeback, not purged
+  SW->>DB: candidates closed 3 years (text) or 1 year (files) ago with appeals closed too, no legal hold, no live chargeback, stage not done
   loop at most 5 cases
     SW->>DB: lock the case row, re-check eligibility
     SW->>SB: delete files in batches of 100
@@ -528,7 +528,7 @@ A purge is blocked by a **legal hold**, which only an ADMIN can place or lift, e
 | One Familiarise Support seat per channel, one live read per operator per case.                  | Indexes `support_chat_one_live_intervention_per_channel` and `support_chat_one_live_read_per_operator`                |
 | No transcript page is served without an audit record.                                           | Strict `SystemEvent` written before the page returns in `readTranscriptPage()`                                        |
 | Notifications are sent only for committed changes, and never lost.                              | Staged in `NotificationOutbox` inside the business transaction, sent after commit                                     |
-| Evidence is purged 180 days after closure unless held.                                          | `purgeExpiredSupportEvidence()` in the sweep                                                                          |
+| Files go 1 year, text 3 years after closure unless held.                                        | `purgeExpiredSupportEvidence()` in the sweep                                                                          |
 
 Case events, messages, recommendations and `OpsActionLog` rows are append-only by convention, not by a database trigger. The purge and erasure scrubs legitimately rewrite event notes and message text.
 
@@ -569,14 +569,15 @@ Charlotte holds a seat in Grace's four-session class, paid ₹4,720 (472,000 pai
 
 **What if?** If Michael had ticked "release seat", Charlotte's participant row would be marked `REFUNDED`, which frees her roster place, but the remaining sessions would not be cancelled. To cancel the rest of the class with its policy refund, staff use **Cancel booking** on the booking's Ops panel, which applies the same staff caps.
 
-### 14.4 The 180-day purge, a legal hold and an appeal
+### 14.4 The evidence purge, a legal hold and an appeal
 
 Case `FAM-2026-000412` from 14.1 was closed by the sweep on Sat 14 Nov 2026.
 
-1. **Thu 13 May 2027**, 180 days later, the case becomes eligible. On the next sweep run (at most five cases per run) the purge locks the row, deletes Hannah's uploaded files from `support-attachments`, replaces the title with "Support request", replaces Daniel's description, the messages, the evidence prompt and Hannah's answer with "[deleted after the retention period]", and writes `EVIDENCE_PURGED` with the file count.
-2. What remains: the case skeleton, Maria's `REFUND_APPROVED` decision and its explanation, the ₹4,000 recommendation, the refund, the credit note and the ledger entries.
+1. **Sun 14 Nov 2027**, a year later, the files become eligible. On the next sweep run (at most five cases per run) the purge locks the row, deletes Hannah's uploaded files from `support-attachments`, tombstones and renames their rows, and writes `EVIDENCE_PURGED` with `fromValue` FILES and the file count. The text stays.
+2. **Wed 14 Nov 2029**, three years after the close, the text becomes eligible. The purge replaces the title with "Support request", replaces Daniel's description, the messages, the evidence prompt and Hannah's answer with "[deleted after the retention period]", and writes `EVIDENCE_PURGED` with `fromValue` TEXT.
+3. What remains: the case skeleton, Maria's `REFUND_APPROVED` decision and its explanation, the ₹4,000 recommendation, the refund, the credit note and the ledger entries.
 
-**What if?** If Priya (ADMIN) had placed a legal hold on Sat 1 May 2027, the purge skips the case until the hold is lifted; lifting it on Sun 1 Aug 2027 lets the next run purge it. If Hannah had appealed the decision and the appeal case closed on Mon 30 Nov 2026, the clock runs from that later close, so the purge waits until Sat 29 May 2027. If Daniel's bank had a chargeback still live on the payment, the purge skips the case until the dispute ends.
+**What if?** If Priya (ADMIN) had placed a legal hold on Mon 1 Nov 2027, the purge skips the case until the hold is lifted; lifting it on Tue 1 Feb 2028 lets the next run delete the files. If Hannah had appealed the decision and the appeal case closed on Mon 30 Nov 2026, the clock runs from that later close, so the files wait until Tue 30 Nov 2027 and the text until Fri 30 Nov 2029. If Daniel's bank had a chargeback still live on the payment, the purge skips the case until the dispute ends.
 
 ### 14.5 A scam report with a visible intervention
 

@@ -56,9 +56,6 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: jest.fn(async () => null),
   eventMutationLimiter: {},
 }));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
 jest.mock("../../utils/appointmentlock", () => ({
   APPROVAL_LOCK_TTL_MS: 1,
   ApprovalLockLostError: class extends Error {},

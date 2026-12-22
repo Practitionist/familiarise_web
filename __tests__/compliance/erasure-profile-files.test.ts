@@ -268,7 +268,7 @@ const fileModels: Impl = {
   },
 };
 
-const tx = client("tx", fileModels);
+const tx = client("tx", fileModels, { $queryRaw: async () => [] });
 const db = client(
   "db",
   {
