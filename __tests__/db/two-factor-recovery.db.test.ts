@@ -1,7 +1,7 @@
 /**
  * Second-factor recovery by email link, on a real Better Auth instance and
  * real Postgres: who gets a link at the sign-in prompt, what using it clears
- * and keeps, and when it is refused. Mail, ops chat and the Upstash limiter
+ * and keeps, and when it is refused. The link mail, rendering, ops chat and the Upstash limiter
  * are the only stubs.
  */
 const mockSendLink = jest.fn();
@@ -18,6 +18,12 @@ jest.mock("../../lib/auth/security-email", () => ({
     "../../lib/auth/security-email",
   ),
   sendSecurityEventEmail: (...a: unknown[]) => mockAccountNotice(...a),
+}));
+jest.mock("../../lib/email/render", () => ({
+  renderEmail: async (element: unknown) => {
+    const { renderToStaticMarkup } = jest.requireActual("react-dom/server");
+    return { html: renderToStaticMarkup(element), text: "" };
+  },
 }));
 jest.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...a: unknown[]) => mockOpsChat(...a),
