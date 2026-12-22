@@ -78,7 +78,9 @@ import { SUPPORT_EMAIL } from "@/lib/company";
 import { runEmailRetryTick } from "@/jobs/email/retry-failed-emails";
 import {
   sendContactInquiryEmail,
-  sendNewsletterWelcomeEmail,
+  attemptStagedEmail,
+  prepareNewsletterWelcomeEmail,
+  stageNewsletterWelcomeEmail,
 } from "@/lib/email";
 import {
   attempt,
@@ -1251,6 +1253,16 @@ describe("credential send retry", () => {
   });
 });
 
+/** The welcome as a confirmation sends it: rendered, staged, then attempted. */
+async function sendWelcome(email: string) {
+  const message = await prepareNewsletterWelcomeEmail({ email, name: null });
+  if (!message) throw new Error("The welcome did not render");
+  await attemptStagedEmail(
+    await stageNewsletterWelcomeEmail(undefined, email, message),
+    8_000,
+  );
+}
+
 describe("the relay sends the request the inline attempt sent", () => {
   const account = {
     email: "user@example.com",
@@ -1324,10 +1336,7 @@ describe("the relay sends the request the inline attempt sent", () => {
           "APPOINTMENT_REMINDER",
         ),
     ],
-    [
-      "the newsletter welcome",
-      () => sendNewsletterWelcomeEmail({ email: "ravi@example.in" }),
-    ],
+    ["the newsletter welcome", () => sendWelcome("ravi@example.in")],
     [
       "the contact form, replying to the visitor",
       () =>
@@ -1395,7 +1404,7 @@ describe("the relay sends the request the inline attempt sent", () => {
   );
 
   it("sends the newsletter welcome with its one-click headers inline", async () => {
-    await sendNewsletterWelcomeEmail({ email: "ravi@example.in" });
+    await sendWelcome("ravi@example.in");
 
     const headers = listUnsubscribeHeaders(
       buildUnsubscribeUrl("ravi@example.in"),
