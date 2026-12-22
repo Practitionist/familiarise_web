@@ -132,6 +132,21 @@ describe("getBookingTimeline", () => {
     historyFindMany.mockResolvedValue(historyRows());
   });
 
+  it("says in words that a cancel was made for the organisation", async () => {
+    const [, booking] = historyRows();
+    historyFindMany.mockResolvedValue([
+      {
+        ...booking,
+        toStatus: "CANCELLED",
+        reason: "CANCELLED_FOR_ORGANISATION",
+      },
+    ]);
+    const timeline = await getBookingTimeline("appt-1", PRIVILEGED);
+    expect(timeline!.entries.find((e) => e.id === "hist-1")?.reason).toBe(
+      "Cancelled for the organisation",
+    );
+  });
+
   it("merges status history with reschedule proposals, newest first", async () => {
     const timeline = await getBookingTimeline("appt-1", PRIVILEGED);
 
