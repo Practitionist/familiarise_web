@@ -412,7 +412,10 @@ describe("an organisation's booking, read as the learner reads it", () => {
     stageSeatNoticeTx.mockImplementation(real.stageSeatNoticeTx);
     $transaction.mockImplementation(
       async (fn: (tx: object) => Promise<unknown>) =>
-        fn({ appointment: { findUnique: () => mockReadAppointment() } }),
+        fn({
+          ...chatTx(),
+          appointment: { findUnique: () => mockReadAppointment() },
+        }),
     );
   });
 
