@@ -4,21 +4,17 @@ import { withServerTiming } from "@/lib/observability/server-timing";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import {
-  planCollaboratorConsultantSelect,
-  planCollaboratorScalars,
-  planConsultantSelect,
-} from "@/lib/api/plans/consultant-projection";
-import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
-import {
   parsePlanFilters,
   buildPlanWhereClause,
   isOwnerListView,
   planListCacheHeaders,
-  buildPlanOrderBy,
-  paginatedResponse,
   rankAndPaginate,
   getWebinarTrendingRank,
 } from "../shared/plan-filters";
+import {
+  readWebinarPlanPage,
+  webinarPlanListInclude,
+} from "../shared/plan-lists";
 
 export async function GET(request: NextRequest) {
   return withServerTiming(() => listWebinarPlans(request));
@@ -35,25 +31,8 @@ async function listWebinarPlans(request: NextRequest) {
     const where = buildPlanWhereClause(filters, {
       ownerView,
     }) as Prisma.WebinarPlanWhereInput;
-    const orderBy = buildPlanOrderBy(sort) as
-      Prisma.WebinarPlanOrderByWithRelationInput | undefined;
 
-    // The list never carries who holds a seat: that is the viewer's own business.
-    const include: Record<string, unknown> = {
-      expertProfile: { select: planConsultantSelect },
-      topics: true,
-      collaborators: {
-        // The owner's own list keeps the whole team; anyone else sees public profiles only.
-        where: {
-          status: "ACCEPTED",
-          ...(!ownerView && { expertProfile: publicExpertProfileWhere }),
-        },
-        select: {
-          ...planCollaboratorScalars,
-          expertProfile: { select: planCollaboratorConsultantSelect },
-        },
-      },
-    };
+    const include = webinarPlanListInclude(ownerView);
 
     // For trending sort, use a two-step Prisma approach:
     // 1. Ranked ids from the cached 60s scan (IDs + nested slot IDs only)
@@ -78,20 +57,10 @@ async function listWebinarPlans(request: NextRequest) {
       );
     }
 
-    const [webinarPlans, total] = await Promise.all([
-      prisma.webinarPlan.findMany({
-        relationLoadStrategy: "join",
-        where,
-        include,
-        omit: { certificateProvided: true },
-        skip,
-        take: limit,
-        ...(orderBy && { orderBy }),
-      }),
-      prisma.webinarPlan.count({ where }),
-    ]);
-
-    return paginatedResponse(webinarPlans, total, page, limit, headers);
+    return NextResponse.json(
+      await readWebinarPlanPage(filters, { ownerView }),
+      { headers },
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

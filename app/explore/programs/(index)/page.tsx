@@ -8,6 +8,7 @@ import {
   emptyOnTransientDbError,
   fallbackOnTransientDbError,
 } from "@/lib/data/fail-open";
+import { getFirstProgramsPage } from "@/app/api/plans/shared/plan-lists";
 import { eventPlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { sortPlanLevels } from "@/lib/labels/plan-labels";
 import { unstable_cache } from "next/cache";
@@ -70,6 +71,7 @@ export default async function ExplorePrograms() {
     viewerOrgs,
     levels,
     languages,
+    firstPage,
   ] = await timePageReads(() =>
     Promise.all([
       getCuratedPrograms("all", "trending", 8).catch(
@@ -102,6 +104,12 @@ export default async function ExplorePrograms() {
       getCachedProgramLanguages().catch(
         emptyOnTransientDbError("program languages", { perRequest: true }),
       ),
+      // Without it the list loads from the browser, as it does for any filter.
+      getFirstProgramsPage().catch(
+        fallbackOnTransientDbError("first programs page", undefined, {
+          perRequest: true,
+        }),
+      ),
     ]),
   );
 
@@ -113,6 +121,7 @@ export default async function ExplorePrograms() {
         initialNewest={newestPrograms}
         initialTopics={topicsWithCount}
         initialStats={stats}
+        firstPage={firstPage}
         viewerOrgs={viewerOrgs}
         availableLevels={levels}
         availableLanguages={languages}

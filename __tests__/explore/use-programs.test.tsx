@@ -99,3 +99,42 @@ describe("usePrograms while the search changes", () => {
     await waitFor(() => expect(first?.signal?.aborted).toBe(true));
   });
 });
+
+describe("usePrograms seeded with the page's first list", () => {
+  const firstPage = {
+    classes: plansBody(["Seeded class"]),
+    webinars: plansBody(["Seeded webinar"]),
+  };
+
+  function setupSeeded(initialFilters: ProgramFilters) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    return renderHook(
+      ({ filters }: { filters: ProgramFilters }) =>
+        usePrograms("all", { filters, firstPage }),
+      { wrapper, initialProps: { filters: initialFilters } },
+    );
+  }
+
+  it("shows both lists on the first render and sends no request", async () => {
+    const { result } = setupSeeded({});
+    expect(titles(result.current.programs)).toEqual([
+      "Seeded class",
+      "Seeded webinar",
+    ]);
+    expect(result.current.isLoading).toBe(false);
+    await act(async () => {});
+    expect(calls).toHaveLength(0);
+  });
+
+  it("never shows the unfiltered seed under a filter", async () => {
+    const { result } = setupSeeded({ language: "Hindi" });
+    expect(result.current.programs).toEqual([]);
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[0].url).toContain("language=Hindi");
+  });
+});

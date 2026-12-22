@@ -24,6 +24,7 @@ import {
   useProgramsFilters,
   useTopicsWithCount,
 } from "./hooks";
+import type { FirstProgramsPage } from "./hooks/usePrograms";
 import ProgramTabs from "./components/ProgramTabs";
 import SectionHeader from "./components/SectionHeader";
 import AdvancedFilters from "./components/AdvancedFilters";
@@ -43,6 +44,7 @@ interface ProgramsInteractiveContentProps {
   initialNewest: Program[];
   initialTopics: TopicWithCount[];
   initialStats: ProgramStats | null;
+  firstPage?: FirstProgramsPage;
   /** #664 — viewer's ACTIVE org memberships as { orgId: orgName }. */
   viewerOrgs?: Record<string, string>;
   /** Every level in the catalog, read server-side — not just loaded rows. */
@@ -67,6 +69,7 @@ export default function ProgramsInteractiveContent({
   initialNewest,
   initialTopics,
   initialStats,
+  firstPage,
   viewerOrgs = {},
   availableLevels = [],
   availableLanguages = [],
@@ -105,6 +108,7 @@ export default function ProgramsInteractiveContent({
     {
       userId,
       filters,
+      firstPage,
     },
   );
 

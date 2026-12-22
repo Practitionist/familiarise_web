@@ -4,9 +4,11 @@ import { Sparkles, Users, Star, TrendingUp } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { FeaturedExperts } from "../components/FeaturedExperts";
 import ExpertsInteractiveContent from "../ExpertsInteractiveContent";
+import { CONSULTANTS_PER_PAGE, DEFAULT_EXPERT_FILTERS } from "../utils";
 import {
   getExpertsMetadata,
   getCuratedExperts,
+  getDefaultConsultantsPage,
 } from "@/lib/data/explore-experts";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
 import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
@@ -114,13 +116,19 @@ export default async function ExploreExperts() {
   // These used to degrade to empty rows on a transient timeout. This route is ISR,
   // so that empty page would be cached and served to everyone until the window
   // expired; retry once and otherwise throw, which caches nothing (#1119).
-  const [metadata, featuredExperts, trendingExperts, newestExperts] =
+  const [metadata, featuredExperts, trendingExperts, newestExperts, firstPage] =
     await timePageReads(() =>
       Promise.all([
         withBuildTimeRetry(getExpertsMetadata),
         withBuildTimeRetry(() => getCuratedExperts("rating", 5)),
         withBuildTimeRetry(() => getCuratedExperts("trending", 8)),
         withBuildTimeRetry(() => getCuratedExperts("newest", 8)),
+        withBuildTimeRetry(() =>
+          getDefaultConsultantsPage(
+            DEFAULT_EXPERT_FILTERS.sort,
+            CONSULTANTS_PER_PAGE,
+          ),
+        ),
       ]),
     );
 
@@ -157,6 +165,7 @@ export default async function ExploreExperts() {
           metadata={metadata}
           trendingExperts={trendingExperts}
           newestExperts={newestExperts}
+          firstPage={firstPage}
         />
       </Suspense>
     </main>

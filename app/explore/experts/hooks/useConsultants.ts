@@ -3,10 +3,20 @@
 import { useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import type { IConsultantCardData } from "@/types/consultant";
-import { CONSULTANTS_PER_PAGE, type IExpertFilters } from "../utils";
+import {
+  CONSULTANTS_PER_PAGE,
+  filtersToSearchParams,
+  type IExpertFilters,
+} from "../utils";
+
+/** One page of `/api/user/consultants`. */
+export interface ConsultantsPage {
+  data: IConsultantCardData[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
+}
 
 // Enhanced React Query fetcher function with error handling for consultants
-const fetchConsultantsData = async (url: string) => {
+const fetchConsultantsData = async (url: string): Promise<ConsultantsPage> => {
   const res = await fetch(url);
 
   if (!res.ok) {
@@ -24,7 +34,11 @@ const fetchConsultantsData = async (url: string) => {
   return res.json();
 };
 
-export function useConsultants(filters: IExpertFilters) {
+/** `firstPage` seeds the unfiltered list, so it needs no request of its own. */
+export function useConsultants(
+  filters: IExpertFilters,
+  firstPage?: ConsultantsPage,
+) {
   const {
     domain: selectedDomain,
     subdomain: selectedSubdomain,
@@ -82,6 +96,11 @@ export function useConsultants(filters: IExpertFilters) {
     ],
   );
 
+  const initialData =
+    firstPage && filtersToSearchParams(filters) === ""
+      ? { pages: [firstPage], pageParams: [0] }
+      : undefined;
+
   const {
     data,
     error,
@@ -114,6 +133,7 @@ export function useConsultants(filters: IExpertFilters) {
         ? pages.length
         : undefined,
     initialPageParam: 0,
+    initialData,
     placeholderData: keepPreviousData,
     staleTime: 2 * 60 * 1000,
     gcTime: 10 * 60 * 1000,

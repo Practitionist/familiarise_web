@@ -15,13 +15,76 @@ import {
   buildFilterParams,
   fetchPlans,
   type ClassPlanApiItem,
+  type PlanApiResponse,
   type WebinarPlanApiItem,
 } from "./_helpers";
 import { useMyEventSeats } from "./useMyEventSeats";
 
+/** The unfiltered first page of both lists, read with the page itself. */
+export interface FirstProgramsPage {
+  classes: PlanApiResponse;
+  webinars: PlanApiResponse;
+}
+
+/** Merges the list responses, classes first, into one page of programs. */
+function toProgramsPage(
+  programType: ProgramType,
+  responses: PlanApiResponse[],
+) {
+  let combinedPrograms: Program[] = [];
+  let classMeta, webinarMeta;
+
+  if ((programType === "all" || programType === "class") && responses[0]) {
+    const classResponse = responses[0];
+    classMeta = classResponse.meta;
+    if (classResponse.data) {
+      const formattedClasses = classResponse.data.map(
+        (plan): ClassPlanProgram => {
+          const typedPlan = plan as ClassPlanApiItem;
+
+          return {
+            ...typedPlan,
+            classes: typedPlan.classes || [],
+            type: "class",
+            imageUrl: generateProgramImageUrl(typedPlan.imageUrl),
+          } as ClassPlanProgram;
+        },
+      );
+      combinedPrograms = [...combinedPrograms, ...formattedClasses];
+    }
+  }
+
+  if (programType === "all" || programType === "webinar") {
+    const webinarResponseIndex = programType === "all" ? 1 : 0;
+    if (responses[webinarResponseIndex]) {
+      const webinarResponse = responses[webinarResponseIndex];
+      webinarMeta = webinarResponse.meta;
+      if (webinarResponse.data) {
+        const formattedWebinars = webinarResponse.data.map(
+          (plan): WebinarPlanProgram => {
+            const typedPlan = plan as WebinarPlanApiItem;
+
+            return {
+              ...typedPlan,
+              webinars: typedPlan.webinars || [],
+              type: "webinar",
+              imageUrl: generateProgramImageUrl(typedPlan.imageUrl),
+            } as WebinarPlanProgram;
+          },
+        );
+        combinedPrograms = [...combinedPrograms, ...formattedWebinars];
+      }
+    }
+  }
+
+  return { programs: combinedPrograms, classMeta, webinarMeta };
+}
+
 interface UseProgramsOptions {
   userId?: string | null;
   filters?: ProgramFilters;
+  /** Seeds the unfiltered "all" list, so it needs no request of its own. */
+  firstPage?: FirstProgramsPage;
 }
 
 /**
@@ -33,8 +96,21 @@ export function usePrograms(
   programType: ProgramType,
   options: UseProgramsOptions = {},
 ) {
-  const { userId, filters = {} } = options;
+  const { userId, filters = {}, firstPage } = options;
   const filterStr = buildFilterParams(filters);
+
+  const initialData =
+    firstPage && programType === "all" && filterStr === ""
+      ? () => ({
+          pages: [
+            toProgramsPage(programType, [
+              firstPage.classes,
+              firstPage.webinars,
+            ]),
+          ],
+          pageParams: [0],
+        })
+      : undefined;
 
   const {
     data,
@@ -64,53 +140,7 @@ export function usePrograms(
         requests.map((url) => fetchPlans(url, signal)),
       );
 
-      let combinedPrograms: Program[] = [];
-      let classMeta, webinarMeta;
-
-      if ((programType === "all" || programType === "class") && responses[0]) {
-        const classResponse = responses[0];
-        classMeta = classResponse.meta;
-        if (classResponse.data) {
-          const formattedClasses = classResponse.data.map(
-            (plan): ClassPlanProgram => {
-              const typedPlan = plan as ClassPlanApiItem;
-
-              return {
-                ...typedPlan,
-                classes: typedPlan.classes || [],
-                type: "class",
-                imageUrl: generateProgramImageUrl(typedPlan.imageUrl),
-              } as ClassPlanProgram;
-            },
-          );
-          combinedPrograms = [...combinedPrograms, ...formattedClasses];
-        }
-      }
-
-      if (programType === "all" || programType === "webinar") {
-        const webinarResponseIndex = programType === "all" ? 1 : 0;
-        if (responses[webinarResponseIndex]) {
-          const webinarResponse = responses[webinarResponseIndex];
-          webinarMeta = webinarResponse.meta;
-          if (webinarResponse.data) {
-            const formattedWebinars = webinarResponse.data.map(
-              (plan): WebinarPlanProgram => {
-                const typedPlan = plan as WebinarPlanApiItem;
-
-                return {
-                  ...typedPlan,
-                  webinars: typedPlan.webinars || [],
-                  type: "webinar",
-                  imageUrl: generateProgramImageUrl(typedPlan.imageUrl),
-                } as WebinarPlanProgram;
-              },
-            );
-            combinedPrograms = [...combinedPrograms, ...formattedWebinars];
-          }
-        }
-      }
-
-      return { programs: combinedPrograms, classMeta, webinarMeta };
+      return toProgramsPage(programType, responses);
     },
     getNextPageParam: (lastPage, pages) => {
       let hasMoreClasses = false;
@@ -150,6 +180,7 @@ export function usePrograms(
       return hasMore ? pages.length : undefined;
     },
     initialPageParam: 0,
+    initialData,
     // Keep the last results on screen while a changed search or filter loads,
     // instead of blanking the list on every keystroke burst. Not across a tab
     // change: classes must not sit under the Webinars tab while it loads.
