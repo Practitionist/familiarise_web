@@ -150,6 +150,31 @@ describe("stagePaymentSuccessBells", () => {
     expect(staged.map((row) => row.id)).toEqual(["nx-1", "nx-2"]);
   });
 
+  it("names a paid trial by its plan's title", async () => {
+    const { tx, upserts } = confirmationTx({
+      ...APPOINTMENT_ROW,
+      consultation: null,
+      trial: {
+        id: "trial-1",
+        mentorshipPlan: {
+          title: "Career mentorship",
+          expertProfile: { user: { id: "host-1", name: "Arjun" } },
+        },
+      },
+    });
+    const appointment = await loadAppointmentForEmails(tx, "appt-1");
+    if (!appointment) throw new Error("appointment not loaded");
+
+    await stagePaymentSuccessBells(tx, PAYMENT, appointment, "TRIAL");
+
+    expect(
+      upserts.map((q) => [q.create.workflowId, q.create.payload.planTitle]),
+    ).toEqual([
+      ["payment-success", "Career mentorship"],
+      ["appointment-booked", "Career mentorship"],
+    ]);
+  });
+
   it("reads the booking in one joined statement", async () => {
     const { tx, read } = confirmationTx();
     await loadAppointmentForEmails(tx, "appt-1");

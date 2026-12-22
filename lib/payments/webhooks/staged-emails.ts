@@ -342,10 +342,10 @@ function bookedEmailArgs(
   const startsAt = appointment.occurrences?.[0]?.startsAt ?? null;
   if (!startsAt && !subscribed) return null;
   const plan = planForEmails(appointment);
-  const planTitle =
-    appointmentType === AppointmentsType.TRIAL
-      ? "Trial session"
-      : planTitleOrSessionLabel(plan?.title ?? null, appointmentType);
+  const planTitle = planTitleOrSessionLabel(
+    plan?.title ?? null,
+    appointmentType,
+  );
   const collaborators =
     appointment.webinar?.webinarPlan?.collaborators ??
     appointment.class?.classPlan?.collaborators ??
@@ -500,10 +500,10 @@ export async function stagePaymentSuccessBells(
 ): Promise<StagedTrigger[]> {
   const plan = planForEmails(appointment);
   const consultantName = plan?.expertProfile?.user?.name || "Consultant";
-  const resolvedPlanTitle =
-    appointmentType === AppointmentsType.TRIAL
-      ? "Trial session"
-      : planTitleOrSessionLabel(plan?.title ?? null, appointmentType);
+  const resolvedPlanTitle = planTitleOrSessionLabel(
+    plan?.title ?? null,
+    appointmentType,
+  );
 
   const orgId = appointment.organizationId ?? null;
   const scope = notificationScope(orgId, appointment.organization?.name);
@@ -553,10 +553,10 @@ export async function stageBookedBells(
   const plan = planForEmails(appointment);
   const consultantName = plan?.expertProfile?.user?.name || "Consultant";
   const consultantUserId = plan?.expertProfile?.user?.id;
-  const resolvedPlanTitle =
-    appointmentType === AppointmentsType.TRIAL
-      ? "Trial session"
-      : planTitleOrSessionLabel(plan?.title ?? null, appointmentType);
+  const resolvedPlanTitle = planTitleOrSessionLabel(
+    plan?.title ?? null,
+    appointmentType,
+  );
   const orgId = appointment.organizationId ?? null;
   const scope = notificationScope(orgId, appointment.organization?.name);
   const dashboardUrl = notificationHref(orgId, "appointments");
