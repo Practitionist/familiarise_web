@@ -1,0 +1,136 @@
+/** An organisation with an owner and one expert, and bookings on its own plans, for the database tier. */
+import { randomUUID } from "node:crypto";
+import prisma from "../../../lib/prisma";
+import {
+  HOUR_MS,
+  futureAt,
+  seedConsultee,
+  seedHost,
+  seedOneToOne,
+  type SeededHost,
+} from "../booking/harness";
+import { seedUser } from "../seed";
+
+/** An active host organisation, its Owner, and `host` as its active expert. */
+export async function seedOrgWithExpert(given?: SeededHost) {
+  const host = given ?? (await seedHost());
+  const owner = await seedUser();
+  const org = await prisma.organization.create({
+    data: {
+      name: "Database tier host org",
+      slug: `db-tier-${randomUUID()}`,
+      status: "ACTIVE",
+      canHost: true,
+    },
+    select: { id: true },
+  });
+  const ownerMembership = await prisma.orgMembership.create({
+    data: { userId: owner.userId, organizationId: org.id, role: "OWNER" },
+    select: { id: true },
+  });
+  const membership = await prisma.orgMembership.create({
+    data: {
+      userId: host.userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      persona: "EXPERT",
+      expertProfileId: host.expertProfileId,
+    },
+    select: { id: true },
+  });
+  return {
+    orgId: org.id,
+    ownerUserId: owner.userId,
+    ownerMembershipId: ownerMembership.id,
+    memberId: membership.id,
+    host,
+  };
+}
+export type SeededOrg = Awaited<ReturnType<typeof seedOrgWithExpert>>;
+
+/** A confirmed 1:1 its learner paid for themselves; `orgId` puts its plan in that organisation. */
+export async function seedBookedOneToOne(
+  host: SeededHost,
+  orgId: string | null,
+  {
+    kind = "consultation",
+    startsAt = futureAt(5, 9),
+  }: { kind?: "consultation" | "subscription"; startsAt?: Date } = {},
+) {
+  const learner = await seedConsultee();
+  const booking = await seedOneToOne(
+    kind,
+    host,
+    learner,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    {
+      status: "APPROVED",
+      isTentative: false,
+      payment: { status: "SUCCEEDED", expiresAt: null },
+    },
+  );
+  const data = {
+    where: { id: booking.planId },
+    data: { organizationId: orgId },
+  };
+  if (kind === "consultation") await prisma.consultationPlan.update(data);
+  else await prisma.mentorshipPlan.update(data);
+  return { ...booking, learner };
+}
+
+/** A free trial booked on a mentorship plan of the organisation. */
+export async function seedBookedTrial(
+  host: SeededHost,
+  orgId: string,
+  startsAt = futureAt(6, 9),
+) {
+  const learner = await seedConsultee();
+  const plan = await prisma.mentorshipPlan.create({
+    data: {
+      title: "Organisation mentorship",
+      pricePaise: BigInt(400_000),
+      trialEnabled: true,
+      expertProfileId: host.expertProfileId,
+      organizationId: orgId,
+    },
+  });
+  const appointment = await prisma.appointment.create({
+    data: {
+      appointmentType: "TRIAL",
+      occurrences: {
+        create: {
+          ordinal: 1,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + HOUR_MS / 2),
+          expertProfileId: host.expertProfileId,
+        },
+      },
+      participants: {
+        create: [
+          { userId: host.userId, role: "EXPERT", status: "CONFIRMED" },
+          { userId: learner.userId, role: "LEARNER", status: "CONFIRMED" },
+        ],
+      },
+    },
+    select: { id: true, occurrences: { select: { id: true } } },
+  });
+  const trial = await prisma.trial.create({
+    data: {
+      status: "SCHEDULED",
+      learnerProfileId: learner.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId: plan.id,
+      appointmentId: appointment.id,
+    },
+    select: { id: true },
+  });
+  return {
+    trialId: trial.id,
+    appointmentId: appointment.id,
+    occurrenceId: appointment.occurrences[0].id,
+    learner,
+  };
+}
+
+export const membershipOf = (memberId: string) =>
+  prisma.orgMembership.findUniqueOrThrow({ where: { id: memberId } });

@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { canActForOrg, isOrgFundedByOrg } from "@/lib/booking/org-actor";
+import { onOrgPlanWhere } from "@/lib/enterprise/hosted-sessions";
 import {
   CANCELLABLE_FROM,
   RESCHEDULABLE_FROM,
@@ -103,8 +104,8 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
  *      now get the consultant detail, kept inside the org dashboard.
  *   3. Operators — `operations.read` sees the ADR 20 metadata the Everyone list
  *      shows; the funding org's payer-side actors may also cancel or ask to
- *      reschedule a 1:1 booking from it (Q11, split by `canActForOrg`), as the API
- *      allows via `isOrgAdminOfAppointment`.
+ *      reschedule a 1:1 booking from it (`canActForOrg`), and the organisation
+ *      that owns the plan cancels any booking on it (`catalog.manage`).
  *
  * Both ids come from the URL and neither constrains the other, so the page
  * first proves membership, then that the appointment is THIS org's, and only
@@ -211,6 +212,16 @@ export default async function OrgAppointmentDetailPage({
 
   const booking = appointment.consultation ?? appointment.mentorship;
   const status = booking?.status ?? null;
+  // The plan's own organisation cancels as its host, whoever paid (`resolveCancelActor`).
+  const mayCancelAsHost =
+    hasOrgPermission(access.member, "catalog.manage") &&
+    (await prisma.appointment.count({
+      where: { id: appointmentId, ...onOrgPlanWhere(orgId) },
+    })) > 0;
+  const openEvent =
+    (appointment.webinar ?? appointment.class)?.status === "SCHEDULED";
+  const cancellable =
+    openEvent || (status !== null && CANCELLABLE_FROM.includes(status));
   const fundedByOrg =
     booking !== null
       ? await isOrgFundedByOrg(
@@ -234,12 +245,7 @@ export default async function OrgAppointmentDetailPage({
       orgName={access.org.name}
       appointmentId={appointmentId}
       meta={toMetadata(appointment)}
-      canCancel={
-        mayCancel &&
-        status !== null &&
-        fundedByOrg &&
-        CANCELLABLE_FROM.includes(status)
-      }
+      canCancel={cancellable && (mayCancelAsHost || (mayCancel && fundedByOrg))}
       canReschedule={
         mayReschedule &&
         status !== null &&

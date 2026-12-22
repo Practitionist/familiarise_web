@@ -21,7 +21,10 @@ import prisma from "@/lib/prisma";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { activeOrgExpertWhere } from "@/lib/enterprise/membership-guards";
+import {
+  activeOrgExpertWhere,
+  isActiveOrgExpert,
+} from "@/lib/enterprise/membership-guards";
 import {
   maxParticipantsSchema,
   planLevelSchema,
@@ -326,6 +329,14 @@ export async function DELETE(
         kind === "WEBINAR"
           ? await tx.webinarPlan.findMany({ where: scope, select: selectOwner })
           : await tx.classPlan.findMany({ where: scope, select: selectOwner });
+      for (const { expertProfileId } of restore ? touched : []) {
+        if (
+          expertProfileId &&
+          !(await isActiveOrgExpert(tx, orgId, expertProfileId))
+        ) {
+          return { refused: true as const };
+        }
+      }
 
       const { count: affected } =
         kind === "WEBINAR"
@@ -355,6 +366,16 @@ export async function DELETE(
 
       return { affected, touched };
     });
+    if ("refused" in outcome) {
+      return NextResponse.json(
+        {
+          error:
+            "The expert who delivers this offering is not active in your organization, so it can't go back on sale.",
+          code: "PLAN_EXPERT_NOT_ACTIVE",
+        },
+        { status: 409 },
+      );
+    }
 
     const { affected: count, touched } = outcome;
     if (count > 0) await purgePlanSurfaces(touched);
