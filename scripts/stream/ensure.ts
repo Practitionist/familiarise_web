@@ -161,14 +161,18 @@ export async function ensureChatReminders(opts: {
   return 0;
 }
 
+/** The SDK's channel type response does not declare the window fields either. */
+type ChannelTypeWindows = ChatMessageWindowsLike & { name?: string };
+
 async function readChatMessageWindows(): Promise<
   Record<string, ChatMessageWindowsLike>
 > {
   const chat = getStreamChatClient();
   const entries = await Promise.all(
-    CHAT_TYPES_IN_USE.map(
-      async (type) => [type, await chat.getChannelType(type)] as const,
-    ),
+    CHAT_TYPES_IN_USE.map(async (type) => {
+      const config: ChannelTypeWindows = await chat.getChannelType(type);
+      return [type, config] as const;
+    }),
   );
   return Object.fromEntries(entries);
 }
