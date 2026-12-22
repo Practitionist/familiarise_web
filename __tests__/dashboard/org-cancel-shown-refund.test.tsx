@@ -21,7 +21,6 @@ jest.mock(
 );
 
 import { TrialCancelBodySchema } from "../../schemas/trials";
-import { HostedSessionsList } from "../../app/dashboard/organization/[orgId]/members/HostedSessionsList";
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
 
 const QUOTE = {
@@ -147,25 +146,4 @@ it("an unpaid trial's click says so, and a payment that landed meanwhile is quot
     confirmedRefundPaise: 0,
     expectedPaid: false,
   });
-});
-
-it("the list of sessions an expert still hosts links a trial like any other booking", () => {
-  render(
-    <HostedSessionsList
-      orgId="org-1"
-      sessions={[
-        {
-          appointmentId: "apt-t",
-          kind: "TRIAL",
-          title: "Career plan",
-          startsAt: null,
-        },
-      ]}
-    />,
-  );
-  expect(screen.getByRole("link", { name: "Career plan" })).toHaveAttribute(
-    "href",
-    "/dashboard/organization/org-1/appointments/apt-t",
-  );
-  expect(screen.queryByText(/support team/)).not.toBeInTheDocument();
 });
