@@ -117,6 +117,7 @@ function session(
     meeting: {
       recordingStartedAt: null,
       endedAt: null,
+      extendedSeconds: 0,
       recordingConsents: [],
       recordings: recordings.map((r) => ({
         id: r.id,
@@ -526,6 +527,28 @@ describe("a session recorded by a room whose file has not arrived", () => {
     const over = { endedAt: new Date(endedAt.getTime() + 30 * MINUTE) };
     expect(read(started(over), 140).state).toBe("preparing");
     expect(read(started(over), 150).state).toBe("not_recorded");
+  });
+
+  it("does not call an extended room ended, and counts from its extended end", () => {
+    // Booked for the hour, extended by 15 minutes, and no end event yet.
+    const running = (over: Partial<Meeting> = {}): SessionRow => ({
+      ...started({ extendedSeconds: 15 * 60, ...over }),
+      completionStatus: "SCHEDULED",
+    });
+    expect(read(running(), 10)).toMatchObject({
+      state: "upcoming",
+      catchUp: [],
+    });
+    expect(read(running({ recordingStartedAt: null }), 10)).toMatchObject({
+      state: "upcoming",
+      catchUp: [],
+    });
+    expect(read(running(), 20).state).toBe("preparing");
+    expect(read(running(), 134).state).toBe("preparing");
+    expect(read(running(), 135).state).toBe("not_recorded");
+    // A room that closed inside its extension is over at once.
+    const closed = { endedAt: new Date(endedAt.getTime() + 5 * MINUTE) };
+    expect(read(running(closed), 10).state).toBe("preparing");
   });
 
   it.each<[string, SessionRow, string]>([

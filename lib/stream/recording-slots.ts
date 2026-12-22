@@ -8,6 +8,7 @@ import {
 } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import {
   recordingRetentionLabels,
@@ -163,6 +164,7 @@ const sessionSelect = {
     select: {
       recordingStartedAt: true,
       endedAt: true,
+      extendedSeconds: true,
       recordings: {
         select: recordingSelect,
         orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
@@ -429,11 +431,17 @@ export function batchLabelFor(
     : null;
 }
 
+/** When the room closed; until an end is stored, its booked end with any extension, which also covers a missed end event. */
+function roomEnd({ endsAt, meeting }: SessionRow): Date {
+  return (
+    meeting?.endedAt ?? resolveRoomEndsAt(endsAt, meeting?.extendedSeconds ?? 0)
+  );
+}
+
 function sessionEnded(session: SessionRow, now: Date): boolean {
   if (DEAD_SESSION.has(session.completionStatus)) return true;
   if (ENDED_SESSION.has(session.completionStatus)) return true;
-  if (session.meeting?.endedAt) return true;
-  return session.endsAt.getTime() < now.getTime();
+  return roomEnd(session) < now;
 }
 
 /** A room that recorded and has no row yet: Stream has reported neither the file nor a failure, and it is not overdue. */
@@ -442,8 +450,7 @@ function fileAwaited(session: SessionRow, now: Date): boolean {
   if (!meeting?.recordingStartedAt || meeting.recordings.length > 0) {
     return false;
   }
-  const endedAt = meeting.endedAt ?? session.endsAt;
-  return now.getTime() < endedAt.getTime() + RECORDING_OVERDUE_MS;
+  return now.getTime() < roomEnd(session).getTime() + RECORDING_OVERDUE_MS;
 }
 
 function playableParts(
