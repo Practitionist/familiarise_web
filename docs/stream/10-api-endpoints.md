@@ -243,6 +243,14 @@ Grants the host one free `+15 minutes` (`900s`) room extension per `Meeting` whe
 
 **Response (Service Unavailable - 503):** `code: "EXTEND_SYNC_PENDING"` when Stream could not take the mirror. The extension is saved in Postgres and a retry converges. An open circuit answers a plain `503`.
 
+### GET & POST /api/meetings/[meetingId]/stage
+
+Who may publish in a webinar or class room beyond the people who run it. `POST` takes `{ targetUserId, action: "grant" | "revoke", permissions? }` (`stageRequestSchema` in `lib/meetings/stage-qa.ts`): a grant gives `send-audio` and `send-video` unless it lists others, and a revoke with no list takes every publish right. The target must hold a live seat or be on the plan's team, and a revoke against the plan owner, the occurrence host or an accepted presenter answers 403 `target_is_host`. `GET` returns `{ userIds }`, the people a host brought on stage. After a change the route sends the custom event `familiarise.stage.changed`, and every open People tab reads the list again.
+
+**Location:** `/app/api/meetings/[meetingId]/stage/route.ts`
+
+**Authentication:** Required (the plan owner, the occurrence host or an accepted presenter, for both methods)
+
 ### GET & POST /api/meetings/[meetingId]/qa
 
 Manages hybrid in-room Q&A (`GET` lists questions ordered by upvotes & creation time; `POST` supports submitting questions `action: "ask"`, attendee upvoting `action: "upvote"`, host answers `action: "answer"`, and host stage lower-third spotlight pinning `action: "pin" | "unpin"` broadcasting `familiarise.qa.*` custom events over Stream WebSockets and persisting `custom.activeStageBanner`). Disabled with `403 trial_chat_disabled` on free `TRIAL` sessions.

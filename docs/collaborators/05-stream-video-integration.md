@@ -27,7 +27,7 @@ Two steps decide a join, and both read the `Collaborator` row at the time of the
 Notes on the table:
 
 - **Speaking crew talk from the moment they join.** They do not wait to be brought on stage, and they can share a screen as the host and the presenter can.
-- **Support crew join as attendees.** A host can bring one on stage: the stage route (`app/api/meetings/[meetingId]/stage/route.ts`) accepts a member of the plan's current team (`currentTeam`) as its target, although they hold no seat.
+- **Support crew join as attendees.** A host can bring one on stage: the stage route (`app/api/meetings/[meetingId]/stage/route.ts`) accepts a member of the plan's current team (`currentTeam`) as its target, although they hold no seat. **Take off stage** in the People tab ends it, for support crew and learners alike; a presenter can use it, and can never be its target.
 - **Presenter controls.** A presenter can record and end the session, as `ROLE_INFO` tells them on the invitation. Taking the room live is the host's alone: the host-live route refuses a caller marked `coPresenter`.
 - **The role decides, and the publishing grant only repairs.** `callRoleFor` (`lib/meetings/call-roles.ts`) maps the access to the call role, and the role holds the grants. The per-user grant is written because a revoke from an earlier role (a removal, a declined stage request) outlives that role.
 - **A person who comes back under a lower role loses the old one's rights.** If Stream still shows a publishing role for someone now admitted as a `viewer`, the join revokes their publishing permissions and then writes `viewer`. A stage grant to a `viewer` survives a rejoin.

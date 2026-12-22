@@ -63,6 +63,7 @@ jest.mock("../../lib/stream-client", () => ({
           sequence.push("updateCallMembers");
           return mockUpdateCallMembers(...a);
         },
+        queryMembers: async () => ({ members: [] }),
         updateUserPermissions: (...a: unknown[]) =>
           mockUpdateUserPermissions(...a),
         end: (...a: unknown[]) => mockEnd(...a),

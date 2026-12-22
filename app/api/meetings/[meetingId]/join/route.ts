@@ -20,6 +20,7 @@ import {
   VIEWER_CALL_ROLE,
 } from "@/lib/stream/call-cid";
 import { callRoleFor } from "@/lib/meetings/call-roles";
+import { markStageHolder } from "@/lib/meetings/stage-holders";
 import {
   STREAM_PUBLISH_PERMISSIONS,
   assertValidUpdateCallMembers,
@@ -50,11 +51,11 @@ function isRepeatRoomRefusal(meetingId: string): boolean {
   return repeat;
 }
 
-/** The call role Stream reports for the user; null for a non-member or a failed read, so the membership write still runs. */
+/** The call role Stream reports for the user, null for a non-member and undefined when the read failed. */
 async function heldCallRole(
   call: ReturnType<ReturnType<typeof getStreamVideoClient>["video"]["call"]>,
   userId: string,
-): Promise<string | null> {
+): Promise<string | null | undefined> {
   try {
     const { members } = await call.queryMembers({
       filter_conditions: { user_id: userId },
@@ -62,7 +63,7 @@ async function heldCallRole(
     });
     return members.find((m) => m.user_id === userId)?.role ?? null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -116,17 +117,20 @@ export async function POST(
       };
       // A 1-to-Many membership write is broadcast to the whole room, so a rejoin with the right role skips it.
       const heldRole = isOneToMany ? await heldCallRole(call, userId) : null;
-      // A person moving down to viewer loses their former role's publish grant first, so a failed write is retried
-      // on the next join; a viewer who rejoins keeps the stage grant a host gave them.
-      if (role === VIEWER_CALL_ROLE && heldRole && heldRole !== role) {
-        const revokePayload = {
-          user_id: userId,
-          revoke_permissions: [...PUBLISH_PERMISSIONS],
-        };
-        assertValidUpdateUserPermissions(revokePayload);
-        await call.updateUserPermissions(revokePayload);
-      }
+      // Moving down to viewer takes the former role's publish grant first, so a failed write is retried on the next
+      // join. An unread role may be a former one: a learner on stage then loses the stage, which is the safe side.
+      const mayHoldFormerGrant =
+        role === VIEWER_CALL_ROLE && heldRole !== role && heldRole !== null;
       try {
+        if (mayHoldFormerGrant) {
+          const revokePayload = {
+            user_id: userId,
+            revoke_permissions: [...PUBLISH_PERMISSIONS],
+          };
+          assertValidUpdateUserPermissions(revokePayload);
+          await call.updateUserPermissions(revokePayload);
+          await markStageHolder(resolvedCallId, userId, false);
+        }
         if (heldRole !== role) {
           await addMember(role).catch(async (error: unknown) => {
             // An app missing the custom role still admits the presenter as a plain member.
@@ -144,7 +148,7 @@ export async function POST(
           });
         }
       } catch (error) {
-        // Only Stream's not-found (HTTP 404 with code 16) on the membership write proves the call is missing.
+        // Only Stream's not-found (HTTP 404 with code 16) on these writes proves the call is missing.
         if (streamHttpStatus(error) === 404 && streamErrorCode(error) === 16)
           return false;
         throw error;

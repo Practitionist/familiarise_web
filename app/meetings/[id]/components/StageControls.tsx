@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   OwnCapability,
   type PermissionRequestEvent,
@@ -86,6 +86,20 @@ export function StageControls({
       setHasRequestedStage(false);
     }
   }, [canSendAudio, canSendVideo]);
+
+  // An attendee publishes only while on stage, so losing the right means a host took them off.
+  const isOnStage = isOneToMany && !isHost && (canSendAudio || canSendVideo);
+  const wasOnStage = useRef(false);
+  useEffect(() => {
+    if (wasOnStage.current && !isOnStage) {
+      toast({
+        title: "You're off the stage",
+        description:
+          "You can still watch. Raise your hand to ask to speak again.",
+      });
+    }
+    wasOnStage.current = isOnStage;
+  }, [isOnStage, toast]);
 
   const handleGoLive = async () => {
     if (!call || isGoingLive) return;

@@ -234,7 +234,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
     ]);
   });
 
-  it("falls back to the membership write when the member read fails", async () => {
+  it("treats a failed member read as a possible former role: publish is revoked before the viewer role is written", async () => {
     mockResolveMeetingAccess.mockResolvedValue({
       hasAccess: true,
       role: "participant",
@@ -242,12 +242,55 @@ describe("POST /api/meetings/[meetingId]/join", () => {
       streamCallId: "slot-abc",
       appointment: { appointmentType: "WEBINAR" },
     });
-    mockQueryMembers.mockRejectedValue(new Error("stream down"));
+    mockQueryMembers.mockRejectedValueOnce(new Error("stream down"));
+    const revoke = {
+      user_id: "user_1",
+      revoke_permissions: ["send-audio", "send-video", "screenshare"],
+    };
 
-    const res = await POST(req, { params });
+    // A revoke that fails leaves the old role in place, so nothing hides it from the next join.
+    mockUpdateUserPermissions.mockRejectedValueOnce(new Error("timeout"));
+    expect((await POST(req, { params })).status).toBe(500);
+    expect(mockUpdateCallMembers).not.toHaveBeenCalled();
 
-    expect(res.status).toBe(200);
-    expect(mockUpdateCallMembers).toHaveBeenCalledTimes(1);
+    mockQueryMembers.mockRejectedValueOnce(new Error("stream down"));
+    expect((await POST(req, { params })).status).toBe(200);
+    expect(mockUpdateUserPermissions).toHaveBeenLastCalledWith(revoke);
+    expect(mockUpdateCallMembers.mock.calls).toEqual([
+      [{ update_members: [{ user_id: "user_1", role: "viewer" }] }],
+    ]);
+    expect(mockUpdateUserPermissions.mock.invocationCallOrder[1]).toBeLessThan(
+      mockUpdateCallMembers.mock.invocationCallOrder[0],
+    );
+
+    // The next join reads the viewer role and has nothing left to take back.
+    mockQueryMembers.mockResolvedValue({
+      members: [{ user_id: "user_1", role: "viewer" }],
+    });
+    expect((await POST(req, { params })).status).toBe(200);
+    expect(mockUpdateUserPermissions).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers a missing room with the typed 409 when the member read failed for the same reason", async () => {
+    const missing = Object.assign(new Error("Can't find call"), {
+      status: 404,
+      code: 16,
+    });
+    mockResolveMeetingAccess.mockResolvedValue({
+      hasAccess: true,
+      role: "participant",
+      reason: "granted",
+      streamCallId: "slot-abc",
+      appointment: { appointmentType: "WEBINAR" },
+    });
+    mockQueryMembers.mockRejectedValue(missing);
+    mockUpdateUserPermissions.mockRejectedValue(missing);
+
+    const res = await POST(req, {
+      params: Promise.resolve({ meetingId: "slot-missing-room" }),
+    });
+
+    expect(res.status).toBe(409);
   });
 
   it("writes when an existing member holds a different role", async () => {

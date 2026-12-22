@@ -97,6 +97,7 @@ const videoCall = (id: string) => ({
     return {};
   },
   kickUser: async () => ({}),
+  sendCallEvent: async () => ({}),
   get: async () => ({ call: { ended_at: null, session: null } }),
 });
 

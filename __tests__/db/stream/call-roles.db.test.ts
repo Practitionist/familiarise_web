@@ -7,7 +7,10 @@ import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
 import { POST as joinRoute } from "../../../app/api/meetings/[meetingId]/join/route";
-import { POST as stageRoute } from "../../../app/api/meetings/[meetingId]/stage/route";
+import {
+  GET as stageHoldersRoute,
+  POST as stageRoute,
+} from "../../../app/api/meetings/[meetingId]/stage/route";
 import { addPaidSeatsToOpenCalls } from "../../../lib/meetings/seat-call-members";
 import { revokeCollaboratorAccess } from "../../../lib/stream/access-revocation";
 import { SYSTEM_VIDEO_USER_ID } from "../../../lib/stream/system-users";
@@ -104,6 +107,16 @@ async function stage(
     { params: Promise.resolve({ meetingId: callId }) },
   );
   return response.status;
+}
+
+/** Who the stage route tells this person is on stage; the status alone when it refuses. */
+async function onStage(callId: string, asUserId: string) {
+  await actAs(asUserId);
+  const response = await stageHoldersRoute(
+    new NextRequest(`http://localhost/api/meetings/${callId}/stage`),
+    { params: Promise.resolve({ meetingId: callId }) },
+  );
+  return response.ok ? (await response.json()).userIds : response.status;
 }
 
 type TeamRole = "CO_HOST" | "GUEST_SPEAKER" | "MODERATOR";
@@ -336,6 +349,46 @@ it("a removed collaborator leaves the room, or stays as a silent viewer on a pai
   expect(await join(callId, unseated.userId)).toBe(403);
   expect(await join(callId, seated.userId)).toBe(200);
   expect(room.publishes(seated.userId)).toBe(false);
+});
+
+it("the host and an accepted co-host take a learner off stage; nobody else may, and nobody may take off the people who run the room", async () => {
+  const { appointmentId, planId, host } = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const coHost = await teamMember(planId, "CO_HOST", seedDualRole());
+  await seatOn(appointmentId, coHost.userId);
+  const speaker = await teamMember(planId, "GUEST_SPEAKER");
+  const buyer = await seatOn(appointmentId, await learner());
+  const other = await seatOn(appointmentId, await learner());
+  const callId = await openRoom(appointmentId, host.userId);
+  const room = fakeRooms.call(callId);
+  const everyone = [host, coHost, speaker].map((p) => p.userId);
+  for (const id of [...everyone, buyer, other]) await join(callId, id);
+
+  for (const runner of [host.userId, coHost.userId]) {
+    expect(await stage(callId, runner, buyer, "grant")).toBe(200);
+    expect(await onStage(callId, runner)).toEqual([buyer]);
+    // A rejoin keeps the learner on stage and on the list.
+    expect(await join(callId, buyer)).toBe(200);
+    expect(await onStage(callId, runner)).toEqual([buyer]);
+
+    expect(await stage(callId, speaker.userId, buyer, "revoke")).toBe(403);
+    expect(await stage(callId, other, buyer, "revoke")).toBe(403);
+    expect(room.publishes(buyer)).toBe(true);
+
+    expect(await stage(callId, runner, buyer, "revoke")).toBe(200);
+    expect(room.publishes(buyer)).toBe(false);
+    expect(room.roles.get(buyer)).toBe("viewer");
+    expect(await onStage(callId, runner)).toEqual([]);
+  }
+
+  // The co-host holds a paid seat too, and is still one of the people who run the room.
+  expect(await stage(callId, coHost.userId, host.userId, "revoke")).toBe(403);
+  expect(await stage(callId, host.userId, coHost.userId, "revoke")).toBe(403);
+  expect(room.publishes(host.userId)).toBe(true);
+  expect(room.publishes(coHost.userId)).toBe(true);
+  expect(await onStage(callId, buyer)).toBe(403);
 });
 
 it("creates its owner on Stream once, not on every visit", async () => {
