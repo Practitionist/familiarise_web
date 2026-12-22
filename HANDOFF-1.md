@@ -1,6 +1,6 @@
 # Handoff: Sentry review and the first two fixes
 
-Written 2026-12-22. Temporary working note: delete this file before the pull request for this branch merges.
+Written 2026-12-22. It covers one session only: the Sentry review and the two fixes below. Other sessions have their own handoff files. Temporary working note: delete it before the pull request for this branch merges.
 
 ## Goal
 
@@ -38,26 +38,27 @@ Both start from `dev` at `798e4d013`.
 
 **Checks.**
 
-| Check                                           | Two-factor                          | Wallet          |
-| ----------------------------------------------- | ----------------------------------- | --------------- |
-| New tests fail on the old code, pass on the new | Yes                                 | Yes             |
-| Related suites                                  | 51 of 51 passed                     | 84 of 84 passed |
-| ESLint, Prettier                                | Clean                               | Clean           |
-| `npx tsc --noEmit`                              | Still running when this was written | Not run         |
-| Full suite, preview QA                          | Not run                             | Not run         |
+| Check                                           | Two-factor                             | Wallet          |
+| ----------------------------------------------- | -------------------------------------- | --------------- |
+| New tests fail on the old code, pass on the new | Yes                                    | Yes             |
+| Related suites                                  | 51 of 51 passed                        | 84 of 84 passed |
+| ESLint, Prettier                                | Clean                                  | Clean           |
+| `npx tsc --noEmit`                              | Started, no result yet; CI runs it too | Not run         |
+| Full suite, preview QA                          | Not run                                | Not run         |
 
 `__tests__/auth/config-pin.test.ts` has one failing case on the Windows machine used here ("boots a production runtime without keys"). It fails the same way on the wallet branch, which has no auth change. The cause was not looked into.
 
 ## Left to do
 
-1. Open the two pull requests into `dev`: "Closes #2611" and "Part of #3163". Let CI run the full suite.
-2. Preview QA of the two-factor page. It needs a throwaway operator account whose stored secret is made unreadable. Changing that row on `familiarise-dev` needs the owner's OK first. Without it, the real-instance test is the proof, and the pull request should say so.
-3. Test Netlify skew protection, so a tab left open across a release keeps working.
+1. Get a clean `npx tsc --noEmit` on both branches, locally or from CI.
+2. Open the two pull requests into `dev`: "Closes #2611" and "Part of #3163". Let CI run the full suite.
+3. Preview QA of the two-factor page. It needs a throwaway operator account whose stored secret is made unreadable. Changing that row on `familiarise-dev` needs the owner's OK first. Without it, the real-instance test is the proof, and the pull request should say so.
+4. Test Netlify skew protection, so a tab left open across a release keeps working.
    - It looks off today: pages on production and on a preview carry no `?dpl=` id.
    - The owner sets `NETLIFY_NEXT_SKEW_PROTECTION=true` for deploy previews only.
    - Then open a page with a server action, redeploy the same preview, and submit from the old tab.
-4. Get read access to the company's Sentry organisation: an invite, or a token with `org:read`, `project:read` and `event:read`. The token in the local `.env` answers 401.
-5. With access, list every issue seen in the last 90 days. Check that the "fixed" rows are quiet, count the lock races of #2853, check the `not-held` findings of #3440, and look for errors that have no GitHub issue.
+5. Get read access to the company's Sentry organisation: an invite, or a token with `org:read`, `project:read` and `event:read`. The token in the local `.env` answers 401.
+6. With access, list every issue seen in the last 90 days. Check that the "fixed" rows are quiet, count the lock races of #2853, check the `not-held` findings of #3440, and look for errors that have no GitHub issue.
 
 ## Key decisions
 
