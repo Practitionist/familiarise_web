@@ -135,7 +135,9 @@ Every completion path ends in the same transition: `claimOnboardingCompletion`
 onboardingCompleted != true`, stamps `termsAcceptedAt` / `privacyAcceptedAt`
 with the server clock, and `recordOnboardingConsent` writes one
 `ConsentArtifact` per sign-up purpose (plus `MARKETING_COMMS` when ticked) at
-`TERMS_VERSION`. The browser only ever sends `termsAccepted: true` and
+`TERMS_VERSION`. The claim also needs `erasedAt` null: an account erased while
+the form was open is refused with `USER_NOT_FOUND` and stays scrubbed; adding an
+expert profile checks the same under the user-row lock. The browser only ever sends `termsAccepted: true` and
 `privacyAccepted: true`.
 
 ```mermaid
@@ -655,7 +657,8 @@ Step 2: ASSERT USER EXISTS
 
 Step 3: TRANSACTION (maxWait: 15s, timeout: 45s)
   ├─ claimOnboardingCompletion() FIRST — CAS on onboardingCompleted, sets the
-  │   user columns, role and server-stamped consent; count 0 → claim lost
+  │   user columns, role and server-stamped consent; count 0 → claim lost,
+  │   or USER_NOT_FOUND when the account was erased meanwhile
   ├─ upsertProfileByRole() → creates/updates role-specific profile
   │   ├─ CONSULTANT: upsertConsultantProfile(userId, data, tx, timezone)
   │   │   ├─ expertProfile.upsert (with domain connect, subDomains, tags)
