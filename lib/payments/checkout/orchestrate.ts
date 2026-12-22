@@ -201,6 +201,7 @@ export async function handleCheckout(
   validatedData = orgFunding.validatedData;
   const {
     organizationId,
+    organizationName,
     programAssignmentId,
     fundingProgramId,
     callerMembershipId,
@@ -427,6 +428,8 @@ export async function handleCheckout(
     );
     const confirmsAtCheckout =
       isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment;
+    // The learner's booked notice names the organisation that paid on its rails.
+    const paidBy = isOrgSponsoredPayment ? organizationName : null;
 
     // STEP 4: Create payment intent (INSIDE LOCK)
 
@@ -454,6 +457,7 @@ export async function handleCheckout(
             ...openOrderTarget,
             expectedAmountPaise: amount,
             expectedDiscountCodeId: priced.discountCodeId,
+            expectedClassSessions: validatedData.classSessionsShown,
           })
         : { reusable: null, supersede: [] };
     if (supersededOrders.length > 0) {
@@ -718,6 +722,7 @@ export async function handleCheckout(
               appointmentType: seatType,
               eventId: validatedData.eventId,
               userId,
+              paidBy,
             })
           : null;
 
@@ -760,6 +765,7 @@ export async function handleCheckout(
         exhaustedBell,
         priced,
         preparedSeatNotice,
+        paidBy,
       }).catch(async (err) => {
         // #1435 — post-rollback delivery for the one bell whose news IS the
         // refusal. Nothing else below is reached when the transaction fails.
@@ -878,8 +884,9 @@ export async function handleCheckout(
       } else if (isMockPayment) {
         message = "Mock payment completed and appointment created successfully";
       } else if (isOrgSponsoredPayment) {
-        message =
-          "Payment completed via organization funding. Appointment booked successfully.";
+        message = result.overageBell
+          ? "Your booking is confirmed. It went over your programme's limit, so an extra amount is due from you. We have sent you a link to pay it."
+          : "Payment completed via organization funding. Appointment booked successfully.";
         if (referralCreditsDropped) {
           message += ` ${REFERRAL_CREDITS_DROPPED_NOTICE}`;
         }

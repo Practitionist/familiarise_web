@@ -284,6 +284,68 @@ export async function seedPaidSubscription(
 }
 
 /**
+ * A live paid plan (by default two weekly sessions) with one undated PENDING
+ * tranche per cycle and no session placed; `session` places a SCHEDULED one.
+ */
+export async function seedApprovedPlan(
+  periodStart: Date,
+  shape: { sessionsPerWeek?: number; totalSessions?: number } = {},
+) {
+  const { sessionsPerWeek = 1, totalSessions = 2 } = shape;
+  const host = await seedHost();
+  const buyer = await seedConsultee();
+  const { mentorshipId, appointmentId } = await seedPaidSubscription(
+    host,
+    buyer,
+    periodStart,
+    { sessionsPerWeek, totalSessions },
+  );
+  await prisma.mentorship.update({
+    where: { id: mentorshipId },
+    data: { status: "APPROVED" },
+  });
+  const payment = await prisma.payment.findFirstOrThrow({
+    where: { appointmentId },
+    select: { id: true },
+  });
+  for (let cycle = 0; cycle < totalSessions / sessionsPerWeek; cycle++) {
+    await prisma.expertEarnings.create({
+      data: {
+        expertProfileId: host.expertProfileId,
+        paymentId: payment.id,
+        grossAmountPaise: BigInt(200_000),
+        platformFeePaise: BigInt(40_000),
+        expertSharePaise: BigInt(160_000),
+        cycleOrdinal: cycle,
+        status: "PENDING",
+        holdUntilAt: null,
+      },
+    });
+  }
+  const session = (ordinal: number, startsAt: Date) =>
+    prisma.appointmentOccurrence.create({
+      data: {
+        appointmentId,
+        ordinal,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + HOUR_MS),
+        isTentative: false,
+        expertProfileId: host.expertProfileId,
+        completionStatus: "SCHEDULED",
+      },
+      select: { id: true, startsAt: true, endsAt: true },
+    });
+  return {
+    host,
+    buyer,
+    mentorshipId,
+    appointmentId,
+    paymentId: payment.id,
+    session,
+  };
+}
+
+/**
  * No two live, occupying rows of one host profile overlap — the invariant every
  * race test ends on (tentative holds included, unlike the exclusion constraint).
  */

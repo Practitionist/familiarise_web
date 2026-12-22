@@ -34,14 +34,14 @@ jest.mock("../../lib/maintenance-cron", () => ({
   readMaintenancePhase: (...args: unknown[]) => mockPhase(...args),
 }));
 
-const mockSettle = jest.fn(async () => ({
+const mockSettle = jest.fn(async (..._args: unknown[]) => ({
   voided: 0,
   remediesDone: 1,
   deadLettered: 0,
   settled: true,
 }));
 jest.mock("../../scripts/appointments/settle-platform-incidents", () => ({
-  settlePlatformIncidentForOne: () => mockSettle(),
+  settlePlatformIncidentForOne: (...args: unknown[]) => mockSettle(...args),
 }));
 
 import { POST as settle } from "../../app/api/admin/incidents/[incidentId]/settle/route";
@@ -84,11 +84,12 @@ it.each([
   },
 );
 
-it("settles when the phase is OFF", async () => {
+it("settles when the phase is OFF, trying the remedies that gave up again", async () => {
   mockPhase.mockResolvedValue("OFF");
 
   const res = await run();
 
   expect(res.status).toBe(200);
   expect(mockSettle).toHaveBeenCalledTimes(1);
+  expect(mockSettle).toHaveBeenCalledWith("inc-1", { replayCapped: true });
 });

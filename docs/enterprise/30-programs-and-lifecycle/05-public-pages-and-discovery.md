@@ -83,6 +83,8 @@ read that deliberately skips the visibility filter, gated entirely on
 existing destination rather than a new nav entry, per
 [ADR 19](../70-design-decisions/19-personal-vs-org-dashboard-split.md).
 
+An `ORG_ONLY` plan's reviews, of any plan type (consultation, mentorship and its trials, webinar, class), follow the plan, not the expert: they appear on the plan's page for the members who pass its gate, and on no expert-level public surface (the expert's profile list, its "Show more", its star breakdown and "Reviews (N)", the review API by expert or by id, the landing and explore review strips), through the one predicate `PUBLIC_REVIEW_WHERE` in `lib/reviews-plan.ts`. The expert's published score still counts them, so narrowing a plan cannot bury a rating. An archived plan's reviews stay on the expert's surfaces; see [the reviews architecture](../../reviews/01-architecture.md#the-class-and-webinar-pages).
+
 Both readers also gate on the plan's expert. A plan whose expert is not
 verified, or is deleted (`publicExpertProfileWhere` in
 `lib/profiles/public-profile.ts`), is left out of every public list, the

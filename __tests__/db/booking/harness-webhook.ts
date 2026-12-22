@@ -422,7 +422,7 @@ export async function classSeatHold(at: {
   });
   const buyer = await seedSeatBuyer();
   await handleCheckout(
-    classCheckoutInput(
+    await classCheckoutInput(
       { classPlanId, classId: cls.classId },
       `class-capture-${randomUUID()}`,
     ),

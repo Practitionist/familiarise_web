@@ -22,6 +22,7 @@ import { ClientWebinarRegistration } from "./ClientWebinarRegistration";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { FeatureItem } from "@/app/explore/programs/plans/components/FeatureItem";
+import { PlanScoreLine } from "@/app/explore/programs/plans/components/PlanScoreLine";
 import {
   CoHostList,
   hasPublicExpertPage,
@@ -43,6 +44,8 @@ interface WebinarDetailsProps {
   readonly isWaiting: boolean;
   /** Who the server rendered for, so the client can refresh on a mismatch. */
   readonly viewerUserId: string | null;
+  /** The plan's reviews, streamed by the server under the page's content. */
+  readonly reviews?: React.ReactNode;
 }
 
 /** A time in the page's zone, labelled the way the rest of the product names it ("IST"). */
@@ -60,6 +63,7 @@ export function WebinarDetails({
   isRegistered,
   isWaiting,
   viewerUserId,
+  reviews,
 }: WebinarDetailsProps) {
   const [timeZone, setTimeZone] = useState("UTC");
   useEffect(() => {
@@ -150,6 +154,10 @@ export function WebinarDetails({
               <span className="text-white/60">•</span>
               <span>{plan.durationInHours} hours</span>
             </div>
+            <PlanScoreLine
+              publishedRating={plan.publishedRating}
+              ratedReviewerCount={plan.ratedReviewerCount}
+            />
           </div>
         </div>
       </div>
@@ -216,6 +224,8 @@ export function WebinarDetails({
               faqs={plan.faqs}
               topics={plan.topics}
             />
+
+            {reviews}
           </motion.div>
 
           {/* Sidebar */}

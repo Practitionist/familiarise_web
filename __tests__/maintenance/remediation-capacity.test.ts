@@ -23,9 +23,6 @@ jest.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: jest.fn(),
 }));
 jest.mock("../../lib/novu/workflows", () => ({ notificationScope: jest.fn() }));
-jest.mock("../../lib/novu/resolve-href", () => ({
-  notificationHref: jest.fn(),
-}));
 jest.mock("../../lib/payments/operations/refund-owed", () => ({
   // The freeze owns every marker it stamps here.
   stampRefundsOwed: jest.fn(
