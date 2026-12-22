@@ -1036,11 +1036,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       quote,
       owed,
     });
-    // A refund still pending says it has started; the settlement's refund notice says it arrived.
+    // A settled refund rang `refund-processed` itself; only one still pending says it has started.
     if (
       isConsultantInitiated &&
-      refund &&
-      !refund.failed &&
+      refund?.pending &&
       refund.amountRefundedPaise > 0
     ) {
       const refundedBell = await stageTrialRefundedBell(prisma, {
@@ -1051,7 +1050,6 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         required: staffCancel
           ? "REFUND_FROM_STAFF_CANCEL"
           : "REFUND_FROM_HOST_CANCEL",
-        started: refund.pending === true,
         amountPaise: refund.amountRefundedPaise,
       }).catch(() => undefined);
       await flushNotificationsAfter(
