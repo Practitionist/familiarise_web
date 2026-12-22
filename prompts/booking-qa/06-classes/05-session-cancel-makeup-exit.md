@@ -58,10 +58,11 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 - Picker: no start inside 1 h is listed; days after hostCancelledAt + 14 days are disabled in the month and a start that would end after it is not listed; H2's bookings are tagged **Booked**; "Times in Asia/Kolkata" under the day heading.
 - API: `POST …/occurrences/[occ]/make-up` `{ startsAt }` → 200. DB: a new occurrence with the **same ordinal** as session 3, same 60-minute length, `isTentative = false`; session 3's original row stays `CANCELLED`; `seatsSettledAt` set on the source (the make-up happened). R-05 zero rows.
 - Learners: notice "Make-up for the <date> session is on <date>."; the class lists the make-up in their zone (e.g. 18:00 IST = 12:30 London = 04:30 LA).
+- Numbers, for H2 and both learners: the cancelled row reads "Session 3 · Cancelled by the host · make-up <date>" and the make-up row reads "Session 3 · make-up"; every later row keeps its own number (the row after the make-up is not renumbered). The public class page lists the make-up with 3 in its badge and "Make-up" on its detail line. Once the make-up is recorded, the Resources card reads "Latest: Session 3". A make-up that reads "Session 4", or any row whose number differs from its session files or recordings, is a **BUG** (P2).
 
 **Probe further:**
 
-- Does the make-up keep the class's weekly look (the batch card) or show as an odd one-off? Is it marked "make-up" on both sides?
+- Does the make-up keep the class's weekly look (the batch card) or show as an odd one-off?
 - No session ahead: on a class of its own, `qa-CL-53` (sold like `qa-CL-51`, one session already run by an owner-approved clock shift; never `qa-CL-51`, whose sessions CL-54 to CL-58 still need), cancel every session still ahead (Appointments then files it under Past) and expand the past sessions on its detail page. Each row reading "Cancelled by the host · make-up owed" must still carry **Schedule make-up**, and the make-up saves; **Move upcoming sessions** is not offered there. A missing make-up action is a **BUG** (P1): after 14 days every seat is refunded for that session.
 
 ## CL-54 — Make-up refusals

@@ -28,22 +28,30 @@ jest.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: () => null,
 }));
 // The list keeps row actions in a closed menu and past rows folded; print each
-// row's actions so the page's own gating is what the test reads.
+// row's actions and the number the page gives it, so the page's own gating
+// and numbering are what the test reads.
 jest.mock("../../components/appointments/detail/SessionSchedule", () => ({
   SessionSchedule: (props: {
     occurrences: { occurrenceId: string }[];
     rowActions: (session: { occurrenceId: string }) => { label: string }[];
+    storedNumbers?: ReadonlyMap<string, { number: number; makeUp: boolean }>;
   }) => (
     <ul>
-      {props.occurrences.flatMap((session) =>
-        props
-          .rowActions(session)
-          .map((action) => (
-            <li key={`${session.occurrenceId}-${action.label}`}>
-              {`${session.occurrenceId}: ${action.label}`}
-            </li>
-          )),
-      )}
+      {props.occurrences.flatMap((session) => {
+        const stored = props.storedNumbers?.get(session.occurrenceId);
+        return [
+          <li key={`${session.occurrenceId}-number`}>
+            {`${session.occurrenceId} is ${stored ? `#${stored.number}` : "numbered by date"}${stored?.makeUp ? " make-up" : ""}`}
+          </li>,
+          ...props
+            .rowActions(session)
+            .map((action) => (
+              <li key={`${session.occurrenceId}-${action.label}`}>
+                {`${session.occurrenceId}: ${action.label}`}
+              </li>
+            )),
+        ];
+      })}
     </ul>
   ),
 }));
@@ -219,4 +227,18 @@ describe("a learner whose cancelled session has a make-up ahead", () => {
     const html = await page(stored([delivered, owed, makeUp]), "consultee");
     expect(html).toContain(LEARNER_REFUND);
   });
+});
+
+describe("a class's session numbers on the booking page", () => {
+  it.each(["consultant", "consultee"] as const)(
+    "gives the %s's schedule each session's stored number and marks the make-up",
+    async (role) => {
+      // By date the make-up is third and the last session fourth.
+      const html = await page(stored([delivered, owed, makeUp, ahead]), role);
+      expect(html).toContain("<li>occ-held is #1</li>");
+      expect(html).toContain("<li>occ-owed is #2</li>");
+      expect(html).toContain("<li>occ-make-up is #2 make-up</li>");
+      expect(html).toContain("<li>occ-ahead is #3</li>");
+    },
+  );
 });

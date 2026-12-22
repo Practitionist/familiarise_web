@@ -1,7 +1,12 @@
+import { classSessionNumbers } from "@/lib/appointments/class-session-numbers";
+
 export type SessionStatus = "Upcoming" | "Completed" | "Happening Now";
 
 export interface SessionInfo {
+  /** The session's stored number, the one checkout, materials and recordings name. */
   sessionNumber: number;
+  /** The session replaces a missed one and carries its number. */
+  makeUp: boolean;
   appointmentId: string;
   sessionStart: Date;
   sessionEnd: Date;
@@ -10,12 +15,16 @@ export interface SessionInfo {
 
 /**
  * One session row per occurrence of the class's wrapper (#1554), in start
- * order, with a global session number.
+ * order, each with its stored session number.
  */
 interface AppointmentSlot {
+  id: string;
+  ordinal: number;
   startsAt: string | Date;
   endsAt: string | Date;
-  completionStatus?: string | null;
+  completionStatus: string | null;
+  hostCancelledAt?: string | Date | null;
+  voidedAt?: string | Date | null;
   deletedAt?: string | Date | null;
 }
 
@@ -30,6 +39,7 @@ export function buildSessionsFromAppointment(
   const now = new Date();
   if (!appointment) return [];
 
+  const numbers = classSessionNumbers(appointment.occurrences);
   const sorted = [...appointment.occurrences]
     .filter(
       (o) =>
@@ -41,7 +51,7 @@ export function buildSessionsFromAppointment(
       (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
     );
 
-  return sorted.map((occurrence, idx) => {
+  return sorted.map((occurrence) => {
     const sessionStart = new Date(occurrence.startsAt);
     const sessionEnd = new Date(occurrence.endsAt);
 
@@ -50,7 +60,8 @@ export function buildSessionsFromAppointment(
     else if (now >= sessionStart && now < sessionEnd) status = "Happening Now";
 
     return {
-      sessionNumber: idx + 1,
+      sessionNumber: occurrence.ordinal,
+      makeUp: numbers.get(occurrence.id)?.makeUp ?? false,
       appointmentId: appointment.id,
       sessionStart,
       sessionEnd,

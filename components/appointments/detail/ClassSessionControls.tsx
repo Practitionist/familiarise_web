@@ -22,6 +22,7 @@ import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { NEGATIVE_MONEY_OUTCOMES } from "@/lib/booking/misses";
+import { makeUpOf } from "@/lib/appointments/class-session-numbers";
 
 import {
   SessionConfirmDialog,
@@ -90,18 +91,7 @@ function sessionMinutesOf(s: ClassSessionRow): number {
 function pairs(sessions: ClassSessionRow[]) {
   return sessions
     .filter((s) => missedAt(s) && !s.seatsSettledAt)
-    .map((source) => ({
-      source,
-      makeUp: sessions.find(
-        (s) =>
-          s.ordinal === source.ordinal &&
-          s.id !== source.id &&
-          !s.deletedAt &&
-          s.completionStatus !== "CANCELLED" &&
-          s.completionStatus !== "RESCHEDULED" &&
-          s.completionStatus !== "VOIDED",
-      ),
-    }));
+    .map((source) => ({ source, makeUp: makeUpOf(sessions, source) }));
 }
 
 /**
