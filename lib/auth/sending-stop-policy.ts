@@ -136,7 +136,7 @@ export const sendingStopPolicy = {
     before: [
       {
         matcher: (ctx) => CREDENTIAL_MAIL_PATHS.has(ctx.path ?? ""),
-        handler: createAuthMiddleware(async (ctx) => {
+        handler: createAuthMiddleware(async () => {
           const error = await admit();
           if (error) throw error;
         }),
