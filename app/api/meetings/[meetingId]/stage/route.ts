@@ -33,8 +33,9 @@ const stageRequestSchema = z.object({
  * POST /api/meetings/[meetingId]/stage
  * Server-side stage moderation route for Webinar and Class sessions.
  * Allows any verified host (plan owner, accepted co-presenter collaborator, or
- * occurrence-assigned org consultant) to approve or decline attendee stage requests
- * even when they are not the Stream call's `created_by` user.
+ * occurrence-assigned org consultant) to approve or decline attendee stage requests.
+ * A grant is a permission on top of the `viewer` role, never a role change, and lasts
+ * for the call until a host revokes it.
  */
 export async function POST(
   req: NextRequest,

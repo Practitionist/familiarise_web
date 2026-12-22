@@ -10,6 +10,7 @@ import {
   type RemovalChoice,
 } from "@/components/events/RemoveParticipantDialog";
 import { useToast } from "@/hooks/use-toast";
+import { CO_PRESENTER_CALL_ROLE, HOST_CALL_ROLE } from "@/lib/stream/call-cid";
 
 const removalResult = z.object({
   removed: z.boolean(),
@@ -29,6 +30,7 @@ interface AttendeeModerationProps {
  * Host and co-host control in the People tab of a webinar or class room: remove
  * an attendee for conduct. The server ends the seat, opens the support review
  * and blocks the attendee from the call, so the removal is recorded and reviewed.
+ * The room mounts it only for a person the join route admitted as host.
  */
 export function AttendeeModeration({
   eventTitle,
@@ -38,10 +40,8 @@ export function AttendeeModeration({
   const hooks = useCallStateHooks();
   const useParticipants = hooks.useParticipants ?? useNoParticipants;
   const useLocalParticipant = hooks.useLocalParticipant ?? useNoUser;
-  const useCallCreatedBy = hooks.useCallCreatedBy ?? useNoUser;
   const participants = useParticipants();
   const local = useLocalParticipant();
-  const creator = useCallCreatedBy();
   const [target, setTarget] = useState<{ id: string; name: string } | null>(
     null,
   );
@@ -51,14 +51,10 @@ export function AttendeeModeration({
   const attendees = participants.filter(
     (p) =>
       p.userId !== local?.userId &&
-      p.userId !== creator?.id &&
-      !p.roles?.includes("co_presenter"),
+      !p.roles?.includes(HOST_CALL_ROLE) &&
+      !p.roles?.includes(CO_PRESENTER_CALL_ROLE),
   );
-  // The plan owner creates the room; an accepted co-host joins as co_presenter. Crew may not remove.
-  const canRemove =
-    (!!local && local.userId === creator?.id) ||
-    !!local?.roles?.includes("co_presenter");
-  if (!call || !canRemove || attendees.length === 0) return null;
+  if (!call || attendees.length === 0) return null;
 
   const remove = async (choice: RemovalChoice) => {
     if (!target || choice.mode !== "CONDUCT") return;

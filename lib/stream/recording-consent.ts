@@ -160,7 +160,7 @@ export interface RecordingBlock {
  *
  * `POST /api/stream/recordings/start` is the only caller, and a participant who
  * can reach the Stream SDK directly does not go through it. On the LIVE call
- * type, `call_member` — the role every participant is granted at join — still
+ * type, `call_member` — the role a 1:1 learner is granted at join — still
  * holds `start-recording` and `stop-recording`, so `call.startRecording()` from
  * devtools walks straight past this 409.
  *

@@ -169,13 +169,13 @@ sequenceDiagram
   S->>P: create Meeting row
   B->>S: POST /api/meetings/[id]/join
   S->>P: resolveMeetingAccess (window, seat, consent)
-  S->>V: upsert user, add call member, set publish permissions
+  S->>V: upsert user, write call role (host, co_presenter, call_member or viewer)
   S-->>B: callType and callId
   B->>S: mint video token
   B->>V: connect with token, join the call
 ```
 
-The enforcers are `resolveMeetingAccess` (`lib/meetings/access.ts`) for who may enter and when, and `guardMeetingRoute` (`lib/meetings/route-guard.ts`) for authentication, the per-user rate limit and the "Stream is configured" check. An attendee of a webinar or class is admitted on their seat alone, so the seat must hold a fulfilled entitlement (`paidParticipant`): a confirmed or attended seat with a `SUCCEEDED` payment or none, or a held seat whose `SUCCEEDED` capture owes no refund, has no pending or completed refund, and carries no settled-elsewhere marker (auto-refund, `REQUIRES_MANUAL_RECOVERY:` or digital product sale). In a 1:N room only the host keeps publish permissions, and the join route skips the membership write when Stream already shows the caller with the right role, because that write is broadcast to the whole room.
+The enforcers are `resolveMeetingAccess` (`lib/meetings/access.ts`) for who may enter and when, and `guardMeetingRoute` (`lib/meetings/route-guard.ts`) for authentication, the per-user rate limit and the "Stream is configured" check. An attendee of a webinar or class is admitted on their seat alone, so the seat must hold a fulfilled entitlement (`paidParticipant`): a confirmed or attended seat with a `SUCCEEDED` payment or none, or a held seat whose `SUCCEEDED` capture owes no refund, has no pending or completed refund, and carries no settled-elsewhere marker (auto-refund, `REQUIRES_MANUAL_RECOVERY:` or digital product sale). In a 1:N room a learner holds the view-only `viewer` role and publishes only while a host has them on stage, and the join route skips the membership write when Stream already shows the caller with the right role, because that write is broadcast to the whole room.
 
 ### 5.2 End and host reopen
 
@@ -402,7 +402,7 @@ The two expiry rows above describe the configured lifecycle batch after its S1 h
 
 ## 12. Operator pointers
 
-- **After deploying a change to the Stream contract**, run `npx tsx scripts/stream/ensure.ts` (dry run) and then with `--apply --additive`, which writes app settings, the custom call roles, the `default` and unused call-type grants, the 300-second inactivity timeout, the messaging grants and the chat reminders. Replace `--additive` with `--routes-are-deployed` only when the join route assigns `host` and `viewer`: that run also removes grants, including the one the call creator mutes with ([setup](../stream/02-setup-configuration.md)). Run `npx tsx scripts/stream/ensure-chat-text-only.ts --apply` after any control-plane restore. Run `scripts/stream/ensure-webhook-subscription.ts` (`--check`, then `--apply`) for the two hooks. Details: [02-setup-configuration.md](../stream/02-setup-configuration.md).
+- **After deploying a change to the Stream contract**, run `npx tsx scripts/stream/ensure.ts` (dry run) and then with `--apply --additive`, which writes app settings, the custom call roles, the `default` and unused call-type grants, the 300-second inactivity timeout, the messaging grants and the chat reminders. Replace `--additive` with `--routes-are-deployed` only when no open call was created by a person: that run also removes grants, including the one such a creator mutes with ([setup](../stream/02-setup-configuration.md)). Run `npx tsx scripts/stream/ensure-chat-text-only.ts --apply` after any control-plane restore. Run `scripts/stream/ensure-webhook-subscription.ts` (`--check`, then `--apply`) for the two hooks. Details: [02-setup-configuration.md](../stream/02-setup-configuration.md).
 - **Read the live app before trusting the code.** On 25 October 2026 a read-only settings read showed one video hook and `reminders_interval` of 300 seconds, which is not the contract's 1,800 seconds, so the unread digest receives no events until the reminder settings and the chat hook are applied by the owner. The drift job reports exactly this on its daily run.
 - **Staff video quality** is edited in the backoffice page `video-config`.
 - **Dev, preview and production share one Stream app** until the separate dev app lands (a separate non-production Stream app is **planned**). The streamio MCP in `.mcp.json` should stay read-only.

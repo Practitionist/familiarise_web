@@ -236,7 +236,7 @@ describe("the drive", () => {
       ["occurrence-1", { remove_members: ["u-1"] }],
       [
         "occurrence-2",
-        { update_members: [{ user_id: "u-1", role: "call_member" }] },
+        { update_members: [{ user_id: "u-1", role: "viewer" }] },
       ],
     ]);
     const mute = {

@@ -33,6 +33,7 @@ jest.mock("../../lib/stream-client", () => ({
     }
   },
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
+  getStreamChatClient: () => ({ upsertUser: async () => ({}) }),
   getStreamVideoClient: jest.fn(() => ({
     video: {
       call: () => ({
@@ -95,18 +96,12 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
 }));
 
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: jest.fn().mockResolvedValue({}),
-}));
-
 jest.mock("../../lib/meetings/call-provisioning", () => ({
-  STREAM_SERVER_TRUSTED: Symbol.for("familiarise.stream.serverTrusted"),
   readSlotForCaller: jest
     .fn()
     .mockResolvedValue({ slot: { id: "occ-perm-1" } }),
   buildRoomCallPlan: jest.fn().mockResolvedValue({
-    authorUserId: "host-user-1",
-    payload: { data: { created_by_id: "host-user-1" } },
+    data: { created_by_id: "system-video" },
   }),
 }));
 

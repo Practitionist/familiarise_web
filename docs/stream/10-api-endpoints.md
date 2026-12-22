@@ -129,7 +129,7 @@ All meeting lifecycle routes live under `/api/meetings/[meetingId]/*`, validate 
 
 ### POST /api/meetings/[meetingId]/join
 
-Admits an entitled participant to an existing Stream call and upserts the caller on Stream first. Accepted presenter collaborators (`CO_HOST` / `CO_INSTRUCTOR`) on a webinar or class receive `co_presenter`; all other participants receive `call_member`. Returns structured denial descriptors (`code: "TOO_EARLY" | "SESSION_ENDED" | "CONSENT_REQUIRED"`, `startsAt`, `endsAt`, `canReopen`) on HTTP `401` / `403` / `404` for `<MeetingLobbyGateCard />`, or HTTP `409` with `code: "ROOM_NOT_PROVISIONED"` when Postgres holds a `Meeting` row whose backing Stream call has not yet been minted.
+Admits an entitled participant to an existing Stream call and upserts the caller on Stream first. Accepted presenter collaborators (`CO_HOST` / `CO_INSTRUCTOR`) on a webinar or class receive `co_presenter`; the plan owner and occurrence host receive `host`; a 1:1 learner and speaking crew receive `call_member`; webinar and class learners and support crew receive `viewer`. Returns structured denial descriptors (`code: "TOO_EARLY" | "SESSION_ENDED" | "CONSENT_REQUIRED"`, `startsAt`, `endsAt`, `canReopen`) on HTTP `401` / `403` / `404` for `<MeetingLobbyGateCard />`, or HTTP `409` with `code: "ROOM_NOT_PROVISIONED"` when Postgres holds a `Meeting` row whose backing Stream call has not yet been minted.
 
 **Location:** `/app/api/meetings/[meetingId]/join/route.ts`
 

@@ -15,13 +15,11 @@ import {
   readSlotForCaller,
   resolveAppointmentOrgId,
   slotIdSchema,
-  STREAM_SERVER_TRUSTED,
 } from "@/lib/meetings/call-provisioning";
 import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { getMaintenanceState } from "@/lib/maintenance";
 import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
 import { Meeting, MeetingEndReason } from "@prisma/client";
-import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
 import {
   getStreamVideoClient,
@@ -29,6 +27,7 @@ import {
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { canonicalCallId, STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
+import { ensureSystemVideoUser } from "@/lib/stream/system-video-user";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import {
   fenceSeatGrants,
@@ -400,7 +399,7 @@ async function provisionRoom(
     existingMeeting,
     rebuildEndedEarly,
   );
-  const { authorUserId, payload } = await buildRoomCallPlan(authorized, {
+  const payload = await buildRoomCallPlan(authorized, {
     extendedSeconds: existingMeeting?.extendedSeconds ?? 0,
     extensionsUsed: existingMeeting?.extensionsUsed ?? 0,
   });
@@ -409,9 +408,7 @@ async function provisionRoom(
   granted.userIds = payload.data.members?.map((m) => m.user_id) ?? [];
 
   try {
-    await upsertUsersToStream([authorUserId], {
-      serverTrusted: STREAM_SERVER_TRUSTED,
-    });
+    await ensureSystemVideoUser();
     assertValidGetOrCreateCall(payload);
     await withStreamCircuitBreaker(() =>
       getStreamVideoClient()

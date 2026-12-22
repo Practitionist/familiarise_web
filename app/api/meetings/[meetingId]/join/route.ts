@@ -17,7 +17,9 @@ import {
   CO_PRESENTER_CALL_ROLE,
   STREAM_CALL_TYPE,
   toCallId,
+  VIEWER_CALL_ROLE,
 } from "@/lib/stream/call-cid";
+import { callRoleFor } from "@/lib/meetings/call-roles";
 import {
   STREAM_PUBLISH_PERMISSIONS,
   assertValidUpdateCallMembers,
@@ -48,33 +50,27 @@ function isRepeatRoomRefusal(meetingId: string): boolean {
   return repeat;
 }
 
-/**
- * True only when Stream reports the user already holds `role`; any read failure answers false
- * so the membership write still runs.
- */
-async function holdsCallRole(
+/** The call role Stream reports for the user; null for a non-member or a failed read, so the membership write still runs. */
+async function heldCallRole(
   call: ReturnType<ReturnType<typeof getStreamVideoClient>["video"]["call"]>,
   userId: string,
-  role: string,
-): Promise<boolean> {
+): Promise<string | null> {
   try {
     const { members } = await call.queryMembers({
       filter_conditions: { user_id: userId },
       limit: 1,
     });
-    return members.some(
-      (member) => member.user_id === userId && member.role === role,
-    );
+    return members.find((m) => m.user_id === userId)?.role ?? null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 /**
  * POST /api/meetings/[meetingId]/join
  * Verifies meeting access and DPDP consent, upserts the caller on Stream, and grants call membership
- * (`co_presenter` for accepted presenter collaborators, else `call_member`). It never creates the call;
- * provisioning is the only creator. Attendance is recorded by the session participant webhooks.
+ * under the role `callRoleFor` gives their access. It never creates the call; provisioning is the only
+ * creator. Attendance is recorded by the session participant webhooks.
  */
 export async function POST(
   _req: NextRequest,
@@ -91,7 +87,6 @@ export async function POST(
     const { userId, meetingId, access } = guard;
     meetingIdForLog = meetingId;
 
-    const role = access.coPresenter ? CO_PRESENTER_CALL_ROLE : CALL_MEMBER_ROLE;
     const resolvedCallId = toCallId(access.streamCallId ?? meetingId);
 
     const appointmentType =
@@ -101,6 +96,8 @@ export async function POST(
         : access.appointment?.class
           ? "CLASS"
           : null);
+    const isOneToMany = isOneToManyAppointmentType(appointmentType);
+    const role = callRoleFor(access, isOneToMany);
 
     await upsertUsersToStream([userId]);
     const appointmentId = access.appointment?.id;
@@ -118,11 +115,19 @@ export async function POST(
         return call.updateCallMembers(memberPayload);
       };
       // A 1-to-Many membership write is broadcast to the whole room, so a rejoin with the right role skips it.
-      const alreadyMember = isOneToManyAppointmentType(appointmentType)
-        ? await holdsCallRole(call, userId, role)
-        : false;
+      const heldRole = isOneToMany ? await heldCallRole(call, userId) : null;
+      // A person moving down to viewer loses their former role's publish grant first, so a failed write is retried
+      // on the next join; a viewer who rejoins keeps the stage grant a host gave them.
+      if (role === VIEWER_CALL_ROLE && heldRole && heldRole !== role) {
+        const revokePayload = {
+          user_id: userId,
+          revoke_permissions: [...PUBLISH_PERMISSIONS],
+        };
+        assertValidUpdateUserPermissions(revokePayload);
+        await call.updateUserPermissions(revokePayload);
+      }
       try {
-        if (!alreadyMember) {
+        if (heldRole !== role) {
           await addMember(role).catch(async (error: unknown) => {
             // An app missing the custom role still admits the presenter as a plain member.
             if (
@@ -145,23 +150,14 @@ export async function POST(
         throw error;
       }
 
-      const isOneToMany = isOneToManyAppointmentType(appointmentType);
-
-      // Hosts, presenters and speaking crew talk, show their camera and share a screen from the moment they join.
-      if (isOneToMany && (access.role === "host" || access.speakingCrew)) {
+      // A revoke outlives the role it was written under, so a publishing role is granted publish again on joining.
+      if (isOneToMany && role !== VIEWER_CALL_ROLE) {
         const grantPayload = {
           user_id: userId,
           grant_permissions: [...PUBLISH_PERMISSIONS],
         };
         assertValidUpdateUserPermissions(grantPayload);
         await call.updateUserPermissions(grantPayload);
-      } else if (isOneToMany) {
-        const revokePayload = {
-          user_id: userId,
-          revoke_permissions: [...PUBLISH_PERMISSIONS],
-        };
-        assertValidUpdateUserPermissions(revokePayload);
-        await call.updateUserPermissions(revokePayload);
       }
       return true;
     });

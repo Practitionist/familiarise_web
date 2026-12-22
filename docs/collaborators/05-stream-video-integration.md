@@ -16,20 +16,22 @@ Two steps decide a join, and both read the `Collaborator` row at the time of the
 1. **`resolveMeetingAccess`** (`lib/meetings/access.ts`) decides whether the caller may enter and in what capacity. The plan's host gets the `host` meeting role. Otherwise it looks for the caller's `ACCEPTED` row on the session's plan (with a profile that is not deleted): a presenter gets the `host` meeting role marked `coPresenter`, any other collaborator gets the `participant` role marked `speakingCrew` when their role is one of `SPEAKING_CREW_ROLES`. Both carry `collaboratorOf`, the plan the access rests on. A learner is admitted on their seat; the seat lookup spreads `NOT_COLLABORATOR_ROW`, so a booking participant row with the `COLLABORATOR` role admits nobody.
 2. **The join route** (`app/api/meetings/[meetingId]/join/route.ts`) writes the call membership and the permissions to Stream, and then runs the fence.
 
-| Who                                                                     | Meeting role  | Stream call role | Permissions written at join on a webinar or class                  |
-| ----------------------------------------------------------------------- | ------------- | ---------------- | ------------------------------------------------------------------ |
-| Host                                                                    | `host`        | `call_member`    | Granted `send-audio`, `send-video`, `screenshare`.                 |
-| Presenter (`CO_HOST`, `CO_INSTRUCTOR`)                                  | `host`        | `co_presenter`   | Granted `send-audio`, `send-video`, `screenshare`.                 |
-| Speaking crew (`GUEST_SPEAKER`, `GUEST_LECTURER`, `TEACHING_ASSISTANT`) | `participant` | `call_member`    | `screenshare` revoked, then `send-audio` and `send-video` granted. |
-| Support crew (`MODERATOR`, `TECHNICAL_SUPPORT`, `CONTENT_CREATOR`)      | `participant` | `call_member`    | All three publishing permissions revoked, as for a learner.        |
-| Learner with a seat                                                     | `participant` | `call_member`    | All three publishing permissions revoked.                          |
+| Who                                                                     | Meeting role  | Stream call role | Permissions written at join on a webinar or class  |
+| ----------------------------------------------------------------------- | ------------- | ---------------- | -------------------------------------------------- |
+| Host                                                                    | `host`        | `host`           | Granted `send-audio`, `send-video`, `screenshare`. |
+| Presenter (`CO_HOST`, `CO_INSTRUCTOR`)                                  | `host`        | `co_presenter`   | Granted `send-audio`, `send-video`, `screenshare`. |
+| Speaking crew (`GUEST_SPEAKER`, `GUEST_LECTURER`, `TEACHING_ASSISTANT`) | `participant` | `call_member`    | Granted `send-audio`, `send-video`, `screenshare`. |
+| Support crew (`MODERATOR`, `TECHNICAL_SUPPORT`, `CONTENT_CREATOR`)      | `participant` | `viewer`         | None; `viewer` cannot publish.                     |
+| Learner with a seat                                                     | `participant` | `viewer`         | None; `viewer` cannot publish.                     |
 
 Notes on the table:
 
 - **Speaking crew talk from the moment they join.** They do not wait to be brought on stage, and they can share a screen as the host and the presenter can.
 - **Support crew join as attendees.** A host can bring one on stage: the stage route (`app/api/meetings/[meetingId]/stage/route.ts`) accepts a member of the plan's current team (`currentTeam`) as its target, although they hold no seat.
 - **Presenter controls.** A presenter can record and end the session, as `ROLE_INFO` tells them on the invitation. Taking the room live is the host's alone: the host-live route refuses a caller marked `coPresenter`.
-- **The call type's grants are unchanged.** Everything above is a per-user permission write at join, not a change to what the `co_presenter` or `call_member` role may do on the Stream app.
+- **The role decides, and the publishing grant only repairs.** `callRoleFor` (`lib/meetings/call-roles.ts`) maps the access to the call role, and the role holds the grants. The per-user grant is written because a revoke from an earlier role (a removal, a declined stage request) outlives that role.
+- **A person who comes back under a lower role loses the old one's rights.** If Stream still shows a publishing role for someone now admitted as a `viewer`, the join revokes their publishing permissions and then writes `viewer`. A stage grant to a `viewer` survives a rejoin.
+- **Buying a seat never lowers a team member.** `addSeatHoldersToOpenCalls` skips the host and everyone on the team.
 - **A missing custom role does not lock a presenter out.** If Stream rejects `co_presenter` as unknown, the route reports it once and admits the presenter as a plain `call_member`.
 - **The join never creates the call.** If the room is not provisioned, the answer is 409 `ROOM_NOT_PROVISIONED`.
 
@@ -49,7 +51,7 @@ When a collaboration ends, the revocation described in [04 — Stream chat](04-s
 
 1. **Which rooms.** `openRooms` selects the plan's sessions that can still be joined: not deleted, on a live event, with a meeting that has not ended and an end time within the longest a call may run.
 2. **Someone with no seat on that session** is removed from the call's members, has the publishing permissions revoked, and is kicked from the room (`removeFromRoom`). Their camera, microphone and screen share stop and their client is disconnected.
-3. **Someone who also holds a seat on that session** stays in the room as a plain `call_member` with the publishing permissions revoked. They paid for the session and keep watching it as a learner.
+3. **Someone who also holds a seat on that session** stays in the room as a `viewer` with the publishing permissions revoked. They paid for the session and keep watching it as a learner.
 4. **Failures are counted, not thrown.** A room that could not be cleared is reported back as "N of M calls not left", the intent stays owed, and the `drain-vendor-revocations` job tries again.
 5. **No write starts after the deadline.** The deadline is checked before each of a room's writes. A room with a write that was not started is reported back as "N of M calls not finished within the time budget"; a write already sent that failed keeps its room under "not left".
 
@@ -79,3 +81,4 @@ The room removal is pinned by `__tests__/collaborators/seat-count-and-live-revoc
 - **Setting the presenter's call role when the invitation is accepted** (`syncOpenCallPresenterRole`). The join route derives it from the row.
 - **Admitting a collaborator on a staff participant row.** The gate reads the `Collaborator` row; a participant row with the `COLLABORATOR` role admits nobody.
 - **All crew joining with full publishing rights.** Speaking crew publish audio and video; support crew join as attendees.
+- **Every non-presenter as `call_member`, muted by a revoke at join.** Support crew and learners hold `viewer`, which cannot publish.

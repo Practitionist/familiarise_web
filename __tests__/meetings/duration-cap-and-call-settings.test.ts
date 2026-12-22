@@ -49,6 +49,7 @@ jest.mock("../../actions/stream/chat/user.action", () => ({
 jest.mock("../../lib/stream-client", () => ({
   isStreamConfigured: jest.fn(() => true),
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
+  getStreamChatClient: () => ({ upsertUser: async () => ({}) }),
   getStreamVideoClient: jest.fn(() => ({
     video: {
       call: (_type: string, id: string) => {
@@ -333,7 +334,7 @@ describe("provisionAppointmentMeeting", () => {
     expect(mockGetOrCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          members: [{ user_id: "host-1", role: "call_member" }],
+          members: [{ user_id: "host-1", role: "host" }],
           settings_override: expect.objectContaining({
             ...configuredSettings,
             limits: { max_duration_seconds: 4500, max_participants: 6 },
@@ -725,7 +726,7 @@ describe("provisionAppointmentMeeting", () => {
     },
   );
 
-  it("caps a webinar room at the instance override plus headroom, excluding owner and presenter roles", async () => {
+  it("caps a webinar room at the instance override plus headroom, excluding host and presenter roles", async () => {
     const startsAt = new Date(Date.now() + 5 * 60 * 1000);
     const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
 
@@ -793,8 +794,7 @@ describe("provisionAppointmentMeeting", () => {
             limits: {
               max_duration_seconds: 6300,
               max_participants: 155,
-              max_participants_exclude_owner: true,
-              max_participants_exclude_roles: ["co_presenter", "admin"],
+              max_participants_exclude_roles: ["host", "co_presenter", "admin"],
             },
           }),
         }),
@@ -926,7 +926,7 @@ describe("provisionAppointmentMeeting", () => {
     expect(mockGetOrCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          created_by_id: "host-1",
+          created_by_id: "system-video",
           settings_override: expect.objectContaining({
             backstage: expect.objectContaining({ enabled: true }),
           }),

@@ -3,17 +3,21 @@ import { z } from "zod";
 import type { AppointmentsType, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
-import { resolvePlanOwnerIds } from "@/lib/booking/plan-owners";
+import {
+  resolvePlanOwnerIds,
+  resolvePrimaryPlanOwnerIds,
+} from "@/lib/booking/plan-owners";
 import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
-import { isPresenterRole } from "@/lib/collaborators/roles";
+import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
 import { getSession } from "@/lib/auth-server";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
-import { CALL_MEMBER_ROLE } from "@/lib/stream/call-cid";
+import { SYSTEM_VIDEO_USER_ID } from "@/lib/stream/system-users";
+import { callRoleFor } from "@/lib/meetings/call-roles";
 import { bookingOrgId } from "@/lib/stream-utils";
 import {
   resolveRoomCapSeconds,
@@ -27,9 +31,7 @@ import { effectiveMaxParticipants } from "@/lib/events/capacity";
 import { getPlatformVideoConfig } from "@/lib/stream/video-config";
 
 /** Callers here are already entitled via readSlotForCaller, so syncing the session's other members is allowed. */
-export const STREAM_SERVER_TRUSTED = Symbol.for(
-  "familiarise.stream.serverTrusted",
-);
+const STREAM_SERVER_TRUSTED = Symbol.for("familiarise.stream.serverTrusted");
 
 export const slotIdSchema = z.string().min(1, "Slot ID is required");
 
@@ -301,6 +303,44 @@ function resolveHostIdentitySets(
   return { hostUserIds, hostControlUserIds };
 }
 
+/** Each host-side person's call role, by user id: the occurrence's host and the plan owner, then the accepted team. */
+function teamCallRoles(
+  occurrenceProfileId: string | null,
+  appointment: AuthorizedAppointment,
+  isGroupEvent: boolean,
+  profileToUser: Map<string, string>,
+): Map<string, string> {
+  const roles = new Map<string, string>();
+  const collaborators = [
+    ...(appointment.webinar?.webinarPlan?.collaborators ?? []),
+    ...(appointment.class?.classPlan?.collaborators ?? []),
+  ];
+  for (const { role, expertProfile } of collaborators) {
+    const userId = profileToUser.get(expertProfile.id);
+    if (!userId) continue;
+    const coPresenter = isPresenterRole(role);
+    roles.set(
+      userId,
+      callRoleFor(
+        {
+          role: coPresenter ? "host" : "participant",
+          coPresenter,
+          speakingCrew: isSpeakingCrew(role),
+        },
+        isGroupEvent,
+      ),
+    );
+  }
+  for (const profileId of [
+    occurrenceProfileId,
+    ...resolvePrimaryPlanOwnerIds(appointment),
+  ]) {
+    const userId = profileId ? profileToUser.get(profileId) : undefined;
+    if (userId) roles.set(userId, callRoleFor({ role: "host" }, isGroupEvent));
+  }
+  return roles;
+}
+
 async function resolveGuestUserIds(
   appointmentId: string,
   isGroupEvent: boolean,
@@ -377,6 +417,13 @@ async function resolveSessionCallProfile(
       userToName,
     );
 
+    const teamRoles = teamCallRoles(
+      anchor.expertProfileId,
+      appointment,
+      isGroupEvent,
+      profileToUser,
+    );
+    const guestRole = callRoleFor({ role: "participant" }, isGroupEvent);
     const candidateUserIds = [...hostUserIds, ...guestUserIds];
     let droppedIds = new Set<string>();
     try {
@@ -408,7 +455,7 @@ async function resolveSessionCallProfile(
         .filter((user_id) => !droppedIds.has(user_id))
         .map((user_id) => ({
           user_id,
-          role: CALL_MEMBER_ROLE,
+          role: teamRoles.get(user_id) ?? guestRole,
         })),
       hostUserIds,
       hostControlUserIds,
@@ -593,7 +640,10 @@ function resolveEventCapacity(
   return null;
 }
 
-/** The one getOrCreate payload a room is created with, whether provisioned or reopened. */
+/**
+ * The one getOrCreate payload a room is created with, whether provisioned or reopened.
+ * The caller runs `ensureSystemVideoUser` first: Stream refuses a creator it does not hold.
+ */
 export async function buildRoomCallPlan(
   authorized: AuthorizedSlot,
   extension: RoomExtension,
@@ -604,11 +654,9 @@ export async function buildRoomCallPlan(
     getPlatformVideoConfig(),
   ]);
   const startsAt = profile?.startsAt ?? authorized.slot.startsAt;
-  const authorUserId = profile?.hostUserIds[0] ?? authorized.userId;
   if (!profile?.hostUserIds.length) {
     streamLogger.warn("Minting a call without a resolvable host", {
       slotId: occurrenceId,
-      authorUserId,
     });
   }
 
@@ -630,7 +678,7 @@ export async function buildRoomCallPlan(
   );
   const payload = {
     data: {
-      created_by_id: authorUserId,
+      created_by_id: SYSTEM_VIDEO_USER_ID,
       starts_at: startsAt,
       settings_override: settingsOverride,
       custom: buildCallCustom({
@@ -646,5 +694,5 @@ export async function buildRoomCallPlan(
         : {}),
     },
   };
-  return { authorUserId, payload };
+  return payload;
 }

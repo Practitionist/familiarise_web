@@ -430,7 +430,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     }
   });
 
-  it("revokes publish permissions from WEBINAR and CLASS attendees on join", async () => {
+  it("admits WEBINAR and CLASS attendees as viewers, with no permission write of their own", async () => {
     mockGetSession.mockResolvedValue({
       user: { id: "user-attendee", banned: false },
     });
@@ -444,10 +444,10 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
 
       const res = await joinPOST(req, { params });
       expect(res.status).toBe(200);
-      expect(mockUpdateUserPermissions).toHaveBeenCalledWith({
-        user_id: "user-attendee",
-        revoke_permissions: ["send-audio", "send-video", "screenshare"],
+      expect(mockUpdateCallMembers).toHaveBeenLastCalledWith({
+        update_members: [{ user_id: "user-attendee", role: "viewer" }],
       });
+      expect(mockUpdateUserPermissions).not.toHaveBeenCalled();
     }
   });
 

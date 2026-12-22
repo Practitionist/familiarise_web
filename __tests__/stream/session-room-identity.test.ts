@@ -19,6 +19,7 @@
 
 import type { MeetingSlot } from "@/lib/meeting";
 
+const mockUpsertUser = jest.fn(async (..._args: unknown[]) => ({}));
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
 }));
@@ -27,6 +28,9 @@ jest.mock("@sentry/nextjs", () => ({
 jest.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
   withStreamCircuitBreaker: <T>(fn: () => T | Promise<T>) => fn(),
+  getStreamChatClient: () => ({
+    upsertUser: (...args: unknown[]) => mockUpsertUser(...args),
+  }),
   getStreamVideoClient: () => ({
     video: {
       call: (_type: string, id: string) => ({
@@ -87,6 +91,7 @@ import { getSession } from "@/lib/auth-server";
 import { getMaintenanceState } from "@/lib/maintenance";
 import { getOrCreateAppointmentMeeting } from "@/lib/meeting";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
+import { clearAllStreamCaches } from "@/lib/stream-cache";
 
 const db = prisma as unknown as {
   appointmentOccurrence: { findUnique: jest.Mock; findMany: jest.Mock };
@@ -171,14 +176,21 @@ const consultationAppointment = {
   },
 };
 
-/** Owner plus an ACCEPTED collaborator, neither of whom is the joiner. */
+/** Owner plus accepted collaborators, none of whom is the joiner. */
 const webinarAppointment = {
   appointmentType: "WEBINAR",
   webinar: {
     webinarPlan: {
       title: "Scaling past Series A",
       expertProfile: profile("cp-owner", "user-owner"),
-      collaborators: [{ expertProfile: profile("cp-collab", "user-collab") }],
+      collaborators: [
+        { role: "CO_HOST", expertProfile: profile("cp-collab", "user-collab") },
+        {
+          role: "GUEST_SPEAKER",
+          expertProfile: profile("cp-speaker", "user-speaker"),
+        },
+        { role: "MODERATOR", expertProfile: profile("cp-mod", "user-mod") },
+      ],
     },
   },
 };
@@ -206,6 +218,8 @@ function seed(
   sessions = [];
   mockStreamCallsCreated = [];
   mockCallPayloads = [];
+  mockUpsertUser.mockClear();
+  clearAllStreamCaches();
   signIn(caller);
 
   const seatsOf = (appointmentId: string) =>
@@ -473,39 +487,37 @@ describe("the call describes the session it belongs to", () => {
     expect(custom().offeringTitle).toBe("Career strategy deep dive");
   });
 
-  it("names both sides call_member, and records the host in custom", async () => {
+  it("names the expert host and the learner call_member, and records the host in custom", async () => {
     const [a] = [slotRow("A", "10:00", "11:00")];
     seed([a]);
 
     await join(a);
 
-    // #1270 — the consultant used to be stamped `host` and the consultee
-    // `user`. The live `default` call type has no `host` role at all, so that
-    // consultant held nothing; and once ensure-call-type-grants strips
-    // `join-call` from `user`, the consultee holds nothing either. Both sides
-    // get the one role the join route assigns and the grants script keeps
-    // `join-call` on. Who hosts is carried in `custom`, which is what the UI
-    // has always read.
     expect(members()).toEqual([
-      { user_id: "user-consultant", role: "call_member" },
+      { user_id: "user-consultant", role: "host" },
       { user_id: "user-consultee", role: "call_member" },
     ]);
     expect(custom().consultantUserId).toBe("user-consultant");
     expect(custom().consulteeUserId).toBe("user-consultee");
   });
 
-  it("makes the consultant the call's author, not whoever clicked Join", async () => {
+  it("makes the server's own user the call's owner, whoever clicked Join, and never a member", async () => {
     const [a] = [slotRow("A", "10:00", "11:00")];
     // The consultee is the one joining, as they are for half of all sessions.
     seed([a], consultationAppointment, { id: "user-consultee" });
 
     await join(a);
 
-    expect(mockCallPayloads[0].data?.created_by_id).toBe("user-consultant");
+    expect(mockCallPayloads[0].data?.created_by_id).toBe("system-video");
+    expect(members().map((m) => m.user_id)).not.toContain("system-video");
+    expect(mockUpsertUser).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "system-video", role: "user" }),
+    );
     // A consultee session may only sync itself unless the server vouches.
-    expect(upsertUsersToStream).toHaveBeenCalledWith(["user-consultant"], {
-      serverTrusted: Symbol.for("familiarise.stream.serverTrusted"),
-    });
+    expect(upsertUsersToStream).toHaveBeenCalledWith(
+      ["user-consultant", "user-consultee"],
+      { serverTrusted: Symbol.for("familiarise.stream.serverTrusted") },
+    );
   });
 
   it("resolves a webinar's hosts through plan ownership, not the joiner", async () => {
@@ -520,8 +532,10 @@ describe("the call describes the session it belongs to", () => {
     await join(rows[0]);
 
     expect(members()).toEqual([
-      { user_id: "user-owner", role: "call_member" },
-      { user_id: "user-collab", role: "call_member" },
+      { user_id: "user-owner", role: "host" },
+      { user_id: "user-collab", role: "co_presenter" },
+      { user_id: "user-speaker", role: "call_member" },
+      { user_id: "user-mod", role: "viewer" },
     ]);
     // Attendees are not named: a large webinar would blow the request size
     // and turn a working join into a failure.
@@ -607,6 +621,8 @@ describe("the call describes the session it belongs to", () => {
     // produce the anchored call this code produced before #1070.
     expect(await join(a)).toBe("occurrence-A");
     expect(mockCallPayloads[0].data?.members).toBeUndefined();
+    // No host resolved, and the caller still does not become the owner.
+    expect(mockCallPayloads[0].data?.created_by_id).toBe("system-video");
     expect(custom().sessionEndsAt).toBeUndefined();
     expect(custom().occurrenceId).toBe("A");
     expect(startedAt(mockCallPayloads[0])).toBe(at("10:00").toISOString());
@@ -671,7 +687,7 @@ describe("only people involved in the booking may resolve it", () => {
 
     expect(await join(rows[0])).toBe("occurrence-A");
     expect(mockCallPayloads[0].data?.members).toEqual([
-      { user_id: "user-consultant", role: "call_member" },
+      { user_id: "user-consultant", role: "host" },
       { user_id: "user-consultee", role: "call_member" },
     ]);
   });

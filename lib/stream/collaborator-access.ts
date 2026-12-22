@@ -18,7 +18,7 @@ import {
 import { collabChannelId } from "@/lib/stream-channel-ids";
 import { streamLogger } from "@/lib/stream-logger";
 import { chunk, STREAM_QUERY_CHANNELS_LIMIT } from "@/lib/stream/batch";
-import { CALL_MEMBER_ROLE, STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
+import { STREAM_CALL_TYPE, VIEWER_CALL_ROLE } from "@/lib/stream/call-cid";
 import {
   addUserToEventChannel,
   checkEventChannelExists,
@@ -215,9 +215,9 @@ type VideoCall = ReturnType<
 type RoomOutcome = "left" | "failed" | "unfinished";
 
 /**
- * A seat holder stays in the room as a plain, muted member; anyone else is
- * removed, muted and dropped. Starts no write after `deadlineMs`; a write
- * already sent that failed makes the room `failed`.
+ * A seat holder stays in the room as a viewer, with any publish grant taken
+ * back; anyone else is removed, muted and dropped. Starts no write after
+ * `deadlineMs`; a write already sent that failed makes the room `failed`.
  */
 async function removeFromRoom(
   call: VideoCall,
@@ -232,11 +232,12 @@ async function removeFromRoom(
     });
   const writes = seated
     ? [
+        // The old role stays until the publish grant is gone, so the join route still sees a cut-short drive.
+        mute,
         () =>
           call.updateCallMembers({
-            update_members: [{ user_id: userId, role: CALL_MEMBER_ROLE }],
+            update_members: [{ user_id: userId, role: VIEWER_CALL_ROLE }],
           }),
-        mute,
       ]
     : [
         () => call.updateCallMembers({ remove_members: [userId] }),

@@ -5,13 +5,15 @@ import {
   streamHttpStatus,
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
-import { CALL_MEMBER_ROLE, STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
+import { STREAM_CALL_TYPE, VIEWER_CALL_ROLE } from "@/lib/stream/call-cid";
+import { appointmentStaffUserIds } from "@/lib/stream/access-revocation";
 import { assertValidUpdateCallMembers } from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
 
 /**
- * Adds confirmed webinar or class attendees to the Stream calls already provisioned for the
- * appointment, so their join skips the membership write. Best effort and post-commit: a missing
+ * Adds confirmed webinar or class attendees, as viewers, to the Stream calls already provisioned
+ * for the appointment, so their join skips the membership write. A host or team member who also
+ * holds a seat keeps their own call role. Best effort and post-commit: a missing
  * call is fine because the join route adds any member the call lacks. The caller fences the grants.
  */
 export async function addSeatHoldersToOpenCalls(
@@ -28,10 +30,13 @@ export async function addSeatHoldersToOpenCalls(
   });
   if (meetings.length === 0) return;
 
+  const staff = await appointmentStaffUserIds(appointmentId);
+  const attendeeIds = userIds.filter((userId) => !staff.has(userId));
+  if (attendeeIds.length === 0) return;
   const memberPayload = {
-    update_members: userIds.map((user_id) => ({
+    update_members: attendeeIds.map((user_id) => ({
       user_id,
-      role: CALL_MEMBER_ROLE,
+      role: VIEWER_CALL_ROLE,
     })),
   };
   assertValidUpdateCallMembers(memberPayload);

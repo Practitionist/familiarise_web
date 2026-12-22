@@ -1,0 +1,351 @@
+/**
+ * Who holds which call role, on real Postgres rows: provisioning, the join route, the
+ * stage route, the payment pre-add and a collaborator's removal all read the rows the
+ * app reads, and the fake Stream answers who can then publish.
+ */
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
+import { POST as joinRoute } from "../../../app/api/meetings/[meetingId]/join/route";
+import { POST as stageRoute } from "../../../app/api/meetings/[meetingId]/stage/route";
+import { addSeatHoldersToOpenCalls } from "../../../lib/meetings/seat-call-members";
+import { revokeCollaboratorAccess } from "../../../lib/stream/access-revocation";
+import { SYSTEM_VIDEO_USER_ID } from "../../../lib/stream/system-users";
+import { clearAllStreamCaches } from "../../../lib/stream-cache";
+import {
+  HOUR_MS,
+  seedConsultee,
+  seedDualRole,
+  seedHost,
+  seedOneToOne,
+} from "../booking/harness";
+import { seedWebinar } from "../booking/harness-seats";
+import { seedUser } from "../seed";
+import { fakeRooms } from "./harness-call-roles";
+
+jest.mock(
+  "../../../lib/stream-client",
+  () => jest.requireActual("./harness-call-roles").fakeRoomsClient,
+);
+const mockCaller: { user: Record<string, unknown> | null } = { user: null };
+jest.mock("../../../lib/auth-server", () => ({
+  getSession: async () => (mockCaller.user ? { user: mockCaller.user } : null),
+}));
+jest.mock("../../../lib/auth-helpers", () => ({
+  isPrivileged: () => false,
+  requireApiAuth: async () => ({ session: { user: mockCaller.user } }),
+}));
+jest.mock("../../../lib/rate-limit", () => ({
+  ...jest.requireActual("../../../lib/rate-limit"),
+  applyRateLimit: async () => null,
+}));
+jest.mock("../../../lib/maintenance", () => ({
+  getMaintenanceState: async () => ({ phase: "OFF" }),
+}));
+jest.mock("../../../lib/compliance/dpdp", () => ({
+  ...jest.requireActual("../../../lib/compliance/dpdp"),
+  checkConsent: async () => true,
+}));
+jest.mock("../../../actions/stream/chat/user.action", () => ({
+  upsertUsersToStream: async () => ({ users: {}, droppedIds: [] }),
+}));
+
+beforeEach(() => {
+  fakeRooms.reset();
+  clearAllStreamCaches();
+});
+
+const inFiveMinutes = () => new Date(Date.now() + 5 * 60_000);
+
+async function actAs(userId: string) {
+  const profile = await prisma.expertProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  mockCaller.user = {
+    id: userId,
+    role: "USER",
+    banned: false,
+    expertProfileId: profile?.id ?? null,
+  };
+}
+
+async function openRoom(appointmentId: string, asUserId: string) {
+  await actAs(asUserId);
+  const { id } = await prisma.appointmentOccurrence.findFirstOrThrow({
+    where: { appointmentId },
+    select: { id: true },
+  });
+  const room = await provisionAppointmentMeeting({ id });
+  if (!room.ok) throw new Error(room.refusal);
+  return room.streamCallId;
+}
+
+async function join(callId: string, userId: string): Promise<number> {
+  await actAs(userId);
+  const response = await joinRoute({} as NextRequest, {
+    params: Promise.resolve({ meetingId: callId }),
+  });
+  return response.status;
+}
+
+async function stage(
+  callId: string,
+  hostId: string,
+  targetUserId: string,
+  action: "grant" | "revoke",
+): Promise<number> {
+  await actAs(hostId);
+  const response = await stageRoute(
+    new NextRequest(`http://localhost/api/meetings/${callId}/stage`, {
+      method: "POST",
+      body: JSON.stringify({ targetUserId, action }),
+    }),
+    { params: Promise.resolve({ meetingId: callId }) },
+  );
+  return response.status;
+}
+
+type TeamRole = "CO_HOST" | "GUEST_SPEAKER" | "MODERATOR";
+
+async function teamMember(planId: string, role: TeamRole, user = seedHost()) {
+  const member = await user;
+  const { id } = await prisma.collaborator.create({
+    data: {
+      expertProfileId: member.expertProfileId,
+      collaboratorType: "WEBINAR",
+      webinarPlanId: planId,
+      role,
+      tier: role === "CO_HOST" ? "PRESENTER" : "CREW",
+      revenueShareBps: 0,
+    },
+  });
+  await prisma.collaborator.update({
+    where: { id },
+    data: { status: "ACCEPTED" },
+  });
+  return { userId: member.userId, collaboratorId: id };
+}
+
+async function seatOn(
+  appointmentId: string,
+  userId: string,
+  organizationId: string | null = null,
+) {
+  await prisma.appointmentParticipant.create({
+    data: {
+      appointmentId,
+      userId,
+      organizationId,
+      role: "LEARNER",
+      status: "CONFIRMED",
+    },
+  });
+  return userId;
+}
+
+const seedOrg = () =>
+  prisma.organization.create({
+    data: {
+      name: "Call roles org",
+      slug: `call-roles-${crypto.randomUUID()}`,
+      status: "ACTIVE",
+    },
+  });
+
+const learner = async () => (await seedConsultee()).userId;
+
+it("a webinar room is system-owned and admits each person under the role their access earns", async () => {
+  const org = await seedOrg();
+  const webinar = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const { appointmentId, planId, host } = webinar;
+  const coHost = await teamMember(planId, "CO_HOST");
+  const speaker = await teamMember(planId, "GUEST_SPEAKER");
+  const moderator = await teamMember(planId, "MODERATOR");
+  const buyer = await seatOn(appointmentId, await learner());
+  const funded = await seatOn(appointmentId, await learner(), org.id);
+
+  // A learner opens the room first, and still owns nothing of it.
+  const callId = await openRoom(appointmentId, buyer);
+  const room = fakeRooms.call(callId);
+  expect(room.createdBy).toBe(SYSTEM_VIDEO_USER_ID);
+  expect(room.roles.has(SYSTEM_VIDEO_USER_ID)).toBe(false);
+  const team = {
+    [host.userId]: "host",
+    [coHost.userId]: "co_presenter",
+    [speaker.userId]: "call_member",
+    [moderator.userId]: "viewer",
+  };
+  expect(Object.fromEntries(room.roles)).toEqual(team);
+
+  const everyone = [...Object.keys(team), buyer, funded];
+  for (const userId of everyone) expect(await join(callId, userId)).toBe(200);
+  expect(Object.fromEntries(room.roles)).toEqual({
+    ...team,
+    [buyer]: "viewer",
+    [funded]: "viewer",
+  });
+  expect(everyone.filter((id) => room.publishes(id)).sort()).toEqual(
+    [host.userId, coHost.userId, speaker.userId].sort(),
+  );
+  // A view-only role needs no permission write of its own.
+  const written = new Set(room.permissionWrites.map((w) => w.user_id));
+  expect([moderator.userId, buyer, funded].some((id) => written.has(id))).toBe(
+    false,
+  );
+});
+
+it("a 1:1 room holds its expert as host and an organisation-funded learner as a publishing member, and refuses the organisation's owner", async () => {
+  const org = await seedOrg();
+  const host = await seedHost();
+  const client = await seedConsultee();
+  const startsAt = inFiveMinutes();
+  const booking = await seedOneToOne(
+    "consultation",
+    host,
+    client,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    { status: "APPROVED", isTentative: false },
+  );
+  await prisma.appointment.update({
+    where: { id: booking.appointmentId },
+    data: { organizationId: org.id },
+  });
+  const owner = await seedUser("USER", "owner");
+  await prisma.orgMembership.create({
+    data: { userId: owner.userId, organizationId: org.id, role: "OWNER" },
+  });
+
+  const callId = await openRoom(booking.appointmentId, client.userId);
+  const room = fakeRooms.call(callId);
+  expect(await join(callId, host.userId)).toBe(200);
+  expect(await join(callId, client.userId)).toBe(200);
+  expect(await join(callId, owner.userId)).toBe(403);
+
+  expect(room.createdBy).toBe(SYSTEM_VIDEO_USER_ID);
+  expect(Object.fromEntries(room.roles)).toEqual({
+    [host.userId]: "host",
+    [client.userId]: "call_member",
+  });
+  expect(room.publishes(client.userId)).toBe(true);
+});
+
+it("a paid buyer joins an open room as a viewer, and a team member who also holds a seat keeps their role", async () => {
+  const webinar = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const { appointmentId, planId, host } = webinar;
+  const speaker = await teamMember(planId, "GUEST_SPEAKER", seedDualRole());
+  await seatOn(appointmentId, speaker.userId);
+  const callId = await openRoom(appointmentId, host.userId);
+  const buyer = await seatOn(appointmentId, await learner());
+
+  await addSeatHoldersToOpenCalls(appointmentId, [buyer, speaker.userId]);
+
+  const room = fakeRooms.call(callId);
+  expect(room.roles.get(buyer)).toBe("viewer");
+  expect(room.publishes(buyer)).toBe(false);
+  expect(room.roles.get(speaker.userId)).toBe("call_member");
+});
+
+it("a learner on stage stays on it through a rejoin, until a host takes it back", async () => {
+  const { appointmentId, host } = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const buyer = await seatOn(appointmentId, await learner());
+  const callId = await openRoom(appointmentId, host.userId);
+  const room = fakeRooms.call(callId);
+  await join(callId, buyer);
+
+  expect(await stage(callId, host.userId, buyer, "grant")).toBe(200);
+  expect(room.roles.get(buyer)).toBe("viewer");
+  expect(room.publishes(buyer)).toBe(true);
+
+  expect(await join(callId, buyer)).toBe(200);
+  expect(room.publishes(buyer)).toBe(true);
+
+  expect(await stage(callId, host.userId, buyer, "revoke")).toBe(200);
+  expect(await join(callId, buyer)).toBe(200);
+  expect(room.publishes(buyer)).toBe(false);
+});
+
+it("a learner admitted under the publishing role before becomes a viewer who cannot publish", async () => {
+  const { appointmentId, host } = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const buyer = await seatOn(appointmentId, await learner());
+  const callId = await openRoom(appointmentId, host.userId);
+  const room = fakeRooms.call(callId);
+  room.roles.set(buyer, "call_member");
+  room.overrides.set(buyer, new Map([["send-audio", true]]));
+
+  expect(await join(callId, buyer)).toBe(200);
+
+  expect(room.roles.get(buyer)).toBe("viewer");
+  expect(room.publishes(buyer)).toBe(false);
+});
+
+it("a learner made co-presenter while the room is open publishes from their next join, whatever was revoked before", async () => {
+  const { appointmentId, planId, host } = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const person = await seedDualRole();
+  await seatOn(appointmentId, person.userId);
+  const callId = await openRoom(appointmentId, host.userId);
+  const room = fakeRooms.call(callId);
+  await join(callId, person.userId);
+  await stage(callId, host.userId, person.userId, "revoke");
+
+  await teamMember(planId, "CO_HOST", Promise.resolve(person));
+  expect(await join(callId, person.userId)).toBe(200);
+
+  expect(room.roles.get(person.userId)).toBe("co_presenter");
+  expect(room.publishes(person.userId)).toBe(true);
+});
+
+it("a removed collaborator leaves the room, or stays as a silent viewer on a paid seat", async () => {
+  const { appointmentId, planId, host } = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const seated = await teamMember(planId, "CO_HOST", seedDualRole());
+  await seatOn(appointmentId, seated.userId);
+  const unseated = await teamMember(planId, "GUEST_SPEAKER");
+  const callId = await openRoom(appointmentId, host.userId);
+  const room = fakeRooms.call(callId);
+  for (const { userId } of [seated, unseated]) await join(callId, userId);
+
+  for (const { userId, collaboratorId } of [seated, unseated]) {
+    await prisma.collaborator.update({
+      where: { id: collaboratorId },
+      data: { status: "REMOVED" },
+    });
+    await revokeCollaboratorAccess({ planType: "webinar", planId }, userId);
+  }
+
+  expect(room.roles.get(seated.userId)).toBe("viewer");
+  expect(room.publishes(seated.userId)).toBe(false);
+  expect(room.roles.has(unseated.userId)).toBe(false);
+  expect(await join(callId, unseated.userId)).toBe(403);
+  expect(await join(callId, seated.userId)).toBe(200);
+  expect(room.publishes(seated.userId)).toBe(false);
+});
+
+it("creates its owner on Stream once, not on every visit", async () => {
+  const { appointmentId, host } = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const callId = await openRoom(appointmentId, host.userId);
+  await openRoom(appointmentId, host.userId);
+  await join(callId, host.userId);
+
+  expect(fakeRooms.upserts).toBe(1);
+});

@@ -8,12 +8,10 @@ import {
 } from "@/lib/appointments/occurrences";
 import { isCancelledLikeStatus } from "@/lib/appointments/status";
 import { isPresenterRole } from "@/lib/collaborators/roles";
-import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { hasStreamConsent } from "@/lib/meetings/access";
 import {
   buildRoomCallPlan,
   readSlotForCaller,
-  STREAM_SERVER_TRUSTED,
 } from "@/lib/meetings/call-provisioning";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import { endAllowsHostReopen } from "@/lib/meetings/end-reasons";
@@ -31,6 +29,7 @@ import {
   parseOccurrenceIdFromCallId,
   toCallId,
 } from "@/lib/stream/call-cid";
+import { ensureSystemVideoUser } from "@/lib/stream/system-video-user";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
 import { isId } from "@/schemas/common/id";
@@ -309,15 +308,13 @@ export async function POST(
         { status: 403 },
       );
     }
-    const { authorUserId, payload } = await buildRoomCallPlan(authorized, {
+    const payload = await buildRoomCallPlan(authorized, {
       extendedSeconds: meeting.extendedSeconds,
       extensionsUsed: meeting.extensionsUsed,
     });
 
     const nextCallId = `occurrence-${meeting.occurrence.id}-r${Date.now().toString(36)}`;
-    await upsertUsersToStream([authorUserId], {
-      serverTrusted: STREAM_SERVER_TRUSTED,
-    });
+    await ensureSystemVideoUser();
     assertValidGetOrCreateCall(payload);
     await withStreamCircuitBreaker(() =>
       getStreamVideoClient()

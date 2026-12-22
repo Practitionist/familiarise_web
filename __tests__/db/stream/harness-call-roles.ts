@@ -1,0 +1,122 @@
+/**
+ * A stand-in for Stream's calls that keeps what Stream keeps: each call's creator, its
+ * members' roles and the per-user permission overrides. `publishes` answers from the
+ * contract's role grants with the override on top, as Stream does.
+ */
+import { CALL_ROLE_GRANTS } from "../../../lib/stream/control-plane-contract";
+import {
+  assertValidGetOrCreateCall,
+  assertValidUpdateCallMembers,
+  assertValidUpdateUserPermissions,
+} from "../../../lib/stream/video-contracts";
+
+interface Member {
+  user_id: string;
+  role: string;
+}
+
+class FakeCall {
+  readonly roles = new Map<string, string>();
+  readonly overrides = new Map<string, Map<string, boolean>>();
+  readonly permissionWrites: { user_id: string }[] = [];
+  constructor(readonly createdBy: string) {}
+
+  publishes(userId: string): boolean {
+    const role = this.roles.get(userId);
+    if (!role) return false;
+    return (
+      this.overrides.get(userId)?.get("send-audio") ??
+      (CALL_ROLE_GRANTS[role] ?? []).includes("send-audio")
+    );
+  }
+}
+
+const notFound = () =>
+  Object.assign(new Error("Can't find call"), { status: 404, code: 16 });
+
+export const fakeRooms = {
+  calls: new Map<string, FakeCall>(),
+  users: new Set<string>(),
+  upserts: 0,
+  reset() {
+    this.calls.clear();
+    this.users.clear();
+    this.upserts = 0;
+  },
+  call(id: string): FakeCall {
+    const call = this.calls.get(id);
+    if (!call) throw notFound();
+    return call;
+  },
+};
+
+const videoCall = (id: string) => ({
+  getOrCreate: async (payload: {
+    data: { created_by_id: string; members?: Member[] };
+  }) => {
+    assertValidGetOrCreateCall(payload);
+    const { created_by_id: createdBy, members = [] } = payload.data;
+    if (!fakeRooms.users.has(createdBy)) throw new Error("unknown creator");
+    if (fakeRooms.calls.has(id)) return {};
+    const call = new FakeCall(createdBy);
+    for (const m of members) call.roles.set(m.user_id, m.role);
+    fakeRooms.calls.set(id, call);
+    return {};
+  },
+  updateCallMembers: async (payload: {
+    update_members?: Member[];
+    remove_members?: string[];
+  }) => {
+    assertValidUpdateCallMembers(payload);
+    const call = fakeRooms.call(id);
+    for (const m of payload.update_members ?? []) {
+      call.roles.set(m.user_id, m.role);
+    }
+    for (const userId of payload.remove_members ?? []) {
+      call.roles.delete(userId);
+    }
+    return {};
+  },
+  queryMembers: async (req: { filter_conditions: { user_id: string } }) => {
+    const userId = req.filter_conditions.user_id;
+    const role = fakeRooms.call(id).roles.get(userId);
+    return { members: role ? [{ user_id: userId, role }] : [] };
+  },
+  updateUserPermissions: async (payload: {
+    user_id: string;
+    grant_permissions?: string[];
+    revoke_permissions?: string[];
+  }) => {
+    assertValidUpdateUserPermissions(payload);
+    const call = fakeRooms.call(id);
+    call.permissionWrites.push(payload);
+    const held = call.overrides.get(payload.user_id) ?? new Map();
+    for (const p of payload.grant_permissions ?? []) held.set(p, true);
+    for (const p of payload.revoke_permissions ?? []) held.set(p, false);
+    call.overrides.set(payload.user_id, held);
+    return {};
+  },
+  kickUser: async () => ({}),
+  get: async () => ({ call: { ended_at: null, session: null } }),
+});
+
+export const fakeRoomsClient = {
+  isStreamConfigured: () => true,
+  withStreamCircuitBreaker: <T>(op: () => Promise<T>) => op(),
+  streamHttpStatus: (e: { status?: number }) => e?.status ?? null,
+  streamErrorCode: (e: { code?: number }) => e?.code ?? null,
+  isExpectedStreamError: (e: { code?: number }) => e?.code === 16,
+  StreamUnavailableError: class StreamUnavailableError extends Error {},
+  getStreamVideoClient: () => ({
+    video: { call: (_type: string, id: string) => videoCall(id) },
+  }),
+  getStreamChatClient: () => ({
+    upsertUser: async (user: { id: string }) => {
+      fakeRooms.upserts++;
+      fakeRooms.users.add(user.id);
+      return {};
+    },
+    channel: () => ({ removeMembers: async () => ({}) }),
+    queryChannels: async () => [],
+  }),
+};

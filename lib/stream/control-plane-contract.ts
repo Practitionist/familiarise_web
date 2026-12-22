@@ -216,8 +216,8 @@ export const READ_CALL = "read-call";
 export const END_CALL = "end-call";
 
 /**
- * Roles that hold no grant on `default`: the join route admits a person as
- * `call_member` or `co_presenter` before the client reads the call.
+ * Roles that hold no grant on `default`: the join route admits a person under a
+ * call role (`callRoleFor`) before the client reads the call.
  */
 export const NON_MEMBER_CALL_ROLES = ["user", "guest"];
 
@@ -288,9 +288,9 @@ export function additiveDefaultCallTypeGrants(
 }
 
 /**
- * Grants the live app keeps until the server assigns `host` and `viewer` and every call a
- * person created has ended: a call's creator mutes through them. Delete this list, and the
- * split below, once `ensure-call-type-grants.ts` has removed them from Stream.
+ * Grants the live app keeps until every call a person created has ended: its creator mutes
+ * through them. Delete this list, and the split below, once `ensure-call-type-grants.ts` has
+ * removed them from Stream.
  */
 const PLANNED_GRANT_REMOVALS = new Set([
   `${CALL_MEMBER_ROLE}:join-call-any-team`,

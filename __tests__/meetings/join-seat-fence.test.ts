@@ -109,7 +109,11 @@ const webinarContext = {
   trial: null,
 };
 
-function admit(userId: string, role: "host" | "participant") {
+function admit(
+  userId: string,
+  role: "host" | "participant",
+  crew: { speakingCrew?: boolean } = {},
+) {
   mockGuard.mockResolvedValue({
     ok: true,
     userId,
@@ -117,6 +121,7 @@ function admit(userId: string, role: "host" | "participant") {
     access: {
       hasAccess: true,
       role,
+      ...crew,
       streamCallId: "occurrence-1",
       appointment: { id: "appt-1", appointmentType: "WEBINAR" },
       occurrence: { id: "occ-1" },
@@ -218,7 +223,7 @@ describe("join when the post-grant seat check fails", () => {
     ]);
   });
   it("fences the landed membership when a later Stream write in the join throws", async () => {
-    admit("attendee-1", "participant");
+    admit("attendee-1", "participant", { speakingCrew: true });
     mockUpdateUserPermissions.mockRejectedValueOnce(new Error("timeout"));
 
     const res = await join();

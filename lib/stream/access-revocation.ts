@@ -307,6 +307,14 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
   return staff;
 }
 
+/** The appointment's staff user ids, so a seat write never replaces the call role their work earns; empty when it is gone. */
+export async function appointmentStaffUserIds(
+  appointmentId: string,
+): Promise<Set<string>> {
+  const ctx = await loadSeatContext(appointmentId);
+  return ctx ? seatStaffUserIds(ctx) : new Set();
+}
+
 function seatOrganizationId(ctx: SeatContext): string | null {
   return bookingOrgId({
     consultationPlan: ctx.consultation?.consultationPlan,
@@ -417,7 +425,7 @@ type VideoCall = ReturnType<
   ReturnType<typeof getStreamVideoClient>["video"]["call"]
 >;
 
-/** An ended call is sealed at Stream: `call_member` holds no `join-ended-call`. */
+/** An ended call is sealed at Stream: no call role holds `join-ended-call`. */
 async function callHasEnded(
   call: VideoCall,
   deadlineMs: number,

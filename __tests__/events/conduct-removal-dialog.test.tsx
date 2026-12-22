@@ -12,11 +12,11 @@ jest.mock("@stream-io/video-react-sdk", () => ({
   useCall: () => ({ id: "call-1" }),
   useCallStateHooks: () => ({
     useParticipants: () => [
-      { userId: "host-1", name: "Hannah", roles: [] },
-      { userId: "learner-1", name: "Asha", roles: [] },
+      { userId: "cohost-1", name: "Chandra", roles: ["user", "co_presenter"] },
+      { userId: "host-1", name: "Hannah", roles: ["user", "host"] },
+      { userId: "learner-1", name: "Asha", roles: ["user", "viewer"] },
     ],
-    useLocalParticipant: () => ({ userId: "host-1", roles: [] }),
-    useCallCreatedBy: () => ({ id: "host-1" }),
+    useLocalParticipant: () => ({ userId: "cohost-1" }),
   }),
 }));
 
@@ -59,6 +59,8 @@ it("the in-room control sends a body the route's schema accepts, and holds Other
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   render(<AttendeeModeration eventTitle="Intro to SIPs" />);
 
+  // The people who run the room are never offered for removal.
+  expect(screen.queryByTestId("remove-attendee-host-1")).toBeNull();
   fireEvent.click(screen.getByTestId("remove-attendee-learner-1"));
   const submit = screen.getByRole("button", { name: "Remove" });
   expect(submit).toBeDisabled();
