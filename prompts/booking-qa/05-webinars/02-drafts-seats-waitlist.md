@@ -19,7 +19,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 
 **Expect:**
 
-- Step 1: the editor refuses ("Start time is required"; the description says "Required before publishing."). Record whether the editor offers any way to save a time-less draft. If not, a draft without a time can only come from the API or the org catalog: note it.
+- Step 1: the editor refuses ("Start time is required"; the description says "Required before publishing."). Record whether the editor offers any way to save a time-less draft. If not, a draft without a time can only come from the API: note it.
 - Step 2: 2xx; `Webinar.status = DRAFT`, no appointment, no occurrence.
 - Step 3: not listed; the public URL is hidden from B1 (404 or not-available page).
 - Step 4: the card reads "Not scheduled yet · Schedule now".
