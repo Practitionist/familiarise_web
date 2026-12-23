@@ -11,7 +11,13 @@ import { signOutEverywhere } from "@/lib/auth/sign-out";
 import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import { useChromePathname } from "@/lib/navigation/use-chrome-pathname";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -171,12 +177,20 @@ function DesktopNavItem({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = `nav-panel-${group.label.toLowerCase().replace(/\s+/g, "-")}`;
 
-  const handleEnter = useCallback(() => {
+  const mouseOverRef = useRef(false);
+
+  // Hover is a mouse affordance: a touch tap also fires pointerenter, and
+  // opening on it would let the tap's click close the menu again.
+  const handleEnter = useCallback((event: ReactPointerEvent) => {
+    if (event.pointerType !== "mouse") return;
+    mouseOverRef.current = true;
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     setOpen(true);
   }, []);
 
-  const handleLeave = useCallback(() => {
+  const handleLeave = useCallback((event: ReactPointerEvent) => {
+    if (event.pointerType !== "mouse") return;
+    mouseOverRef.current = false;
     timeoutRef.current = setTimeout(() => setOpen(false), 150);
   }, []);
 
@@ -220,8 +234,8 @@ function DesktopNavItem({
     <div
       ref={containerRef}
       className="relative"
-      onMouseEnter={handleEnter}
-      onMouseLeave={handleLeave}
+      onPointerEnter={handleEnter}
+      onPointerLeave={handleLeave}
     >
       <button
         ref={triggerRef}
@@ -230,7 +244,8 @@ function DesktopNavItem({
             ? "text-white hover:bg-white/10"
             : "text-foreground hover:bg-muted"
         }`}
-        onClick={() => setOpen((prev) => !prev)}
+        // Under a hovering mouse a click keeps the menu open; touch and keyboard toggle.
+        onClick={() => setOpen((prev) => mouseOverRef.current || !prev)}
         aria-expanded={open}
         aria-haspopup="true"
         aria-controls={open ? panelId : undefined}
@@ -285,6 +300,7 @@ const Navbar = () => {
 
   useEffect(() => {
     const checkScroll = () => setIsScrolled(window.scrollY > 50);
+    checkScroll();
     window.addEventListener("scroll", checkScroll);
     return () => window.removeEventListener("scroll", checkScroll);
   }, []);

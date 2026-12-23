@@ -202,3 +202,48 @@ describe("Navbar signed out", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("Navbar desktop menus", () => {
+  beforeEach(() => {
+    mockUseSession.mockReturnValue({ data: null, isPending: false });
+  });
+
+  const explore = () => screen.getByRole("button", { name: "Explore" });
+  const expanded = () => explore().getAttribute("aria-expanded");
+  // jsdom has no PointerEvent, so `pointerType` is set on a plain event.
+  const enter = (pointerType: string) => {
+    const event = new MouseEvent("pointerover", { bubbles: true });
+    Object.defineProperty(event, "pointerType", { value: pointerType });
+    fireEvent(explore(), event);
+  };
+
+  it("stays open when a mouse hovers and then clicks", () => {
+    renderNavbar();
+    enter("mouse");
+    expect(expanded()).toBe("true");
+    fireEvent.click(explore());
+    expect(expanded()).toBe("true");
+  });
+
+  it("toggles on a touch tap or a key press", () => {
+    renderNavbar();
+    enter("touch");
+    expect(expanded()).toBe("false");
+    fireEvent.click(explore());
+    expect(expanded()).toBe("true");
+    fireEvent.click(explore());
+    expect(expanded()).toBe("false");
+  });
+
+  it("draws the solid bar when the page loads already scrolled", () => {
+    Object.defineProperty(window, "scrollY", {
+      value: 400,
+      configurable: true,
+    });
+    renderNavbar();
+    expect(screen.getByRole("navigation").className).toContain(
+      "bg-background/90",
+    );
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+  });
+});
