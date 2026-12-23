@@ -104,7 +104,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - 5 → 409 `RETIME_NOT_ALLOWED`, "Only a published class with upcoming sessions can be moved."
 - 6 → 409 `RETIME_NOT_ALLOWED`, "No session is at least 24 hours away, so there is nothing to move. Cancel a session and schedule a make-up instead." (the dialog shows its own variant).
 - 7 → 409 `SCHEDULE_CONFLICT`, "One of the new times conflicts with another confirmed session on your calendar."
-- 8 → 403 "Only the class host can move its sessions".
+- 8 → 403 "Only the class host can change its sessions".
 - 9 → 400 "Send the new start times as ISO 8601 strings."
 - No DB change in any case.
 

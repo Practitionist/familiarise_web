@@ -9,6 +9,9 @@ export const SOLD_SESSIONS_PER_EXTRA = 4;
 export const EXTRA_SESSION_WINDOW_DAYS = 14;
 
 const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+/** An extra's length goes in steps of this. */
+const LENGTH_STEP_MINUTES = 30;
 
 /** One extra's session; a cancelled one carries the instant of its cancel in `deletedAt`. */
 export interface ExtraSessionRow {
@@ -51,5 +54,31 @@ export function extraSessionTimeRefusal(args: {
   const latest = lastSoldEndsAt.getTime() + EXTRA_SESSION_WINDOW_DAYS * DAY_MS;
   return startsAt.getTime() > latest
     ? `An extra session can start at most ${EXTRA_SESSION_WINDOW_DAYS} days after the class's last session.`
+    : null;
+}
+
+/** The length most of the class's sessions have, the longer of two equally common ones: the most an extra may last. */
+export function usualSessionMinutes(
+  sessions: readonly { startsAt: Date; endsAt: Date }[],
+): number {
+  const seen = new Map<number, number>();
+  for (const { startsAt, endsAt } of sessions) {
+    const minutes = (endsAt.getTime() - startsAt.getTime()) / MINUTE_MS;
+    seen.set(minutes, (seen.get(minutes) ?? 0) + 1);
+  }
+  const [usual] = [...seen].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  return usual?.[0] ?? 0;
+}
+
+/** Why an extra can't be that long, in words; null when it can. */
+export function extraSessionLengthRefusal(
+  minutes: number,
+  longestMinutes: number,
+): string | null {
+  if (minutes <= 0 || minutes % LENGTH_STEP_MINUTES !== 0) {
+    return "Choose a length in half-hour steps.";
+  }
+  return minutes > longestMinutes
+    ? `An extra session can be at most ${longestMinutes} minutes, as long as this class's own sessions.`
     : null;
 }
