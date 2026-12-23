@@ -22,6 +22,8 @@ type Row = {
   awaitsFigure: boolean;
   /** What the bank took on a lost dispute with its figure recorded. */
   bankReturnedPaise: number;
+  /** The mentorship the payment bought. */
+  appointment?: { mentorship: { status: string } };
 };
 type RefundRow = {
   id: string;
@@ -1341,6 +1343,58 @@ describe("retry-auto-refunds: the owed cohort", () => {
     const later = await retryAutoRefunds();
     expect(later.newFailures).toBe(1);
     expect(pages()).toBe(1);
+  });
+
+  describe("a cancelled plan's marker that finds nothing left to refund", () => {
+    /** The bank already returned the whole price, so the drive only clears the marker. */
+    const emptied = (status: string) => {
+      Object.assign(seat("m1", 8_000), {
+        refundOwedKey: "cancel:appt-1:m1",
+        refundOwedReason: "mentorship cancelled",
+        refundOwedAt: longAgo(),
+        bankReturnedPaise: 8_000,
+        appointment: { mentorship: { status } },
+      });
+      const { RefundValidationError } = jest.requireMock<{
+        RefundValidationError: new (message: string, code: string) => Error;
+      }>("../../lib/payments/operations/refund");
+      mockRefundBookingPayment.mockRejectedValueOnce(
+        new RefundValidationError("nothing left", "ALREADY_FULLY_REFUNDED"),
+      );
+    };
+    const keptTranches = expect.objectContaining({
+      where: expect.objectContaining({
+        paymentId: "m1",
+        cycleOrdinal: { not: null },
+        holdUntilAt: null,
+      }),
+      data: { holdUntilAt: expect.any(Date) },
+    });
+
+    it("starts the kept tranches' payout hold as it clears", async () => {
+      emptied("CANCELLED");
+      await retryAutoRefunds();
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).toHaveBeenCalledWith(
+        keptTranches,
+      );
+    });
+
+    it("is not reported settled when the hold cannot be written, so its transaction rolls back", async () => {
+      emptied("CANCELLED");
+      mockDb.expertEarnings.updateMany.mockRejectedValueOnce(
+        new Error("connection reset"),
+      );
+      const result = await retryAutoRefunds();
+      expect(result.owed.settled).toBe(0);
+    });
+
+    it("leaves a live plan's tranches to their sessions", async () => {
+      emptied("APPROVED");
+      await retryAutoRefunds();
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   it("starts a settled trial refund's earnings hold", async () => {
