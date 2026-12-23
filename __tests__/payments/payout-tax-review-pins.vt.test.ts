@@ -70,6 +70,7 @@ vi.mock("../../lib/cron/with-cron-lock", async () => ({
   ).runWithLease,
 }));
 vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  CONSUMER_INVOICEABLE_PAYMENT_WHERE: undefined,
   mintConsumerInvoice: vi.fn(),
 }));
 vi.mock("../../lib/storage/private-finance-object", () => ({

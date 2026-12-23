@@ -104,6 +104,7 @@ vi.mock("../../lib/payments/core/razorpay", () => ({
   withRazorpaySdkTimeout: (_op: string, call: () => unknown) => call(),
 }));
 vi.mock("../../lib/payments/payouts", () => ({
+  planEarningsForPayment: undefined,
   handlePayoutWebhook: vi.fn(),
   createEarningsFromPayment: vi.fn(),
 }));

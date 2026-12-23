@@ -135,6 +135,7 @@ vi.mock("@/lib/booking/backup-interest", () => ({
 }));
 vi.mock("@/lib/novu/stage-bell", () => ({ stageBell: vi.fn() }));
 vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   releaseParticipant: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/booking/event-waitlist", () => ({

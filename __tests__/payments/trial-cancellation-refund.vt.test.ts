@@ -110,6 +110,7 @@ vi.mock("../../lib/payments/operations/refund", () => ({
 
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 vi.mock("@sentry/nextjs", () => ({
+  captureMessage: undefined,
   captureException: (...a: unknown[]) => mockCaptureException(...a),
 }));
 

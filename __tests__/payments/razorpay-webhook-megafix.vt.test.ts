@@ -52,6 +52,7 @@ vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
 }));
 
 vi.mock("../../lib/payments/payouts", () => ({
+  planEarningsForPayment: undefined,
   __esModule: true,
   handlePayoutWebhook: vi.fn(async () => undefined),
   markOrgPayoutCompleted: vi.fn(async function () {

@@ -22,6 +22,7 @@ import {
   type Mock,
 } from "vitest";
 vi.mock("@sentry/nextjs", () => ({
+  getIsolationScope: undefined,
   captureException: vi.fn(),
   captureMessage: vi.fn(),
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },

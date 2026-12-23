@@ -354,6 +354,7 @@ vi.mock("../../lib/observability/report", () => ({
   reportSentryMessageDelivered: vi.fn(async () => "accepted"),
 }));
 vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  LONG_JOB_TTL_MS: undefined,
   withCronLock: (
     await vi.importActual<typeof import("../fixtures/lock-mocks.vt")>(
       "../fixtures/lock-mocks.vt",

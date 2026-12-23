@@ -141,6 +141,7 @@ vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   releaseUnappliedReceipt: vi.fn(async () => undefined),
 }));
 vi.mock("../../lib/email", () => ({
+  renderPaymentSuccessEmail: undefined,
   __esModule: true,
   sendPaymentSuccessEmail: vi.fn(),
   sendPaymentFailedEmail: vi.fn(),

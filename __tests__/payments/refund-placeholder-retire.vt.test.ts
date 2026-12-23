@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 const mockStampSeat = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => 1));
 vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   transitionParticipant: (...a: unknown[]) => mockStampSeat(...a),
 }));
 const mockIntentInTx = vi.hoisted(() =>
