@@ -18,6 +18,7 @@ import {
 } from "@/lib/meetings/stage-holders";
 import {
   STAGE_QA_EVENT_TYPES,
+  type stageChangedEventSchema,
   stageRequestSchema,
 } from "@/lib/meetings/stage-qa";
 import { meetingStageLimiter } from "@/lib/rate-limit";
@@ -146,14 +147,21 @@ async function stageTargetRefusal(
   return null;
 }
 
-/** Tells every open People tab to read the stage again. Best effort: the grant has already changed. */
-async function announceStageChange(callId: string, hostUserId: string) {
+/** Tells every host's room whose place on the stage changed. Best effort: the grant has already changed. */
+async function announceStageChange(
+  callId: string,
+  hostUserId: string,
+  targetUserId: string,
+) {
   try {
     await getStreamVideoClient()
       .video.call(STREAM_CALL_TYPE, callId)
       .sendCallEvent({
         user_id: hostUserId,
-        custom: { type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED },
+        custom: {
+          type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
+          targetUserId,
+        } satisfies z.infer<typeof stageChangedEventSchema>,
       });
   } catch (error) {
     streamLogger.warn("Could not announce a stage change", {
@@ -269,7 +277,7 @@ export async function POST(
     const lateRefusal = await recheckTarget();
     if (lateRefusal) return NextResponse.json(lateRefusal, { status: 403 });
     await markStageHolder(resolvedCallId, targetUserId, action === "grant");
-    await announceStageChange(resolvedCallId, userId);
+    await announceStageChange(resolvedCallId, userId, targetUserId);
 
     streamLogger.info("Updated attendee stage permissions", {
       hostUserId: userId,

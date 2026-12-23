@@ -245,7 +245,7 @@ Grants the host one free `+15 minutes` (`900s`) room extension per `Meeting` whe
 
 ### GET & POST /api/meetings/[meetingId]/stage
 
-Who may publish in a webinar or class room beyond the people who run it. `POST` takes `{ targetUserId, action: "grant" | "revoke", permissions? }` (`stageRequestSchema` in `lib/meetings/stage-qa.ts`): a grant gives `send-audio` and `send-video` unless it lists others, and a revoke with no list takes every publish right. The target must hold a live seat or be on the plan's team, and a revoke against the plan owner, the occurrence host or an accepted presenter answers 403 `target_is_host`. `GET` returns `{ userIds }`, the people a host brought on stage. After a change the route sends the custom event `familiarise.stage.changed`, and every open People tab reads the list again.
+Who may publish in a webinar or class room beyond the people who run it. `POST` takes `{ targetUserId, action: "grant" | "revoke", permissions? }` (`stageRequestSchema` in `lib/meetings/stage-qa.ts`): a grant gives `send-audio` and `send-video` unless it lists others, and a revoke with no list takes every publish right. The target must hold a live seat (for an extra session, on its class) or be on the plan's team, and a revoke against the plan owner, the occurrence host or an accepted presenter answers 403 `target_is_host`. `GET` returns `{ userIds }`, the people a host brought on stage. After a change the route sends the custom event `familiarise.stage.changed` with the `targetUserId`; every open People tab reads the list again and every host's request list drops that person.
 
 **Location:** `/app/api/meetings/[meetingId]/stage/route.ts`
 

@@ -19,7 +19,11 @@ import { streamLogger } from "@/lib/stream-logger";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { withExtraSessions } from "@/lib/booking/extra-sessions";
-import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
+import {
+  accountInStanding,
+  liveParticipant,
+  paidParticipant,
+} from "@/lib/booking/participants";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
 import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
@@ -379,13 +383,6 @@ function bookingStatusOf(ctx: SeatContext): string | null {
     null
   );
 }
-
-/** An account that may sign in: not erased, not banned, and past the end of any suspension. */
-const accountInStanding = () =>
-  ({
-    erasedAt: null,
-    OR: [{ banned: false }, { banExpires: { lte: new Date() } }],
-  }) satisfies Prisma.UserWhereInput;
 
 /**
  * The users the join gate still admits: a paid seat for a group room, a live one for a 1:1.

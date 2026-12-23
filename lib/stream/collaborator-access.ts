@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import {
+  accountInStanding,
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
@@ -55,7 +56,8 @@ type OpenRoom = { streamCallId: string; seated: boolean };
 
 /**
  * The plan's rooms that can still be joined, its extra sessions' included. Room rule: any live row
- * on the class or webinar that is not the collaborator's own marks the room `seated`, and keeps them in it.
+ * on the class or webinar that is not the collaborator's own marks the room `seated`, and keeps them in it
+ * while their account is in standing.
  */
 async function openRooms(ref: PlanRef, userId: string): Promise<OpenRoom[]> {
   const occurrences = await prisma.appointmentOccurrence.findMany({
@@ -80,6 +82,7 @@ async function openRooms(ref: PlanRef, userId: string): Promise<OpenRoom[]> {
     where: {
       ...liveParticipant(userId),
       ...NOT_COLLABORATOR_ROW,
+      user: accountInStanding(),
       appointmentId: { in: rooms.map((room) => room.seatedOn) },
     },
     select: { appointmentId: true },

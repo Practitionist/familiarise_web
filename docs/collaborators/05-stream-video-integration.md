@@ -51,9 +51,9 @@ Because the row is read on every join, nothing has to be synced into the room wh
 
 When a collaboration ends, the revocation described in [04 — Stream chat](04-stream-chat-integration.md#revocation) also clears the live rooms. `driveCollaboratorRevocation` in `lib/stream/collaborator-access.ts` runs beside the chat removal, inside the same time budget.
 
-1. **Which rooms.** `openRooms` selects the plan's sessions that can still be joined: not deleted, on a live event, with a meeting that has not ended and an end time within the longest a call may run.
+1. **Which rooms.** `openRooms` selects the plan's sessions that can still be joined, extra sessions included: not deleted, on a live event, with a meeting that has not ended and an end time within the longest a call may run.
 2. **Someone with no seat on that session** is removed from the call's members, has the publishing permissions revoked, and is kicked from the room (`placeInRoom`). Their camera, microphone and screen share stop and their client is disconnected.
-3. **Someone who also holds a seat on that session** stays in the room as a `viewer` with the publishing permissions revoked. They paid for the session and keep watching it as a learner.
+3. **Someone who also holds a seat on that session** stays in the room as a `viewer` with the publishing permissions revoked. They paid for the session and keep watching it as a learner. A banned, suspended or erased account keeps no such place.
 4. **Failures are counted, not thrown.** A room that could not be cleared is reported back as "N of M calls not updated", the intent stays owed, and the `drain-vendor-revocations` job tries again.
 5. **No write starts after the deadline.** The deadline is checked before each of a room's writes. A room with a write that was not started is reported back as "N of M calls not finished within the time budget"; a write already sent that failed keeps its room under "not updated".
 6. **The place is read again after the writes.** Someone reinstated or accepted again by then is given their team role and publishing back in the same drive. If the place cannot be read or given back, the intent stays owed and the same job gives it back.

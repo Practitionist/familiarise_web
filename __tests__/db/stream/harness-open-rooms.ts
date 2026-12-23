@@ -34,6 +34,7 @@ export function openRoomsClient(): object {
         blocked: new Set(),
       });
       await runDuring();
+      return { members: body.data.members };
     },
     get: async () => ({
       call: { ended_at: null, settings: {}, custom: {}, session: null },
@@ -69,6 +70,7 @@ export function openRoomsClient(): object {
     withStreamCircuitBreaker: <T>(op: () => Promise<T>) => op(),
     getStreamVideoClient: () => ({ video: { call } }),
     getStreamChatClient: () => ({
+      upsertUser: async () => ({}),
       revokeUserToken: async () => undefined,
       deleteUsers: async () => ({ task_id: "task-dbtier" }),
       queryChannels: async () => [],

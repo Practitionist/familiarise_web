@@ -13,6 +13,7 @@ import {
   isAwaitingHostGoLive,
   isOneToManyAppointmentType,
 } from "@/lib/meetings/room-ready";
+import { stageChangedEventSchema } from "@/lib/meetings/stage-qa";
 import { filterStreamPublishPermissions } from "@/lib/stream/video-contracts";
 
 interface StageControlsProps {
@@ -55,8 +56,17 @@ export function StageControls({
     const unsubUpdated = call.on("call.permissions_updated", () => {
       setHasRequestedStage(false);
     });
+    // Any host's answer settles the request in every host's list, so none is answered twice.
+    const unsubAnswered = call.on("custom", ({ custom }) => {
+      const changed = stageChangedEventSchema.safeParse(custom);
+      if (!changed.success) return;
+      setPermissionRequests((prev) =>
+        prev.filter((item) => item.user.id !== changed.data.targetUserId),
+      );
+    });
     return () => {
       unsubRequest?.();
+      unsubAnswered?.();
       unsubUpdated?.();
     };
   }, [call]);

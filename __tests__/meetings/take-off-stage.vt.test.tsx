@@ -119,7 +119,7 @@ it("offers the control only for a learner on stage, muted or not, and never for 
   holders = ["muted-1", "cohost-1"];
   mockRoom.people.push(person("talker-1", "Divya", "viewer", [1]));
 
-  render(<AttendeeModeration eventTitle="Intro to SIPs" />);
+  render(<AttendeeModeration eventTitle="Intro to SIPs" canRemove />);
 
   await waitFor(() => expect(button("Asha")).toBeInTheDocument());
   // Already publishing, though the server's list does not name them.
@@ -130,7 +130,7 @@ it("offers the control only for a learner on stage, muted or not, and never for 
 });
 
 it("shows the control as soon as another host brings a learner on stage", async () => {
-  render(<AttendeeModeration eventTitle="Intro to SIPs" />);
+  render(<AttendeeModeration eventTitle="Intro to SIPs" canRemove />);
   await act(async () => undefined);
   expect(button("Bilal")).toBeNull();
 
@@ -144,6 +144,40 @@ it("shows the control as soon as another host brings a learner on stage", async 
   await waitFor(() => expect(button("Bilal")).toBeInTheDocument());
 });
 
+it("keeps the stage control in an extra session's room, which has no seat to end", async () => {
+  holders = ["muted-1"];
+  render(<AttendeeModeration eventTitle="Intro to SIPs" canRemove={false} />);
+
+  await waitFor(() => expect(button("Asha")).toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
+});
+
+it("drops a raised hand from every host's list once any host has answered it", () => {
+  render(<StageControls appointmentType="WEBINAR" isHost />);
+  const raise = (id: string, name: string) =>
+    mockListeners.get("call.permission_request")?.({
+      user: { id, name },
+      permissions: ["send-audio", "send-video"],
+    });
+  act(() => {
+    raise("muted-1", "Asha");
+    raise("silent-1", "Bilal");
+  });
+  expect(screen.getByText("Stage Requests (2)")).toBeInTheDocument();
+
+  act(() => {
+    mockListeners.get("custom")?.({
+      custom: {
+        type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
+        targetUserId: "muted-1",
+      },
+    });
+  });
+
+  expect(screen.getByText("Stage Requests (1)")).toBeInTheDocument();
+  expect(screen.queryByText("Asha wants to speak")).toBeNull();
+});
+
 it("sends a full revoke the route accepts, waits, and drops the control once it lands", async () => {
   holders = ["muted-1"];
   let land!: (response: Response) => void;
@@ -154,7 +188,7 @@ it("sends a full revoke the route accepts, waits, and drops the control once it 
         resolve(response);
       };
     });
-  render(<AttendeeModeration eventTitle="Intro to SIPs" />);
+  render(<AttendeeModeration eventTitle="Intro to SIPs" canRemove />);
   await waitFor(() => expect(button("Asha")).toBeInTheDocument());
 
   fireEvent.click(button("Asha")!);
@@ -178,7 +212,7 @@ it("says why it failed and keeps the control", async () => {
   holders = ["muted-1"];
   answerRevoke = async () =>
     json({ error: "Video is temporarily unavailable." }, { status: 503 });
-  render(<AttendeeModeration eventTitle="Intro to SIPs" />);
+  render(<AttendeeModeration eventTitle="Intro to SIPs" canRemove />);
   await waitFor(() => expect(button("Asha")).toBeInTheDocument());
 
   await act(async () => {
@@ -232,7 +266,7 @@ it("leaves the microphone alone for someone already on stage when they join", ()
 
 it("moves focus to the attendee's row when the control it was on goes away", async () => {
   holders = ["muted-1"];
-  render(<AttendeeModeration eventTitle="Intro to SIPs" />);
+  render(<AttendeeModeration eventTitle="Intro to SIPs" canRemove />);
   await waitFor(() => expect(button("Asha")).toBeInTheDocument());
 
   button("Asha")!.focus();

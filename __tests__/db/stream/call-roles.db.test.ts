@@ -19,6 +19,7 @@ import {
   revokeCollaboratorAccess,
   revokeEndedSeatAccess,
 } from "../../../lib/stream/access-revocation";
+import { stageChangedEventSchema } from "../../../lib/meetings/stage-qa";
 import { SYSTEM_VIDEO_USER_ID } from "../../../lib/stream/system-users";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
 import {
@@ -28,6 +29,10 @@ import {
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
+import {
+  acceptedCoInstructor,
+  seedClassUnderWay,
+} from "../booking/harness-class-series";
 import { seedWebinar } from "../booking/harness-seats";
 import { seedOrgWithExpert, type SeededOrg } from "../enterprise/harness-org";
 import { seedUser } from "../seed";
@@ -301,6 +306,78 @@ it("a learner on stage stays on it through a rejoin, until a host takes it back"
   expect(room.publishes(buyer)).toBe(false);
 });
 
+/** An extra session of a sold class that starts in five minutes; it copies no seat. */
+async function extraOfClass() {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, {
+    price: 8_000,
+    sessions: 4,
+    delivered: 2,
+  });
+  const startsAt = inFiveMinutes();
+  const { id: extraId } = await prisma.appointment.create({
+    data: {
+      appointmentType: "EXTRA_SESSION",
+      extraOfAppointmentId: cls.appointmentId,
+      occurrences: {
+        create: {
+          ordinal: 1,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + HOUR_MS),
+          isTentative: false,
+          expertProfileId: host.expertProfileId,
+        },
+      },
+    },
+    select: { id: true },
+  });
+  return { host, cls, extraId };
+}
+
+it("an extra session's room holds the class's roles, and its stage follows the seat on the class", async () => {
+  const { host, cls, extraId } = await extraOfClass();
+  const coHost = await acceptedCoInstructor(cls.classId);
+  const buyer = await seatOn(cls.appointmentId, await learner());
+  const stranger = await learner();
+
+  const callId = await openRoom(extraId, buyer);
+  const room = fakeRooms.call(callId);
+  for (const id of [host.userId, coHost.userId, buyer]) {
+    expect(await join(callId, id)).toBe(200);
+  }
+  expect(room.createdBy).toBe(SYSTEM_VIDEO_USER_ID);
+  expect(Object.fromEntries(room.roles)).toEqual({
+    [host.userId]: "host",
+    [coHost.userId]: "co_presenter",
+    [buyer]: "viewer",
+  });
+
+  expect(await stage(callId, coHost.userId, buyer, "grant")).toBe(200);
+  expect(room.publishes(buyer)).toBe(true);
+  expect(await stage(callId, coHost.userId, stranger, "grant")).toBe(403);
+  expect(await stage(callId, coHost.userId, host.userId, "revoke")).toBe(403);
+  expect(room.events.map((e) => stageChangedEventSchema.parse(e))).toEqual([
+    { type: "familiarise.stage.changed", targetUserId: buyer },
+  ]);
+});
+
+it("an extra session's room keeps nobody whose place on the class ended while it was made", async () => {
+  const { host, cls, extraId } = await extraOfClass();
+  const coHost = await acceptedCoInstructor(cls.classId);
+  fakeRooms.during("create", () =>
+    prisma.collaborator.updateMany({
+      where: { expertProfileId: coHost.expertProfileId },
+      data: { status: "REMOVED" },
+    }),
+  );
+
+  const callId = await openRoom(extraId, host.userId);
+
+  expect(Object.fromEntries(fakeRooms.call(callId).roles)).toEqual({
+    [host.userId]: "host",
+  });
+});
+
 it("the seat sync silences a removed presenter before it makes them a viewer, and leaves a learner on stage alone", async () => {
   const { appointmentId, planId, host } = await seedWebinar({
     capacity: 10,
@@ -403,6 +480,33 @@ it("a removed collaborator leaves the room, or stays as a silent viewer on a pai
   expect(await join(callId, unseated.userId)).toBe(403);
   expect(await join(callId, seated.userId)).toBe(200);
   expect(room.publishes(seated.userId)).toBe(false);
+});
+
+it("a removed collaborator whose account is suspended leaves the room, whatever seat they hold", async () => {
+  const { appointmentId, planId, host } = await seedWebinar({
+    capacity: 10,
+    startsAt: inFiveMinutes(),
+  });
+  const former = await teamMember(planId, "CO_HOST", seedDualRole());
+  await seatOn(appointmentId, former.userId);
+  const callId = await openRoom(appointmentId, host.userId);
+  await prisma.user.update({
+    where: { id: former.userId },
+    data: { banned: true, banExpires: null },
+  });
+  await prisma.collaborator.update({
+    where: { id: former.collaboratorId },
+    data: { status: "REMOVED" },
+  });
+
+  await revokeCollaboratorAccess(
+    { planType: "webinar", planId },
+    former.userId,
+  );
+
+  expect(Object.fromEntries(fakeRooms.call(callId).roles)).toEqual({
+    [host.userId]: "host",
+  });
 });
 
 it("the host and an accepted co-host take a learner off stage; nobody else may, and nobody may take off the people who run the room", async () => {

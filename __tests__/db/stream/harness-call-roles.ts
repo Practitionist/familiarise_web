@@ -19,6 +19,7 @@ class FakeCall {
   readonly roles = new Map<string, string>();
   readonly overrides = new Map<string, Map<string, boolean>>();
   readonly permissionWrites: { user_id: string }[] = [];
+  readonly events: unknown[] = [];
   /** Makes Stream fail every permission write. */
   permissionsDown = false;
   constructor(readonly createdBy: string) {}
@@ -141,7 +142,10 @@ const videoCall = (id: string) => ({
     return {};
   },
   kickUser: async () => ({}),
-  sendCallEvent: async () => ({}),
+  sendCallEvent: async ({ custom }: { custom: unknown }) => {
+    fakeRooms.call(id).events.push(custom);
+    return {};
+  },
   get: async () => ({ call: { ended_at: null, session: null } }),
 });
 

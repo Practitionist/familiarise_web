@@ -39,6 +39,12 @@ export const stageRequestSchema = z.object({
 
 export const stageHoldersSchema = z.object({ userIds: z.array(z.string()) });
 
+/** The room event that says a host answered this person's request, or took them off the stage. */
+export const stageChangedEventSchema = z.object({
+  type: z.literal(STAGE_QA_EVENT_TYPES.STAGE_CHANGED),
+  targetUserId: z.string().min(1),
+});
+
 /** Retain room Q&A and live chat state in Redis for 24 hours across reloads and late joins. */
 export const STAGE_QUESTION_TTL_SECONDS = 60 * 60 * 24;
 export const STAGE_QUESTION_TTL_MS = STAGE_QUESTION_TTL_SECONDS * 1000;

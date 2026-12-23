@@ -167,7 +167,7 @@ describe("a collaboration accepted again", () => {
   it("keeps or gets back its room place from a revocation written before it", async () => {
     mockDb.collaborator.findFirst.mockResolvedValue(acceptedCoHost);
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
 
     await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
@@ -204,7 +204,7 @@ describe("a collaboration accepted again", () => {
     mockDb.collaborator.findFirst.mockResolvedValue(acceptedCoHost);
     mockConsent.mockResolvedValue(false);
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
 
     await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
@@ -247,7 +247,7 @@ describe("the drive", () => {
 
   it("leaves a seat holder's old role in place when their publish could not be taken, so the join route and the sweep still see it", async () => {
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
     mockDb.appointmentParticipant.findMany.mockResolvedValue([
       { appointmentId: "a-1" },
@@ -360,7 +360,7 @@ describe("the grant fence", () => {
 describe("the re-check after the writes", () => {
   beforeEach(() => {
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
   });
 

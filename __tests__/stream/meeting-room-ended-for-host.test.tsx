@@ -182,6 +182,24 @@ describe("the room after the call is ended by someone else", () => {
     });
   });
 
+  it("lets nothing on a phone float over the stage or push it wider than the screen", async () => {
+    sessionUser = { id: "guest", role: "LEARNER" };
+    callingState = "joined";
+    endedAt = undefined;
+
+    await render();
+
+    const classesOf = (testId: string) => [
+      ...host.querySelector(`[data-testid="${testId}"]`)!.classList,
+    ];
+    expect(classesOf("control-bar")).toEqual(
+      expect.arrayContaining(["relative", "shrink-0", "sm:fixed"]),
+    );
+    expect(classesOf("control-bar")).not.toContain("fixed");
+    // Without it the row of participant tiles sets the width, wider than the screen.
+    expect(classesOf("stage-area")).toContain("min-w-0");
+  });
+
   it("shows the mute-everyone control to a host who holds the capability only", async () => {
     sessionUser = { id: "owner", role: "CONSULTANT" };
     callingState = "joined";
