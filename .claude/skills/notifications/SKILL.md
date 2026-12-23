@@ -42,6 +42,7 @@ Newsletter broadcasts, announcements versus newsletter, the appointment waitlist
 
 ## Refund notices
 
+- A money bell is keyed on the event that caused it, never on its figures: without a `dedupeKey` the outbox id comes from the payload, so a second refund, top-up or failed payment that reads the same is taken for a replay and never rings. `notifyRefundProcessed` and `notifyRefundFailed` take the refund's own row id (`refundRowId`, required by the type, never sent in the payload); every other money notice whose payload names no payout, invoice, dispute or charge passes a `dedupeKey`. Pinned by `__tests__/db/booking/refund-notice-identity.db.test.ts` and `__tests__/db/money-notice-identity.db.test.ts`.
 - A refund notice says where the money went: `returnedTo` on the `refund-processed` and `class-session-refunded` payloads, the rail argument of `refundNoticeText` for an email line. Never name a bank or a posting time for an `INTERNAL` or `CREDITS` refund. A template keeps a branch for a payload without `returnedTo`, which reads as a gateway refund.
 
 ## Request decisions

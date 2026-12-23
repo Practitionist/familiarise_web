@@ -136,9 +136,9 @@ export default function ReviewsPolicyPage() {
                 </p>
                 <p>
                   Product reviews are listed on the product&apos;s page, newest
-                  first, {PRODUCT_REVIEWS_SHOWN} at a time, by first name and the
-                  first letter of the last name. They cannot be posted without a
-                  name.
+                  first, {PRODUCT_REVIEWS_SHOWN} at a time, by first name and
+                  the first letter of the last name. They cannot be posted
+                  without a name.
                 </p>
                 <p>
                   A product&apos;s average shows once {MIN_DISTINCT_REVIEWERS}{" "}
@@ -146,9 +146,9 @@ export default function ReviewsPolicyPage() {
                   card say there are not enough ratings yet, and every review is
                   still listed. Unlike an expert&apos;s score, a review of a
                   free or refunded product counts. The seller can post one reply
-                  under a review, change or delete it, and report the review. Our
-                  moderators can remove a reply or a review; a removed review
-                  leaves the list and the average.
+                  under a review, change or delete it, and report the review.
+                  Our moderators can remove a reply or a review; a removed
+                  review leaves the list and the average.
                 </p>
                 <p>Sections 5 to 7 are about reviews of experts.</p>
               </Section>
@@ -188,9 +188,9 @@ export default function ReviewsPolicyPage() {
                   you change its stars or words, it shows an
                   &ldquo;Edited&rdquo; mark, and we keep the earlier version for
                   moderation. Under My reviews in your dashboard you can see
-                  every review of an expert you wrote, with their reply, and edit
-                  or delete it. A review you deleted can be written again from
-                  the session.
+                  every review of an expert you wrote, with their reply, and
+                  edit or delete it. A review you deleted can be written again
+                  from the session.
                 </p>
               </Section>
 

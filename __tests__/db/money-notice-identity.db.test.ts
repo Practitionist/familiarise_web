@@ -54,9 +54,14 @@ async function walletOrg() {
       slug: `db-tier-${orgId}`,
       status: "ACTIVE",
       billingAccountId: account.id,
-      memberships: {
-        create: { userId: owner.userId, role: "OWNER", status: "ACTIVE" },
-      },
+    },
+  });
+  await prisma.orgMembership.create({
+    data: {
+      organizationId: orgId,
+      userId: owner.userId,
+      role: "OWNER",
+      status: "ACTIVE",
     },
   });
   return { ownerId: owner.userId, orgId, accountId: account.id };

@@ -52,7 +52,11 @@ it.each<[string, Partial<BookingRefundQuoteInput>, string]>([
     { alreadyRefundedPaise: 50_000, refundablePaise: 550_000 },
     "₹2,500.00",
   ],
-  ["goodwill that left less than owed", { refundablePaise: 200_000 }, "₹2,000.00"],
+  [
+    "goodwill that left less than owed",
+    { refundablePaise: 200_000 },
+    "₹2,000.00",
+  ],
   [
     "a session taken off the plan",
     {
@@ -76,9 +80,9 @@ it.each<[string, Partial<BookingRefundQuoteInput>, string]>([
 });
 
 it("says nothing more is due when what was returned covers it", () => {
-  expect(shown({ alreadyRefundedPaise: 300_000, refundablePaise: 300_000 }).line).toMatch(
-    /^Nothing more is refunded: what was already returned/,
-  );
+  expect(
+    shown({ alreadyRefundedPaise: 300_000, refundablePaise: 300_000 }).line,
+  ).toMatch(/^Nothing more is refunded: what was already returned/);
 });
 
 describe("the percentage stays when it is what the refund comes to", () => {
@@ -106,8 +110,11 @@ describe("the percentage stays when it is what the refund comes to", () => {
 
   it("a notice that returns nothing is the policy's answer, not the earlier refund's", () => {
     expect(
-      shown({ ...ONE_TO_ONE, hoursUntilNextSession: 1, refundablePaise: 400_000 })
-        .line,
+      shown({
+        ...ONE_TO_ONE,
+        hoursUntilNextSession: 1,
+        refundablePaise: 400_000,
+      }).line,
     ).toMatch(/^No refund at this notice/);
   });
 });

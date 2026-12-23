@@ -83,7 +83,9 @@ const Preview = z.object({
     purpose: refundPurposeSchema.nullable(),
     sessionsRemoved: z.number().nullable(),
     /** The lost sessions ticked on the recommendation. */
-    coveredSessions: z.array(z.object({ id: z.string(), startsAt: z.string() })),
+    coveredSessions: z.array(
+      z.object({ id: z.string(), startsAt: z.string() }),
+    ),
   }),
 });
 type RefundPreview = z.infer<typeof Preview>["data"] & {

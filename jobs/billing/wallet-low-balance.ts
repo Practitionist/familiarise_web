@@ -97,9 +97,7 @@ async function walletLowBalance(opts: {
       },
       // A balance that has not moved is reminded again: the claim, not the figures, is the notice.
       { dedupeKey: `walletLow:${ba.id}:${now.getTime()}` },
-    ).catch((err) =>
-      console.error("[wallet-low-balance] notify failed:", err),
-    );
+    ).catch((err) => console.error("[wallet-low-balance] notify failed:", err));
     // #1653 — the email twin, to the roster the bell resolves. The roster
     // lookup is the one call here that can throw, and the loop must outlive it.
     const roster = await rosterForOrg(ba.ownerOrgId, VISIBILITY_ROLES).catch(
