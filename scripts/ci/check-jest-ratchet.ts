@@ -1,5 +1,6 @@
 /**
- * The number of Jest test files may only go down: a new test is a Vitest one (`*.vt.test.ts`).
+ * The number of Jest unit test files may only go down: a new test is a Vitest one (`*.vt.test.ts`).
+ * The baseline is read from the merge base with the given ref; the database tier is not counted.
  *
  * Usage: tsx scripts/ci/check-jest-ratchet.ts <base-ref>
  */
@@ -11,33 +12,49 @@ import { gitBin } from "./git-bin";
 const REF = /^(?!-)(?!.*\.\.)[\w./@^~-]+$/;
 
 export const jestTestFiles = (paths: string[]) =>
-  paths.filter((p) => /\.test\.tsx?$/.test(p) && !/\.vt\.test\.tsx?$/.test(p));
+  paths.filter(
+    (p) => /\.test\.tsx?$/.test(p) && !/\.(vt|db)\.test\.tsx?$/.test(p),
+  );
 
-function filesAt(ref: string): string[] {
-  return execFileSync(gitBin(), ["ls-tree", "-r", "-z", "--name-only", ref], {
+/** What to print when the count went up, or null when it did not. */
+export function ratchetFailure(
+  before: string[],
+  after: string[],
+): string | null {
+  const known = new Set(jestTestFiles(before));
+  const now = jestTestFiles(after);
+  if (now.length <= known.size) return null;
+  const added = now.filter((file) => !known.has(file));
+  return [
+    `The number of Jest test files went up, from ${known.size} to ${now.length}. New unit tests are Vitest (docs/testing/jest-to-vitest.md).`,
+    "New Jest files:",
+    ...added.map((file) => `  ${file}`),
+    "Convert them with:",
+    `  node_modules/.bin/tsx scripts/dev/vitest/convert.ts ${added.map((file) => `'${file}'`).join(" ")}`,
+  ].join("\n");
+}
+
+const git = (...args: string[]) =>
+  execFileSync(gitBin(), args, {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-  }).split("\0");
-}
+  });
+
+const filesAt = (ref: string) =>
+  git("ls-tree", "-r", "-z", "--name-only", ref).split("\0");
 
 function main(base: string | undefined) {
   if (!base || !REF.test(base)) {
     console.error("usage: check-jest-ratchet.ts <base-ref>");
     process.exit(2);
   }
-  const before = new Set(jestTestFiles(filesAt(base)));
-  const after = jestTestFiles(filesAt("HEAD"));
-  console.log(
-    `Jest test files: ${before.size} on ${base}, ${after.length} here`,
-  );
-  if (after.length <= before.size) return;
-  console.error(
-    "The number of Jest test files went up. Write new tests for Vitest, as `<name>.vt.test.ts` (docs/testing/jest-to-vitest.md). New Jest files:",
-  );
-  for (const file of after.filter((f) => !before.has(f))) {
-    console.error(`  ${file}`);
+  const mergeBase = git("merge-base", base, "HEAD").trim();
+  const failure = ratchetFailure(filesAt(mergeBase), filesAt("HEAD"));
+  if (failure) {
+    console.error(failure);
+    process.exit(1);
   }
-  process.exit(1);
+  console.log(`No rise in Jest test files since the merge base with ${base}.`);
 }
 
 if (process.argv[1]?.endsWith("check-jest-ratchet.ts")) main(process.argv[2]);
