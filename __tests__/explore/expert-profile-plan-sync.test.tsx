@@ -446,7 +446,7 @@ describe("planSelection", () => {
 });
 
 it("a guest going to checkout carries the checkout and the way back to their time", () => {
-  renderProfile("");
+  renderProfile();
   fireEvent.click(screen.getByRole("button", { name: "go to checkout" }));
   const signIn = new URL(String(mockPush.mock.calls[0][0]), "https://x.test");
   expect(signIn.pathname).toBe("/auth/signin");
