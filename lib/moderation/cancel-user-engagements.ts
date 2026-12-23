@@ -29,6 +29,7 @@ import {
   liveParticipant,
   releaseParticipant,
 } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { collaboratorUserIdsForEvent } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu";
 import { EMAIL_BUDGET_MS, sendAppointmentCancelledEmail } from "@/lib/email";
@@ -1135,6 +1136,7 @@ async function removeAttendee(
         },
       );
       if (released === 0) return null;
+      if (!isWebinar) await syncExtraSeats(tx, eventWrapper.id, now);
       // No amount floor: a seat paid entirely in credits is owed its restoration.
       const seatPayment = await tx.payment.findFirst({
         where: {
