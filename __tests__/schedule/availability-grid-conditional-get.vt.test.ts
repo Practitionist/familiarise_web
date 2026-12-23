@@ -151,7 +151,7 @@ describe("availability grid conditional GET", () => {
 
   it("reads the session only when a gate needs the caller", async () => {
     const { getSession } = await import("../../lib/auth-server");
-    getSession.mockClear();
+    vi.mocked(getSession).mockClear();
     await GET(new NextRequest(`${URL_BASE}?${QUERY}`), { params });
     expect(getSession).not.toHaveBeenCalled();
     await GET(

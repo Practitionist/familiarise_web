@@ -139,7 +139,7 @@ describe("probeWithStallRetry", () => {
 
   it("retries a stale timeout exactly once and reports the second attempt", async () => {
     const op = vi
-      .fn<Promise<unknown>, []>()
+      .fn<() => Promise<unknown>>()
       .mockImplementationOnce(never)
       .mockResolvedValueOnce("row");
     // First attempt: armed at 0, woke at 30 000 (stale). Second: 0 → 330 ms,
