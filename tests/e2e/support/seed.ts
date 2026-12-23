@@ -4,7 +4,15 @@ import bcrypt from "bcrypt";
 
 import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 
-import { EXPERT, FREE_PLAN, LEARNER, PAID_PLAN, PASSWORD } from "./people";
+import {
+  EXPERT,
+  FREE_PLAN,
+  HOURS_EXPERT,
+  HOURS_PLAN,
+  LEARNER,
+  PAID_PLAN,
+  PASSWORD,
+} from "./people";
 
 /** A signed-up, verified, onboarded account with a password and the consents sign-up records. */
 async function person(
@@ -75,6 +83,40 @@ export async function seed(db: PrismaClient): Promise<void> {
       availabilityWindowsWeekly: {
         create: Object.values(DayOfWeek).map((day) => ({
           ...hours,
+          startDay: day,
+          endDay: day,
+          localStartDay: day,
+          localEndDay: day,
+        })),
+      },
+    },
+  });
+
+  const hoursExpert = await person(db, HOURS_EXPERT, passwordHash);
+  // Monday and Wednesday, 10:00 to 12:00 in India (04:30 to 06:30 UTC).
+  const mornings = {
+    startTimeUtc: 4 * 60 + 30,
+    endTimeUtc: 6 * 60 + 30,
+    utcOffsetMinutes: 330,
+    timezone: "Asia/Kolkata",
+    localStartMinutes: 10 * 60,
+    localEndMinutes: 12 * 60,
+  };
+  await db.expertProfile.create({
+    data: {
+      userId: hoursExpert.id,
+      domainId: domain.id,
+      scheduleType: "WEEKLY",
+      headline: "Portfolio coach",
+      description: "Reviews your portfolio with you.",
+      experience: 6,
+      languages: ["English"],
+      isVerified: true,
+      verificationStatus: "VERIFIED",
+      consultationPlans: { create: [HOURS_PLAN] },
+      availabilityWindowsWeekly: {
+        create: [DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY].map((day) => ({
+          ...mornings,
           startDay: day,
           endDay: day,
           localStartDay: day,
