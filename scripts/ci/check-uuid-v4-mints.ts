@@ -154,6 +154,7 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: "the uuidv7() shim takes its random bits from a v4",
   },
+  "scripts/dev/lane.ts": { count: 1, why: "nonce that makes a claim unique" },
   "utils/appointmentlock.ts": { count: 1, why: "lock token" },
 };
 
