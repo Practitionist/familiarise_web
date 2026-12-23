@@ -1,10 +1,25 @@
 /** Writes the fixture in `people.ts` into an empty, migrated database. */
-import { DayOfWeek, type PrismaClient } from "@prisma/client";
+import { type BookingMode, DayOfWeek, type PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
 
 import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 
-import { EXPERT, FREE_PLAN, LEARNER, PAID_PLAN, PASSWORD } from "./people";
+import {
+  APPROVED_PLAN,
+  DECLINED_PLAN,
+  EXPERT,
+  FREE_PLAN,
+  HOURS_EXPERT,
+  HOURS_PLAN,
+  LEARNER,
+  MOVABLE_PLAN,
+  MOVING_EXPERT,
+  MOVING_LEARNER,
+  PAID_PLAN,
+  PASSWORD,
+  REQUEST_EXPERT,
+  REQUESTING_LEARNER,
+} from "./people";
 
 /** A signed-up, verified, onboarded account with a password and the consents sign-up records. */
 async function person(
@@ -40,30 +55,40 @@ async function person(
   return user;
 }
 
-export async function seed(db: PrismaClient): Promise<void> {
-  if (!PASSWORD) {
-    throw new Error("E2E_PASSWORD is unset: use scripts/dev/e2e-local.sh.");
-  }
-  const passwordHash = await bcrypt.hash(PASSWORD, 10);
+/** The same local hours in India on each of these days. */
+const openOn = (days: DayOfWeek[], fromHour: number, toHour: number) =>
+  days.map((day) => ({
+    startDay: day,
+    endDay: day,
+    startTimeUtc: fromHour * 60 - 330,
+    endTimeUtc: toHour * 60 - 330,
+    utcOffsetMinutes: 330,
+    timezone: "Asia/Kolkata",
+    localStartDay: day,
+    localEndDay: day,
+    localStartMinutes: fromHour * 60,
+    localEndMinutes: toHour * 60,
+  }));
+const EVERY_DAY = openOn(Object.values(DayOfWeek), 9.5, 21.5);
 
-  const learner = await person(db, LEARNER, passwordHash);
-  await db.learnerProfile.create({ data: { userId: learner.id } });
-
-  const expert = await person(db, EXPERT, passwordHash);
-  const domain = await db.expertiseDomain.create({ data: { name: "Career" } });
-  // Open every day, 09:30 to 21:30 in India (04:00 to 16:00 UTC).
-  const hours = {
-    startTimeUtc: 4 * 60,
-    endTimeUtc: 16 * 60,
-    utcOffsetMinutes: 0,
-    timezone: "UTC",
-    localStartMinutes: 4 * 60,
-    localEndMinutes: 16 * 60,
-  };
+/** A verified expert with these plans, open every day from 09:30 to 21:30 in India unless told otherwise. */
+async function verifiedExpert(
+  db: PrismaClient,
+  who: { name: string; email: string },
+  passwordHash: string,
+  domainId: string,
+  plans: (typeof PAID_PLAN)[],
+  {
+    windows = EVERY_DAY,
+    bookingMode,
+  }: { windows?: typeof EVERY_DAY; bookingMode?: BookingMode } = {},
+) {
+  const user = await person(db, who, passwordHash);
   await db.expertProfile.create({
     data: {
-      userId: expert.id,
-      domainId: domain.id,
+      userId: user.id,
+      domainId,
+      bookingMode,
       scheduleType: "WEEKLY",
       headline: "Career coach",
       description: "Helps you decide your next career step.",
@@ -71,16 +96,45 @@ export async function seed(db: PrismaClient): Promise<void> {
       languages: ["English"],
       isVerified: true,
       verificationStatus: "VERIFIED",
-      consultationPlans: { create: [PAID_PLAN, FREE_PLAN] },
-      availabilityWindowsWeekly: {
-        create: Object.values(DayOfWeek).map((day) => ({
-          ...hours,
-          startDay: day,
-          endDay: day,
-          localStartDay: day,
-          localEndDay: day,
-        })),
-      },
+      consultationPlans: { create: plans },
+      availabilityWindowsWeekly: { create: windows },
     },
   });
+}
+
+export async function seed(db: PrismaClient): Promise<void> {
+  if (!PASSWORD) {
+    throw new Error("E2E_PASSWORD is unset: use scripts/dev/e2e-local.sh.");
+  }
+  const passwordHash = await bcrypt.hash(PASSWORD, 10);
+
+  for (const who of [LEARNER, MOVING_LEARNER, REQUESTING_LEARNER]) {
+    const learner = await person(db, who, passwordHash);
+    await db.learnerProfile.create({ data: { userId: learner.id } });
+  }
+
+  const domain = await db.expertiseDomain.create({ data: { name: "Career" } });
+  await verifiedExpert(db, EXPERT, passwordHash, domain.id, [
+    PAID_PLAN,
+    FREE_PLAN,
+  ]);
+  await verifiedExpert(db, MOVING_EXPERT, passwordHash, domain.id, [
+    MOVABLE_PLAN,
+  ]);
+  await verifiedExpert(
+    db,
+    HOURS_EXPERT,
+    passwordHash,
+    domain.id,
+    [HOURS_PLAN],
+    { windows: openOn([DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY], 10, 12) },
+  );
+  await verifiedExpert(
+    db,
+    REQUEST_EXPERT,
+    passwordHash,
+    domain.id,
+    [APPROVED_PLAN, DECLINED_PLAN],
+    { bookingMode: "REQUEST" },
+  );
 }
