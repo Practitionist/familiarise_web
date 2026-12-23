@@ -17,6 +17,11 @@ import {
   relatedArticles,
 } from "../../_data/support-content";
 import { ACK_PROMISE_COPY, ANTI_SCAM_NOTICE } from "@/app/(pages)/constants";
+import {
+  ARTICLE_BODY_CLASS,
+  ARTICLE_H2_CLASS,
+  ARTICLE_UL_CLASS,
+} from "@/components/blog/article-classes";
 
 export const revalidate = 3600;
 
@@ -118,15 +123,19 @@ export default async function SupportArticlePage({
               Updated {article.updated}
             </p>
 
-            <div className="prose prose-slate mt-8 max-w-none">
+            <div className={`mt-8 ${ARTICLE_BODY_CLASS}`}>
               {article.sections.map((section) => (
-                <section key={section.heading} id={slugify(section.heading)}>
-                  <h2>{section.heading}</h2>
+                <section
+                  key={section.heading}
+                  id={slugify(section.heading)}
+                  className="scroll-mt-24 space-y-4"
+                >
+                  <h2 className={ARTICLE_H2_CLASS}>{section.heading}</h2>
                   {section.paragraphs.map((p) => (
                     <p key={p.slice(0, 48)}>{p}</p>
                   ))}
                   {section.list && (
-                    <ul>
+                    <ul className={ARTICLE_UL_CLASS}>
                       {section.list.map((item) => (
                         <li key={item.slice(0, 48)}>{item}</li>
                       ))}

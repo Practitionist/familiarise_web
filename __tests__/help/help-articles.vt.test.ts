@@ -103,6 +103,36 @@ describe("help articles", () => {
     expect(load).toThrow(message);
   });
 
+  it("keeps a bare email or web address as plain text", () => {
+    const text =
+      "Write to help@example.com, www.example.com or https://example.com/a.";
+    write("a.md", `## H\n\n${text}\n\n- help@example.com`);
+    expect(load()[0].sections[0]).toEqual({
+      heading: "H",
+      paragraphs: [text],
+      list: ["help@example.com"],
+    });
+  });
+
+  it.each([
+    ["a cut value", { title: "Fix issue #1" }, /a\.md: title: .*quotes/],
+    ["a value cut entirely", { excerpt: "#1 rule" }, /a\.md: excerpt: /],
+  ])("rejects %s", (_, header, message) => {
+    write("a.md", "## H\n\nx", header);
+    expect(load).toThrow(message);
+  });
+
+  it("allows a quoted `#` and a comment on its own line", () => {
+    write("a.md", "## H\n\nx", {
+      title: '"Fix issue #1"',
+      excerpt: "C# basics\n# a comment",
+    });
+    expect(load()[0]).toMatchObject({
+      title: "Fix issue #1",
+      excerpt: "C# basics",
+    });
+  });
+
   it("rejects a shared order", () => {
     write("a.md", "## H\n\nx");
     write("b.md", "## H\n\nx");
