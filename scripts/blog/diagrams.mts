@@ -43,9 +43,13 @@ writeFileSync(
   }),
 );
 
-const env = { ...process.env };
+const useSystemChromium = existsSync(SYSTEM_CHROMIUM);
+const env = {
+  ...process.env,
+  ...(useSystemChromium ? { PUPPETEER_SKIP_DOWNLOAD: "1" } : {}),
+};
 const puppeteerArgs: string[] = [];
-if (existsSync(SYSTEM_CHROMIUM)) {
+if (useSystemChromium) {
   const puppeteer = path.join(work, "puppeteer.json");
   writeFileSync(
     puppeteer,
@@ -55,7 +59,6 @@ if (existsSync(SYSTEM_CHROMIUM)) {
     }),
   );
   puppeteerArgs.push("--puppeteerConfigFile", puppeteer);
-  env.PUPPETEER_SKIP_DOWNLOAD = "1";
 }
 
 const wanted = new Set<string>();
