@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { IConsultantCardData } from "@/types/consultant";
 import { reviewerCountLabel } from "@/lib/reviews-display";
+import { Marquee } from "./Marquee";
 
 function ExpertCard({ expert }: { expert: IConsultantCardData }) {
   return (
@@ -134,25 +135,22 @@ export function FeaturedExpertsSection({
         </motion.div>
       </div>
 
-      {/* Marquee */}
-      <div className="relative">
-        <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-background to-transparent z-10" />
-        <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-background to-transparent z-10" />
-
-        <div className="flex animate-marquee">
-          {isLoading ? (
-            Array.from({ length: 6 }).map((_, i) => (
-              <ExpertLoadingSkeleton key={i} />
-            ))
-          ) : (
-            <>
-              {[...experts, ...experts].map((expert, i) => (
-                <ExpertCard key={`${expert.id}-${i}`} expert={expert} />
-              ))}
-            </>
-          )}
-        </div>
-      </div>
+      <Marquee
+        label="experts"
+        fadeClassName="from-background"
+        rows={[
+          {
+            key: "experts",
+            items: isLoading
+              ? Array.from({ length: 6 }).map((_, i) => (
+                  <ExpertLoadingSkeleton key={i} />
+                ))
+              : experts.map((expert) => (
+                  <ExpertCard key={expert.id} expert={expert} />
+                )),
+          },
+        ]}
+      />
     </section>
   );
 }
