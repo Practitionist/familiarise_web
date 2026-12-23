@@ -67,6 +67,8 @@ export function eventAppointment(options: EventAppointmentOptions = {}): Row {
         : null,
     class:
       kind === "class" ? { id: `${id}-event`, status, classPlan: plan } : null,
+    webinarId: kind === "webinar" ? `${id}-event` : null,
+    classId: kind === "class" ? `${id}-event` : null,
     participants: [
       {
         userId: host.userId,

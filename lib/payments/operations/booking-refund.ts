@@ -35,11 +35,7 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isLiveSession } from "@/lib/booking/misses";
-import {
-  noticeReason,
-  outageRefundNote,
-  refundNoticeOverride,
-} from "./refund-cause";
+import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
@@ -197,7 +193,7 @@ async function stageRefundNotice(
       ...notificationScope(payment.organizationId),
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
-      note: outageRefundNote(reason, amountPaise),
+      note: refundNote(reason, amountPaise),
       returnedTo: REFUND_RETURNED_TO[rail],
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,

@@ -141,6 +141,15 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 
 **Probe further:** Home shows nothing for an unscheduled class (the ADR lists that item as planned). Report **MISSED-OPPORTUNITY** if a draft sits unnoticed.
 
+**A draft with a date holds its times:**
+
+- Give the draft a First session on a free time and save as draft: every session is stored with `isTentative = false`, and H2's grid reads "Draft class" on each.
+- Create a second draft class over the first one's times, then one over a sold booking: both saves are refused, name the time ("You already have something booked at …"), leave no new `ClassPlan` row, and the form keeps what was typed.
+- With an accepted co-host, move the draft to a time the co-host is booked, then to one outside their published hours: each is refused and names them, and the draft keeps its old sessions.
+- Move the draft to a free date, then clear the date: the sessions follow, then go, and `Appointment.id` never changes.
+- Let a draft's session time pass: no reminder, no-show, `UNVERIFIED` or `COMPLETED` is written for it.
+- Delete the draft: its times read Open again.
+
 ## CL-09 — Publishing a draft without times is refused
 
 **Steps:**
