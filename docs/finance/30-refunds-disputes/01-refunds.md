@@ -170,6 +170,8 @@ A Razorpay 404 on refund create is the typed refusal `GATEWAY_NOT_FOUND` (`lib/p
 
 ### Retry timing
 
+While a marker stands, the buyer's booking page and Billing say the refund is on its way, from `refundOwedPaise` (`deriveMoney` in `lib/dashboard/money-state.ts`); a `PENDING` refund row of the same money is not added to it.
+
 The sweep runs on the 15-minute ticker and drives a marker only once it is 15 minutes old (the grace that lets the door's own drive finish) and its `Payment.refundOwedNextAt` is empty or past. A failed drive counts one attempt by compare-and-swap on the marker key and the attempt count it read, and in the same write sets `refundOwedNextAt`: 1 hour out after the first failure, 4 hours out after the second. The third failure pages and empties `refundOwedNextAt`.
 
 Worked example: Charlotte cancels at 10:00 during a Razorpay outage. The route's own drive fails at 10:00 (attempt 1, next drive 11:00). The 11:00 tick fails again (attempt 2, next drive 15:00). If Razorpay is still down at 15:00, the third failure pages an operator, about 5 hours after the cancel. If it recovered at 10:45, the 11:00 drive refunds her and nobody is paged. Before the backoff, the 10:15 and 10:30 ticks spent all three attempts, so a 45-minute outage paged once for every owed refund.

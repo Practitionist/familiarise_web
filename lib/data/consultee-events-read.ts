@@ -19,7 +19,10 @@ import prisma from "@/lib/prisma";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import type { Prisma } from "@prisma/client";
 import type { Scope } from "@/lib/api/scope/parse";
-import { expiredEdgeInclude } from "@/lib/appointments/list-status-facts";
+import {
+  eventCancelEdgeInclude,
+  expiredEdgeInclude,
+} from "@/lib/appointments/list-status-facts";
 import { scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { toPlain } from "@/lib/data/serialize";
 import {
@@ -33,6 +36,7 @@ import {
   withParkedSessions,
 } from "@/lib/booking/awaiting-decision";
 import { withLapsedRequestRestored } from "@/lib/appointments/lapsed-move";
+import { historyActorSide } from "@/lib/data/appointment-detail";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 import { planCollaboratorScalars } from "@/lib/api/plans/consultant-projection";
 import type { TConsulteeEventsResponse } from "@/types/consultee-events";
@@ -129,6 +133,36 @@ function stampParked(ids: ReadonlySet<string>) {
         payments: appointment.payments.map(withSettlementCurrency),
       },
     };
+  };
+}
+
+/** Whose cancel ended a webinar or class, by side, as its notice names it; no actor id leaves the server. */
+function withEventCanceller<
+  T extends {
+    appointment: {
+      statusHistory: {
+        actorUserId: string | null;
+        reason: string | null;
+      }[];
+    } | null;
+  },
+>(row: T, hostUserId: string | undefined) {
+  if (!row.appointment) return { ...row, appointment: null };
+  return {
+    ...row,
+    appointment: {
+      ...row.appointment,
+      statusHistory: row.appointment.statusHistory.map(
+        ({ actorUserId, reason, ...edge }) => ({
+          ...edge,
+          by:
+            historyActorSide(
+              { actorUserId, reason },
+              { requester: null, hosts: [hostUserId] },
+            ) ?? "OTHER",
+        }),
+      ),
+    },
   };
 }
 
@@ -337,6 +371,7 @@ export async function readConsulteeEvents(
                 },
               },
               payments: callerPayments,
+              statusHistory: eventCancelEdgeInclude,
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
@@ -407,6 +442,7 @@ export async function readConsulteeEvents(
                 },
               },
               payments: callerPayments,
+              statusHistory: eventCancelEdgeInclude,
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
@@ -495,8 +531,12 @@ export async function readConsulteeEvents(
     subscriptions: subscriptions
       .map(stamp)
       .map((s) => withLapsedRequestRestored(s, now)),
-    webinars: webinars.map(stamp),
-    classes: classes.map(stamp),
+    webinars: webinars
+      .map((w) => withEventCanceller(w, w.webinarPlan.expertProfile?.user.id))
+      .map(stamp),
+    classes: classes
+      .map((c) => withEventCanceller(c, c.classPlan.expertProfile?.user.id))
+      .map(stamp),
     trials: trials.map(stamp),
   }) as unknown as TConsulteeEventsResponse;
 }

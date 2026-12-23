@@ -80,6 +80,8 @@ export interface ClassContentInput {
   contentUrl?: string | null;
   order: number;
   hoursAllotted: number;
+  sectionLabel?: string | null;
+  outcomes?: string[];
 }
 
 // Update payload types extend create types with optional id fields

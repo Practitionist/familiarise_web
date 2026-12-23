@@ -124,13 +124,14 @@ describe("a pay-first hold reads the same word on every surface", () => {
 });
 
 describe("a released seat names what happened", () => {
-  const seat = (eventStatus: string) =>
+  const seat = (eventStatus: string, by?: "CONSULTANT" | "OTHER") =>
     bookingStatus(
       {
         kind: "WEBINAR",
         status: eventStatus,
         seatStatus: "CANCELLED",
         seatReleasedAt: new Date("2026-11-13T10:00:00Z"),
+        history: by && [{ fromStatus: "SCHEDULED", toStatus: "CANCELLED", by }],
       },
       "LEARNER",
       { zone: "UTC" },
@@ -140,6 +141,15 @@ describe("a released seat names what happened", () => {
     expect(seat("SCHEDULED")).toBe(
       "Your place on this event was released on 13 Nov.",
     );
-    expect(seat("CANCELLED")).toBe("This event was cancelled by the host.");
+  });
+
+  it("a cancelled event names who the notice named, and nobody when that is unknown", () => {
+    expect(seat("CANCELLED", "CONSULTANT")).toBe(
+      "This event was cancelled by the host.",
+    );
+    expect(seat("CANCELLED", "OTHER")).toBe(
+      "This event was cancelled by the platform.",
+    );
+    expect(seat("CANCELLED")).toBe("This event was cancelled.");
   });
 });

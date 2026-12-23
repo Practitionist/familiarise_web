@@ -11,6 +11,7 @@ type RefundArgs = {
   paymentId: string;
   amountPaise?: number;
   dedupeKey?: string;
+  reason?: string;
 };
 
 /** The front door's money rules on real rows: keyed, and never past the balance. */
@@ -47,6 +48,7 @@ export async function refundOnRows(args: RefundArgs) {
       status: "SUCCEEDED",
       refundId: `rfnd_dbtier_${randomUUID()}`,
       dedupeKey: args.dedupeKey ?? null,
+      reason: args.reason,
       paymentGateway: "RAZORPAY",
     },
   });
