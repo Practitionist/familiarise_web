@@ -13,15 +13,14 @@ import { Novu } from "@novu/api";
 import { HTTPClient } from "@novu/api/lib/http";
 import type { CreateWorkflowDto } from "@novu/api/models/components";
 import { NovuError } from "@novu/api/models/errors";
-import { FAMILIES, toFamilyDto } from "@/lib/novu/templates";
+import { WIRE_WORKFLOWS, toWorkflowDto } from "@/lib/novu/templates";
 import {
   planNotes,
   planSync,
-  unnamedRetirements,
   writePlan,
 } from "@/scripts/novu/sync-workflows";
 
-const FAMILY_IDS: string[] = FAMILIES.map((f) => f.id);
+const WORKFLOW_IDS = WIRE_WORKFLOWS.map((w) => w.id);
 const PROBE = ["create sync-plan-probe", "delete sync-plan-probe"];
 
 const novuError = (statusCode: number, body = "") =>
@@ -50,9 +49,9 @@ const liveOf = (dto: CreateWorkflowDto) => ({
 /** `stale` ids are still served by reads; `limit` is the plan's workflow limit. */
 function fakeNovu(ids: string[], { stale = [] as string[], limit = 20 } = {}) {
   const stored = (id: string) => {
-    const family = FAMILIES.find((f) => f.id === id);
-    return family
-      ? liveOf(toFamilyDto(family))
+    const workflow = WIRE_WORKFLOWS.find((w) => w.id === id);
+    return workflow
+      ? liveOf(toWorkflowDto(workflow))
       : { workflowId: id, name: id, origin: "novu-cloud", steps: [] };
   };
   const live = new Map(ids.map((id) => [id, stored(id)]));
@@ -99,7 +98,6 @@ function fakeNovu(ids: string[], { stale = [] as string[], limit = 20 } = {}) {
 async function run(fake: ReturnType<typeof fakeNovu>, named: string[]) {
   const items = await planSync(fake.novu, { named: named.join(",") });
   const plans = items.map(({ p }) => p);
-  expect(unnamedRetirements(plans, named.join(","))).toEqual([]);
   await writePlan(fake.novu, items);
   return plans;
 }
@@ -112,68 +110,65 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
-const beforeTheRename = [
-  ...FAMILY_IDS.filter((id) => id !== "mentorship"),
-  "subscription",
-];
-const withoutAppointment = FAMILY_IDS.filter((id) => id !== "appointment");
+const withTheOldOne = [...WORKFLOW_IDS, "appointment"];
+const withoutPayment = WORKFLOW_IDS.filter((id) => id !== "payment");
 
-it("plans the old subscription workflow as a retirement the run must name", async () => {
-  const fake = fakeNovu([...beforeTheRename, "onboarding-demo"]);
-  const plans = (await planSync(fake.novu, { named: "" })).map(({ p }) => p);
+it("leaves what the code does not write until the run names it", async () => {
+  const fake = fakeNovu([...withTheOldOne, "onboarding-demo"]);
+  const plans = await run(fake, []);
 
-  expect(unnamedRetirements(plans, "")).toEqual(["subscription"]);
   expect(plans.filter((p) => p.action === "foreign")).toEqual([
+    { action: "foreign", id: "appointment" },
     { action: "foreign", id: "onboarding-demo" },
   ]);
+  expect(fake.state.calls).toEqual([]);
 });
 
 it("starts clean: a new id first, then what the code lacks, then the pairs", async () => {
-  const start = [...beforeTheRename, "onboarding-demo", "org-created"];
+  const start = [...withoutPayment, "appointment", "onboarding-demo"];
   const fake = fakeNovu(start);
-  const plans = await run(fake, [...start, "mentorship"]);
+  const plans = await run(fake, [...start, "payment"]);
 
-  expect(fake.ids()).toEqual([...FAMILY_IDS].sort());
+  expect(fake.ids()).toEqual([...WORKFLOW_IDS].sort());
   const { calls } = fake.state;
-  expect(calls[0]).toBe("create mentorship");
-  expect(calls.slice(1, 4).sort()).toEqual([
+  expect(calls[0]).toBe("create payment");
+  expect(calls.slice(1, 3).sort()).toEqual([
+    "delete appointment",
     "delete onboarding-demo",
-    "delete org-created",
-    "delete subscription",
   ]);
   expect(calls).not.toContain(PROBE[0]);
   // Each wanted id is created straight after its own delete.
-  const deletedAt = calls.indexOf("delete payment");
-  expect(calls[deletedAt + 1]).toBe("create payment");
+  const deletedAt = calls.indexOf("delete refund");
+  expect(calls[deletedAt + 1]).toBe("create refund");
   expect(planNotes(plans)).toContain(
-    "retire: payment is deleted from Novu with its history, then created again.",
+    "retire: refund is deleted from Novu with its history, then created again.",
   );
 });
 
-it("creates a missing family first", async () => {
-  const fake = fakeNovu(withoutAppointment);
-  await run(fake, FAMILY_IDS);
+it("creates a missing workflow first", async () => {
+  const fake = fakeNovu(withoutPayment);
+  await run(fake, WORKFLOW_IDS);
 
-  expect(fake.state.calls[0]).toBe("create appointment");
+  expect(fake.state.calls[0]).toBe("create payment");
 });
 
 it("deletes nothing when the plan refuses the first new id", async () => {
-  const fake = fakeNovu(withoutAppointment, { limit: 5 });
+  const fake = fakeNovu(withoutPayment, { limit: 5 });
 
-  await expect(run(fake, FAMILY_IDS)).rejects.toThrow(
-    stopped(15, 5, "nothing was deleted"),
+  await expect(run(fake, WORKFLOW_IDS)).rejects.toThrow(
+    stopped(14, 5, "nothing was deleted"),
   );
   expect(fake.state.calls).toEqual([]);
 });
 
 it("proves a create with a throwaway workflow when there is no new id", async () => {
-  const over = fakeNovu(FAMILY_IDS, { limit: 5 });
-  await expect(run(over, FAMILY_IDS)).rejects.toThrow(
-    stopped(16, 5, "nothing was deleted"),
+  const over = fakeNovu(WORKFLOW_IDS, { limit: 5 });
+  await expect(run(over, WORKFLOW_IDS)).rejects.toThrow(
+    stopped(15, 5, "nothing was deleted"),
   );
   expect(over.state.calls).toEqual([]);
 
-  const room = fakeNovu(FAMILY_IDS);
+  const room = fakeNovu(WORKFLOW_IDS);
   await run(room, ["payment"]);
   expect(room.state.calls).toEqual([
     ...PROBE,
@@ -183,67 +178,67 @@ it("proves a create with a throwaway workflow when there is no new id", async ()
 });
 
 it("removes a throwaway left by a run that died", async () => {
-  const fake = fakeNovu([...FAMILY_IDS, "sync-plan-probe"]);
+  const fake = fakeNovu([...WORKFLOW_IDS, "sync-plan-probe"]);
   await run(fake, ["payment"]);
 
-  expect(fake.ids()).toEqual([...FAMILY_IDS].sort());
+  expect(fake.ids()).toEqual([...WORKFLOW_IDS].sort());
 });
 
 it("deletes nothing on a full environment, where no create can be proved", async () => {
-  const full = [...beforeTheRename, "a", "b", "c", "d"];
+  const full = [...withTheOldOne, "a", "b", "c", "d"];
   const fake = fakeNovu(full);
 
-  await expect(run(fake, [...full, "mentorship"])).rejects.toThrow(
+  await expect(run(fake, full)).rejects.toThrow(
     stopped(20, 20, "nothing was deleted"),
   );
   expect(fake.state.calls).toEqual([]);
 });
 
 it("names what was already deleted when a later new id is refused", async () => {
-  const fake = fakeNovu(["subscription"], { limit: 2 });
+  const fake = fakeNovu(["appointment"], { limit: 2 });
 
-  await expect(run(fake, ["subscription"])).rejects.toThrow(
-    stopped(2, 2, "deleted in this run: subscription"),
+  await expect(run(fake, ["appointment"])).rejects.toThrow(
+    stopped(2, 2, "deleted in this run: appointment"),
   );
 });
 
 it("needs no proof for a run that creates nothing", async () => {
-  const fake = fakeNovu([...FAMILY_IDS, "onboarding-demo"], { limit: 5 });
+  const fake = fakeNovu([...WORKFLOW_IDS, "onboarding-demo"], { limit: 5 });
   await run(fake, ["onboarding-demo"]);
 
   expect(fake.state.calls).toEqual(["delete onboarding-demo"]);
 });
 
 it("names the missing workflow when its create fails, and is safe to start again", async () => {
-  const fake = fakeNovu(FAMILY_IDS);
+  const fake = fakeNovu(WORKFLOW_IDS);
   fake.state.failCreate = "payment";
-  await expect(run(fake, FAMILY_IDS)).rejects.toThrow(
+  await expect(run(fake, WORKFLOW_IDS)).rejects.toThrow(
     "payment was deleted and its create failed, so it is missing from Novu: boom",
   );
   expect(fake.ids()).not.toContain("payment");
 
   const again = fakeNovu(fake.ids());
-  await run(again, FAMILY_IDS);
+  await run(again, WORKFLOW_IDS);
   expect(again.state.calls[0]).toBe("create payment");
-  expect(again.ids()).toEqual([...FAMILY_IDS].sort());
+  expect(again.ids()).toEqual([...WORKFLOW_IDS].sort());
 });
 
 it("names the missing workflow when the plan refuses it after its delete", async () => {
   // The limit drops between the proof and the pair.
-  const fake = fakeNovu(FAMILY_IDS);
+  const fake = fakeNovu(WORKFLOW_IDS);
   fake.state.refuseAllBut = "sync-plan-probe";
 
   await expect(run(fake, ["payment"])).rejects.toThrow(
-    stopped(15, 20, "payment is deleted and not created again"),
+    stopped(14, 20, "payment is deleted and not created again"),
   );
 });
 
 it("goes on when a stale read still shows a deleted workflow", async () => {
   const fake = fakeNovu(
-    FAMILY_IDS.filter((id) => id !== "payment"),
-    { stale: ["payment", "subscription"] },
+    withoutPayment,
+    { stale: ["payment", "appointment"] },
   );
-  await run(fake, ["payment", "subscription"]);
+  await run(fake, ["payment", "appointment"]);
 
   expect(fake.state.calls).toEqual([...PROBE, "create payment"]);
 });
@@ -263,7 +258,7 @@ it("reads the limit from the SDK's own error", async () => {
     writePlan(novu, [
       {
         p: { action: "create", id: "appointment" },
-        want: toFamilyDto(FAMILIES[0]!),
+        want: toWorkflowDto(WIRE_WORKFLOWS[0]!),
       },
     ]),
   ).rejects.toThrow(stopped(15, 5, "nothing was deleted"));

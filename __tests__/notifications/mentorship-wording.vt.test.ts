@@ -17,7 +17,10 @@ import { planTypeWord } from "@/lib/labels/plan-labels";
 import { SERVICE_EMAILS_PHRASE } from "@/lib/notifications/required-notices";
 import { CATEGORY_SWITCH } from "@/lib/notifications/switch-labels";
 import { appointmentTypeLabel } from "@/lib/novu/humanize";
-import { NOVU_WORKFLOW_TEMPLATES, allFamilyDtos } from "@/lib/novu/templates";
+import {
+  NOVU_WORKFLOW_TEMPLATES,
+  allWorkflowDtos,
+} from "@/lib/novu/templates";
 
 const RETIRED_WORD = /subscri/i;
 
@@ -26,12 +29,13 @@ const read = (text: unknown) =>
   String(text ?? "").replace(/\{%.*?%\}|\{\{.*?\}\}|`[^`]*`/g, " ");
 
 it("no Novu workflow or template says it", () => {
-  const texts = allFamilyDtos().flatMap((dto) => {
+  // The workflow id is a wire name that no reader sees.
+  const texts = allWorkflowDtos().flatMap((dto) => {
     const { subject, body } = dto.steps[0]?.controlValues as {
       subject?: string;
       body?: string;
     };
-    return [dto.workflowId, dto.name, dto.description, subject, body];
+    return [dto.name, dto.description, subject, body];
   });
   for (const t of NOVU_WORKFLOW_TEMPLATES) {
     texts.push(t.name, t.description);
