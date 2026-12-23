@@ -76,3 +76,16 @@ export const DECLINED_PLAN = {
   pricePaise: 0,
   durationInHours: 0.5,
 };
+
+// The invitation journey's own organisation, its owner and the person who is invited.
+export const ORGANISATION = { name: "Northwind Labs", slug: "northwind-labs" };
+
+export const ORG_OWNER = {
+  name: "Omar Owner",
+  email: "omar.owner@e2e.example.invalid",
+};
+
+export const INVITEE = {
+  name: "Ines Invitee",
+  email: "ines.invitee@e2e.example.invalid",
+};
