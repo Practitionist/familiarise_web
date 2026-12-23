@@ -45,6 +45,7 @@ vi.mock("../../utils/appointmentlock", async () => ({
     )
   ).lockDoubles(),
   ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
+  REQUEST_PATH_RETRY_CONFIG: undefined,
   byCodeUnit: undefined,
   slotBatchKeys: undefined,
   // allocate() takes a webinar's or class's checkout key, then an existing booking's appointment lock.
