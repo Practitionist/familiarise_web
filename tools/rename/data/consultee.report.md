@@ -1,0 +1,48 @@
+# consultee -> learner: exceptions
+
+## 1. COLLISION
+No file path collides after renaming (every consultee path checked). No DB name collides. No hard same-scope code collision found (identifier intersect per file with comments/strings stripped; regex-based, so tsc is the final check). Near-misses:
+- `app/dashboard/consultee/[consulteeId]/ConsulteeDashboardLayout.tsx:38,73-74` - `learner=` JSX prop beside `PERSONAL_SIDE_LABEL.consultee`; separate scopes, plain rename.
+- `lib/data/staff-appointment-row.ts:163-187` - `const learner = ...; consultee: participantOf(learner)` -> `learner: participantOf(learner)`; same value, fine (rename the row type key and its readers together).
+- `app/dashboard/organization/[orgId]/appointments/AllocateOrgBookingDialog.tsx:221` - `consulteeUserId={learnerUserId}` -> `learnerUserId={learnerUserId}`; same value.
+- `lib/booking/allocation/notify.ts:81-417` - `consulteeUserIds`/`consulteeUserId`/`consulteeName` beside `learnerUserId` (:171) and `learnerName` (:172) in other object types; same meaning, merge.
+- `lib/booking/allocation/slot-batch.ts:56-71` vs `:128-138` - two functions, same value, merge.
+- `app/api/trials/[trialId]/route.ts:449,474,874,992` - `TrialCompletedParties.consulteeUserId` and `TrialCancelNotice.learnerUserId` are the same value in different types; merge.
+- `lib/booking/{incident-rebook.ts:444,subscription-started.ts:79,unverified-expert-notices.ts:182-212}` - `consulteeName: x.learnerName`; same value (but see STORED: payload key).
+- `lib/documents/document-notify.ts:24-29` - `recipient === "learner" ? "consultee" : "consultant"` becomes an identity on the learner arm; correct, just redundant. Same in `components/documents/workspace/ThreadCard.tsx:62,280`, `components/dashboard/library/PersonalLibrary.tsx:87-101`.
+- `prisma/seedFiles/14a-create-organizations.ts:199` (`const consultees`) vs `:269` (`learners` param of another function); separate scopes.
+- Tests to eyeball (both spellings as identifiers in one file): `__tests__/booking/host-time-writers.test.ts:235,251`; `__tests__/db/booking/list-end-reason.db.test.ts:48-127` (object key `consultee` and `learner` - `s.consultee` is a seeded person, `learner:` a status line, different objects); `request-lead-after-cap-wait.db.test.ts:267-280` (`learner: consultee`); `unverified-expert-reject.db.test.ts:204-433`; `__tests__/seed/class-seat-sessions.test.ts:31-48` (`consultees` input people vs `learners` seat rows in another scope; if same scope after rename, name input `people`).
+- `__tests__/schema/learner-role-value.vt.test.ts:27,29` - asserts LEARNER present AND `CONSULTEE` absent; renaming inverts it into a failure. Exclude these two lines.
+
+## 2. STORED (or at a vendor)
+- `"consulteeName"` - key in `NotificationOutbox.payload` (Json) and in Novu triggers; read by 11 `{{payload.consulteeName}}` uses in `lib/novu/templates/b2c.ts` (e.g. :236). Types `lib/novu/workflows.ts:188,520,537,546,672,685,725`, `lib/novu/humanize.ts:146`. Needs Novu template sync plus a jsonb rewrite of unsent outbox rows (same recipe as the uploadedByRole one in notifications skill), or unsent rows render blank.
+- `/dashboard/consultee/<id>/...` - persisted inside notification payload dashboardUrl / already-sent email bodies (`EmailOutbox.htmlBody`) and Novu inbox items; built by `lib/novu/resolve-href.ts:121`, `lib/booking/outcome-notices.ts:313`, `lib/documents/document-notify.ts:29`, `lib/booking/session-outcome-sweep.ts:732`. Old links 404 without a redirect (ADR says no redirects pre-launch).
+- `` `consultee-booking:${consulteeUserId}` `` and label `"consultee-booking"` - `utils/appointmentlock.ts:1318,1320`; Upstash Redis lock key (short TTL). Changing it lets old and new deploys take different locks during rollout.
+- `` `appointments/${booking.id}/consultee-${booking.learner.profileId}` `` - `lib/documents/upload-pipeline.ts:84`; Supabase Storage object path, saved in document rows' storage path/URL. `requirePartyGrant` (:88) rejects upload grants issued under the old folder after rename; existing objects keep old paths. Same shape in `prisma/seedFiles/10a-create-appointment-documents.ts:206`. GUESS: no code reparses the `consultee-` segment of stored rows (none found).
+- `dm_consultee_user_id` - `types/stream-chat.d.ts:44`; Stream channel custom data key. No writer or reader in current code (only the type); older channels may carry it (git history). Safe to rename or delete.
+- `"consultee_dashboard_error"` (`app/dashboard/consultee/[consulteeId]/error.tsx:20`), `scope="dashboard/consultee"` (:19), Sentry `subsystem: "consultees"` (`lib/data/consultee-events-read.ts:187`) - log/Sentry names; rename breaks only saved searches.
+- No consultee in prisma migrations, DB enum values, constraint or index names; no localStorage, cookie, persisted react-query cache, Razorpay note, emailType or entityRef hit found.
+- Not stored (safe): React Query keys `"consultee-events"`, `"consultee-profile"`, `"consultee-settings"`, `"consultee-payments"` (rename every site together, incl. invalidations `RescheduleProposalCard.tsx:134`); error codes `CONSULTEE_BOOKING_BUSY` (utils/appointmentlock.ts:699, lib/errors/classification/payment-error-classification.ts:100, app/checkout/plans/utils.ts:237, load-tests/booking/lib/metrics.js:50) and `NOT_A_CONSULTEE` (lib/labels/org-errors.ts:45, plus jest snapshot); `RESCHEDULE_CONSULTEE`.
+- Wire keys (mobile repo / old tabs): JSON `consultee`, `consultees`, `consulteeId`, `consulteeName`, body `consulteeCursor` (app/api/stream/recordings/sync/route.ts:25,71), query `consulteeUserId` (availability-with-allocation route.ts:267, lib/scheduling/allocationService.ts:634, use-availability-window.ts:84). Record in the ADR wire ledger.
+
+## 3. KEEP
+- `vars.LOAD_GATE_CONSULTEE_PROFILE_IDS` (`.github/workflows/load-gate.yml:115`) - GitHub repo variable; rename only if the owner renames the variable. (Left-hand env `CONSULTEE_PROFILE_IDS` may rename with load-tests/booking/*.)
+- `__tests__/schema/learner-role-value.vt.test.ts:27,29` `CONSULTEE` - negative assertion.
+- `docs/decisions/**`, `prisma/migrations/**`, `design/**` - history.
+- `app/support/_data/help-articles.generated.ts:18` - generated; edit `content/help/getting-started/how-to-sign-up.md:14` and run `npm run help:generate`. Hand-edit: script output would be "learner (learner) or consultant (expert)".
+- No `@map`/`@@map`/raw-SQL `ConsulteeProfile`, `consulteeProfileId` or `'CONSULTEE'` remains in code (the ADR text saying so is superseded by the cutover baseline).
+
+## 4. URL shapes
+- Pages: `/dashboard/consultee` (folder `(index)`), `/dashboard/consultee/[consulteeId]/{home,appointments[/[appointmentId][/documents|rebook|recordings|reschedule]],library,messages,payments[/[paymentId]],referrals,reviews,settings[/account|notifications|profile],support[/[section]|evidence/[requestId]|requests[/[caseKey]]]}`.
+- API: `/api/dashboard/consultee/[consulteeId]/{events,payments,pending-payments,documents,recordings}`, `/api/profiles/consultee?userId=`, `/api/user/consultees[/[id]]`, `/api/stream/search-consultees`, query `&consulteeUserId=`. Also non-route folder `components/appointments/consultee/`, and `app/api/user/consultants/utils/consultee-bookings`.
+- None of `/api/{dashboard,profiles}/learner`, `/api/user/learners`, `/dashboard/learner` exists. `middleware.ts` and `next.config.mjs` have no consultee matcher. `/dashboard/go` facets use `client`/`expert`, not consultee.
+- Non-literal builders: `/dashboard/${kind}/${profileId}/...` (lib/novu/resolve-href.ts:121), `/dashboard/${tree}/${profileId}` and `/api/dashboard/${tree}/${profileId}/${artifact}` (components/dashboard/library/PersonalLibrary.tsx:86,91; app/support/_components/PersonalSupportRequests.tsx:11, SupportRequestCasePage.tsx:74), `/dashboard/${body.facet}/${profileId}/home` (app/api/admin/users/[userId]/view-dashboard/route.ts:41).
+- Regex (not a string, script must include): `lib/dashboard/nav/find-index.ts:106` `/^\/dashboard\/(consultant|consultee)\//`; `tests/e2e/local/{sign-in.spec.ts:25,cancel-a-free-booking.spec.ts:43,48}`; `__tests__/maintenance/cleanup-registry-meta.test.ts:41` `consultees?`.
+- Path listed as a string key: `scripts/ci/check-uuid-v4-mints.ts:39` (must move with the folder).
+
+## 5. DYNAMIC (the literal "consultee" must change in lockstep with folders)
+- `kind`/`tree`/`facet` values that become URL segments: `"consultee"|"consultant"` unions in lib/novu/resolve-href.ts:116,131; lib/documents/urls.ts:79; lib/library/personal-library-route.ts:16; lib/dashboard/profile-access.ts:29; lib/auth/personal-dashboard-access.ts:20; lib/time/viewer-zone-server.ts:26; zod `facet` view-dashboard/route.ts:15 and `User360Header.tsx:42`; `tree="consultee"` props in support and library pages. Half-renaming sends users to a 404.
+- Lookup maps keyed by the word: `lib/auth-helpers.ts:181` (`checkOwnership` profileType), `lib/labels/personal-dashboard.ts:22` (`PERSONAL_SIDE_LABEL`), `components/compliance/DataProtectionNotice.tsx:8,13` (`audience` key; caller ConsulteeAgreementForm.tsx:69).
+- `components/dashboard/library/LibraryPage.tsx:147,164` - query key and `tree="consultee"`.
+- No `role.toLowerCase()` producing "consultee" found (the role enum already says LEARNER, so any such derivation would already be broken).
+- Outside this rename: `components/appointments/SessionTimeline.tsx:118-123` compares `slot.outcome` to `DELIVERED`/`CONSULTANT_NO_SHOW`/`CONSULTEE_NO_SHOW`/`BOTH_NO_SHOW`, none of which are in enum `OccurrenceOutcome` (prisma/schema.prisma:5557: HELD, ..., LEARNER_ABSENT). Looks dead or stale; a text rename to LEARNER_NO_SHOW would not fix it.
