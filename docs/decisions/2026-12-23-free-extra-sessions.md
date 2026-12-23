@@ -21,7 +21,7 @@ An extra session is a booking of its own, of kind `EXTRA_SESSION`, with one sess
 6. **No longer than the class's own usual session**, in half-hour steps. The platform pays for the video.
 7. **A cancel before the start gives the place back.** An extra that started, or that the host missed, stays used.
 8. **On an organisation's class or plan**, the named expert and the organisation's operators may both add one.
-9. **Recordings.** A learner who joined later sees past extras' recordings by the class's own setting as it stands when they look, so switching it on later also covers people who already joined.
+9. **Recordings.** Extras can't be recorded yet; they will follow the class's own recording setting, after the consent rework. Then a learner who joined later sees past extras' recordings by the class's own setting as it stands when they look, so switching it on later also covers people who already joined.
 
 The right to enter an extra is read from the seat on the class or mentorship at the moment of joining. The extra's own participant rows are a calendar copy: a missing one can hide a reminder, and never lets the wrong person in.
 
