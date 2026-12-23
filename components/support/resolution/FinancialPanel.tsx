@@ -28,7 +28,10 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { sessionShareOf } from "@/lib/booking/entitlement";
 import { RefundPurposeField } from "@/components/dashboard/backoffice/RefundPurposeField";
 import { REFUND_PURPOSE_COPY } from "@/lib/booking/refund-purpose-choice";
-import type { RefundPurposeChoice } from "@/schemas/refund-purpose";
+import {
+  refundPurposeSchema,
+  type RefundPurposeChoice,
+} from "@/schemas/refund-purpose";
 import { ReasonAction } from "./ReasonAction";
 import {
   rupeesToPaise,
@@ -76,6 +79,13 @@ const Preview = z.object({
     committedPaise: z.number(),
     /** What a staff reviewer may still refund before their rolling limit; null for an admin. */
     roomLeftPaise: z.number().nullable(),
+    /** What a money-only refund on a plan is for; null on any other. */
+    purpose: refundPurposeSchema.nullable(),
+    sessionsRemoved: z.number().nullable(),
+    /** The lost sessions ticked on the recommendation. */
+    coveredSessions: z.array(
+      z.object({ id: z.string(), startsAt: z.string() }),
+    ),
   }),
 });
 type RefundPreview = z.infer<typeof Preview>["data"] & {
@@ -139,6 +149,39 @@ function recommendationStatus(rec: Recommendation): React.ReactNode {
   return rec.refund
     ? `Approved · Refund ${humanizeEnum(rec.refund.status).toLowerCase()}`
     : "Approved · Refund not sent yet";
+}
+
+/** What the recommendation says the refund is for: its purpose, or the sessions it takes off the plan. */
+function RefundCause({ preview }: Readonly<{ preview: RefundPreview }>) {
+  const { purpose, sessionsRemoved, coveredSessions } = preview;
+  if (!purpose && !sessionsRemoved) return null;
+  return (
+    <dl className="space-y-1 text-sm">
+      {purpose && (
+        <div>
+          <dt className="text-xs text-muted-foreground">
+            What this refund is for
+          </dt>
+          <dd>
+            {REFUND_PURPOSE_COPY[purpose].label}:{" "}
+            {REFUND_PURPOSE_COPY[purpose].hint}
+          </dd>
+        </div>
+      )}
+      {sessionsRemoved && (
+        <div>
+          <dt className="text-xs text-muted-foreground">
+            Lost sessions ticked, of {sessionsRemoved} taken off the plan
+          </dt>
+          {coveredSessions.length === 0 ? (
+            <dd>None ticked</dd>
+          ) : (
+            coveredSessions.map((o) => <dd key={o.id}>{when(o.startsAt)}</dd>)
+          )}
+        </div>
+      )}
+    </dl>
+  );
 }
 
 function VoidDialog({
@@ -249,7 +292,7 @@ function ReviewDialog({
         }
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>Review refund</AlertDialogTitle>
           <AlertDialogDescription>
@@ -260,6 +303,7 @@ function ReviewDialog({
                 : `${inr(preview.amountPaise)} through ${preview.rail}. Current refundable balance: ${inr(preview.refundablePaise)}.`)}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {preview && <RefundCause preview={preview} />}
         <DestructiveNotice>
           This sends the refund to the buyer the way they paid. A refund cannot
           be undone.

@@ -105,6 +105,7 @@ it("opens a trial on its plan to a catalog manager only, with Cancel until the t
     "kind",
     "learnerName",
     "learnerUserId",
+    "missed",
     "paid",
     "parkedSessions",
     "planEnded",

@@ -11,7 +11,7 @@
  * creator's in-flight upload is aborted and its session row removed. A file is
  * touched only once its session's claim, past the window and read back from R2, wins.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
   readJobCheckpoint: vi.fn(async () => null),

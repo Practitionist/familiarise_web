@@ -55,6 +55,15 @@ export function withParentPlan<
 }
 
 /**
+ * The bookings that match, each with its extra sessions. Every job that takes a person out of a booking's rooms, or
+ * puts them back, finds the rooms through this, so an extra's room follows the seat or the team place on its parent.
+ */
+export const withExtraSessions = (booking: Prisma.AppointmentWhereInput) =>
+  ({
+    OR: [booking, { extraOf: { is: booking } }],
+  }) satisfies Prisma.AppointmentWhereInput;
+
+/**
  * How an extra closes once it is over: always completed, with whether anybody came for display. It is never void,
  * no-show or parked, so no refund, strike, make-up or review can start from it.
  */

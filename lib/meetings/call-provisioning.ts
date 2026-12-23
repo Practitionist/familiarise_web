@@ -24,6 +24,7 @@ import {
 } from "@/lib/meetings/room-ready";
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
 import { getPlatformVideoConfig } from "@/lib/stream/video-config";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 
 /** Callers here are already entitled via readSlotForCaller, so syncing the session's other members is allowed. */
 export const STREAM_SERVER_TRUSTED = Symbol.for(
@@ -130,6 +131,7 @@ const appointmentAccessSelect = (userId: string) =>
     extraOf: {
       select: {
         id: true,
+        appointmentType: true,
         participants: learnerSeat(userId),
         ...soldPlanSelect,
       },
@@ -578,6 +580,7 @@ function buildCallCustom(args: {
   occurrenceId: string;
   appointmentId: string | null | undefined;
   appointmentType: AppointmentsType;
+  roomType: string | null;
   organizationId: string | null;
   profile: SessionCallProfile | null;
   extension: RoomExtension;
@@ -600,6 +603,10 @@ function buildCallCustom(args: {
     slotId: args.occurrenceId,
     occurrenceId: args.occurrenceId,
     appointmentType: args.appointmentType,
+    // Stated only when the room is shaped by another booking: the meeting page follows it.
+    ...(args.roomType !== args.appointmentType
+      ? { roomType: args.roomType }
+      : {}),
     ...(args.organizationId
       ? {
           organizationId: args.organizationId,
@@ -663,8 +670,9 @@ export async function buildRoomCallPlan(
   }
 
   const { appointmentType } = authorized.appointment;
+  const roomType = roomAppointmentType(authorized.appointment);
   const settingsOverride = buildCallSettingsOverride(
-    appointmentType,
+    roomType,
     profile
       ? resolveRoomCapSeconds(
           startsAt,
@@ -673,7 +681,7 @@ export async function buildRoomCallPlan(
         )
       : null,
     resolveCallParticipantLimits(
-      appointmentType,
+      roomType,
       resolveEventCapacity(authorized.appointment),
     ),
     videoConfig,
@@ -687,6 +695,7 @@ export async function buildRoomCallPlan(
         occurrenceId,
         appointmentId: authorized.slot.appointmentId,
         appointmentType,
+        roomType,
         organizationId: resolveAppointmentOrgId(authorized.appointment),
         profile,
         extension,

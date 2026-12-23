@@ -137,6 +137,15 @@ describe("an incident over session 2's make-up after the class was cancelled", (
       where: { id: cls.classId },
       data: { status: "CANCELLED" },
     });
+    await prisma.bookingStatusHistory.create({
+      data: {
+        entity: "CLASS",
+        entityId: cls.classId,
+        appointmentId: cls.appointmentId,
+        fromStatus: "SCHEDULED",
+        toStatus: "CANCELLED",
+      },
+    });
 
     const { incidentId } = await incidentOver(makeUp.startsAt, cls.host.userId);
 

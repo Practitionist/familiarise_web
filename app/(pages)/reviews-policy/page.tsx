@@ -6,6 +6,7 @@ import { COMPANY_INFO } from "@/lib/company";
 import { REVIEW_REPORT_REASONS } from "@/lib/labels/report-reasons";
 import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
 import { PUBLIC_REVIEWS_PAGE_SIZE } from "@/lib/data/expert-reviews";
+import { PRODUCT_REVIEWS_SHOWN } from "@/lib/data/digital-product-reviews";
 import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
 import { POLICY_DATES } from "../constants";
 
@@ -127,20 +128,32 @@ export default function ReviewsPolicyPage() {
                   Digital products are rated apart from experts, and a product
                   review never changes an expert&apos;s score. You can review a
                   product once you have played or downloaded it, and you hold
-                  one review of it, which you can edit or delete.
+                  one review of it, which you can edit or delete from the
+                  product&apos;s page or your library. An edited one shows an
+                  &ldquo;Edited&rdquo; mark, and we keep the earlier version for
+                  moderation. My reviews in your dashboard lists reviews of
+                  experts only.
+                </p>
+                <p>
+                  Product reviews are listed on the product&apos;s page, newest
+                  first, {PRODUCT_REVIEWS_SHOWN} at a time, by first name and
+                  the first letter of the last name. They cannot be posted
+                  without a name.
                 </p>
                 <p>
                   A product&apos;s average shows once {MIN_DISTINCT_REVIEWERS}{" "}
                   different buyers have reviewed it. Until then its page and
                   card say there are not enough ratings yet, and every review is
                   still listed. Unlike an expert&apos;s score, a review of a
-                  free or refunded product counts. The seller can reply once to
-                  a review and can report it, and we can remove a review, which
-                  then leaves the list and the average.
+                  free or refunded product counts. The seller can post one reply
+                  under a review, change or delete it, and report the review.
+                  Our moderators can remove a reply or a review; a removed
+                  review leaves the list and the average.
                 </p>
+                <p>Sections 5 to 7 are about reviews of experts.</p>
               </Section>
 
-              <Section title="5. How reviews are shown">
+              <Section title="5. How reviews of experts are shown">
                 <ul>
                   <li>
                     Reviews are listed newest first, {PUBLIC_REVIEWS_PAGE_SIZE}{" "}
@@ -169,15 +182,15 @@ export default function ReviewsPolicyPage() {
                 </ul>
               </Section>
 
-              <Section title="6. Editing and deleting your review">
+              <Section title="6. Editing and deleting your review of an expert">
                 <p>
                   You can edit your review from the session&apos;s page. When
                   you change its stars or words, it shows an
                   &ldquo;Edited&rdquo; mark, and we keep the earlier version for
                   moderation. Under My reviews in your dashboard you can see
-                  every review you wrote, with the expert&apos;s reply, and edit
-                  or delete it. A review you deleted can be written again from
-                  the session.
+                  every review of an expert you wrote, with their reply, and
+                  edit or delete it. A review you deleted can be written again
+                  from the session.
                 </p>
               </Section>
 

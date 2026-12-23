@@ -321,6 +321,10 @@ stops being owed. Runtime is bounded instead by `MAX_PAYMENTS_PER_RUN` (500),
 oldest first, so a backlog drains across runs. An age threshold survives only
 for _alerting_: `UNACCRUED_ALERT_AFTER_HOURS` is 24, after which a payment that
 resolves no consultant is escalated as `EARNINGS_UNACCRUABLE_NO_CONSULTANT`.
+A payment refunded before it accrued is healed too: the accrual mints the full
+shares and takes the refunded part back in the same transaction
+(`settleLateAccrualTx`). Only a returned dispute, or goodwill that covered money
+owed, keeps a payment out.
 
 ## 8. What checkout re-validates inside the lock
 
@@ -543,14 +547,19 @@ a session through `refundPaidForPaise`, never by its outer key alone: a hand
 refund keeps an `ops:` key and names the session in its record. A class
 seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`): every
 door that names a class session a `PLATFORM_OUTAGE` calls it, since a released seat
-gets no make-up. Any new
+gets no make-up. It prices every seat of a cancelled class too, as released at the
+cancel, and each seat on its own payment: never skip an occurrence because one
+payment was refunded for it (`answeredSeats`). A cancel that prices a session as
+delivered must leave that session's row live, or no later door can find it
+(`deliveredUnjudgedWhere`). Any new
 door that ends a plan on its own terms stores its quote too. The plan-end
 settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
 Never add a refund-key family without teaching `returnsUndeliveredSessionsOf`
 (per session and per seat: `occ:`, `seat-leave:`, `seat-exit:`, `class-end:`) or
 `namesKnownObligation`: a key neither knows counts as an advance on a plan.
-`voidRefundExists` stays per session, so a per-seat family never belongs there.
+`voidRefundExists` stays per session, so a per-seat family never belongs there; a
+class asks `paymentsRefundedForSession`, which answers per payment.
 
 How a gateway failure is classified decides who finishes the job
 (`refundBookingPayment` and `isDefinitiveRefundRefusal`). A **definitive**
@@ -636,8 +645,11 @@ The cancel route binds the quote to the click. `quoteBookingRefund` runs inside
 the cancel transaction, then `assertQuoteMatchesClick` compares it with the
 dialog's `expectedRefundPaise` (and `expectedCreditRestoresInFull` on the credits
 rail). A difference commits nothing and answers 409 `REFUND_QUOTE_CHANGED` with
-the new `refundPaise`, `refundPct` and `creditRestoresInFull`; the client
-(`lib/appointments/cancel-requote.ts`) shows the new figure and re-asks. A body
+the new `refundPaise`, `refundPct`, `lessEarlierRefunds` and `creditRestoresInFull`; the
+client (`lib/appointments/cancel-requote.ts`) shows the new figure and re-asks.
+Never print `refundPct` beside a quote whose `lessEarlierRefunds` is set: earlier
+refunds or disputes lowered it, so word it with `refundTermsNote` or `refundRailLine`,
+and never call that money returned, because a refund can still be pending. A body
 without `expectedRefundPaise` on a payment that carries money or credit answers
 409 `REFUND_QUOTE_REQUIRED` with the same fields, also before any write; an unpaid
 or price-free (`isPriceFreePayment`) booking needs no figure, and a webinar or

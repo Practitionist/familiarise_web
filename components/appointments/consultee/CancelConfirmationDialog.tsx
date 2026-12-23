@@ -347,11 +347,8 @@ export function CancelConfirmationDialog({
         </p>
       );
     }
-    // Cancelling a class or webinar is not a quote about the viewer's own seat.
-    // The POST route hands the whole event to `refundWholeEventPayments`, which
-    // refunds every attendee in full — so an organiser, who owns no seat, was
-    // being told "no refund at this notice" about a click that returns the
-    // entire roster's money.
+    // Cancelling a class or webinar refunds the whole roster: a webinar seat
+    // in full, a class seat the sessions it has not had.
     if (preview.wholeEvent) {
       const attendees = preview.attendeeCount ?? 0;
       const bySupport = preview.supportSeatCount ?? 0;
@@ -372,7 +369,10 @@ export function CancelConfirmationDialog({
           <strong className="text-foreground">
             {attendees} {attendees === 1 ? "attendee" : "attendees"}
           </strong>{" "}
-          in full —{" "}
+          {appointmentType === "Class"
+            ? "for the sessions not yet held"
+            : "in full"}{" "}
+          —{" "}
           <strong className="text-foreground">
             ~
             {formatCurrencyAmount(
@@ -415,8 +415,9 @@ export function CancelConfirmationDialog({
             <strong className="text-foreground">
               {formatCurrencyAmount(preview.grossPaise, preview.currency)}
             </strong>
-            . At this notice the cancellation policy returns {preview.refundPct}
-            % of it.
+            .
+            {!preview.lessEarlierRefunds &&
+              ` At this notice the cancellation policy returns ${preview.refundPct}% of it.`}
           </p>
         )}
         {preview.fundingRail && !preview.freeBooking && (

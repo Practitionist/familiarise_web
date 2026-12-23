@@ -164,6 +164,8 @@ export const verificationSubmitLimiter = makeLimiter(
   "1 h",
   "rl:verification-submit",
 );
+/** 10 per hour per user — a new blog submission or a new version of one */
+export const blogSubmitLimiter = makeLimiter(10, "1 h", "rl:blog-submit");
 /** 120 per 15 minutes per IP — /api/user/sessions* except /current */
 export const sessionMgmtLimiter = makeLimiter(120, "15 m", "rl:session-mgmt");
 /** 60 per 15 minutes per user — /api/user/sessions* */

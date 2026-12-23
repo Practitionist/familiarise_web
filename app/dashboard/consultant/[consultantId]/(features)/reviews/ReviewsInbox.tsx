@@ -11,6 +11,7 @@ import {
 import { Flag, MessageSquareQuote, Share2, Star } from "lucide-react";
 import { z } from "zod";
 
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
@@ -70,6 +71,7 @@ const ownReportsSchema = z.object({
 
 /** The reviews this expert reported, newest first, with how each was decided. */
 function YourReports() {
+  const { date } = useZoneClock();
   const query = useQuery({
     queryKey: OWN_REPORTS_KEY,
     queryFn: async () =>
@@ -107,9 +109,7 @@ function YourReports() {
           className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
         >
           <span className="font-medium text-foreground">{r.reference}</span>
-          <span className="text-muted-foreground">
-            {new Date(r.createdAt).toLocaleDateString()}
-          </span>
+          <span className="text-muted-foreground">{date(r.createdAt)}</span>
           <StatusBadge
             label={OUTCOME_LABEL[r.outcome]}
             tone={r.outcome === "PENDING_REVIEW" ? "info" : "neutral"}
@@ -165,9 +165,6 @@ function Stars({ rating }: Readonly<{ rating: number }>) {
     </span>
   );
 }
-
-const onDay = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 
 function ScoreRow({
   summary,
@@ -241,6 +238,7 @@ function ReviewCard({
   consultantId: string;
   shareHref: string;
 }>) {
+  const { date } = useZoneClock();
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
@@ -317,7 +315,7 @@ function ReviewCard({
         )}
         {isEdited && <StatusBadge label="Edited" tone="neutral" size="sm" />}
         <span className="text-xs text-muted-foreground">
-          {onDay(review.createdAt)}
+          {date(review.createdAt)}
         </span>
       </div>
       {review.offeringTitle && (
@@ -335,9 +333,7 @@ function ReviewCard({
         <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3">
           <p className="text-xs font-medium text-muted-foreground">
             Your reply
-            {review.reply.repliedAt
-              ? ` · ${onDay(review.reply.repliedAt)}`
-              : ""}
+            {review.reply.repliedAt ? ` · ${date(review.reply.repliedAt)}` : ""}
           </p>
           <p className="mt-1 whitespace-pre-line text-sm text-foreground">
             {review.reply.body}

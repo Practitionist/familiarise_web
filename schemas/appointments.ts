@@ -18,6 +18,8 @@ export const RefundQuoteChangedSchema = z.object({
   code: z.enum(["REFUND_QUOTE_CHANGED", "REFUND_QUOTE_REQUIRED"]),
   refundPaise: z.number(),
   refundPct: z.number(),
+  /** Earlier refunds or disputes on the payment lowered the figure. */
+  lessEarlierRefunds: z.boolean().optional(),
   creditRestoresInFull: z.boolean(),
 });
 export type RefundQuoteChanged = z.infer<typeof RefundQuoteChangedSchema>;
@@ -127,6 +129,8 @@ const CancelRefundQuoteSchema = z.object({
   /** Null with no live session, and on the whole-event rail, which never consults the clock. */
   hoursUntilNextSession: z.number().nullable(),
   prorated: z.boolean(),
+  /** Earlier refunds or disputes on the payment lowered the estimate; the copy says so in place of a percentage. */
+  lessEarlierRefunds: z.boolean().optional(),
   /** Null on the whole-event rail, where a roster refunds through several rails at once. */
   fundingRail: z.enum(["GATEWAY", "INTERNAL", "CREDITS"]).nullable(),
   /** The sponsoring organisation, set only on the INTERNAL rail. */
