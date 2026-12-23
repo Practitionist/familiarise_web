@@ -124,6 +124,7 @@ export const SESSION_TYPE_LABEL: Record<AppointmentsType, string> = {
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial session",
+  EXTRA_SESSION: "Extra session",
 };
 
 export const COVERED_PLAN_TYPE_LABEL: Record<CoveredPlanType, string> = {
