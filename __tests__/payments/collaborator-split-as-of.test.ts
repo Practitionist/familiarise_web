@@ -55,6 +55,10 @@ jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: jest.fn(),
 }));
+// What followed the capture has its own database suite; these sales have nothing after them.
+jest.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: jest.fn(),
+}));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import prisma from "@/lib/prisma";

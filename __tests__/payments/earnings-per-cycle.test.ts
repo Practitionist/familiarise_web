@@ -37,6 +37,10 @@ type EarningsCreate = {
 let created: EarningsCreate[] = [];
 let subscriptionRow: unknown = null;
 
+// What followed the capture has its own database suite; these sales have nothing after them.
+jest.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: jest.fn(),
+}));
 jest.mock("../../lib/prisma", () => {
   const tx = {
     expertEarnings: {

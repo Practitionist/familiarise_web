@@ -64,6 +64,10 @@ jest.mock("../../lib/payments/ledger/post", () => ({
     .mockResolvedValue({ transactionId: "ltxn-stub", created: true }),
 }));
 
+// What followed the capture has its own database suite; these sales have nothing after them.
+jest.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: jest.fn(),
+}));
 jest.mock("../../lib/prisma", () => {
   const mockTx = {
     ledgerAccount: {

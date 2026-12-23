@@ -89,6 +89,10 @@ let capturedOrgEarnings: CapturedCreate[] = [];
 let capturedConsultantEarnings: CapturedConsultantCreate[] = [];
 let p2002Targets: Set<string> = new Set();
 
+// What followed the capture has its own database suite; these sales have nothing after them.
+jest.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: jest.fn(),
+}));
 // Mock prisma — must respond to $transaction with a tx object whose
 // methods proxy to the mock store.
 jest.mock("../../lib/prisma", () => {

@@ -80,6 +80,10 @@ let capturedLedgerTxns: CapturedLedgerCreate[] = [];
 let capturedEarnings: CapturedEarningsCreate[] = [];
 let capturedOrgEarnings: CapturedOrgEarningsCreate[] = [];
 
+// What followed the capture has its own database suite; these sales have nothing after them.
+jest.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: jest.fn(),
+}));
 jest.mock("../../lib/prisma", () => {
   const { earningsTxBase } = jest.requireActual("../fixtures/earnings-tx-base");
   const mockTx = {
