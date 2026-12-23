@@ -14,6 +14,8 @@
 const mockGetBucket = jest.fn();
 const mockCreateBucket = jest.fn();
 const mockUpload = jest.fn();
+const mockList = jest.fn();
+const mockDownload = jest.fn();
 
 // Relative, not `@/`: jest.mock does not resolve the tsconfig alias here, so an
 // aliased specifier registers against a path the module under test never loads.
@@ -22,7 +24,11 @@ jest.mock("../../lib/supabase-storage-core", () => ({
     storage: {
       getBucket: (...a: unknown[]) => mockGetBucket(...a),
       createBucket: (...a: unknown[]) => mockCreateBucket(...a),
-      from: () => ({ upload: (...a: unknown[]) => mockUpload(...a) }),
+      from: () => ({
+        upload: (...a: unknown[]) => mockUpload(...a),
+        list: (...a: unknown[]) => mockList(...a),
+        download: (...a: unknown[]) => mockDownload(...a),
+      }),
     },
   },
 }));
@@ -126,5 +132,32 @@ describe("uploadPrivateFinanceObject", () => {
     });
 
     expect(order).toEqual(["getBucket", "createBucket", "upload"]);
+  });
+});
+
+describe("readPrivateFinanceObject", () => {
+  const PATH = "compliance/tds/2026-27-Q2.records.json";
+
+  it("answers the stored bytes, null for no object, and throws when storage fails", async () => {
+    const { readPrivateFinanceObject } = await freshModule();
+    mockList.mockResolvedValue({
+      data: [{ name: "2026-27-Q2.records.json" }],
+      error: null,
+    });
+    mockDownload.mockResolvedValueOnce({
+      data: { arrayBuffer: async () => new TextEncoder().encode("{}").buffer },
+      error: null,
+    });
+    expect((await readPrivateFinanceObject(PATH))?.toString("utf8")).toBe("{}");
+
+    mockDownload.mockResolvedValueOnce({
+      data: null,
+      error: { message: "down" },
+    });
+    await expect(readPrivateFinanceObject(PATH)).rejects.toThrow(/down/);
+
+    mockList.mockResolvedValue({ data: [], error: null });
+    expect(await readPrivateFinanceObject(PATH)).toBeNull();
+    expect(mockDownload).toHaveBeenCalledTimes(2);
   });
 });
