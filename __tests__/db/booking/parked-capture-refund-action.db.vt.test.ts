@@ -7,6 +7,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformRole } from "@prisma/client";
+import type { BackofficeSurface } from "../../../lib/auth/backoffice-permissions";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { NextRequest } from "next/server";
@@ -112,7 +113,7 @@ vi.mock("../../../lib/auth-helpers", async () => {
     ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
       "../../../lib/auth-helpers",
     )),
-    requireBackofficeSurface: async (surface: string) =>
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(mockActor.role, surface)
         ? {
             session: {
