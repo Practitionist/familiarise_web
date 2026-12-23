@@ -3375,7 +3375,7 @@ describe.each([
     });
 
   it("takes its grants for the budget plus its margin, ends each lock wait 2 s before the deadline, and sizes the write from what is left", async () => {
-    const { lockAutoAllocate, lockConsulteeBooking } = lockMocks();
+    const { lockAutoAllocate, lockConsulteeBooking } = await lockMocks();
     const waitEndsAt = Date.now() - 5_000 + 20_000;
 
     const result = await allocateWithSpent(5_000);
@@ -3398,7 +3398,7 @@ describe.each([
   });
 
   it("with under 2 s left takes no lock, opens no transaction and answers nothing changed", async () => {
-    const { lockAutoAllocate } = lockMocks();
+    const { lockAutoAllocate } = await lockMocks();
 
     const result = await allocateWithSpent(20_001);
 
@@ -3418,7 +3418,7 @@ describe.each([
 
 describe("Manual allocation - distributed lock", () => {
   it("should acquire and release consultant-level lock for manual allocation", async () => {
-    const { lockAutoAllocate, unlockAutoAllocate } = lockMocks();
+    const { lockAutoAllocate, unlockAutoAllocate } = await lockMocks();
 
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
 
@@ -3458,7 +3458,7 @@ describe("Manual allocation - distributed lock", () => {
   });
 
   it("should release lock even when transaction fails", async () => {
-    const { unlockAutoAllocate } = lockMocks();
+    const { unlockAutoAllocate } = await lockMocks();
 
     // Make the transaction throw
     (prisma.$transaction as Mock).mockRejectedValueOnce(
@@ -3478,7 +3478,7 @@ describe("Manual allocation - distributed lock", () => {
   });
 
   it("should return 409 when lock acquisition fails", async () => {
-    const { lockAutoAllocate } = lockMocks();
+    const { lockAutoAllocate } = await lockMocks();
 
     // Simulate lock contention: the typed refusal's stable code.
     lockAutoAllocate.mockRejectedValueOnce(
@@ -3500,7 +3500,7 @@ describe("Manual allocation - distributed lock", () => {
   // #898 follow-up — the consultee-scoped lock serializes the consultee-conflict
   // check → write so one person can't be booked across two consultants at once.
   it("#898: acquires + releases the consultee lock around the allocation", async () => {
-    const { lockConsulteeBooking, unlockConsulteeBooking } = lockMocks();
+    const { lockConsulteeBooking, unlockConsulteeBooking } = await lockMocks();
 
     // #908 — pre-fetch + fetchEventData share one base-client read now; one
     // full event carries both consultantProfileId and requestedBy.user.id.
@@ -3520,7 +3520,7 @@ describe("Manual allocation - distributed lock", () => {
   });
 
   it("#898: fails closed when the consultee lock can't be acquired", async () => {
-    const { lockConsulteeBooking, unlockAutoAllocate } = lockMocks();
+    const { lockConsulteeBooking, unlockAutoAllocate } = await lockMocks();
 
     (prisma.consultation.findUnique as Mock).mockResolvedValue({
       consultationPlan: { expertProfileId: "consultant-profile-1" },

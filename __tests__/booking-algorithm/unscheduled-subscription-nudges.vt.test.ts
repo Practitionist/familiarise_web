@@ -91,14 +91,11 @@ import {
 } from "../../scripts/appointments/expire-stale-requests";
 
 const HOUR = 60 * 60 * 1000;
-const db = await vi.hoisted(async () => {
-  const { default: prisma } = await import("../../lib/prisma");
-  return prisma as unknown as {
-    mentorship: { findMany: Mock };
-    notificationOutbox: { findMany: Mock };
-    emailOutbox: { findMany: Mock };
-  };
-});
+const db = prisma as unknown as {
+  mentorship: { findMany: Mock };
+  notificationOutbox: { findMany: Mock };
+  emailOutbox: { findMany: Mock };
+};
 
 function waitingSubscription(ageHours: number) {
   const capturedAt = new Date(Date.now() - ageHours * HOUR);

@@ -42,7 +42,6 @@ import {
 import type { MockRedis } from "../../lib/redis-mock";
 
 const redis = await vi.hoisted(async () => {
-  const { MockRedis } = await import("../../lib/redis-mock");
   return (await import("../../lib/redis")) as unknown as {
     checkRedisHealth: Mock;
     __test: { client: MockRedis };

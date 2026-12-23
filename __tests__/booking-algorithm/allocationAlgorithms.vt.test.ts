@@ -71,7 +71,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
   it("should reject when slot count doesn't match required", async () => {
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 1);
     const result = await AllocationAlgorithms.manualAllocate(
-      slots as any,
+      slots,
       baseOptions,
     );
     expect(result.success).toBe(false);
@@ -81,7 +81,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
   it("should reject past slots", async () => {
     const slots = makeFutureConsecutiveSlots("2024-01-01T09:00:00Z", 2);
     const result = await AllocationAlgorithms.manualAllocate(
-      slots as any,
+      slots,
       baseOptions,
     );
     expect(result.success).toBe(false);
@@ -91,7 +91,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
   it("should accept valid consultation slots", async () => {
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
     const result = await AllocationAlgorithms.manualAllocate(
-      slots as any,
+      slots,
       baseOptions,
     );
     expect(result.success).toBe(true);
@@ -105,7 +105,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
       makeTimeSlot("2025-06-01T10:00:00Z", "2025-06-01T10:30:00Z"),
     ];
 
-    const result = await AllocationAlgorithms.manualAllocate(slots as any, {
+    const result = await AllocationAlgorithms.manualAllocate(slots, {
       ...baseOptions,
       eventType: "webinar",
     });
@@ -115,7 +115,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
 
   it("should accept consecutive webinar slots", async () => {
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
-    const result = await AllocationAlgorithms.manualAllocate(slots as any, {
+    const result = await AllocationAlgorithms.manualAllocate(slots, {
       ...baseOptions,
       eventType: "webinar",
     });
@@ -124,7 +124,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
 
   it("should require sessionsPerWeek for subscription", async () => {
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
-    const result = await AllocationAlgorithms.manualAllocate(slots as any, {
+    const result = await AllocationAlgorithms.manualAllocate(slots, {
       eventType: "subscription",
       eventId: "event-1",
       durationInHours: 1,
@@ -145,7 +145,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
       makeTimeSlot("2025-06-09T09:00:00Z", "2025-06-09T09:30:00Z"),
     ];
 
-    const result = await AllocationAlgorithms.manualAllocate(slots as any, {
+    const result = await AllocationAlgorithms.manualAllocate(slots, {
       eventType: "subscription",
       eventId: "event-1",
       durationInHours: 0.5,
@@ -165,7 +165,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
 
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
     const result = await AllocationAlgorithms.manualAllocate(
-      slots as any,
+      slots,
       baseOptions,
     );
     expect(result.success).toBe(false);
@@ -177,7 +177,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
 
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
     const result = await AllocationAlgorithms.manualAllocate(
-      slots as any,
+      slots,
       baseOptions,
     );
     expect(result.success).toBe(false);
@@ -191,20 +191,17 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     // Past: 4 slots (2 sessions completed)
     // Expected: 4 future slots needed
     const futureSlots = makeFutureConsecutiveSlots("2025-06-02T09:00:00Z", 4);
-    const result = await AllocationAlgorithms.manualAllocate(
-      futureSlots as any,
-      {
-        eventType: "class",
-        eventId: "class-1",
-        sessionDurationInHours: 1,
-        sessionsPerWeek: 2,
-        durationInMonths: 1,
-        startDate: new Date("2025-05-01"),
-        endDate: new Date("2025-06-30"),
-        totalSessions: 4,
-        pastConfirmedSlotCount: 4,
-      },
-    );
+    const result = await AllocationAlgorithms.manualAllocate(futureSlots, {
+      eventType: "class",
+      eventId: "class-1",
+      sessionDurationInHours: 1,
+      sessionsPerWeek: 2,
+      durationInMonths: 1,
+      startDate: new Date("2025-05-01"),
+      endDate: new Date("2025-06-30"),
+      totalSessions: 4,
+      pastConfirmedSlotCount: 4,
+    });
     expect(result.success).toBe(true);
   });
 
@@ -212,20 +209,17 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     // Class: 4 total sessions × 2 slots = 8 total required
     // Past: 4 slots → need 4 future, but providing 8
     const futureSlots = makeFutureConsecutiveSlots("2025-06-02T09:00:00Z", 8);
-    const result = await AllocationAlgorithms.manualAllocate(
-      futureSlots as any,
-      {
-        eventType: "class",
-        eventId: "class-1",
-        sessionDurationInHours: 1,
-        sessionsPerWeek: 2,
-        durationInMonths: 1,
-        startDate: new Date("2025-05-01"),
-        endDate: new Date("2025-06-30"),
-        totalSessions: 4,
-        pastConfirmedSlotCount: 4,
-      },
-    );
+    const result = await AllocationAlgorithms.manualAllocate(futureSlots, {
+      eventType: "class",
+      eventId: "class-1",
+      sessionDurationInHours: 1,
+      sessionsPerWeek: 2,
+      durationInMonths: 1,
+      startDate: new Date("2025-05-01"),
+      endDate: new Date("2025-06-30"),
+      totalSessions: 4,
+      pastConfirmedSlotCount: 4,
+    });
     expect(result.success).toBe(false);
     expect(result.error).toContain("Pick times for 2 sessions; 4 picked");
   });
@@ -235,20 +229,17 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     // Past: 4 slots (2 sessions completed)
     // Expected: 4 future slots needed
     const futureSlots = makeFutureConsecutiveSlots("2025-06-02T09:00:00Z", 4);
-    const result = await AllocationAlgorithms.manualAllocate(
-      futureSlots as any,
-      {
-        eventType: "subscription",
-        eventId: "sub-1",
-        sessionDurationInHours: 1,
-        sessionsPerWeek: 2,
-        durationInMonths: 1,
-        startDate: new Date("2025-05-01"),
-        endDate: new Date("2025-06-30"),
-        totalSessions: 4,
-        pastConfirmedSlotCount: 4,
-      },
-    );
+    const result = await AllocationAlgorithms.manualAllocate(futureSlots, {
+      eventType: "subscription",
+      eventId: "sub-1",
+      sessionDurationInHours: 1,
+      sessionsPerWeek: 2,
+      durationInMonths: 1,
+      startDate: new Date("2025-05-01"),
+      endDate: new Date("2025-06-30"),
+      totalSessions: 4,
+      pastConfirmedSlotCount: 4,
+    });
     expect(result.success).toBe(true);
   });
 
@@ -256,20 +247,17 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     // Subscription: 4 total sessions × 2 slots = 8 total required
     // Past: 4 slots → need 4 future, but providing 8
     const futureSlots = makeFutureConsecutiveSlots("2025-06-02T09:00:00Z", 8);
-    const result = await AllocationAlgorithms.manualAllocate(
-      futureSlots as any,
-      {
-        eventType: "subscription",
-        eventId: "sub-1",
-        sessionDurationInHours: 1,
-        sessionsPerWeek: 2,
-        durationInMonths: 1,
-        startDate: new Date("2025-05-01"),
-        endDate: new Date("2025-06-30"),
-        totalSessions: 4,
-        pastConfirmedSlotCount: 4,
-      },
-    );
+    const result = await AllocationAlgorithms.manualAllocate(futureSlots, {
+      eventType: "subscription",
+      eventId: "sub-1",
+      sessionDurationInHours: 1,
+      sessionsPerWeek: 2,
+      durationInMonths: 1,
+      startDate: new Date("2025-05-01"),
+      endDate: new Date("2025-06-30"),
+      totalSessions: 4,
+      pastConfirmedSlotCount: 4,
+    });
     expect(result.success).toBe(false);
     expect(result.error).toContain("Pick times for 2 sessions; 4 picked");
   });
@@ -277,7 +265,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
   it("should not adjust required slots for non-recurring events", async () => {
     // Consultation: pastConfirmedSlotCount should be ignored
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
-    const result = await AllocationAlgorithms.manualAllocate(slots as any, {
+    const result = await AllocationAlgorithms.manualAllocate(slots, {
       ...baseOptions,
       pastConfirmedSlotCount: 4, // should be ignored for consultations
     });
@@ -314,7 +302,7 @@ describe("AllocationAlgorithms.allocateRequestedSlots", () => {
       eventType: "consultation",
       eventId: "event-1",
       durationInHours: 1,
-      requestedSlots: slots as any,
+      requestedSlots: slots,
     });
     expect(result.success).toBe(false);
     expect(result.error).toContain("Requested 1 slots but need 2");
@@ -326,7 +314,7 @@ describe("AllocationAlgorithms.allocateRequestedSlots", () => {
       eventType: "consultation",
       eventId: "event-1",
       durationInHours: 1,
-      requestedSlots: slots as any,
+      requestedSlots: slots,
     });
     expect(result.success).toBe(true);
     expect(result.strategy).toBe("requested-slots");
@@ -353,7 +341,7 @@ describe("AllocationAlgorithms.allocateRequestedSlots", () => {
       eventType: "consultation",
       eventId: "event-1",
       durationInHours: 1,
-      requestedSlots: slots as any,
+      requestedSlots: slots,
     });
     expect(result.success).toBe(false);
     expect(result.error).toBe("Slot taken");
@@ -367,7 +355,7 @@ describe("AllocationAlgorithms.allocateRequestedSlots", () => {
       eventType: "consultation",
       eventId: "event-1",
       durationInHours: 1,
-      requestedSlots: slots as any,
+      requestedSlots: slots,
     });
     expect(result.success).toBe(false);
     expect(result.error).toBe("Connection failed");

@@ -376,7 +376,7 @@ describe("a void, and any verdict on a plan, take turns with the booking's doors
   ])(
     "while %s neither a plan's void nor its held verdict is written: the session stays SCHEDULED for the next run",
     async (_label, refusal) => {
-      mockLock.refuse = refusal();
+      mockLock.refuse = await refusal();
 
       for (const hostLeaves of [30, 60]) {
         expect(

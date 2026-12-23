@@ -41,6 +41,7 @@ import {
 const mockReportSentryError = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
+  reportSentryMessage: undefined,
 }));
 
 const addBreadcrumb = vi.hoisted(() => vi.fn());

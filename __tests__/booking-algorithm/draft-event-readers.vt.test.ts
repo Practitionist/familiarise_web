@@ -184,6 +184,15 @@ describe("a draft adding to its own saved sessions, nothing of its own left out"
   });
 });
 
+// Errors compare by name and message, as this pin intends: the clash window is not part of it.
+expect.addEqualityTesters([
+  (a: unknown, b: unknown) =>
+    a instanceof CollaboratorUnavailableError &&
+    b instanceof CollaboratorUnavailableError
+      ? a.name === b.name && a.message === b.message
+      : undefined,
+]);
+
 describe("the co-host check of another event", () => {
   const teamOf = (appointments: Row[]) => ({
     ...occupancyDb(appointments),

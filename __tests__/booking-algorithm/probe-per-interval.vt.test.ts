@@ -47,7 +47,9 @@ function answerFrom(rows: Array<{ startsAt: Date; endsAt: Date }>) {
 }
 
 describe("probeConfirmedOverlap — one arm per picked interval", () => {
-  beforeEach(() => mockFindFirst.mockReset());
+  beforeEach(() => {
+    mockFindFirst.mockReset();
+  });
 
   it("merges contiguous atoms into whole sessions", () => {
     expect(
