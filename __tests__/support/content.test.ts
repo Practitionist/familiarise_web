@@ -16,8 +16,8 @@ import {
   relatedArticles,
   suggestedArticlesFor,
   supportArticles,
-  supportCategories,
 } from "@/app/support/_data/support-content";
+import { supportCategories } from "@/app/support/_data/support-categories";
 
 describe("support content model", () => {
   it("has eight categories with unique slugs", () => {

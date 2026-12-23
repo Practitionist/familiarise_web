@@ -12,8 +12,8 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({
-    data: currentDetail,
+  useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
+    data: queryKey[0] === "appointment-detail" ? currentDetail : [],
     isLoading: false,
     error: null,
     refetch: jest.fn(),

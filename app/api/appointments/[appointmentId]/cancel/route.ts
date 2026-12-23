@@ -1,3 +1,7 @@
+import {
+  hasExtrasAhead,
+  reasonWithExtras,
+} from "@/lib/booking/extra-session-seats";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
   flushBackupInterestNotices,
@@ -68,6 +72,10 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
+import {
+  coverWithGoodwill,
+  owedWithoutGoodwillPaise,
+} from "@/lib/payments/operations/goodwill-cost";
 import {
   CANCELLED_FOR_ORGANISATION,
   recordActForOrg,
@@ -207,6 +215,8 @@ const cancelRefundKey = (appointmentId: string, paymentId: string) =>
 type CancelRefund = {
   amountRefundedPaise: number;
   refundPct: number;
+  /** Earlier refunds or disputes on the payment lowered the refund, so the client names no percentage. */
+  lessEarlierRefunds?: boolean;
   status:
     "REFUNDED" | "PENDING" | "FAILED" | "NOTHING_REFUNDABLE" | "POLICY_ZERO";
   /** Set when the refund needs a human, not a formula. */
@@ -482,6 +492,7 @@ async function settleCancelRefund(
       return {
         amountRefundedPaise: outcome.refund.amountRefundedPaise,
         refundPct,
+        ...(quote.lessEarlierRefunds ? { lessEarlierRefunds: true } : {}),
         status: outcome.refund.status === "PENDING" ? "PENDING" : "REFUNDED",
         ...(credit ? { requiresManualReview: false } : {}),
         ...(outcome.refund.rail ? { rail: outcome.refund.rail } : {}),
@@ -961,11 +972,13 @@ export async function POST(
     const eventId = appointment.class?.id ?? appointment.webinar?.id ?? null;
     // Platform staff who are not a party cancel for the platform, not for a side.
     const staffCancel = isPrivilegedUser && !isParticipant;
-    const cancelSide: CancelSide = staffCancel
-      ? "staff"
-      : isConsultantInitiated
-        ? "consultant"
-        : "consultee";
+    const hostSide: CancelSide = actor.forOrganisation
+      ? "organisation"
+      : "consultant";
+    const partySide: CancelSide = isConsultantInitiated
+      ? hostSide
+      : "consultee";
+    const cancelSide: CancelSide = staffCancel ? "staff" : partySide;
     const eventRefundReason = wholeEventCancelRefundReason(
       eventKind ?? "event",
       validatedData.reason ?? "cancelled",
@@ -984,6 +997,9 @@ export async function POST(
             eventId,
           }
         : null;
+    // Read now: the cancel ends the class's extra sessions with it, and the notice says so.
+    const hadExtras =
+      !!appointment.class && (await hasExtrasAhead(prisma, appointmentId));
     // Both lock tiers of a run share one deadline, minted when the run starts
     // and ending in time for the write to start before `commitBy`.
     const runCancel = async (captureLanded: boolean) => {
@@ -1011,7 +1027,10 @@ export async function POST(
               // outcome machinery's to settle, never a cancel's.
               const windowRefusal = cancelWindowRefusal(
                 bookingCtx?.windowState ??
-                  (await readCancelWindowState(tx, appointmentId)),
+                  (await readCancelWindowState(tx, {
+                    appointmentId,
+                    classId: appointment.classId,
+                  })),
                 { appointmentId },
                 isConsultantInitiated ? "host" : "buyer",
               );
@@ -1224,6 +1243,19 @@ export async function POST(
                   paymentId: paidPayment.id,
                   outageVoidIds: bookingCtx?.outageVoidIds ?? [],
                   quote: quoteInput,
+                });
+              }
+              if (appointment.mentorship && quoteInput && paidPayment) {
+                await coverWithGoodwill(tx, {
+                  paymentId: paidPayment.id,
+                  owedPaise: owedWithoutGoodwillPaise(quoteInput, {
+                    goodwillPaise: paidPayment.goodwillPaise,
+                    removedShortPaise: bookingCtx?.removedShortPaise ?? 0,
+                  }),
+                  sendsPaise: quote?.refundPaise ?? 0,
+                  goodwillPaise: paidPayment.goodwillPaise,
+                  key: `cancel:${appointmentId}`,
+                  reason: "plan cancelled",
                 });
               }
               // Only the door that owns the marker drives it; a payment already
@@ -1609,6 +1641,10 @@ export async function POST(
     const bookedUserIds = toldAlways.filter(
       (id): id is string => !!id && id !== session.user.id,
     );
+    const shownReason = reasonWithExtras(
+      validatedData.reason || undefined,
+      hadExtras,
+    );
     if (userIds.length > 0) {
       // A refund still pending at the gateway has started; only a settled one is on its way.
       const refundText =
@@ -1639,7 +1675,7 @@ export async function POST(
           notificationMeta.appointmentType,
         ),
         dateTime: notificationMeta.dateTime,
-        reason: validatedData.reason || undefined,
+        reason: shownReason,
         cancelledBy: canceller,
       };
       const requiredBell: TriggerOptions | undefined =
@@ -1655,7 +1691,7 @@ export async function POST(
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
         cancelledBy: cancellerName(canceller, notificationMeta),
-        reason: validatedData.reason || undefined,
+        reason: shownReason,
         dashboardUrl: listUrl,
       };
       const attendeeGroups =
@@ -1725,7 +1761,7 @@ export async function POST(
           attendeeUserIds: [consulteeUserId],
           startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
           cancelledBy: cancellerName(canceller, notificationMeta),
-          reason: validatedData.reason || undefined,
+          reason: shownReason,
           refundText: outageNote
             ? `${refundText.replace(/\.$/, "")}. ${outageNote}`
             : refundText,
@@ -1769,6 +1805,7 @@ export async function POST(
           code: error.code,
           refundPaise: error.quote.refundPaise,
           refundPct: error.quote.refundPct,
+          lessEarlierRefunds: error.quote.lessEarlierRefunds,
           creditRestoresInFull: error.quote.creditRestoresInFull,
         },
         { status: error.httpStatus },

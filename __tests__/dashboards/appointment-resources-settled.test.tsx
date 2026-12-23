@@ -152,6 +152,8 @@ describe("a class with a make-up: the schedule and the Recordings card", () => {
   ];
   const recorded = (ordinal: number) => ({
     ordinal,
+    number: ordinal,
+    startsAt: "2026-12-10T10:00:00.000Z",
     state: "recorded",
     parts: [{ recordingId: `rec-${ordinal}`, partNo: 1, partCount: 1 }],
   });

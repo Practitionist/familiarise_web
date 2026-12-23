@@ -24,6 +24,14 @@ export function refusedSessions(body: unknown): HostedSession[] {
   return parsed.success ? parsed.data.sessions : [];
 }
 
+/** The refusal an organisation reads while it removes or suspends an expert who still hosts its sessions. */
+export const EXPERT_HOSTS_SESSIONS_MESSAGE =
+  "This expert still hosts sessions on your organization's offerings. Cancel those bookings, or let the sessions finish, and then try again.";
+
+/** The same refusal, read by the expert who is leaving. */
+export const LEAVER_HOSTS_SESSIONS_MESSAGE =
+  "You still host sessions on this organization's offerings. Cancel those bookings, or let the sessions finish, before leaving.";
+
 /** Display order; `satisfies` keeps it in step with the guard's counts. */
 export const REMOVAL_OBLIGATION_KEYS = [
   "upcomingSessions",

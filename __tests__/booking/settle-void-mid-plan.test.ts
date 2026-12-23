@@ -229,6 +229,7 @@ jest.mock("../../lib/prisma", () => {
         {
           id: "pay-1",
           ...state.payment,
+          goodwillCoveredPaise: 0,
           currency: "INR",
           userId: "u-1",
           refunds: state.refunds,
@@ -589,7 +590,13 @@ describe("a plan that ends after a dispute: 24 sessions for 2,400,000 paise, 5 d
   }) =>
     planEndMarker(
       "sub-1",
-      { id: "pay-1", amountPaise: 2_400_000, refunds: [], disputes: [dispute] },
+      {
+        id: "pay-1",
+        amountPaise: 2_400_000,
+        goodwillCoveredPaise: 0,
+        refunds: [],
+        disputes: [dispute],
+      },
       19,
       24,
     )?.amountPaise ?? 0;

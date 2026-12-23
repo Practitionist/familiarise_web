@@ -391,7 +391,7 @@ Uses `VerificationDocumentUpload` component (drag & drop, progress, status badge
 
 ### 3.7 Review Form
 
-`ConsultantReviewForm` is a read-only display of accumulated `formData`. The consultant review includes sections for professional background, schedule, and verification. The review step calls `onSubmit(formData)` which triggers the full submission pipeline. (The consultee flow has no review step since #onboarding-ux — its final screen submits directly.)
+`ConsultantReviewForm` is a read-only display of accumulated `formData`. Every custom date that ends after it starts is listed, a whole day included, with its range printed by `lib/time/time-range.ts`. The consultant review includes sections for professional background, schedule, and verification. The review step calls `onSubmit(formData)` which triggers the full submission pipeline. (The consultee flow has no review step since #onboarding-ux — its final screen submits directly.)
 
 ---
 

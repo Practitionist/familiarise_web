@@ -532,6 +532,7 @@ describe("the learner's click binds the paid state the dialog showed", () => {
       code: "REFUND_QUOTE_CHANGED",
       refundPaise: 0,
       refundPct: 0,
+      lessEarlierRefunds: false,
       creditRestoresInFull: false,
     });
     expect(transitionTrial).not.toHaveBeenCalled();

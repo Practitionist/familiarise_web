@@ -22,6 +22,10 @@ import {
   transitionTrial,
   SLOT_RESCHEDULABLE_FROM,
 } from "@/lib/booking/transitions";
+import {
+  hasExtrasAhead,
+  reasonWithExtras,
+} from "@/lib/booking/extra-session-seats";
 import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { softCancelTrialAppointmentInTx } from "@/lib/trials/cancellation";
@@ -61,6 +65,8 @@ function buildCancellationNotification(params: {
   planTitle: string;
   dateTime: string;
   consulteeName?: string;
+  /** The class's extra sessions end with it. */
+  hadExtras?: boolean;
 }): NotificationPayload | null {
   const userIds = [...params.participantIds];
   if (
@@ -84,11 +90,51 @@ function buildCancellationNotification(params: {
       planTitle: params.planTitle,
       dateTime: params.dateTime,
       ...notificationScope(params.organizationId),
-      reason: "Scheduled platform maintenance",
+      reason: reasonWithExtras(
+        "Scheduled platform maintenance",
+        !!params.hadExtras,
+      ),
       cancelledBy: "system",
     },
   };
 }
+
+const SEATS_INCLUDE = {
+  where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+  take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
+  select: { userId: true, role: true },
+} satisfies Prisma.Appointment$participantsArgs;
+
+/** The plan of the two kinds of booking that may have extra sessions. */
+const SOLD_PLAN_INCLUDE = {
+  mentorship: {
+    include: {
+      mentorshipPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+      requestedBy: {
+        select: { user: { select: { id: true, name: true } } },
+      },
+    },
+  },
+  class: {
+    include: {
+      classPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
 
 /** The slot graph the freeze works from — one query, typed once for the helpers. */
 function findAffectedSlots(tx: Tx, appointmentId: string) {
@@ -105,29 +151,10 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
         include: {
           // The roster is the appointment's live participants; a collaborator's
           // old row is not one.
-          participants: {
-            where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-            take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
-            select: { userId: true, role: true },
-          },
+          participants: SEATS_INCLUDE,
           consultation: {
             include: {
               consultationPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { user: { select: { id: true, name: true } } },
-                  },
-                },
-              },
-              requestedBy: {
-                select: { user: { select: { id: true, name: true } } },
-              },
-            },
-          },
-          mentorship: {
-            include: {
-              mentorshipPlan: {
                 select: {
                   title: true,
                   expertProfile: {
@@ -152,17 +179,9 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               },
             },
           },
-          class: {
-            include: {
-              classPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { user: { select: { id: true, name: true } } },
-                  },
-                },
-              },
-            },
+          ...SOLD_PLAN_INCLUDE,
+          extraOf: {
+            include: { participants: SEATS_INCLUDE, ...SOLD_PLAN_INCLUDE },
           },
           trial: {
             include: {
@@ -402,6 +421,7 @@ async function freezeClass(
 ): Promise<FreezeStepResult> {
   const classEvent = ctx.appointment.class;
   if (!classEvent) return noEffects();
+  const hadExtras = await hasExtrasAhead(tx, ctx.appointment.id);
 
   try {
     await transitionClassEvent(tx, {
@@ -422,6 +442,7 @@ async function freezeClass(
       learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: classEvent.classPlan?.title || "Class",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
+      hadExtras,
     }),
     await collaboratorUserIds("class", classEvent.classPlanId, tx),
   );
@@ -471,6 +492,35 @@ async function freezeTrial(
   return effects;
 }
 
+// Tell the seats of an extra session's class or mentorship; only the extra itself is cancelled.
+async function freezeExtra(
+  tx: Tx,
+  ctx: FreezeContext,
+): Promise<FreezeStepResult> {
+  const parent = ctx.appointment.extraOf;
+  const plan = parent?.class?.classPlan ?? parent?.mentorship?.mentorshipPlan;
+  if (!parent || !plan) return noEffects();
+  const idsOf = (seats: typeof parent.participants) =>
+    seats.map((seat) => seat.userId);
+  return withNotification(
+    buildCancellationNotification({
+      openAppointmentId: null,
+      organizationId: ctx.appointment.organizationId,
+      appointmentType: "EXTRA_SESSION",
+      consultantUser: plan.expertProfile?.user,
+      participantIds: idsOf(parent.participants),
+      learnerIds: idsOf(
+        parent.participants.filter((p) => p.role === ParticipantRole.LEARNER),
+      ),
+      planTitle: plan.title,
+      dateTime: ctx.earliestSlot.startsAt.toISOString(),
+    }),
+    parent.class
+      ? await collaboratorUserIds("class", parent.class.classPlanId, tx)
+      : [],
+  );
+}
+
 /**
  * Each appointment type gets its turn inside the transaction. A type that does
  * not apply contributes nothing; a row that is already terminal aborts the
@@ -482,6 +532,7 @@ const FREEZE_STEPS = [
   freezeWebinar,
   freezeClass,
   freezeTrial,
+  freezeExtra,
 ];
 
 /**

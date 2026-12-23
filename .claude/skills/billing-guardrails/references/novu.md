@@ -23,7 +23,7 @@ Where code needs a number it keeps one named constant that points back here: `NO
 - There is no Novu usage meter in the API, so the daily ops digest counts runs from our own table: the recipients of `SENT` `NotificationOutbox` rows since the first of the UTC month, against `NOVU_MONTHLY_RUN_ALLOWANCE`, as a standing item from 80 percent. It is a lower bound, not a meter: a recipient an earlier generation of a row accepted has left the row, sent rows are pruned after 30 days, and each environment's digest counts only its own database while Novu bills all of them. Decide usage and upgrades from Novu's own meter.
 - A `402 Payment Required` (the Free quota used up, or a paid plan whose payment lapsed) is not terminal: the row waits on the retry ladder under `review:novu_quota_refused` and dead-letters with that reason only when the ladder runs out (`lib/novu/outbox.ts`); the relay reports it to Sentry once a run (fingerprint `novu-quota-refused`).
 - Retried triggers count again unless idempotent.
-- The 20-workflow cap stops new families, not billing.
+- The workflow limit stops new families, not billing. It follows the plan in force at that moment, not the table's Pro row: an account over the limit keeps its workflows but cannot create one (`402`, with `currentCount` and `limit`), so a deleted workflow cannot come back until the plan allows it. The sync therefore has Novu accept a create before it deletes ([the runbook](../../../../docs/notifications/07-template-sync.md#when-a-run-fails)).
 
 ## 3. Exposure in this repo
 

@@ -173,6 +173,7 @@ model User {
   collaborationsEnded            Collaborator[]                   @relation("CollaboratorEndedBy")
   // Verification documents this user uploaded (owner column, #1224).
   verificationDocumentsUploaded  ProfileVerificationDocument[]    @relation("VerificationDocumentUploader")
+  blogSubmissionFilesUploaded    BlogSubmissionFile[]
   // #1778 — the held windows this user asked to hear about when they free.
   windowBackupInterests          WindowBackupInterest[]
   eventWaitlists                 AppointmentWaitlist[]
@@ -2895,6 +2896,7 @@ enum LedgerAccountKind {
   WALLET // an org's prepaid balance (a liability we owe the org)
   PLATFORM_FEE // platform revenue
   PLATFORM_PROMO // contra-revenue: platform-funded grants/comps + referral credits
+  PLATFORM_GOODWILL // contra-revenue: refunds support gave as goodwill, less what later covered money owed
   REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
   DISCOUNT // contra-revenue: discount given to the buyer (#771 AF-3 booking posting)
   EXPERT_PAYABLE // owed to a consultant
@@ -3256,6 +3258,8 @@ model ExpertProfile {
 
   // Profile verification
   verificationRequests ExpertProfileVerification[]
+
+  blogSubmissions BlogSubmission[]
 
   // Who owns each buyer relationship, and platform-fee waivers.
   customerRelationships ExpertCustomerRelationship[]
@@ -4702,7 +4706,7 @@ enum CampaignRecipientStatus {
   SENT
   SKIPPED
   FAILED
-  /// The provider may have accepted it, but too long ago to resend safely; staff review it.
+  /// The provider may have delivered it: too long ago to resend, or refused under a used key. Never resent; staff review it.
   UNCONFIRMED
 }
 
@@ -4812,6 +4816,12 @@ model Appointment {
 
   trial Trial?
 
+  /// The class or mentorship an EXTRA_SESSION belongs to; null on every other booking
+  /// (`appointment_parent_matches_type`). Restrict: a booking with extras is never hard-deleted.
+  extraOf              Appointment?  @relation("ExtraSessions", fields: [extraOfAppointmentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  extraOfAppointmentId String?       @db.Uuid
+  extras               Appointment[] @relation("ExtraSessions")
+
   payments          Payment[]
   documents         AppointmentDocument[]
   // #appt-support — per-appointment support conversations + private CSAT.
@@ -4872,6 +4882,7 @@ model Appointment {
   // #1499 — the org policy editor asks "how many bookings cite this version" and the
   // SetNull on teardown scans by policy id.
   @@index([cancellationPolicyId])
+  @@index([extraOfAppointmentId])
 }
 
 /// #1319 A9 / #1554 — the ONLY participant list: role, per-seat status, and which
@@ -5032,6 +5043,8 @@ enum AppointmentsType {
   WEBINAR
   CLASS
   TRIAL
+  /// A free session its host adds to a sold class or mentorship; never part of what was sold.
+  EXTRA_SESSION
 }
 
 /// #1499 — the refund policy that governed a booking, as typed versioned rows.
@@ -6170,6 +6183,8 @@ model Payment {
   refundOwedReason            String?
   refundOwedAt                DateTime?                    @db.Timestamptz(3)
   refundOwedAttempts          Int                          @default(0)
+  // Goodwill that later stood in for money a close owed and could no longer send; the shares are reversed for it.
+  goodwillCoveredPaise        BigInt                       @default(0)
   // The sweep's next drive after a failed one (backoff); null = due now.
   refundOwedNextAt            DateTime? @db.Timestamptz(3)
   // HMACs of the payer's UPI address and phone from the capture webhook; never the raw values.
@@ -6685,6 +6700,8 @@ enum EarningReversalCause {
   REFUND
   CREDIT_RETURN
   CHARGEBACK
+  /// A close whose refund goodwill had already used up; it names no refund and no dispute.
+  GOODWILL_COVERED
 }
 
 /// One reason an earning is frozen. An earning is HELD iff it has an active
@@ -8039,6 +8056,89 @@ enum VerificationDocumentIssue {
   OTHER
 }
 
+/// An article an expert sent for the blog: its details and status, never its text. The published
+/// article is a file in the repository. The CHECKs that tie each status to its columns, and the
+/// partial unique index of one article per version, live in the migration.
+model BlogSubmission {
+  id     String               @id @default(uuid(7)) @db.Uuid
+  status BlogSubmissionStatus @default(SUBMITTED)
+
+  expertProfileId String        @db.Uuid
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+
+  title       String  @db.VarChar(120)
+  summary     String  @db.VarChar(300)
+  // Ids from lib/blog/categories.ts.
+  category    String  @db.VarChar(64)
+  subcategory String  @db.VarChar(64)
+  sources     String? @db.Text
+  authorBio   String  @db.VarChar(300)
+
+  // Financial, tax, legal or health advice: only an admin approves it or clears this.
+  isSensitive Boolean @default(false)
+
+  // When the author gave both confirmations for the current version, and which wording they saw.
+  confirmedAt         DateTime @db.Timestamptz(3)
+  confirmationVersion String   @db.VarChar(32)
+
+  // The version under review; each answered change request adds one.
+  round       Int      @default(1)
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  // The latest decision; both are null while a version waits for one.
+  decidedAt    DateTime? @db.Timestamptz(3)
+  decidedById  String?   @db.Uuid
+  feedback     String?   @db.Text // Shown to the expert; stays through a resubmission.
+  internalNote String?   @db.Text // Staff only.
+
+  publishedPath String?   @unique @db.VarChar(200)
+  publishedAt   DateTime? @db.Timestamptz(3)
+
+  files BlogSubmissionFile[]
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([expertProfileId])
+  @@index([status, submittedAt])
+}
+
+enum BlogSubmissionStatus {
+  SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  DECLINED
+  PUBLISHED
+}
+
+model BlogSubmissionFile {
+  id           String                 @id @default(uuid(7)) @db.Uuid
+  kind         BlogSubmissionFileKind
+  originalName String                 @db.VarChar(255)
+  mimeType     String                 @db.VarChar(120)
+  fileSize     Int
+  storagePath  String                 @unique
+
+  // A row exists from upload; both are null until a submission links it (unlinked rows are swept).
+  submission   BlogSubmission? @relation(fields: [submissionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  submissionId String?         @db.Uuid
+  // The newest version of the submission that carries this file.
+  round        Int?
+
+  uploadedBy       User   @relation(fields: [uploadedByUserId], references: [id], onDelete: Cascade)
+  uploadedByUserId String @db.Uuid
+
+  uploadedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([submissionId])
+  @@index([uploadedByUserId])
+}
+
+enum BlogSubmissionFileKind {
+  ARTICLE
+  IMAGE
+}
+
 // System Jobs Models
 
 model SystemJobExecution {
@@ -8454,6 +8554,10 @@ model EmailOutbox {
   deliveryCategory NotificationCategory?
   /// Set once, immediately before the first provider call; anchors the idempotency window.
   firstAttemptAt   DateTime?             @db.Timestamptz(3)
+  /// The headers sent to Resend, replayed as stored; cleared with the bodies.
+  headers          Json?
+  /// The Resend tags sent with the message, replayed as stored.
+  tags             Json?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)

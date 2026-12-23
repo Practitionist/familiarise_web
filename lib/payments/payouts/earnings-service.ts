@@ -105,12 +105,14 @@ type PaymentRow = Omit<
   | "taxAmountPaise"
   | "welcomeDiscountPaise"
   | "refundOwedPaise"
+  | "goodwillCoveredPaise"
 > & {
   amountPaise: number;
   originalAmountPaise: number;
   taxAmountPaise: number;
   welcomeDiscountPaise: number | null;
   refundOwedPaise: number | null;
+  goodwillCoveredPaise: number;
 };
 
 export interface CreateEarningsParams {

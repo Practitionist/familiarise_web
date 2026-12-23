@@ -99,6 +99,10 @@ export const REQUIRED_WORKFLOW_NOTICES: Readonly<Record<string, SystemNotice>> =
       label: "profile verification updates",
       audience: "expert",
     },
+    [NOVU_WORKFLOWS.BLOG_SUBMISSION_STATUS]: {
+      label: "decisions on your blog articles",
+      audience: "expert",
+    },
     [NOVU_WORKFLOWS.NEW_CONSULTANT_APPLICATION]: {
       label: "new expert applications",
       audience: "reviewer",
@@ -123,8 +127,8 @@ export const SERVICE_EMAIL_LABEL = {
   TRIAL_SESSION_SCHEDULED: "trial updates",
   TRIAL_CANCELLED: "trial updates",
   TRIAL_COMPLETED: "trial updates",
-  SUBSCRIPTION_STARTED: "subscription updates",
-  SUBSCRIPTION_RENEWED: "subscription updates",
+  SUBSCRIPTION_STARTED: "mentorship updates",
+  SUBSCRIPTION_RENEWED: "mentorship updates",
   CLASS_SESSION_CANCELLED: "session updates",
   CLASS_SESSION_EXIT_AVAILABLE: "session updates",
   CLASS_SESSION_MISSED_RECORDING: "session updates",

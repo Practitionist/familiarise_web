@@ -218,7 +218,7 @@ export interface CampaignSummary {
   queued: number;
   sent: number;
   failed: number;
-  /** Sent, perhaps, too long ago to resend safely: staff check delivery. */
+  /** Perhaps delivered (accepted too long ago to resend, or refused under a used key): never sent again; staff check delivery. */
   unconfirmed: number;
   skipped: { reason: string; count: number }[];
 }

@@ -9,6 +9,7 @@ import { currentTeam, type PlanRef } from "@/lib/collaborators/team";
 import { guardMeetingRoute } from "@/lib/meetings/route-guard";
 import { meetingStageLimiter } from "@/lib/rate-limit";
 import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 import prisma from "@/lib/prisma";
 import {
   getStreamVideoClient,
@@ -70,13 +71,7 @@ export async function POST(
       );
     }
 
-    const appointmentType =
-      access.appointment?.appointmentType ??
-      (access.appointment?.webinar
-        ? "WEBINAR"
-        : access.appointment?.class
-          ? "CLASS"
-          : null);
+    const appointmentType = roomAppointmentType(access.appointment);
     if (appointmentType && !isOneToManyAppointmentType(appointmentType)) {
       return NextResponse.json(
         {
@@ -99,7 +94,9 @@ export async function POST(
     }
 
     const { targetUserId, action } = parsed.data;
-    const appointmentId = access.appointment?.id;
+    // An extra session's learner holds the seat on the class itself.
+    const appointmentId = (access.appointment?.extraOf ?? access.appointment)
+      ?.id;
     if (appointmentId) {
       const targetSeat = await prisma.appointmentParticipant.findFirst({
         where: {

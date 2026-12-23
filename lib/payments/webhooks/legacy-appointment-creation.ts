@@ -13,6 +13,7 @@ import {
 } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { buildOccurrenceForWindow } from "@/lib/appointments/occurrences";
+import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
 import { firstCycleWindow, purchaseTermsOf } from "@/lib/booking/entitlement";
 import { recordParticipants } from "@/lib/booking/participants";
 import { appendCreationHistory } from "@/lib/booking/transitions";
@@ -183,7 +184,38 @@ export async function createAppointmentFromWebhook(
   return appointment;
 }
 
+/** Another open transaction is writing the expert's or the learner's time of a legacy 1:1 capture. */
+export class LegacyHostTimeHeldError extends Error {
+  constructor(startsAt: Date) {
+    super(`The time at ${startsAt.toISOString()} is being booked`);
+    this.name = "LegacyHostTimeHeldError";
+  }
+}
+
 async function createConsultation(tx: Tx, data: ConsultationData) {
+  // A plan never changes expert, so naming whose time to lock may come first.
+  const plan = await tx.consultationPlan.findUnique({
+    where: { id: data.planId },
+    select: {
+      expertProfileId: true,
+      expertProfile: { select: { userId: true } },
+    },
+  });
+  const consultantUserId = plan?.expertProfile?.userId;
+  if (!plan || !consultantUserId) {
+    throw new Error(
+      "Consultation plan has no consultant user; cannot create booking",
+    );
+  }
+
+  const { startsAt, endsAt } = data;
+  await lockHostTimeInTx(
+    tx,
+    [{ expertProfileId: plan.expertProfileId, startsAt, endsAt }],
+    (held) => new LegacyHostTimeHeldError(held.startsAt),
+    [{ userId: data.userId, startsAt, endsAt }],
+  );
+
   const consultation = await tx.consultation.create({
     data: {
       consultationPlanId: data.planId,
@@ -193,27 +225,12 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       bookingSource: "DIRECT_CHECKOUT",
       agreedPricePaise: data.agreedPricePaise,
     },
-    include: {
-      consultationPlan: {
-        select: {
-          expertProfileId: true,
-          expertProfile: { select: { userId: true } },
-        },
-      },
-    },
   });
 
-  const consultantUserId = consultation.consultationPlan.expertProfile?.userId;
-  if (!consultantUserId) {
-    throw new Error(
-      "Consultation plan has no consultant user; cannot create booking",
-    );
-  }
-
   const occurrence = buildOccurrenceForWindow({
-    startsAt: new Date(data.startsAt),
-    endsAt: new Date(data.endsAt),
-    expertProfileId: consultation.consultationPlan.expertProfileId,
+    startsAt: new Date(startsAt),
+    endsAt: new Date(endsAt),
+    expertProfileId: plan.expertProfileId,
     isTentative: false,
   });
 

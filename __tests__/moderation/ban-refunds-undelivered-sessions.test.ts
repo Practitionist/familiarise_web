@@ -34,6 +34,11 @@ const mockTransitionSubscription = jest.fn(async (..._args: unknown[]) => {});
 const mockTransitionConsultation = jest.fn(async (..._args: unknown[]) => {});
 const mockTransitionWebinar = jest.fn(async (..._args: unknown[]) => {});
 const mockHostedWebinars = jest.fn(async (): Promise<{ id: string }[]> => []);
+/** Bookings the ban's search for the host's extra sessions finds. */
+const mockHostedExtras = jest.fn(
+  async (_args: { where: Where }): Promise<Record<string, unknown>[]> => [],
+);
+const mockCancelExtra = jest.fn(async (..._args: unknown[]) => {});
 const mockTransaction = jest.fn(
   async (fn: (tx: unknown) => unknown, _options?: unknown) => fn(mockTx),
 );
@@ -91,15 +96,20 @@ const mockTx = {
   // No dispute on the payment.
   dispute: { findMany: jest.fn(async () => []) },
   appointment: {
-    findMany: jest.fn(async () => [
-      {
-        id: "appt-1",
-        class:
-          mockSeat.totalSessions === null
-            ? null
-            : { classPlan: { totalSessions: mockSeat.totalSessions } },
-      },
-    ]),
+    findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
+      // The class has no extra session ahead.
+      "extraOfAppointmentId" in where
+        ? []
+        : [
+            {
+              id: "appt-1",
+              class:
+                mockSeat.totalSessions === null
+                  ? null
+                  : { classPlan: { totalSessions: mockSeat.totalSessions } },
+            },
+          ],
+    ),
   },
   payment: {
     // Answers the lookup's own filter, as the database would.
@@ -178,7 +188,10 @@ jest.mock("@/lib/prisma", () => ({
       count: (args: { where: Record<string, unknown> }) =>
         mockSessionsLeft(args),
     },
-    appointment: { findFirst: async () => ({ id: "appt-1" }) },
+    appointment: {
+      findFirst: async () => ({ id: "appt-1" }),
+      findMany: (a: { where: Where }) => mockHostedExtras(a),
+    },
     $transaction: (fn: (tx: unknown) => unknown, options?: unknown) =>
       mockTransaction(fn, options),
   },
@@ -191,6 +204,16 @@ jest.mock("@/lib/booking/transitions", () => ({
     mockTransitionConsultation(...a),
   transitionWebinarEvent: (...a: unknown[]) => mockTransitionWebinar(...a),
   transitionOccurrenceCompletion: jest.fn(async () => 0),
+}));
+jest.mock("@/lib/booking/class-extra-session", () => ({
+  cancelClassExtraSession: (...a: unknown[]) => mockCancelExtra(...a),
+}));
+jest.mock("@/lib/booking/class-sessions", () => ({
+  readHostedClass: async (id: string) => ({
+    found: true,
+    appointment: { id },
+    cls: { id: "class-1" },
+  }),
 }));
 jest.mock("@/lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: (...a: unknown[]) => mockContext(...a),
@@ -244,6 +267,7 @@ jest.mock("@/lib/observability/report", () => ({
 import { cancelFutureEngagementsForUser } from "@/lib/moderation/cancel-user-engagements";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { matchesWhere } from "../fixtures/mem-db";
 
 const HOUR = 3_600_000;
 const NOW = Date.now();
@@ -268,6 +292,7 @@ function planContext(opts: {
       paymentIntent: "order_1",
       listPricePaise: PLAN_PAISE,
       refundablePaise: balancePaise,
+      goodwillPaise: 0,
     },
     policy: PLATFORM_DEFAULT_TERMS,
     hoursUntilNextSession: opts.placedAhead > 0 ? 1 : null,
@@ -283,6 +308,7 @@ function planContext(opts: {
     ),
     quotedAtMs: NOW,
     alreadyRefundedPaise: 0,
+    removedShortPaise: 0,
     slotsTotal: opts.delivered + opts.placedAhead,
     confirmedSlotsTotal: opts.delivered + opts.placedAhead,
     windowState: opts.windowState ?? "BEFORE",
@@ -670,6 +696,63 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     expect(summary.attendeeRemovals).toBe(0);
     expect(mockStampOwedOrHeld).not.toHaveBeenCalled();
     expect(mockDrive).not.toHaveBeenCalled();
+  });
+});
+
+describe("a banned host's extra sessions still ahead", () => {
+  it("are cancelled as staff when their class has no cancel of its own coming", async () => {
+    expertIsBanned();
+    mockSubscriptionFindMany.mockResolvedValueOnce([]);
+    mockHostedExtras.mockResolvedValueOnce([
+      { id: "extra-1", extraOfAppointmentId: "class-appointment" },
+    ]);
+
+    const summary = await ban("expert-user");
+
+    expect(mockCancelExtra).toHaveBeenCalledWith({
+      hosted: expect.objectContaining({
+        appointment: { id: "class-appointment" },
+      }),
+      extraId: "extra-1",
+      actorUserId: "admin-1",
+      byStaff: true,
+    });
+    expect(summary).toMatchObject({ engagementsCancelled: 1, failures: [] });
+  });
+
+  it("are looked for on the classes this expert owns, never on ones they co-host or that the ban cancels whole", async () => {
+    expertIsBanned();
+    mockSubscriptionFindMany.mockResolvedValueOnce([]);
+    await ban("expert-user");
+
+    const [{ where }] = mockHostedExtras.mock.calls[0];
+    const ahead = new Date(Date.now() + 24 * HOUR);
+    const extraOf = (status: string, over: Record<string, unknown> = {}) => ({
+      occurrences: [
+        { completionStatus: "SCHEDULED", deletedAt: null, startsAt: ahead },
+      ],
+      extraOf: {
+        class: {
+          status,
+          classPlan: { expertProfileId: "expert-profile", ...over },
+        },
+        occurrences: [{ completionStatus: "COMPLETED", startsAt: new Date(0) }],
+      },
+    });
+    const live = extraOf("SCHEDULED");
+    live.extraOf.occurrences = [
+      { completionStatus: "SCHEDULED", startsAt: ahead },
+    ];
+    expect(matchesWhere(extraOf("COMPLETED"), where as never)).toBe(true);
+    // Its last session is over but the completing pass has not run yet.
+    expect(matchesWhere(extraOf("SCHEDULED"), where as never)).toBe(true);
+    expect(matchesWhere(live, where as never)).toBe(false);
+    expect(
+      matchesWhere(
+        extraOf("COMPLETED", { expertProfileId: "someone-else" }),
+        where as never,
+      ),
+    ).toBe(false);
   });
 });
 

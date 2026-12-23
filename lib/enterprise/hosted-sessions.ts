@@ -6,13 +6,16 @@ import {
   subscriptionEntitlement,
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
-import { classIsFinished } from "@/lib/booking/class-completion";
+import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isLiveSession } from "@/lib/booking/misses";
 import {
   MembershipGuardError,
   type GuardedMembership,
 } from "@/lib/enterprise/membership-guards";
-import type { HostedSession } from "@/lib/enterprise/removal-obligations";
+import {
+  EXPERT_HOSTS_SESSIONS_MESSAGE,
+  type HostedSession,
+} from "@/lib/enterprise/removal-obligations";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import {
   buildDeadHoldFilter,
@@ -75,6 +78,7 @@ const HOSTED_SELECT = {
     where: { deletedAt: null },
     orderBy: { startsAt: "asc" },
     select: {
+      ordinal: true,
       startsAt: true,
       endsAt: true,
       completionStatus: true,
@@ -135,14 +139,7 @@ async function owesUntimedSession(
     );
   }
   if (!row.class) return false;
-  // A class session lost to the host is owed a make-up or a refund; a class between batches owes the rest.
-  return (
-    row.occurrences.some(
-      (o) =>
-        o.seatsSettledAt === null &&
-        (o.hostCancelledAt !== null || o.voidedAt !== null),
-    ) || !(await classIsFinished(db, row.class.id, now))
-  );
+  return classOwesUntimedSession(db, row.class.id, row.occurrences, now);
 }
 
 async function hostedSession(
@@ -150,6 +147,8 @@ async function hostedSession(
   row: HostedRow,
   now: Date,
 ): Promise<HostedSession | null> {
+  // An extra sits on no plan of its own, so it is never one of these rows.
+  if (row.appointmentType === "EXTRA_SESSION") return null;
   if (row.webinar?.status === "DRAFT" || row.class?.status === "DRAFT") {
     return null;
   }
@@ -211,6 +210,7 @@ export async function assertHostsNoSessions(
   tx: HostedDb,
   m: Pick<GuardedMembership, "organizationId" | "expertProfileId">,
   now: Date,
+  message = EXPERT_HOSTS_SESSIONS_MESSAGE,
 ): Promise<void> {
   if (!m.expertProfileId) return;
   const sessions = await readHostedSessions(
@@ -221,7 +221,7 @@ export async function assertHostsNoSessions(
   if (sessions.length === 0) return;
   throw new MembershipGuardError(
     "EXPERT_HOSTS_SESSIONS",
-    "This expert still hosts sessions on your organization's offerings. Cancel those bookings, or let the sessions finish, and then try again.",
+    message,
     409,
     undefined,
     sessions,

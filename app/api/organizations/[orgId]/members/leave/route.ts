@@ -5,6 +5,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
 import type { HostedSession } from "@/lib/enterprise/removal-obligations";
 import { removeMember } from "@/lib/enterprise/member-removal";
+import { LeavePageSchema } from "@/schemas/organizations";
 
 export async function POST(
   req: NextRequest,
@@ -22,8 +23,11 @@ export async function POST(
     },
   ) => {
     if (acceptsHtml) {
+      const page = LeavePageSchema.catch("my-program").parse(
+        new URL(req.url).searchParams.get("from"),
+      );
       const target = new URL(
-        `/dashboard/organization/${orgId}/my-program`,
+        `/dashboard/organization/${orgId}/${page}`,
         req.url,
       );
       target.searchParams.set("leaveError", extra?.code ?? "LEAVE_FAILED");

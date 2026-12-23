@@ -16,6 +16,12 @@ This page explains how a learner asks to be told when a seat or a time opens up,
 
 They stay two tables because they match differently. A group event is matched by equality on the appointment. A one-to-one window is matched by a time-range overlap on the expert's calendar. A single table would branch on kind in every query. Both tables carry the same lifecycle columns, so merging them later is cheap if a real need appears. **(after #2656)**
 
+**A class whose dates are not set uses the same list.** A published class with a session still to get its time cannot be bought, so "Notify me when dates are set" joins its appointment waitlist whatever the seat count, the host's "Take a waitlist when sold out" switch or its size. The rows do not lapse while the class has no session at all. Once every session has a time, everyone waiting is told once, and the first to pay gets a seat.
+
+## Signing in from "Notify me"
+
+A signed-out visitor sees "Sign in to join this batch's waitlist" on a class and "Sign in to join the waitlist" on a webinar. The link returns to the same page with `?waitlist=<event id>` (`WAITLIST_RETURN_PARAM`). A class page then scrolls to that batch, and the button there says one press is left. Signing in never joins the list by itself. If a seat opened meanwhile, the batch shows enrolment instead. A taken 1:1 time already returned to its own dialog.
+
 ## Why everyone is told at once
 
 When a seat frees, every eligible waiter hears at the same moment and the first to pay gets it. There is no queue position, no reservation and no claim window. The reasons are practical:
@@ -136,6 +142,7 @@ If nobody had paid, the rows would have turned `EXPIRED` after the session ended
 
 ## Deprecated & Superseded Approaches
 
+- **"Sign in to be notified" returning to the top of the page.** With two sold-out batches the learner had to find theirs again.
 - **A `Waitlist` meaning the sold-out queue.** The word meant two things: the pre-launch email list and this queue. The newsletter table itself was called `"Waitlist"` in Postgres, next to `AppointmentWaitlist`. The queue is now the **appointment waitlist** and the email list is the **newsletter**.
 - **The sold-out toast's `EVENT_SOLD_OUT` capture.** A sold-out event once offered a newsletter signup instead of queueing the learner. The appointment waitlist replaced it on 2026-11-07, and the `EVENT_SOLD_OUT` source value is dropped with the newsletter rename. Delete any reader of that source.
 - **The per-event capacity pin.** The plan editor wrote the plan's capacity onto every event it saved, which pinned an override that later plan edits could no longer reach. `capacityOverrideFor` replaced it.

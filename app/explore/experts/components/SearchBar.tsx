@@ -74,6 +74,7 @@ function SearchBarImpl({
         </div>
         <Input
           className="w-full h-14 pl-14 pr-4 bg-muted border border-border rounded-xl focus:ring-0 focus-visible:ring-0 placeholder:text-muted-foreground/70 text-base"
+          aria-label="Search experts"
           placeholder="Search experts by name, skill, or specialty..."
           type="search"
           value={localValue}

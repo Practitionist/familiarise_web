@@ -191,7 +191,7 @@ Only Razorpay has an implementation. `STRIPE` is a historical label without code
 
 ### 2.9 Ledger enums
 
-`LedgerAccountKind` (16 values) and `LedgerTransactionKind` (16 values) are listed with their meaning and posting rules in [chart of accounts](../20-ledger/02-chart-of-accounts.md) and [postings](../20-ledger/04-postings.md). `LedgerDirection` is `DEBIT` or `CREDIT`.
+`LedgerAccountKind` and `LedgerTransactionKind` (16 values) are listed with their meaning and posting rules in [chart of accounts](../20-ledger/02-chart-of-accounts.md) and [postings](../20-ledger/04-postings.md). `LedgerDirection` is `DEBIT` or `CREDIT`.
 
 ## 3. WebhookEvent states
 

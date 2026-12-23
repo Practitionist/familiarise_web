@@ -58,6 +58,7 @@ import {
   type FailedEmailStore,
 } from "../../jobs/email/retry-failed-emails";
 import { HELD_PRE_LAUNCH } from "../../lib/email/held";
+import { emailReplayRefusal } from "../../lib/email/replay-policy";
 import { readSendingStop } from "../../lib/email/sending-stop";
 import { recordQuotaUsage } from "../../lib/email/sending-quota";
 import { tierReleaseAt } from "../../lib/email/mail-tier";
@@ -757,6 +758,7 @@ describe("the sending quota", () => {
       data: {
         id: staged.id,
         recipient: member.email,
+        fromAddress: "Familiarise <newsletter@news.familiarise.test>",
         subject: "News",
         htmlBody: "<p>News</p>",
         emailType: "NEWSLETTER_BROADCAST",
@@ -824,6 +826,51 @@ describe("the sending quota", () => {
     );
     expect(summary).toMatchObject({ unconfirmed: 1, failed: 0 });
   });
+
+  it.each(["the campaign's own send", "the relay's retry"])(
+    "records a message Resend holds under its key as unconfirmed, finishes the campaign and never sends it again: %s",
+    async (sender) => {
+      const tag = randomUUID();
+      const member = await subscribed(tag);
+      const campaignId = await queued(tag, { mode: "all" });
+      if (sender === "the relay's retry") {
+        mockSend.mockResolvedValueOnce(refusal("internal_server_error", 500));
+        await runCampaignTick();
+      }
+      mockSend.mockResolvedValue(refusal("invalid_idempotent_request", 409));
+
+      await relayFor(campaignId, 5);
+      await runCampaignTick();
+
+      expect(await statuses(campaignId)).toEqual(["UNCONFIRMED"]);
+      expect(await campaignStatus(campaignId)).toBe("FINISHED");
+      const summary = (await listRecentCampaigns()).find(
+        (campaign) => campaign.id === campaignId,
+      );
+      expect(summary).toMatchObject({
+        queued: 0,
+        sent: 0,
+        failed: 0,
+        unconfirmed: 1,
+        skipped: [],
+      });
+
+      // Every door that could send it again: the relay, the job, a repeated broadcast and staff replay.
+      const attempts = sendsTo(member.email).length;
+      mockSend.mockResolvedValue({ data: { id: "re_again" }, error: null });
+      await relayFor(campaignId, 24 * 60);
+      await runCampaignTick();
+      expect((await record(tag, { mode: "all" })).outcome).toBe(
+        "NO_RECIPIENTS",
+      );
+      await runCampaignTick();
+      expect(sendsTo(member.email)).toHaveLength(attempts);
+      const row = await prisma.emailOutbox.findFirstOrThrow({
+        where: { entityRef: `campaign:${campaignId}` },
+      });
+      expect(emailReplayRefusal(row, new Date())).toBe("provider_review");
+    },
+  );
 
   it("reports a run's terminal refusals once", async () => {
     const tag = randomUUID();

@@ -37,6 +37,7 @@ import {
   isCompletedLikeStatus,
   isConfirmedStatus,
 } from "@/lib/appointments/status";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import {
   endAllowsHostReopen,
@@ -84,6 +85,37 @@ export type MeetingAccess = MeetingNotFound | MeetingResolved;
 type ResolvedMeeting = NonNullable<Awaited<ReturnType<typeof loadMeeting>>>;
 export type MeetingAppointment = ResolvedMeeting["occurrence"]["appointment"];
 
+/** The two kinds of booking that may have extra sessions. */
+const SOLD_PLAN_INCLUDE = {
+  mentorship: {
+    include: {
+      mentorshipPlan: {
+        select: {
+          title: true,
+          organizationId: true,
+          expertProfileId: true,
+          recordingEnabled: true,
+          expertProfile: { select: { userId: true } },
+        },
+      },
+    },
+  },
+  class: {
+    include: {
+      classPlan: {
+        select: {
+          id: true,
+          title: true,
+          organizationId: true,
+          expertProfileId: true,
+          recordingEnabled: true,
+          expertProfile: { select: { userId: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
+
 const MEETING_SESSION_INCLUDE = {
   occurrence: {
     include: {
@@ -92,19 +124,6 @@ const MEETING_SESSION_INCLUDE = {
           consultation: {
             include: {
               consultationPlan: {
-                select: {
-                  title: true,
-                  organizationId: true,
-                  expertProfileId: true,
-                  recordingEnabled: true,
-                  expertProfile: { select: { userId: true } },
-                },
-              },
-            },
-          },
-          mentorship: {
-            include: {
-              mentorshipPlan: {
                 select: {
                   title: true,
                   organizationId: true,
@@ -129,20 +148,9 @@ const MEETING_SESSION_INCLUDE = {
               },
             },
           },
-          class: {
-            include: {
-              classPlan: {
-                select: {
-                  id: true,
-                  title: true,
-                  organizationId: true,
-                  expertProfileId: true,
-                  recordingEnabled: true,
-                  expertProfile: { select: { userId: true } },
-                },
-              },
-            },
-          },
+          ...SOLD_PLAN_INCLUDE,
+          // An extra session is entered by its class's or mentorship's rules.
+          extraOf: { include: SOLD_PLAN_INCLUDE },
           trial: {
             select: {
               expertProfileId: true,
@@ -164,7 +172,7 @@ const MEETING_SESSION_INCLUDE = {
   },
 } satisfies Prisma.MeetingInclude;
 
-async function loadMeeting(callId: string) {
+async function readMeeting(callId: string) {
   const direct = await prisma.meeting.findUnique({
     where: { streamCallId: callId },
     relationLoadStrategy: "join",
@@ -188,6 +196,19 @@ async function loadMeeting(callId: string) {
     relationLoadStrategy: "join",
     include: MEETING_SESSION_INCLUDE,
   });
+}
+
+async function loadMeeting(callId: string) {
+  const meeting = await readMeeting(callId);
+  if (!meeting?.occurrence.appointment.extraOf) return meeting;
+  const { occurrence } = meeting;
+  return {
+    ...meeting,
+    occurrence: {
+      ...occurrence,
+      appointment: withParentPlan(occurrence.appointment),
+    },
+  };
 }
 
 /** Verifies whether the user holds active DPDP consent for Stream video/chat processing. */
@@ -329,9 +350,11 @@ export async function resolveMeetingAccess(
   // A group-event room opens on the seat alone, so it needs a fulfilled entitlement
   // (`paidParticipant`); a 1:1 is also gated by its own booking status.
   const isGroupEvent = Boolean(appointment.webinar || appointment.class);
+  // An extra's seat is the seat on its class or mentorship, read at the moment of joining.
+  const seatBooking = appointment.extraOf ?? appointment;
   const seat = await prisma.appointmentParticipant.findFirst({
     where: {
-      appointmentId: appointment.id,
+      appointmentId: seatBooking.id,
       ...(isGroupEvent ? paidParticipant(userId) : liveParticipant(userId)),
       ...NOT_COLLABORATOR_ROW,
     },
@@ -373,7 +396,7 @@ export async function resolveMeetingAccess(
       appointment.trial?.status ??
       null;
     const statusRefusal = bookingStatusRefusal(bookingStatus);
-    if (statusRefusal || appointment.deletedAt) {
+    if (statusRefusal || appointment.deletedAt || seatBooking.deletedAt) {
       return {
         hasAccess: false,
         role: null,
@@ -505,7 +528,7 @@ export async function resolveMeetingAccess(
     // suspended until the verdict; the event runs on for every other seat.
     if (
       isGroupEvent &&
-      (await bookingIsFrozen(prisma, { appointmentId: appointment.id, userId }))
+      (await bookingIsFrozen(prisma, { appointmentId: seatBooking.id, userId }))
     ) {
       return {
         hasAccess: false,

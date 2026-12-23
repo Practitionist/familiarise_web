@@ -28,6 +28,7 @@ function slot(
     state === "recorded" || state === "catch_up" || state === "shared";
   return {
     ordinal,
+    number: ordinal,
     title: `Session ${ordinal}`,
     startsAt: `2026-10-0${ordinal}T10:00:00.000Z`,
     state,

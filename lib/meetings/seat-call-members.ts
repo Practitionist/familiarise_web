@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import { paidParticipant } from "@/lib/booking/participants";
 import {
   getStreamVideoClient,
@@ -13,7 +14,7 @@ import { reportSentryError } from "@/lib/observability/report";
 
 /**
  * Adds confirmed webinar or class attendees to the Stream calls already provisioned for the
- * appointment, so their join skips the membership write. Best effort and post-commit: a missing
+ * appointment and its extra sessions, so their join skips the membership write. Best effort and post-commit: a missing
  * call is fine because the join route adds any member the call lacks. The caller fences the grants.
  */
 export async function addSeatHoldersToOpenCalls(
@@ -24,7 +25,10 @@ export async function addSeatHoldersToOpenCalls(
   const meetings = await prisma.meeting.findMany({
     where: {
       endedAt: null,
-      occurrence: { appointmentId, deletedAt: null },
+      occurrence: {
+        appointment: withExtraSessions({ id: appointmentId }),
+        deletedAt: null,
+      },
     },
     select: { streamCallId: true },
   });

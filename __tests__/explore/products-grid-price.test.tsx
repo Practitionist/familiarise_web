@@ -31,13 +31,13 @@ const card = (id: string, pricePaise: number) => ({
   creator: { kind: "expert", name: "Asha", href: "/explore/experts/c1" },
 });
 
-describe("ProductsGrid price", () => {
-  const OLD_GSTIN = process.env.PLATFORM_GSTIN;
-  afterEach(() => {
-    if (OLD_GSTIN === undefined) delete process.env.PLATFORM_GSTIN;
-    else process.env.PLATFORM_GSTIN = OLD_GSTIN;
-  });
+const OLD_GSTIN = process.env.PLATFORM_GSTIN;
+afterEach(() => {
+  if (OLD_GSTIN === undefined) delete process.env.PLATFORM_GSTIN;
+  else process.env.PLATFORM_GSTIN = OLD_GSTIN;
+});
 
+describe("ProductsGrid price", () => {
   it("shows the plain price while unregistered and Free as Free", async () => {
     delete process.env.PLATFORM_GSTIN;
     mockList.mockResolvedValue(page([card("a", 50000), card("b", 0)]));
@@ -70,6 +70,29 @@ describe("ProductsGrid rating", () => {
       screen.getByLabelText("Rated 4.6 out of 5 from 12 reviews"),
     ).toBeTruthy();
     expect(screen.queryAllByLabelText(/^Rated /)).toHaveLength(1);
+  });
+});
+
+describe("ProductsGrid struck price", () => {
+  it("gives the prices a row that wraps, with the rating on a line of its own", async () => {
+    delete process.env.PLATFORM_GSTIN;
+    // The card hides its overflow, so a row that cannot wrap cuts the price.
+    mockList.mockResolvedValue(
+      page([
+        Object.assign(card("a", 14_999_900), {
+          struckPricePaise: 24_999_900,
+          struckUntil: "2999-01-01T00:00:00.000Z",
+          rating: null,
+        }),
+      ]),
+    );
+    render(await ProductsGrid({ query: QUERY }));
+    const row = screen.getByText("Template").parentElement;
+    expect(row).toHaveTextContent("₹2,49,999");
+    expect(row).toHaveTextContent("₹1,49,999");
+    expect(row).toHaveClass("flex-wrap");
+    expect(row).not.toHaveTextContent("Not enough ratings yet");
+    expect(screen.getByText("Not enough ratings yet")).toBeVisible();
   });
 });
 

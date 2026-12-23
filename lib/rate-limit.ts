@@ -170,6 +170,8 @@ export const verificationSubmitLimiter = makeLimiter(
   "1 h",
   "rl:verification-submit",
 );
+/** 10 per hour per user — a new blog submission or a new version of one */
+export const blogSubmitLimiter = makeLimiter(10, "1 h", "rl:blog-submit");
 /** 120 per 15 minutes per IP — /api/user/sessions* except /current */
 export const sessionMgmtLimiter = makeLimiter(120, "15 m", "rl:session-mgmt");
 /** 60 per 15 minutes per user — /api/user/sessions* */
@@ -232,6 +234,12 @@ export const staffCreateLimiter = makeLimiter(
 
 /** 5 per 15 minutes per user — POST /api/user/reauthenticate (password and TOTP guesses) */
 export const reauthLimiter = makeLimiter(5, "15 m", "rl:reauth");
+/** 3 per 24 hours per account — POST /api/auth/two-factor-recovery/request */
+export const twoFactorRecoveryLimiter = makeLimiter(
+  3,
+  "24 h",
+  "rl:2fa-recovery",
+);
 
 /** 60 per minute per creator — upload URL plus commit for a full 20-file product, with retry headroom */
 export const digitalProductUploadLimiter = makeLimiter(

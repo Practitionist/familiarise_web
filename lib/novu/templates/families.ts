@@ -1,6 +1,6 @@
 /**
  * The Novu plan caps the workflows per environment (billing-guardrails novu
- * reference) far below the app's 109 events, so each Novu workflow is a
+ * reference) far below the app's 110 events, so each Novu workflow is a
  * FAMILY — one per audience-and-opt-out — and the
  * event travels as `payload.event`. The app still triggers by event id; the
  * wire layer (`toWire`) maps it to the family.
@@ -18,7 +18,7 @@ export type FamilyId =
   | "refund"
   | "payout"
   | "referral"
-  | "subscription"
+  | "mentorship"
   | "trial"
   | "support-ticket"
   | "feedback"
@@ -46,7 +46,7 @@ const FAMILY_NAME: Record<FamilyId, string> = {
   refund: "Refunds & disputes",
   payout: "Payouts",
   referral: "Referrals",
-  subscription: "Subscriptions",
+  mentorship: "Mentorships",
   trial: "Trial sessions",
   "support-ticket": "Support cases",
   feedback: "Feedback & reviews",
@@ -65,7 +65,7 @@ const FAMILY_CATEGORY: Record<FamilyId, PreferenceCategory | null> = {
   refund: "PAYMENTS",
   payout: "PAYMENTS",
   referral: "PAYMENTS",
-  subscription: "MENTORSHIPS",
+  mentorship: "MENTORSHIPS",
   trial: "TRIALS",
   "support-ticket": "SUPPORT",
   feedback: "FEEDBACK",
@@ -86,7 +86,7 @@ const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   payout:
     "The consultant's earnings becoming available and leaving for their bank.",
   referral: "Referral credits earned and granted.",
-  subscription: "Subscription lifecycle.",
+  mentorship: "Mentorship lifecycle.",
   trial: "Free-trial lifecycle.",
   "support-ticket": "Ops-facing and owner-facing support case events.",
   feedback:
@@ -109,6 +109,9 @@ export const FAMILIES: readonly Family[] = (
   description: FAMILY_DESCRIPTION[id],
   category: FAMILY_CATEGORY[id],
 }));
+
+/** Ids the sync once wrote as families: a live one is its own to retire, not a stranger's. */
+export const RETIRED_FAMILY_IDS: readonly string[] = ["subscription"];
 
 type Ids = typeof NOVU_WORKFLOWS;
 
@@ -160,10 +163,10 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "referral-bonus-earned": "referral",
   "referee-welcome-bonus": "referral",
 
-  "subscription-started": "subscription",
-  "subscription-cancelled": "subscription",
-  "subscription-renewed": "subscription",
-  "subscription-unallocated-refunded": "subscription",
+  "subscription-started": "mentorship",
+  "subscription-cancelled": "mentorship",
+  "subscription-renewed": "mentorship",
+  "subscription-unallocated-refunded": "mentorship",
 
   "trial-session-scheduled": "trial",
   "trial-session-completed": "trial",
@@ -187,6 +190,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
 
   "account-security-notice": "account",
   "verification-status-changed": "account",
+  "blog-submission-status": "account",
   "new-consultant-application": "account",
   "moderation-warning": "account",
   "content-removed-notice": "account",

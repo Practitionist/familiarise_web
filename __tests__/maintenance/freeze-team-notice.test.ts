@@ -43,6 +43,8 @@ jest.mock("@/lib/trials/cancellation", () => ({
 const host = { id: "u-host", name: "Host" };
 let appointment: Record<string, unknown>;
 const tx = {
+  // An extra session still ahead, which ends with its class.
+  appointment: { findFirst: jest.fn(async () => ({ id: "extra-1" })) },
   appointmentOccurrence: {
     findFirst: jest.fn(async () => ({ id: "occ-1" })),
     findMany: jest.fn(async () => [
@@ -120,6 +122,13 @@ it.each([
     await freezeAppointments(START, END, "apt-1");
 
     expect(mockTeam).toHaveBeenCalledWith(planType, planId, tx);
+    const maintenance = "Scheduled platform maintenance";
+    expect(mockNotify.mock.calls[0][1]).toMatchObject({
+      reason:
+        planType === "class"
+          ? `${maintenance}. Its extra sessions are cancelled too`
+          : maintenance,
+    });
     expect(mockNotify).toHaveBeenCalledTimes(2);
     const [toSeats, toTeam] = mockNotify.mock.calls;
     expect(toSeats[0]).toEqual(["u-seat", "u-host"]);
@@ -195,4 +204,35 @@ it("a plan with no team gets no second bell", async () => {
   });
   await freezeAppointments(START, END, "apt-1");
   expect(mockNotify).toHaveBeenCalledTimes(1);
+});
+
+it("a frozen extra session tells its class's seats, host and team, and cancels only itself", async () => {
+  const { transitionClassEvent, transitionOccurrenceCompletion } =
+    jest.requireMock("@/lib/booking/transitions");
+  mockTeam.mockResolvedValue(["u-cohost"]);
+  appointment = group({
+    id: "extra-1",
+    participants: [],
+    extraOf: {
+      participants: [{ userId: "u-seat", role: "LEARNER" }],
+      mentorship: null,
+      class: {
+        id: "c-1",
+        classPlanId: "cp-1",
+        classPlan: { title: "Systems", expertProfile: { user: host } },
+      },
+    },
+  });
+
+  await freezeAppointments(START, END, "extra-1");
+
+  const [toSeats, toTeam] = mockNotify.mock.calls;
+  expect(toSeats[0]).toEqual(["u-seat", "u-host"]);
+  expect(toSeats[1]).toMatchObject({ planTitle: "Systems" });
+  expect(toTeam[0]).toEqual(["u-cohost"]);
+  expect(mockEmail.mock.calls[0][1]).toMatchObject({
+    attendeeUserIds: ["u-seat"],
+  });
+  expect(transitionClassEvent).not.toHaveBeenCalled();
+  expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
 });

@@ -170,6 +170,7 @@ function makeNoDeleteTx() {
             }),
         ),
     },
+    appointmentWaitlist: { findFirst: async () => null },
     appointmentParticipant: {
       createMany: jest.fn().mockResolvedValue({ count: 2 }),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),

@@ -14,6 +14,7 @@ jest.mock("../../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: jest.fn(async () => undefined),
 }));
 
+import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { CLASS_END_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
 import { refundOnRowsEachTest } from "./harness-refunds";
@@ -92,6 +93,37 @@ describe("class-end settlement and a refund with no recorded purpose", () => {
     );
     expect(rows[0].message).toContain("Refunded so far: ₹2000.00 under");
     expect(rows[0].message).toContain("Refundable balance: ₹6000.00.");
+  });
+
+  it("lists the row with the refunds and balance as they stand, and takes a later refund off what it may send", async () => {
+    const { seat } = await seatOnShortClass();
+    const byHand = (paise: number) =>
+      handRefund(
+        seat.paymentId,
+        paise,
+        `admin-refund:ops:${seat.paymentId}:${randomUUID()}`,
+      );
+    await byHand(100_000);
+    await autoCompleteAppointments({ startedAt: Date.now() });
+    await byHand(50_000);
+
+    const row = (await readRefundNeedsHuman()).find(
+      (r) => r.paymentId === seat.paymentId,
+    );
+    expect(row).toMatchObject({
+      sharePaise: 200_000,
+      share: {
+        refundedPaise: 150_000,
+        refundedSincePaise: 50_000,
+        balancePaise: 650_000,
+        capPaise: 150_000,
+      },
+    });
+    expect(row?.message).toContain("Owed for the 2 never scheduled: ₹2000.00.");
+    expect(row?.message).toMatch(
+      /Refunded so far: ₹1000\.00 under \S+; ₹500\.00 under/,
+    );
+    expect(row?.message).toContain("Refundable balance: ₹6500.00.");
   });
 
   it("a refund keyed to another obligation does not hold it back: ₹2,000 owed", async () => {

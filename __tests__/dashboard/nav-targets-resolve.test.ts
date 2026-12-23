@@ -141,7 +141,12 @@ describe("personal + workspace nav targets resolve", () => {
       nav.groups.find((g) => g.label === label)?.items.map((i) => i.path);
     expect(group("Sell")).toEqual(["sell/sessions", "sell/programs"]);
     expect(group("Inbox")).toEqual(["requests", "messages", "collaborations"]);
-    expect(group("Studio")).toEqual(["recordings", "documents", "products"]);
+    expect(group("Studio")).toEqual([
+      "recordings",
+      "documents",
+      "products",
+      "blog",
+    ]);
     expect(group("Money")).toEqual(["earnings", "referrals"]);
     expect(group("Reputation")).toEqual(["reviews"]);
     expect(nav.groups.map((g) => g.label)).not.toContain("Reputation & growth");
@@ -190,9 +195,7 @@ describe("personal + workspace nav targets resolve", () => {
         .replace(/^\/support$/, "support"),
     );
     for (const dir of helpPages) {
-      expect(existsSync(join(process.cwd(), "app", dir, "page.tsx"))).toBe(
-        true,
-      );
+      expect(resolves(`../${dir}`)).toBe(true);
     }
   });
 });

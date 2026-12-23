@@ -55,7 +55,7 @@ import {
   REFUND_RETURNED_TO,
   type FundingRail,
 } from "@/lib/payments/funding-rail";
-import { outageRefundNote } from "@/lib/payments/operations/refund-cause";
+import { refundNote } from "@/lib/payments/operations/refund-cause";
 import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import type { EmailRecipient } from "../preferences";
@@ -141,7 +141,7 @@ function refundProcessedSpec(
         returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
-        note: outageRefundNote(args.reason, Number(args.amountPaise)),
+        note: refundNote(args.reason, Number(args.amountPaise)),
         refundPolicyUrl: absolute(`${appUrl}/refund`),
         dashboardUrl: absolute(goHref("client", "payments")),
         unsubscribeUrl: r.unsubscribeUrl,

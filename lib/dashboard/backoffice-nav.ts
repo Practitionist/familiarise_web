@@ -7,6 +7,7 @@ import {
   Building2,
   CalendarCheck,
   CreditCard,
+  FileText,
   FileWarning,
   Film,
   Percent,
@@ -58,6 +59,7 @@ export type BackofficeBadgeKey =
   | "support"
   | "moderation"
   | "verification"
+  | "blogSubmissions"
   | "refunds"
   | "disputes"
   | "payouts"
@@ -148,6 +150,14 @@ function groupSpecs(): NavGroupSpec[] {
           path: "verification",
           surface: "users.verify",
           badgeKey: "verification",
+        },
+        {
+          // Articles experts submit; the badge counts those waiting for a decision.
+          name: "Blog submissions",
+          icon: FileText,
+          path: "blog-submissions",
+          surface: "blog.review",
+          badgeKey: "blogSubmissions",
         },
         {
           // The badge counts open erasure requests and breaches with a step left.

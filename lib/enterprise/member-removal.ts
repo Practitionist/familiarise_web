@@ -8,6 +8,7 @@ import { memberRoleLabel } from "@/lib/labels/org-labels";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { withdrawExpertPlans } from "@/lib/enterprise/expert-plans";
 import { assertHostsNoSessions } from "@/lib/enterprise/hosted-sessions";
+import { LEAVER_HOSTS_SESSIONS_MESSAGE } from "@/lib/enterprise/removal-obligations";
 import { transitionMembership } from "@/lib/enterprise/transitions";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { revokeOrgManagedUserSessions } from "@/lib/sso/session-sweeps";
@@ -186,7 +187,12 @@ async function removeInTx(
   }
 
   // `force` settles nothing here: the organisation's learners keep a host.
-  await assertHostsNoSessions(tx, current, now);
+  await assertHostsNoSessions(
+    tx,
+    current,
+    now,
+    isSelfLeave ? LEAVER_HOSTS_SESSIONS_MESSAGE : undefined,
+  );
 
   await transitionMembership(tx, {
     where: { id: memberId, organizationId: orgId },

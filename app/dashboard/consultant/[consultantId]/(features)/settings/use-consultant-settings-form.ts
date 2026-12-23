@@ -586,6 +586,8 @@ export function useConsultantSettingsForm(
     : availabilitySaveBlocker(activeSlots);
 
   return {
+    /** Every edit re-renders this form, so the flag read here is current. */
+    hasUnsavedHours: hasEdits(),
     saveBlockedReason,
     hoursReloadFailed,
     pendingSave,

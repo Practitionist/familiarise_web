@@ -380,6 +380,22 @@ describe("checkSlotAvailability", () => {
             },
           },
         },
+        {
+          extraOf: {
+            is: {
+              class: {
+                classPlan: {
+                  collaborators: {
+                    some: {
+                      expertProfileId: "consultant-profile-1",
+                      status: "ACCEPTED",
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       ],
     });
   });

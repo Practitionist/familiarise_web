@@ -17,6 +17,7 @@ const mockUrl = {
     for (const listener of this.listeners) listener();
   },
 };
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => {
   const { useSyncExternalStore } = jest.requireActual("react");
   const subscribe = (listener: () => void) => {
@@ -24,7 +25,7 @@ jest.mock("next/navigation", () => {
     return () => mockUrl.listeners.delete(listener);
   };
   return {
-    useRouter: () => ({ push: jest.fn() }),
+    useRouter: () => ({ push: mockPush }),
     usePathname: () => "/explore/experts/cp-1",
     useSearchParams: () =>
       useSyncExternalStore(subscribe, () => mockUrl.search),
@@ -117,6 +118,10 @@ interface SidebarOption {
   id: string;
 }
 interface SidebarProps {
+  handleConsultationBooking?: (
+    planId: string,
+    pick: { startsAt: string; endsAt: string },
+  ) => void;
   selectedPlanId: string;
   onSelectPlanId: (id: string) => void;
 }
@@ -125,6 +130,7 @@ function mockSidebar(kind: string) {
   return function Sidebar({
     selectedPlanId,
     onSelectPlanId,
+    handleConsultationBooking,
     options,
   }: SidebarProps & { options: SidebarOption[] }) {
     return (
@@ -132,6 +138,19 @@ function mockSidebar(kind: string) {
         <p>
           {kind} sidebar: {selectedPlanId}
         </p>
+        {handleConsultationBooking && (
+          <button
+            type="button"
+            onClick={() =>
+              handleConsultationBooking(selectedPlanId, {
+                startsAt: "2026-11-04T10:00:00.000Z",
+                endsAt: "2026-11-04T11:00:00.000Z",
+              })
+            }
+          >
+            go to checkout
+          </button>
+        )}
         {options.map((option) => (
           <button
             key={option.id}
@@ -423,5 +442,26 @@ describe("planSelection", () => {
       consultationPlanId: "",
       mentorshipPlanId: "m1",
     });
+  });
+});
+
+it("a guest going to checkout carries the checkout and the way back to their time", () => {
+  renderProfile();
+  fireEvent.click(screen.getByRole("button", { name: "go to checkout" }));
+  const signIn = new URL(String(mockPush.mock.calls[0][0]), "https://x.test");
+  expect(signIn.pathname).toBe("/auth/signin");
+  expect(signIn.searchParams.get("callbackUrl")).toMatch(
+    /^\/checkout\/plans\/consultation\/c1\?/,
+  );
+  const back = new URL(
+    signIn.searchParams.get("returnTo") ?? "",
+    "https://x.test",
+  );
+  expect(back.pathname).toBe("/explore/experts/cp-1");
+  expect(Object.fromEntries(back.searchParams)).toEqual({
+    action: "book",
+    plan: "c1",
+    startsAt: "2026-11-04T10:00:00.000Z",
+    endsAt: "2026-11-04T11:00:00.000Z",
   });
 });

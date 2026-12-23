@@ -37,7 +37,10 @@ import {
   getInvitablePersonas,
   getInvitableRoles,
 } from "@/lib/labels/org-labels";
-import { CreateInvitationPayloadSchema } from "@/schemas/organizations";
+import {
+  CreateInvitationPayloadSchema,
+  CreateInvitationResponseSchema,
+} from "@/schemas/organizations";
 
 import { useOrgRole } from "../useOrgRole";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
@@ -62,7 +65,7 @@ export function invitationBody(
 async function invitePerson(
   orgId: string,
   payload: InvitationBody,
-): Promise<void> {
+): Promise<z.infer<typeof CreateInvitationResponseSchema>> {
   const res = await fetchWithIdentity(
     `/api/organizations/${orgId}/invitations`,
     {
@@ -81,6 +84,7 @@ async function invitePerson(
       ),
     );
   }
+  return CreateInvitationResponseSchema.parse(await res.json());
 }
 
 export function AddPeopleDialog({
@@ -118,15 +122,23 @@ export function AddPeopleDialog({
 
   const mutation = useMutation({
     mutationFn: () => invitePerson(orgId, invitationBody(email, role, persona)),
-    onSuccess: () => {
+    onSuccess: ({ emailDelivery }) => {
       void queryClient.invalidateQueries({ queryKey: ["org-members", orgId] });
       void queryClient.invalidateQueries({
         queryKey: ["org-invitations", orgId],
       });
-      toast({
-        title: "Invitation sent",
-        description: `${email.trim()} joins when they accept the emailed invitation.`,
-      });
+      toast(
+        emailDelivery === "daily_limit"
+          ? {
+              title: "Invitation created; email not sent",
+              description: `This organization reached its daily limit for invitation emails. Copy ${email.trim()}'s invite link under Invitations, or send it again later.`,
+            }
+          : {
+              // The answer comes before the mail provider's, so it promises no delivery.
+              title: "Invitation created",
+              description: `We're emailing it to ${email.trim()}. The list under Invitations shows whether the email went out; you can send it again or copy the link there.`,
+            },
+      );
       setOpen(false);
       setEmail("");
       setRole(defaultRole);

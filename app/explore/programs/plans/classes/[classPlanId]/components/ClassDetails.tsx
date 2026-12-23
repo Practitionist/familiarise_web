@@ -11,7 +11,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Calendar, Clock, Users, GraduationCap, ArrowLeft } from "lucide-react";
-import { deriveBatchCards } from "@/lib/booking/batch-cards";
+import { batchSeatsLabel, deriveBatchCards } from "@/lib/booking/batch-cards";
 import {
   CoHostList,
   hasPublicExpertPage,
@@ -122,7 +122,7 @@ export function ClassDetails({
               <FeatureItem
                 icon={<Users className="h-5 w-5" />}
                 label="Participants"
-                value={`${plan.maxParticipants} max`}
+                value={batchSeatsLabel(cards, plan.maxParticipants)}
               />
               <FeatureItem
                 icon={<GraduationCap className="h-5 w-5" />}

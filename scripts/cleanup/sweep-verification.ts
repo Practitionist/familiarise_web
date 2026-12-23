@@ -1,5 +1,5 @@
 /**
- * Verification housekeeping. Four sweeps in one daily job, each idempotent:
+ * Verification housekeeping. Five sweeps in one daily job, each idempotent:
  *
  *   1. Unlinked uploads older than UNLINKED_UPLOAD_TTL_DAYS — the row and
  *      the object go; an upload nobody submitted is storage cost, not evidence.
@@ -9,6 +9,8 @@
  *      on `reminderSentAt` so it never repeats.
  *   4. NEEDS_INFO requests unanswered for 14 days — closed as REJECTED with a
  *      reason the consultant can act on; profile follows; decision email.
+ *   5. Blog submission files nobody submitted, and declined blog submissions with
+ *      their files, on the same two windows as 1 and 2.
  *
  * Run daily by the cron ticker through the `sweep-verification` cleanup route.
  * See docs/onboarding/04-verification-lifecycle.md.
@@ -27,6 +29,7 @@ import {
 // The leaf module, NOT `@/lib/supabase` — that one carries `server-only`,
 // which a bare `tsx jobs/...` process cannot evaluate (#1270).
 import { deleteAsset } from "@/lib/supabase-storage-core";
+import { BLOG_SUBMISSIONS_BUCKET } from "@/lib/storage/bucket-policies";
 import { UNLINKED_UPLOAD_TTL_DAYS } from "@/lib/verification/documents";
 import {
   attemptOnboardingEmail,
@@ -44,6 +47,8 @@ export const NO_RESPONSE_REASON =
 export interface SweepVerificationResult {
   unlinkedDeleted: number;
   decidedDeleted: number;
+  /** Blog submission files nobody submitted and declined blog submissions. */
+  blogDeleted: number;
   /** Rows deleted whose object storage did not confirm gone; the storage reconciler's orphan sweep removes it. */
   objectsNotDeleted: number;
   remindersSent: number;
@@ -91,14 +96,109 @@ export function decidedDocumentWhere(
   };
 }
 
-/**
- * Deletes the documents matching `where`: the row first, guarded by the same
- * `where`, so a submit or carry-over that links it meanwhile keeps row and
- * object; then the object. Every commit publishes its own key, so no other row names it.
- */
-async function deleteDocumentsWhere(
+/** Blog files no submission linked within UNLINKED_UPLOAD_TTL_DAYS. */
+export function unlinkedBlogFileWhere(
+  now: Date,
+): Prisma.BlogSubmissionFileWhereInput {
+  return {
+    submissionId: null,
+    uploadedAt: { lt: daysBefore(now, UNLINKED_UPLOAD_TTL_DAYS) },
+  };
+}
+
+/** Blog submissions declined more than the retention window ago; no other status has an end date. */
+export function declinedBlogSubmissionWhere(
+  now: Date,
+): Prisma.BlogSubmissionWhereInput {
+  return {
+    status: "DECLINED",
+    decidedAt: { lt: daysBefore(now, DECIDED_DOCUMENT_RETENTION_DAYS) },
+  };
+}
+
+/** Rows that own stored objects: how to page them, and how to delete one under the filter that selected it. */
+interface StoredRows {
+  arm: "unlinked" | "decided" | "blog-unlinked" | "blog-declined";
+  bucket: string;
+  read: (page: {
+    after: string | undefined;
+    take: number;
+  }) => Promise<{ id: string; storagePaths: string[] }[]>;
+  remove: (id: string) => Promise<{ count: number }>;
+}
+
+function documentRows(
   arm: "unlinked" | "decided",
   where: Prisma.ProfileVerificationDocumentWhereInput,
+): StoredRows {
+  return {
+    arm,
+    bucket: DOCUMENT_BUCKET,
+    read: async ({ after, take }) => {
+      const rows = await prisma.profileVerificationDocument.findMany({
+        where: after ? { AND: [where, { id: { gt: after } }] } : where,
+        orderBy: { id: "asc" },
+        select: { id: true, storagePath: true },
+        take,
+      });
+      return rows.map((r) => ({ id: r.id, storagePaths: [r.storagePath] }));
+    },
+    remove: (id) =>
+      prisma.profileVerificationDocument.deleteMany({
+        where: { AND: [where, { id }] },
+      }),
+  };
+}
+
+function unlinkedBlogFiles(now: Date): StoredRows {
+  const where = unlinkedBlogFileWhere(now);
+  return {
+    arm: "blog-unlinked",
+    bucket: BLOG_SUBMISSIONS_BUCKET,
+    read: async ({ after, take }) => {
+      const rows = await prisma.blogSubmissionFile.findMany({
+        where: { AND: [where, after ? { id: { gt: after } } : {}] },
+        orderBy: { id: "asc" },
+        select: { id: true, storagePath: true },
+        take,
+      });
+      return rows.map((r) => ({ id: r.id, storagePaths: [r.storagePath] }));
+    },
+    remove: (id) =>
+      prisma.blogSubmissionFile.deleteMany({ where: { AND: [where, { id }] } }),
+  };
+}
+
+/** The file rows cascade with their submission. */
+function declinedBlogSubmissions(now: Date): StoredRows {
+  const where = declinedBlogSubmissionWhere(now);
+  return {
+    arm: "blog-declined",
+    bucket: BLOG_SUBMISSIONS_BUCKET,
+    read: async ({ after, take }) => {
+      const rows = await prisma.blogSubmission.findMany({
+        where: { AND: [where, after ? { id: { gt: after } } : {}] },
+        orderBy: { id: "asc" },
+        select: { id: true, files: { select: { storagePath: true } } },
+        take,
+      });
+      return rows.map((r) => ({
+        id: r.id,
+        storagePaths: r.files.map((f) => f.storagePath),
+      }));
+    },
+    remove: (id) =>
+      prisma.blogSubmission.deleteMany({ where: { AND: [where, { id }] } }),
+  };
+}
+
+/**
+ * Deletes each row first, guarded by the filter that selected it, so a submit
+ * or carry-over that links it meanwhile keeps row and object; then its objects.
+ * Every commit publishes its own key, so no other row names it.
+ */
+async function deleteStoredRows(
+  { arm, bucket, read, remove }: StoredRows,
   errors: string[],
   failures: RunFailureReporter,
   outOfTime: () => boolean,
@@ -108,23 +208,20 @@ async function deleteDocumentsWhere(
   let after: string | undefined;
   for (let page = 0; page < DOCUMENT_PAGES; page += 1) {
     if (outOfTime()) break;
-    const rows = await prisma.profileVerificationDocument.findMany({
-      where: after ? { AND: [where, { id: { gt: after } }] } : where,
-      orderBy: { id: "asc" },
-      select: { id: true, storagePath: true },
-      take: DOCUMENT_PAGE,
-    });
+    const rows = await read({ after, take: DOCUMENT_PAGE });
     for (const row of rows) {
       // An unstarted row keeps its row and object for the next run.
       if (outOfTime()) return { deleted, objectsNotDeleted };
       try {
-        const gone = await prisma.profileVerificationDocument.deleteMany({
-          where: { AND: [where, { id: row.id }] },
-        });
+        const gone = await remove(row.id);
         if (gone.count !== 1) continue;
         deleted += 1;
-        if (!(await deleteAsset(DOCUMENT_BUCKET, row.storagePath))) {
-          objectsNotDeleted += 1;
+        let kept = 0;
+        for (const path of row.storagePaths) {
+          if (!(await deleteAsset(bucket, path))) kept += 1;
+        }
+        objectsNotDeleted += kept;
+        if (kept > 0) {
           throw new Error("Storage did not confirm the object is gone");
         }
       } catch (error) {
@@ -287,25 +384,22 @@ export async function sweepVerification(
   return withCronLock("sweep-verification", { failMode: "open" }, async () => {
     const errors: string[] = [];
     const documentsOutOfTime = startDeadlineShare(DOCUMENT_START_SHARE);
-    // One reporter for both document arms: at most one Sentry event a run, sent even when an arm throws.
+    // One reporter for every document arm: at most one Sentry event a run, sent even when an arm throws.
     const failures = createRunFailureReporter("verification");
-    let unlinked: Awaited<ReturnType<typeof deleteDocumentsWhere>>;
-    let decided: Awaited<ReturnType<typeof deleteDocumentsWhere>>;
+    const sweep = (rows: StoredRows) =>
+      deleteStoredRows(rows, errors, failures, documentsOutOfTime);
+    let unlinked: Awaited<ReturnType<typeof deleteStoredRows>>;
+    let decided: Awaited<ReturnType<typeof deleteStoredRows>>;
+    let blog: Awaited<ReturnType<typeof deleteStoredRows>>[];
     try {
-      unlinked = await deleteDocumentsWhere(
-        "unlinked",
-        unlinkedUploadWhere(now),
-        errors,
-        failures,
-        documentsOutOfTime,
+      unlinked = await sweep(
+        documentRows("unlinked", unlinkedUploadWhere(now)),
       );
-      decided = await deleteDocumentsWhere(
-        "decided",
-        decidedDocumentWhere(now),
-        errors,
-        failures,
-        documentsOutOfTime,
-      );
+      decided = await sweep(documentRows("decided", decidedDocumentWhere(now)));
+      blog = [
+        await sweep(unlinkedBlogFiles(now)),
+        await sweep(declinedBlogSubmissions(now)),
+      ];
     } finally {
       failures.flush();
     }
@@ -314,7 +408,11 @@ export async function sweepVerification(
     return {
       unlinkedDeleted: unlinked.deleted,
       decidedDeleted: decided.deleted,
-      objectsNotDeleted: unlinked.objectsNotDeleted + decided.objectsNotDeleted,
+      blogDeleted: blog.reduce((n, arm) => n + arm.deleted, 0),
+      objectsNotDeleted: [unlinked, decided, ...blog].reduce(
+        (n, arm) => n + arm.objectsNotDeleted,
+        0,
+      ),
       remindersSent,
       staleClosed,
       errors,

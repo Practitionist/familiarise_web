@@ -1,10 +1,14 @@
 // Converts Jest test files to Vitest: `x.test.ts` is written as `x.vt.test.ts` and removed.
 // A helper that uses `jest` gets a `.vt` copy and stays until its last Jest user has moved.
+// Lists the lines that still name a converted test by its old file name.
 // Usage: node_modules/.bin/tsx scripts/dev/vitest/convert.ts <test file>...
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 
 import ts from "typescript";
+
+import { gitBin } from "../../ci/git-bin";
 
 type Edit = { start: number; end: number; text: string };
 type Report = { rules: Record<string, number>; warnings: string[] };
@@ -19,6 +23,12 @@ const VITEST_GLOBALS = [
   "afterEach",
   "afterAll",
 ];
+// `jest` methods with no `vi` method of that name; they are left for the author.
+const NO_VITEST = new Set([
+  "createMockFromModule",
+  "replaceProperty",
+  "retryTimes",
+]);
 const TYPE_NAMES: Record<string, string> = {
   Mock: "Mock",
   Mocked: "Mocked",
@@ -227,6 +237,12 @@ function rename(file: string, input: string, report: Report) {
       ts.isIdentifier(node.expression) &&
       node.expression.text === "jest"
     ) {
+      if (NO_VITEST.has(node.name.text)) {
+        report.warnings.push(
+          `jest.${node.name.text} has no Vitest equivalent, rewrite it by hand`,
+        );
+        return;
+      }
       const replaced = edits.some(
         (e) => e.start <= node.getStart(source) && e.end >= node.end,
       );
@@ -485,6 +501,30 @@ function convert(file: string): boolean {
   return true;
 }
 
+/** `path:line: name` for every line that names one of `tests` by its old file name. */
+function staleReferences(tests: string[]): string[] {
+  const names = new Set<string>();
+  for (const test of tests) {
+    const parts = test.split("/");
+    parts.forEach((_, i) => names.add(parts.slice(i).join("/")));
+  }
+  // A constant pattern, so that no argument of this script reaches git.
+  const grep = spawnSync(
+    gitBin(),
+    ["grep", "--untracked", "-nIE", String.raw`\.test\.tsx?`],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  return grep.stdout.split("\n").flatMap((match) => {
+    const [file, line, ...text] = match.split(":");
+    return text
+      .join(":")
+      .split(/[^\w./[\]-]+/)
+      .map((token) => token.replace(/^(\.{1,2}\/)+/, "").replace(/\.+$/, ""))
+      .filter((token) => names.has(token))
+      .map((token) => `  ${file}:${line}: ${token}`);
+  });
+}
+
 const files = process.argv.slice(2);
 if (files.length === 0) {
   console.error("usage: convert.ts <test file>...");
@@ -497,6 +537,14 @@ for (const file of files) {
 const warned = Object.entries(reports).filter(([, r]) => r.warnings.length > 0);
 for (const [file, r] of warned) {
   console.log(`check by hand: ${file}: ${r.warnings.join("; ")}`);
+}
+const stale = staleReferences(
+  Object.keys(reports).filter((file) => /\.test\.tsx?$/.test(file)),
+);
+if (stale.length > 0) {
+  console.log(
+    `still named by the old file name (a jest command there must become a vitest one):\n${stale.join("\n")}`,
+  );
 }
 console.log(
   `converted ${Object.keys(reports).length} files, ${warned.length} to check by hand`,

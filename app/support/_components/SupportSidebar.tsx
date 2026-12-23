@@ -6,10 +6,8 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, LifeBuoy } from "lucide-react";
 
 import { cn } from "@/utils/tailwind";
-import {
-  articlesForCategory,
-  supportCategories,
-} from "../_data/support-content";
+import { articlesForCategory } from "../_data/support-content";
+import { supportCategories } from "../_data/support-categories";
 import { SUPPORT_ICONS } from "./CategoryGrid";
 
 /**
@@ -65,7 +63,7 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                 onClick={onNavigate}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "min-w-0 flex-1 truncate text-sm",
+                  "min-w-0 flex-1 break-words text-sm leading-snug",
                   isActive ? "font-semibold" : "font-medium",
                 )}
               >

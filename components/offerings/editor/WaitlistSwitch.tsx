@@ -42,8 +42,8 @@ export function WaitlistSwitch({
               {waiting === null
                 ? "Anyone waiting"
                 : `${waiting} ${waiting === 1 ? "person" : "people"} waiting`}{" "}
-              will no longer be notified. Their entries are removed and are not
-              restored if you turn it back on.
+              will no longer be notified when a seat frees. Entries waiting for
+              a seat are removed and are not restored if you turn it back on.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

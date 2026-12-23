@@ -406,3 +406,40 @@ describe("a moved session", () => {
     );
   });
 });
+
+it("reminds the class's paid seats, host and co-host of an extra session", async () => {
+  const [template] = await slotFindMany();
+  const extra = {
+    ...template,
+    appointment: {
+      ...template.appointment,
+      id: "extra-1",
+      // The seat copies on the extra itself decide nothing.
+      participants: [{ userId: "u-copy" }],
+      webinar: null,
+      extraOf: {
+        participants: [{ userId: "u-attendee" }],
+        mentorship: null,
+        class: {
+          classPlanId: "cp-1",
+          classPlan: {
+            title: "Algebra",
+            expertProfile: { userId: "u-host", user: { name: "Host" } },
+          },
+        },
+      },
+    },
+  };
+  const read = slotFindMany as unknown as jest.Mock;
+  const original = read.getMockImplementation();
+  read.mockImplementation(async () => [extra]);
+  await sendAppointmentReminders();
+  read.mockImplementation(original);
+
+  const [recipients, payload] = bell.mock.calls[0];
+  expect([...recipients].sort()).toEqual(["u-attendee", "u-cohost", "u-host"]);
+  expect(payload).toMatchObject({
+    appointmentId: "extra-1",
+    planTitle: "Algebra",
+  });
+});

@@ -136,7 +136,7 @@ it.each(["held", "already voided for another reason"])(
     expect(await refundedPaise(plan.paymentId)).toBe(SHARE);
 
     // Two sessions were never placed; the third is the one already refunded.
-    await settleCancelledSessions();
+    await settleCancelledSessions({ limit: 200 });
     expect(await refundedPaise(plan.paymentId)).toBe(3 * SHARE);
   },
 );
@@ -178,7 +178,7 @@ it("a referral-credit plan past its end has the session voided with no cash, and
 
   expect(await remedyOf(plan)).toMatchObject({ done: true, owed: null });
   expect(await isSettled(incidentId)).toBe(true);
-  await settleCancelledSessions();
+  await settleCancelledSessions({ limit: 200 });
   const queued = await prisma.systemEvent.findFirstOrThrow({
     where: { correlationId: `partial-credit:${plan.paymentId}` },
     select: { context: true },
