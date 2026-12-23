@@ -14,6 +14,7 @@ import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import { dmEligibleStatusFilter } from "@/lib/stream/dm-eligibility-statuses";
 import { queryOrgTaggedChannels } from "@/lib/stream/channel-administration";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import { liveParticipant } from "@/lib/booking/participants";
 
 export const STREAM_REVOCATION_RETRY_WINDOW_HOURS = 72;
@@ -370,7 +371,7 @@ function readMemberCallPage(
       deletedAt: null,
       endsAt: { gt: new Date(Date.now() - MAX_CALL_DURATION_MS) },
       meeting: { is: { endedAt: null } },
-      appointment: {
+      appointment: withExtraSessions({
         deletedAt: null,
         participants: { some: { userId } },
         OR: [
@@ -380,7 +381,7 @@ function readMemberCallPage(
           { consultation: { consultationPlan: { organizationId: orgId } } },
           { mentorship: { mentorshipPlan: { organizationId: orgId } } },
         ],
-      },
+      }),
     },
     select: { id: true, meeting: { select: { streamCallId: true } } },
     orderBy: { id: "asc" },

@@ -1753,6 +1753,11 @@ export async function scrubUser(
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });
 
+  // A delivered class blocks no erasure, but its extra session's room may still be open.
+  const { revokeAccountSeatRooms } =
+    await import("@/lib/stream/access-revocation");
+  await revokeAccountSeatRooms(userId);
+
   // Stream revocation is best-effort after commit; the rows are REMOVED either
   // way, and each attempt settles its outbox row SENT, or RETRY for the sweep.
   for (const { planType, planId } of collaborationsRemoved) {
