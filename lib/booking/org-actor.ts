@@ -106,7 +106,7 @@ export function mayCancelForOrg(
 }
 
 /**
- * #1851 decision 1 — only 1:1 and mentorship bookings the org funds. An
+ * Only 1:1 and mentorship bookings the org funds. An
  * org-hosted webinar or class carries the HOST org's id, and moving or
  * cancelling one changes every attendee's seat, so the host does that from
  * Catalog as a whole session, never through act-for-org.

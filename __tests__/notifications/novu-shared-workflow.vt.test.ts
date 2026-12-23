@@ -155,7 +155,7 @@ describe.each([
     ).toEqual(
       DEVELOPMENT.map(() => expect.stringMatching(/^(update|unchanged)$/)),
     );
-    expect(fake.writes.map((w) => w.call)).toEqual(["update mentorship"]);
+    expect(fake.writes.map((w) => w.call)).toEqual(["update subscription"]);
     const [{ dto }] = fake.writes;
     expect(dto).toMatchObject({
       name: "Appointments and mentorships",

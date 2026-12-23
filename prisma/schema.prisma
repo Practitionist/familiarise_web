@@ -5482,7 +5482,7 @@ model AppointmentOccurrence {
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   appointmentId String @db.Uuid
 
-  /// #440 / #2010 — denormalized host expert for the DB-level single-active-
+  /// denormalized host expert for the DB-level single-active-
   /// session overlap guard across all 5 offering types (Consultation,
   /// Mentorship, Webinar, Class, Trial). The exclusion constraint (btree_gist
   /// on (expertProfileId, tstzrange(startsAt, endsAt)) WHERE NOT isTentative
@@ -6595,7 +6595,7 @@ enum EarningStatus {
   /// `release-pending-trust-earnings` cron flips these to PENDING (and
   /// thence READY) once the org transitions to ACTIVE OR pays an
   /// invoice. Without this state, an unverified org could accumulate
-  /// real expert earnings and ghost — see #687 invoice-fraud.
+  /// real expert earnings and ghost, which is invoice fraud.
   PENDING_TRUST
 }
 
