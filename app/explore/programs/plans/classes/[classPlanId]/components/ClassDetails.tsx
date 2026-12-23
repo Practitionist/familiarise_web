@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { UTC_ZONE } from "@/lib/time/viewer-zone";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PlanDetailBody } from "../../../components/PlanDetailBody";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
@@ -9,7 +11,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Calendar, Clock, Users, GraduationCap, ArrowLeft } from "lucide-react";
-import { deriveBatchCards } from "@/lib/booking/batch-cards";
+import { batchSeatsLabel, deriveBatchCards } from "@/lib/booking/batch-cards";
 import {
   CoHostList,
   hasPublicExpertPage,
@@ -19,6 +21,7 @@ import { ClientClassRegistration } from "./ClientClassRegistration";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
 import { FeatureItem } from "@/app/explore/programs/plans/components/FeatureItem";
+import { PlanScoreLine } from "@/app/explore/programs/plans/components/PlanScoreLine";
 import type { TClassPlanDetailsData } from "../types";
 
 interface ClassDetailsProps {
@@ -29,6 +32,10 @@ interface ClassDetailsProps {
   readonly waitingAppointmentIds: readonly string[];
   /** Who the server rendered for, so the client can refresh on a mismatch. */
   readonly viewerUserId: string | null;
+  /** The signed-in viewer's saved zone, read by the server; null when anonymous or unset. */
+  readonly profileZone: string | null;
+  /** The plan's reviews, streamed by the server under the schedule. */
+  readonly reviews?: React.ReactNode;
 }
 
 export function ClassDetails({
@@ -36,18 +43,20 @@ export function ClassDetails({
   enrolledAppointmentIds,
   waitingAppointmentIds,
   viewerUserId,
+  profileZone,
+  reviews,
 }: ClassDetailsProps) {
-  const [userTimeZone, setUserTimeZone] = useState("UTC");
+  const [browserZone, setBrowserZone] = useState<string | null>(null);
   useEffect(() => {
-    setUserTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    setBrowserZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
   }, []);
-  // #1819 — one derivation for the batch list and the registration card.
+  const viewer = useViewerZone(browserZone);
+  // One zone for every time on the page: the server-read profile zone renders the
+  // same on both sides; without one, UTC until the browser's zone is known.
+  const zone = profileZone ?? (browserZone ? viewer.zone : UTC_ZONE);
   const cards = useMemo(
-    () =>
-      deriveBatchCards(plan, plan.classes, new Date(), {
-        timeZone: userTimeZone,
-      }),
-    [plan, userTimeZone],
+    () => deriveBatchCards(plan, plan.classes, new Date(), { timeZone: zone }),
+    [plan, zone],
   );
 
   return (
@@ -80,6 +89,10 @@ export function ClassDetails({
               <span className="text-white/60">•</span>
               <span>{plan.durationInMonths} months</span>
             </div>
+            <PlanScoreLine
+              publishedRating={plan.publishedRating}
+              ratedReviewerCount={plan.ratedReviewerCount}
+            />
           </div>
         </div>
       </div>
@@ -109,7 +122,7 @@ export function ClassDetails({
               <FeatureItem
                 icon={<Users className="h-5 w-5" />}
                 label="Participants"
-                value={`${plan.maxParticipants} max`}
+                value={batchSeatsLabel(cards, plan.maxParticipants)}
               />
               <FeatureItem
                 icon={<GraduationCap className="h-5 w-5" />}
@@ -145,13 +158,15 @@ export function ClassDetails({
                 <BatchSchedule
                   plan={plan}
                   cards={cards}
-                  zone={userTimeZone}
+                  zone={zone}
                   enrolledAppointmentIds={enrolledAppointmentIds}
                   waitingAppointmentIds={waitingAppointmentIds}
                   viewerUserId={viewerUserId}
                 />
               </CardContent>
             </Card>
+
+            {reviews}
           </motion.div>
 
           {/* Sidebar */}
@@ -219,6 +234,7 @@ export function ClassDetails({
                 viewerUserId={viewerUserId}
                 waitlistEnabled={plan.waitlistEnabled}
                 batch={cards.find((c) => c.canEnrol) ?? cards[0]}
+                zone={zone}
               />
             </div>
           </motion.div>

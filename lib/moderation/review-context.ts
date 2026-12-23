@@ -1,9 +1,9 @@
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import type { ReporterRelation } from "@/lib/moderation/review-relation-label";
+import { planReviewsWhere } from "@/lib/reviews-plan";
 import {
   countedLive,
   exclusionUnpublishesScore,
-  planReviewsWhere,
   reviewPlan,
   scorableReviewSelect,
   type ScorableReview,

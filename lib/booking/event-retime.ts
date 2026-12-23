@@ -2,7 +2,8 @@
  * Re-timing a published webinar: the host picks the new date in one step. The
  * session row moves in place (its Meeting and recordings stay attached) and is
  * stamped `movedAt`; the host and ACCEPTED co-hosts must be free at the new
- * time, attendees busy then are flagged but never block it, and every seat
+ * time and it must sit inside each co-host's published hours; attendees busy
+ * then are flagged but never block it, and every seat
  * bought before the move may leave with a full refund until `retimeDeadlineAt`.
  *
  * Lock order: event checkout → appointment → host + co-host slot batch, then
@@ -17,10 +18,11 @@ import type { StagedTrigger } from "@/lib/novu/outbox";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
+import type { ViewerZone } from "@/lib/time/viewer-zone";
 import { BookingRuleError } from "./booking-rule-error";
 import { isTooSoonFor, RESCHEDULE_MIN_LEAD_HOURS } from "./lead-time";
 import { transitionOccurrenceCompletion } from "./transitions";
@@ -36,6 +38,7 @@ import {
   verifyCohostsFreeForMove,
   verifyHostFreeForMove,
 } from "./class-sessions";
+import { claimEventMove } from "./event-move-limit";
 import {
   attendeeClashes,
   extendRetimeLeave,
@@ -43,9 +46,6 @@ import {
   retimeLeaveUntil,
   splitByClash,
 } from "./retime-leave";
-
-/** The history reason of a session moved in place; it keeps its status, so the row needs words. */
-export const RETIMED_REASON = "Moved to a new time";
 
 export type RetimeResult = {
   occurrenceId: string;
@@ -68,6 +68,8 @@ export async function retimeWebinar(args: {
   appointmentId: string;
   startsAt: Date;
   actorUserId: string;
+  /** The zone a refusal names the time in. */
+  viewer?: ViewerZone;
 }): Promise<RetimeResult> {
   const { appointmentId, startsAt } = args;
   // join-loading: allow write-path read (retime POST); joining it is a separate, named decision
@@ -125,6 +127,12 @@ export async function retimeWebinar(args: {
       `A webinar can't be re-timed within ${RESCHEDULE_MIN_LEAD_HOURS} hours of its start. Cancel it instead — everyone is refunded in full.`,
     );
   }
+  if (startsAt.getTime() === session.startsAt.getTime()) {
+    throw refuse(
+      "RETIME_NOT_ALLOWED",
+      "This webinar is already at that time. Pick another.",
+    );
+  }
   if (tooSoon(startsAt) || startsAt.getTime() % SCHEDULING_INTERVAL_MS !== 0) {
     throw refuse(
       "RETIME_TOO_SOON",
@@ -142,7 +150,7 @@ export async function retimeWebinar(args: {
     ...(await acceptedCohostProfileIds("WEBINAR", plan.id)),
   ];
 
-  const dashboardUrl = notificationHref(pre.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(appointmentId);
   // Both lock tiers share one deadline, minted when the door starts acquiring.
   const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
   const result = await withEventCheckoutLock(
@@ -158,14 +166,14 @@ export async function retimeWebinar(args: {
                 hostBatchEntries(profiles, [{ startsAt, endsAt }]),
               );
               await lockPlanForMove(tx, "WEBINAR", plan.id, profiles);
-              await verifyCohostsFreeForMove(
-                tx,
-                "WEBINAR",
-                plan.id,
-                startsAt,
-                endsAt,
+              const reason = await claimEventMove(tx, "webinar", appointmentId);
+              await verifyCohostsFreeForMove(tx, {
+                planType: "WEBINAR",
+                planId: plan.id,
+                windows: [{ startsAt, endsAt }],
                 appointmentId,
-              );
+                viewer: args.viewer,
+              });
               if (hostProfileId) {
                 await verifyHostFreeForMove(tx, {
                   expertProfileId: hostProfileId,
@@ -194,7 +202,7 @@ export async function retimeWebinar(args: {
                 // Same status, new time: the helper writes the history row.
                 moved = await transitionOccurrenceCompletion(tx, {
                   actorUserId: args.actorUserId,
-                  reason: RETIMED_REASON,
+                  reason,
                   organizationId: pre.organizationId,
                   appointmentId,
                   at: now,

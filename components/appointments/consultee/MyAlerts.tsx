@@ -13,14 +13,20 @@ import {
   backupBookHref,
   fetchBackupInterest,
 } from "@/lib/booking/interest/backup-interest-list";
-import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
+import {
+  formatForViewer,
+  type ViewerZone,
+  formatInViewerZone,
+} from "@/lib/time/viewer-zone";
 import {
   EventWaitlistListResponseSchema,
   type BackupInterestEntry,
   type EventWaitlistAlert,
 } from "@/schemas/interest";
+import { timeRange } from "@/lib/time/time-range";
 
-const SESSION_FORMAT = "EEE, d MMM · h:mm a";
+const DAY_FORMAT = "EEE, d MMM";
+const SESSION_FORMAT = `${DAY_FORMAT} · h:mm a`;
 /** The default button size on a phone, the compact one from `sm` up. */
 const ROW_ACTION = "h-9 px-4 text-sm sm:h-8 sm:px-3 sm:text-xs";
 
@@ -46,10 +52,9 @@ function windowText(entry: BackupInterestEntry, zone: ViewerZone): string {
   const start = new Date(entry.windowStart);
   const end = new Date(entry.windowEnd);
   if (Number.isNaN(start.getTime())) return "";
-  const startLabel = formatForViewer(start, zone, SESSION_FORMAT);
   return Number.isNaN(end.getTime())
-    ? startLabel
-    : `${startLabel} – ${formatForViewer(end, zone, "h:mm a")}`;
+    ? formatForViewer(start, zone, SESSION_FORMAT)
+    : `${formatInViewerZone(start, zone.zone, DAY_FORMAT)} · ${timeRange(start, end, zone.zone, { named: !zone.own })}`;
 }
 
 /** Checkout rejects a start in the past, so a window already under way cannot be booked. */
@@ -169,10 +174,13 @@ export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
                   {alert.planTitle}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {alert.nextSessionAt
-                    ? `Next session ${formatForViewer(new Date(alert.nextSessionAt), viewerZone, SESSION_FORMAT)}`
-                    : "No session scheduled"}
-                  {seatOpen ? " · A seat is open" : " · Waiting for a seat"}
+                  {alert.awaitsDates
+                    ? "Dates to be announced · We'll tell you when they are set"
+                    : `${
+                        alert.nextSessionAt
+                          ? `Next session ${formatForViewer(new Date(alert.nextSessionAt), viewerZone, SESSION_FORMAT)}`
+                          : "No session scheduled"
+                      }${seatOpen ? " · A seat is open" : " · Waiting for a seat"}`}
                 </p>
               </div>
               <div className="flex items-center gap-2">

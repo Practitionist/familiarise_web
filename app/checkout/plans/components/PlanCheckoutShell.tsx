@@ -4,7 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CreditCard as CreditCardIcon } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -83,6 +90,7 @@ export type CheckoutPlanFields = Omit<
   | "useReferralCredits"
   | "organizationId"
   | "consumerStateCode"
+  | "shownTotalPaise"
 >;
 
 export interface CheckoutHeaderUser {
@@ -160,7 +168,7 @@ export interface CheckoutPlanAdapter {
   soldOutLabel?: string;
   /** Runs after billing-state validation; false stops the payment. */
   beforePay?: () => Promise<boolean> | boolean;
-  /** A refusal only this plan type handles; true when it did. */
+  /** A refusal this plan type reacts to; true when it also told the buyer, so the shell shows nothing more. */
   onCheckoutRefusal?: (errorData: CheckoutApiError) => boolean;
   /** Gateway-reported failures go through the refusal handler, not the card-decline wording. */
   paymentErrorsAsRefusals?: boolean;
@@ -463,6 +471,16 @@ export function PlanCheckoutShell({
   const [requoted, setRequoted] = useState<
     (DiscountPriceChanged & { quotedFor: string }) | null
   >(null);
+  // Set when a refusal kept the code: a plan price that then reloads re-reads the code against it.
+  const requoteOnNewPrice = useRef(false);
+  const pricedAtPaise = useRef(adapter.basePricePaise);
+  useEffect(() => {
+    if (pricedAtPaise.current === adapter.basePricePaise) return;
+    pricedAtPaise.current = adapter.basePricePaise;
+    if (!requoteOnNewPrice.current) return;
+    requoteOnNewPrice.current = false;
+    void requoteDiscount();
+  }, [adapter.basePricePaise, requoteDiscount]);
   /** Shows a price-changed refusal in place; false when `body` is not one. */
   const showPriceChange = useCallback(
     (body: unknown): boolean => {
@@ -479,13 +497,21 @@ export function PlanCheckoutShell({
           selectedOrganizationId,
         ]),
       });
-      // A dead code leaves the order; a re-valued one stays and is read again for the totals.
+      // A dead code leaves the order; the plan is read again, and a kept code with it.
       if (changed.data.discountRemoved) removeDiscount();
-      else void requoteDiscount();
+      else if (appliedDiscount) {
+        requoteOnNewPrice.current = true;
+        void requoteDiscount();
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ["checkout-plan", planId],
+      });
       return true;
     },
     [
-      appliedDiscount?.code,
+      appliedDiscount,
+      planId,
+      queryClient,
       removeDiscount,
       requoteDiscount,
       selectedOrganizationId,
@@ -521,7 +547,7 @@ export function PlanCheckoutShell({
     () => createRazorpayCheckoutHandlers(toast),
     [toast],
   );
-  const { paymentErrorsAsRefusals } = adapter;
+  const { paymentErrorsAsRefusals, onCheckoutRefusal } = adapter;
   const onPaymentError = useCallback(
     (error: CheckoutPaymentError) => {
       if (showPriceChange(error.body)) return;
@@ -544,11 +570,22 @@ export function PlanCheckoutShell({
         });
         return;
       }
+      // The pay button's refusal reaches the plan type that reacts to it.
+      if (
+        onCheckoutRefusal?.({
+          error: error.description ?? error.message,
+          errorType: error.errorType,
+          code: error.code,
+        })
+      ) {
+        return;
+      }
       razorpayHandlers.onPaymentError(error);
     },
     [
       appliedDiscount?.code,
       handleApiError,
+      onCheckoutRefusal,
       paymentErrorsAsRefusals,
       razorpayHandlers,
       refuseDiscount,
@@ -598,9 +635,12 @@ export function PlanCheckoutShell({
     amount: number;
     currency: string;
   } | null>(null);
-  // Nothing to pay and no credit spent: one confirm button, no payer, method or refund copy.
+  // Nothing to pay and no credit spent, and no refusal asking for more: one confirm button.
   const isFree =
-    pricing.total === 0 && pricing.creditsApplied === 0 && priceChange === null;
+    pricing.total === 0 &&
+    pricing.creditsApplied === 0 &&
+    priceChange === null &&
+    !(requoted && requoted.newTotalPaise > 0);
   // A free order is the buyer's own: a payer picked before the price fell to zero is cleared.
   if (isFree && selectedOrganizationId) setSelectedOrganizationId(null);
 
@@ -617,6 +657,8 @@ export function PlanCheckoutShell({
           ? undefined
           : (selectedOrganizationId ?? undefined),
         ...(isFree ? {} : billingState.bodyField),
+        // The page's figure can carry fractional paise; the buyer saw it rounded to whole paise.
+        shownTotalPaise: Math.round(pricing.total),
       });
     },
     [
@@ -626,6 +668,7 @@ export function PlanCheckoutShell({
       selectedOrganizationId,
       useReferralCredits,
       billingState.bodyField,
+      pricing.total,
     ],
   );
 
@@ -735,7 +778,18 @@ export function PlanCheckoutShell({
   );
 
   // Always declared, even when it will not render, so hook order is stable.
-  const razorpayData = buildCheckoutData("RAZORPAY");
+  const razorpayData = useMemo(
+    () => buildCheckoutData("RAZORPAY"),
+    [buildCheckoutData],
+  );
+  // The confirm sends the total the buyer agreed to, while the page's own pricing may still be re-read.
+  const confirmData = useMemo(
+    () =>
+      razorpayData && requoted
+        ? { ...razorpayData, shownTotalPaise: requoted.newTotalPaise }
+        : razorpayData,
+    [razorpayData, requoted],
+  );
   const { beforePay } = adapter;
   const onBeforeCheckout = useCallback(async () => {
     if (!isFree && !validateBillingState()) return false;
@@ -892,12 +946,14 @@ export function PlanCheckoutShell({
                   <p>
                     {awaitingConfirm.discountRemoved
                       ? "Your discount code can no longer be used, so it was removed. Nothing has been charged."
-                      : "Your discount code now gives a different discount. Nothing has been charged."}
+                      : appliedDiscount
+                        ? "Your discount code now gives a different discount. Nothing has been charged."
+                        : "The price was updated since this page loaded. Nothing has been charged."}
                   </p>
-                  {razorpayData && (
+                  {confirmData && (
                     <div className="flex justify-end">
                       <RazorpayCheckout
-                        checkoutData={razorpayData}
+                        checkoutData={confirmData}
                         onPaymentSuccess={razorpayHandlers.onPaymentSuccess}
                         onPaymentError={onPaymentError}
                         onBeforeCheckout={onBeforeCheckout}

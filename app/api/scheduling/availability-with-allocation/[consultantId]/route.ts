@@ -120,6 +120,41 @@ const MAX_AVAILABILITY_WINDOW_DAYS = 32;
 const MAX_AVAILABILITY_WINDOW_MS =
   MAX_AVAILABILITY_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
+/** Unbroken time some co-host has not published; `hostClosed` says it is not a cell of the host's own hours. */
+interface CoHostClosedRun {
+  startsAt: string;
+  endsAt: string;
+  outsideCoHostHours: true;
+  hostClosed: true;
+}
+
+/** The half-hours of [start, end) that `covered` rejects, joined into runs. */
+function closedRuns(
+  start: Date,
+  end: Date,
+  covered: (start: Date, end: Date) => boolean,
+): CoHostClosedRun[] {
+  const runs: CoHostClosedRun[] = [];
+  let runStart: number | null = null;
+  const first = Math.floor(start.getTime() / THIRTY_MIN_MS) * THIRTY_MIN_MS;
+  for (let t = first; t <= end.getTime(); t += THIRTY_MIN_MS) {
+    const closed =
+      t < end.getTime() && !covered(new Date(t), new Date(t + THIRTY_MIN_MS));
+    if (closed) {
+      runStart ??= t;
+    } else if (runStart !== null) {
+      runs.push({
+        startsAt: new Date(runStart).toISOString(),
+        endsAt: new Date(t).toISOString(),
+        outsideCoHostHours: true,
+        hostClosed: true,
+      });
+      runStart = null;
+    }
+  }
+  return runs;
+}
+
 /** A missing or soft-deleted consultant publishes nothing. */
 function consultantGone() {
   return NextResponse.json(
@@ -232,6 +267,9 @@ export async function GET(
     const requestedConsulteeUserId = searchParams.get("consulteeUserId");
     const webinarId = searchParams.get("webinarId");
     const classId = searchParams.get("classId");
+    // A picker that lets the host go outside their own hours must still know
+    // which of that time a co-host has closed.
+    const wantsCoHostClosed = searchParams.get("coHostClosed") === "1";
     const requestedSubscriptionId = searchParams.get("mentorshipId");
     // The purpose picks the lead time the cells honour (`leadMsFor`), so the
     // grid never paints free what the writer for that purpose refuses.
@@ -251,6 +289,10 @@ export async function GET(
     // A host moving their own webinar or class may land on that event's own time.
     const movingEvent =
       leadQuery.data.purpose === "reschedule" && Boolean(webinarId || classId);
+    // So may a host planning their class again: the save replaces its sessions.
+    // Unlike a move, the lead time stays the one the purpose names.
+    const freesOwnSessions =
+      movingEvent || (searchParams.get("replan") === "1" && Boolean(classId));
     // The booking horizon binds a 1:1 session, request or trial, placed or
     // moved: not a webinar, a class or a subscription's plan weeks.
     const horizonApplies = !webinarId && !classId && !requestedSubscriptionId;
@@ -261,7 +303,7 @@ export async function GET(
       includeAppointmentDetailsRequested ||
       requestedConsulteeUserId ||
       requestedSubscriptionId ||
-      movingEvent
+      freesOwnSessions
         ? await getSession()
         : null;
     // Ownership is a fact about the database, not about the session.
@@ -611,10 +653,10 @@ export async function GET(
     };
     let eventLookup: Promise<EventLookup> | null = null;
     const loadEvent = () => (eventLookup ??= readEvent());
-    // Only the owning host's move frees the event's own sessions; everyone
-    // else still sees them busy.
+    // Only the owning host's move or new plan frees the event's own sessions;
+    // everyone else still sees them busy.
     const excludedAppointmentId =
-      movingEvent && isOwningConsultant
+      freesOwnSessions && isOwningConsultant
         ? ((await loadEvent())?.appointmentId ?? null)
         : null;
 
@@ -662,6 +704,7 @@ export async function GET(
               : null,
           quotaFold: quotaSubject?.fold ?? null,
           excludedAppointmentId,
+          coHostClosed: wantsCoHostClosed,
         })
       : null;
     const ifNoneMatchHeader =
@@ -792,7 +835,7 @@ export async function GET(
       endsAt: { gt: startDate },
     };
 
-    // The moving event's own appointment, left out of host and co-host occupancy.
+    // The moved or re-planned event's own appointment, left out of host and co-host occupancy.
     const notMovingEvent = excludedAppointmentId
       ? [{ id: { not: excludedAppointmentId } }]
       : [];
@@ -910,8 +953,18 @@ export async function GET(
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },
-            webinar: { select: { webinarPlan: { select: { title: true } } } },
-            class: { select: { classPlan: { select: { title: true } } } },
+            webinar: {
+              select: {
+                status: true,
+                webinarPlan: { select: { title: true, expertProfileId: true } },
+              },
+            },
+            class: {
+              select: {
+                status: true,
+                classPlan: { select: { title: true, expertProfileId: true } },
+              },
+            },
             trial: {
               select: {
                 learnerProfile: {
@@ -931,7 +984,10 @@ export async function GET(
       rawSlotsOfAppointment = detailAppointments.flatMap(
         (appt) => appt.occurrences,
       );
-      overlapMetaIndex = buildOverlapMetaIndex(detailAppointments);
+      overlapMetaIndex = buildOverlapMetaIndex(
+        detailAppointments,
+        consultantId,
+      );
     } else {
       const [appointments] = await Promise.all([
         prisma.appointment.findMany({
@@ -1106,6 +1162,7 @@ export async function GET(
         (Array.isArray(ch.availabilityWindowsWeekly) ||
           Array.isArray(ch.availabilityWindowsCustom)),
     );
+    const coHostClosed: CoHostClosedRun[] = [];
     if (coHostsWithSchedule.length > 0) {
       const weeklyCoverageByCoHost = new Map(
         coHostsWithSchedule.map((ch) => {
@@ -1136,6 +1193,14 @@ export async function GET(
             new Date(c.startsAt) <= slotStart && new Date(c.endsAt) >= slotEnd,
         );
       };
+
+      if (wantsCoHostClosed) {
+        coHostClosed.push(
+          ...closedRuns(startDate, cellsEnd, (s, e) =>
+            coHostsWithSchedule.every((ch) => isCoveredByCoHost(s, e, ch)),
+          ),
+        );
+      }
 
       for (const slot of Object.values(slotsByDate).flat()) {
         if (slot.isAllocated) continue;
@@ -1276,10 +1341,19 @@ export async function GET(
       }
     }
 
+    const data: Record<string, (SlotTimingWithOverlap | CoHostClosedRun)[]> =
+      slotsByDate;
+    if (coHostClosed.length > 0) {
+      const loc = makeLocalizer(timezone);
+      for (const run of coHostClosed) {
+        (data[loc.dateKey(new Date(run.startsAt))] ??= []).push(run);
+      }
+    }
+
     return NextResponse.json(
       quotaSource
-        ? { data: slotsByDate, quota: quotaSource.quota, leadMs }
-        : { data: slotsByDate, leadMs },
+        ? { data, quota: quotaSource.quota, leadMs }
+        : { data, leadMs },
       {
         status: 200,
         headers: {

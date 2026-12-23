@@ -19,18 +19,8 @@ import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
-import {
-  recordSystemError,
-  recordSystemErrorSafe,
-} from "@/lib/enterprise/system-events";
+import { recordSystemError } from "@/lib/enterprise/system-events";
 import { recomputeEarningsHold } from "@/lib/payments/payouts/earnings-hold";
-import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
-import { fundingRailForIntent } from "@/lib/payments/funding-rail";
-import {
-  findDedupedRefund,
-  RefundKeyReusedError,
-  RefundValidationError,
-} from "@/lib/payments/operations/refund";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
 import {
@@ -77,8 +67,12 @@ import { notificationHref } from "@/lib/novu/resolve-href";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import {
-  assertCollaboratorsAvailable,
+  assertCollaboratorsAvailableForWindows,
+  cohostHoursSentence,
   CollaboratorUnavailableError,
+  findWindowOutsideCohostHours,
+  findWindowOutsideHours,
+  publishedHoursSentence,
 } from "@/lib/collaborators/availability";
 import { BookingRuleError } from "./booking-rule-error";
 import {
@@ -90,6 +84,8 @@ import {
 } from "./retime-leave";
 import {
   isNegativeMoneyOutcome,
+  makeUpStartDeadline,
+  makeUpStartsByDeadline,
   makeUpWindowStart,
   MAKEUP_WINDOW_DAYS,
   MISS_WHERE,
@@ -101,7 +97,7 @@ import {
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
 import { isReliabilityClear } from "./reliability-flag";
-import { pendingVoidRefusal } from "./pending-void-gate";
+import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
   seatLedger,
@@ -109,16 +105,24 @@ import {
   storedSessionsSold,
   type SeriesLedger,
 } from "./class-series";
+import {
+  occurrenceRefundKey,
+  readSeatOrder,
+  refundSeatSession,
+  SEATED,
+} from "./seat-session-refund";
+import { queueCreditSessionTx } from "./credit-session-item";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
 import { sessionNumberRefunded } from "./session-number-refunds";
+import { liveLearnerSeat } from "./participants";
+import { assertClassDailyCap } from "./class-daily-cap";
 
 // Lives with the miss predicates so light readers (Home, #1527) skip this module.
 export { MAKEUP_WINDOW_DAYS };
 const DAY_MS = 86_400_000;
+const UTC_VIEWER: ViewerZone = { zone: UTC_ZONE, own: false };
 
-/** The dedupe key of one seat's refund for one missed session. */
-export const occurrenceRefundKey = (occurrenceId: string, paymentId: string) =>
-  `occ:${occurrenceId}:pay:${paymentId}`;
+export { occurrenceRefundKey };
 
 const isMiss = (o: {
   completionStatus: OccurrenceCompletionStatus;
@@ -128,11 +132,6 @@ const isMiss = (o: {
   (o.completionStatus === OccurrenceCompletionStatus.CANCELLED &&
     !!o.hostCancelledAt) ||
   (o.completionStatus === OccurrenceCompletionStatus.VOIDED && !!o.voidedAt);
-
-const SEATED: Prisma.AppointmentParticipantWhereInput = {
-  role: "LEARNER",
-  status: { in: ["CONFIRMED", "ATTENDED"] },
-};
 
 /**
  * One rendered instant can only be correct for one zone, and seat holders
@@ -317,6 +316,9 @@ async function onExitRightTripped(
 /** The history reason of a host's one-session cancel; the refund sweep reads its actor. */
 export const HOST_CANCELLED_SESSION_REASON = "HOST_CANCELLED_SESSION";
 
+const UNSOLD_CLASS_HAS_NO_SESSION_CANCEL =
+  "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead.";
+
 export async function cancelClassSession(
   hosted: HostedClass,
   occurrenceId: string,
@@ -333,6 +335,16 @@ export async function cancelClassSession(
   const result = await withAppointmentLock(appointmentId, () =>
     prisma.$transaction(async (tx) => {
       const now = new Date();
+      // A session is owed to a seat: with no live learner seat the class is re-planned, as the allocator allows.
+      const liveSeats = await tx.appointmentParticipant.count({
+        where: { appointmentId, ...liveLearnerSeat() },
+      });
+      if (liveSeats === 0) {
+        throw new BookingRuleError(
+          "USE_TIMINGS",
+          UNSOLD_CLASS_HAS_NO_SESSION_CANCEL,
+        );
+      }
       const moved = await transitionOccurrenceCompletion(tx, {
         where: {
           id: occurrenceId,
@@ -826,31 +838,64 @@ export async function onClassVoidConfirmed(
 }
 
 /**
- * Verifies that every ACCEPTED co-host on the plan is free for a session the
- * host is moving, mapping conflicts to a 409 BookingRuleError.
+ * Every ACCEPTED co-host is free (else SCHEDULE_CONFLICT) and has published
+ * (else COHOST_OUTSIDE_HOURS) every new time of a move; nobody can override it.
  */
 export async function verifyCohostsFreeForMove(
   tx: Tx,
-  planType: "CLASS" | "WEBINAR",
-  planId: string | undefined,
-  startsAt: Date,
-  endsAt: Date,
-  appointmentId: string,
+  args: {
+    planType: "CLASS" | "WEBINAR";
+    planId: string | undefined;
+    windows: { startsAt: Date; endsAt: Date }[];
+    /** The event's own booking, whose sessions are not in its own way; null for a session it does not have yet. */
+    appointmentId: string | null;
+    /** The zone a refusal names its time in. */
+    viewer?: ViewerZone;
+  },
 ): Promise<void> {
+  const { planType, planId, windows, appointmentId } = args;
   if (!planId || !("collaborator" in tx)) return;
   try {
-    await assertCollaboratorsAvailable(tx, {
+    await assertCollaboratorsAvailableForWindows(tx, {
       planType,
       planId,
-      startsAt,
-      endsAt,
-      excludeAppointmentId: appointmentId,
+      windows,
+      excludeAppointmentIds: appointmentId ? [appointmentId] : [],
     });
   } catch (err) {
     if (err instanceof CollaboratorUnavailableError) {
       throw new BookingRuleError("SCHEDULE_CONFLICT", err.message, 409);
     }
     throw err;
+  }
+  const closed = await findWindowOutsideCohostHours(tx, {
+    planType,
+    planId,
+    windows,
+  });
+  if (closed) {
+    throw new BookingRuleError(
+      "COHOST_OUTSIDE_HOURS",
+      cohostHoursSentence(closed, args.viewer ?? UTC_VIEWER),
+      409,
+    );
+  }
+}
+
+/** The host has published every one of `windows`, else HOST_OUTSIDE_HOURS: for a move with no override. */
+export async function verifyWithinHostHours(
+  tx: Tx,
+  expertProfileId: string,
+  windows: readonly { startsAt: Date; endsAt: Date }[],
+  viewer?: ViewerZone,
+): Promise<void> {
+  const closed = await findWindowOutsideHours(tx, expertProfileId, windows);
+  if (closed) {
+    throw new BookingRuleError(
+      "HOST_OUTSIDE_HOURS",
+      publishedHoursSentence("Your", closed.startsAt, viewer ?? UTC_VIEWER),
+      409,
+    );
   }
 }
 
@@ -866,7 +911,7 @@ export async function verifyHostFreeForMove(
     consultantUserId: string;
     startsAt: Date;
     endsAt: Date;
-    appointmentId: string;
+    appointmentId: string | null;
   },
 ): Promise<void> {
   const slots: Date[] = [];
@@ -880,7 +925,7 @@ export async function verifyHostFreeForMove(
   const check = await new ScheduleValidationService(tx).revalidateConflicts(
     slots,
     args.consultantUserId,
-    [args.appointmentId],
+    args.appointmentId ? [args.appointmentId] : [],
     undefined,
     undefined,
     args.expertProfileId,
@@ -939,7 +984,6 @@ export async function createMakeUpOccurrence(
 }
 
 const MAKEUP_SOURCE_MISSING = "That session isn't part of this class.";
-const UTC_VIEWER: ViewerZone = { zone: UTC_ZONE, own: false };
 
 /**
  * Why a make-up cannot go at `startsAt`, one sentence per condition, or null.
@@ -969,11 +1013,8 @@ export function makeUpWindowRefusal(args: {
   if (source.seatsSettledAt) {
     return "This session was already refunded, so it can no longer have a make-up.";
   }
-  const windowStart = makeUpWindowStart(source);
-  const deadline = new Date(
-    (windowStart ?? now).getTime() + MAKEUP_WINDOW_DAYS * DAY_MS,
-  );
-  if (!bypass && startsAt.getTime() > deadline.getTime()) {
+  const deadline = makeUpStartDeadline(source, now);
+  if (!bypass && !makeUpStartsByDeadline(startsAt, deadline)) {
     const by = formatForViewer(deadline, viewer, "EEE d MMM, h:mm a");
     return deadline <= now
       ? `The make-up window closed on ${by}, ${MAKEUP_WINDOW_DAYS} days after the session was cancelled.`
@@ -991,7 +1032,7 @@ export async function scheduleClassMakeUp(
   /** #1771 K-6 — an operator may hold it past day 14, never without a reason. */
   opts: {
     bypassWindow?: { opsActorUserId: string; reason: string };
-    /** The zone a refusal names its deadline in. */
+    /** The zone a refusal names its deadline or time in. */
     viewer?: ViewerZone;
   } = {},
 ) {
@@ -1073,20 +1114,37 @@ export async function scheduleClassMakeUp(
                 refusal ?? MAKEUP_SOURCE_MISSING,
               );
             }
+            // A make-up counts toward its day like every session of the class, in the series move's zone.
+            const classRow = await tx.class.findUnique({
+              where: { id: hosted.cls.id },
+              select: { schedulingTimezone: true },
+            });
+            if (!classRow) {
+              throw new BookingRuleError(
+                "MAKEUP_WINDOW_LAPSED",
+                MAKEUP_SOURCE_MISSING,
+              );
+            }
+            await assertClassDailyCap(
+              tx,
+              appointmentId,
+              { movingIds: [], starts: [startsAt] },
+              classRow.schedulingTimezone,
+              "Pick another day for the make-up.",
+            );
             const endsAt = new Date(
               startsAt.getTime() +
                 (source.endsAt.getTime() - source.startsAt.getTime()),
             );
             const consultantProfileId =
               source.expertProfileId ?? hosted.cls.classPlan.expertProfileId;
-            await verifyCohostsFreeForMove(
-              tx,
-              "CLASS",
-              hosted.cls.classPlan.id,
-              startsAt,
-              endsAt,
+            await verifyCohostsFreeForMove(tx, {
+              planType: "CLASS",
+              planId: hosted.cls.classPlan.id,
+              windows: [{ startsAt, endsAt }],
               appointmentId,
-            );
+              viewer: opts.viewer,
+            });
             if (consultantProfileId) {
               await verifyHostFreeForMove(tx, {
                 expertProfileId: consultantProfileId,
@@ -1339,39 +1397,11 @@ async function skipUnderLock(args: {
     },
     select: { ordinal: true, startsAt: true },
   });
-  const seat = await prisma.appointmentParticipant.findFirst({
-    where: {
-      appointmentId: args.appointmentId,
-      userId: args.userId,
-      ...SEATED,
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      holdStartedAt: true,
-      paymentId: true,
-      sessionsSold: true,
-    },
-  });
-  // The live seat's own order: an earlier purchase may be a left-and-refunded seat.
-  const payment = seat
-    ? await prisma.payment.findFirst({
-        where: {
-          ...(seat.paymentId
-            ? { id: seat.paymentId }
-            : { appointmentId: args.appointmentId, userId: args.userId }),
-          paymentStatus: "SUCCEEDED",
-          deletedAt: null,
-        },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          amountPaise: true,
-          createdAt: true,
-          paymentIntent: true,
-        },
-      })
-    : null;
+  const { seat, payment } = await readSeatOrder(
+    prisma,
+    args.appointmentId,
+    args.userId,
+  );
   if (!source || !seat || !payment) throw notSkippable();
   const joinedAt = seatJoinedAt(seat, payment);
   // A seat may skip only a session it was sold; one with no stored list is left to a person, who is told here.
@@ -1427,71 +1457,35 @@ async function skipUnderLock(args: {
     );
   }
   if (ledger.unitPaise <= BigInt(0)) {
-    // A credit-funded seat: the credits rail restores whole or not at all.
-    await recordSystemErrorSafe({
-      category: "PAYMENT",
-      summary: `Credit seat skipped class make-up ${args.sourceOccurrenceId} — per-session credit needs a human`,
-      err: new Error("CREDIT_SEAT_PARTIAL_RESTORE"),
-      context: { ...args, paymentId: payment.id },
-    });
+    // A free seat of a zero-priced class paid nothing and spent no credit: no refund, and nobody to tell.
+    if (!seatCarriesMoney(payment)) {
+      throw new BookingRuleError(
+        "MAKEUP_NOT_SKIPPABLE",
+        "This seat was free, so there is nothing to refund for this session.",
+      );
+    }
+    // A credit-funded seat: the credits rail restores whole or not at all, so a person returns this session's credit.
+    await prisma.$transaction((tx) =>
+      queueCreditSessionTx(tx, {
+        appointmentId: args.appointmentId,
+        occurrenceId: args.sourceOccurrenceId,
+        ordinal: source.ordinal,
+        payment,
+        seat: { joinedAt, sessionsSold: seat.sessionsSold },
+        cause: `session ${source.ordinal} given up instead of its make-up`,
+      }),
+    );
     return { refundId: null, amountRefundedPaise: 0, rail: "CREDITS" as const };
   }
   if (pending) {
     throw new BookingRuleError("MAKEUP_SKIP_WAITS_FOR_VERDICT", pending);
   }
-  try {
-    const refunded = await refundBookingPayment({
-      paymentId: payment.id,
-      amountPaise: Number(ledger.unitPaise),
-      reason: `class session ${args.sourceOccurrenceId} skipped — make-up not attended`,
-      initiatedByUserId: args.initiatedByUserId ?? args.userId,
-      dedupeKey,
-      keepSeat: true,
-    });
-    return { ...refunded, status: "SUCCEEDED" as const };
-  } catch (err) {
-    return skipRefundInFlight(err, dedupeKey, {
-      ...payment,
-      skipPaise: Number(ledger.unitPaise),
-    });
-  }
-}
-
-/**
- * #1780 E-3b (QA #1821 case 10) — a throw after the keyed Refund row was
- * written (a gateway transport fault, a failed settle) leaves the money in
- * flight for the reconcile cron; the retry answered that row, so the first
- * call answers it too, and a modelled refusal is a 409 rather than a 500.
- */
-async function skipRefundInFlight(
-  err: unknown,
-  dedupeKey: string,
-  payment: { id: string; paymentIntent: string; skipPaise: number },
-) {
-  // The key holds another amount (an operator's session refund): that refund is not this skip.
-  if (err instanceof RefundKeyReusedError) {
-    throw new BookingRuleError(
-      "MAKEUP_NOT_SKIPPABLE",
-      "This session can no longer be refunded.",
-    );
-  }
-  const inFlight = await findDedupedRefund(dedupeKey, {
-    paymentId: payment.id,
-    amountPaise: payment.skipPaise,
-  }).catch(() => null);
-  if (inFlight) {
-    return {
-      refundId: inFlight.refundId,
-      amountRefundedPaise: inFlight.amountRefundedPaise,
-      rail: fundingRailForIntent(payment.paymentIntent),
-      status: inFlight.status,
-    };
-  }
-  if (err instanceof RefundValidationError) {
-    throw new BookingRuleError(
-      "MAKEUP_NOT_SKIPPABLE",
-      "This session can no longer be refunded.",
-    );
-  }
-  throw err;
+  return refundSeatSession({
+    payment,
+    dedupeKey,
+    amountPaise: Number(ledger.unitPaise),
+    reason: `class session ${args.sourceOccurrenceId} skipped — make-up not attended`,
+    initiatedByUserId: args.initiatedByUserId ?? args.userId,
+    refusal: "MAKEUP_NOT_SKIPPABLE",
+  });
 }

@@ -140,6 +140,7 @@ describe("auth rate-limit config", () => {
     "/change-password",
     "/two-factor/verify-*",
     "/two-factor/*",
+    "/two-factor-recovery/confirm",
     "/sign-in/social",
     "/callback/*",
     "/sign-in/sso",
@@ -155,6 +156,7 @@ describe("auth rate-limit config", () => {
       "/sign-up/email",
       "/request-password-reset",
       "/email-otp/send-verification-otp",
+      "/two-factor-recovery/request",
     ]) {
       const rule = AUTH_RATE_LIMIT_RULES[p];
       if (!rule || typeof rule === "function") throw new Error(`no rule: ${p}`);

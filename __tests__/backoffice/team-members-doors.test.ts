@@ -63,10 +63,10 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: jest.fn(async () => null),
   staffCreateLimiter: {},
 }));
-const mockSendSecurityEventEmail = jest.fn();
-jest.mock("../../lib/auth/security-email", () => ({
+const mockStageSecurityEvent = jest.fn(async (..._a: unknown[]) => ({}));
+jest.mock("../../lib/auth/stage-security-event", () => ({
   __esModule: true,
-  sendSecurityEventEmail: (...a: unknown[]) => mockSendSecurityEventEmail(...a),
+  stageSecurityEvent: (...a: unknown[]) => mockStageSecurityEvent(...a),
 }));
 jest.mock("../../lib/observability/report", () => ({
   __esModule: true,
@@ -198,7 +198,13 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
       where: { userId: "op1" },
     });
     expect(mockDb.verification.deleteMany).toHaveBeenCalledWith({
-      where: { value: "op1" },
+      where: {
+        OR: [
+          { value: "op1" },
+          // The codes emailed to the address, stored under hashed identifiers.
+          { identifier: { in: [expect.any(String), expect.any(String)] } },
+        ],
+      },
     });
     expect(mockDb.user.update).toHaveBeenCalledWith({
       where: { id: "op1" },
@@ -221,8 +227,9 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
         redirectTo: "/auth/reset-password",
       },
     });
-    expect(mockSendSecurityEventEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "op1" }),
+    expect(mockStageSecurityEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      "op1",
       { kind: "two-factor-reset-by-admin" },
     );
   });
@@ -251,6 +258,12 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
       { params: Promise.resolve({ userId: "admin1" }) },
     );
     expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "SELF_RESET_FORBIDDEN",
+      error: expect.stringContaining(
+        "Can't use your authenticator or backup codes?",
+      ),
+    });
     expect(mockDb.twoFactor.deleteMany).not.toHaveBeenCalled();
     expect(mockDb.account.updateMany).not.toHaveBeenCalled();
   });

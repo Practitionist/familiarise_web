@@ -54,6 +54,8 @@ export interface AllocationOptions {
   // Timezone defining the limit day/week buckets (ADR B9); defaults to
   // Asia/Kolkata in the shared helpers.
   schedulingTimezone?: string;
+  /** The zone the page shows times in, for a refusal that names one. */
+  displayZone?: string;
 }
 
 export interface AllocationResult {
@@ -66,7 +68,12 @@ export interface AllocationResult {
   takenSlotStarts?: string[];
   /** On a SLOT_SHORTAGE: whole sessions picked vs the plan's, for the partial confirm. */
   placeableSessions?: number;
+  /** The sessions the plan needs: on a SLOT_SHORTAGE, and on a partial save. */
   requiredSessions?: number;
+  /** A save that placed fewer sessions than the plan needs, in whole sessions. */
+  partial?: boolean;
+  placedSessions?: number;
+  unplacedSessions?: number;
   strategy?: string;
   /** HTTP status of a failed allocate call — 409 means "allocated elsewhere". */
   httpStatus?: number;
@@ -233,6 +240,7 @@ export class AllocationAlgorithms {
           initialAllocation: options.initialAllocation,
           expectedTentativeSlotCount: options.expectedTentativeSlotCount,
           override: options.override,
+          displayZone: options.displayZone,
           topUp: options.topUp,
           allowPartial: options.allowPartial,
         },
@@ -255,6 +263,10 @@ export class AllocationAlgorithms {
         strategy: "manual",
         awaitingPayment: allocationResult.awaitingPayment,
         payExpiresAt: allocationResult.payExpiresAt,
+        partial: allocationResult.partial,
+        placedSessions: allocationResult.placedSessions,
+        requiredSessions: allocationResult.requiredSessions,
+        unplacedSessions: allocationResult.unplacedSessions,
       };
     } catch (error) {
       console.warn("Manual allocation error:", error);

@@ -43,7 +43,7 @@ The `timezone` query parameter changes labels only, never instants.
 
 **Steps:**
 
-1. As H3 (New York), open their own grid for the week of Sun 2027-03-14 with **Full day** on. Count Sunday's rows and read the labels between 1:00 am and 4:00 am.
+1. As H3 (New York), open their own grid for the week of Sun 2027-03-14 and reveal **Earlier** and **Later** so the whole day is drawn. Count Sunday's rows and read the labels between 1:00 am and 4:00 am.
 2. Read the grid endpoint for Sun 2027-03-07, 2027-03-14 and 2027-03-21 (`timezone=America/New_York`).
 3. Remove the Sunday row.
 
@@ -58,7 +58,7 @@ The `timezone` query parameter changes labels only, never instants.
 
 **Steps:**
 
-1. As B2 (London), open any grid page that can reach the week of Sun 2027-03-28 (H1's expert page or B2's reschedule page for a far booking). Full day on. Count Sunday's rows.
+1. As B2 (London), open any grid page that can reach the week of Sun 2027-03-28 (H1's expert page or B2's reschedule page for a far booking). On a grid page, reveal every hidden stretch (Earlier, Later or the break) first. Count Sunday's rows.
 2. As DR (Sydney), open a grid for the week containing Sun 2027-04-04. Count Sunday's rows; read the labels from 1:30 am to 3:30 am.
 
 **Expect:**
@@ -66,7 +66,9 @@ The `timezone` query parameter changes labels only, never instants.
 - London, 28 March: 46 rows; "12:30 am" then "2:00 am".
 - Sydney, 4 April: 50 rows; "2:00 am", "2:30 am", "2:00 am (2nd)", "2:30 am (2nd)", "3:00 am". Every row is a 30-minute UTC atom (15:00Z, 15:30Z, 16:00Z, 16:30Z, 17:00Z on 3 April).
 
-**Probe further:** the "(2nd)" label is the only cue. Does the hover tooltip or screen-reader name also say "(2nd)" (or AEDT/AEST)? Pick the second 2:00 am row on a page that allows picking: does the tray or confirmation still say "(2nd)", or just "2:00 am"? An unmarked "2:00 am" there is **FALSE-INFO** by ambiguity (P2).
+- The row header says "(2nd)"; the cell's tooltip and screen-reader name, the tray, the Remove button and the confirmation name the zone of that instant instead ("2:00 am GMT+11", then "2:00 am GMT+10"). Only times inside the repeated hour carry it.
+
+**Probe further:** an unmarked "2:00 am" in any of those places is **FALSE-INFO** by ambiguity (P2).
 
 ## TZ-23 — Book across the change: the true window opens, the frozen-offset hour stays shut `[local]`
 
@@ -163,21 +165,21 @@ Never 5:00 pm or 7:00 pm for H3.
 **Expect:**
 
 - The list jumps from "1:30 am" to "3:00 am".
-- `startsAt = 06:30Z`, `endsAt = 08:00Z` (90 real minutes). H3 reads "1:30 am–4:00 am" (wall 2.5 h; correct). B2 reads "6:30 am–8:00 am".
+- `startsAt = 06:30Z`, `endsAt = 08:00Z` (90 real minutes). H3 reads "1:30 AM EST – 4:00 AM EDT" (wall 2.5 h; correct, and the two names say why). B2 reads "6:30 am–8:00 am".
 
-**Probe further:** does any surface compute the end as start wall clock + 90 min ("3:00 am", false) instead of the instant? Does any label say "1 h 30 min" next to "1:30–4:00"? A reader might think it's an error; is there a cue?
+**Probe further:** does any surface compute the end as start wall clock + 90 min ("3:00 am", false) instead of the instant? A range across the change with no zone names is a **BUG** (P2).
 
-## TZ-28 — A nonexistent local time in the class editor and the pattern scheduler
+## TZ-28 — A nonexistent local time in the webinar editor and the pattern scheduler
 
-**Why it matters:** a time inside the spring-forward gap has no instant. The class editor's **First session** is the host's time picker (CL-02), which lists instants, so it should never offer one.
+**Why it matters:** a time inside the spring-forward gap has no instant. The webinar editor's **Scheduled for** is the host's time picker, which lists instants, so it should never offer one.
 
 **Steps:**
 
-1. As H3, with the browser emulated in America/New_York, new class `qa-TZ-28`: 1/week, 1 month, 60 min. In **First session**, open Sun 2027-03-14 with **Show times outside my hours** on and read the starts around 2:00 am; pick 3:00 am. Save as draft or publish.
+1. As H3, with the browser emulated in America/New_York, new webinar `qa-TZ-28`, 60 min. In **Scheduled for**, open Sun 2027-03-14 with **Show times outside my hours** on and read the starts around 2:00 am; pick 3:00 am. Save as draft or publish.
 2. Read what the form shows after save and what the DB holds.
 3. Open the pattern scheduler (Manage timings → weekly pattern) for an unscheduled H3 class; add a row Sunday 02:30, first day 2027-03-07, 4 sessions. Read the preview.
 
-**Expect:** a defined rule, applied the same way in both doors and said to the host. Step 1: the picker lists 1:30 am then 3:00 am, with no 2:00 or 2:30 am; the saved first session is `2027-03-14T07:00:00Z`. The ADR rule for weekly rows is "skip, never shift"; record what the pattern scheduler does with 2:30 am.
+**Expect:** a defined rule, applied the same way in both doors and said to the host. Step 1: the picker lists 1:30 am then 3:00 am, with no 2:00 or 2:30 am; the saved session is `2027-03-14T07:00:00Z`. The ADR rule for weekly rows is "skip, never shift"; record what the pattern scheduler does with 2:30 am.
 
 **Probe further:** pattern preview for 14 March: skipped (and the series extended to keep N), shifted to 3:30 am, or listed as 2:30 am with a 07:30Z instant? Any session shown as "2:30 am" on 14 March is **FALSE-INFO** (that time doesn't exist). No warning at all is **MISSED-OPPORTUNITY**.
 
@@ -205,7 +207,7 @@ Never 5:00 pm or 7:00 pm for H3.
 
 **Probe further:** does any copy say "until 1:30 pm the day before" (wall-clock arithmetic, false here)? Is the deadline labelled with a zone? An unlabelled deadline on the day the zone changes is a **MISSED-OPPORTUNITY**.
 
-## TZ-31 — The zone line names today's offset, not the offset of the week on screen
+## TZ-31 — The zone line names the offset of the week on screen
 
 **Steps:**
 
@@ -213,9 +215,9 @@ Never 5:00 pm or 7:00 pm for H3.
 2. Read the zone line ("Times shown in …") on both weeks.
 3. As B2 (London), open a grid for the week of Mon 2027-03-29 and read the line.
 
-**Expect:** the line for a week in EDT says "EDT (UTC−04:00)"; for B2's week after 28 March, "GMT+1 (UTC+01:00)".
+**Expect:** the line for a week in EDT says "EDT (UTC−04:00)"; for B2's week after 28 March, "GMT+1 (UTC+01:00)". The week that holds the change names both: "EST (UTC-05:00) and EDT (UTC-04:00)".
 
-**Probe further:** `ZoneSwitch` formats the label at `now` (`zoneDisplayLabel(now ?? new Date(), zone)`), and every grid passes the current time. Expect "EST (UTC−05:00)" on a week whose times are EDT. Report **FALSE-INFO** (P2) with both screenshots. The times in the cells are still right (rows come from the zone's rules per day).
+**Probe further:** the booking dialog names today's offset until a time is picked, then that time's offset. The old label after a pick is a **BUG** (P3).
 
 ## TZ-32 — A weekly row without local columns is refused, not guessed (optional)
 

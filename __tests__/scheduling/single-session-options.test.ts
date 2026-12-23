@@ -69,6 +69,45 @@ describe("singleSessionOptions (host)", () => {
   });
 });
 
+describe("singleSessionOptions with a co-host", () => {
+  const coHostClosed = { outsideCoHostHours: true };
+  // The host publishes 09:00–12:00; the co-host closes until 10:00 and from 13:00.
+  const options = singleSessionOptions({
+    atoms: atomIndex({
+      "2026-11-20": [
+        { ...cell(9, 9.5), ...coHostClosed },
+        { ...cell(9.5, 10, "fully-booked") },
+        { ...cell(10, 12) },
+        { ...cell(0, 10), ...coHostClosed, hostClosed: true },
+        { ...cell(13, 24), ...coHostClosed, hostClosed: true },
+      ],
+    }),
+    dayStartMs: DAY_START,
+    dayEndMs: DAY_START + 24 * HOUR,
+    sessionMinutes: 60,
+    notBeforeMs: DAY_START,
+  });
+  const at = (h: number) =>
+    options.find((o) => o.startMs === DAY_START + h * HOUR);
+
+  it("never offers a session any part of which the co-host has closed", () => {
+    expect(at(8)).toMatchObject({
+      state: "outside-cohost-hours",
+      selectable: false,
+      outsideHostHours: true,
+    });
+    // Runs into the co-host's closed time, inside no published hour of the host's.
+    expect(at(12.5)).toMatchObject({
+      state: "outside-cohost-hours",
+      selectable: false,
+    });
+    expect(at(9)?.state).toBe("taken");
+    expect(at(10)).toMatchObject({ state: "free", selectable: true });
+    // Outside the host's hours alone stays the host's choice.
+    expect(at(12)).toMatchObject({ state: "outside-hours", selectable: true });
+  });
+});
+
 describe("buyerTimeOptions", () => {
   const base = {
     dayStartMs: DAY_START,
@@ -162,5 +201,74 @@ describe("monthSummary", () => {
     expect([
       ...monthSummary(days, { ...input, audience: "host" }).values(),
     ]).toEqual([false, true, false]);
+  });
+});
+
+describe("a day the event takes no more sessions on", () => {
+  const day = new Date(2026, 10, 20, 12);
+  const input = {
+    audience: "host" as const,
+    data: { "2026-11-20": atoms(9, 12) } as never,
+    zone: "UTC",
+    sessionMinutes: 60,
+    nowMs: DAY_START - 24 * HOUR,
+    leadMs: 0,
+  };
+  const hours = (options: { startMs: number }[]) =>
+    options.map((o) => (o.startMs - DAY_START) / HOUR);
+
+  it("offers a host no start that falls on it, judged in the event's own zone", () => {
+    expect(hours(optionsForDay(day, input))[0]).toBe(0);
+    // 20 November in Kolkata ends at 18:30 UTC; a later start is on the 21st there.
+    const kept = optionsForDay(day, {
+      ...input,
+      fullDays: { zone: "Asia/Kolkata", days: new Set(["2026-11-20"]) },
+    });
+    expect(hours(kept)[0]).toBe(18.5);
+    expect(hours(kept).at(-1)).toBe(23.5);
+  });
+
+  it("offers a start on the last allowed start though the session ends after it, and none later", () => {
+    // A 60-minute session may start at 10:00, the deadline, and end at 11:00.
+    const kept = optionsForDay(day, {
+      ...input,
+      latestStartMs: DAY_START + 10 * HOUR,
+    });
+    expect(hours(kept).at(-1)).toBe(10);
+    // Bounding the session's end instead hides the last hour of starts.
+    const byEnd = optionsForDay(day, {
+      ...input,
+      allowedEndMs: DAY_START + 10 * HOUR,
+    });
+    expect(hours(byEnd).at(-1)).toBe(9);
+  });
+
+  it("offers no time the host has not published when the move has no override", () => {
+    // Published 9:00 to 12:00, so an hour starts from 9:00 to 11:00 only.
+    expect(hours(optionsForDay(day, { ...input, ownHoursOnly: true }))).toEqual(
+      [9, 9.5, 10, 10.5, 11],
+    );
+  });
+
+  it("shows the class's other sessions as booked while one of them moves", () => {
+    const at = (hour: number) => DAY_START + hour * HOUR;
+    const options = optionsForDay(day, {
+      ...input,
+      ownHoursOnly: true,
+      staying: [{ startMs: at(10), endMs: at(11) }],
+    });
+    // 9:00 to 10:00 only touches it.
+    expect(hours(options.filter((o) => o.selectable))).toEqual([9, 11]);
+    expect(options.find((o) => o.startMs === at(10))?.state).toBe("taken");
+  });
+
+  it("shows the day in the month as having no free time", () => {
+    expect(monthSummary([day], input).get("2026-11-20")).toBe(true);
+    expect(
+      monthSummary([day], {
+        ...input,
+        fullDays: { zone: "UTC", days: new Set(["2026-11-20"]) },
+      }).get("2026-11-20"),
+    ).toBe(false);
   });
 });

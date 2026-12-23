@@ -18,6 +18,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
 import {
   isPublicExpertProfile,
@@ -33,6 +34,7 @@ import {
   parkedSessionIds,
 } from "@/lib/booking/awaiting-decision";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { isPriceFreePayment } from "@/lib/payments/funding-rail";
 import {
   bookingAnomalies,
   scheduleAnomalyReport,
@@ -110,6 +112,8 @@ const paymentDisplaySelect = {
   paymentGateway: true,
   receiptUrl: true,
   createdAt: true,
+  // A refund recorded with the cancel and not sent yet.
+  refundOwedPaise: true,
   userId: true,
   // #1365 — the buyer's tax invoice is the receipt; a link, not the row.
   // #1527 — its credit notes ride along so a refund can link its note.
@@ -151,11 +155,15 @@ const collaboratorsInclude = {
 /** Which side wrote a history edge; a staff or system actor's id never leaves the server. */
 export type HistoryActorSide = "CONSULTANT" | "REQUESTER" | "OTHER" | null;
 
-function historyActorSide(
-  actorUserId: string | null,
+export function historyActorSide(
+  {
+    actorUserId,
+    reason,
+  }: { actorUserId: string | null; reason: string | null },
   sides: { requester: string | null; hosts: (string | undefined)[] },
 ): HistoryActorSide {
   if (!actorUserId) return null;
+  if (reason === CANCELLED_FOR_ORGANISATION) return "OTHER";
   if (actorUserId === sides.requester) return "REQUESTER";
   if (sides.hosts.includes(actorUserId)) return "CONSULTANT";
   return "OTHER";
@@ -246,6 +254,8 @@ async function loadAppointmentDetail(appointmentId: string) {
           capturedAt: true,
           // Read only to say whether a gateway order ever existed; never shipped.
           paymentIntent: true,
+          // Read only to tell a zero-priced order from a credit-funded one; never shipped.
+          originalAmountPaise: true,
           deletedAt: true,
           // Which rail funded the row (lib/appointments/payment-display.ts):
           // an org-funded booking shows its sponsor and no amount.
@@ -277,6 +287,8 @@ async function loadAppointmentDetail(appointmentId: string) {
           expiresAt: true,
           initiatorRole: true,
           initiatedById: true,
+          // A whole-booking move parks a sold plan at PENDING; progress still counts it sold.
+          originStatus: true,
           proposedTimes: {
             orderBy: { startsAt: "asc" },
             select: { startsAt: true, endsAt: true },
@@ -300,7 +312,14 @@ async function loadAppointmentDetail(appointmentId: string) {
       // #1554 — the roster: every live seat holder, with display fields.
       participants: {
         where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-        select: { userId: true, role: true, status: true, user: userSelect },
+        select: {
+          userId: true,
+          role: true,
+          status: true,
+          // The session numbers a class seat was sold, for its own count.
+          sessionsSold: true,
+          user: userSelect,
+        },
       },
       // A session parked for ops: the booking reads "Waiting on a decision".
       _count: { select: PARKED_SESSIONS_COUNT },
@@ -364,10 +383,18 @@ async function loadAppointmentDetail(appointmentId: string) {
       ...row,
       parkedSessions: parked.occurrences,
       occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
-      payments: appointment.payments.map(({ paymentIntent, ...p }) => ({
-        ...withSettlementCurrency(p),
-        gatewayOrderMinted: !isPreMintIntent(paymentIntent),
-      })),
+      payments: appointment.payments.map(
+        ({ paymentIntent, originalAmountPaise, ...p }) => ({
+          ...withSettlementCurrency(p),
+          gatewayOrderMinted: !isPreMintIntent(paymentIntent),
+          // Nothing was charged and no credit spent, so the order has nothing to refund.
+          priceFree: isPriceFreePayment({
+            paymentIntent,
+            amountPaise: Number(p.amountPaise),
+            listPricePaise: Number(originalAmountPaise),
+          }),
+        }),
+      ),
       consultation: consultation && {
         ...consultation,
         consultationPlan: {
@@ -420,7 +447,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       statusHistory: appointment.statusHistory.map(
         ({ actorUserId, ...edge }) => ({
           ...edge,
-          by: historyActorSide(actorUserId, sides),
+          by: historyActorSide({ actorUserId, reason: edge.reason }, sides),
         }),
       ),
     }),

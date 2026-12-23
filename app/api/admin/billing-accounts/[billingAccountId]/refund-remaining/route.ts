@@ -5,10 +5,13 @@
  * its CONFIRMED top-ups, newest first, each keyed `wallet-refund:<account>:<topUp>`.
  * Operator-granted credit stays in the wallet. Wallet spend is frozen for the run
  * and lifted only when this run froze it and no top-up money is left. A drifted
- * wallet is refused before any money moves.
+ * wallet is refused before any money moves. It can refund several top-ups, so
+ * REFUND is always typed, checked with the body before the freeze.
  */
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import prisma from "@/lib/prisma";
@@ -23,7 +26,7 @@ import { walletDriftFindings } from "@/scripts/reconcile/reconcile-ledgers";
 export const POST = withOpsAction(
   "payments.manage",
   "wallet.refund_remaining",
-  {},
+  requiredConfirmShape(TYPED_CONFIRM_WORDS.refund),
   {
     mode: "gateway",
     target: ({ params }) => ({
@@ -78,6 +81,8 @@ export const POST = withOpsAction(
         startingBalancePaise: result.startingBalancePaise,
         balanceAfterPaise: result.balanceAfterPaise,
         pendingPaise: result.pendingPaise,
+        committedPaise: result.committedPaise,
+        committedPendingPaise: result.committedPendingPaise,
         refundCount: result.refunds.length,
         stoppedOn: result.stoppedOn,
         frozen: !unfrozen,

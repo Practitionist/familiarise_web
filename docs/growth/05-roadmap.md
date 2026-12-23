@@ -31,7 +31,7 @@ This table lists every growth item: what shipped, what the owner does at go-live
 | 11  | Move Resend to the owner-selected paid plan (recorded in Notion)                                          | BS       | pre-launch | owner step | The account is on the plan recorded in Notion.                                   |
 | 12  | Set `EMAIL_DELIVERY_MODE=live`                                                                            | BS       | pre-launch | owner step | A non-allowlisted test address receives mail.                                    |
 | 13  | Set the referral budget and the hold thresholds from Notion (`PATCH /api/admin/referrals/config`)         | BS       | pre-launch | owner step | `ReferralProgramConfig` has a non-zero budget and the hold fields are set.       |
-| 14  | Approve the launch fee schedule (`fee-schedule-launch`)                                                   | BS       | pre-launch | owner step | `POST /api/admin/fee-schedules/[scheduleId]/approve` has run by a second person. |
+| 14  | Approve the launch fee schedule                                                                           | BS       | pre-launch | owner step | `POST /api/admin/fee-schedules/[scheduleId]/approve` has run by a second person. |
 
 ## Post-launch, open
 

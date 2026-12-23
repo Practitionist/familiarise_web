@@ -97,6 +97,7 @@ export class WebinarService {
     webinarData: Partial<WebinarEvent>,
     scheduledAt: string | Date | null | undefined,
     consultantId: string,
+    organizationId?: string,
   ): Promise<WebinarEvent> {
     try {
       const title = webinarData.webinarPlan?.title;
@@ -104,8 +105,8 @@ export class WebinarService {
       const isUpdate = !!planId;
       const webinarId = webinarData.id ?? "";
 
-      // Check for duplicate title
-      if (title) {
+      // Check for duplicate title; only the expert may ask about their own plans.
+      if (title && !organizationId) {
         const isDuplicate = await this.checkDuplicateTitle(
           title,
           consultantId,
@@ -136,7 +137,7 @@ export class WebinarService {
       const response = await fetch(endpoint, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
+        body: JSON.stringify({ ...requestBody, organizationId }),
       });
 
       if (!response.ok) {

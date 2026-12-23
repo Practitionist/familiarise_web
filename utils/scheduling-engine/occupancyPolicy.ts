@@ -15,6 +15,7 @@ import {
   CollaboratorStatus,
   OccurrenceCompletionStatus,
   PaymentStatus,
+  ScheduledEventStatus,
   TrialStatus,
   Prisma,
 } from "@prisma/client";
@@ -35,7 +36,7 @@ export const OCCUPIED_REQUEST_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.APPROVED_PENDING_PAYMENT,
 ];
 
-/** Webinar/Class statuses that count as "slot occupied": a published event stays SCHEDULED until it completes. */
+/** Webinar/Class statuses that count as "slot occupied" whatever their sessions: a published event stays SCHEDULED until it completes. */
 export const OCCUPIED_EVENT_STATUSES = ["SCHEDULED"] as const;
 
 /**
@@ -47,6 +48,36 @@ export const OCCUPYING_OCCURRENCE_WHERE = {
   hostCancelledAt: null,
   completionStatus: { not: OccurrenceCompletionStatus.CANCELLED },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/**
+ * A draft webinar or class holds time only through a session the allocator confirmed, the rows the
+ * overlap constraint arbitrates; its tentative sessions hold nothing until publishing re-checks them.
+ */
+const HOLDS_THROUGH_CONFIRMED_SESSION = {
+  some: { isTentative: false, ...OCCUPYING_OCCURRENCE_WHERE },
+} satisfies Prisma.AppointmentOccurrenceListRelationFilter;
+
+/**
+ * Not a draft webinar's or class's booking. A draft holds its sessions'
+ * time and runs none of them, so every job that reminds about, judges, voids
+ * or cancels sessions reads through this.
+ */
+export const NOT_DRAFT_EVENT = {
+  AND: [
+    {
+      OR: [
+        { webinarId: null },
+        { webinar: { status: { not: ScheduledEventStatus.DRAFT } } },
+      ],
+    },
+    {
+      OR: [
+        { classId: null },
+        { class: { status: { not: ScheduledEventStatus.DRAFT } } },
+      ],
+    },
+  ],
+} satisfies Prisma.AppointmentWhereInput;
 
 /**
  * Build a Prisma OR clause for filtering appointments by occupied status.
@@ -90,6 +121,48 @@ export function buildOccupiedAppointmentFilter(
           : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
+    },
+    {
+      webinar: {
+        ...(consultantProfileId
+          ? { webinarPlan: { expertProfileId: consultantProfileId } }
+          : {}),
+        status: ScheduledEventStatus.DRAFT,
+      },
+      occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
+    },
+    {
+      class: {
+        ...(consultantProfileId
+          ? { classPlan: { expertProfileId: consultantProfileId } }
+          : {}),
+        status: ScheduledEventStatus.DRAFT,
+      },
+      occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
+    },
+    // An extra holds its time through its own session: it may run after its class or mentorship has completed.
+    {
+      ...(consultantProfileId
+        ? {
+            extraOf: {
+              is: {
+                OR: [
+                  {
+                    class: {
+                      classPlan: { expertProfileId: consultantProfileId },
+                    },
+                  },
+                  {
+                    mentorship: {
+                      mentorshipPlan: { expertProfileId: consultantProfileId },
+                    },
+                  },
+                ],
+              },
+            },
+          }
+        : { extraOf: { isNot: null } }),
+      occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
     },
   ];
 
@@ -204,6 +277,11 @@ export function buildCohostCommitmentFilter(
   return [
     { webinar: { webinarPlan: { collaborators: acceptedSeat } } },
     { class: { classPlan: { collaborators: acceptedSeat } } },
+    {
+      extraOf: {
+        is: { class: { classPlan: { collaborators: acceptedSeat } } },
+      },
+    },
   ];
 }
 

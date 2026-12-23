@@ -144,7 +144,8 @@ export default function RefundPolicyPage() {
                   <li>
                     <strong>Leaving a class:</strong>{" "}
                     {REFUND_POLICY_COPY.classLeave}{" "}
-                    {REFUND_POLICY_COPY.classSeries}
+                    {REFUND_POLICY_COPY.classSeries}{" "}
+                    {REFUND_POLICY_COPY.classOutageMakeUp}
                   </li>
                   <li>
                     Missed sessions due to student absence are not refundable
@@ -185,6 +186,7 @@ export default function RefundPolicyPage() {
                   <li>{REFUND_POLICY_COPY.subscription}</li>
                   <li>{REFUND_POLICY_COPY.freezeRule}</li>
                   <li>{REFUND_POLICY_COPY.subscriptionExpertCancel}</li>
+                  <li>{REFUND_POLICY_COPY.subscriptionOutage}</li>
                 </ul>
               </div>
 
@@ -530,8 +532,7 @@ export default function RefundPolicyPage() {
                 <li>
                   Subscription: the session goes back in your plan, and after a
                   platform incident we declare, your plan&apos;s end date also
-                  moves 7 days later. A session still unused when your plan or
-                  billing cycle ends is refunded automatically
+                  moves 7 days later. {REFUND_POLICY_COPY.subscriptionOutage}
                 </li>
                 <li>
                   A seat counts for a voided session only if it was held before

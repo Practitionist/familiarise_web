@@ -7,10 +7,19 @@
 /** The user `requireApiAuth` answers with; a suite sets it per test. */
 export const sessionUser = { current: null as null | Record<string, unknown> };
 
-/** Auth answers `sessionUser`, never privileged. */
+/** What `requireOrgAccess` answers with; a suite that drives an organisation's routes sets it. */
+export const orgOperator = { current: null as null | object };
+
+/** Auth answers `sessionUser` and `orgOperator`, never privileged. */
 export function authHelpersMock(): object {
+  const actual: typeof import("../../../lib/auth-helpers") = jest.requireActual(
+    "../../../lib/auth-helpers",
+  );
   return {
-    ...jest.requireActual("../../../lib/auth-helpers"),
+    ...actual,
+    requireOrgAccess: async (
+      ...args: Parameters<typeof actual.requireOrgAccess>
+    ) => orgOperator.current ?? actual.requireOrgAccess(...args),
     requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
     isPrivileged: () => false,
   };
@@ -49,11 +58,6 @@ export function noFlushMock(): object {
   return {
     __esModule: true,
     flushNotificationsAfter: jest.fn(async () => undefined),
-    stageNowAttemptAfter: jest.fn(
-      async (_label: string, stage: () => Promise<unknown>) => {
-        await stage();
-      },
-    ),
   };
 }
 
@@ -293,5 +297,42 @@ export function cronLockPassThroughMock(): object {
       _opts: unknown,
       run: (lease: { signal: AbortSignal }) => Promise<unknown>,
     ) => run({ signal: new AbortController().signal }),
+  };
+}
+
+/** A one-shot pause of the next occurrence write to `to`, inside its transaction. */
+interface WritePause {
+  to: string | null;
+  pause: null | (() => Promise<void>);
+}
+
+/** Pauses `before` an occurrence write runs and `after` it lands. */
+export const occurrenceWritePauses: { before: WritePause; after: WritePause } =
+  {
+    before: { to: null, pause: null },
+    after: { to: null, pause: null },
+  };
+
+async function runPause(slot: WritePause, to: string): Promise<void> {
+  const { pause } = slot;
+  if (!pause || slot.to !== to) return;
+  slot.pause = null;
+  await pause();
+}
+
+/** `lib/booking/transitions` whose occurrence writes honour {@link occurrenceWritePauses}. */
+export function pausingTransitionsMock(): object {
+  const actual: typeof import("../../../lib/booking/transitions") =
+    jest.requireActual("../../../lib/booking/transitions");
+  return {
+    ...actual,
+    transitionOccurrenceCompletion: async (
+      ...args: Parameters<typeof actual.transitionOccurrenceCompletion>
+    ) => {
+      await runPause(occurrenceWritePauses.before, args[1].to);
+      const moved = await actual.transitionOccurrenceCompletion(...args);
+      await runPause(occurrenceWritePauses.after, args[1].to);
+      return moved;
+    },
   };
 }

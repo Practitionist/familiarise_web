@@ -12,7 +12,7 @@ Hannah Anderson takes instant bookings and offers a ₹500 30-minute consultatio
 - **The times.** The right pane is headed "Wednesday 4 November" and "Times in Asia/Kolkata". Under "Morning" it lists 10:00, 10:30 and 11:30 as buttons. Olivia Anderson has booked 11:00, so 11:00 is not among them; below the free times a button reads "Show 1 taken time". The 09:00 and 09:30 times are not offered, because they are past or inside the 15-minute checkout lead, and they are not listed anywhere.
 - **The taken times.** Charlotte presses "Show 1 taken time". It turns into "Hide taken times" and opens a list with one greyed row, "11:00 am to 11:30 am", a "Notify me" button and the line "You can wait on up to 3 times." She presses "Notify me": the row now reads "Waiting" with "Withdraw". If 11:00 frees (Olivia cancels, or a hold lapses), Charlotte gets a bell and an email; nothing is held for her, so the first to book gets it. Had she already waited on three other times, the server's refusal ("You can wait on at most 3 times at once — withdraw one to add another.") would show under the button. Had she not been signed in, "Notify me" would send her to sign in and bring her back to this dialog on 4 November with the list open.
 - **The pick.** Charlotte picks 10:30; the button fills white and shows a check, and "Continue to Checkout" is enabled. The pick carries the availability row it was cut from, so the checkout URL names it (`availabilityWindowWeeklyId` or `availabilityWindowCustomId`) as checkout requires. If a poll a minute later shows 10:30 taken, the pick is cleared, the pane says "That time was just taken — pick another.", the taken list opens and the button is disabled again.
-- **A request expert.** If Hannah's `bookingMode` were `REQUEST`, the button would read "Request this time" with the line "the expert confirms before you pay". If the request door answered that someone else holds 10:30 (`SLOT_TAKEN` or `LOCK_CONTENTION`), the pick would clear, the pane would say "That time was just taken — pick another." and the taken list would open with 10:30 in it.
+- **A request expert.** If Hannah's `bookingMode` were `REQUEST`, the button would read "Request this time" with the line "the expert confirms before you pay". When the request goes through, the dialog reads "Request sent" with the day and time and "The expert will confirm or decline soon. You pay only once they confirm.", offers "Done", and the grid is read again past the browser cache. If the request door answered that someone else holds 10:30 (`SLOT_TAKEN` or `LOCK_CONTENTION`), the pick would clear, the pane would say "That time was just taken — pick another." and the taken list would open with 10:30 in it.
 
 ## The month grid
 
@@ -47,6 +47,8 @@ Waiters hear when the time frees: the cancel route stages notices for a cancelle
 
 "Book Now" on a plan card makes that card's plan the active one before it opens the dialog, so the request and the stashed purchase intent carry that card's plan. A guest's pick rides through sign-in in session storage (`utils/purchase-intent.ts`) and is restored once, opening that plan's dialog; the picker clears it if the time has gone.
 
+Before a guest leaves for sign-in, the dialog also writes the picked time into the page's own address (`bookTimeHref` in `lib/booking/picked-time.ts`, the form a waitlist notice links to), so the browser's Back rebuilds the review. The same address travels to sign-in and sign-up as `returnTo`: both pages show the time in the visitor's zone, say it is not held, and link back with "Change time" (`app/auth/PickedTimeNotice.tsx`, `pickedTimeReturn` in `lib/navigation/auth-return.ts`, which accepts only an expert page on this site). A time that has gone since is cleared on the same day with the "just taken" line. Closing the dialog takes the time out of the address.
+
 ## Back from checkout when the time is gone
 
 A time can stop being buyable between the pick and the payment. Checkout sends the buyer back to this dialog, on the same plan with nothing picked, whenever the refusal means the time can never be bought as picked. The return address is `chooseAnotherTimeHref` in `app/explore/experts/[consultantId]/hooks/useChooseAnotherTime.ts`: `/explore/experts/<id>?conflict=1&plan=<planId>`. `conflict=1` makes the grid's next read skip the browser cache, and `plan` opens that plan's dialog (`chooseAgainLinkSchema` in `ConsultationPricingToggle`); a plan the expert does not offer opens nothing. The link outranks a purchase intent saved before sign-in: the saved pick is discarded, whether the session is ready on arrival or arrives later, so the dialog never opens on, or switches to, an older time. Recovery is a one-time entry: a guest who picks or presses "Notify me" from the link is sent to sign in with `conflict` and `plan` dropped from the return address, so the pick stashed for that bounce is restored.
@@ -57,25 +59,32 @@ A time can stop being buyable between the pick and the payment. Checkout sends t
 
 ## The plan card
 
+A plan card, its tab and the dialog heading ("Book <plan title>") carry the plan's own title. Under the title the card shows the plan's length with its subtitle ("1 Hour · Bring your CV"), or "1 Hour consultation" when it has none; two plans of one length are told apart by their titles.
+
 The card "Book Now" sits on lists what a consultation includes from the plan's own `whatsIncluded` and nothing else (`formatPricingOptions` in `components/ExpertPricing.tsx`); a plan that lists none shows no list.
 
 ## Pins
 
-| Pin                                                                                             | File                                                           |
-| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| The option states, the taken list, the month summary and midnight                               | `__tests__/scheduling/single-session-options.test.ts`          |
-| The keyboard grid, the taken-times disclosure, the host switch, just taken                      | `__tests__/scheduling/single-time-picker.test.tsx`             |
-| A poll that takes the pick, a held refusal, "Book Now" on the second card                       | `__tests__/explore/selection-just-taken.test.tsx`              |
-| Checkout's return link opens the refused plan's dialog with nothing picked, over a saved intent | `__tests__/explore/selection-just-taken.test.tsx`              |
-| Every terminal refusal at Pay returns to the grid; contention stays                             | `__tests__/payments/checkout-choose-another-time.test.tsx`     |
-| "Notify me", "Waiting" with a withdraw, the inline refusal, sign-in                             | `__tests__/growth/notify-toggle-wrappers.test.tsx`             |
-| A pick's checkout URL, request body and trial body parse at their doors                         | `__tests__/booking/picked-time-contract.test.ts`               |
-| The request door's refusal for an instant-booking expert                                        | `__tests__/booking-algorithm/consultant-request-gate.test.ts`  |
-| The route's 32-day window cap                                                                   | `__tests__/schedule/availability-grid-conditional-get.test.ts` |
-| A consultation card lists only the plan's own inclusions                                        | `__tests__/explore/expert-pricing-inclusions.test.tsx`         |
+| Pin                                                                                             | File                                                                                                   |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| The option states, the taken list, the month summary and midnight                               | `__tests__/scheduling/single-session-options.test.ts`                                                  |
+| The keyboard grid, the taken-times disclosure, the host switch, just taken                      | `__tests__/scheduling/single-time-picker.test.tsx`                                                     |
+| A poll that takes the pick, a held refusal, "Book Now" on the second card                       | `__tests__/explore/selection-just-taken.test.tsx`                                                      |
+| Checkout's return link opens the refused plan's dialog with nothing picked, over a saved intent | `__tests__/explore/selection-just-taken.test.tsx`                                                      |
+| Every terminal refusal at Pay returns to the grid; contention stays                             | `__tests__/payments/checkout-choose-another-time.test.tsx`                                             |
+| Browser Back from sign-in reopens the review; the picked time on both auth pages                | `__tests__/explore/selection-just-taken.test.tsx`, `__tests__/navigation/auth-picked-time.vt.test.tsx` |
+| "Notify me", "Waiting" with a withdraw, the inline refusal, sign-in                             | `__tests__/growth/notify-toggle-wrappers.test.tsx`                                                     |
+| A pick's checkout URL, request body and trial body parse at their doors                         | `__tests__/booking/picked-time-contract.test.ts`                                                       |
+| The request door's refusal for an instant-booking expert                                        | `__tests__/booking-algorithm/consultant-request-gate.test.ts`                                          |
+| The route's 32-day window cap                                                                   | `__tests__/schedule/availability-grid-conditional-get.test.ts`                                         |
+| A plan card carries the plan's title and lists only the plan's own inclusions                   | `__tests__/explore/expert-pricing-inclusions.test.tsx`                                                 |
+| A sent request is confirmed in the dialog and the grid is read again                            | `__tests__/explore/selection-just-taken.test.tsx`                                                      |
 
 ## Deprecated & Superseded Approaches
 
+- **A guest's pick kept only in the sign-in link.** Browser Back from sign-in reopened the expert's page with the dialog closed and nothing picked, and sign-in said "your selection is saved" without naming it.
+- **Plans titled by their length** ("1 Hour (1)", "1 Hour (2)"), with the real title only in the line under it.
+- **A sent request confirmed only by a toast**, with the dialog back on the times and the requested one still shown free.
 - **Features asserted from a consultation's length.** A plan with no `whatsIncluded` was shown "Document verification", "1 on 1 call", "Extended chat facility" and "Priority support" by its number of hours, whether or not the expert offered them. The card now shows only what the plan lists.
 - **The dialog's own calendar and slot list** (`renderCalendar` in `ExpertProfileClient`, `day-state.ts`, `SlotList.tsx`, `slot-list-policy.ts`, a week read beside the month read). Replaced by `SingleTimePicker` over one month read.
 - **A contended time offered as a request on an instant-booking expert** (the "Request" tag and the second arm of `consultationCtaFor`). A held time is taken with "Notify me"; the request door refuses instant-booking experts.

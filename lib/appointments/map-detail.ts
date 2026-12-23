@@ -14,7 +14,11 @@ import type { TAppointment } from "@/types/appointment";
 import { bookingEntitlement } from "./presentation-input";
 import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
-import { classProgress, classTakesSessions } from "./class-progress";
+import {
+  classProgress,
+  classTakesSessions,
+  seatProgress,
+} from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
 import {
   REJOIN_GRACE_MS,
@@ -26,6 +30,7 @@ import {
   occurrencesOfAppointment,
 } from "./occurrences";
 import { normalizeStatus } from "./status";
+import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import {
@@ -143,22 +148,25 @@ export function mapAppointmentDetail(
   const isGroup =
     appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS";
-  // #1554 — progress counts LIVE rows, exactly as map-consultee's
-  // groupProgress does, so "2 of 10" reads the same on the list and here.
+  // Progress counts live rows, by the same rules as the list rows.
   const live = liveOccurrences(occurrences);
-  // A parked session is over but not done; a subscription's count is its entitlement below.
+  // A parked session is over but not done; a mentorship's count is its plan's below.
   const completed = live.filter(
     (s) => isOccurrenceOver(s, now) && !s.parked,
   ).length;
-  // #1766 — a subscription's programme is its frozen entitlement, so the
-  // count reads "0 of T" before allocation instead of vanishing at 0 rows.
   const entitlement = bookingEntitlement(appointment, now);
-  const subscriptionGroup = entitlement
-    ? { total: entitlement.total, completed: entitlement.completed }
-    : null;
+  const subscriptionGroup =
+    appointment.appointmentType === "MENTORSHIP"
+      ? planProgressOf({
+          subscription: appointment.mentorship,
+          status: facts.status,
+          appointments: all,
+          live,
+        })
+      : null;
 
-  // A host's class that can still take sessions counts against its plan; a
-  // learner's count, and a scoped roster's, stays the sessions that exist.
+  // A host's class that can still take sessions counts against its plan. A
+  // learner's counts the sessions their seat was sold, below.
   const liveSeats = appointment.participants.filter(
     (p) => p.role === "LEARNER",
   ).length;
@@ -273,7 +281,12 @@ export function mapAppointmentDetail(
               completed,
               scheduled: classPlan.scheduled,
             }
-          : { total: live.length, completed }))
+          : (seatProgress(
+              ownSeat?.sessionsSold,
+              appointment.occurrences,
+              live,
+              now,
+            ) ?? { total: live.length, completed })))
       : null,
     meta: appointment.trial
       ? trialMeta(

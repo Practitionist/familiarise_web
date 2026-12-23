@@ -19,6 +19,7 @@ import {
 import {
   assertRefundDoorOpen,
   assertTopUpOfPayment,
+  type RefundDoorRequest,
 } from "@/lib/backoffice/refund-eligibility";
 import {
   refundBookingPayment,
@@ -26,6 +27,15 @@ import {
 } from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
+import {
+  assertTypedConfirm,
+  typedConfirmShape,
+} from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
+import {
+  refundPurposeSchema,
+  type RefundPurposeChoice,
+} from "@/schemas/refund-purpose";
 
 /** 400 copy for a missing/malformed `idempotencyKey` (via withOpsAction). */
 const KEY_REQUIRED_COPY =
@@ -102,6 +112,9 @@ export const POST = withOpsAction(
     occurrenceId: z.string().min(1).optional(),
     /** A held top-up's row: the refund records that it pays this top-up (its event key). */
     paysTopUp: z.string().min(1).optional(),
+    /** What an amount refunded on a plan is for; required there, refused anywhere else. */
+    purpose: refundPurposeSchema.optional(),
+    ...typedConfirmShape,
   },
   {
     mode: "gateway",
@@ -123,13 +136,13 @@ export const POST = withOpsAction(
       const replay = await assertRefundDoorOpen(
         body.paymentId,
         dedupeKey,
-        replayAmount(body),
+        doorRequest(body),
       );
       if (priced?.replay && !replay) throw new RefundReplayExpiredError();
       const answered = (result: BookingRefundResult) => ({
         target: { kind: "Payment", id: body.paymentId },
         before: { tierOverridePct: body.tierOverridePct ?? null },
-        after: { ...result },
+        after: { ...result, purpose: body.purpose ?? null },
         response: { result },
       });
       let amountPaise: number | undefined;
@@ -147,6 +160,7 @@ export const POST = withOpsAction(
             await refundUnderKeyOr(err, dedupeKey, {
               paymentId: body.paymentId,
               amountPaise: replayAmount(body),
+              purpose: body.purpose,
             }),
           );
         }
@@ -174,6 +188,7 @@ export const POST = withOpsAction(
         // A partial ops refund is not a cancellation; one that returns the rest ends the seat.
         keepSeatIfPartial: true,
         settlesOwedByHand: true,
+        purpose: body.purpose,
         paysTopUp: body.paysTopUp,
         // A replay, whether pricing or the run saw it, may only answer the stored refund.
         replayOnly: priced?.replay === true || !!replay,
@@ -181,6 +196,7 @@ export const POST = withOpsAction(
         refundInFlightOr(err, dedupeKey, {
           paymentId: body.paymentId,
           amountPaise,
+          purpose: body.purpose,
         }),
       );
       return answered(result);
@@ -188,22 +204,57 @@ export const POST = withOpsAction(
   },
   {
     stepUp: true,
-    // A body naming both an amount and an override runs straight into the door's own refusal.
+    // A refund priced at or above the typed-confirm line carries REFUND, refused before any audit row.
     price: async (body) => {
-      // A refund the door would refuse is refused before it is priced.
-      const replay = await assertRefundDoorOpen(
-        body.paymentId,
-        issueDedupeKey(body),
-        replayAmount(body),
+      const priced = await priceIssue(body);
+      assertTypedConfirm(
+        body.confirm,
+        TYPED_CONFIRM_WORDS.refund,
+        typeof priced === "number" && needsTypedConfirm(priced),
       );
-      // A matching replay moves no money: the door answers the stored refund.
-      if (replay) return { amountPaise: 0, replay: true };
-      if (body.tierOverridePct === undefined) {
-        return body.amountPaise ?? refundablePaymentPaise(body.paymentId);
-      }
-      if (body.amountPaise !== undefined) return 0;
-      return (await ladderOverrideAmount(body.paymentId, body.tierOverridePct))
-        .amountPaise;
+      return priced;
     },
   },
 );
+
+/** The refund as the door checks it. */
+const doorRequest = (body: {
+  amountPaise?: number;
+  tierOverridePct?: number;
+  occurrenceId?: string;
+  paysTopUp?: string;
+  purpose?: RefundPurposeChoice;
+}): RefundDoorRequest => ({
+  amountPaise: replayAmount(body),
+  moneyOnly:
+    (body.amountPaise !== undefined || body.tierOverridePct !== undefined) &&
+    !body.occurrenceId &&
+    !body.paysTopUp,
+  purpose: body.purpose,
+});
+
+/** What the run may send; a body naming both an amount and an override runs into the door's own refusal. */
+async function priceIssue(body: {
+  paymentId: string;
+  idempotencyKey: string;
+  amountPaise?: number;
+  tierOverridePct?: number;
+  occurrenceId?: string;
+  paysTopUp?: string;
+  purpose?: RefundPurposeChoice;
+}): Promise<number | PricedRequest> {
+  // A refund the door would refuse is refused before it is priced.
+  const replay = await assertRefundDoorOpen(
+    body.paymentId,
+    issueDedupeKey(body),
+    doorRequest(body),
+  );
+  // A matching replay moves no money: the door answers the stored refund.
+  if (replay) return { amountPaise: 0, replay: true };
+  if (body.tierOverridePct === undefined) {
+    return body.amountPaise ?? refundablePaymentPaise(body.paymentId);
+  }
+  if (body.amountPaise !== undefined) return 0;
+  return (await ladderOverrideAmount(body.paymentId, body.tierOverridePct))
+    .amountPaise;
+}

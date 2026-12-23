@@ -68,7 +68,13 @@ const classUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
 const historyCreate = jest.fn().mockResolvedValue({});
 const participantCreateMany = jest.fn().mockResolvedValue({ count: 1 });
 const occurrenceFindMany = jest.fn().mockResolvedValue([]);
-const buyerConflictFindFirst = jest.fn().mockResolvedValue(null);
+/** The buyer's other bookings over the seat's sessions; none by default. */
+const buyerConflicts = jest.fn().mockResolvedValue([]);
+const BUSY_THROUGHOUT = [
+  {
+    occurrences: [{ startsAt: new Date(0), endsAt: new Date("2100-01-01") }],
+  },
+];
 const bookingUtilizationFindUnique = jest.fn().mockResolvedValue(null);
 const reverseCreditsForPayment = jest.fn();
 const notifyPaymentFailed = jest.fn();
@@ -87,10 +93,14 @@ const txStub = {
   },
   appointment: {
     findUnique: appointmentFindUnique,
-    findFirst: buyerConflictFindFirst,
+    findMany: buyerConflicts,
     update: jest.fn(),
   },
-  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: {
+    findUnique: jest
+      .fn<Promise<{ id: string } | null>, []>()
+      .mockResolvedValue(null),
+  },
   appointmentParticipant: {
     createMany: participantCreateMany,
     updateMany: participantUpdateMany,
@@ -106,6 +116,8 @@ const txStub = {
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
+    // Nobody else holds a place when a lapsed seat asks for one.
+    count: async () => 0,
     // A seat row always carries its sold list; these seats are sold no settled session.
     findFirst: async (args: unknown) => {
       const row = (await participantFindFirst(args)) as object | null;
@@ -175,12 +187,21 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...a),
 }));
 
+const stampOwedOrHeld = jest.fn();
+const driveRefundOwed = jest.fn();
+jest.mock("../../lib/payments/operations/refund-owed", () => ({
+  __esModule: true,
+  stampOwedOrHeld: (...a: unknown[]) => stampOwedOrHeld(...a),
+  driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...a),
+}));
+
 const getWebinarCapacity = jest.fn();
 const getClassCapacity = jest.fn();
 jest.mock("../../lib/events/capacity", () => ({
   __esModule: true,
   getWebinarCapacity: (...a: unknown[]) => getWebinarCapacity(...a),
   getClassCapacity: (...a: unknown[]) => getClassCapacity(...a),
+  effectiveMaxParticipants: () => 10,
 }));
 
 const recordSystemErrorSafe = jest.fn().mockResolvedValue(undefined);
@@ -238,6 +259,13 @@ import {
 import { resolvePaymentForEarnings } from "../../lib/payments/payouts";
 import prisma from "../../lib/prisma";
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
+import {
+  COHOST,
+  eventAppointment,
+  HOST,
+  occupancyDb,
+} from "../fixtures/draft-hold-world";
+import type { Row } from "../fixtures/mem-db";
 
 const markerRow = prisma.payment.findUnique as unknown as jest.Mock;
 const markerSettle = prisma.payment.updateMany as unknown as jest.Mock;
@@ -382,7 +410,7 @@ beforeEach(() => {
   });
   // An event still on sale: its sessions are ahead and the buyer is free.
   occurrenceFindMany.mockResolvedValue([session(24, 1), session(48, 2)]);
-  buyerConflictFindFirst.mockResolvedValue(null);
+  buyerConflicts.mockResolvedValue([]);
   buyerRowRead.mockResolvedValue([{ erasedAt: null }]);
   appointmentFindUnique.mockResolvedValue(liveWebinarAppointment());
   paymentFindUnique.mockResolvedValue(pendingSeatPayment());
@@ -660,17 +688,114 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
   });
 
   it("a buyer with another live booking at that time is refunded, not double-booked", async () => {
-    buyerConflictFindFirst.mockResolvedValue({ id: "appt-other" });
+    buyerConflicts.mockResolvedValue(BUSY_THROUGHOUT);
     expect(await confirm()).toEqual(released);
     expect(participantUpdateMany).toHaveBeenCalledWith(cancelledHeldSeat);
     // The buyer's own seat on this event is not a conflict with itself.
-    expect(buyerConflictFindFirst).toHaveBeenCalledWith(
+    expect(buyerConflicts).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           AND: expect.arrayContaining([{ NOT: { id: { in: [APPOINTMENT] } } }]),
         }),
       }),
     );
+  });
+
+  describe("a class buyer who is busy during one session", () => {
+    /** Session 1 is under way; the late joiner was sold sessions 2 and 3. */
+    const busyDuring = (busy: ReturnType<typeof session>) => {
+      appointmentFindUnique.mockResolvedValue(classAppointment);
+      classFindUnique.mockResolvedValue({
+        classPlan: {
+          pricePaise: 10000,
+          totalSessions: 3,
+          lateJoinUntilSession: 2,
+        },
+      });
+      occurrenceFindMany.mockResolvedValue([
+        session(-0.5, 1),
+        session(24, 2),
+        session(48, 3),
+      ]);
+      participantFindFirst.mockResolvedValue({
+        id: "part-1",
+        status: "CANCELLED",
+        paymentId: "pay-1",
+        sessionsSold: [2, 3],
+      });
+      buyerConflicts.mockImplementation(
+        occupancyDb(
+          [{ ...eventAppointment({ status: "SCHEDULED", sessions: [busy] }) }],
+          [],
+        ).appointment.findMany,
+      );
+      txStub.expertProfile.findUnique.mockResolvedValue({ id: HOST.profileId });
+    };
+    afterEach(() => txStub.expertProfile.findUnique.mockResolvedValue(null));
+
+    it("seats them when it is a session they never bought", async () => {
+      busyDuring(session(-0.5));
+      expect(await confirm()).toEqual({ capturedAfterTerminal: false });
+      expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    });
+
+    it("refunds them when it is a session they bought, in one calendar read", async () => {
+      buyerConflicts.mockClear();
+      busyDuring(session(48));
+      expect(await confirm()).toEqual(released);
+      expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+      expect(buyerConflicts).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("a buyer who is an expert, against a draft class's session at the seat's time", () => {
+    const seatSession = session(24);
+    /** The buyer reads as `who`; their calendar is the draft, answered by the conflict read's own where. */
+    const buyerIs = (who: typeof HOST, draftSession: Row = {}) => {
+      txStub.expertProfile.findUnique.mockResolvedValue({ id: who.profileId });
+      occurrenceFindMany.mockResolvedValue([seatSession]);
+      buyerConflicts.mockImplementation(
+        occupancyDb(
+          [
+            eventAppointment({
+              cohostProfileIds: [COHOST.profileId],
+              sessions: [
+                {
+                  startsAt: seatSession.startsAt,
+                  endsAt: seatSession.endsAt,
+                  ...draftSession,
+                },
+              ],
+            }),
+          ],
+          [],
+        ).appointment.findMany,
+      );
+    };
+    afterEach(() => txStub.expertProfile.findUnique.mockResolvedValue(null));
+
+    it.each([
+      ["hosts the draft", HOST],
+      ["is an accepted co-host of the draft", COHOST],
+    ])("refunds the seat when the buyer %s", async (_who, who) => {
+      buyerIs(who);
+      expect(await confirm()).toEqual(released);
+      expect(participantUpdateMany).toHaveBeenCalledWith(cancelledHeldSeat);
+      expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+    });
+
+    it("confirms the seat when the draft's session is tentative", async () => {
+      buyerIs(HOST, { isTentative: true });
+      expect(await confirm()).toEqual({ capturedAfterTerminal: false });
+      expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    });
+
+    it("confirms the seat when the draft's session is at another time", async () => {
+      const later = session(72);
+      buyerIs(HOST, { startsAt: later.startsAt, endsAt: later.endsAt });
+      expect(await confirm()).toEqual({ capturedAfterTerminal: false });
+      expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    });
   });
 
   it("a buyer erased since checkout is not seated: the HELD seat is released, the capture refunded, and no earning is reached", async () => {
@@ -848,10 +973,139 @@ describe("a capture the gateway took while the seat's hold was live", () => {
 
   it("still refunds in full when the buyer has another live booking at that time", async () => {
     paidBeforeTheStart();
-    buyerConflictFindFirst.mockResolvedValue({ id: "appt-other" });
+    buyerConflicts.mockResolvedValue(BUSY_THROUGHOUT);
 
     expect(await confirmPaidInsideHold()).toEqual(released);
     expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+  });
+});
+
+/** Session 1 is over, session 2 began 10 minutes ago and sessions 3 and 4 are ahead; the seat was sold 2 to 4 and its hold lapsed 5 minutes ago. */
+describe("a class payment taken after its hold lapsed", () => {
+  const MIN_MS = 60_000;
+  const promoted = expect.objectContaining({ data: { status: "CONFIRMED" } });
+  const minutesAgo = (n: number) => new Date(Date.now() - n * MIN_MS);
+  const sessions = () =>
+    [session(-3, 1), session(-1 / 6, 2), session(24, 3), session(48, 4)].map(
+      (s) => ({ ...s, id: `occ-${s.ordinal}` }),
+    );
+  const seatSold = (sessionsSold: number[]) =>
+    participantFindFirst.mockResolvedValue({
+      id: "part-1",
+      status: "CANCELLED",
+      paymentId: "pay-1",
+      sessionsSold,
+    });
+  beforeEach(() => {
+    stampOwedOrHeld.mockResolvedValue(null);
+    appointmentFindUnique.mockResolvedValue({
+      id: APPOINTMENT,
+      consultation: null,
+      mentorship: null,
+      webinar: null,
+      class: { id: "class-1" },
+    });
+    classFindUnique.mockResolvedValue({
+      status: "SCHEDULED",
+      classPlan: {
+        pricePaise: 10000,
+        totalSessions: 4,
+        lateJoinUntilSession: 4,
+        maxParticipants: 10,
+      },
+    });
+    occurrenceFindMany.mockImplementation(async () => sessions());
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({ expiresAt: minutesAgo(5), amountPaise: 9000 }),
+    );
+    seatSold([2, 3, 4]);
+  });
+  afterEach(() => occurrenceFindMany.mockReset());
+
+  const capture = (paidAt?: Date) =>
+    handlePaymentSuccess(
+      "order-1",
+      CLASS_METADATA as unknown as Record<string, string>,
+      9000,
+      "pay_gw_1",
+      paidAt
+        ? { captureTime: { kind: "signed_event", at: paidAt } }
+        : undefined,
+    );
+  const owedForSession2 = {
+    paymentId: "pay-1",
+    amountPaise: 3000,
+    key: "occ:occ-2:pay:pay-1",
+    reason: "class session 2 had started before the payment",
+  };
+
+  it("keeps the seat and owes only the share of the session that had started, in the capture's transaction", async () => {
+    expect(await capture(minutesAgo(1))).toBe("confirmed");
+
+    expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    expect(stampOwedOrHeld).toHaveBeenCalledTimes(1);
+    expect(stampOwedOrHeld).toHaveBeenCalledWith(txStub, owedForSession2);
+    // Sent once the capture committed; a failure is left to the owed-refund sweep.
+    expect(driveRefundOwed).toHaveBeenCalledTimes(1);
+    expect(driveRefundOwed).toHaveBeenCalledWith(owedForSession2);
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+    expect(refundPayment).not.toHaveBeenCalled();
+  });
+
+  it("owes nothing when the money was taken inside the hold, although session 2 had started", async () => {
+    expect(await capture(minutesAgo(6))).toBe("confirmed");
+
+    expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+    expect(driveRefundOwed).not.toHaveBeenCalled();
+  });
+
+  it("owes nothing when session 2 started only after the money was taken", async () => {
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({ expiresAt: minutesAgo(20), amountPaise: 9000 }),
+    );
+
+    expect(await capture(minutesAgo(12))).toBe("confirmed");
+
+    expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+  });
+
+  it("releases the seat and refunds in full when every session it was sold had started", async () => {
+    seatSold([2]);
+
+    await capture(minutesAgo(1));
+
+    expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+    expect(refundBookingPayment).toHaveBeenCalledTimes(1);
+    expect(refundBookingPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ dedupeKey: "capture-unseated:pay-1" }),
+    );
+  });
+
+  it("seats a buyer who is busy only during the session it returns", async () => {
+    await capture(minutesAgo(1));
+
+    const windows = JSON.stringify(buyerConflicts.mock.calls);
+    const [, second, third] = sessions();
+    expect(windows).toContain(third.endsAt.toISOString().slice(0, 16));
+    expect(windows).not.toContain(second.endsAt.toISOString().slice(0, 16));
+  });
+
+  it("a second delivery of the same capture owes nothing again", async () => {
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({
+        paymentStatus: "SUCCEEDED",
+        expiresAt: minutesAgo(5),
+        amountPaise: 9000,
+      }),
+    );
+
+    await capture(minutesAgo(1));
+
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+    expect(driveRefundOwed).not.toHaveBeenCalled();
   });
 });
 

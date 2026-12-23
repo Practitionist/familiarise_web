@@ -41,6 +41,9 @@ import {
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+
+const NOT_ADDRESSED_TO_YOU = "This invitation is not addressed to you";
 
 export async function POST(req: NextRequest) {
   const auth = await requireApiAuth();
@@ -88,12 +91,9 @@ export async function POST(req: NextRequest) {
     auth.session.user.emailVerified !== true ||
     inv.email.toLowerCase() !== auth.session.user.email.toLowerCase()
   ) {
-    return NextResponse.json(
-      { error: "This invitation is not addressed to you" },
-      { status: 403 },
-    );
+    return NextResponse.json({ error: NOT_ADDRESSED_TO_YOU }, { status: 403 });
   }
-  if (inv.expiresAt.getTime() < Date.now()) {
+  if (inv.expiresAt.getTime() <= Date.now()) {
     return NextResponse.json(
       { error: "Invitation has expired" },
       { status: 410 },
@@ -214,10 +214,20 @@ export async function POST(req: NextRequest) {
 
   async function runAcceptTx() {
     return prisma.$transaction(async (tx) => {
-      // Atomic claim — only the first concurrent accept wins. Follow-up
-      // retries get count=0 and fall into the 409 branch below.
+      // The session was checked before this transaction; an account erased since holds no address to match.
+      if (!(await lockUnerasedUserTx(tx, userId, "key"))) {
+        throw Object.assign(new Error(NOT_ADDRESSED_TO_YOU), {
+          httpStatus: 403,
+        });
+      }
+      // Atomic claim: the first concurrent accept wins, and a link that ran
+      // out or was replaced since the read above is refused.
       const claim = await tx.invitation.updateMany({
-        where: { id: inv.id, status: "PENDING" },
+        where: {
+          id: inv.id,
+          status: "PENDING",
+          expiresAt: { gt: new Date() },
+        },
         data: { status: "ACCEPTED", userId },
       });
       if (claim.count === 0) {

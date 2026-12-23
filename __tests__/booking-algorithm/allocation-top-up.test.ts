@@ -170,13 +170,17 @@ function makeNoDeleteTx() {
             }),
         ),
     },
+    appointmentWaitlist: { findFirst: async () => null },
     appointmentParticipant: {
       createMany: jest.fn().mockResolvedValue({ count: 2 }),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       // #1554 — the top-up reads the surviving seats off the roster.
       findMany: jest.fn().mockResolvedValue([{ userId: "consultee-1" }]),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    bookingStatusHistory: {
+      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     appointmentOccurrence: {
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),

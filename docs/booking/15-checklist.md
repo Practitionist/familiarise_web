@@ -106,7 +106,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 - [ ] Calendar renders overnight slots correctly (split across two days if needed)
 - [ ] Main UI save paths (onboarding + settings) create single overnight weekly records (not split at midnight)
 - [ ] Frontend validator (`isValidTimeRange`, `validateTimeSlot` in `utils/scheduling-engine/interval-validation.ts`) accepts overnight slots
-- [ ] Timezone handling uses `minuteUtcToDate()` for weekly slot display
+- [ ] The hours editor reads weekly rows from their local columns (`weeklyRowsToSlots`) and names the zone of each arm
 - [ ] Slot selection UI prevents selecting past slots
 - [ ] The availability grid polls every 60 seconds while its tab is visible (`lib/scheduling/availabilityPolling.ts`) so a slot someone else just booked stops reading as free; the post-allocation refetch requests `cache: "no-store"` so the consultant sees the slots they just booked
 - [ ] Loading states shown during slot fetch operations
@@ -132,7 +132,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 - [ ] A transition that matches zero rows throws `IllegalTransitionError`, mapped to a 4xx — it must never be swallowed or retried as if it were a transient failure
 - [ ] Cancellation soft-cancels: `Appointment`/`AppointmentOccurrence` rows are never deleted for a booking a `Payment` row points at. Slots move to `completionStatus: "CANCELLED"`; the slot is freed by status alone
 - [ ] Reschedule marks the slots it is replacing `isTentative: true` with `completionStatus: "RESCHEDULED"` (guarded by `SLOT_RESCHEDULABLE_FROM`, so a COMPLETED or CANCELLED slot can never be resurrected), then re-confirms them in place — it does not delete and recreate `AppointmentOccurrence` rows for a swap
-- [ ] The allocator (`commit/release-tentative.ts`) may `deleteMany` a released slot only when it is still tentative, `RESCHEDULED` and live (the occurrence delete's own WHERE clause), and may `deleteMany` the then-empty appointment shell only when the delete's own WHERE clause re-checks `payment: { none: {} }` at write time, because a checkout's `Payment` row can commit between an earlier read and the delete
+- [ ] The allocator (`commit/release-tentative.ts`) may `deleteMany` a released slot only when it is still tentative, `RESCHEDULED` and live (the occurrence delete's own WHERE clause), and never deletes the emptied appointment: the replacement sessions are written on the same row
 - [ ] The 24-hour reschedule restriction (`MINIMUM_HOURS_BEFORE_RESCHEDULE`) is enforced against every slot being rescheduled, not just the first
 - [ ] Cron jobs transition state through the same helpers as the request-path code: auto-complete of past appointments, expiry of stale pending requests, and trial completion (trials auto-complete via the hourly `auto-complete-appointments` job, not a dedicated trial-completion route)
 
@@ -206,6 +206,6 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 | Frontend selection/validation | `lib/scheduling/intervalSelectionValidation.ts`, `lib/scheduling/allocationAlgorithms.ts` (manual/requested pre-submission only), `lib/scheduling/availabilityPolling.ts` |
 | Stream cleanup                | `actions/stream/chat/event-channel.action.ts`                                                                                                                             |
 | Appointments page             | `app/dashboard/consultant/[consultantId]/(features)/appointments/page.tsx`                                                                                                |
-| Onboarding                    | `app/form/onboarding/components/ConsultantPreferredScheduleForm.tsx`                                                                                                      |
+| Onboarding                    | `app/form/onboarding/components/ConsultantAvailabilityStep.tsx`                                                                                                           |
 
 See `docs/booking/README.md` for the full source map and `docs/booking/00-architecture-decisions.md` / `docs/booking/05-troubleshooting-and-changelog.md` for the history behind these rules.

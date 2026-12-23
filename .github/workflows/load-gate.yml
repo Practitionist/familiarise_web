@@ -101,6 +101,7 @@ jobs:
       EVENT_ID: ${{ vars.LOAD_GATE_EVENT_ID }}
       EVENT_PLAN_ID: ${{ vars.LOAD_GATE_EVENT_PLAN_ID }}
       EVENT_TYPE: ${{ vars.LOAD_GATE_EVENT_TYPE }}
+      CLASS_SESSIONS_SHOWN: ${{ vars.LOAD_GATE_CLASS_SESSIONS_SHOWN }}
       EVENT_CAPACITY: ${{ vars.LOAD_GATE_EVENT_CAPACITY }}
       EVENT_EXCLUDE_USER_IDS: ${{ vars.LOAD_GATE_EVENT_EXCLUDE_USER_IDS }}
       HOT_CONSULTANT_ID: ${{ vars.LOAD_GATE_HOT_CONSULTANT_ID }}
@@ -195,7 +196,7 @@ jobs:
         # The storm, the integrity check and the cleanup are three separate k6
         # processes, and each would otherwise derive "04:00 UTC tomorrow" for
         # itself. A run that crosses midnight UTC therefore books into one day's
-        # window and cleans the next one, leaving production rows behind. The
+        # window and cleans the next one, leaving rows behind. The
         # window is resolved ONCE here and handed to all three as a step-level
         # env var, which beats the job-level default.
         run: |
@@ -242,7 +243,7 @@ jobs:
       - name: Clean up what the run created
         id: cleanup
         if: always() && !inputs.skip_cleanup
-        # The rows are real and the database is shared. This is not optional.
+        # The rows are real and other people use the database. This is not optional.
         env:
           WINDOW_START: ${{ steps.window.outputs.value }}
         run: |

@@ -29,6 +29,7 @@ const BOOKING_KIND: Record<AppointmentsType, string> = {
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
+  EXTRA_SESSION: "Extra session",
 };
 
 function MemberCell({ member }: Readonly<{ member: OrgMemberRow }>) {

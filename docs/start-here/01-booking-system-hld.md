@@ -164,7 +164,7 @@ Nothing is placed on a calendar unless a person clicks. Two things keep a plan m
 - **One tap.** The reminder opens the allocate page, where "Auto-schedule this week" runs one auto allocation for the open week. No background job places a week: the hourly `reconcile-occurrence-availability` sweep only clears stale tentative flags, detects double bookings and reports appointments with no live seat. Each allocation records how its batch was placed (`schedule:auto`, `schedule:by-hand` or `schedule:reschedule`) as the `reason` on its history row (`lib/booking/allocation/schedule-choice.ts`); the timeline shows it in words, and nothing else reads it.
 - **The phone.** The allocate page on a phone offers "Auto-schedule this week", one auto allocation (a top-up for a plan that already has sessions); the desktop Auto button reads the same for a plan.
 
-The consultee's cycle-done notice says "Your latest {plan} sessions are done" and claims no week number, because it can fire while a session of that week is still unplaced. The booking card reads "Week done · the next 3 to be scheduled." for either side, only while a week is open to place into. A plan that ended with sessions never delivered reads "Plan ended · N sessions were not held.", plus the plan-end refund once it is stored ("₹X refunded.").
+The consultee's cycle notice says "{plan} is ready for its next sessions: {consultant} can now schedule your next N sessions" and claims neither that a session was delivered nor a week number, because it can fire on a parking verdict while the last session is still unverified, and while a session of that week is still unplaced. The booking card reads "Week done. Schedule the next 3." to the expert and "Week done. {consultant} is placing the next 3." to the learner, only while a week is open to place into. The words "Week done." need a session held in that plan week or the one before it (`weekHeld` in `entitlementSummary`): after a week whose sessions were all returned or dropped the line starts at "Schedule the next 3." A plan that ended with sessions never delivered reads "Plan ended · N sessions were not held.", plus the plan-end refund once it is stored ("₹X refunded.").
 
 ## 4. Concurrency layers
 
@@ -475,14 +475,15 @@ A platform-wide outage leaves no presence evidence, so without help it could be 
 
 What each product's learner gets is a property of the sweep (`lib/booking/platform-incidents.ts`, `scripts/appointments/settle-platform-incidents.ts`):
 
-| Product      | Remedy                                                                                                          |
-| ------------ | --------------------------------------------------------------------------------------------------------------- |
-| Consultation | Full refund of the remaining balance 48 hours after the void.                                                   |
-| Paid trial   | Full refund 48 hours after the void; the trial is cancelled in the same commit, which frees the expert pair.    |
-| Free trial   | The trial is cancelled straight away, which frees the pair so the learner can ask again.                        |
-| Subscription | The session returns to the allowance and the plan end moves seven days later, straight away.                    |
-| Webinar      | Full refund of the seat straight away.                                                                          |
-| Class        | Nothing beyond the void: the existing 14-day make-up window, then a one-unit refund, or the exit right applies. |
+| Product                                   | Remedy                                                                                                          |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Consultation                              | Full refund of the remaining balance 48 hours after the void.                                                   |
+| Paid trial                                | Full refund 48 hours after the void; the trial is cancelled in the same commit, which frees the expert pair.    |
+| Free trial                                | The trial is cancelled straight away, which frees the pair so the learner can ask again.                        |
+| Mentorship                                | The session returns to the allowance and the plan end moves seven days later, straight away.                    |
+| Mentorship that can no longer be extended | The session's share of the price is refunded straight away.                                                     |
+| Webinar                                   | Full refund of the seat straight away.                                                                          |
+| Class                                     | Nothing beyond the void: the existing 14-day make-up window, then a one-unit refund, or the exit right applies. |
 
 The free-rebook offer within 48 hours for a voided one-to-one session is landing next (W1-b2); until then the learner's choice is the refund. A re-run door for a voided webinar is tracked in #2185.
 

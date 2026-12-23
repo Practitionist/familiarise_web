@@ -13,6 +13,7 @@ import {
   AllocationConflictError,
   AllocationError,
   AllocationIdempotencyMismatchError,
+  CohostOutsideHoursError,
   PickedTimesBookedError,
   SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
@@ -24,6 +25,7 @@ import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import {
   classifyError,
+  isLearnerCalendarBusy,
   isModeledOutcome,
 } from "@/lib/booking/allocation/classify";
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
@@ -109,7 +111,8 @@ export async function allocate(
           }
         : {}),
       ...(error instanceof SlotsTakenError ||
-      error instanceof PickedTimesBookedError
+      error instanceof PickedTimesBookedError ||
+      error instanceof CohostOutsideHoursError
         ? { takenSlotStarts: error.takenSlotStarts }
         : {}),
       ...(error instanceof AllocationRaceError
@@ -119,9 +122,9 @@ export async function allocate(
   }
   // The mode committed or returned its own refusal: every step below isolates
   // its own failure, so the result is returned whatever a notice step does.
-  const { stagedNotices, overageNotice, ...result } = placed;
-  // The bells and any first-placement confirmation were staged in the write
-  // transaction; only the attempt runs after commit, and the relay delivers a miss.
+  const { stagedNotices, overageNotice, datesSet, ...result } = placed;
+  // The bells, any first-placement confirmation and a plan's started email were staged in
+  // the write transaction; only the attempt runs after commit, and the relay delivers a miss.
   const bells = (stagedNotices?.bells ?? []).filter(
     (row): row is StagedTrigger => Boolean(row),
   );
@@ -132,7 +135,7 @@ export async function allocate(
   }
   if (stagedNotices?.emails?.length) {
     try {
-      // Loaded on demand: only a first placement stages an email.
+      // Loaded on demand: only a first placement or a plan's first approval stages an email.
       const { flushNotificationsAfter } =
         await import("@/lib/novu/stage-then-attempt");
       await flushNotificationsAfter(
@@ -144,6 +147,19 @@ export async function allocate(
       reportSentryError(noticeErr, {
         subsystem: "scheduling",
         op: "allocate.notices",
+        level: "warning",
+      });
+    }
+  }
+  if (datesSet?.email) {
+    try {
+      const { finishSeatOpenedNotices } =
+        await import("@/lib/booking/event-waitlist");
+      await finishSeatOpenedNotices(datesSet);
+    } catch (noticeErr) {
+      reportSentryError(noticeErr, {
+        subsystem: "scheduling",
+        op: "allocate.dates-set",
         level: "warning",
       });
     }
@@ -210,7 +226,9 @@ function allocationFailureCopy(
   }
   switch (errorCode) {
     case "LOCK_CONTENTION":
-      return "Another change to this booking is in progress. Please try again in a moment.";
+      return isLearnerCalendarBusy(error)
+        ? "The learner's calendar is being updated by another booking. Please try again in a moment."
+        : "Another change to this booking is in progress. Please try again in a moment.";
     case "BOOKING_LOCK_UNAVAILABLE":
       return "Booking is briefly unavailable. Please try again in a minute.";
     case "ILLEGAL_TRANSITION":
@@ -308,6 +326,7 @@ export async function dispatch(
     actorUserId: request.actorUserId,
     checkOnly: request.checkOnly,
     deadline: request.deadline,
+    viewer: request.viewer,
     historyReason: scheduleReason({
       mode:
         request.mode === "auto" || request.mode === "manual"

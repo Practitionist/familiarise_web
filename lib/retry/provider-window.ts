@@ -30,14 +30,38 @@ export interface FirstAttemptTable {
   }): Promise<{ count: number }>;
 }
 
-/** Call immediately before the provider request; only the first call sets the anchor. */
+/**
+ * Call immediately before the provider request; only the first call sets the
+ * anchor. True when this call set it, so a definite refusal can clear it again.
+ */
 export async function stampFirstAttempt(
   table: FirstAttemptTable,
   id: string,
   at: Date,
-): Promise<void> {
-  await table.updateMany({
+): Promise<boolean> {
+  const { count } = await table.updateMany({
     where: { id, firstAttemptAt: null },
     data: { firstAttemptAt: at },
+  });
+  return count > 0;
+}
+
+/** The write that clears an anchor; `emailOutbox` and `emailBatchOutbox` both satisfy it. */
+export interface AnchorTable extends FirstAttemptTable {
+  updateMany(args: {
+    where: { id: string; firstAttemptAt: Date | null };
+    data: { firstAttemptAt: Date | null };
+  }): Promise<{ count: number }>;
+}
+
+/** Clears only the anchor written at `at`: an attempt that made no call undoes its own stamp. */
+export async function clearFirstAttempt(
+  table: AnchorTable,
+  id: string,
+  at: Date,
+): Promise<void> {
+  await table.updateMany({
+    where: { id, firstAttemptAt: at },
+    data: { firstAttemptAt: null },
   });
 }

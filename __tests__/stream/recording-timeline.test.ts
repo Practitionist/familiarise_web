@@ -28,6 +28,7 @@ function slot(
     state === "recorded" || state === "catch_up" || state === "shared";
   return {
     ordinal,
+    number: ordinal,
     title: `Session ${ordinal}`,
     startsAt: `2026-10-0${ordinal}T10:00:00.000Z`,
     state,
@@ -104,7 +105,7 @@ describe("recordings timeline", () => {
           removers: ["org", "expert"],
         }),
         slot(9, "cancelled"),
-        slot(4, "processing"),
+        slot(4, "preparing"),
         slot(5, "expired"),
         slot(6, "before_you_joined"),
         slot(7, "upcoming"),

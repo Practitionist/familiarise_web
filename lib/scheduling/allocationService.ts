@@ -19,6 +19,8 @@ export interface OverlappingAppointmentMeta {
   type: string;
   title: string;
   with?: string;
+  /** The host's own webinar or class that is not published yet. */
+  draft?: boolean;
 }
 
 /** Shape of a raw availability slot returned from the availability-with-allocation API */
@@ -112,6 +114,8 @@ export interface AllocationRequest {
    * a consultee cannot assert times outside someone else's schedule.
    */
   override?: boolean;
+  /** The zone the page shows times in, for a refusal that names one. */
+  displayZone?: string;
 }
 
 /** What the allocate endpoints actually return in `data`: the created (or
@@ -162,6 +166,8 @@ export interface AllocationCallOptions {
   topUp?: boolean;
   /** The consultant explicitly accepting the stored times as-is. */
   override?: boolean;
+  /** The zone the page shows times in, for a refusal that names one. */
+  displayZone?: string;
 }
 
 export interface ValidationResponse {
@@ -475,6 +481,7 @@ export class AllocationService {
       allowPartial: allocationOptions?.allowPartial,
       topUp: allocationOptions?.topUp,
       override: allocationOptions?.override,
+      displayZone: allocationOptions?.displayZone,
     };
 
     const paths = {

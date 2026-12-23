@@ -28,7 +28,7 @@
 // One target per invocation would make every request measure the full path, but
 // a six-minute mutation ramp issues well over a thousand of them, and each one
 // needs a pre-created, still-cancellable appointment on a real calendar in the
-// shared production database. Sizing the list to the ramp is the fixture cost
+// target's database. Sizing the list to the ramp is the fixture cost
 // that buys the stronger measurement; size it as far as the fixtures allow.
 //
 // Standalone:

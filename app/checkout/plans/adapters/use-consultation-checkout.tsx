@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { isSlotStillOffered } from "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
@@ -26,10 +27,12 @@ import {
   MINIMUM_BOOKING_LEAD_TIME_MINUTES,
   MINIMUM_BOOKING_LEAD_TIME_MS,
 } from "@/lib/payments/constants";
+import { payPagePath } from "@/lib/payments/pay-link-href";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
   consultationSearchParamsSchema,
+  createCheckoutData,
   type ConsultationSearchParams,
 } from "@/schemas/checkout";
 
@@ -41,6 +44,7 @@ import {
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
+import { readOwnOpenOrder } from "../useOwnOpenOrderCredits";
 import { reportPaymentsError, type CheckoutApiError } from "../utils";
 import {
   loadErrorMessage,
@@ -48,6 +52,7 @@ import {
   planLoadError,
   searchParamsKey,
 } from "./shared";
+import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
 type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
@@ -248,6 +253,24 @@ export function useConsultationCheckout(
     }
   }, [checkoutPlanQuery.data?.slotFailed, toast]);
 
+  const checkoutPlanFields = useMemo(
+    () =>
+      validatedSearchParams
+        ? {
+            appointmentType: "CONSULTATION" as const,
+            planId,
+            startsAt: validatedSearchParams.startsAt,
+            endsAt: validatedSearchParams.endsAt,
+            availabilityWindowWeeklyId:
+              validatedSearchParams.availabilityWindowWeeklyId,
+            availabilityWindowCustomId:
+              validatedSearchParams.availabilityWindowCustomId,
+            notes: validatedSearchParams.notes,
+          }
+        : null,
+    [validatedSearchParams, planId],
+  );
+
   const chooseAnotherTime = useChooseAnotherTime(consultantProfileId, planId);
   // A time that can never be bought as picked (taken, too soon, off the grid) sends the
   // buyer back to the plan's refreshed grid; contention and payment failures toast in place.
@@ -268,7 +291,8 @@ export function useConsultationCheckout(
 
   // The checkout page can be reached from a stale grid, so it re-asks the grid once before Pay.
   // The buyer's own open hold on this window reads as taken there, so any tab of a browser that
-  // already started payment skips it until that hold lapses, leaving it to checkout's resume path.
+  // already started payment skips it until that hold lapses, leaving it to checkout's resume path;
+  // any other browser asks whose hold it is and goes to the buyer's own open payment.
   const holdMarkerKey = `checkout-hold:${planId}:${validatedSearchParams?.startsAt ?? ""}`;
   const slotOfferedQuery = useQuery({
     queryKey: [
@@ -284,23 +308,49 @@ export function useConsultationCheckout(
     refetchOnMount: "always",
     retry: false,
     refetchOnWindowFocus: false,
-    queryFn: () =>
-      holdMarkerLive(holdMarkerKey) ||
-      !consultantProfileId ||
-      !validatedSearchParams
-        ? Promise.resolve(true)
-        : isSlotStillOffered(
-            consultantProfileId,
-            new Date(validatedSearchParams.startsAt),
-            new Date(validatedSearchParams.endsAt),
-          ),
+    queryFn: async () => {
+      const free = { offered: true, ownPaymentId: null };
+      if (
+        holdMarkerLive(holdMarkerKey) ||
+        !consultantProfileId ||
+        !checkoutPlanFields
+      ) {
+        return free;
+      }
+      const { startsAt, endsAt } = checkoutPlanFields;
+      if (
+        await isSlotStillOffered(
+          consultantProfileId,
+          new Date(startsAt),
+          new Date(endsAt),
+        )
+      ) {
+        return free;
+      }
+      const own = await readOwnOpenOrder(
+        createCheckoutData({
+          ...checkoutPlanFields,
+          paymentGateway: "RAZORPAY",
+        }),
+      ).catch(() => null);
+      return { offered: false, ownPaymentId: own?.paymentId ?? null };
+    },
   });
-  const slotNoLongerOffered = slotOfferedQuery.data === false;
+  const slotNoLongerOffered = slotOfferedQuery.data?.offered === false;
+  const ownPaymentId = slotOfferedQuery.data?.ownPaymentId;
+  const router = useRouter();
   useEffect(() => {
-    if (slotNoLongerOffered) {
-      chooseAnotherTime({ title: SLOT_NO_LONGER_OFFERED_MESSAGE });
+    if (!slotNoLongerOffered) return;
+    if (ownPaymentId) {
+      toast({
+        title: "You're already holding this time",
+        description: "Finish this payment to keep it.",
+      });
+      router.replace(payPagePath(ownPaymentId));
+      return;
     }
-  }, [slotNoLongerOffered, chooseAnotherTime]);
+    chooseAnotherTime({ title: SLOT_NO_LONGER_OFFERED_MESSAGE });
+  }, [slotNoLongerOffered, ownPaymentId, chooseAnotherTime, router, toast]);
 
   // Periodic staleness check: warn the buyer if their slot is about to expire.
   useEffect(() => {
@@ -340,24 +390,6 @@ export function useConsultationCheckout(
     return true;
   }, [holdMarkerKey]);
 
-  const checkoutPlanFields = useMemo(
-    () =>
-      validatedSearchParams
-        ? {
-            appointmentType: "CONSULTATION" as const,
-            planId,
-            startsAt: validatedSearchParams.startsAt,
-            endsAt: validatedSearchParams.endsAt,
-            availabilityWindowWeeklyId:
-              validatedSearchParams.availabilityWindowWeeklyId,
-            availabilityWindowCustomId:
-              validatedSearchParams.availabilityWindowCustomId,
-            notes: validatedSearchParams.notes,
-          }
-        : null,
-    [validatedSearchParams, planId],
-  );
-
   const slotGoneMessage =
     slotPassedError ?? (slotTooSoon ? SLOT_TOO_SOON_ON_LOAD : null);
 
@@ -395,7 +427,12 @@ export function useConsultationCheckout(
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Time">
           {validatedSearchParams
-            ? `${formatInViewerZone(validatedSearchParams.startsAt, viewer.zone, "h:mm a")} - ${formatInViewerZone(validatedSearchParams.endsAt, viewer.zone, "h:mm a")} (${zoneLabel(validatedSearchParams.startsAt, viewer.zone)})`
+            ? timeRange(
+                new Date(validatedSearchParams.startsAt),
+                new Date(validatedSearchParams.endsAt),
+                viewer.zone,
+                { named: true },
+              )
             : "—"}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Duration">

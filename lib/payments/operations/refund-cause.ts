@@ -3,14 +3,62 @@ import type {
   RequiredOverride,
 } from "@/lib/notifications/required-notices";
 
-/** Refund reasons keep the cancellation cause, which every later refund notice reads back. */
-export type CancelSide = "consultant" | "consultee" | "staff";
+/**
+ * Refund reasons keep the cancellation cause, which every later refund notice reads back.
+ * `organisation` is the one that owns the plan, cancelling for the host's side.
+ */
+export type CancelSide = "consultant" | "consultee" | "organisation" | "staff";
 
+const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
+
+/** Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can be told apart. */
 export function cancelRefundReason(
   refundPct: number,
   side: CancelSide,
+  outage?: { sessions: number; refundPaise: number },
 ): string {
-  return `cancellation (${refundPct}% per booking-time policy, ${side}-initiated)`;
+  const named =
+    outage && outage.sessions > 0
+      ? `, ₹${(outage.refundPaise / 100).toFixed(2)} with ${outage.sessions} lost to a platform problem in full`
+      : "";
+  return `cancellation (${refundPct}% per booking-time policy${named}, ${side}-initiated)`;
+}
+
+const OUTAGE_REFUND =
+  /^cancellation \(.*, ₹(\d+\.\d{2}) with (\d+) lost to a platform problem in full, /;
+
+/**
+ * The sentence a refund's bell, receipt and cancellation email add for the
+ * sessions a platform problem took, read back from its reason. Only a payment
+ * of the whole refund the reason names returns them in full; a smaller one (a
+ * hand refund in parts, a balance or a dispute that left less) says nothing.
+ */
+export function outageRefundNote(
+  reason: string | null | undefined,
+  paidPaise: number,
+): string | undefined {
+  const [, rupees, count] = OUTAGE_REFUND.exec(reason ?? "") ?? [];
+  if (!rupees || paidPaise < Math.round(Number(rupees) * 100)) return undefined;
+  const sessions = Number(count);
+  return `It includes ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
+}
+
+const LATE_STARTED_SESSION =
+  /^class session (\d+) had started before the payment$/;
+
+/** The reason of a late class payment's refund for one sold session that had started before the money was taken. */
+export const lateStartedSessionReason = (ordinal: number): string =>
+  `class session ${ordinal} had started before the payment`;
+
+/** The sentence a refund's bell and receipt add to say what the money is for, read back from its reason. */
+export function refundNote(
+  reason: string | null | undefined,
+  paidPaise: number,
+): string | undefined {
+  const session = LATE_STARTED_SESSION.exec(reason ?? "")?.[1];
+  return session
+    ? `Session ${session} had already started when your payment went through, so we returned its share. You keep your seat for the rest of the class.`
+    : outageRefundNote(reason, paidPaise);
 }
 
 /** A credit-funded 1:1 cancel restores the credit in full whatever the tier. */
@@ -80,7 +128,7 @@ export function refundNoticeKind(
     reason.startsWith("cancellation (") ||
     reason.startsWith("trial cancellation (")
   ) {
-    if (reason.endsWith(", consultant-initiated)")) {
+    if (HOST_SIDE_CANCEL.test(reason)) {
       return "REFUND_FROM_HOST_CANCEL";
     }
     if (reason.endsWith(", staff-initiated)")) {
@@ -115,10 +163,12 @@ export function refundNoticeKind(
  * owed refund announces that refund's cause; any other refund, its own reason.
  */
 export function noticeReason(
-  settledOwed: { reason: string } | null | undefined,
+  settledOwed: { reason: string; settledPaise: number } | null | undefined,
   reason: string | null | undefined,
 ): string | null | undefined {
-  return settledOwed && refundNoticeKind(settledOwed.reason) !== null
+  return settledOwed &&
+    (refundNoticeKind(settledOwed.reason) !== null ||
+      outageRefundNote(settledOwed.reason, settledOwed.settledPaise))
     ? settledOwed.reason
     : reason;
 }

@@ -197,3 +197,92 @@ describe("a leave with no quote loaded confirms nothing", () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 });
+
+describe("a cancel with no quote loaded", () => {
+  const answers = (...bodies: { status: number; body: unknown }[]) => {
+    const fetchMock = jest.fn();
+    for (const { status, body } of bodies) {
+      fetchMock.mockResolvedValueOnce({
+        ok: status < 400,
+        status,
+        json: async () => body,
+      });
+    }
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  };
+  const open = (
+    onConfirm: jest.Mock,
+    props: Partial<React.ComponentProps<typeof CancelConfirmationDialog>> = {},
+  ) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CancelConfirmationDialog
+          isOpen
+          onConfirm={onConfirm}
+          onCancel={jest.fn()}
+          title="Intro call"
+          consultant="Priya"
+          appointmentType="Consultation"
+          appointmentId="apt-1"
+          {...props}
+        />
+      </QueryClientProvider>,
+    );
+
+  it.each([
+    ["the learner", "consultee"],
+    ["the expert", "consultant"],
+  ] as const)(
+    "gives %s nothing to confirm until Try again loads the figure",
+    async (_who, viewerRole) => {
+      answers({ status: 503, body: {} }, { status: 200, body: QUOTE });
+      const onConfirm = jest.fn();
+      open(onConfirm, { viewerRole });
+
+      const again = await screen.findByRole("button", { name: "Try again" });
+      const blocked = screen.getByRole("button", { name: /^Cancel / });
+      expect(blocked).toBeDisabled();
+      fireEvent.click(blocked);
+      expect(onConfirm).not.toHaveBeenCalled();
+
+      fireEvent.click(again);
+      await screen.findByText(/₹1,500/);
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel / }));
+      expect(onConfirm).toHaveBeenCalledWith(
+        expect.objectContaining({ estimatedRefundPaise: 150_000 }),
+      );
+    },
+  );
+
+  it.each(["Webinar", "Class"])(
+    "still lets a host cancel a %s, which binds no figure",
+    async (appointmentType) => {
+      answers({ status: 503, body: {} });
+      const onConfirm = jest.fn();
+      open(onConfirm, {
+        appointmentType,
+        consultant: null,
+        viewerRole: "consultant",
+      });
+      await screen.findByText(/Everyone who paid is refunded/);
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel / }));
+      expect(onConfirm).toHaveBeenCalledWith(undefined);
+    },
+  );
+
+  it("reads the server's demand for a figure as a re-quote that asks to check it", () => {
+    const requote = readRefundQuoteChanged({
+      error: "Check the refund for this booking, then confirm again.",
+      code: "REFUND_QUOTE_REQUIRED",
+      refundPaise: 75_000,
+      refundPct: 50,
+      creditRestoresInFull: false,
+    });
+    expect(requote).toMatchObject({ refundPaise: 75_000 });
+    expect(refundChangedToast(requote!, "INR")).toEqual({
+      title: "Check the refund first",
+      description:
+        "It is now ₹750.00. Check it in the dialog and confirm again.",
+    });
+  });
+});

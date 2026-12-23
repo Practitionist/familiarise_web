@@ -21,6 +21,11 @@ import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
 import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
+import {
+  FREE_OFFERING_HINT,
+  mentorshipPriceLead,
+  sessionPriceLead,
+} from "./price-lead";
 import type { FieldSpec, OfferingManifest, SectionSpec } from "./manifest";
 
 /** Identity and framing. Identical for all four types. */
@@ -186,13 +191,16 @@ const supportLevelField = {
  * blocks (Sonar flags the copy past 30 lines), so the common fields live
  * here once: span varies, so these are factories, not consts.
  */
-const priceField = (span: 2 | 3, payNote?: string): FieldSpec => ({
+const priceField = (
+  span: 2 | 3,
+  copy: Pick<FieldSpec, "description" | "leadFor"> = {
+    description: FREE_OFFERING_HINT,
+  },
+): FieldSpec => ({
   name: "price",
   kind: "price",
   label: "Price (₹)",
-  description: payNote
-    ? `Use ₹0 for a free offering. ${payNote}`
-    : "Use ₹0 for a free offering.",
+  ...copy,
   required: true,
   span,
 });
@@ -351,11 +359,6 @@ const trialSection: SectionSpec = {
   ],
 };
 
-/** Field names only the personal (sole-owner) plan routes persist. */
-export const TRIAL_FIELD_NAMES: readonly string[] = trialSection.fields.map(
-  (f) => f.name,
-);
-
 export const CONSULTATION_MANIFEST: OfferingManifest = {
   type: "consultation",
   noun: "consultation",
@@ -365,7 +368,10 @@ export const CONSULTATION_MANIFEST: OfferingManifest = {
       id: "pricing",
       title: "Pricing",
       icon: IndianRupee,
-      fields: [priceField(3), durationHoursField(3)],
+      fields: [
+        priceField(3, { leadFor: sessionPriceLead }),
+        durationHoursField(3),
+      ],
     },
     contentSection("consultation"),
     extrasSection(),
@@ -384,7 +390,10 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
       title: "Pricing & cadence",
       icon: IndianRupee,
       fields: [
-        priceField(2, SUBSCRIPTION_PAY_NOTE),
+        priceField(2, {
+          description: SUBSCRIPTION_PAY_NOTE,
+          leadFor: mentorshipPriceLead,
+        }),
         sessionsPerWeekField,
         sessionDurationField("Hours per session, from 30 minutes to 4 hours."),
         planLengthField,
@@ -450,7 +459,7 @@ export const WEBINAR_MANIFEST: OfferingManifest = {
           durationName: "durationInHours",
           label: "Scheduled for",
           description:
-            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
+            "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
           required: true,
           span: 6,
         },
@@ -488,19 +497,10 @@ export const CLASS_MANIFEST: OfferingManifest = {
     {
       id: "sessions",
       title: "Sessions",
-      description: "Pick the first session; the rest follow the cadence above.",
+      description:
+        "You set the session times after saving, on the next screen. Learners can enrol once every session has a time.",
       icon: CalendarRange,
       fields: [
-        {
-          name: "schedulingStartDate",
-          kind: "sessionTime",
-          durationName: "sessionDurationInHours",
-          label: "First session",
-          description:
-            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
-          required: true,
-          span: 6,
-        },
         {
           // #1819 — empty keeps enrolment closing when session 1 starts.
           name: "lateJoinUntilSession",
@@ -625,3 +625,35 @@ export const OFFERING_MANIFESTS = {
   webinar: WEBINAR_MANIFEST,
   class: CLASS_MANIFEST,
 } as const;
+
+/**
+ * An organisation's class form. Organisations have no page to set the times on,
+ * so it asks for the first session and the class is dated when it is created.
+ */
+export function withFirstSession(manifest: OfferingManifest): OfferingManifest {
+  return {
+    ...manifest,
+    sections: manifest.sections.map((section) =>
+      section.id === "sessions"
+        ? {
+            ...section,
+            description:
+              "Pick the first session; the rest follow the cadence above.",
+            fields: [
+              {
+                name: "schedulingStartDate",
+                kind: "sessionTime",
+                durationName: "sessionDurationInHours",
+                label: "First session",
+                description:
+                  "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
+                required: true,
+                span: 6,
+              },
+              ...section.fields,
+            ],
+          }
+        : section,
+    ),
+  };
+}

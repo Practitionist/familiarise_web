@@ -1,14 +1,14 @@
 # Booking QA suite
 
-Exhaustive, agent-run QA (822 cases) for everything that books time on Familiarise: consultations, subscriptions, webinars, classes and trials, from availability and the heat map through checkout, allocation, rescheduling, cancelling, refunds, background sweeps and every dashboard that reports them.
+Exhaustive, agent-run QA (823 cases) for everything that books time on Familiarise: consultations, subscriptions, webinars, classes and trials, from availability and the heat map through checkout, allocation, rescheduling, cancelling, refunds, background sweeps and every dashboard that reports them.
 
-Agents drive the product with the **Chrome DevTools MCP** (one browser instance, one tab) and read and seed data with the **Supabase MCP** (writes need owner approval). They report every outcome and every inconsistency, false statement, AI-slop copy, console or network error and missed chance to tell the user something useful. Developers fix from the report.
+Agents drive the product with the **Chrome DevTools MCP** (one browser instance, one tab) and read and seed data with the **Supabase MCP** on `familiarise-dev` (data writes there run without a prompt; DDL needs the owner). They report every outcome and every inconsistency, false statement, AI-slop copy, console or network error and missed chance to tell the user something useful. Developers fix from the report.
 
 This suite replaces `prompts/booking-algorithm-tests/` (agents 001–020), which described flows that no longer exist. Its still-valid hard cases (webhook disorder, abandoned sweep, refund owed, gateway failures, maintenance freeze, org scope and sponsor allocation, DST, duplicate submits, caps, returning a session, expert strikes) live on in the folders below.
 
 ## Read before running anything
 
-1. [`_shared/00-read-first.md`](_shared/00-read-first.md) — safety (shared database), Supabase CRUD with approval, browser lock, tools, run discipline.
+1. [`_shared/00-read-first.md`](_shared/00-read-first.md) — safety (the shared dev database), Supabase CRUD rules, browser lock, tools, run discipline.
 2. [`_shared/personas-and-fixtures.md`](_shared/personas-and-fixtures.md) — personas and their time zones, the dashboards to cross-check, base fixtures, clock control.
 3. [`_shared/reporting.md`](_shared/reporting.md) — verdicts, finding types, severity, evidence, the per-case block and the final report.
 4. [`_shared/sql-recipes.md`](_shared/sql-recipes.md) — ids, booking graph, money, overlap invariant, plan math, idempotency, cleanup.
@@ -23,14 +23,14 @@ This suite replaces `prompts/booking-algorithm-tests/` (agents 001–020), which
 | [`03-consultations/`](03-consultations/) | `CO-01`–`CO-93` (93) | Instant booking, request/approval (use requested, manual, auto), pay links and pre-allocation, decline, expiry, reschedule both sides, caps, cancel tiers, expert cancel, parked sessions, rebook, free consultations. |
 | [`04-subscriptions/`](04-subscriptions/) | `SU-01`–`SU-85` (85) | Plan editor and feasibility, checkout room hint, allocation (manual/auto, partial), plan-week rules, reschedule, return a session, cancel and prorate, plan end, renewal. |
 | [`05-webinars/`](05-webinars/) | `WE-01`–`WE-55` (55) | Create and publish, host time picker, seats and waitlist, buy, re-time a sold webinar, cancel by host and by buyer, completion. |
-| [`06-classes/`](06-classes/) | `CL-01`–`CL-74` (74) | Weekly-pattern scheduler, series generation, "Schedule now", sold-class series move, per-session cancel, make-up, late join, never-placed refunds at completion. |
+| [`06-classes/`](06-classes/) | `CL-01`–`CL-74` (74) | Weekly-pattern scheduler, series generation, "Set times", sold-class series move, per-session cancel, make-up, late join, never-placed refunds at completion. |
 | [`07-trials/`](07-trials/) | `TR-01`–`TR-41` (41) | Free and paid trials, buyer-picked time, tentative hold and capture, reschedule once per side, expert cancel strike, capture after start, convert to subscription. |
 | [`08-money-refunds-payments/`](08-money-refunds-payments/) | `MO-01`–`MO-73` (73) | Checkout front doors, mock pay, cancel quotes and tiers, refund rows, credit notes, earnings and holds, refund owed, gateway failures, org rails, free credits. |
 | [`09-concurrency-integrity/`](09-concurrency-integrity/) | `CC-01`–`CC-70` (70) | Races, duplicate submits, idempotency replay, two devices, stale clients, lock loss, illegal transitions, authz by URL, overlap invariant. |
 | [`10-timezones-dst-locale/`](10-timezones-dst-locale/) | `TZ-01`–`TZ-52` (52) | Cross-zone parties, DST transitions (US, UK, Australia), odd offsets (Kathmandu), browser vs profile zone, overnight windows, locale formatting. |
 | [`11-dashboards-roles-notifications/`](11-dashboards-roles-notifications/) | `DB-01`–`DB-63` (63) | Consultant, consultee, org (sponsor/host), staff and admin views of the same booking; dual role; bell notifications and emails; maintenance mode. |
 | [`12-sweeps-background-jobs/`](12-sweeps-background-jobs/) | `SW-01`–`SW-39` (39) | Hold expiry, abandoned checkout, request expiry, reschedule expiry, parked escalation, auto-cancel, class end, plan end, refund-owed retry. Mostly NEEDS-OWNER-RUN on previews. |
-| [`13-copy-a11y-responsive/`](13-copy-a11y-responsive/) | `UX-01`–`UX-100` (100) | Error-code copy, AI-slop sweep, missed opportunities, keyboard and screen-reader paths, contrast, four viewports. |
+| [`13-copy-a11y-responsive/`](13-copy-a11y-responsive/) | `UX-01`–`UX-101` (101) | Error-code copy, AI-slop sweep, missed opportunities, keyboard and screen-reader paths, contrast, four viewports. |
 
 ## Run order
 

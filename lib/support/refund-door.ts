@@ -1,11 +1,16 @@
 import { z } from "zod";
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import { assertTypedConfirm } from "@/lib/backoffice/typed-confirm-door";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { assertMoneyDoorsOpen } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { GOODWILL_OWED_FIRST } from "@/lib/payments/operations/owed-refund-failure";
+import { RefundValidationError } from "@/lib/payments/operations/refund";
 import { UserRoleEnum } from "@/schemas/user";
+import { refundPurposeSchema } from "@/schemas/refund-purpose";
 import {
   CaseRefundReviewSchema,
   hasRefundablePreview,
@@ -21,19 +26,45 @@ import {
 
 const Params = z.object({ caseId: z.string().min(1).max(64) });
 
+/** An approval that sends a cash refund at or above the typed-confirm line carries REFUND. */
+async function assertReviewConfirmed(
+  tx: Pick<Tx, "supportFinancialRecommendation">,
+  caseId: string,
+  body: { recommendationId: string; confirm?: string },
+): Promise<void> {
+  const recommendation = await tx.supportFinancialRecommendation.findFirst({
+    where: { id: body.recommendationId, caseId },
+    select: { amountPaise: true },
+  });
+  assertTypedConfirm(
+    body.confirm,
+    TYPED_CONFIRM_WORDS.refund,
+    recommendation !== null && needsTypedConfirm(recommendation.amountPaise),
+  );
+}
+
 export function rethrowCaseRefusal(error: unknown): never {
   if (error instanceof CaseActionError)
     throw new OpsRefusal(error.code, error.message, error.status);
   throw error;
 }
 
+/** Decided in the refund's own reservation, before the bank is asked. */
+const isGoodwillOwedFirst = (error: unknown): error is RefundValidationError =>
+  error instanceof RefundValidationError && error.code === GOODWILL_OWED_FIRST;
+
 function refusedBeforeMoney(error: unknown): boolean {
+  if (isGoodwillOwedFirst(error)) return true;
   if (error instanceof CaseActionError) return error.status < 500;
   return error instanceof OpsRefusal && error.httpStatus < 500;
 }
 
 /** A refusal decided before money moved; its FAILED audit row releases the reservation. */
 function rethrowReleasingReservation(error: unknown): never {
+  if (isGoodwillOwedFirst(error))
+    throw new OpsRefusal(error.code, error.message, 409, undefined, {
+      reservedPaise: 0,
+    });
   if (error instanceof CaseActionError)
     throw new OpsRefusal(error.code, error.message, error.status, undefined, {
       reservedPaise: 0,
@@ -53,6 +84,7 @@ const ReviewOutcome = z.object({
   paymentId: z.string(),
   amountPaise: z.coerce.number(),
   movedPaise: z.number().optional(),
+  purpose: refundPurposeSchema.nullish(),
   refund: z
     .object({
       refundId: z.string(),
@@ -134,6 +166,7 @@ export const reviewSupportRefundDoor = withOpsAction(
           paymentId: outcome?.paymentId ?? null,
           amountPaise: outcome?.amountPaise ?? null,
           movedPaise: outcome?.movedPaise ?? 0,
+          purpose: outcome?.purpose ?? null,
           // A success whose moved paise cannot be read keeps its reservation counted.
           reservedPaise: outcome?.movedPaise === undefined ? reservedPaise : 0,
           refundId: outcome?.refund?.refundId ?? null,
@@ -166,7 +199,13 @@ export const reviewSupportRefundDoor = withOpsAction(
             !(await canCorrespondOnCase(supportCase, reviewer, tx))
           )
             throw new OpsRefusal("NOT_FOUND", "Support case not found.", 404);
-          await assertCaseRefundReviewable(tx, caseId, reviewer, body);
+          const moving = await assertCaseRefundReviewable(
+            tx,
+            caseId,
+            reviewer,
+            body,
+          );
+          if (moving > 0) await assertReviewConfirmed(tx, caseId, body);
         })
         .catch(rethrowCaseRefusal);
     },

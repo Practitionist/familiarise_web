@@ -1,3 +1,4 @@
+import { SOLD_SESSIONS_HELD_WHERE } from "@/lib/booking/extra-sessions";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { runBounded } from "@/lib/db/bounded";
@@ -10,6 +11,10 @@ import {
 import { deriveDirectoryRating } from "@/lib/data/public-stats";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { PERSON_SCORE_ORDER } from "@/lib/reviews-display";
+import {
+  PUBLIC_REVIEW_WHERE,
+  publicExpertReviewsWhere,
+} from "@/lib/reviews-plan";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
@@ -49,7 +54,7 @@ export const consultantListInclude = {
   // Newest-first: the drawer labels this a "recent sample", so order before
   // truncating — without it any 10 ratings could stand in for the latest.
   reviews: {
-    where: { deletedAt: null },
+    where: publicExpertReviewsWhere({ deletedAt: null }),
     orderBy: { createdAt: "desc" },
     select: { rating: true },
     take: 10,
@@ -323,7 +328,7 @@ export async function fetchExpertsMetadata() {
     // (past, no meeting record) is excluded: "may have happened" is not a claim.
     () =>
       prisma.appointmentOccurrence.count({
-        where: { completionStatus: "COMPLETED", deletedAt: null },
+        where: SOLD_SESSIONS_HELD_WHERE,
       }),
     // Available languages — distinct across verified consultants. ORM read + JS
     // dedupe (no raw SQL): pull the verified profiles' `languages` arrays and
@@ -427,6 +432,7 @@ const getCachedRecentReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
+        AND: [PUBLIC_REVIEW_WHERE],
       },
       orderBy: { createdAt: "desc" },
       take: limit,
@@ -438,7 +444,7 @@ const getCachedRecentReviews = unstable_cache(
     });
     return sanitisePublicReviews(rows);
   },
-  ["recent-reviews", "v3"],
+  ["recent-reviews", "v4"],
   { revalidate: 120, tags: ["reviews"] },
 );
 
@@ -491,9 +497,10 @@ export function affiliationWhere(
   return conditions.length > 0 ? { AND: conditions } : {};
 }
 
-// The "v4" key part of the three card caches below must change whenever the cached card shape
+// The "v5" key part of the three card caches below must change whenever the cached card shape
 // changes: the Data Cache outlives deploys, and the body text that Next also hashes does not
-// see a change inside a shared select.
+// see a change inside a shared select. The "reviews" tag is there because the card's star sample
+// leaves out organisation-only plans, so a plan write refreshes it.
 export const getCuratedExperts = unstable_cache(
   async (
     sort: "rating" | "trending" | "newest",
@@ -517,8 +524,8 @@ export const getCuratedExperts = unstable_cache(
     // must not cross the Server→Client boundary).
     return rows.map(toConsultantCard);
   },
-  ["curated-experts", "v4"],
-  { revalidate: 300, tags: ["experts"] },
+  ["curated-experts", "v5"],
+  { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
 // Cached default consultants page — the explore landing's most common read
@@ -541,8 +548,8 @@ export const getTopExpertsInDomain = unstable_cache(
     });
     return rows.map(toConsultantCard);
   },
-  ["top-experts-in-domain", "v4"],
-  { revalidate: 300, tags: ["experts"] },
+  ["top-experts-in-domain", "v5"],
+  { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
 export const getDefaultConsultantsPage = unstable_cache(
@@ -572,6 +579,6 @@ export const getDefaultConsultantsPage = unstable_cache(
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },
-  ["default-consultants-page", "v4"],
-  { revalidate: 60, tags: ["experts"] },
+  ["default-consultants-page", "v5"],
+  { revalidate: 60, tags: ["experts", "reviews"] },
 );

@@ -10,6 +10,8 @@ From code: `auto-complete-appointments` classifies each past `SCHEDULED` session
 
 **Why it matters:** TR-08 asserts the outcome; this case checks the edge, the repair pass and the re-run.
 
+**How to run now:** not provable on a preview. Local run by the owner: `expire-unpaid-trials`. Database tier covers the rule: `__tests__/db/booking/trial-expiry-notice.db.test.ts`.
+
 **Setup:** two paid-trial holds (TR-04 shape; B1 and B3 on H1's months plan). Owner-approved: B1's `Trial.paymentDueAt = now() - interval '1 minute'`; B3's `paymentDueAt = now() + interval '10 minutes'` (control). Read both trials, payments and occurrences in the same call.
 
 **Steps:** NEEDS-OWNER-RUN `expire-unpaid-trials`; run again.
@@ -20,19 +22,19 @@ From code: `auto-complete-appointments` classifies each past `SCHEDULED` session
 
 **Probe further:** which deadline did the job use, `paymentDueAt` or `Payment.expiresAt` (MO-07)? If they differ, does the checkout page show the one the job uses?
 
-## SW-19 — A paid trial the expert never answers is refunded after 48 hours `[sweep]`
+## SW-19 — Retired: no paid trial waits on the expert
 
-**Why it matters:** the learner paid; silence must not keep their money.
+**Why it matters:** this case tested a 48-hour refund for a paid trial the expert never answered. A trial is now created directly as `SCHEDULED` or `AWAITING_PAYMENT`, so that state cannot exist.
 
-**Setup:** the cohort (from code) is a `Trial` with `status = PENDING`, `paymentId` set and `requestedAt` older than 48 h. In the buyer-picks flow a paid trial goes `AWAITING_PAYMENT → SCHEDULED` and never sits `PENDING` with a payment, so this is the older request-first shape. Look for one: `SELECT id, status, "paymentId", "requestedAt" FROM "Trial" WHERE status = 'AWAITING_PAYMENT' AND "paymentId" IS NOT NULL;`. NEEDS A PERSON: `PENDING` is no longer a trial status, so `AWAITING_PAYMENT` is the nearest cohort; confirm it is the one this case means. If none exists and the product can't make one, BLOCKED; say in the report whether the arm still looks reachable (a possible dead arm is worth an owner question). If one exists on a QA persona, owner-approved: age `requestedAt` to 49 h and a control to 47 h.
+**How to run now:** nothing to run anywhere. `expire-unpaid-trials` has no paid-trial refund arm, and `TrialStatus` has no `PENDING` (`docs/booking/09-trials.md`, Deprecated). Report the case as NOT RUN with that reason.
 
-**Steps:** NEEDS-OWNER-RUN `expire-unpaid-trials`; run again.
-
-**Expect:** the old one `CANCELLED` (reason `TRIAL_UNANSWERED`; the enum has no `EXPIRED`), refunded in full under `trial-unanswered:<paymentId>`, one bell to the learner. Control untouched. Run 2: no second refund. A refund that failed after the cancel is retried for 14 days by the same job (key makes it a no-op once paid).
+**Setup, steps and expected result:** none while the arm does not exist. The case keeps its number; write its steps again only if a paid trial can wait on the expert. The unpaid lapse is SW-18.
 
 ## SW-20 — Completion once Stream's record is read (room end + 6 hours), by what actually happened in the room `[sweep]`
 
 **Why it matters:** completion drives feedback, earnings release and plan maths.
+
+**How to run now:** not provable on a preview. Local run by the owner: `auto-complete-appointments`. Database tier covers the rule: `__tests__/db/stream/settle-attendance.db.test.ts`. Mocked suite covers the logic: `__tests__/booking-algorithm/session-outcome-sweep.test.ts`.
 
 **Setup (owner-approved shifts for A and B only):** A and B ended 6 hours 10 minutes ago (move `startsAt`/`endsAt`, keep the half hour). The sweep reads Stream's record only six hours after the latest of the room end, the recorded end (`Meeting.endedAt`) and the last join (`Meeting.lastJoinedAt`), and it judges attendance against the booked window, so never shift a session whose call really ran:
 
@@ -48,9 +50,28 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 **Aftermath:** B1's view of B: does it say anything ("we're checking what happened")? H1's view? The Needs decision tab of Appointments (`/dashboard/staff/appointments?tab=needs-decision`) shows B with **Set outcome**.
 
+## SW-20b — The expert misses a free trial, a paid trial and a webinar
+
+**Docs under test:** `docs/decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md`.
+
+**Setup (owner-approved clock shifts):** a free trial and a paid trial of B1 with H2, and a webinar of H2 with B1 and B2 seated. Only the learners join each room, and each stays past the end.
+
+**Steps:** run the outcome sweep. Then shift each verdict 49 hours back and run it again. Run it a third time. As B1, open H2's page and ask for a trial.
+
+**Expect:**
+
+- After the first run each session is voided as expert absent. H2's notices say the miss goes on their reliability record.
+- After the second run H2 has three `CONSULTANT_NO_SHOW` strikes, one for the webinar although it had two buyers. The free trial is `CANCELLED`. The paid trial keeps its status.
+- B1 gets one bell and one email for the free trial. The button opens H2's page, and the text links to the other experts. B1 can book another free trial with H2.
+- The third run changes nothing.
+
+**Probe further:** the same inside a declared platform incident: no strike.
+
 ## SW-21 — A consultant no-show is proposed, then cancelled, refunded in full and struck once confirmed `[sweep]`
 
 **Why it matters:** the buyer showed up; the expert didn't.
+
+**How to run now:** not provable on a preview. Local run by the owner: `auto-complete-appointments`. Also `detect-consultant-no-shows`. Database tier covers the rule: `__tests__/db/stream/no-show-confirmation.db.test.ts`.
 
 **Setup:** a paid B2 consultation running now (owner-approved shift so it starts within minutes). B2 joins the room during its booked window and stays; H1 never joins. Do not move it afterwards: B2's Stream stays must fall inside the booked window. Wait until the call ended more than six hours ago, since Stream's record is read only then. If the room can't be joined, BLOCKED.
 
@@ -66,6 +87,8 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 **Why it matters:** a needs-human item nobody decides holds the expert's pay and, at plan end, the buyer's settlement.
 
+**How to run now:** not provable on a preview. Local run by the owner: `auto-complete-appointments`. Mocked suite covers the logic: `__tests__/booking/needs-human-escalation.test.ts`.
+
 **Setup:** SW-20's session B. Owner-approved: move its end to 73 h ago (alert), then to 7 days + 1 h ago (escalation).
 
 **Steps:** NEEDS-OWNER-RUN `auto-complete-appointments` after each shift; run again after the second.
@@ -78,6 +101,8 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 **Why it matters:** wrong-zone or duplicate reminders are the most visible notification bug.
 
+**How to run now:** not provable on a preview. Local run by the owner: `appointment-reminders`. Database tier covers the rule: `__tests__/db/booking/reminder-moved-race.db.test.ts`. Mocked suite covers the logic: `__tests__/collaborators/reminder-fan-out.test.ts`. Each party's zone is checked only by the run.
+
 **Setup:** a QA booking between H3 (New York) and B2 (London). Owner-approved: move it to start 24 h + 5 min from now.
 
 **Steps:** NEEDS-OWNER-RUN `appointment-reminders`; shift to 1 h + 5 min, run; shift to 15 min + 2 min, run; run once more.
@@ -89,6 +114,8 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 ## SW-24 — Class end stamps refunds for sessions never placed; the retry job pays them `[sweep]`
 
 **Why it matters:** a class that ends with sessions never scheduled owes each seat those sessions.
+
+**How to run now:** not provable on a preview. Local run by the owner: `auto-complete-appointments`. Then `retry-auto-refunds`. Database tier covers the rule: `__tests__/db/booking/class-end-settlement.db.test.ts`.
 
 **Setup:** an H2 class sold to B3 (and B2), with fewer live sessions than `sessionsPurchased` (CL-22's partial schedule, sold, or owner-approved deletion of one future session on a QA class). Owner-approved: move every remaining session into the past (ended > 1 h ago) and complete them.
 

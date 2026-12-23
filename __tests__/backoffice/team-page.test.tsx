@@ -9,14 +9,21 @@
  */
 
 import * as React from "react";
-import { render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
+const mockDoor = jest.fn();
 jest.mock("../../lib/auth/reauth-client", () => ({
-  fetchWithReauth: jest.fn(),
+  fetchWithReauth: (...a: unknown[]) => mockDoor(...a),
 }));
 
 import { TeamPageClient } from "../../app/dashboard/(backoffice)/[tree]/team/TeamPageClient";
@@ -38,9 +45,12 @@ const member = (id: string, overrides: Record<string, unknown> = {}) => ({
 
 const originalFetch = global.fetch;
 function serve(members: unknown[]) {
-  global.fetch = jest.fn(async () => ({
+  global.fetch = jest.fn(async (url: string) => ({
     ok: true,
-    json: async () => ({ members, actionsSince: "2026-12-03" }),
+    json: async () =>
+      url.endsWith("/cancel-impact")
+        ? { booked: 0, hosted: 1 }
+        : { members, actionsSince: "2026-12-03" },
   })) as unknown as typeof fetch;
 }
 
@@ -156,4 +166,43 @@ it("keeps the row actions an admin had, and offers no offboarding", async () => 
     "Reset 2FA",
   ]);
   expect(screen.queryByText(/offboard/i)).toBeNull();
+});
+
+it("suspends a member only after CANCEL is typed, says what it cancels, and sends the word", async () => {
+  serve([member("ravi")]);
+  mockDoor.mockResolvedValue({ ok: true, json: async () => ({}) });
+  renderPage("ADMIN", "asha");
+  fireEvent.click(
+    (await rowOf("ravi@example.test")).getByRole("button", { name: "Suspend" }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(
+    await dialog.findByText(/cancels 1 upcoming booking: 0 they booked and 1/),
+  ).toBeInTheDocument();
+  fireEvent.change(
+    dialog.getByLabelText("Reason (recorded in the audit log)"),
+    {
+      target: { value: "Left the company" },
+    },
+  );
+  const suspend = dialog.getByRole("button", { name: "Suspend" });
+  expect(suspend).toBeDisabled();
+  const type = () =>
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "CANCEL" },
+    });
+  type();
+  fireEvent.change(dialog.getByLabelText("Suspend for (days)"), {
+    target: { value: "14" },
+  });
+  expect(suspend).toBeDisabled();
+  type();
+  fireEvent.click(suspend);
+  await waitFor(() => expect(mockDoor).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(mockDoor.mock.calls[0][1].body)).toEqual({
+    action: "suspend",
+    suspensionDays: 14,
+    reason: "Left the company",
+    confirm: "CANCEL",
+  });
 });

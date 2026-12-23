@@ -67,7 +67,7 @@ import { deriveTransactionId } from "@/lib/novu/outbox";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import type { Tx } from "@/lib/prisma";
 import {
   REQUEST_EXPIRING_EMAIL_TYPE,
@@ -124,7 +124,7 @@ const MAX_SLOT_RELEASES_PER_RUN = 2000;
  * bounds payment staging and shares an admission deadline across its phases.
  */
 export interface StaleRequestRunLimits {
-  /** Rows one cohort arm may read and transition this run. */
+  /** Rows one cohort arm may read and transition this run; the parked arm reads past waits and caps its cancellations. */
   maxRequests: number;
   /** Slot rows the stale-RESCHEDULED pass may release this run. */
   maxSlotReleases: number;
@@ -1062,10 +1062,7 @@ async function releaseStaleRescheduledSlots(
           const consultee = sub.requestedBy.user;
           const reason =
             "it was not rebooked within 30 days, so it went back to the plan to be booked again";
-          const dashboardUrl = notificationHref(
-            wrapper.organizationId,
-            "appointments",
-          );
+          const dashboardUrl = appointmentItemHref(appointmentId);
           const firstStart = rows[0].startsAt;
           const zones = await resolveRecipientTimezones(
             [expert.id, consultee.id],
@@ -1079,7 +1076,7 @@ async function releaseStaleRescheduledSlots(
                 recipients: [userId],
                 payload: {
                   appointmentId,
-                  appointmentType: "subscription session",
+                  appointmentType: "mentorship session",
                   planTitle: sub.mentorshipPlan.title,
                   consultantName: expert.name ?? "Consultant",
                   consulteeName: consultee.name ?? "Client",
@@ -1195,8 +1192,7 @@ function expiryNoticeFor(
     consulteeName: consultee.name ?? "Consultee",
     consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
-      plan?.title ??
-      (kind === "consultation" ? "Consultation" : "Subscription"),
+      plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
     appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.appointment.occurrences[0]?.startsAt ?? null,
     reason,

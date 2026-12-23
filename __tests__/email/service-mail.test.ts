@@ -84,11 +84,19 @@ const record = (
       : undefined,
   });
 
+const mockDelivered = async (
+  message: never,
+  emailType: string,
+  opts: never,
+) => {
+  record(message, emailType, opts);
+  return { success: true, staged: true };
+};
+
 jest.mock("../../lib/email/deliver", () => ({
-  deliver: async (message: never, emailType: string, opts: never) => {
-    record(message, emailType, opts);
-    return { success: true, staged: true };
-  },
+  deliver: (...args: [never, string, never]) => mockDelivered(...args),
+  deliverUnreported: (...args: [never, string, never]) =>
+    mockDelivered(...args),
   stage: async (message: never, emailType: string, opts: never) => {
     record(message, emailType, opts);
     return { id: `row_${outbox.length}`, idempotencyKey: "k" };
@@ -118,7 +126,7 @@ import {
   stageAppointmentCompletedEmails,
   stageClassExitAvailableEmails,
   stageSessionOutcomeEmails,
-  stageSubscriptionLifecycleEmail,
+  stageSubscriptionLifecycleEmailOrAbort,
   stageTrialLifecycleEmail,
 } from "@/lib/email/senders/booking";
 import {
@@ -494,7 +502,7 @@ const JOINED: [string, () => Promise<unknown>, boolean][] = [
     (kind): [string, () => Promise<unknown>, boolean] => [
       kind,
       () =>
-        stageSubscriptionLifecycleEmail(tx, {
+        stageSubscriptionLifecycleEmailOrAbort(tx, {
           ...plan,
           subscriptionId: "sub_1",
           kind,

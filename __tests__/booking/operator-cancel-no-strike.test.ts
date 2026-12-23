@@ -6,7 +6,8 @@
  * A host-org operator's cancel is consultant-initiated (full refund) but is
  * not the expert's act, so it records no reliability strike; the expert's own
  * cancel still does, and an operator who bought the booking is held to the
- * buyer's tier.
+ * buyer's tier. On an organisation's plan the named expert is a party only
+ * while its active expert, and is never taken for the learner.
  */
 
 const membership = { role: "MANAGER", status: "ACTIVE" };
@@ -23,8 +24,14 @@ jest.mock("@/lib/prisma", () => ({
     },
   },
 }));
+const payerOrgActor = jest.fn(
+  async (): Promise<{
+    organizationId: string;
+    orgMembershipId: string;
+  } | null> => null,
+);
 jest.mock("@/lib/booking/org-actor", () => ({
-  resolveOrgActor: jest.fn(async () => null),
+  resolveOrgActor: () => payerOrgActor(),
 }));
 
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
@@ -53,9 +60,11 @@ it("a host-org operator cancels at the consultant tier without striking the expe
   expect(actor.isHostOrgOperator).toBe(true);
   expect(actor.isConsultantInitiated).toBe(true);
   expect(actor.isExpertSideCancel).toBe(false);
+  expect(actor.forOrganisation).toBe(true);
 });
 
 it("the expert's own cancel still earns the strike", async () => {
+  activeExpertCount.mockResolvedValue(1);
   const actor = await resolveCancelActor(appointment, {
     id: "u-expert",
     role: "CONSULTANT",
@@ -63,8 +72,6 @@ it("the expert's own cancel still earns the strike", async () => {
   });
   expect(actor.isExpertSideCancel).toBe(true);
   expect(actor.isConsultantInitiated).toBe(true);
-  // A 1:1 booking's expert is judged by the plan alone.
-  expect(activeExpertCount).not.toHaveBeenCalled();
 });
 
 it("an operator who is also the buyer cancels as the buyer: no strike, buyer tier", async () => {
@@ -75,12 +82,14 @@ it("an operator who is also the buyer cancels as the buyer: no strike, buyer tie
   });
   expect(actor.isConsultantInitiated).toBe(false);
   expect(actor.isExpertSideCancel).toBe(false);
+  expect(actor.forOrganisation).toBe(false);
 });
 
-describe("the expert named on a webinar or class plan", () => {
+describe("the expert named on a plan", () => {
   const expert = { id: "u-expert", role: "USER", expertProfileId: "cp-expert" };
+  const KINDS = ["consultation", "mentorship", "webinar", "class"] as const;
   const eventOf = (
-    kind: "webinar" | "class",
+    kind: (typeof KINDS)[number],
     organizationId: string | null,
   ) => {
     const plan = {
@@ -88,10 +97,18 @@ describe("the expert named on a webinar or class plan", () => {
       organizationId,
       expertProfile: { user: { id: "u-expert" } },
     };
+    const request = {
+      requestedById: "cee-buyer",
+      requestedBy: { user: { id: "u-buyer" } },
+    };
     return {
       organizationId,
-      consultation: null,
-      mentorship: null,
+      consultationId: kind === "consultation" ? "con-1" : null,
+      mentorshipId: kind === "mentorship" ? "men-1" : null,
+      consultation:
+        kind === "consultation" ? { ...request, consultationPlan: plan } : null,
+      mentorship:
+        kind === "mentorship" ? { ...request, mentorshipPlan: plan } : null,
       webinar: kind === "webinar" ? { webinarPlan: plan } : null,
       class: kind === "class" ? { classPlan: plan } : null,
     };
@@ -100,16 +117,18 @@ describe("the expert named on a webinar or class plan", () => {
   beforeEach(() => {
     membership.status = "REMOVED";
     activeExpertCount.mockResolvedValue(0);
+    payerOrgActor.mockResolvedValue(null);
   });
   afterEach(() => {
     membership.status = "ACTIVE";
   });
 
-  describe.each(["webinar", "class"] as const)("%s", (kind) => {
+  describe.each(KINDS)("%s", (kind) => {
     it("is not a party to an organisation's event once no longer its active expert", async () => {
       const actor = await resolveCancelActor(eventOf(kind, "org-host"), expert);
       expect(actor.isParticipant).toBe(false);
       expect(actor.authorized).toBe(false);
+      expect(actor.isLearner).toBe(false);
     });
 
     it("cancels an organisation's event as its expert while an active expert, on one count", async () => {
@@ -121,6 +140,7 @@ describe("the expert named on a webinar or class plan", () => {
         isHostOrgOperator: false,
         isConsultantInitiated: true,
         isExpertSideCancel: true,
+        forOrganisation: false,
       });
       expect(activeExpertCount).toHaveBeenCalledTimes(1);
       expect(activeExpertCount).toHaveBeenCalledWith({
@@ -133,13 +153,15 @@ describe("the expert named on a webinar or class plan", () => {
       });
     });
 
-    it("still cancels as a host-org operator when no longer its active expert", async () => {
+    it("still cancels as a host-org operator when no longer its active expert, without a strike", async () => {
       membership.status = "ACTIVE";
       const actor = await resolveCancelActor(eventOf(kind, "org-host"), expert);
       expect(actor).toMatchObject({
         authorized: true,
         isHostOrgOperator: true,
         isConsultantInitiated: true,
+        isExpertSideCancel: false,
+        forOrganisation: true,
       });
     });
 
@@ -153,4 +175,24 @@ describe("the expert named on a webinar or class plan", () => {
       expect(activeExpertCount).not.toHaveBeenCalled();
     });
   });
+
+  it.each(["consultation", "mentorship"] as const)(
+    "a former expert who holds the paying organisation's cancel grant cancels a %s through that grant, at the expert's tier, without a strike and never as the learner",
+    async (kind) => {
+      payerOrgActor.mockResolvedValue({
+        organizationId: "org-host",
+        orgMembershipId: "mem-1",
+      });
+      const actor = await resolveCancelActor(eventOf(kind, "org-host"), expert);
+      expect(actor).toMatchObject({
+        authorized: true,
+        isParticipant: false,
+        orgActor: { organizationId: "org-host", orgMembershipId: "mem-1" },
+        isLearner: false,
+        isConsultantInitiated: true,
+        isExpertSideCancel: false,
+        forOrganisation: true,
+      });
+    },
+  );
 });

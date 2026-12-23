@@ -25,6 +25,7 @@ const TYPE_LABEL: Record<StaffAppointmentType, string> = {
   trial: "Trial",
   webinar: "Webinar",
   class: "Class",
+  extra: "Extra session",
 };
 
 export const staffAppointmentTypeLabel = (type: StaffAppointmentType): string =>

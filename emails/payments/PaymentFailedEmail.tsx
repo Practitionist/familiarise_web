@@ -19,7 +19,8 @@ import { supportEmail } from "@/lib/email/config";
 interface PaymentFailedEmailProps {
   name: string;
   consultantName: string;
-  appointmentType: "consultation" | "subscription" | "webinar" | "class";
+  appointmentType:
+    "consultation" | "mentorship" | "webinar" | "class" | "trial";
   amount: number;
   currency: string;
   retryUrl: string;

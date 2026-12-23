@@ -1,13 +1,12 @@
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import type { AppointmentsType, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { resolvePlanOwnerIds } from "@/lib/booking/plan-owners";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { isPresenterRole } from "@/lib/collaborators/roles";
 import { getSession } from "@/lib/auth-server";
 import { isPrivileged } from "@/lib/auth-helpers";
@@ -59,29 +58,51 @@ const collaboratorsSelect = {
   select: { role: true, expertProfile: ownerProfileSelect },
 } as const;
 
+/** The plan of the two kinds of booking that may have extra sessions. */
+const soldPlanSelect = {
+  mentorship: {
+    select: {
+      mentorshipPlan: {
+        select: {
+          title: true,
+          organizationId: true,
+          expertProfile: ownerProfileSelect,
+        },
+      },
+    },
+  },
+  class: {
+    select: {
+      maxParticipants: true,
+      classPlan: {
+        select: {
+          maxParticipants: true,
+          title: true,
+          organizationId: true,
+          expertProfile: ownerProfileSelect,
+          collaborators: collaboratorsSelect,
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentSelect;
+
+/** The caller's own seat; an expert enters on the plan, never on their own row in a 1:1. */
+const learnerSeat = (userId: string) =>
+  ({
+    where: { ...liveParticipant(userId), role: "LEARNER" },
+    select: { id: true },
+    take: 1,
+  }) satisfies Prisma.Appointment$participantsArgs;
+
 const appointmentAccessSelect = (userId: string) =>
   ({
     appointmentType: true,
     organizationId: true,
-    participants: {
-      where: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
-      select: { id: true },
-      take: 1,
-    },
+    participants: learnerSeat(userId),
     consultation: {
       select: {
         consultationPlan: {
-          select: {
-            title: true,
-            organizationId: true,
-            expertProfile: ownerProfileSelect,
-          },
-        },
-      },
-    },
-    mentorship: {
-      select: {
-        mentorshipPlan: {
           select: {
             title: true,
             organizationId: true,
@@ -104,18 +125,13 @@ const appointmentAccessSelect = (userId: string) =>
         },
       },
     },
-    class: {
+    ...soldPlanSelect,
+    // An extra session is entered by the seat on its class or mentorship.
+    extraOf: {
       select: {
-        maxParticipants: true,
-        classPlan: {
-          select: {
-            maxParticipants: true,
-            title: true,
-            organizationId: true,
-            expertProfile: ownerProfileSelect,
-            collaborators: collaboratorsSelect,
-          },
-        },
+        id: true,
+        participants: learnerSeat(userId),
+        ...soldPlanSelect,
       },
     },
     trial: {
@@ -130,6 +146,26 @@ const appointmentAccessSelect = (userId: string) =>
       },
     },
   }) satisfies Prisma.AppointmentSelect;
+
+/** The plan behind a booking, as `mayHostSession` reads it. */
+function hostedPlanOf(
+  appointment: Prisma.AppointmentGetPayload<{
+    select: ReturnType<typeof appointmentAccessSelect>;
+  }>,
+) {
+  const plan =
+    appointment.consultation?.consultationPlan ??
+    appointment.mentorship?.mentorshipPlan ??
+    appointment.webinar?.webinarPlan ??
+    appointment.class?.classPlan ??
+    appointment.trial?.mentorshipPlan;
+  return plan
+    ? {
+        organizationId: plan.organizationId,
+        expertProfileId: plan.expertProfile?.id ?? null,
+      }
+    : null;
+}
 
 /** Loads an occurrence and its appointment only when the caller is entitled to the session. */
 export async function readSlotForCaller(slotId: string) {
@@ -147,13 +183,21 @@ export async function readSlotForCaller(slotId: string) {
   });
   if (!row?.appointment) return null;
 
-  const { appointment, ...slot } = row;
+  const { appointment: own, ...slot } = row;
+  const appointment = own.extraOf
+    ? { ...withParentPlan(own), participants: own.extraOf.participants }
+    : own;
   const consultantProfileId = session.user.expertProfileId;
   const entitled =
     appointment.participants.length > 0 ||
     (!!consultantProfileId &&
       (slot.expertProfileId === consultantProfileId ||
-        resolvePlanOwnerIds(appointment).includes(consultantProfileId))) ||
+        resolvePlanOwnerIds(appointment).includes(consultantProfileId)) &&
+      (await mayHostSession(
+        prisma,
+        hostedPlanOf(appointment),
+        consultantProfileId,
+      ))) ||
     isPrivileged(session.user.role);
 
   if (!entitled) {
@@ -310,7 +354,7 @@ async function resolveGuestUserIds(
   if (isGroupEvent) return [];
   const hosts = new Set(hostUserIds);
   const attendees = await prisma.appointmentParticipant.findMany({
-    where: { appointmentId, ...liveParticipant() },
+    where: { appointmentId, ...liveParticipant(), role: "LEARNER" },
     select: { user: { select: { id: true, name: true } } },
   });
   for (const { user: attendee } of attendees) {
@@ -351,9 +395,7 @@ async function resolveSessionCallProfile(
     } = authorized;
     if (!anchor.appointmentId || isDeadOccurrence(anchor)) return null;
 
-    const isGroupEvent =
-      appointment.appointmentType === "WEBINAR" ||
-      appointment.appointmentType === "CLASS";
+    const isGroupEvent = !!(appointment.webinar ?? appointment.class);
     const profileToUser = new Map<string, string>();
     const userToName = new Map<string, string>();
     collectAppointmentProfiles(appointment, profileToUser, userToName);
@@ -365,13 +407,21 @@ async function resolveSessionCallProfile(
       userToName,
     });
 
+    // Someone the plan's organisation no longer lets host is named nowhere on the call.
+    const plan = hostedPlanOf(appointment);
+    for (const profileId of [...profileToUser.keys()]) {
+      if (!(await mayHostSession(prisma, plan, profileId))) {
+        profileToUser.delete(profileId);
+      }
+    }
+
     const { hostUserIds, hostControlUserIds } = resolveHostIdentitySets(
       anchor.expertProfileId,
       appointment,
       profileToUser,
     );
     const guestUserIds = await resolveGuestUserIds(
-      anchor.appointmentId,
+      appointment.extraOf?.id ?? anchor.appointmentId,
       isGroupEvent,
       hostUserIds,
       userToName,

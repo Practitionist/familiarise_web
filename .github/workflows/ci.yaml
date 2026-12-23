@@ -1,10 +1,11 @@
 # The repository is public, so standard GitHub-hosted runners cost nothing: checks run as
 # parallel jobs, and every run gets the whole unit suite. Larger runners are billed; use none.
-# Fork pull requests get no secret and a read-only token. Only the release Build reads a
-# secret, so never add one to a job that runs on a pull request into any other branch.
+# Fork pull requests get no secret and a read-only token. No job here reads a secret: every
+# one runs pull-request code, so keep it that way.
 # The workflow runs on every change so the required check always reports: drafts run
 # nothing, and a docs-only change runs just the suites that read docs. At most 8 jobs run
-# at once, 9 on a release.
+# at once, 9 on a release. A newer push to dev cancels the run before it, so a dev push
+# run covers everything since the last dev run that succeeded.
 
 # CodeRabbit reviews dev-target PRs once when ready; other bases and later rounds
 # are manual. Triage findings by risk: blocking defects must be fixed before merge.
@@ -16,11 +17,11 @@ name: CI
 permissions:
   contents: read
 
-# Only superseded pull-request runs are cancelled. Every dev push keeps its own run, since
-# a later docs-only push would otherwise cancel the tests of the code before it.
+# Superseded pull-request and dev push runs are cancelled; staging and prod runs are not.
+# A manual or re-run dev run has its own group, so it neither cancels nor is cancelled.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.run_id) || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && (github.event_name != 'push' || github.run_attempt != 1) && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
 
 on:
   # A direct push to a release branch deploys without a PR, so the same checks
@@ -47,7 +48,12 @@ jobs:
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # `actions: read` lists this workflow's past runs.
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      before: ${{ steps.since.outputs.before }}
       code: ${{ steps.pick.outputs.code }}
       db: ${{ steps.pick.outputs.db }}
     steps:
@@ -55,6 +61,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Find what a push run has to cover
+        # The commit a push run compares with. On dev it is the last one whose run succeeded,
+        # not the previous tip, whose run this push may have cancelled; empty runs everything.
+        id: since
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          before="$BEFORE"
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
+            before="$(bash scripts/ci/last-green-base.sh)"
+          fi
+          echo "before=$before" >> "$GITHUB_OUTPUT"
 
       - name: Is this code, and does it need the database tier?
         # A manual run or one with no usable base runs everything; release runs always run
@@ -64,7 +86,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ steps.since.outputs.before }}
         run: |
           code=true
           db=true
@@ -96,15 +118,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The comment guard compares with prod.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/setup-app
+
+      - name: Comment archaeology guard
+        # Releases into prod: comment lines added since prod may not cite ticket numbers or
+        # planning ids (AGENTS.md §1.5). Diff-only, so old comments never block a release.
+        if: github.base_ref == 'prod' || github.event_name == 'workflow_dispatch'
+        run: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/prod
 
       - name: Suites that read docs
         run: |
           shellcheck .claude/hooks/*.sh
           grep -rlE --include='*.test.ts' --include='*.test.tsx' "docs/|[\"'\`/]docs[\"'\`/]|\.claude|prompts/|\.md[\"'\`]" __tests__ |
-            grep -v '\.db\.test\.ts$' | xargs node_modules/.bin/jest --coverage=false --runTestsByPath
+            grep -v '\.db\.test\.ts$' > /tmp/docs-suites.txt
+          grep -v '\.vt\.test\.' /tmp/docs-suites.txt | xargs -r node_modules/.bin/jest --coverage=false --runTestsByPath
+          grep '\.vt\.test\.' /tmp/docs-suites.txt | xargs -r node_modules/.bin/vitest run --passWithNoTests
 
   guards:
     name: Lint, format & guards
@@ -125,7 +157,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ needs.changes.outputs.before }}
         run: |
           : > /tmp/changed.z
           full=true
@@ -222,6 +254,11 @@ jobs:
         # schema lacks a table or column it writes. Catch that here instead.
         run: npx --yes tsx@4.23.1 scripts/ci/check-auth-schema.ts
 
+      - name: Jest ratchet
+        # A release run carries the Jest files that prod does not have yet, so it is left out.
+        if: github.event_name == 'pull_request' && env.RELEASE != 'true'
+        run: node_modules/.bin/tsx scripts/ci/check-jest-ratchet.ts
+
       - name: Workflow hygiene guard
         # A `${{ secrets.X }}` that doesn't exist interpolates an empty string
         # and the job still reports success. Static only: no network, no
@@ -233,6 +270,12 @@ jobs:
         # Row ids come from newId() or SQL uuidv7(). A random v4 is allowed only at
         # the counted secret, token, nonce and idempotency-key sites the script lists.
         run: node_modules/.bin/tsx scripts/ci/check-uuid-v4-mints.ts
+
+      - name: Comment archaeology guard
+        # Releases into prod: comment lines added since prod may not cite ticket numbers or
+        # planning ids (AGENTS.md §1.5). Diff-only, so old comments never block a release.
+        if: github.base_ref == 'prod' || github.event_name == 'workflow_dispatch'
+        run: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/prod
 
       - name: Docs drift guard (warn-only)
         # Cited repo paths, relative links and start-here line numbers in docs/
@@ -292,6 +335,11 @@ jobs:
       - name: Unit Tests
         run: node_modules/.bin/jest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --coverage=false
 
+      # Both runners until the last Jest file has moved (docs/testing/jest-to-vitest.md).
+      - name: Unit Tests (Vitest)
+        if: ${{ !cancelled() }}
+        run: node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
   # Each shard has its own disposable Postgres and runs its suites one at a time.
   db-tests:
     name: Database tests (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -323,8 +371,8 @@ jobs:
           phase: wait
 
       - name: Build the database from the migration history
-        # Only ever the throwaway container above, and before `.env` exists, so these
-        # are the only URLs prisma.config.ts and lib/prisma.ts see. The history sets no
+        # Only ever the throwaway container above: these are the only URLs
+        # prisma.config.ts and lib/prisma.ts see. The history sets no
         # time zone, because that is a database setting; every database must be UTC.
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
@@ -351,14 +399,16 @@ jobs:
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/migrations_shadow
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-        # Every event compares against a base: the PR base, the pre-push tip, or dev for a
-        # manual run. A base that is not a commit here (a new branch's zero SHA) fails the gate.
+          BEFORE: ${{ needs.changes.outputs.before }}
+          PREVIOUS_TIP: ${{ github.event.before }}
+        # Every event compares against a base: the PR base, what `changes` picked for a push
+        # (else the previous tip), or dev for a manual run. A base that is not a commit here
+        # (a new branch's zero SHA) fails the gate.
         run: |
           docker exec pg createdb -U postgres migrations_shadow
           case "$EVENT" in
             pull_request) base="origin/${BASE_REF}" ;;
-            push) base="$BEFORE" ;;
+            push) base="${BEFORE:-$PREVIOUS_TIP}" ;;
             *) base="origin/dev" ;;
           esac
           node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
@@ -384,6 +434,16 @@ jobs:
       (github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging')
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Everything `next build` needs from the environment, all fake: this job runs pull-request
+    # code, so it reads no secret. `.invalid` never resolves; the database is the container below.
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+      # Modules the prerender imports refuse to load without these.
+      NEXT_PUBLIC_SUPABASE_URL: https://supabase.build-placeholder.invalid
+      UPSTASH_REDIS_REST_URL: https://redis.build-placeholder.invalid
+      UPSTASH_REDIS_REST_TOKEN: build-placeholder-not-a-token
+      BETTER_AUTH_SECRET: build-placeholder-not-a-secret-never-deploy
     steps:
       - uses: actions/checkout@v7
         with:
@@ -402,31 +462,9 @@ jobs:
           phase: wait
 
       - name: Build the database from the migration history
-        # Only ever the throwaway container above, and before `.env` exists, so these
-        # are the only URLs prisma.config.ts sees.
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
-          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
         run: |
           node_modules/.bin/prisma migrate deploy
           docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
-
-      - name: Load environment
-        # The production environment is materialised here, and `npm run build` below runs with
-        # it: the job's same-repo condition keeps fork code away. The build prerenders against
-        # the throwaway database, so every database line in ENV_FILE is dropped and the
-        # container's URLs are appended; no repository database secret reaches this job.
-        # The storage URL is appended only when its repository secret is set; dotenv keeps
-        # the last value, so it overrides the stale one inside ENV_FILE.
-        env:
-          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-        run: |
-          echo "${{ secrets.ENV_FILE }}" | base64 -d | grep -Ev '^[[:space:]]*(export[[:space:]]+)?(DATABASE_URL|DIRECT_URL|SHADOW_DATABASE_URL)[[:space:]]*=' > .env
-          printf '\nDATABASE_URL="%s"\nDIRECT_URL="%s"\n' \
-            postgresql://postgres:postgres@localhost:5432/ci postgresql://postgres:postgres@localhost:5432/ci >> .env
-          if [ -n "$SUPABASE_URL" ]; then
-            printf 'NEXT_PUBLIC_SUPABASE_URL="%s"\n' "$SUPABASE_URL" >> .env
-          fi
 
       - name: Runner resources
         run: nproc && free -m
@@ -435,9 +473,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '!node_modules/**', '!.next/**') }}
+          key: next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '!node_modules/**', '!.next/**') }}
           restore-keys: |
-            next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            next-build-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
       - name: Build
         # A raised V8 heap stops `next build` running out of memory. CI_LEAN_BUILD

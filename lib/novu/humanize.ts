@@ -244,6 +244,11 @@ function rawRefundReasonLabel(raw: string): string | undefined {
     return "a class session was skipped and its make-up was not attended";
   }
 
+  // A class session the host moved, given up for its share.
+  if (/^class session \S+ given up — the host moved it$/i.test(raw)) {
+    return "a class session the host moved was given up";
+  }
+
   // Seat removals: the event id is not the story; the side and the tier are.
   const removed = raw.match(
     /^removed from (class|webinar) \S+ by the (organiser|attendee) \((\d+(?:\.\d+)?)%\)$/i,
@@ -432,12 +437,12 @@ export function supportTicketStatusLabel(
  *
  * The input is normalised first because callers reach this from two directions:
  * the Prisma enum (`MENTORSHIP`) at the payment and trial sites, and an
- * already-lower-case literal (`"subscription"`) at the reminder and reschedule
+ * already-lower-case literal (`"mentorship"`) at the reminder and reschedule
  * sites. Both must produce the same label.
  */
 const APPOINTMENT_TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "consultation",
-  MENTORSHIP: "subscription session",
+  MENTORSHIP: "mentorship session",
   WEBINAR: "webinar",
   CLASS: "class",
   TRIAL: "trial session",

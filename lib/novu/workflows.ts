@@ -3,6 +3,8 @@
  * All workflow IDs match their counterparts in the Novu template manifest.
  */
 
+import type { RefundReturnedTo } from "@/lib/payments/funding-rail";
+
 // ============================================================================
 // Workflow ID Constants
 // ============================================================================
@@ -194,6 +196,13 @@ export type AppointmentPayloadInput = Omit<
   "appointmentTypeCode" | "dateTimeIso"
 >;
 
+/** `paidBy` names the paying organisation to the learner; `subscribed` is a plan bought before any session, told to its expert. */
+type BookedFields = { paidBy?: string; subscribed?: boolean };
+
+export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
+
+export type AppointmentBookedInput = AppointmentPayloadInput & BookedFields;
+
 export type AppointmentPartiallyScheduledPayload = AppointmentPayload & {
   placedSessions: number;
   requiredSessions: number;
@@ -206,11 +215,13 @@ export type AppointmentPartiallyScheduledInput = AppointmentPayloadInput & {
   unplacedSessions: number;
 };
 
-/** Rung to every waiter on a sold-out webinar or class when a seat frees; nothing is reserved. */
+/** Rung to every waiter when a sold-out webinar or class frees a seat, or a class gets its dates; nothing is reserved. */
 export type EventSeatOpenedPayload = NotificationScope & {
   planTitle: string;
   eventLabel: "webinar" | "class";
   checkoutUrl: string;
+  /** The class was published without times and now has them all. */
+  datesSet?: true;
 };
 
 /** Rung once per session to its paid seats when the host first joins through the app. */
@@ -286,6 +297,10 @@ export type RescheduleOutcomeFields =
       leaveBy?: string;
       /** The attendee already holds another session at the new time. */
       clash?: boolean;
+      /** A class: only the listed sessions moved, the others keep their times. */
+      onlySessions?: true;
+      /** The attendee may take a moved session's own share back until it starts. */
+      shareBack?: true;
     }
   | {
       outcome: "RELEASED";
@@ -293,6 +308,8 @@ export type RescheduleOutcomeFields =
       newDateTime?: never;
       leaveBy?: never;
       clash?: never;
+      onlySessions?: never;
+      shareBack?: never;
     }
   | {
       outcome: "DECLINED" | "WITHDRAWN" | "EXPIRED";
@@ -300,6 +317,8 @@ export type RescheduleOutcomeFields =
       newDateTime?: never;
       leaveBy?: never;
       clash?: never;
+      onlySessions?: never;
+      shareBack?: never;
     };
 
 export type AppointmentRescheduledInput = AppointmentPayloadInput &
@@ -319,6 +338,8 @@ export type AppointmentRescheduledPayload = AppointmentPayload & {
   leaveBy?: string;
   leaveByIso?: string;
   clash?: boolean;
+  onlySessions?: true;
+  shareBack?: true;
   respondBy?: string;
   respondByIso?: string;
   /** "old → new" per moved session, at most ten, then "and N more". */
@@ -402,6 +423,10 @@ export type RefundPayload = NotificationScope & {
   amountPaise: number;
   currency: string;
   reason?: string;
+  /** What the refund covers, when its cause needs saying. */
+  note?: string;
+  /** Where the money went; absent on a gateway refund, which goes to a bank or card. */
+  returnedTo?: RefundReturnedTo;
   appointmentType?: string;
   appointmentTypeCode?: string;
   consultantName?: string;
@@ -504,7 +529,7 @@ export type TrialPayload = {
 
 export type TrialInput = Omit<TrialPayload, "dateTimeIso" | "statusCode">;
 
-export type SubscriptionPayload = {
+export type SubscriptionPayload = Partial<NotificationScope> & {
   subscriptionId?: string;
   planTitle: string;
   consultantName: string;

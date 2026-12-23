@@ -9,6 +9,8 @@ export interface OverlapAppointmentMeta {
   type: string;
   title: string;
   with?: string;
+  /** The grid owner's own webinar or class that is not published yet: its placed sessions hold time. */
+  draft?: true;
 }
 
 interface OccurrenceForOverlapMeta {
@@ -18,6 +20,11 @@ interface OccurrenceForOverlapMeta {
   isTentative?: boolean | null;
   completionStatus?: string | null;
 }
+
+type EventPlanMeta = {
+  title?: string | null;
+  expertProfileId?: string | null;
+} | null;
 
 /** Minimal shape the overlap-metadata builder needs — a subset of the
  * detail-mode Prisma appointment include. */
@@ -35,8 +42,8 @@ export interface AppointmentForOverlapMeta {
     mentorshipPlan?: { title?: string | null } | null;
     requestedBy?: { user?: { name?: string | null } | null } | null;
   } | null;
-  webinar?: { webinarPlan?: { title?: string | null } | null } | null;
-  class?: { classPlan?: { title?: string | null } | null } | null;
+  webinar?: { status?: string | null; webinarPlan?: EventPlanMeta } | null;
+  class?: { status?: string | null; classPlan?: EventPlanMeta } | null;
   trial?: {
     learnerProfile?: { user?: { name?: string | null } | null } | null;
   } | null;
@@ -65,9 +72,25 @@ export function extractOverlapTitleAndParticipant(
         title: "Trial session",
         with: appt.trial?.learnerProfile?.user?.name || undefined,
       };
+    case "EXTRA_SESSION":
+      return { title: "Extra session" };
     default:
       return { title: appt.appointmentType || "Unknown" };
   }
+}
+
+/** A webinar or class still in draft whose plan `ownerProfileId` owns; a co-host's view of it is not one. */
+function isOwnDraftEvent(
+  appt: AppointmentForOverlapMeta,
+  ownerProfileId: string | undefined,
+): boolean {
+  const event = appt.class ?? appt.webinar;
+  const plan = appt.class?.classPlan ?? appt.webinar?.webinarPlan;
+  return (
+    event?.status === "DRAFT" &&
+    ownerProfileId !== undefined &&
+    plan?.expertProfileId === ownerProfileId
+  );
 }
 
 /** Every 30-min epoch bucket a row touches; none for a missing, invalid or empty interval. */
@@ -90,6 +113,8 @@ function bucketsOf(slot: { startsAt: Date; endsAt: Date }): number[] {
  * would. */
 export function buildOverlapMetaIndex(
   appointments: AppointmentForOverlapMeta[],
+  /** The expert whose grid this is; their own draft events are marked. */
+  ownerProfileId?: string,
 ): Map<number, OverlapAppointmentMeta[]> {
   const index = new Map<number, OverlapAppointmentMeta[]>();
   for (const appt of appointments) {
@@ -99,6 +124,7 @@ export function buildOverlapMetaIndex(
       type: appt.appointmentType,
       title,
       with: withUser,
+      ...(isOwnDraftEvent(appt, ownerProfileId) ? { draft: true } : {}),
     };
     for (const slot of appt.occurrences) {
       if (!slot.startsAt || !slot.endsAt) continue;

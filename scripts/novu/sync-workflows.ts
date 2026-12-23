@@ -8,12 +8,15 @@
  *   npm run novu:sync -- --only <id>    one family
  *   npm run novu:sync                   apply
  *   npm run novu:sync -- --env production   apply to Production
+ *   … --retire <id,id>                  the ids this run may delete
  *
- * One workflow per FAMILY (lib/novu/templates/families.ts); the 19 legacy
- * workflows carry event ids as their workflow id and are retired first, since
- * the plan's 20-workflow cap is what forced the families. Production serves
- * familiarisenow.com, so `--env production` is a production operation — run
- * --dry-run first, and never from CI.
+ * One workflow per FAMILY (lib/novu/templates/families.ts), under the plan's
+ * 20-workflow cap. A live workflow whose id is an event id or a retired family
+ * id is retired; nothing is deleted unless `--retire` names it, and a named
+ * family is deleted and created again. CI runs it
+ * (`.github/workflows/novu-sync.yml`): a push to `dev` writes Development, a
+ * push to `prod` writes Production once a reviewer approves. Run by hand,
+ * `--env production` is a production operation, so read `--dry-run` first.
  *
  * Every family is written always-on with read-only subscriber preferences:
  * Postgres owns preferences and the server gates each bell before triggering.
@@ -36,6 +39,7 @@ import {
   FAMILIES,
   FAMILY_PREFERENCES,
   IN_APP_STEP_NAME,
+  RETIRED_FAMILY_IDS,
   toFamilyDto,
 } from "../../lib/novu/templates";
 
@@ -129,35 +133,88 @@ async function planFamily(novu: Novu, want: CreateWorkflowDto): Promise<Plan> {
     : { action: "update", id, changed };
 }
 
-/** Everything live that is not a family: ours to retire, or someone else's. */
-async function planOthers(novu: Novu): Promise<Plan[]> {
+/** Everything live that is not a family: ours to retire, named to delete, or someone else's. */
+async function planOthers(novu: Novu, named: Set<string>): Promise<Plan[]> {
   const familyIds = new Set<string>(FAMILIES.map((f) => f.id));
   const eventIds = new Set<string>(Object.keys(EVENT_FAMILY));
   const { result } = await novu.workflows.list({ limit: 100 });
   return result.workflows
     .filter((w) => !familyIds.has(w.workflowId))
-    .map((w) =>
-      eventIds.has(w.workflowId)
-        ? {
-            action: "retire" as const,
-            id: w.workflowId,
-            reason: `${w.origin} workflow for an event now in "${EVENT_FAMILY[w.workflowId as keyof typeof EVENT_FAMILY]}"`,
-          }
-        : { action: "foreign" as const, id: w.workflowId },
-    );
+    .map((w) => {
+      const id = w.workflowId;
+      let reason: string | null = named.has(id)
+        ? "named, not in the code"
+        : null;
+      if (RETIRED_FAMILY_IDS.includes(id)) {
+        reason = "a family the code no longer has";
+      }
+      if (eventIds.has(id)) {
+        reason = `${w.origin} workflow for an event now in "${EVENT_FAMILY[id as keyof typeof EVENT_FAMILY]}"`;
+      }
+      return reason === null
+        ? { action: "foreign" as const, id }
+        : { action: "retire" as const, id, reason };
+    });
 }
 
+export type PlanItem = { p: Plan; want?: CreateWorkflowDto };
+
+/** The ids in a `--retire` value. */
+function idSet(named: string): Set<string> {
+  return new Set(
+    named
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+}
+
+/** The whole plan; a live family named in `--retire` is retired and created again. */
+export async function planSync(
+  novu: Novu,
+  { named, only }: { named: string; only?: string },
+): Promise<PlanItem[]> {
+  const families = FAMILIES.filter((f) => !only || f.id === only);
+  if (families.length === 0) throw new Error(`no family matches ${only}`);
+  const ids = idSet(named);
+
+  const plans: PlanItem[] = only
+    ? []
+    : (await planOthers(novu, ids)).map((p) => ({ p }));
+  for (const f of families) {
+    const want = toFamilyDto(f);
+    const p = await planFamily(novu, want);
+    if (p.action !== "create" && ids.has(f.id)) {
+      const reason = "named: deleted here and created again";
+      plans.push(
+        { p: { action: "retire", id: f.id, reason } },
+        { p: { action: "create", id: f.id }, want },
+      );
+    } else {
+      plans.push({ p, want });
+    }
+  }
+  return plans;
+}
+
+/** `gone` means a delete found nothing, so it freed no slot. */
 export async function apply(
   novu: Pick<Novu, "workflows">,
   p: Plan,
   want?: CreateWorkflowDto,
-) {
+): Promise<"gone" | void> {
   switch (p.action) {
     case "unchanged":
     case "foreign":
       return;
     case "retire":
-      await novu.workflows.delete(p.id);
+      try {
+        await novu.workflows.delete(p.id);
+      } catch (err) {
+        // Already gone: an earlier run deleted it and a stale read still showed it.
+        if (!isNotFound(err)) throw err;
+        return "gone";
+      }
       return;
     case "create":
       await novu.workflows.create(want!);
@@ -185,6 +242,87 @@ export async function apply(
   }
 }
 
+/** The planned retirements that `--retire` does not name. */
+export function unnamedRetirements(plans: Plan[], named: string): string[] {
+  const allowed = idSet(named);
+  return plans
+    .filter((p) => p.action === "retire" && !allowed.has(p.id))
+    .map((p) => p.id);
+}
+
+/**
+ * The plan lines a reader must not miss. `codeChanged` holds, per family, the
+ * fields the code changed since the last synced commit; without it an edit made
+ * in Novu cannot be told apart from a change in the code.
+ */
+export function planNotes(
+  plans: Plan[],
+  codeChanged?: Record<string, string[]>,
+): string[] {
+  return plans.flatMap((p) => {
+    if (p.action === "retire") {
+      const again = plans.some((q) => q.action === "create" && q.id === p.id)
+        ? ", then created again"
+        : "";
+      return [`retire: ${p.id} is deleted from Novu with its history${again}.`];
+    }
+    if (p.action === "foreign") {
+      return [`foreign: ${p.id} is live in Novu, not in the code; left alone.`];
+    }
+    if (p.action !== "update" || !codeChanged) return [];
+    const fields = p.changed.filter((f) => !codeChanged[p.id]?.includes(f));
+    return fields.length === 0
+      ? []
+      : [
+          `overwrite: ${p.id} (${fields.join(", ")}) differs in Novu although the code did not change it: an edit in the Novu dashboard, or an earlier run that stopped part way. The sync overwrites it.`,
+        ];
+  });
+}
+
+/**
+ * Apply a plan. On a full environment one retirement at a time precedes a create, and never one
+ * that is created again: that delete runs only straight before its own create.
+ */
+export async function writePlan(novu: Novu, items: PlanItem[]): Promise<void> {
+  const pending = items.filter(
+    ({ p }) => p.action !== "unchanged" && p.action !== "foreign",
+  );
+  const writes = pending.filter(({ p }) => p.action !== "retire");
+  const created = new Set(
+    writes.filter(({ p }) => p.action === "create").map(({ p }) => p.id),
+  );
+  const retirements = pending.filter(({ p }) => p.action === "retire");
+  const replaced = new Map(
+    retirements.filter(({ p }) => created.has(p.id)).map((r) => [r.p.id, r]),
+  );
+  const dropped = retirements.filter(({ p }) => !created.has(p.id));
+  let live = (await novu.workflows.list({ limit: 100 })).result.totalCount;
+  const run = async (item: PlanItem) => {
+    process.stdout.write(`applying ${item.p.action} ${item.p.id} … `);
+    const outcome = await apply(novu, item.p, item.want);
+    console.log("done");
+    if (item.p.action === "create") live += 1;
+    if (item.p.action === "retire" && outcome !== "gone") live -= 1;
+  };
+  for (const w of writes) {
+    if (w.p.action === "create") {
+      const before = replaced.get(w.p.id);
+      if (before) await run(before);
+      while (live >= WORKFLOW_CAP && dropped.length > 0) {
+        await run(dropped.shift()!);
+      }
+    }
+    await run(w);
+  }
+  for (const r of dropped) await run(r);
+}
+
+/** The value after `name`, or undefined when the option is absent. */
+function option(name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i === -1 ? undefined : (args[i + 1] ?? "");
+}
+
 /** `--env production` targets Production; anything else is Development. */
 function targetEnvironment(): NovuEnvironment {
   const i = process.argv.indexOf("--env");
@@ -198,18 +336,8 @@ async function main() {
   if (!secretKey) throw new Error(`${name} is not set`);
   const novu = new Novu({ secretKey });
 
-  const families = FAMILIES.filter((f) => !ONLY || f.id === ONLY);
-  if (families.length === 0) throw new Error(`no family matches ${ONLY}`);
-
-  // Retirements go first: the cap counts live workflows, so a create before
-  // the deletes would fail on a full environment.
-  const plans: Array<{ p: Plan; want?: CreateWorkflowDto }> = ONLY
-    ? []
-    : (await planOthers(novu)).map((p) => ({ p }));
-  for (const f of families) {
-    const want = toFamilyDto(f);
-    plans.push({ p: await planFamily(novu, want), want });
-  }
+  const named = option("--retire") ?? "";
+  const plans = await planSync(novu, { named, only: ONLY });
 
   const pending = plans.filter(
     ({ p }) => p.action !== "unchanged" && p.action !== "foreign",
@@ -229,6 +357,25 @@ async function main() {
     `\n${plans.length} live+wanted: ${pending.length} to change, ${plans.length - pending.length} unchanged`,
   );
 
+  const planned = plans.map(({ p }) => p);
+  const codeChanged = option("--code-changed");
+  for (const note of planNotes(
+    planned,
+    codeChanged ? JSON.parse(codeChanged) : undefined,
+  )) {
+    console.log(`NOTE ${note}`);
+  }
+  const unnamed = unnamedRetirements(planned, named);
+  if (unnamed.length > 0) {
+    const branch = targetEnvironment() === "production" ? "prod" : "dev";
+    console.log(
+      `NOTE stop: nothing is written, because the plan retires workflows that were not named. To retire them, run: gh workflow run novu-sync.yml --ref ${branch} -f retire=${planned
+        .filter((p) => p.action === "retire")
+        .map((p) => p.id)
+        .join(",")}`,
+    );
+  }
+
   if (CHECK) {
     if (pending.length > 0) {
       console.error("novu:check — the environment does not match the manifest");
@@ -237,32 +384,9 @@ async function main() {
     return;
   }
   if (DRY_RUN || pending.length === 0) return;
+  if (unnamed.length > 0) process.exit(1);
 
-  // The cap counts live workflows, so a retirement must precede a create on
-  // a full environment — but only ONE at a time, so a create that fails
-  // leaves at most one legacy row gone, and a rerun completes the rest.
-  // Everything is idempotent: get→update|create, and a retired id is gone.
-  const retirements = pending.filter(({ p }) => p.action === "retire");
-  const writes = pending.filter(({ p }) => p.action !== "retire");
-  let live = (await novu.workflows.list({ limit: 100 })).result.totalCount;
-  const run = async (item: { p: Plan; want?: CreateWorkflowDto }) => {
-    process.stdout.write(`applying ${item.p.action} ${item.p.id} … `);
-    await apply(novu, item.p, item.want);
-    console.log("done");
-  };
-  for (const w of writes) {
-    if (w.p.action === "create") {
-      while (live >= WORKFLOW_CAP && retirements.length > 0) {
-        await run(retirements.shift()!);
-        live -= 1;
-      }
-      await run(w);
-      live += 1;
-    } else {
-      await run(w);
-    }
-  }
-  for (const r of retirements) await run(r);
+  await writePlan(novu, plans);
 }
 
 if (require.main === module) {

@@ -39,6 +39,7 @@ import {
   PRE_MINT_INTENT_PREFIX,
   isPreMintIntent,
 } from "@/lib/payments/pre-mint-intent";
+import { GATEWAY_ORDER_WHERE } from "@/lib/payments/operations/mock";
 
 /** The history reason every ending below records; neutral, since learners read their history. */
 export const EXPERT_UNAVAILABLE_REASON = "EXPERT_UNAVAILABLE";
@@ -229,7 +230,7 @@ async function clearedOrders(
     where: {
       appointmentId,
       ...(userId ? { userId } : {}),
-      isMockPayment: false,
+      ...GATEWAY_ORDER_WHERE,
       NOT: { paymentIntent: { startsWith: PRE_MINT_INTENT_PREFIX } },
     },
   });
@@ -477,11 +478,11 @@ async function releaseUnpaidSeats(
     },
     select: {
       id: true,
+      organizationId: true,
       user: { select: { id: true, name: true } },
       appointment: {
         select: {
           id: true,
-          organizationId: true,
           occurrences: FIRST_SESSION,
           webinar: { select: { webinarPlan: PLAN } },
           class: { select: { classPlan: PLAN } },
@@ -518,7 +519,8 @@ async function releaseUnpaidSeats(
         seat.appointment.webinar ? "WEBINAR" : "CLASS",
         seat.id,
         { user: seat.user },
-        seat.appointment,
+        // The seat's own organisation, never the event's, says where its holder's bookings are.
+        { ...seat.appointment, organizationId: seat.organizationId },
         plan,
         orders.orderExisted,
       ),

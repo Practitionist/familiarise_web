@@ -67,3 +67,43 @@ export async function largestTransactionOf(
   });
   return largest;
 }
+
+/** The SQL of every transaction `run` ended, each in the order it was sent. */
+export async function transactionsOf(
+  run: () => Promise<unknown>,
+): Promise<string[][]> {
+  const open = new Map<object, string[]>();
+  const ended: string[][] = [];
+  await observing(run, (client, sql) => {
+    const verb = sql.trim().toUpperCase();
+    const sent = open.get(client);
+    if (verb === "BEGIN") {
+      open.set(client, []);
+    } else if (verb === "COMMIT" || verb === "ROLLBACK") {
+      if (sent !== undefined) ended.push(sent);
+      open.delete(client);
+    } else {
+      sent?.push(sql);
+    }
+  });
+  return ended;
+}
+
+const PLAN_ADVISORY = /pg_advisory_xact_lock\(hashtextextended\(\$\d+, 42\)\)/;
+const ROW_LOCK_OR_WRITE =
+  /^\s*(UPDATE|INSERT|DELETE)\b|\bFOR (NO KEY )?UPDATE\b|\bFOR (KEY )?SHARE\b/i;
+
+/** Each transaction that takes a plan's tranche lock: how often, and whether before its first row lock or write. */
+export async function trancheLockOrder(run: () => Promise<unknown>) {
+  const transactions = await transactionsOf(run);
+  return transactions
+    .filter((sql) => sql.some((s) => PLAN_ADVISORY.test(s)))
+    .map((sql) => {
+      const lock = sql.findIndex((s) => PLAN_ADVISORY.test(s));
+      const row = sql.findIndex((s) => ROW_LOCK_OR_WRITE.test(s));
+      return {
+        taken: sql.filter((s) => PLAN_ADVISORY.test(s)).length,
+        beforeRows: row === -1 || lock < row,
+      };
+    });
+}

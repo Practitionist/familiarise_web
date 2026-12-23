@@ -64,10 +64,7 @@ export async function stageRecordingExpiringNotice(args: {
   );
   if (userIds.length === 0) return 0;
   const once = `${args.recordingId}:${args.deadline.toISOString().slice(0, 10)}`;
-  const dashboardUrl = appointmentRecordingsHref(
-    args.appointment.organizationId,
-    args.appointment.id,
-  );
+  const dashboardUrl = appointmentRecordingsHref(args.appointment.id);
   const expiresOn = lastDay(args.deadline);
   const { appointment } = args;
   const scope = appointment.webinar

@@ -6,7 +6,7 @@
 
 **How time renders today (verified in code; report any surface that differs):**
 
-- Dashboards and grids render in the viewer's **profile** zone (`User.timezone`), falling back to the device zone. Grids carry a zone line "Times shown in IST (UTC+05:30) · Use my device's time zone". Appointment pages show **no** zone suffix in the viewer's own zone and a short label otherwise.
+- Dashboards and grids render in the viewer's **profile** zone (`User.timezone`), falling back to the device zone. Grids carry a zone line "Times shown in IST (UTC+05:30) · Use my device's time zone". Appointment pages show **no** zone suffix in the viewer's own zone and a short label otherwise; the booking page of a class or a plan carries the same switch over its sessions, and it moves every time on the page (the "Next session" headline, its date, "Opens at", the rows, the make-up picker) together. Checkout always names the zone.
 - Grid and dashboard labels use the fixed `en-IN` locale: "7:30 pm", "Thu 24 Sep". There is no 12/24-hour setting.
 - Bell notifications are staged **per recipient zone** (one `NotificationOutbox` row per zone group) in the house format `Sat, 6 Sep 2026 · 7:53 AM IST`.
 - Emails use `EEE, d MMM yyyy 'at' h:mm a` plus a zone label, in each recipient's zone: `Sat, 6 Sep 2026 at 7:53 AM IST`.
@@ -302,7 +302,7 @@ WHERE s.id = :sid AND o."deletedAt" IS NULL ORDER BY 1;
 - Step 4: refused, typed availability code, no `Payment`.
 - H3's grid draws the step-2 session as one block across the midnight line; the tray splits chips per local day if the grid does that (record).
 
-**Probe further:** which day does H3's Home "today" list it under on Friday night? Which day does the per-day cap count for a plan session that starts 23:30? (Expect the start day.) The `Duration` and end-time labels: "11:30 pm–12:30 am" is right; anything saying "Fri 11:30 pm–Fri 12:30 am" is **FALSE-INFO**.
+**Probe further:** which day does H3's Home "today" list it under on Friday night? Which day does the per-day cap count for a plan session that starts 23:30? (Expect the start day.) The end-time labels carry the day they fall on: "11:30 PM – 12:30 AM (Sat 21 Nov)" on the Next up card, the appointments row, its drawer, the booking page, the proposal card and checkout, "11:30 pm – 12:30 am (Sat 21 Nov)" in the tray. An overnight range without its end day is a **BUG** (P2).
 
 ## TZ-17 — Sunday for one party, Monday for the other: "today" and "tomorrow"
 

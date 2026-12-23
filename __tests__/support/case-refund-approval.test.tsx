@@ -17,9 +17,12 @@ jest.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockPost(...args),
 }));
 
+import { CaseRefundRecommendSchema } from "../../schemas/support-refund-recommend";
 import { StaffCaseResolution } from "../../components/support/resolution/StaffCaseResolution";
 import type { CaseResolution } from "../../components/support/resolution/resolution-data";
+import { STAFF_REFUND_ROLLING_PAISE } from "../../lib/support/staff-refund-limits";
 import { supportKeys } from "../../lib/support/support-keys";
+import { formatCurrencyAmount } from "../../utils/formatting";
 
 const LONG_AGO = "2026-01-01T00:00:00.000Z";
 const recommendation: CaseResolution["recommendations"][number] = {
@@ -31,6 +34,7 @@ const recommendation: CaseResolution["recommendations"][number] = {
   decidedAt: null,
   releasesSeat: false,
   sessionsRemoved: null,
+  purpose: null,
   voidedAt: null,
   voidedById: null,
   refund: null,
@@ -64,6 +68,15 @@ let preview = {
   committedPaise: 0,
   roomLeftPaise: null as number | null,
 };
+// A radio measures itself; jsdom has no ResizeObserver.
+beforeAll(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
 const originalFetch = global.fetch;
 const originalUuid = Object.getOwnPropertyDescriptor(
   global.crypto,
@@ -199,6 +212,58 @@ it("tells a staff reviewer how much they can still refund today, from the previe
   expect(dialog).toHaveTextContent(
     /You can refund up to ₹3,200(\.00)? more\. Your limit counts the last 24 hours\./,
   );
+  client.clear();
+});
+
+it("blocks a staff review larger than what is left of the rolling limit, and names the limit", async () => {
+  preview.roomLeftPaise = 200_000;
+  const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  const limit = formatCurrencyAmount(STAFF_REFUND_ROLLING_PAISE, "INR");
+  expect(within(dialog).getByRole("alert")).toHaveTextContent(
+    `This refund is more than the ₹2,000.00 left of your ${limit} limit for the last 24 hours. Ask an admin to send it.`,
+  );
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  expect(
+    screen.getByRole("button", { name: "Confirm refund review" }),
+  ).toBeDisabled();
+  client.clear();
+});
+
+it("asks for REFUND on a cash refund of ₹10,000 or more, says it cannot be undone, and sends the word", async () => {
+  preview = { ...preview, refundablePaise: 1_500_000, amountPaise: 1_500_000 };
+  const client = renderPanel({
+    ...base,
+    recommendations: [{ ...recommendation, amountPaise: 1_500_000 }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  expect(within(dialog).getByRole("note")).toHaveTextContent(
+    "A refund cannot be undone.",
+  );
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  const confirm = screen.getByRole("button", { name: "Confirm refund review" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mockPost).toHaveBeenCalled());
+  expect(sentBody()).toMatchObject({
+    action: "REVIEW_REFUND",
+    approve: true,
+    confirm: "REFUND",
+  });
   client.clear();
 });
 
@@ -396,6 +461,7 @@ describe("a plan payment's refund priced in sessions", () => {
       sessionsTotal: 78,
       sessionsRefunded: 0,
       removable: 60,
+      voided: [],
     },
   };
 
@@ -453,6 +519,7 @@ describe("a plan payment's refund priced in sessions", () => {
           sessionsTotal: 78,
           sessionsRefunded: 18,
           removable: 0,
+          voided: [],
         },
       },
       "pay_1",
@@ -479,5 +546,65 @@ describe("a plan payment's refund priced in sessions", () => {
     expect(
       screen.queryByLabelText("Plan sessions to refund"),
     ).not.toBeInTheDocument();
+  });
+
+  it("asks what an amount is for with nothing chosen, and sends the choice in a body the route accepts", async () => {
+    renderPanel(planCase, "pay_1");
+    fireEvent.change(
+      await screen.findByLabelText("Recommended refund in rupees"),
+      { target: { value: "500" } },
+    );
+    fireEvent.change(
+      screen.getByLabelText("Reason for the refund recommendation"),
+      { target: { value: "Sorry for the delay" } },
+    );
+    const send = screen.getByRole("button", { name: "Recommend refund" });
+    for (const option of screen.getAllByRole("radio"))
+      expect(option).not.toBeChecked();
+    expect(send).toBeDisabled();
+
+    fireEvent.click(screen.getByLabelText("Goodwill, on top"));
+    fireEvent.click(send);
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    expect(CaseRefundRecommendSchema.parse(sentBody())).toMatchObject({
+      action: "RECOMMEND_REFUND",
+      amountPaise: 50_000,
+      purpose: "GOODWILL",
+    });
+  });
+
+  it("names the lost session a refund by count is for, and asks no purpose", async () => {
+    const lost = "0192f0c1-0000-7000-8000-000000000001";
+    renderPanel(
+      {
+        ...planCase,
+        planRefund: {
+          ...planCase.planRefund!,
+          voided: [{ id: lost, startsAt: LONG_AGO }],
+        },
+      },
+      "pay_1",
+    );
+    fireEvent.change(await screen.findByLabelText("Plan sessions to refund"), {
+      target: { value: "1" },
+    });
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    fireEvent.change(
+      screen.getByLabelText("Reason for the refund recommendation"),
+      { target: { value: "The call dropped" } },
+    );
+    fireEvent.click(
+      screen
+        .getByText("Which lost sessions is this for?")
+        .closest("fieldset")!
+        .querySelector("input")!,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recommend refund" }));
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    const sent = CaseRefundRecommendSchema.parse(sentBody());
+    expect(sent).toMatchObject({ sessions: 1, coveredOccurrenceIds: [lost] });
+    expect(sent).not.toHaveProperty("purpose");
   });
 });

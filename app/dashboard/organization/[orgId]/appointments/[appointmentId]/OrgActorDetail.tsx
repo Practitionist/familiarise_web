@@ -22,6 +22,7 @@ import {
 } from "@/lib/appointments/booking-status";
 import { orgActorStatus } from "@/lib/appointments/org-actor-status";
 import { humanizeEnum } from "@/lib/ui/tone";
+import { outageRefundLine } from "@/lib/appointments/payment-display";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   CancelRefundPreviewSchema,
@@ -34,9 +35,12 @@ import {
   cancelRefusalFrom,
   CancelRefusedError,
   readRefundQuoteChanged,
+  refundChangedToast,
   refundNowSentence,
   shownQuoteBody,
+  UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
+import { trialCancelRequest } from "@/schemas/trials";
 import { OperatorOpsHint } from "@/components/appointments/OperatorOpsHint";
 import { AllocateOrgBookingDialog } from "../AllocateOrgBookingDialog";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
@@ -70,6 +74,8 @@ export interface OrgActorDetailProps {
   canReschedule: boolean;
   canAllocate?: boolean;
   isSubscription: boolean;
+  /** A trial is quoted and cancelled at its own door, keyed by this id. */
+  trialId?: string | null;
   /** Set for a platform operator, who reschedules and cancels from the back office instead. */
   opsHref?: string | null;
 }
@@ -100,8 +106,10 @@ async function postJson(
   return json;
 }
 
-function RefundQuote({ appointmentId }: Readonly<{ appointmentId: string }>) {
-  const url = cancelPreviewUrl(appointmentId);
+function RefundQuote({
+  url,
+  wholeEvent,
+}: Readonly<{ url: string; wholeEvent: boolean }>) {
   const quote = useQuery<CancelRefundPreview>({
     queryKey: cancelPreviewQueryKey(url),
     queryFn: async () => {
@@ -125,6 +133,24 @@ function RefundQuote({ appointmentId }: Readonly<{ appointmentId: string }>) {
   }
   if (quote.error instanceof CancelRefusedError) {
     return <p className="text-sm text-destructive">{quote.error.message}</p>;
+  }
+  if (quote.isError && !wholeEvent) {
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-muted-foreground">
+          We couldn&apos;t load the refund just now. You can cancel once it has
+          loaded.
+        </p>
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto p-0 text-sm"
+          onClick={() => void quote.refetch()}
+        >
+          Try again
+        </Button>
+      </div>
+    );
   }
   if (quote.isError) {
     return (
@@ -150,7 +176,7 @@ function RefundQuote({ appointmentId }: Readonly<{ appointmentId: string }>) {
           quote.data.currency,
         )}
       </span>{" "}
-      ({quote.data.refundPct}%).
+      ({quote.data.refundPct}%).{outageRefundLine(quote.data)}
     </p>
   );
 }
@@ -169,6 +195,7 @@ export function OrgActorDetail({
   canReschedule,
   canAllocate = false,
   isSubscription,
+  trialId = null,
   opsHref = null,
 }: Readonly<OrgActorDetailProps>) {
   const router = useRouter();
@@ -181,39 +208,69 @@ export function OrgActorDetail({
   const status = fullStatus ? bookingStatusBadge(fullStatus) : null;
 
   const queryClient = useQueryClient();
+  // A webinar or class cancel refunds every seat and binds no figure.
+  const wholeEvent = meta.kind === "WEBINAR" || meta.kind === "CLASS";
+  const previewUrl = trialId
+    ? `/api/trials/${trialId}/cancel/preview`
+    : cancelPreviewUrl(appointmentId);
+  const sendCancel = (shown: CancelRefundPreview | undefined) => {
+    const headers = { "Content-Type": "application/json" };
+    const quote = shown?.paid === false ? undefined : shown;
+    if (trialId) {
+      const { url, body } = trialCancelRequest(
+        trialId,
+        quote ?? UNPAID_CANCEL_QUOTE,
+      );
+      return fetchWithIdentity(url, {
+        method: "DELETE",
+        headers,
+        body: JSON.stringify(body),
+      });
+    }
+    return fetchWithIdentity(`/api/appointments/${appointmentId}/cancel`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        notes: `Cancelled on behalf of ${orgName}`,
+        ...shownQuoteBody(
+          quote && {
+            estimatedRefundPaise: quote.estimatedRefundPaise,
+            creditRestoresInFull: quote.creditRestoresInFull,
+            expectedPaid: quote.expectedPaid,
+          },
+        ),
+      }),
+    });
+  };
   const cancel = async () => {
     // The click carries the quote the dialog showed; a different server quote
     // answers 409 with the new figure, which re-renders the dialog.
-    const previewUrl = cancelPreviewUrl(appointmentId);
     const shown = queryClient.getQueryData<CancelRefundPreview>(
       cancelPreviewQueryKey(previewUrl),
     );
-    const res = await fetchWithIdentity(
-      `/api/appointments/${appointmentId}/cancel`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          notes: `Cancelled on behalf of ${orgName}`,
-          ...shownQuoteBody(
-            shown && shown.paid !== false
-              ? {
-                  estimatedRefundPaise: shown.estimatedRefundPaise,
-                  creditRestoresInFull: shown.creditRestoresInFull,
-                  expectedPaid: shown.expectedPaid,
-                }
-              : undefined,
-          ),
-        }),
-      },
-    );
+    if (!shown && !wholeEvent) {
+      const { error } =
+        queryClient.getQueryState(cancelPreviewQueryKey(previewUrl)) ?? {};
+      throw error instanceof CancelRefusedError
+        ? error
+        : new Error(
+            "The refund hasn't loaded yet. Load it, then confirm again.",
+          );
+    }
+    const res = await sendCancel(shown);
     const json: unknown = await res.json().catch(() => null);
     if (!res.ok) {
       const requote = res.status === 409 ? readRefundQuoteChanged(json) : null;
       if (requote) {
         const currency = applyRefundRequote(queryClient, previewUrl, requote);
+        // An unpaid screen has no figure to correct, so its new quote is read afresh.
+        if (shown?.paid === false) {
+          await queryClient.invalidateQueries({
+            queryKey: cancelPreviewQueryKey(previewUrl),
+          });
+        }
         throw new Error(
-          `The refund has changed. ${refundNowSentence(requote, currency)} Check it and confirm again.`,
+          `${refundChangedToast(requote, currency).title}. ${refundNowSentence(requote, currency)} Check it and confirm again.`,
         );
       }
       throw new Error(errorMessageFromBody(json, "That didn't go through."));
@@ -340,7 +397,9 @@ export function OrgActorDetail({
                 onConfirm={cancel}
                 trigger={<Button variant="destructive">Cancel booking</Button>}
               >
-                {cancelOpen && <RefundQuote appointmentId={appointmentId} />}
+                {cancelOpen && (
+                  <RefundQuote url={previewUrl} wholeEvent={wholeEvent} />
+                )}
               </ConfirmDialog>
             )}
           </div>

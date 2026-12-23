@@ -9,6 +9,8 @@
  * any other refund. A plan paid wholly in referral credit is returned whole or
  * not at all, so one session of several goes to an operator.
  */
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
+import { goodwillRoomPaise } from "./plan-advances";
 import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
@@ -78,7 +80,7 @@ export function lateNoShowRefundPaise(
 const PARTIAL_CREDIT_PREFIX = "partial-credit:";
 
 /** Queues one session of a credit-paid plan for an operator's credit return, once per session. */
-async function queuePartialCreditReturn(
+export async function queuePartialCreditReturn(
   tx: Tx,
   args: {
     paymentId: string;
@@ -129,8 +131,14 @@ export async function oweLateNoShowRefundTx(
       amountPaise: true,
       paymentIntent: true,
       refundOwedKey: true,
+      goodwillCoveredPaise: true,
       refunds: {
-        select: { amountPaise: true, status: true, dedupeKey: true },
+        select: {
+          amountPaise: true,
+          status: true,
+          dedupeKey: true,
+          purpose: true,
+        },
       },
       disputes: {
         select: { amountPaise: true, status: true, deductedAmountPaise: true },
@@ -167,6 +175,21 @@ export async function oweLateNoShowRefundTx(
         args.occurrenceId,
         args.sessionsTotal,
       );
+      await coverWithGoodwill(tx, {
+        paymentId: payment.id,
+        owedPaise: lateNoShowRefundPaise(
+          {
+            ...payment,
+            refunds: payment.refunds.filter((r) => r.purpose !== "GOODWILL"),
+          },
+          args.occurrenceId,
+          args.sessionsTotal,
+        ),
+        sendsPaise: due,
+        goodwillPaise: goodwillRoomPaise(payment),
+        key,
+        reason: EXPERT_ABSENT_REFUND_REASON,
+      });
       if (due <= 0) continue;
       owed.owes = true;
     }

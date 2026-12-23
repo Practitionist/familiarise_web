@@ -93,9 +93,9 @@ export function JoinConsentGate({
         <AlertDialogHeader>
           <AlertDialogTitle>Before you start with {orgName}</AlertDialogTitle>
           <AlertDialogDescription>
-            {orgName} added you through your company sign-in. To use
-            Familiarise, we need your consent to use your information for these
-            purposes. You can withdraw it at any time in Account › Data consent.
+            You are now a member of {orgName}. To use Familiarise with it, we
+            need your consent to use your information for these purposes. You
+            can withdraw it at any time in Account › Data consent.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="space-y-2 text-sm">

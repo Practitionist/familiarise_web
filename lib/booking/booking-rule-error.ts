@@ -2,6 +2,7 @@ import type {
   BookingMode,
   ExpertVerificationStatus,
   OrgPlanVisibility,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
 import { Refusal } from "@/lib/errors/refusal";
@@ -42,6 +43,7 @@ export type BookingRuleCode =
   | "REQUEST_APPROVAL_REQUIRED"
   | "PLAN_CLIENTS_FULL"
   | "EXPERT_NOT_VERIFIED"
+  | "NOT_ACTIVE_ORG_EXPERT"
   | "ALREADY_REGISTERED"
   | "RETURN_WINDOW_CLOSED"
   | "RETURN_CAP_REACHED"
@@ -62,10 +64,18 @@ export type BookingRuleCode =
   | "TOO_CLOSE_TO_START"
   | "RETIME_NOT_ALLOWED"
   | "RETIME_TOO_SOON"
+  | "MOVE_LIMIT_REACHED"
+  | "COHOST_OUTSIDE_HOURS"
+  | "HOST_OUTSIDE_HOURS"
+  | "MOVED_SHARE_UNAVAILABLE"
+  | "MOVED_SHARE_CHANGED"
+  | "EXTRA_SESSION_NOT_ALLOWED"
+  | "EXTRA_SESSIONS_USED_UP"
   | "USE_RESCHEDULE_RESPOND"
   | "REQUEST_TOO_SOON"
   | "REQUEST_NOT_OFFERED"
   | "USE_CANCEL_ENDPOINT"
+  | "USE_TIMINGS"
   | "PLACE_RELEASED_SESSIONS"
   | "PAYMENT_BUSY"
   | "EVENT_NOT_FOUND"
@@ -147,6 +157,26 @@ export function expertNotVerifiedError(label: string): BookingRuleError {
   );
 }
 
+/** Refuses a seat on a webinar or class its host has not published, whatever its plan's own state. */
+export function assertEventPublished(
+  status: ScheduledEventStatus,
+  label: string,
+): void {
+  if (status !== "DRAFT") return;
+  throw new BookingRuleError(
+    "PLAN_NOT_PUBLISHED",
+    `${label} isn't available to book right now.`,
+  );
+}
+
+/** The refusal for a plan withdrawn from sale, and for an organisation's plan nobody can host. */
+export function planWithdrawnError(label: string): BookingRuleError {
+  return new BookingRuleError(
+    "PLAN_ARCHIVED",
+    `${label} is no longer offered, so it can't be booked.`,
+  );
+}
+
 /**
  * A new sale of a plan that is archived, or kept to an organisation the buyer is not booking
  * for, is refused. Checkout and the trial and request doors share it.
@@ -160,12 +190,7 @@ export function assertPlanOnSale(
   label: string,
   buyerOrganizationId: string | null | undefined,
 ): void {
-  if (plan.archivedAt) {
-    throw new BookingRuleError(
-      "PLAN_ARCHIVED",
-      `${label} is no longer offered, so it can't be booked.`,
-    );
-  }
+  if (plan.archivedAt) throw planWithdrawnError(label);
   // A plan whose org was cleared (onDelete: SetNull) sells to no sponsor.
   const sameOrg =
     !!plan.organizationId &&

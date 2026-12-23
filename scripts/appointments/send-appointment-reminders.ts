@@ -14,6 +14,9 @@
  * Schedule: Every 15 minutes
  */
 
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
+import type { Prisma } from "@prisma/client";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
 import { paidParticipant } from "@/lib/booking/participants";
@@ -23,7 +26,7 @@ import {
 } from "../../lib/novu/service";
 import { attemptTrigger } from "../../lib/novu/outbox";
 import { notificationScope } from "../../lib/novu/workflows";
-import { notificationHref } from "../../lib/novu/resolve-href";
+import { appointmentItemHref } from "../../lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "../../lib/novu/humanize";
 import {
   APPOINTMENT_REMINDER_EMAIL_TYPE,
@@ -179,17 +182,49 @@ function reminderWindowWhere(windowStart: Date, windowEnd: Date) {
     startsAt: { gte: windowStart, lte: windowEnd },
     isTentative: false,
     completionStatus: "SCHEDULED" as const,
+    appointment: NOT_DRAFT_EVENT,
   };
 }
 
-function queryUpcomingOccurrences(
+/** The plan and people of the two kinds of booking that may have extra sessions. */
+const SOLD_PLAN_INCLUDE = {
+  mentorship: {
+    include: {
+      mentorshipPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { userId: true, user: { select: { name: true } } },
+          },
+        },
+      },
+      requestedBy: {
+        select: { userId: true, user: { select: { name: true } } },
+      },
+    },
+  },
+  class: {
+    include: {
+      classPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { userId: true, user: { select: { name: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
+
+async function queryUpcomingOccurrences(
   windowStart: Date,
   windowEnd: Date,
   pageSize: number,
   staged: Array<{ id: string; startsAtSeconds: number }>,
   seenSlotIds: string[],
 ) {
-  return prisma.appointmentOccurrence.findMany({
+  const sessions = await prisma.appointmentOccurrence.findMany({
     where: {
       ...(seenSlotIds.length > 0 ? { id: { notIn: seenSlotIds } } : {}),
       // A staged session that has since moved is not skipped: its new time is owed.
@@ -230,21 +265,6 @@ function queryUpcomingOccurrences(
               },
             },
           },
-          mentorship: {
-            include: {
-              mentorshipPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { userId: true, user: { select: { name: true } } },
-                  },
-                },
-              },
-              requestedBy: {
-                select: { userId: true, user: { select: { name: true } } },
-              },
-            },
-          },
           webinar: {
             include: {
               webinarPlan: {
@@ -257,16 +277,15 @@ function queryUpcomingOccurrences(
               },
             },
           },
-          class: {
+          ...SOLD_PLAN_INCLUDE,
+          // An extra session reminds the paid seats of its class or mentorship.
+          extraOf: {
             include: {
-              classPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { userId: true, user: { select: { name: true } } },
-                  },
-                },
+              participants: {
+                where: paidParticipant(),
+                select: { userId: true },
               },
+              ...SOLD_PLAN_INCLUDE,
             },
           },
           trial: {
@@ -289,6 +308,16 @@ function queryUpcomingOccurrences(
       },
     },
   });
+  // An extra session reads as a session of its parent, with the parent's plan and paid seats.
+  return sessions.map((session) => ({
+    ...session,
+    appointment: session.appointment.extraOf
+      ? {
+          ...withParentPlan(session.appointment),
+          participants: session.appointment.extraOf.participants,
+        }
+      : session.appointment,
+  }));
 }
 
 function appendUnique(map: Map<string, string[]>, key: string, value: string) {
@@ -393,8 +422,8 @@ function prepareSlotReminder(
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
   } else if (apt.mentorship) {
-    appointmentType = "subscription";
-    planTitle = apt.mentorship.mentorshipPlan?.title ?? "Subscription";
+    appointmentType = "mentorship";
+    planTitle = apt.mentorship.mentorshipPlan?.title ?? "Mentorship";
     consultantName =
       apt.mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant";
     consulteeName = apt.mentorship.requestedBy?.user?.name ?? "Consultee";
@@ -665,10 +694,7 @@ async function remindPage(
         item.planTitle,
         item.appointmentType,
       );
-      const dashboardUrl = notificationHref(
-        item.organizationId,
-        "appointments",
-      );
+      const dashboardUrl = appointmentItemHref(item.appointmentId);
       const bellPayload = {
         ...notificationScope(item.organizationId),
         appointmentId: item.appointmentId,

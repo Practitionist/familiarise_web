@@ -9,6 +9,7 @@ import type { ClassSeriesView } from "@/lib/backoffice/class-series-types";
 import { enumLabel, fundingRailLabel } from "@/lib/labels/money-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { DoorDialog, type Door } from "./DoorDialog";
 import { RefundDoorDialog, type RefundDoor } from "./RefundDoorDialog";
 import { refundMissedSessionDoor } from "./settlement-doors";
@@ -134,6 +135,9 @@ export function ClassSeriesDoors({
                           "Every seat is refunded for the sessions not delivered.",
                         confirm: "Cancel series",
                         success: () => "Series cancelled",
+                        typed: TYPED_CONFIRM_WORDS.cancel,
+                        warning:
+                          "Every remaining session is cancelled for every attendee, and each seat's refund is sent. A cancel cannot be undone.",
                       })
                     }
                   >
@@ -162,6 +166,9 @@ export function ClassSeriesDoors({
                       confirm: "Cancel session",
                       body: { occurrenceId: o.id },
                       success: () => "Session cancelled for the host",
+                      typed: TYPED_CONFIRM_WORDS.cancel,
+                      warning:
+                        "The session is cancelled for every attendee and they are told. A cancel cannot be undone.",
                     })
                   }
                 >

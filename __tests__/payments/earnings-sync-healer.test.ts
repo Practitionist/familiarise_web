@@ -81,6 +81,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 
 import { syncPaymentEarnings } from "@/scripts/earnings/sync-payment-earnings";
 import { notSettledElsewhereWhere } from "@/lib/payments/webhooks/auto-refund-marker";
+import { matchesWhere, type Where } from "../fixtures/mem-db";
 
 const DAY = 24 * 60 * 60 * 1000;
 const CONSULTANT_PROFILE = "cp-1";
@@ -157,14 +158,21 @@ describe("the cohort has no age window", () => {
     const where = mockPaymentFindMany.mock.calls[0][0].where;
     expect(where).toEqual({
       paymentStatus: "SUCCEEDED",
-      // Synchronous rails settle earnings in their own checkout tx.
+      // NONE-rail sales and development mocks settle earnings in their own checkout tx.
       isMockPayment: false,
+      paymentMethod: { not: "NONE" },
       appointmentId: { not: null },
       // Either kind of earnings row means the payment is settled.
       earnings: { none: {} },
       organizationEarnings: { none: {} },
-      // Money that already left is not owed to anyone.
-      refunds: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
+      goodwillCoveredPaise: 0,
+      // Money that already left is not owed to anyone; goodwill is the platform's own cost.
+      refunds: {
+        none: {
+          status: { in: ["PENDING", "SUCCEEDED"] },
+          OR: [{ purpose: null }, { purpose: "PART_OF_OWED" }],
+        },
+      },
       disputes: {
         none: {
           status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
@@ -240,6 +248,48 @@ describe("the cohort has no age window", () => {
     expect(mockCreateEarningsFromPayment.mock.calls[0][0].payment.id).toBe(
       "pay-bare",
     );
+  });
+
+  it("leaves every sale checkout confirmed out of the cohort, old flagged rows and new ones alike", async () => {
+    // Checkout settles these earnings in its own tx; accruing them here would pay twice.
+    const row = (
+      id: string,
+      paymentMethod: string,
+      isMockPayment: boolean,
+    ) => ({
+      ...healablePayment(id, 3),
+      paymentStatus: "SUCCEEDED",
+      paymentMethod,
+      isMockPayment,
+      description: null,
+      goodwillCoveredPaise: 0,
+      earnings: [],
+      organizationEarnings: [],
+      refunds: [],
+      disputes: [],
+    });
+    const table = [
+      row("wallet-before", "NONE", true),
+      row("wallet-now", "NONE", false),
+      row("invoice-now", "NONE", false),
+      row("licence-now", "NONE", false),
+      row("free-now", "NONE", false),
+      row("dev-mock", "CARD", true),
+      // A capture whose earnings write failed is the cohort's one job.
+      row("deferred-capture", "UPI", false),
+    ];
+    let served = false;
+    mockPaymentFindMany.mockImplementation(async (args: { where: Where }) => {
+      if (served) return [];
+      served = true;
+      return table.filter((p) => matchesWhere(p, args.where));
+    });
+
+    await syncPaymentEarnings();
+
+    expect(
+      mockCreateEarningsFromPayment.mock.calls.map(([p]) => p.payment.id),
+    ).toEqual(["deferred-capture"]);
   });
 
   it("heals a payment nine months past the old boundary", async () => {

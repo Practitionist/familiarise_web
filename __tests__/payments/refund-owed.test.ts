@@ -22,6 +22,8 @@ type Row = {
   awaitsFigure: boolean;
   /** What the bank took on a lost dispute with its figure recorded. */
   bankReturnedPaise: number;
+  /** The mentorship the payment bought. */
+  appointment?: { mentorship: { status: string } };
 };
 type RefundRow = {
   id: string;
@@ -261,8 +263,19 @@ const mockDb = {
     });
     return count;
   }),
+  // A throw puts every payment row back, as a rolled-back transaction does.
   $transaction: jest.fn(
-    async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
+    async (fn: (tx: unknown) => unknown): Promise<unknown> => {
+      const before = [...mockRows].map(
+        ([id, row]) => [id, { ...row }] as const,
+      );
+      try {
+        return await fn(mockDb);
+      } catch (error) {
+        for (const [id, row] of before) Object.assign(mockRows.get(id)!, row);
+        throw error;
+      }
+    },
   ),
 };
 
@@ -714,6 +727,75 @@ describe("whole-event refunds", () => {
     expect(mockRefunds[0].dedupeKey).toBe("event-cancel:web1:pay:s1");
     // A repeat sweep finds nothing left to drive.
     expect((await retryAutoRefunds({ limit: 10 })).owed.scanned).toBe(0);
+  });
+
+  it("commits every seat it stamps, sent now or left to the sweep, and a repeat commits none of them again", async () => {
+    for (let i = 1; i <= 25; i += 1) seat(`s${i}`, 1_000);
+    const run = () =>
+      refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
+      });
+
+    expect(await run()).toMatchObject({
+      refundedPaise: 10_000,
+      deferred: 15,
+      committedPaise: 25_000,
+      committedPendingPaise: 15_000,
+    });
+    expect(await run()).toMatchObject({
+      refundedPaise: 10_000,
+      committedPaise: 0,
+      committedPendingPaise: 0,
+    });
+  });
+
+  it.each([
+    ["every seat pending", ["PENDING", "PENDING", "PENDING"], 3_000],
+    ["one seat pending", ["PENDING", "SUCCEEDED", "SUCCEEDED"], 1_000],
+    ["every seat settled", ["SUCCEEDED", "SUCCEEDED", "SUCCEEDED"], 0],
+    ["one seat failed and still owed", ["SUCCEEDED", "FAIL"], 1_000],
+  ])(
+    "records what is still to reach the payers: %s",
+    async (_label, answers, pendingPaise) => {
+      answers.forEach((answer, i) => {
+        seat(`s${i}`, 1_000);
+        mockRefundBookingPayment.mockImplementationOnce(async () => {
+          if (answer === "FAIL") throw new Error("gateway down");
+          return {
+            refundId: `rf_s${i}`,
+            amountRefundedPaise: 1_000,
+            rail: "GATEWAY",
+            status: answer,
+          };
+        });
+      });
+
+      expect(
+        await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+          releasedAt: new Date(),
+        }),
+      ).toMatchObject({
+        committedPaise: answers.length * 1_000,
+        committedPendingPaise: pendingPaise,
+      });
+    },
+  );
+
+  it("commits nothing when an overlapping run stamped every seat after this one planned them", async () => {
+    seat("s1", 1_000);
+    seat("s2", 1_000);
+    const stamp = mockDb.$executeRaw.getMockImplementation()!;
+    // The other run's stamp lands first; this run's then finds no unmarked row.
+    mockDb.$executeRaw.mockImplementationOnce(async (sql) => {
+      await stamp(sql);
+      return stamp(sql);
+    });
+
+    expect(
+      await refundWholeEventPayments("webinar", "web1", "cancelled", "u1", {
+        releasedAt: new Date(),
+      }),
+    ).toMatchObject({ plannedPaise: 2_000, committedPaise: 0 });
   });
 
   it("a caller out of its request budget drives no seat inline: every stamped seat is deferred and the sweep pays each once", async () => {
@@ -1272,6 +1354,67 @@ describe("retry-auto-refunds: the owed cohort", () => {
     const later = await retryAutoRefunds();
     expect(later.newFailures).toBe(1);
     expect(pages()).toBe(1);
+  });
+
+  describe("a cancelled plan's marker that finds nothing left to refund", () => {
+    /** The bank already returned the whole price, so the drive only clears the marker. */
+    const emptied = (status: string) => {
+      Object.assign(seat("m1", 8_000), {
+        refundOwedKey: "cancel:appt-1:m1",
+        refundOwedReason: "mentorship cancelled",
+        refundOwedAt: longAgo(),
+        bankReturnedPaise: 8_000,
+        appointment: { mentorship: { status } },
+      });
+      const { RefundValidationError } = jest.requireMock<{
+        RefundValidationError: new (message: string, code: string) => Error;
+      }>("../../lib/payments/operations/refund");
+      mockRefundBookingPayment.mockRejectedValueOnce(
+        new RefundValidationError("nothing left", "ALREADY_FULLY_REFUNDED"),
+      );
+    };
+    const keptTranches = expect.objectContaining({
+      where: expect.objectContaining({
+        paymentId: "m1",
+        cycleOrdinal: { not: null },
+        holdUntilAt: null,
+      }),
+      data: { holdUntilAt: expect.any(Date) },
+    });
+
+    it("starts the kept tranches' payout hold as it clears", async () => {
+      emptied("CANCELLED");
+      await retryAutoRefunds();
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).toHaveBeenCalledWith(
+        keptTranches,
+      );
+    });
+
+    it("still owes when the hold cannot be written, and the next run starts it", async () => {
+      emptied("CANCELLED");
+      mockDb.expertEarnings.updateMany.mockRejectedValueOnce(
+        new Error("connection reset"),
+      );
+      const result = await retryAutoRefunds();
+      expect(result.owed.settled).toBe(0);
+      expect(mockRows.get("m1")!.refundOwedKey).toBe("cancel:appt-1:m1");
+
+      emptied("CANCELLED");
+      const retried = await retryAutoRefunds();
+      expect(retried.owed.settled).toBe(1);
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).toHaveBeenLastCalledWith(
+        keptTranches,
+      );
+    });
+
+    it("leaves a live plan's tranches to their sessions", async () => {
+      emptied("APPROVED");
+      await retryAutoRefunds();
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   it("starts a settled trial refund's earnings hold", async () => {

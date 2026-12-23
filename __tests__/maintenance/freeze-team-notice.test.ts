@@ -43,6 +43,8 @@ jest.mock("@/lib/trials/cancellation", () => ({
 const host = { id: "u-host", name: "Host" };
 let appointment: Record<string, unknown>;
 const tx = {
+  // An extra session still ahead, which ends with its class.
+  appointment: { findFirst: jest.fn(async () => ({ id: "extra-1" })) },
   appointmentOccurrence: {
     findFirst: jest.fn(async () => ({ id: "occ-1" })),
     findMany: jest.fn(async () => [
@@ -59,6 +61,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 
+import { toWire } from "@/lib/novu/templates";
 import { freezeAppointments } from "@/actions/maintenance/freeze-appointments";
 
 const START = new Date("2026-12-01T09:00:00Z");
@@ -119,6 +122,13 @@ it.each([
     await freezeAppointments(START, END, "apt-1");
 
     expect(mockTeam).toHaveBeenCalledWith(planType, planId, tx);
+    const maintenance = "Scheduled platform maintenance";
+    expect(mockNotify.mock.calls[0][1]).toMatchObject({
+      reason:
+        planType === "class"
+          ? `${maintenance}. Its extra sessions are cancelled too`
+          : maintenance,
+    });
     expect(mockNotify).toHaveBeenCalledTimes(2);
     const [toSeats, toTeam] = mockNotify.mock.calls;
     expect(toSeats[0]).toEqual(["u-seat", "u-host"]);
@@ -132,6 +142,7 @@ it.each([
     expect(toTeam[2]).toEqual({
       tx,
       deferAttempt: true,
+      entityRef: "appointment:apt-1",
       dedupeKey: "maintenance-cancel:apt-1:team",
     });
     expect(mockEmail).toHaveBeenCalledTimes(1);
@@ -144,6 +155,45 @@ it.each([
   },
 );
 
+it("a frozen event links its list, because its refunded seats can no longer open it, and a 1:1 links its booking", async () => {
+  const item = expect.stringMatching(
+    /\/dashboard\/go\/auto\/appointments\/apt-1$/,
+  );
+  const list = expect.stringMatching(/\/dashboard\/go\/auto\/appointments$/);
+  const opens = () => ({
+    bell: toWire(
+      "appointment-cancelled",
+      mockNotify.mock.calls[0][1] as Record<string, unknown>,
+    ).payload.href,
+    email: (mockEmail.mock.calls[0][1] as { dashboardUrl: string })
+      .dashboardUrl,
+  });
+  appointment = group({
+    webinar: {
+      id: "w-1",
+      webinarPlanId: "wp-1",
+      webinarPlan: { title: "Systems", expertProfile: { user: host } },
+    },
+  });
+  await freezeAppointments(START, END, "apt-1");
+  expect(opens()).toEqual({ bell: list, email: list });
+  // The bell still names the booking it is about.
+  expect(mockNotify.mock.calls[0][2]).toMatchObject({
+    entityRef: "appointment:apt-1",
+  });
+
+  jest.clearAllMocks();
+  appointment = group({
+    consultation: {
+      id: "con-1",
+      consultationPlan: { title: "Call", expertProfile: { user: host } },
+      requestedBy: { user: { id: "u-seat", name: "Learner" } },
+    },
+  });
+  await freezeAppointments(START, END, "apt-1");
+  expect(opens()).toEqual({ bell: item, email: item });
+});
+
 it("a plan with no team gets no second bell", async () => {
   appointment = group({
     webinar: {
@@ -154,4 +204,35 @@ it("a plan with no team gets no second bell", async () => {
   });
   await freezeAppointments(START, END, "apt-1");
   expect(mockNotify).toHaveBeenCalledTimes(1);
+});
+
+it("a frozen extra session tells its class's seats, host and team, and cancels only itself", async () => {
+  const { transitionClassEvent, transitionOccurrenceCompletion } =
+    jest.requireMock("@/lib/booking/transitions");
+  mockTeam.mockResolvedValue(["u-cohost"]);
+  appointment = group({
+    id: "extra-1",
+    participants: [],
+    extraOf: {
+      participants: [{ userId: "u-seat", role: "LEARNER" }],
+      mentorship: null,
+      class: {
+        id: "c-1",
+        classPlanId: "cp-1",
+        classPlan: { title: "Systems", expertProfile: { user: host } },
+      },
+    },
+  });
+
+  await freezeAppointments(START, END, "extra-1");
+
+  const [toSeats, toTeam] = mockNotify.mock.calls;
+  expect(toSeats[0]).toEqual(["u-seat", "u-host"]);
+  expect(toSeats[1]).toMatchObject({ planTitle: "Systems" });
+  expect(toTeam[0]).toEqual(["u-cohost"]);
+  expect(mockEmail.mock.calls[0][1]).toMatchObject({
+    attendeeUserIds: ["u-seat"],
+  });
+  expect(transitionClassEvent).not.toHaveBeenCalled();
+  expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
 });

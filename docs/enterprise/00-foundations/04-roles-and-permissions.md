@@ -346,7 +346,7 @@ The table below names, for every key in the matrix above, the surface it belongs
 |                     | `members.read`                                                                | View detailed member roster & obligations                                                                                                                                                                |
 |                     | `members.manage` / `members.role.grant.operational`                           | Grant/change/remove `MANAGER`, `SUPPORT`, `EXPERT`, `LEARNER`                                                                                                                                            |
 |                     | `members.role.grant.governance`                                               | Grant/change/remove `OWNER`, `MAINTAINER`, `BILLING_ADMIN`                                                                                                                                               |
-|                     | `members.remove.force`                                                        | Force-remove member with active obligations (`?force=true`)                                                                                                                                              |
+|                     | `members.remove.force`                                                        | Force-remove member with active obligations (`?force=true`), never past sessions they host                                                                                                               |
 |                     | `members.payoutRecipient.change`                                              | Flip `EXPERT` between `SELF` and `ORGANIZATION`                                                                                                                                                          |
 | **Messaging**       | `messaging.read`                                                              | Read org-level channel metadata                                                                                                                                                                          |
 | **Member Views**    | `myArrangement.read`                                                          | Expert's `/compensation` view (shows only their effective RateCard)                                                                                                                                      |
@@ -383,7 +383,7 @@ Nobody changes their own role or status or removes themselves (`SELF_CHANGE`), a
 
 The page-by-page projection of these keys, including the Collaborations route (operators with `catalog.manage` see every hosted plan; delivering members see their own) and the Library Mine and Everyone scopes, is the Route × Role matrix in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
 
-Three more changes are finance or governance decisions rather than roster edits, and each has its own key. Changing where an EXPERT's organization share is paid needs `members.payoutRecipient.change` (OWNER or BILLING_ADMIN) and writes a `PAYOUT_RECIPIENT_CHANGED` audit row in the PAYOUT category. Changing a program seat's period needs `programs.seat.period` (OWNER or MAINTAINER), because extending a seat re-arms sponsored spend, while a MANAGER keeps seat assign and unassign through `programs.assign`. Removing a member who still has obligations needs `members.remove.force`, which only the OWNER holds.
+Three more changes are finance or governance decisions rather than roster edits, and each has its own key. Changing where an EXPERT's organization share is paid needs `members.payoutRecipient.change` (OWNER or BILLING_ADMIN) and writes a `PAYOUT_RECIPIENT_CHANGED` audit row in the PAYOUT category. Changing a program seat's period needs `programs.seat.period` (OWNER or MAINTAINER), because extending a seat re-arms sponsored spend, while a MANAGER keeps seat assign and unassign through `programs.assign`. Removing a member who still has obligations needs `members.remove.force`, which only the OWNER holds; it does not pass sessions an expert still hosts on the organization's plans.
 
 ## The ownership principle
 
@@ -397,7 +397,9 @@ Three more changes are finance or governance decisions rather than roster edits,
 
 The act-for-org verbs reach only 1:1 and subscription bookings that the organization funds. `resolveOrgActor` in `lib/booking/org-actor.ts` refuses a webinar or class seat, because an org-hosted group session carries the host organization's id and moving or cancelling it would change every attendee's seat; the host changes such a session from Catalog as a whole instead. Rescheduling for the organization needs `appointments.actForOrg.reschedule` (OWNER, MAINTAINER or MANAGER), and cancelling needs `appointments.actForOrg.cancel` (OWNER or MAINTAINER), because a cancel refunds money. Each act-for-org cancel or reschedule request writes an `OrgAuditLog` row in the booking's transaction, with the action `APPOINTMENT_CANCELLED_FOR_ORG` or `APPOINTMENT_RESCHEDULE_REQUESTED_FOR_ORG` in the MEMBER category, because the booking is the member's record.
 
-Plan materials follow the same split. An org role manages materials only on org-owned plans through `materials.manage.orgPlan`, because an expert's personal plan has no organization id and so is never reachable through an org key. The expert named on an org-owned webinar or class plan edits it (price, schedule, published state and materials) only while an `ACTIVE` `EXPERT` member of that organization, the same test the catalog applies when it names the expert (`isActiveOrgExpert` in `lib/enterprise/membership-guards.ts`); a removed or suspended expert gets 403 `NOT_ACTIVE_ORG_EXPERT` from the `crud-with-plan` edit routes and a refusal from the materials routes. The same test decides whether they host the plan's events: they are refused the webinar re-time, the class series move, the per-session class cancel and make-up, and the whole-event cancel and its preview, each with that door's ordinary not-the-host answer (`resolveEventHostActor` in `lib/auth-helpers.ts`, `resolveCancelActor` in `lib/booking/cancel-actor.ts`). Each org change writes a `PLAN_MATERIAL_ADDED`, `PLAN_MATERIAL_UPDATED` or `PLAN_MATERIAL_REMOVED` row in the CATALOG category that targets the delivering expert's membership, and the offering editor's Materials tab shows the expert a "Changed by <Org> · <who> · <when>" line on each file the organization added or replaced, with a removed file kept in the list and struck through.
+Owning the plan is a separate ground. `catalog.manage` in the organisation that owns a plan lets its holder cancel any booking on it, trials included and whoever paid, for the host's side: the learner is refunded in full (`mayCancelForOrg`). Paying for a trial on somebody else's plan gives no right over it.
+
+Plan materials follow the same split. An org role manages materials only on org-owned plans through `materials.manage.orgPlan`, because an expert's personal plan has no organization id and so is never reachable through an org key. The expert named on an org-owned webinar or class plan edits it (price, schedule, published state and materials) only while an `ACTIVE` `EXPERT` member of that organization, the same test the catalog applies when it names the expert (`isActiveOrgExpert` in `lib/enterprise/membership-guards.ts`); a removed or suspended expert gets 403 `NOT_ACTIVE_ORG_EXPERT` from the `crud-with-plan` edit routes and a refusal from the materials routes. The same test decides whether they host the plan's events: they are refused the webinar re-time, the class series move, the per-session class cancel and make-up, and the whole-event cancel and its preview, each with that door's ordinary not-the-host answer (`resolveEventHostActor` in `lib/auth-helpers.ts`, `resolveCancelActor` in `lib/booking/cancel-actor.ts`). On an org-owned 1:1 or mentorship plan it decides whether they act as its expert: they are refused the request approve, decline, withdraw-approval and remind doors, allocation, the expert side of a reschedule, the session drop and the cancel, each with that door's ordinary not-a-party answer (`isNamedExpertOfPlan` in `lib/enterprise/membership-guards.ts`). Each org change writes a `PLAN_MATERIAL_ADDED`, `PLAN_MATERIAL_UPDATED` or `PLAN_MATERIAL_REMOVED` row in the CATALOG category that targets the delivering expert's membership, and the offering editor's Materials tab shows the expert a "Changed by <Org> · <who> · <when>" line on each file the organization added or replaced, with a removed file kept in the list and struck through.
 
 ## Payout approval: the two-person rule
 
@@ -553,13 +555,21 @@ demoting or suspending each other cannot both succeed.
 
 Removing a member checks their obligations first. The Remove dialog reads
 `GET /api/organizations/[orgId]/members/[memberId]/obligations`, which
-counts upcoming org sessions as learner or deliverer, live program seats
+counts upcoming org sessions they attend (or deliver on a plan of their
+own), live program seats
 and money still moving at this organization, and a non-OWNER is refused
 with `MEMBER_HAS_OBLIGATIONS` while any of them is open. An OWNER can
 force the removal, which the dialog confirms by having the OWNER type the
 member's email, and the route receives it as `?force=true`; live seats
 then close at once and the audit row records the forced removal and the
 obligations it overrode.
+
+Sessions an EXPERT hosts on the organization's own plans are the one
+obligation nobody forces. Removing or suspending the expert, taking the
+Expert persona away and leaving are all refused with
+`EXPERT_HOSTS_SESSIONS` and the list of bookings until each one is
+cancelled or over
+([decision record](../../decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md)).
 
 A member created by SSO JIT has not
 agreed to the sign-up terms, so the org dashboard shows a first sign-in

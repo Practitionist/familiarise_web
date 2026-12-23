@@ -14,6 +14,12 @@
  */
 
 import "../fixtures/no-open-dispute";
+const mockStageDates = jest.fn();
+const mockFinishDates = jest.fn();
+jest.mock("@/lib/booking/event-waitlist", () => ({
+  stageClassDatesSetNotices: (...args: unknown[]) => mockStageDates(...args),
+  finishSeatOpenedNotices: (...args: unknown[]) => mockFinishDates(...args),
+}));
 import "../fixtures/host-time-locks-free";
 import "./setup";
 import "../fixtures/allocator-world";
@@ -108,6 +114,7 @@ function makeMockTx() {
       // A full re-plan clears the replaced plan's batch key on the kept row.
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    appointmentWaitlist: { findFirst: jest.fn().mockResolvedValue(null) },
     appointmentParticipant: {
       // Live seats on the event; a sold webinar/class refuses a re-plan.
       count: jest.fn().mockResolvedValue(0),
@@ -116,7 +123,10 @@ function makeMockTx() {
       // #1554 — the roster read behind the top-up's re-seat.
       findMany: jest.fn().mockResolvedValue([]),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    bookingStatusHistory: {
+      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     appointmentOccurrence: {
       update: jest.fn(),
       updateMany: jest.fn(),
@@ -2523,6 +2533,11 @@ describe("deleteExistingAppointments", () => {
     expect(result.success).toBe(true);
     // The freed ids must be threaded up to the AllocationResult.
     expect(result.deletedAppointmentIds).toEqual(["rescheduled-apt"]);
+    // The new time lands on the same booking, so its id and history survive.
+    expect(mockTx.appointment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "rescheduled-apt" } }),
+    );
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
     // And only RELEASED slots were removed (partial reschedule path): the
     // WHERE mirrors isReleasedForReschedule, never bare tentativeness.
     expect(mockTx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
@@ -3908,6 +3923,23 @@ describe("a class with saved sessions is scheduled in parts", () => {
       expect.objectContaining({ where: { id: "apt-class" } }),
     );
     expect(writtenOrdinals()).toEqual([3, 4]);
+  });
+
+  it("tells the people waiting for its dates, after the save commits", async () => {
+    const staged = { pages: [], email: { userIds: ["w-1"] } };
+    mockStageDates.mockResolvedValue(staged);
+    mockTx.appointmentWaitlist.findFirst.mockResolvedValue({ id: "wl-1" });
+
+    const result = await save(["20", "27"]);
+
+    expect(result.success).toBe(true);
+    expect(mockStageDates).toHaveBeenCalledWith(
+      mockTx,
+      "reused-apt",
+      expect.any(Date),
+    );
+    expect(mockFinishDates).toHaveBeenCalledWith(staged);
+    expect(result).not.toHaveProperty("datesSet");
   });
 
   it("a shorter add asks first, then reports against the plan's total", async () => {

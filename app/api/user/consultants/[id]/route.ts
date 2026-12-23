@@ -34,7 +34,11 @@ import {
 import { maxActivePlanClientsSchema } from "@/schemas/plan-clients";
 import { checkActiveAppointments } from "@/lib/booking/active-appointments";
 import { getSession } from "@/lib/auth-server";
-import { purgeExpertSurfaces } from "@/lib/data/public-cache";
+import {
+  purgeExpertSurfaces,
+  purgeReviewSurfaces,
+} from "@/lib/data/public-cache";
+import { publicExpertReviewsWhere } from "@/lib/reviews-plan";
 import {
   afterCollaborationEnded,
   endCollaborationsForUser,
@@ -268,7 +272,9 @@ export async function GET(
           ? { where: planVisibilityFilter }
           : true,
         reviews: {
-          where: { deletedAt: null },
+          where: isPrivilegedAccess
+            ? { deletedAt: null }
+            : publicExpertReviewsWhere({ deletedAt: null }),
           select: { id: true, rating: true },
           orderBy: { id: "asc" },
           take: 5,
@@ -841,9 +847,8 @@ export async function DELETE(
         collaborationsRemoved,
         "consultant.deactivate",
       );
-      // deletedAt is one of the two public gates — the profile has just left
-      // both public surfaces.
-      purgeExpertSurfaces(id);
+      // The profile has just left the public surfaces, its quoted reviews included.
+      purgeReviewSurfaces(id);
       return NextResponse.json({
         message: "Consultant deactivated (financial history retained)",
         softDeleted: true,
@@ -907,7 +912,7 @@ export async function DELETE(
       );
     }
     await afterCollaborationEnded(hardRemoved, "consultant.delete");
-    purgeExpertSurfaces(id);
+    purgeReviewSurfaces(id);
     return NextResponse.json({ message: "Consultant deleted successfully" });
   } catch (error) {
     if (isMembershipRestrictError(error)) return profileInMembershipResponse();

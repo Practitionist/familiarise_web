@@ -61,6 +61,17 @@ export interface AppointmentActionAdapter {
   readOnly?: boolean;
 }
 
+/** The list's link to a sold class's move; the class's own page has the control itself. */
+export const SERIES_MOVE_KEY = "series-move";
+
+/** What changes a booking comes before what ends it, on the row, the quick view and the page. */
+export function destructiveLast(items: OverflowItem[]): OverflowItem[] {
+  return [
+    ...items.filter((item) => !item.destructive),
+    ...items.filter((item) => item.destructive),
+  ];
+}
+
 /**
  * #1527 decision 6 — a SUSPENDED org member sees their booked session and can
  * join it, nothing else: no overflow actions, and any primary action other

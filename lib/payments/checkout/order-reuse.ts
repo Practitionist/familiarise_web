@@ -9,6 +9,7 @@ import {
 } from "@/lib/booking/backup-interest";
 import { reportSentryError } from "@/lib/observability/report";
 import { releaseParticipant } from "@/lib/booking/participants";
+import { sameSessionNumbers } from "@/lib/booking/class-enrolment";
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
@@ -126,6 +127,8 @@ type OpenOrderVerdict = (
   | {
       order: ReusableOrder & { discountCodeId: string | null };
       verdict: "same-item";
+      /** The session numbers a class order's held seat was sold; null for any other type. */
+      classSessions: number[] | null;
     }
   | { order: { id: string }; verdict: "superseded"; reason: string }
 ) & {
@@ -140,12 +143,14 @@ export async function findReusablePendingOrderPayment(
     expectedAmountPaise: number;
     /** This request's priced code; a candidate that spent another code's use is superseded. */
     expectedDiscountCodeId: string | null;
+    /** The session numbers this request's class page showed; a class order sold any other set is superseded. */
+    expectedClassSessions?: readonly number[];
   },
 ): Promise<{
   reusable: ReusableOrder | null;
   /** Lapsed holds, released seats and same-window stale-price orders — the
    *  caller EXPIRES these ("superseded") so they can neither be resumed nor
-   *  re-minted into a parallel charge. A live order for another window is
+   *  re-minted into a parallel charge, once the new sale has passed its checks. A live order for another window is
    *  neither reused nor superseded. */
   supersede: Array<{ id: string; reason: string }>;
 }> {
@@ -165,6 +170,14 @@ export async function findReusablePendingOrderPayment(
       (entry.order.discountCodeId ?? null) !== params.expectedDiscountCodeId
     ) {
       supersede.push({ id: entry.order.id, reason: "discount-mismatch" });
+      continue;
+    }
+    // A class seat sold other sessions than this page shows is not this attempt: release it and sell fresh.
+    if (
+      entry.classSessions &&
+      !sameSessionNumbers(params.expectedClassSessions, entry.classSessions)
+    ) {
+      supersede.push({ id: entry.order.id, reason: "sessions-mismatch" });
       continue;
     }
     return { reusable: entry.order, supersede }; // newest match wins
@@ -230,15 +243,21 @@ export function openOrderTargetOf(
 /**
  * What the buyer's own live orders for this target hold: the credit their
  * release would make spendable, and the discount codes each spent a use of.
+ * `paymentId` is the newest of them, for the buyer to go back to.
  */
 export async function ownOpenOrderHolds(
   db: Pick<Tx, "payment" | "referralCreditUsage">,
   target: OpenOrderTarget,
-): Promise<{ creditsPaise: number; discountCodeIds: string[] }> {
+): Promise<{
+  paymentId: string | null;
+  creditsPaise: number;
+  discountCodeIds: string[];
+}> {
   const open = (await classifyOpenOrders(db, target)).flatMap((entry) =>
     entry.verdict === "same-item" ? [entry.order] : [],
   );
   return {
+    paymentId: open[0]?.id ?? null,
     creditsPaise: await releasableHeldCreditsPaise(
       db,
       target.userId,
@@ -252,8 +271,8 @@ export async function ownOpenOrderHolds(
 
 /**
  * The mentorships the buyer's own open orders for this target hold. Checkout
- * resumes or releases each of those orders before its demand check, so their
- * unplaced sessions are never counted against the buyer.
+ * resumes or replaces each of those orders, so their unplaced sessions are
+ * never counted against the buyer.
  */
 export async function ownOpenOrderSubscriptionIds(
   db: Pick<Tx, "payment">,
@@ -337,7 +356,7 @@ async function classifyOpenOrders(
           },
           participants: {
             where: { userId: params.userId, role: "LEARNER" },
-            select: { status: true },
+            select: { status: true, sessionsSold: true },
           },
         },
       },
@@ -430,7 +449,16 @@ async function classifyOpenOrders(
       }
     }
 
-    entries.push({ order: candidate, verdict: "same-item", subscriptionId });
+    entries.push({
+      order: candidate,
+      verdict: "same-item",
+      subscriptionId,
+      classSessions:
+        params.appointmentType === "CLASS"
+          ? (appt?.participants.find((seat) => seat.status === "HELD")
+              ?.sessionsSold ?? [])
+          : null,
+    });
   }
 
   return entries;

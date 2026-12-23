@@ -178,13 +178,13 @@ npm run dev
 
 Create a `.env` file from [`.env.sample`](.env.sample) and never commit `.env` or any secret. `.env.sample` is the single place where every variable is described. It is split into groups that match the subsections below (database, authentication, payments, tax and compliance, video and chat, email and notifications, storage, observability, infrastructure and jobs, feature flags, seed, build and platform-provided), and each variable has a one-line comment saying what it is, which subsystem reads it, whether it is required or optional, and whether it is a secret. Every value in it is a placeholder. The test `__tests__/maintenance/env-sample-coverage.test.ts` fails when code reads a key that `.env.sample` does not list, so add a new key there in the same change. Fixed values such as the support mailbox, the sending domains and the invoice prefix are constants in `lib/company.ts`, not environment variables.
 
-Every deploy context shares one database, so a deploy preview is new code pointed at live data; the [environment split](docs/start-here/10-environment-split.md) says which keys differ between local, previews, the branch deploy and production. The inventory of every production secret, with where it lives and how to rotate it, is the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md). Netlify secrets are write-only, so keep each value in the password manager. The groups below explain the variables whose purpose or source is not obvious from the name.
+Production has its own database; deploy previews, the `dev` branch deploy, local checkouts and CI share a second one, `familiarise-dev`; the [environment split](docs/start-here/10-environment-split.md) says which keys differ between local, previews, the branch deploy and production. The inventory of every production secret, with where it lives and how to rotate it, is the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md). Netlify secrets are write-only, so keep each value in the password manager. The groups below explain the variables whose purpose or source is not obvious from the name.
 
 ### Database and Supabase
 
 - **`DATABASE_URL` and `DIRECT_URL`** (secret): both come from the Supabase dashboard's connection settings. `DATABASE_URL` is the pooled Supavisor string the app uses at runtime; `DIRECT_URL` is the direct connection used for schema work. The pool size needs no setting on Netlify (it is always 1, because each function instance serves one request) or on Vercel, Cloud Run and Fly (5 by default); any other production host must set `PG_POOL_MAX`.
 - **`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`:** the project URL is public. The service-role key is a server-only secret that bypasses row security, so it must never get a `NEXT_PUBLIC_` prefix.
-- **Production, preview and local** all point at the same Supabase project today, so a local `.env` reads and writes the shared data. See the [environment split](docs/start-here/10-environment-split.md).
+- **There are two Supabase projects.** Production uses `familiarise-prod`; previews, the `dev` branch deploy, local checkouts and CI share `familiarise-dev`, so a local `.env` reads and writes data other people use. See the [environment split](docs/start-here/10-environment-split.md).
 
 ### Authentication (Better Auth, OAuth and Turnstile)
 
@@ -239,7 +239,7 @@ Every deploy context shares one database, so a deploy preview is new code pointe
 
 - **`CRON_SECRET`** (secret): generate it with `openssl rand -hex 32`. It gates every `/api/cleanup/*` route and the Netlify ticker, and the same value is also stored in the Better Stack and Sentry monitor headers, so a rotation touches all three places. See the [secret rotation runbook](docs/maintenance/09-secret-rotation-runbook.md).
 - **`CRON_TICK_BASE_URL`:** optional. Where the ticker posts; it defaults to the deploy URL Netlify provides.
-- **`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`:** from the Upstash console, REST API section. The platform reaches Redis over REST only. Do not set `REDIS_URL` on Netlify. Local, previews and production share one Redis database today.
+- **`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`:** from the Upstash console, REST API section. The platform reaches Redis over REST only. Do not set `REDIS_URL` on Netlify. Production has its own Redis database; previews, the branch deploy and local checkouts share a second one.
 - **`UPSTASH_MANAGEMENT_API_KEY`, `UPSTASH_EMAIL`, `UPSTASH_DATABASE_ID` and `UPSTASH_MONTHLY_COMMAND_CAP`:** optional, for the usage line in the daily digest. They are Upstash account credentials, not the database REST token.
 - **`MAINTENANCE_BYPASS_SECRET`:** optional secret that lets an operator through maintenance mode when none is stored in Redis.
 - **The scheduled fleet switch** is not an environment variable but the Upstash key `ops:active_cron_platform`; see the [pause decision](docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md).
@@ -323,6 +323,8 @@ docker compose -f docker-compose.prod.yml down
 ```
 
 ## Development
+
+New here? [From a push to production](docs/start-here/13-from-a-push-to-production.md) follows one change from your branch to the live site: what runs, what blocks a merge, who approves what, and the steps nobody would guess.
 
 ### Available Scripts
 

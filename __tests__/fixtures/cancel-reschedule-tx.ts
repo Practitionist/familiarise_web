@@ -10,6 +10,8 @@ export function cancelRescheduleTx(
 ) {
   const eventStatus = { status: "SCHEDULED" };
   return {
+    // The payment lock a plan's cancel takes before it reads the refunds.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     appointment: {
       findUnique: jest.fn().mockResolvedValue(appointmentData),
       findMany: jest.fn().mockResolvedValue([]),

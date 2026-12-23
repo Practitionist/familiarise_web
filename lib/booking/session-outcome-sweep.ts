@@ -22,7 +22,10 @@ import {
   type SessionOutcomeEmailArgs,
 } from "@/lib/email/senders/booking";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
-import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
+import {
+  RequiredEmailRenderError,
+  type PreparedSpecEmails,
+} from "@/lib/email/senders/shared";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import {
   formatNotificationDateTime,
@@ -60,6 +63,7 @@ import {
   seatHeldSession,
   seatHeldSessionWhere,
 } from "./seat-session";
+import { extraSessionVerdict } from "./extra-sessions";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
@@ -88,6 +92,7 @@ import {
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { isNovuConfigured } from "@/lib/novu/client";
 import {
   onClassSessionVoided,
   onClassVoidConfirmed,
@@ -106,6 +111,8 @@ import {
   PlanNoShowDuringOutageError,
   type PlanNoShowApplied,
 } from "./plan-no-show";
+import { applyEventHostMissTx } from "./event-host-miss";
+import { flushPlanSessionNotices } from "./plan-session-notices";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -118,6 +125,12 @@ import {
   type PreparedOutcomeNotices,
 } from "./outcome-notices";
 import { isId } from "@/schemas/common/id";
+import { lockBookingPayments } from "./plan-advances";
+import { oweReleasedSeats } from "./released-seat-outage";
+import {
+  lockPlanTranches,
+  settleSubscriptionCycle,
+} from "./subscription-cycle";
 
 export const OUTCOME_SLOT_SELECT = {
   id: true,
@@ -162,7 +175,7 @@ export interface OutcomeContext {
   onNoticesStuck?: (occurrenceId: string) => void;
   /** The run's Stream failure reporter, flushed once per run. */
   failures?: RunFailureReporter;
-  /** Epoch ms by which every Stream request of a settle, and every lock call of a void's write, must answer, so in-flight work fits the run. */
+  /** Epoch ms by which every Stream request of a settle, and every lock call of a locked write, must answer, so in-flight work fits the run. */
   settleDeadlineAt?: number;
 }
 
@@ -173,7 +186,7 @@ export type SlotDecision =
         | "live-overrun"
         | "no-show-detector"
         | "attendance-unsettled"
-        /** A void whose booking's lock could not be had in the run's time left. */
+        /** A void or a plan's verdict whose booking lock could not be had in the run's time left. */
         | "appointment-busy"
         | "notices-unprepared";
     }
@@ -354,10 +367,18 @@ async function writeSlotOutcomeTransaction(
     seat: PreparedSpecEmails | null;
     missedRecording: PreparedSpecEmails | null;
   },
+  failures?: RunFailureReporter,
 ): Promise<boolean> {
   const { requireUnsettled } = fence;
+  const plan = slot.appointment.mentorshipId !== null;
   const txResult = await prisma.$transaction(
     async (tx) => {
+      // A plan's tranche writers take turns on its advisory lock, taken before any row lock.
+      if (plan) await lockPlanTranches(tx, slot.appointmentId);
+      const classOutage =
+        slot.appointment.classId !== null &&
+        verdict.outcome === "PLATFORM_OUTAGE";
+      if (classOutage) await lockBookingPayments(tx, slot.appointmentId);
       if (
         fence.room &&
         (await roomChangedSinceRead(tx, slot.id, fence.room, requireUnsettled))
@@ -367,6 +388,7 @@ async function writeSlotOutcomeTransaction(
           proposed: null,
           missedRecording: null,
           voided: null,
+          cycle: null,
         };
       }
       const count = await transitionOccurrenceCompletion(tx, {
@@ -437,7 +459,18 @@ async function writeSlotOutcomeTransaction(
               seatEmail: emails.seat,
             })
           : null;
-      return { applied: count > 0, proposed, missedRecording, voided };
+      if (count > 0 && classOutage) {
+        await oweReleasedSeats(tx, { ...slot, voidedAt: null });
+      }
+      // A plan's cycle settles with the verdict that may close it: its tranche dates, bell and required email.
+      const cycle =
+        count > 0 && plan
+          ? await settleSubscriptionCycle(tx, {
+              appointmentId: slot.appointmentId,
+              now,
+            })
+          : null;
+      return { applied: count > 0, proposed, missedRecording, voided, cycle };
     },
     { timeout: 15_000 },
   );
@@ -447,6 +480,7 @@ async function writeSlotOutcomeTransaction(
         ...(txResult.proposed?.bells ?? []),
         ...(txResult.missedRecording?.bells ?? []),
         ...(txResult.voided?.bells ?? []),
+        ...(txResult.cycle?.bells ?? []),
       ],
       emails: [
         {
@@ -457,12 +491,31 @@ async function writeSlotOutcomeTransaction(
           rows: txResult.missedRecording?.emails ?? [],
           emailType: "CLASS_SESSION_MISSED_RECORDING",
         },
+        {
+          rows: txResult.cycle?.emails ?? [],
+          emailType: "SUBSCRIPTION_RENEWED",
+        },
         ...(txResult.voided?.emails ?? []),
       ],
     },
     "class-sessions.voided",
   );
+  if (txResult.cycle?.bells.length) reportUnsentCycleBell(slot.id, failures);
   return txResult.applied;
+}
+
+/** A cycle bell waits in the outbox while Novu is unconfigured; production reports that to the run once. */
+function reportUnsentCycleBell(
+  occurrenceId: string,
+  failures: RunFailureReporter | undefined,
+): void {
+  if (process.env.NODE_ENV !== "production" || isNovuConfigured()) return;
+  failures?.add(
+    "session-outcome-sweep.novu-unconfigured",
+    new Error("Novu is not configured; the plan's cycle bell stays staged"),
+    { occurrenceId },
+    { level: "warning" },
+  );
 }
 
 /** The bells and emails a class void staged in its transaction, sent once it committed. */
@@ -497,8 +550,9 @@ export async function decideSlotOutcome(
   const presences = evidence.kind === "intervals" ? evidence.intervals : [];
   // The end fields are read after the settle, so an end that committed during the Stream reads is the one judged.
   const room = meeting ? await readRoomEnd(meeting.id) : null;
-  const verdict =
-    evidence.kind === "unreadable"
+  const verdict = slot.appointment.extraOf
+    ? extraSessionVerdict(presences, evidence.kind === "unreadable")
+    : evidence.kind === "unreadable"
       ? UNREADABLE_VERDICT
       : classifySessionOutcome({
           startsAt: slot.startsAt,
@@ -539,18 +593,7 @@ export async function decideSlotOutcome(
         outcomeAt: ctx.now,
       });
     } catch (error) {
-      ctx.failures?.add("session-outcome-sweep.notices-unprepared", error, {
-        occurrenceId: slot.id,
-      });
-      // Decidable since its record settled (else its end); a failure this long is not transient.
-      const decidableAt = room?.attendanceSettledAt ?? slot.endsAt;
-      if (
-        ctx.now.getTime() - decidableAt.getTime() >=
-        NOTICES_UNPREPARED_ESCALATE_HOURS * 3_600_000
-      ) {
-        ctx.onNoticesStuck?.(slot.id);
-      }
-      return { kind: "deferred", reason: "notices-unprepared" };
+      return noticesUnprepared(slot, ctx, room, error);
     }
   }
   // The seats' emails are rendered before the lock and the transaction that stage them.
@@ -581,16 +624,26 @@ export async function decideSlotOutcome(
       },
       proposal,
       { seat: seatEmail, missedRecording },
+      ctx.failures,
     );
-  // A void is a miss the booking's doors price or wait on, so it takes turns with them.
-  const written =
-    to === OccurrenceCompletionStatus.VOIDED
-      ? await underAppointmentLock(
-          slot.appointmentId,
-          ctx.settleDeadlineAt,
-          write,
-        )
-      : { moved: await write() };
+  // A void is a miss the booking's doors price or wait on, and a plan's verdict settles the tranches its
+  // doors stamp, so either takes turns with them.
+  const plan = slot.appointment.mentorshipId !== null;
+  let written: { moved: boolean } | null;
+  try {
+    written =
+      plan || to === OccurrenceCompletionStatus.VOIDED
+        ? await underAppointmentLock(
+            slot.appointmentId,
+            ctx.settleDeadlineAt,
+            write,
+          )
+        : { moved: await write() };
+  } catch (error) {
+    // The plan's cycle email that did not render rolled the verdict back with it.
+    if (!plan || !(error instanceof RequiredEmailRenderError)) throw error;
+    return noticesUnprepared(slot, ctx, room, error);
+  }
   if (!written) return { kind: "deferred", reason: "appointment-busy" };
   const { moved } = written;
   if (moved && evidence.kind === "unreadable") ctx.onUnreadable?.(slot.id);
@@ -598,8 +651,32 @@ export async function decideSlotOutcome(
 }
 
 /**
- * Runs the void's write under the appointment lock the cancel, leave and ops doors hold, so a
- * door's check for a pending void and its refund never straddle the write. Each lock call gets
+ * A verdict whose notices could not be prepared or rendered waits for the next run; the failure goes to the
+ * run's reporter, and past the bound the session is reported stuck.
+ */
+function noticesUnprepared(
+  slot: OutcomeSlot,
+  ctx: OutcomeContext,
+  room: RoomEnd | null,
+  error: unknown,
+): SlotDecision {
+  ctx.failures?.add("session-outcome-sweep.notices-unprepared", error, {
+    occurrenceId: slot.id,
+  });
+  // Decidable since its record settled (else its end); a failure this long is not transient.
+  const decidableAt = room?.attendanceSettledAt ?? slot.endsAt;
+  if (
+    ctx.now.getTime() - decidableAt.getTime() >=
+    NOTICES_UNPREPARED_ESCALATE_HOURS * 3_600_000
+  ) {
+    ctx.onNoticesStuck?.(slot.id);
+  }
+  return { kind: "deferred", reason: "notices-unprepared" };
+}
+
+/**
+ * Runs a void's or a plan verdict's write under the appointment lock the cancel, leave and ops doors hold,
+ * so a door's check for a pending void, its refund and its tranche stamps never straddle the write. Each lock call gets
  * the smaller of its own bound and the run's time left; null when the lock is busy, stalled or
  * unreachable, and the session waits for the next run.
  */
@@ -1317,6 +1394,34 @@ async function confirmPlanNoShow(
   return "confirmed";
 }
 
+/** An expert's absence from a webinar or a trial: confirming it strikes once and frees a free trial's pair. */
+const isEventHostMiss = (row: ConfirmRow) =>
+  row.completionStatus === "VOIDED" &&
+  row.outcome === "HOST_ABSENT" &&
+  !!(row.appointment.webinar ?? row.appointment.trial);
+
+/** Stamps the absence and applies it in the same transaction; the notices go after the commit. */
+async function confirmEventHostMiss(
+  where: Prisma.AppointmentOccurrenceWhereInput,
+  row: JudgedVerdict,
+  now: Date,
+  failures: RunFailureReporter,
+): Promise<boolean> {
+  const applied = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.appointmentOccurrence.updateMany({
+      where: confirmGuard(where, row),
+      data: { outcomeConfirmedAt: now },
+    });
+    if (count === 0) return null;
+    return {
+      notices: await applyEventHostMissTx(tx, { occurrenceId: row.id, now }),
+    };
+  });
+  if (!applied) return false;
+  await flushPlanSessionNotices(applied.notices, "event-host-miss", failures);
+  return true;
+}
+
 /** A page judged to its end, or cut by the deadline: `resumeAfter` is the last row before the first one not tried (null when that is the page's first row). */
 type PageResult = "judged" | { resumeAfter: Keyset | null };
 
@@ -1326,8 +1431,13 @@ function keysetBefore(rows: ConfirmRow[], id: string): Keyset | null {
   return prior?.outcomeAt ? { outcomeAt: prior.outcomeAt, id: prior.id } : null;
 }
 
-const confirmVerb = (row: { classVoid: boolean; planNoShow: boolean }) => {
+const confirmVerb = (row: {
+  classVoid: boolean;
+  planNoShow: boolean;
+  hostMiss: boolean;
+}) => {
   if (row.classVoid) return "confirm the class void";
+  if (row.hostMiss) return "confirm the expert's absence";
   return row.planNoShow
     ? "confirm the plan no-show"
     : "claim the consultant no-show";
@@ -1353,6 +1463,7 @@ async function confirmPage(
     claim: boolean;
     classVoid: boolean;
     planNoShow: boolean;
+    hostMiss: boolean;
   })[] = [];
   for (const row of rows) {
     if (!isNegativeMoneyOutcome(row.outcome) || !row.outcomeAt) continue;
@@ -1380,6 +1491,7 @@ async function confirmPage(
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
         planNoShow: isPlanNoShow(row),
+        hostMiss: isEventHostMiss(row),
       });
     } else {
       run.weak++;
@@ -1387,7 +1499,7 @@ async function confirmPage(
   }
   // One CAS per row, so each is held only by a dispute in its own window; a relabel or confirm since the read skips it too.
   const stamped = strong.filter(
-    (row) => !row.claim && !row.classVoid && !row.planNoShow,
+    (row) => !row.claim && !row.classVoid && !row.planNoShow && !row.hostMiss,
   );
   const stamps = await Promise.allSettled(
     stamped.map((row) =>
@@ -1411,12 +1523,18 @@ async function confirmPage(
   // A class void or a plan no-show (each its own transaction, with notices) and a no-show claim (it drives
   // a refund) run one at a time inside the pass's share, in page order, so a cut names how far the page got.
   for (const row of strong.filter(
-    (r) => r.classVoid || r.claim || r.planNoShow,
+    (r) => r.classVoid || r.claim || r.planNoShow || r.hostMiss,
   )) {
     if (ctx.pastDeadline()) return { resumeAfter: keysetBefore(rows, row.id) };
     try {
       if (row.classVoid) {
         if (await confirmClassVoid(where, row, now)) run.confirmed++;
+        continue;
+      }
+      if (row.hostMiss) {
+        if (await confirmEventHostMiss(where, row, now, ctx.failures)) {
+          run.confirmed++;
+        }
         continue;
       }
       if (row.planNoShow) {

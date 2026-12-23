@@ -414,7 +414,7 @@ If found, it marks that trial as `CONVERTED` and links it to the new subscriptio
 
 #### Source References
 
-- `handleSubscriptionCheckout()`: `lib/payments/checkout/handlers/subscription.ts`, which also holds the duplicate-subscription refusal and the placeholder appointment creation
+- `handleSubscriptionCheckout()`: `lib/payments/checkout/handlers/subscription.ts`, which also holds the placeholder appointment creation; the duplicate-subscription refusal is `assertPlanNotHeldWithSessionsLeft` in `lib/payments/checkout/subscription-demand.ts`
 - Trial conversion: `linkCompletedTrialToSubscription()` in `lib/payments/checkout/handlers/subscription.ts`
 - `confirmApprovalStatus()` subscription branch: `lib/payments/webhooks/handlers.ts`
 - Slot allocation: `lib/booking/allocation/`
@@ -1204,11 +1204,13 @@ Notifications are sent via Novu workflows. All workflow IDs are defined in `lib/
 
 ### Subscription Notifications
 
-| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                               | Source                                                                                              |
-| ----------------------- | ------------------------ | ---------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Subscription started    | `subscription-started`   | Consultee              | Slot allocation completed                                                   | `lib/booking/allocation`                                                                            |
-| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                            | Cancellation routes                                                                                 |
-| Subscription cycle done | `subscription-renewed`   | Consultee              | The last live occurrence of a cycle completes with entitlement left (#1766) | `lib/booking/subscription-cycle.ts` from the Stream completion handlers and the auto-complete sweep |
+| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                                  | Source                                                                                   |
+| ----------------------- | ------------------------ | ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Subscription started    | `subscription-started`   | Consultee              | The plan's first approval (allocator or detail approve), in its transaction    | `lib/booking/subscription-started.ts`                                                    |
+| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                               | Cancellation routes                                                                      |
+| Subscription cycle done | `subscription-renewed`   | Consultee              | The outcome sweep's verdict leaves nothing scheduled and a next batch bookable | `lib/booking/subscription-cycle.ts` from the outcome sweep's verdict, in its transaction |
+
+The cycle notice (bell and `SUBSCRIPTION_RENEWED` email) goes once per plan week, claimed in the verdict's transaction under `sub:<subscriptionId>:cycle:<week>`. No cycle notice is sent when the allocate page would place nothing now (`placeableNow` is zero: the plan's scheduling window has ended, or a released session still waits for its new time); after a window's end the plan-end settlement's refund notice follows. The week is the one the plan's last decided session sits in, voided sessions included. The ops outcome door runs the same settle in its transaction whenever staff move a plan session, in either direction: ruled delivered, voided, or a void undone. So a void that leaves a session owed and none scheduled tells the learner, and a week that already claimed its notice (by the parking verdict, or by the void that is now undone) sends nothing more. A released session needs no notice when it is placed again: it is then scheduled, and its own verdict settles the cycle. Example: Asha's four sessions are all delivered and her plan's window is still open. Staff void session 4 for an outage, and she is told once that a session can be scheduled. If staff undo the void the next day, she hears nothing more.
 
 ### Financial Notifications
 

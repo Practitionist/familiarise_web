@@ -16,10 +16,19 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { throwSupportError } from "@/lib/support/error-copy";
+import { STAFF_REFUND_ROLLING_PAISE } from "@/lib/support/staff-refund-limits";
+import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
+import {
+  DestructiveNotice,
+  TypedConfirmField,
+} from "@/components/dashboard/TypedConfirm";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { sessionShareOf } from "@/lib/booking/entitlement";
+import { RefundPurposeField } from "@/components/dashboard/backoffice/RefundPurposeField";
+import { REFUND_PURPOSE_COPY } from "@/lib/booking/refund-purpose-choice";
+import type { RefundPurposeChoice } from "@/schemas/refund-purpose";
 import { ReasonAction } from "./ReasonAction";
 import {
   rupeesToPaise,
@@ -215,16 +224,27 @@ function ReviewDialog({
 }>) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
+  const [typed, setTyped] = useState("");
+  const word = preview
+    ? typedWordFor(TYPED_CONFIRM_WORDS.refund, preview.amountPaise)
+    : undefined;
   const overLimit =
     preview !== null &&
     limitPaise !== null &&
     preview.committedPaise + preview.amountPaise > limitPaise;
+  // The cash amount against the staff rolling room; the approval refuses above it.
+  const roomLeftPaise = preview?.roomLeftPaise ?? null;
+  const overRoom =
+    preview !== null &&
+    roomLeftPaise !== null &&
+    preview.amountPaise > roomLeftPaise;
   return (
     <AlertDialog
       open={preview !== null}
       onOpenChange={(open) => {
         if (!open) {
           setReason("");
+          setTyped("");
           onClose();
         }
       }}
@@ -240,6 +260,10 @@ function ReviewDialog({
                 : `${inr(preview.amountPaise)} through ${preview.rail}. Current refundable balance: ${inr(preview.refundablePaise)}.`)}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <DestructiveNotice>
+          This sends the refund to the buyer the way they paid. A refund cannot
+          be undone.
+        </DestructiveNotice>
         {preview !== null && preview.committedPaise > 0 && (
           <p className="text-xs text-muted-foreground">
             Already refunded or committed on this payment:{" "}
@@ -263,6 +287,13 @@ function ReviewDialog({
             admin to send it.
           </p>
         )}
+        {overRoom && roomLeftPaise !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            This refund is more than the {inr(roomLeftPaise)} left of your{" "}
+            {inr(STAFF_REFUND_ROLLING_PAISE)} limit for the last 24 hours. Ask
+            an admin to send it.
+          </p>
+        )}
         <label htmlFor={reasonId} className="text-sm font-medium">
           Refund review reason
         </label>
@@ -272,12 +303,22 @@ function ReviewDialog({
           onChange={(event) => setReason(event.target.value)}
           placeholder="At least 5 characters"
         />
+        {word && (
+          <TypedConfirmField
+            word={word}
+            value={typed}
+            onChange={setTyped}
+            disabled={busy}
+          />
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <Button
             disabled={
               busy ||
               overLimit ||
+              overRoom ||
+              (word !== undefined && typed !== word) ||
               Boolean(preview?.blockedReason) ||
               reason.trim().length < 5
             }
@@ -290,9 +331,11 @@ function ReviewDialog({
                     approve: true,
                     reason: reason.trim(),
                     expectedRefundablePaise: preview.refundablePaise,
+                    ...(word ? { confirm: typed } : {}),
                   },
                   () => {
                     setReason("");
+                    setTyped("");
                     onClose();
                   },
                 );
@@ -328,6 +371,8 @@ function RecommendForm({
   const [sessionsText, setSessionsText] = useState("");
   const [reason, setReason] = useState("");
   const [releaseChosen, setReleaseChosen] = useState(false);
+  const [purpose, setPurpose] = useState<RefundPurposeChoice | null>(null);
+  const [covered, setCovered] = useState<string[]>([]);
   const releasesSeat = creditFunded || releaseChosen;
   const sessions = plan ? parseSessions(sessionsText, plan) : null;
   const sessionAmount =
@@ -339,6 +384,8 @@ function RecommendForm({
       : null;
   const bySessions = plan !== null && sessionsText.trim() !== "";
   const amountPaise = bySessions ? sessionAmount : rupeesToPaise(amount);
+  const asksPurpose = plan !== null && !bySessions;
+  const tooManyCovered = bySessions && covered.length > (sessions ?? 0);
   return (
     <form
       className="space-y-2"
@@ -352,13 +399,23 @@ function RecommendForm({
             amountPaise,
             reason: reason.trim(),
             releasesSeat,
-            ...(bySessions && sessions !== null ? { sessions } : {}),
+            ...(bySessions && sessions !== null
+              ? {
+                  sessions,
+                  ...(covered.length > 0
+                    ? { coveredOccurrenceIds: covered }
+                    : {}),
+                }
+              : {}),
+            ...(asksPurpose && purpose ? { purpose } : {}),
           },
           () => {
             setAmount("");
             setSessionsText("");
             setReason("");
             setReleaseChosen(false);
+            setPurpose(null);
+            setCovered([]);
           },
         );
       }}
@@ -381,6 +438,39 @@ function RecommendForm({
           </p>
         </div>
       )}
+      {plan && bySessions && plan.voided.length > 0 && (
+        <fieldset className="space-y-1">
+          <legend className="text-sm font-medium">
+            Which lost sessions is this for?
+          </legend>
+          <p className="text-xs text-muted-foreground">
+            A session you tick is not refunded again if the plan is cancelled
+            later. With none ticked, the refund counts for the session this case
+            is about, if it is about one.
+          </p>
+          {plan.voided.map((o) => (
+            <label key={o.id} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={covered.includes(o.id)}
+                onChange={(event) =>
+                  setCovered((ids) =>
+                    event.target.checked
+                      ? [...ids, o.id]
+                      : ids.filter((id) => id !== o.id),
+                  )
+                }
+              />
+              {when(o.startsAt)}
+            </label>
+          ))}
+          {tooManyCovered && (
+            <p role="alert" className="text-xs text-destructive">
+              Tick at most as many sessions as you refund.
+            </p>
+          )}
+        </fieldset>
+      )}
       {!bySessions && (
         <>
           <p className="text-xs text-muted-foreground">
@@ -396,6 +486,13 @@ function RecommendForm({
             onChange={(event) => setAmount(event.target.value)}
             placeholder="Refund amount (₹)"
           />
+          {asksPurpose && (
+            <RefundPurposeField
+              value={purpose}
+              onChange={setPurpose}
+              disabled={busy}
+            />
+          )}
         </>
       )}
       <Textarea
@@ -442,7 +539,13 @@ function RecommendForm({
       )}
       <Button
         size="sm"
-        disabled={busy || !reason.trim() || amountPaise === null}
+        disabled={
+          busy ||
+          !reason.trim() ||
+          amountPaise === null ||
+          tooManyCovered ||
+          (asksPurpose && !purpose)
+        }
       >
         Recommend refund
       </Button>
@@ -510,6 +613,7 @@ export function RefundPanel({
                 {recommendationStatus(rec)}
                 {rec.releasesSeat ? " · Releases the seat" : ""}
                 {removesLabel(rec.sessionsRemoved)}
+                {rec.purpose && ` · ${REFUND_PURPOSE_COPY[rec.purpose].label}`}
               </p>
               <div className="flex flex-wrap gap-2">
                 {canMoney && !rec.decidedAt && (

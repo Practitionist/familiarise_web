@@ -40,6 +40,7 @@ import {
   assertNotBeingMoved,
   releaseDeclinedRequestHold,
   validateDetailRequestStatusPatch,
+  answersAsPlanExpert,
 } from "@/lib/booking/request-route-guards";
 import {
   HOST_PROFILE_SELECT,
@@ -271,10 +272,11 @@ export async function PATCH(
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant =
-      !!existingConsultation.consultationPlan?.expertProfile?.id &&
-      existingConsultation.consultationPlan.expertProfile.id ===
-        session.user.expertProfileId;
+    const isConsultant = await answersAsPlanExpert(
+      prisma,
+      existingConsultation.consultationPlan,
+      session.user.expertProfileId,
+    );
     const isConsultee =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
@@ -741,10 +743,15 @@ export async function PATCH(
         if (approved) await scheduleChatPass("APPOINTMENT", approved.id);
       }
 
-      // Return success response
+      // Named fields only: the result also carries the staged bells and rendered emails.
       return NextResponse.json({
-        ...result,
         data: withPlanCurrency(result.data),
+        duplicate: result.duplicate,
+        message: "message" in result ? result.message : undefined,
+        requiresPayment:
+          "requiresPayment" in result ? result.requiresPayment : undefined,
+        needsPaymentLink:
+          "needsPaymentLink" in result ? result.needsPaymentLink : undefined,
         ...mintedLink,
         refund: rejectionRefund,
       });

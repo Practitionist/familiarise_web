@@ -57,6 +57,38 @@ it("booked: consultee reads confirmed, consultant reads new booking", async () =
   expect(consultant).toContain("New booking: Asha for Interview prep");
 });
 
+it("booked: an organisation-funded learner reads who paid; a new mentorship asks the expert to schedule", async () => {
+  const base = {
+    recipientName: "Asha",
+    planTitle: "Interview prep",
+    appointmentType: "consultation",
+    dashboardUrl,
+  };
+  const paid = await html(
+    <AppointmentBookedEmail
+      {...base}
+      role="consultee"
+      otherPartyName="Ravi"
+      startsAtText={when}
+      paidBy="Acme Corp"
+    />,
+  );
+  expect(paid).toContain("Booked by Acme Corp — nothing for you to pay.");
+
+  const subscribed = await html(
+    <AppointmentBookedEmail
+      {...base}
+      role="consultant"
+      otherPartyName="Asha"
+      startsAtText={null}
+      subscribed
+    />,
+  );
+  expect(subscribed).toContain("New mentorship: Asha for Interview prep");
+  expect(subscribed).toContain("schedule");
+  expect(subscribed).toContain(`href="${dashboardUrl}"`);
+});
+
 it("cancelled: names who cancelled, the reason and the refund line", async () => {
   const out = await html(
     <AppointmentCancelledEmail

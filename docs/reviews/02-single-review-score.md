@@ -85,16 +85,22 @@ CHECKs on all three tables hold `publishedRating` to `NULL` or 1 to 5 and `rated
 
 ## Where the scores are shown
 
-| Surface                                              | Shows                                                                                                                                                               |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Profile header and reviews section                   | The person score with "from N reviewers · M reviews", or "Not enough ratings yet".                                                                                  |
-| Directory card, details sheet, home featured experts | The person score and "N reviewers"; the card and the details sheet say "Not enough ratings yet" below the gate, whatever the reviewer count (`publicScoreCaption`). |
-| Directory sorts and filter                           | `PERSON_SCORE_ORDER` (`publishedRating` desc nulls last, then `ratedReviewerCount`) and `personScoreAtLeast`; Recently reviewed orders on `lastCountedReviewAt`.    |
-| Program card (explore, the expert's profile)         | The plan's own score and reviewers; below the gate the host's person score labelled "Instructor" (`programScore`).                                                  |
-| Organisation public page and members list            | Each member expert's person score and reviewers.                                                                                                                    |
-| Expert dashboard (home "This month", reviews inbox)  | The person score with "From N reviewers", or "N of 5 reviewers".                                                                                                    |
+| Surface                                              | Shows                                                                                                                                                                 |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile header and reviews section                   | The person score with "from N reviewers · M reviews", or "Not enough ratings yet".                                                                                    |
+| Directory card, details sheet, home featured experts | The person score and "N reviewers"; the card and the details sheet say "Not enough ratings yet" below the gate, whatever the reviewer count (`publicScoreCaption`).   |
+| Directory sorts and filter                           | `PERSON_SCORE_ORDER` (`publishedRating` desc nulls last, then `ratedReviewerCount`) and `personScoreAtLeast`; Recently reviewed orders on `lastCountedReviewAt`.      |
+| Program card (explore, the expert's profile)         | The plan's own score and reviewers; below the gate the host's person score labelled "Instructor" (`programScore`).                                                    |
+| Class or webinar page                                | The plan's own score and reviewers in the hero, or "Not enough ratings yet" (`PlanScoreLine`), and the plan's reviews section with the same score line.               |
+| Organisation public page and members list            | Each member expert's person score and reviewers.                                                                                                                      |
+| Expert dashboard (home "This month", reviews inbox)  | The person score with "From N reviewers", or "N of 5 reviewers".                                                                                                      |
+| Expert dashboard, reviews inbox, per plan            | Each own live webinar or class plan: its score with "From N reviewers", or "Not enough ratings yet (N of 5 reviewers)", linking to its page's reviews (`PlanScores`). |
 
 The organisation quality number is unchanged: it reads private `AppointmentFeedback` with its own cohort floor. No page emits `aggregateRating`.
+
+## Digital product ratings
+
+A digital product's rating is a separate number with the same gate: its page and cards publish the average of its live reviews, to one decimal, only once `MIN_DISTINCT_REVIEWERS` buyers have reviewed it. A buyer holds one review per product (unique on `productId` and `buyerId`), so the review count is the buyer count. Below the gate `productRating` (`lib/digital-products/review-display.ts`) returns no average, a card reads "Not enough ratings yet", and the product page adds how many reviews it lists ("Not enough ratings yet · 3 reviews"); every review is listed either way. Unlike an expert's score, the reviews of a free claim and of a refunded purchase count, and only a removed review is left out. Nothing is stored, so a change of the constant takes effect at the next read. Product pages carry no rating in structured data, and no product sort or search uses it. See [the digital products page](../digital-products/01-architecture.md).
 
 ## What the seed produces
 

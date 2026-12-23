@@ -182,9 +182,13 @@ function statusWhere(
       return {
         paymentStatus: "SUCCEEDED",
         refunds: { none: LIVE_REFUND.some },
+        refundOwedPaise: null,
       };
     case "refunded":
-      return { paymentStatus: "SUCCEEDED", refunds: LIVE_REFUND };
+      return {
+        paymentStatus: "SUCCEEDED",
+        OR: [{ refunds: LIVE_REFUND }, { refundOwedPaise: { not: null } }],
+      };
     case "failed":
       return { paymentStatus: { in: ["FAILED", "EXPIRED"] } };
     default:
@@ -378,6 +382,7 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
+    refundOwedPaise: p.refundOwedPaise,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
     currency: SETTLEMENT_CURRENCY,

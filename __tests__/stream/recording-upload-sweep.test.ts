@@ -841,19 +841,27 @@ describe("recordings bucket orphan page", () => {
     );
   });
 
-  it("refuses the page when more than half of its keys would be deleted", async () => {
+  it("refuses the page when more than half of its old keys would be deleted", async () => {
     listPage([
       obj("recordings/a/attempt-1.mp4", OLD),
       obj("recordings/x/attempt-1.mp4", OLD),
       obj("recordings/y/attempt-1.mp4", OLD),
+      obj("recordings/n/attempt-1.mp4", YOUNG),
+      obj("recordings/o/attempt-1.mp4", YOUNG),
+      obj("recordings/p/attempt-1.mp4", YOUNG),
     ]);
-    store.recordingPaths = ["recordings/a/attempt-1.mp4"];
+    store.recordingPaths = [
+      "recordings/a/attempt-1.mp4",
+      "recordings/n/attempt-1.mp4",
+      "recordings/o/attempt-1.mp4",
+      "recordings/p/attempt-1.mp4",
+    ];
 
     const result = await expireRecordings();
 
     expect(r2.delete).not.toHaveBeenCalled();
     expect(result.orphanPageRefused).toBe(
-      "2 of the page's 3 keys would be deleted",
+      "2 of the 3 old keys would be deleted",
     );
     expect(failureReports()).toHaveLength(1);
   });

@@ -129,7 +129,13 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 **Steps:** as B3 propose an out-of-hours time on R-2 (stays open). Propose again.
 
-**Expect:** 409 `RESCHEDULE_ALREADY_OPEN` "A reschedule request is already open for this booking." The UI shows the open card ("You already have a reschedule open"). Withdraw it afterwards.
+**Expect:** 409 `RESCHEDULE_ALREADY_OPEN` "A reschedule request is already open for this booking." The UI shows the open card ("This booking already has an open reschedule"). Withdraw it afterwards.
+
+## CO-54b — Both sides move the same mentorship session at once
+
+**Steps:** open the same mentorship as expert and learner in two browsers. Both choose the same session, pick different times and submit together.
+
+**Expect:** one proposal is created. The other side gets 409 `RESCHEDULE_ALREADY_OPEN` ("This booking already has an open reschedule"), never "Specified slot not found".
 
 ## CO-55 — A proposal nobody answers expires and restores `[sweep]`
 

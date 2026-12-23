@@ -45,7 +45,7 @@ import {
 import { invalidateSupportCase, supportKeys } from "@/lib/support/support-keys";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { humanizeEnum } from "@/lib/ui/tone";
-import type { ArticleLink } from "@/types/support-case";
+import type { ArticleLink, OwnCaseRefund } from "@/types/support-case";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { cn } from "@/utils/tailwind";
 
@@ -258,6 +258,65 @@ function SessionRequest({
   );
 }
 
+/** One refund's words by where the money went; only a bank refund has a wait to quote. */
+function refundLine(
+  refund: OwnCaseRefund,
+  day: string | null,
+): { label: string; detail: string } {
+  const amount = formatCurrencyAmount(refund.amountPaise, "INR");
+  switch (refund.returnedTo) {
+    case "BANK":
+      return day
+        ? { label: `Refunded on ${day}`, detail: amount }
+        : {
+            label: "Refund on its way",
+            detail: `${amount} · usually 5 to 7 working days to reach the account that paid`,
+          };
+    case "ORGANISATION":
+      return {
+        label: day
+          ? `Returned to the paying organisation on ${day}`
+          : "Being returned to the paying organisation",
+        detail: amount,
+      };
+    case "CREDITS":
+      // The refund row holds no money on this rail, so no amount is named.
+      return {
+        label: day ? `Credits returned on ${day}` : "Credits being returned",
+        detail: "",
+      };
+  }
+}
+
+/** The case's refunds: on its way, or the day it settled, and to whom it went. */
+function CaseRefunds({ refunds }: Readonly<{ refunds: OwnCaseRefund[] }>) {
+  const clock = useZoneClock();
+  if (refunds.length === 0) return null;
+  return (
+    <section
+      aria-label="Refunds"
+      className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm"
+    >
+      {refunds.map((refund) => {
+        const { label, detail } = refundLine(
+          refund,
+          refund.state === "REFUNDED" && refund.settledAt
+            ? clock.date(refund.settledAt)
+            : null,
+        );
+        return (
+          <p key={refund.id}>
+            <span className="font-medium">{label}</span>
+            {detail ? (
+              <span className="text-muted-foreground"> · {detail}</span>
+            ) : null}
+          </p>
+        );
+      })}
+    </section>
+  );
+}
+
 /** The line a resolved case shows while the customer's follow-up waits for us. */
 function followUpLine(pending: boolean | undefined): string | null {
   return pending ? "We have your follow-up and will reply here." : null;
@@ -274,7 +333,6 @@ function TicketComposer({
   closed,
   resolved,
   resolvedAt,
-  canReopen = true,
   requestsHref,
   draft,
   sending,
@@ -285,7 +343,6 @@ function TicketComposer({
   closed: boolean;
   resolved: boolean;
   resolvedAt: string | null | undefined;
-  canReopen?: boolean;
   requestsHref: string;
   draft: string;
   sending: boolean;
@@ -317,7 +374,7 @@ function TicketComposer({
         field.current?.focus();
       }}
     >
-      {resolved && canReopen && (
+      {resolved && (
         <ResolvedFollowUp
           caseId={caseId}
           resolvedAt={resolvedAt}
@@ -328,9 +385,7 @@ function TicketComposer({
       <Textarea
         ref={field}
         aria-label="Reply"
-        aria-describedby={
-          resolved && canReopen ? "support-reply-follow-up" : undefined
-        }
+        aria-describedby={resolved ? "support-reply-follow-up" : undefined}
         rows={3}
         value={draft}
         onChange={(e) => onDraftChange(e.target.value)}
@@ -448,8 +503,7 @@ function TicketRequest({
     enabled:
       appointmentId !== null &&
       bookingLink?.readsBooking === true &&
-      data?.canReply === true &&
-      data?.viewerIsPresenter !== true,
+      data?.canReply === true,
     select: (thread) => thread.booking,
   });
   useSetBreadcrumbLabel(data?.subject);
@@ -499,11 +553,12 @@ function TicketRequest({
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-4">
           <StatusTimeline stage={requestStage({ status: data.status })} />
-          {data.canReply && !data.viewerIsPresenter && (
+          {data.canReply && (
             <div id={CASE_RESOLUTION_ANCHOR}>
               <CustomerCaseResolution caseId={data.caseId} />
             </div>
           )}
+          <CaseRefunds refunds={data.refunds ?? []} />
           <div className="flex flex-col rounded-lg border border-border bg-card">
             <div
               ref={scroll.container}
@@ -546,7 +601,7 @@ function TicketRequest({
                   {waitLine}
                 </p>
               )}
-              {data.canReply && !data.viewerIsPresenter && (
+              {data.canReply && (
                 <CaseCsat
                   key={data.caseId}
                   caseId={data.caseId}
@@ -575,7 +630,7 @@ function TicketRequest({
                 </div>
               )}
             </div>
-            {!data.filedByOrganizationNotice && !data.viewerIsPresenter && (
+            {!data.filedByOrganizationNotice && (
               <CaseAttachments
                 caseId={data.caseId}
                 canUpload={data.canReply && !closed}
@@ -588,7 +643,6 @@ function TicketRequest({
                   closed={closed}
                   resolved={resolved}
                   resolvedAt={data.resolvedAt}
-                  canReopen={!data.viewerIsPresenter}
                   requestsHref={props.requestsHref}
                   draft={draft}
                   sending={reply.isPending}

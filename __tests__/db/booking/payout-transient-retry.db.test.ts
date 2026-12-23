@@ -22,7 +22,9 @@ import {
 } from "../../../lib/payments/payouts/payout-service";
 import { runProcessPayouts } from "../../../lib/payments/payouts/scheduled-runs";
 import { sentTodayPaise } from "../../../lib/payments/payouts/payout-controls";
+import { MONEY_OWED_PAYMENT } from "../../../scripts/earnings/release-earnings";
 import { reverse } from "./harness-earning-reversal";
+import { seedUnpaidMemberOverage } from "./harness-overage";
 import {
   bellMessageFor,
   deliverFailure,
@@ -458,6 +460,169 @@ it("fifty older failures that cannot be retried do not hide a newer one that can
   await mintTransientRetries({ limit: 5 });
 
   expect(await successorOf(first.id)).toMatchObject({ attempt: 2 });
+});
+
+type Payee = Awaited<ReturnType<typeof seedPayee>>;
+
+/** A payout RazorpayX failed transiently `minutesAgo` minutes ago and the one earning it released. */
+async function failedWithReleased(
+  { host, buyer, account }: Payee,
+  sharePaise: number,
+  minutesAgo: number,
+) {
+  const payout = await prisma.expertPayout.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      provider: "RAZORPAY",
+      providerPayoutId: `pout_${randomUUID()}`,
+      amountPaise: BigInt(sharePaise),
+      status: "FAILED",
+      method: "BANK_TRANSFER",
+      idempotencyKey: `payout_dbtier_${randomUUID()}`,
+      payoutAccountId: account.id,
+      failureClass: "TRANSIENT",
+      failureCode: "gateway_timeout",
+      failedAt: new Date(Date.now() - minutesAgo * 60_000),
+    },
+  });
+  const earning = await seedReadyEarning(
+    host.expertProfileId,
+    buyer.userId,
+    sharePaise,
+  );
+  await prisma.expertEarnings.update({
+    where: { id: earning.id },
+    data: { releasedFromPayoutId: payout.id },
+  });
+  return {
+    payoutId: payout.id,
+    earningId: earning.id,
+    paymentId: earning.paymentId,
+    userId: buyer.userId,
+  };
+}
+
+type Released = Awaited<ReturnType<typeof failedWithReleased>>;
+
+/** A refund that has not reached the earning yet: in flight, or already cascaded. */
+const refundOf = (paymentId: string, cascaded: boolean) =>
+  prisma.refund.create({
+    data: {
+      paymentId,
+      amountPaise: BigInt(1_000),
+      status: cascaded ? "SUCCEEDED" : "PENDING",
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      cascadedAt: cascaded ? new Date() : null,
+    },
+  });
+
+/** Each clause that blocks an earning's payment, made true; a clause added to the rule needs its row here. */
+const BLOCKS: Record<
+  keyof typeof MONEY_OWED_PAYMENT,
+  (r: Released) => Promise<unknown>
+> = {
+  refundInFlight: ({ paymentId }) => refundOf(paymentId, false),
+  activeDispute: ({ paymentId }) =>
+    prisma.dispute.create({
+      data: {
+        paymentId,
+        amountPaise: BigInt(1_000),
+        reason: "database tier",
+        status: "NEEDS_RESPONSE",
+        disputeId: `disp_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+      },
+    }),
+  refundOwed: ({ paymentId }) =>
+    prisma.payment.update({
+      where: { id: paymentId },
+      data: {
+        refundOwedKey: `dbtier-owed:${paymentId}`,
+        refundOwedPaise: BigInt(1_000),
+        refundOwedReason: "database tier",
+        refundOwedAt: new Date(),
+      },
+    }),
+  memberOverageUnpaid: ({ paymentId, userId }) =>
+    seedUnpaidMemberOverage({ id: paymentId, amountPaise: 500_000 }, userId),
+};
+
+it("fifty older failures whose earnings are held or below ₹250 do not hide a newer one that can be retried", async () => {
+  const blocked = await seedPayee();
+  const blocks = [
+    async () => undefined,
+    BLOCKS.refundInFlight,
+    BLOCKS.activeDispute,
+    BLOCKS.refundOwed,
+  ];
+  for (let i = 0; i < 52; i += 1) {
+    const block = blocks[i % blocks.length];
+    // The first kind is only too small: ₹249.99.
+    const share = i % blocks.length === 0 ? 24_999 : SHARE;
+    await block(await failedWithReleased(blocked, share, 2 * 24 * 60));
+  }
+  const good = await failedWithReleased(await seedPayee(), SHARE, 61);
+
+  const run = await mintTransientRetries({ limit: 5 });
+
+  expect(await successorOf(good.payoutId)).toMatchObject({
+    attempt: 2,
+    amountPaise: SHARE,
+  });
+  expect(run).toMatchObject({ minted: 1, failed: 0, skipped: 0 });
+});
+
+it.each(Object.entries(BLOCKS))(
+  "a failure whose earning is held by %s is never picked",
+  async (_clause, block) => {
+    const held = await failedWithReleased(await seedPayee(), SHARE, 61);
+    await block(held);
+
+    const run = await mintTransientRetries({ limit: 5 });
+
+    // Picked and then refused by the transaction would count as skipped.
+    expect(run).toMatchObject({ minted: 0, failed: 0, skipped: 0 });
+    expect(await successorOf(held.payoutId)).toBeNull();
+  },
+);
+
+it("the ₹250 minimum is read net of refunds: ₹250 left is retried, ₹249.99 left is not picked", async () => {
+  const at = await failedWithReleased(await seedPayee(), 26_000, 61);
+  const below = await failedWithReleased(await seedPayee(), 26_000, 61);
+  for (const [r, paise] of [
+    [at, 1_000],
+    [below, 1_001],
+  ] as const) {
+    const refund = await refundOf(r.paymentId, true);
+    await reverse(r.earningId, paise, { cause: "REFUND", refundId: refund.id });
+  }
+
+  const run = await mintTransientRetries({ limit: 5 });
+
+  expect(run).toMatchObject({ minted: 1, failed: 0, skipped: 0 });
+  expect(await successorOf(at.payoutId)).toMatchObject({ amountPaise: 25_000 });
+  expect(await successorOf(below.payoutId)).toBeNull();
+});
+
+it("a hold placed between the pick and the mint still stops the retry", async () => {
+  const picked = await failedWithReleased(await seedPayee(), SHARE, 61);
+  const transaction = prisma.$transaction.bind(prisma);
+  const spy = jest.spyOn(prisma, "$transaction").mockImplementationOnce((async (
+    ...args: Parameters<typeof transaction>
+  ) => {
+    await BLOCKS.refundOwed(picked);
+    return transaction(...args);
+  }) as typeof prisma.$transaction);
+  try {
+    expect(await mintTransientRetries({ limit: 5 })).toMatchObject({
+      minted: 0,
+      skipped: 1,
+    });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await successorOf(picked.payoutId)).toBeNull();
 });
 
 it("a transient failure promises no retry once the expert's default account is another, nor the weekly payout while the expert is paused", async () => {

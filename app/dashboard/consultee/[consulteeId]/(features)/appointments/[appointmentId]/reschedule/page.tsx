@@ -175,7 +175,7 @@ export default async function RescheduleAppointmentPage({
   if (!resolved) notFound();
 
   return (
-    <DashboardViewportFill className="gap-4">
+    <div className="flex flex-col gap-4">
       {/* The BOOKING now lives in the breadcrumb (RescheduleClient sets it via
           useSetBreadcrumbLabel); every reschedule page used to render an
           identical "Reschedule" heading, so the consultee could not tell
@@ -205,6 +205,6 @@ export default async function RescheduleAppointmentPage({
           })}
         />
       )}
-    </DashboardViewportFill>
+    </div>
   );
 }

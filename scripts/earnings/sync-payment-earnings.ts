@@ -19,6 +19,7 @@
  */
 
 import { RETURNED_DISPUTE_WHERE } from "@/lib/payments/refundable-balance";
+import { GATEWAY_ORDER_WHERE } from "@/lib/payments/operations/mock";
 import prisma, { type PrismaLike } from "../../lib/prisma";
 import { PaymentStatus, AppointmentsType, type Prisma } from "@prisma/client";
 import { AppointmentType } from "../../lib/payments/payouts/constants";
@@ -57,10 +58,18 @@ const MAX_PAYMENTS_PER_RUN = 500;
 /** Refund rows that have taken money out, or are about to (refund.ts:237). */
 const RETURNED_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
 
+/** A refund that took money off the sale; goodwill is the platform's own cost, so its sale still accrues in full. */
+const TOOK_FROM_SALE = {
+  status: { in: [...RETURNED_REFUND_STATUSES] },
+  OR: [{ purpose: null }, { purpose: "PART_OF_OWED" }],
+} satisfies Prisma.RefundWhereInput;
+
 /** #1583 C-P0-05 — the money that left, so the cohort must never re-accrue it. */
 const REFUNDED_OR_DISPUTED: Prisma.PaymentWhereInput = {
   OR: [
-    { refunds: { some: { status: { in: [...RETURNED_REFUND_STATUSES] } } } },
+    { refunds: { some: TOOK_FROM_SALE } },
+    // Goodwill that covered money owed took the shares of it, which an earning made now would not know.
+    { goodwillCoveredPaise: { gt: 0 } },
     { disputes: { some: RETURNED_DISPUTE_WHERE } },
   ],
 };
@@ -78,12 +87,13 @@ const NO_EARNINGS = {
 /** The cohort the sweep accrues; shared with the ticker's idle probe. */
 const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   paymentStatus: PaymentStatus.SUCCEEDED,
-  // Synchronous rails carry the flag and settle earnings in their own tx.
-  isMockPayment: false,
+  // NONE-rail sales and development mocks settle earnings in checkout's own tx.
+  ...GATEWAY_ORDER_WHERE,
   // An appointment-less row is never healed here, so it must not hold a cohort slot.
   appointmentId: { not: null },
   ...NO_EARNINGS,
-  refunds: { none: { status: { in: [...RETURNED_REFUND_STATUSES] } } },
+  refunds: { none: TOOK_FROM_SALE },
+  goodwillCoveredPaise: 0,
   disputes: { none: RETURNED_DISPUTE_WHERE },
   // A parked capture's cash sits in UNAPPLIED_RECEIPTS; booking it would count CASH twice.
   AND: [notSettledElsewhereWhere],

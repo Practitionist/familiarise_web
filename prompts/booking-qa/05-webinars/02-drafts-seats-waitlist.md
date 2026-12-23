@@ -19,18 +19,18 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 
 **Expect:**
 
-- Step 1: the editor refuses ("Start time is required"; the description says "Required before publishing."). Record whether the editor offers any way to save a time-less draft. If not, a draft without a time can only come from the API or the org catalog: note it.
+- Step 1: the editor refuses ("Start time is required"; the description says "Required before publishing."). Record whether the editor offers any way to save a time-less draft. If not, a draft without a time can only come from the API: note it.
 - Step 2: 2xx; `Webinar.status = DRAFT`, no appointment, no occurrence.
 - Step 3: not listed; the public URL is hidden from B1 (404 or not-available page).
-- Step 4: the card reads "Not scheduled yet · Schedule now".
+- Step 4: the card reads "Not scheduled yet · Set times".
 
 **Probe further:** the "Sessions" section says "A webinar goes live once it has a scheduled time." Does the editor's status control (draft/publish) agree with that sentence?
 
-## WE-16 — Schedule a draft from "Schedule now"
+## WE-16 — Schedule a draft from "Set times"
 
 **Steps:**
 
-1. As H2, click **Schedule now** on `qa-WE-15`'s card.
+1. As H2, click **Set times** on `qa-WE-15`'s card.
 2. Read the page (title "Manage timings: <title> — Familiarise"). Place one 60-minute session on a Free cell next Friday 19:00 IST. Save.
 3. Reload the Offerings list and the public page as B2.
 
@@ -43,7 +43,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 **Probe further:**
 
 - This path uses the week grid, not the `SingleTimePicker` the editor uses. Same rules? Try an off-hours cell (grid) vs Outside your hours (picker): do they agree that a host may run a webinar outside hours?
-- At 390×844 the grid shows the desktop-only notice. Can a phone host schedule a draft webinar at all? The editor's picker works on a phone; does "Schedule now" send them to the editor instead?
+- At 390×844 the grid shows the desktop-only notice. Can a phone host schedule a draft webinar at all? The editor's picker works on a phone; does "Set times" send them to the editor instead?
 
 ## WE-17 — A draft can't be published without a time; status changes only through the editor or cancel
 
@@ -133,6 +133,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 4. As H2, set **Waitlist size** to 1 on `qa-WE-21`; as DR, try to join after B3.
 5. As B3, join waitlists on 5 other sold-out events (if available), then a sixth.
 6. As B3, leave `qa-WE-21`'s waitlist.
+7. Signed out, open a class with two sold-out batches and press **Sign in to join this batch's waitlist** on the second; sign in as B3.
 
 **Expect:**
 
@@ -142,6 +143,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 - 4 → 409 `WAITLIST_FULL`, "The waitlist for this session is full."
 - 5 → 409 `EVENT_WAITLIST_CAP`, "You can wait on at most 5 sessions at once — leave one to add another." (BLOCKED if you can't build 6 sold-out events cheaply.)
 - 6 → row closed; B3 can rejoin.
+- 7 → the class page opens at the second batch with "Press the button to join this waitlist"; no `AppointmentWaitlist` row until B3 presses it. If a seat opened meanwhile, that batch shows **Enrol in this batch**.
 
 **Probe further:** does H2 see how many are waiting? The editor shows "<n> waiting — raising capacity notifies them." next to Max participants.
 

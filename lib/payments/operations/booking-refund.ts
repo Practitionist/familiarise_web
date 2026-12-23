@@ -35,9 +35,10 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isLiveSession } from "@/lib/booking/misses";
-import { noticeReason, refundNoticeOverride } from "./refund-cause";
+import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
 
 /**
@@ -124,6 +125,7 @@ import {
   claimOwedMarker,
   refuseIfOwedAlreadySent,
   settleOwedByHand,
+  settlesOwed,
   type OwedMarkerInput,
 } from "./refund-owed";
 import {
@@ -141,6 +143,7 @@ import {
   isFreeCreditIntent,
   isInternalFundedIntent,
   isPriceFreePayment,
+  REFUND_RETURNED_TO,
 } from "@/lib/payments/funding-rail";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -161,6 +164,7 @@ function refundReceiptArgs(
   payment: { id: string; userId: string },
   amountPaise: number,
   rail: FundingRail,
+  reason: string | null | undefined,
 ) {
   return {
     userId: payment.userId,
@@ -168,6 +172,7 @@ function refundReceiptArgs(
     amountPaise,
     currency: SETTLEMENT_CURRENCY,
     rail,
+    reason,
   };
 }
 
@@ -189,6 +194,8 @@ async function stageRefundNotice(
       ...notificationScope(payment.organizationId),
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
+      note: refundNote(reason, amountPaise),
+      returnedTo: REFUND_RETURNED_TO[rail],
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
     },
@@ -200,7 +207,7 @@ async function stageRefundNotice(
   );
   const emails = await stageRefundProcessedEmail(
     tx,
-    refundReceiptArgs(payment, amountPaise, rail),
+    refundReceiptArgs(payment, amountPaise, rail, reason),
     receipt,
   );
   return { bell: bell?.staged ?? null, emails };
@@ -258,7 +265,7 @@ type RailOutcome = {
 };
 
 async function refundBookingPaymentOnRail(
-  input: {
+  request: {
     paymentId: string;
     /** Defaults to the full remaining refundable balance. */
     amountPaise?: number;
@@ -284,8 +291,15 @@ async function refundBookingPaymentOnRail(
 ): Promise<RailOutcome> {
   // #781 §B — soft-deleted financial rows are retired; never refund them.
   const payment = await prisma.payment.findUnique({
-    where: { id: input.paymentId, deletedAt: null },
+    relationLoadStrategy: "join",
+    where: { id: request.paymentId, deletedAt: null },
     select: {
+      refunds: {
+        where: {
+          status: { in: [RefundStatus.SUCCEEDED, RefundStatus.PENDING] },
+        },
+        select: { dedupeKey: true },
+      },
       paymentIntent: true,
       refundOwedKey: true,
       userId: true,
@@ -294,11 +308,17 @@ async function refundBookingPaymentOnRail(
   });
   if (!payment) {
     throw new RefundValidationError(
-      `Payment ${input.paymentId} not found`,
+      `Payment ${request.paymentId} not found`,
       "PAYMENT_NOT_FOUND",
     );
   }
-  if (input.settlesOwedByHand)
+  const input = settlesOwed(request)
+    ? {
+        ...request,
+        sentBefore: payment.refunds.flatMap((r) => r.dedupeKey ?? []),
+      }
+    : request;
+  if (settlesOwed(input))
     await refuseIfOwedAlreadySent(input.paymentId, payment.refundOwedKey);
   // A replayed key matched this payment (findDedupedRefund), so its payer is this payment's.
   const endedFor = (generation: Date | null | undefined) =>
@@ -445,6 +465,7 @@ async function refundFreeCreditPayment(
     select: {
       id: true,
       userId: true,
+      appointmentId: true,
       organizationId: true,
       paymentStatus: true,
       paymentGateway: true,
@@ -579,6 +600,9 @@ async function refundFreeCreditPayment(
           "REFUNDED",
           refundedSeat(input.initiatedByUserId),
         );
+        if (payment.appointmentId) {
+          await syncExtraSeats(tx, payment.appointmentId);
+        }
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
           payerUserId: payment.userId,
@@ -807,6 +831,7 @@ export async function restoreSessionCredits(input: {
               "REFUNDED",
               refundedSeat(input.initiatedByUserId),
             );
+            await syncExtraSeats(tx, appointmentId);
             revocationGeneration = await persistRefundRevocationInTx(tx, {
               refundId: refundRow.id,
               payerUserId: payment.userId,
@@ -1452,7 +1477,12 @@ async function refundInternalFundedPayment(
     input.amountPaise === undefined
       ? null
       : await prepareRefundProcessedEmail(
-          refundReceiptArgs(payment, input.amountPaise, "INTERNAL"),
+          refundReceiptArgs(
+            payment,
+            input.amountPaise,
+            "INTERNAL",
+            input.reason,
+          ),
         ).catch(() => null);
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
@@ -1525,6 +1555,7 @@ async function refundInternalFundedPayment(
             // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `internal_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
+            purpose: input.purpose ?? null,
             ...(input.supportRecommendationId
               ? {
                   supportRecommendation: {

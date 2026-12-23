@@ -7,6 +7,20 @@ import {
   OCCUPYING_OCCURRENCE_WHERE,
   timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  findUncoveredAtomIn,
+  loadPublishedCoverage,
+  windowAtoms,
+} from "@/utils/scheduling-engine/availabilityCoverage";
+import {
+  buildAvailabilityIndex,
+  indexCoversAtom,
+  type SearchBudget,
+} from "@/utils/scheduling-engine/availability-search";
+import { SearchTimeoutError } from "@/utils/scheduling-engine/errors";
+import { createWeeklyCoverage } from "@/utils/schedule/weekly-projection";
+import { intervalStartsOf } from "@/lib/appointments/occurrences";
+import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
 import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
@@ -21,7 +35,13 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  */
 
 export class CollaboratorUnavailableError extends Error {
-  constructor(public readonly names: string[]) {
+  constructor(
+    public readonly names: string[],
+    /** The earliest of the caller's windows a named co-host is busy at, when known. */
+    readonly window: CollaboratorWindow | null = null,
+    /** The named co-hosts who are busy at `window`; the rest clash with another of the caller's windows. */
+    readonly namesThen: string[] = names,
+  ) {
     super(`Co-host(s) unavailable at the selected time: ${names.join(", ")}`);
     this.name = "CollaboratorUnavailableError";
   }
@@ -85,6 +105,22 @@ function commitmentClauses(
       },
     },
     {
+      extraOf: {
+        is: {
+          class: {
+            classPlan: {
+              collaborators: {
+                some: {
+                  expertProfileId: consultantProfileId,
+                  status: "ACCEPTED",
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    {
       occurrences: {
         some: {
           expertProfileId: consultantProfileId,
@@ -123,6 +159,221 @@ function mergeWindows(windows: CollaboratorWindow[]): CollaboratorWindow[] {
   return merged;
 }
 
+/** The earliest of the caller's `windows` that overlaps one of `conflicts`. */
+function earliestClash(
+  windows: readonly CollaboratorWindow[],
+  conflicts: readonly CollaboratorWindow[],
+): CollaboratorWindow | null {
+  const [clashed] = windows
+    .filter((w) =>
+      conflicts.some((c) => w.startsAt < c.endsAt && w.endsAt > c.startsAt),
+    )
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  return clashed
+    ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt }
+    : null;
+}
+
+/** The plan's ACCEPTED co-hosts whose profile still exists. */
+function acceptedCohosts(
+  db: Pick<Tx, "collaborator">,
+  planType: "WEBINAR" | "CLASS",
+  planId: string,
+) {
+  return db.collaborator.findMany({
+    where: {
+      status: "ACCEPTED",
+      expertProfile: { deletedAt: null },
+      ...(planType === "WEBINAR"
+        ? { webinarPlanId: planId }
+        : { classPlanId: planId }),
+    },
+    select: {
+      expertProfileId: true,
+      expertProfile: {
+        select: { user: { select: { id: true, name: true } } },
+      },
+    },
+  });
+}
+
+type HoursDb = Pick<
+  Tx,
+  "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
+>;
+
+/** The first of `windows` this expert's published hours do not cover whole, or null; the hours are read once. */
+export async function findWindowOutsideHours(
+  db: HoursDb,
+  expertProfileId: string,
+  unordered: readonly CollaboratorWindow[],
+): Promise<CollaboratorWindow | null> {
+  const windows = [...unordered].sort(
+    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+  );
+  if (windows.length === 0) return null;
+  const { weeklyRows, customRows } = await loadPublishedCoverage(
+    db,
+    expertProfileId,
+    windows[0].startsAt,
+    new Date(Math.max(...windows.map((w) => w.endsAt.getTime()))),
+  );
+  const weekly = createWeeklyCoverage(weeklyRows);
+  return (
+    windows.find((w) =>
+      findUncoveredAtomIn(
+        windowAtoms(w.startsAt, w.endsAt),
+        weekly,
+        customRows,
+      ),
+    ) ?? null
+  );
+}
+
+/**
+ * The first of `windows` an ACCEPTED co-host's published hours do not cover
+ * whole, with their name, or null. Each co-host's hours are read once.
+ */
+export async function findWindowOutsideCohostHours(
+  db: HoursDb & Pick<Tx, "collaborator">,
+  params: {
+    planType: "WEBINAR" | "CLASS";
+    planId: string;
+    windows: readonly CollaboratorWindow[];
+  },
+): Promise<{ name: string; window: CollaboratorWindow } | null> {
+  if (params.windows.length === 0) return null;
+  for (const cohost of await acceptedCohosts(
+    db,
+    params.planType,
+    params.planId,
+  )) {
+    const window = await findWindowOutsideHours(
+      db,
+      cohost.expertProfileId,
+      params.windows,
+    );
+    if (window) {
+      return { name: cohost.expertProfile.user.name ?? "A co-host", window };
+    }
+  }
+  return null;
+}
+
+/** The one sentence for a time outside someone's published hours; `whose` is "Your" or "<name>'s". */
+export function publishedHoursSentence(
+  whose: string,
+  startsAt: Date,
+  viewer: ViewerZone,
+): string {
+  const when = formatForViewer(startsAt, viewer, "EEE d MMM, h:mm a");
+  return `${whose} published hours don't cover ${when}. Pick another time.`;
+}
+
+/** The one sentence every door gives for a time outside a co-host's hours. */
+export const cohostHoursSentence = (
+  closed: { name: string; window: CollaboratorWindow },
+  viewer: ViewerZone,
+): string =>
+  publishedHoursSentence(`${closed.name}'s`, closed.window.startsAt, viewer);
+
+type AcceptedCohost = Awaited<ReturnType<typeof acceptedCohosts>>[number];
+
+/** The sessions that make any of `cohosts` busy during any of `windows`, by the one definition the search and the save share. */
+function cohostCommitmentWhere(
+  cohosts: readonly AcceptedCohost[],
+  windows: readonly CollaboratorWindow[],
+  excludeAppointmentIds: readonly string[],
+  now: Date,
+): Prisma.AppointmentOccurrenceWhereInput {
+  return {
+    // Half-open overlap: existing.start < new.end AND existing.end > new.start.
+    OR: windows.map((w) => ({
+      startsAt: { lt: w.endsAt },
+      endsAt: { gt: w.startsAt },
+    })),
+    // A pending reschedule's RESCHEDULED hold occupies, as for every reader.
+    ...OCCUPYING_OCCURRENCE_WHERE,
+    ...(excludeAppointmentIds.length > 0
+      ? { appointmentId: { notIn: [...excludeAppointmentIds] } }
+      : {}),
+    appointment: {
+      deletedAt: null,
+      OR: buildOccupiedAppointmentFilter(),
+      NOT: buildDeadHoldFilter(now),
+      // Nested so the commitment clauses keep an OR of their own.
+      AND: [
+        {
+          OR: cohosts.flatMap((c) =>
+            commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
+          ),
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * Every half-hour start (ISO) of `span` that some ACCEPTED co-host has not
+ * published or is busy at: one read of the team, one of its commitments, and
+ * one of each co-host's hours. Throws `SearchTimeoutError` once `budget` is spent.
+ */
+export async function loadCohostBlockedStarts(
+  db: Tx | typeof prisma,
+  params: {
+    planType: "WEBINAR" | "CLASS";
+    planId: string;
+    span: CollaboratorWindow;
+    /** The event's own appointments, which never clash with it. */
+    excludeAppointmentIds: readonly string[];
+    budget: SearchBudget;
+  },
+): Promise<string[]> {
+  const { budget } = params;
+  const { startsAt, endsAt } = params.span;
+  const cohosts = await acceptedCohosts(db, params.planType, params.planId);
+  if (cohosts.length === 0) return [];
+  const busy = await db.appointmentOccurrence.findMany({
+    where: cohostCommitmentWhere(
+      cohosts,
+      [params.span],
+      params.excludeAppointmentIds,
+      new Date(),
+    ),
+    select: { startsAt: true, endsAt: true },
+  });
+  const blocked = new Set(
+    busy.flatMap((session) =>
+      intervalStartsOf(session).map((start) => start.toISOString()),
+    ),
+  );
+  const atoms = windowAtoms(startsAt, endsAt);
+  for (const cohost of cohosts) {
+    const { weeklyRows, customRows } = await loadPublishedCoverage(
+      db,
+      cohost.expertProfileId,
+      startsAt,
+      endsAt,
+    );
+    const weekly = createWeeklyCoverage(weeklyRows);
+    const custom = buildAvailabilityIndex(customRows);
+    for (const { start, end } of atoms) {
+      if (budget.exhausted()) {
+        throw new SearchTimeoutError({
+          budgetMs: budget.limitMs,
+          spentMs: budget.spentMs(),
+          expertProfileId: cohost.expertProfileId,
+        });
+      }
+      const from = start.getTime();
+      const to = end.getTime();
+      if (!weekly.covers(from, to) && !indexCoversAtom(custom, from, to - from))
+        blocked.add(start.toISOString());
+    }
+  }
+  return [...blocked];
+}
+
 /**
  * Throws CollaboratorUnavailableError if any ACCEPTED co-host on the plan has a
  * live commitment overlapping ANY of `windows` — confirmed sessions and live
@@ -150,21 +401,7 @@ export async function assertCollaboratorsAvailableForWindows(
   );
   if (windows.length === 0) return;
 
-  const collaborators = await db.collaborator.findMany({
-    where: {
-      status: "ACCEPTED",
-      expertProfile: { deletedAt: null },
-      ...(planType === "WEBINAR"
-        ? { webinarPlanId: planId }
-        : { classPlanId: planId }),
-    },
-    select: {
-      expertProfileId: true,
-      expertProfile: {
-        select: { user: { select: { id: true, name: true } } },
-      },
-    },
-  });
+  const collaborators = await acceptedCohosts(db, planType, planId);
   if (collaborators.length === 0) return;
 
   const excluded = (excludeAppointmentIds ?? []).filter(Boolean);
@@ -173,55 +410,43 @@ export async function assertCollaboratorsAvailableForWindows(
   // per-co-host resolution classify holds against the same clock.
   const now = new Date();
 
-  const overlapWhere = (
-    appointment: Prisma.AppointmentWhereInput,
-  ): Prisma.AppointmentOccurrenceWhereInput => ({
-    // Half-open overlap: existing.start < new.end AND existing.end > new.start.
-    OR: windows.map((w) => ({
-      startsAt: { lt: w.endsAt },
-      endsAt: { gt: w.startsAt },
-    })),
-    // A pending reschedule's RESCHEDULED hold occupies, as for every reader.
-    ...OCCUPYING_OCCURRENCE_WHERE,
-    ...(excluded.length > 0 ? { appointmentId: { notIn: excluded } } : {}),
-    appointment: {
-      deletedAt: null,
-      OR: buildOccupiedAppointmentFilter(),
-      NOT: buildDeadHoldFilter(now),
-      // Nested so the commitment clauses keep an OR of their own.
-      AND: [appointment],
-    },
-  });
-
   // Fast path: one query asking whether ANY co-host clashes — no N+1 on the
   // common no-conflict scheduling path.
   const anyClash = await db.appointmentOccurrence.findFirst({
-    where: overlapWhere({
-      OR: collaborators.flatMap((c) =>
-        commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
-      ),
-    }),
+    where: cohostCommitmentWhere(collaborators, windows, excluded, now),
     select: { id: true },
   });
   if (!anyClash) return;
 
   // A clash exists and will block scheduling; resolve which co-host(s) for the
   // 409 message. This per-co-host probe runs only in that rare blocking case.
-  const clashing: string[] = [];
+  const clashes: { name: string; conflict: CollaboratorWindow }[] = [];
   for (const c of collaborators) {
     const conflict = await db.appointmentOccurrence.findFirst({
-      where: overlapWhere({
-        OR: commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
-      }),
-      select: { id: true },
+      where: cohostCommitmentWhere([c], windows, excluded, now),
+      select: { startsAt: true, endsAt: true },
+      orderBy: { startsAt: "asc" },
     });
     if (conflict) {
-      clashing.push(c.expertProfile.user.name ?? c.expertProfileId);
+      const name = c.expertProfile.user.name ?? c.expertProfileId;
+      clashes.push({ name, conflict });
     }
   }
 
-  if (clashing.length > 0) {
-    throw new CollaboratorUnavailableError(clashing);
+  if (clashes.length > 0) {
+    const window = earliestClash(
+      params.windows,
+      clashes.map((c) => c.conflict),
+    );
+    // Each read is that co-host's first conflict, so one busy at the earliest window shows it here.
+    const then = clashes.filter(
+      (c) => window && earliestClash([window], [c.conflict]),
+    );
+    throw new CollaboratorUnavailableError(
+      clashes.map((c) => c.name),
+      window,
+      then.map((c) => c.name),
+    );
   }
 }
 
@@ -296,35 +521,9 @@ export async function assertConsultantAvailableForWindows(
   });
 
   if (conflict) {
-    // The earliest of the caller's windows the conflict overlaps.
-    const [clashed] = params.windows
-      .filter(
-        (w) => w.startsAt < conflict.endsAt && w.endsAt > conflict.startsAt,
-      )
-      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
     throw new ConsultantScheduleConflictError(
       undefined,
-      clashed ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt } : null,
+      earliestClash(params.windows, [conflict]),
     );
   }
-}
-
-export async function assertConsultantAvailable(
-  db: Tx | typeof prisma,
-  params: {
-    expertProfileId: string;
-    consultantUserId?: string;
-    startsAt: Date;
-    endsAt: Date;
-    excludeAppointmentId?: string | null;
-  },
-): Promise<void> {
-  return assertConsultantAvailableForWindows(db, {
-    expertProfileId: params.expertProfileId,
-    consultantUserId: params.consultantUserId,
-    windows: [{ startsAt: params.startsAt, endsAt: params.endsAt }],
-    excludeAppointmentIds: params.excludeAppointmentId
-      ? [params.excludeAppointmentId]
-      : [],
-  });
 }

@@ -10,7 +10,7 @@ const slotFindMany = jest.fn(async (..._args: unknown[]) => [
     startsAt: new Date(Date.now() + 60 * 60_000),
     appointment: {
       id: "appt-1",
-      organizationId: null,
+      organizationId: null as string | null,
       participants: [{ userId: "u-attendee" }],
       consultation: null,
       mentorship: null,
@@ -311,6 +311,29 @@ it("reminds paid seats only, in windows the job's cadence always reaches", async
   expect(fifteen.maxMs).toBeLessThan(oneHour.minMs);
 });
 
+it("links every party's reminder to the booking itself, an organisation's included", async () => {
+  const usual = slotFindMany.getMockImplementation()!;
+  slotFindMany.mockImplementation(async (...a: unknown[]) =>
+    (await usual(...a)).map((slot) => ({
+      ...slot,
+      appointment: { ...slot.appointment, organizationId: "org-1" },
+    })),
+  );
+  try {
+    await sendAppointmentReminders();
+  } finally {
+    slotFindMany.mockImplementation(usual);
+  }
+  expect(sendAppointmentReminderEmail).toHaveBeenCalledWith(
+    expect.objectContaining({
+      dashboardUrl: expect.stringMatching(
+        /\/dashboard\/go\/auto\/appointments\/appt-1$/,
+      ),
+    }),
+    expect.anything(),
+  );
+});
+
 describe("a moved session", () => {
   /** The outbox as the sweep reads it: every ref an earlier run staged. */
   function readStagedRefs() {
@@ -381,5 +404,42 @@ describe("a moved session", () => {
     expect(mockStagedRefs.sort()).toEqual(
       bellKeys.map((key) => `occurrence:${key}`).sort(),
     );
+  });
+});
+
+it("reminds the class's paid seats, host and co-host of an extra session", async () => {
+  const [template] = await slotFindMany();
+  const extra = {
+    ...template,
+    appointment: {
+      ...template.appointment,
+      id: "extra-1",
+      // The seat copies on the extra itself decide nothing.
+      participants: [{ userId: "u-copy" }],
+      webinar: null,
+      extraOf: {
+        participants: [{ userId: "u-attendee" }],
+        mentorship: null,
+        class: {
+          classPlanId: "cp-1",
+          classPlan: {
+            title: "Algebra",
+            expertProfile: { userId: "u-host", user: { name: "Host" } },
+          },
+        },
+      },
+    },
+  };
+  const read = slotFindMany as unknown as jest.Mock;
+  const original = read.getMockImplementation();
+  read.mockImplementation(async () => [extra]);
+  await sendAppointmentReminders();
+  read.mockImplementation(original);
+
+  const [recipients, payload] = bell.mock.calls[0];
+  expect([...recipients].sort()).toEqual(["u-attendee", "u-cohost", "u-host"]);
+  expect(payload).toMatchObject({
+    appointmentId: "extra-1",
+    planTitle: "Algebra",
   });
 });

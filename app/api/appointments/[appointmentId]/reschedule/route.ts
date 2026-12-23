@@ -57,7 +57,7 @@ import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import {
   checkProposalPlaceable,
@@ -75,6 +75,10 @@ import {
 } from "@/lib/booking/transitions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { recordActForOrg, resolveOrgActor } from "@/lib/booking/org-actor";
+import {
+  isNamedExpertOfPlan,
+  trialPlanOf,
+} from "@/lib/enterprise/membership-guards";
 import {
   isSuspendedInFundingOrg,
   membershipSuspendedError,
@@ -407,6 +411,7 @@ async function requestReschedule(
                   status: true,
                   expertProfileId: true,
                   learnerProfileId: true,
+                  mentorshipPlan: { select: { organizationId: true } },
                 },
               },
             },
@@ -422,25 +427,27 @@ async function requestReschedule(
           let isParticipant = false;
           let initiatorRole: RescheduleInitiatorRole | null = null;
 
+          // On an organisation's plan the named expert, a trial's included,
+          // moves the booking only while its active expert.
           if (appointment.consultation) {
-            const consultationConsultantId =
-              appointment.consultation.consultationPlan?.expertProfileId;
             const isConsultant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === consultationConsultantId) ||
-              isHostOrgOperator;
+              (await isNamedExpertOfPlan(
+                tx,
+                appointment.consultation.consultationPlan,
+                consultantProfileId,
+              )) || isHostOrgOperator;
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.consultation.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.mentorship) {
-            const subscriptionConsultantId =
-              appointment.mentorship.mentorshipPlan?.expertProfileId;
             const isConsultant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === subscriptionConsultantId) ||
-              isHostOrgOperator;
+              (await isNamedExpertOfPlan(
+                tx,
+                appointment.mentorship.mentorshipPlan,
+                consultantProfileId,
+              )) || isHostOrgOperator;
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.mentorship.requestedById;
@@ -463,9 +470,11 @@ async function requestReschedule(
           } else if (appointment.trial) {
             // Only the trial's own two parties move it, as only they can
             // answer the move or cancel the trial.
-            const isConsultant =
-              Boolean(consultantProfileId) &&
-              consultantProfileId === appointment.trial.expertProfileId;
+            const isConsultant = await isNamedExpertOfPlan(
+              tx,
+              trialPlanOf(appointment.trial),
+              consultantProfileId,
+            );
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.trial.learnerProfileId;
@@ -556,6 +565,22 @@ async function requestReschedule(
                 "Move a class session by cancelling it and scheduling a make-up.",
               ),
               { httpStatus: 400, code: "USE_SESSION_CANCEL" },
+            );
+          }
+
+          // One open reschedule per booking: a second release (a double
+          // submit, the other side, a second tab) waits for the first to end.
+          // Asked first: the open request has already released the session it names.
+          const alreadyOpen = await tx.rescheduleRequest.findFirst({
+            where: { openForAppointmentId: appointmentId },
+            select: { id: true },
+          });
+          if (alreadyOpen) {
+            throw Object.assign(
+              new Error(
+                "A reschedule request is already open for this booking.",
+              ),
+              { httpStatus: 409, code: "RESCHEDULE_ALREADY_OPEN" },
             );
           }
 
@@ -680,21 +705,6 @@ async function requestReschedule(
               httpStatus: 409,
               code: "RELEASE_ONE_WEEK",
             });
-          }
-
-          // One open reschedule per booking: a second release (a double
-          // submit, the other side, a second tab) waits for the first to end.
-          const alreadyOpen = await tx.rescheduleRequest.findFirst({
-            where: { openForAppointmentId: appointmentId },
-            select: { id: true },
-          });
-          if (alreadyOpen) {
-            throw Object.assign(
-              new Error(
-                "A reschedule request is already open for this booking.",
-              ),
-              { httpStatus: 409, code: "RESCHEDULE_ALREADY_OPEN" },
-            );
           }
 
           // The parent's status as read under the lock: the CAS below is
@@ -1329,10 +1339,7 @@ async function requestReschedule(
             proposedAt,
             autoConfirmed,
           });
-          const dashboardUrl = notificationHref(
-            appointment.organizationId,
-            "appointments",
-          );
+          const dashboardUrl = appointmentItemHref(appointment.id);
           // A proposal, or a move that confirmed itself, reaches the party who
           // did not act whatever their switches say.
           const proposed = variant.outcome === "PROPOSED";

@@ -29,6 +29,7 @@ import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
 import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
 import {
+  assertEventPublished,
   BookingRuleError,
   assertExpertTakesDirectCheckout,
   assertExpertVerified,
@@ -79,6 +80,8 @@ export async function calculateAmountAndValidate(
     let amount = 0;
     let plan;
     let classSessionsQuoted: number | null = null;
+    /** The session numbers a class seat sold now would store; null for any other type. */
+    let classSessionsOnSale: number[] | null = null;
     let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
 
@@ -272,6 +275,7 @@ export async function calculateAmountAndValidate(
         }
 
         assertPlanPurchasable(plan, "This webinar");
+        assertEventPublished(webinar.status, "This webinar");
 
         const consultantUserId = plan.expertProfile?.userId;
         const webinarCapacity = getWebinarCapacity({
@@ -339,6 +343,7 @@ export async function calculateAmountAndValidate(
         }
 
         assertPlanPurchasable(plan, "This class");
+        assertEventPublished(classInstance.status, "This class");
 
         const classConsultantUserId = plan.expertProfile?.userId;
         const classCapacity = getClassCapacity({
@@ -379,6 +384,7 @@ export async function calculateAmountAndValidate(
         );
         amount = enrolment.basePaise;
         classSessionsQuoted = enrolment.remaining;
+        classSessionsOnSale = enrolment.soldOrdinals;
         break;
       }
 
@@ -403,21 +409,21 @@ export async function calculateAmountAndValidate(
     // Apply discount if provided - with full backend re-validation
     let discountCodeId = null;
     let appliedDiscount: CheckoutDiscountInput | null = null;
+    // A known code that was turned off or ran out of time is priced as no code; the checkout
+    // then refuses with that total, so the buyer confirms it before any order exists.
+    let discountDropped = false;
     if (validatedData.discountCode) {
       const discount = await tx.discountCode.findUnique({
         where: { code: normalizeDiscountCode(validatedData.discountCode) },
       });
 
-      if (discount) {
-        // Re-validate all conditions (don't trust frontend validation)
-        if (!discount.isActive) {
-          throw new Error("Discount code is no longer active");
-        }
-
-        if (discount.expiresAt && new Date() > discount.expiresAt) {
-          throw new Error("Discount code has expired");
-        }
-
+      if (
+        discount &&
+        (!discount.isActive ||
+          (discount.expiresAt !== null && new Date() > discount.expiresAt))
+      ) {
+        discountDropped = true;
+      } else if (discount) {
         if (
           discount.maxUses !== null &&
           discount.currentUses >= discount.maxUses
@@ -510,12 +516,14 @@ export async function calculateAmountAndValidate(
       taxAmount,
       currency: SETTLEMENT_CURRENCY,
       discountCodeId,
+      discountDropped,
       learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
       // that resolves the consultee so the invoice mint needs no extra read.
       consulteeBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
       classSessionsQuoted,
+      classSessionsOnSale,
       subscriptionSchedulingPeriod,
       attributionSource: attribution.source,
       attributionReferralId: attribution.referralId,

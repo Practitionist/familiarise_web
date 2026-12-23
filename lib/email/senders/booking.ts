@@ -105,7 +105,7 @@ function serviceSpec(
 }
 
 export function refundOnItsWay(amountPaise: number, currency: string): string {
-  return refundNoticeText(amountPaise, currency, false);
+  return refundNoticeText(amountPaise, currency, false, "GATEWAY");
 }
 
 function humanType(appointmentType: string): string {
@@ -123,7 +123,12 @@ export interface AppointmentBookedEmailArgs {
   consultantName: string;
   planTitle: string;
   appointmentType: string;
-  startsAt: Date;
+  /** Null only for `subscribed`. */
+  startsAt: Date | null;
+  /** A mentorship bought before any session: only its expert is told, to schedule them. */
+  subscribed?: boolean;
+  /** The organisation that paid, named to the learner alone. */
+  paidBy?: string;
   /** The next session ahead, which the attendee's calendar links name; none means no links. */
   calendarSession?: CalendarSession | null;
   dashboardUrl: string;
@@ -142,7 +147,9 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
     subject: (r) =>
       role(r) === "consultee"
         ? `Your ${type} with ${args.consultantName} is confirmed`
-        : `New booking: ${args.consulteeName} for ${args.planTitle}`,
+        : args.subscribed
+          ? `New mentorship: ${args.consulteeName} for ${args.planTitle}`
+          : `New booking: ${args.consulteeName} for ${args.planTitle}`,
     render: (r) =>
       React.createElement(AppointmentBookedEmail, {
         role: role(r),
@@ -151,7 +158,9 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
           role(r) === "consultee" ? args.consultantName : args.consulteeName,
         planTitle: args.planTitle,
         appointmentType: type,
-        startsAtText: whenText(args.startsAt, r.zone),
+        startsAtText: args.startsAt ? whenText(args.startsAt, r.zone) : null,
+        subscribed: args.subscribed,
+        paidBy: role(r) === "consultee" ? args.paidBy : undefined,
         dashboardUrl: absolute(args.dashboardUrl),
         cancellationWindowText: args.cancellationWindowText,
         calendar:
@@ -172,7 +181,7 @@ function buildBookedEmail(args: AppointmentBookedEmailArgs) {
   const userIds = Array.from(
     new Set(
       [
-        args.consulteeUserId,
+        args.subscribed ? null : args.consulteeUserId,
         args.consultantUserId,
         ...(args.collaboratorUserIds ?? []),
       ].filter((id): id is string => !!id),
@@ -214,12 +223,32 @@ interface CancelledEmailFields {
   dashboardUrl: string;
 }
 
-/** A cancelled booking names its appointment; a declined request names itself, as it may hold none yet. */
+/** A cancelled booking names its appointment, an ended request whichever row it was, and a declined request itself. */
 export type AppointmentCancelledEmailArgs = CancelledEmailFields &
   (
-    | { appointmentId: string; declinedRequestId?: undefined }
-    | { declinedRequestId: string; appointmentId?: undefined }
+    | {
+        appointmentId: string;
+        entityRef?: undefined;
+        declinedRequestId?: undefined;
+      }
+    | {
+        entityRef: string;
+        appointmentId?: undefined;
+        declinedRequestId?: undefined;
+      }
+    | {
+        declinedRequestId: string;
+        appointmentId?: undefined;
+        entityRef?: undefined;
+      }
   );
+
+function cancelledEntityRef(args: AppointmentCancelledEmailArgs): string {
+  if (args.declinedRequestId !== undefined) {
+    return `request:${args.declinedRequestId}`;
+  }
+  return args.entityRef ?? `appointment:${args.appointmentId}`;
+}
 
 function cancelledSubject(
   args: AppointmentCancelledEmailArgs,
@@ -250,10 +279,7 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
       emailType: "APPOINTMENT_CANCELLED",
       category: "APPOINTMENTS",
       ...serviceSpec(args.attendeeUserIds, args.requiredFor),
-      entityRef:
-        args.declinedRequestId === undefined
-          ? `appointment:${args.appointmentId}`
-          : `request:${args.declinedRequestId}`,
+      entityRef: cancelledEntityRef(args),
       subject: (r) => cancelledSubject(args, r.zone),
       render: (r) =>
         React.createElement(AppointmentCancelledEmail, {
@@ -303,6 +329,10 @@ export interface AppointmentRescheduledEmailArgs {
   leaveBy?: Date | null;
   /** MOVED: these recipients already hold another session at the new time. */
   clash?: boolean;
+  /** MOVED: only the listed class sessions moved, the others keep their times. */
+  onlySessions?: true;
+  /** MOVED: a moved session's own share may be taken back until it starts. */
+  shareBack?: true;
   /** A series move: every moved session, old time and new. */
   moves?: readonly SessionMove[];
   /** Recipients the other party's change makes this a required notice for. */
@@ -317,7 +347,9 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
   const type = humanType(args.appointmentType);
   const subjects: Record<RescheduleEmailOutcome, string> = {
     PROPOSED: `New time proposed for your ${type}`,
-    MOVED: `Your ${type} has moved`,
+    MOVED: args.onlySessions
+      ? `A session of your ${type} has moved`
+      : `Your ${type} has moved`,
     RELEASED: `Your ${type} time was released`,
     DECLINED: `Proposed time declined for your ${type}`,
     WITHDRAWN: `Reschedule request withdrawn for your ${type}`,
@@ -353,6 +385,8 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
               ? whenText(args.leaveBy, r.zone)
               : undefined,
           clash: args.outcome === "MOVED" && args.clash === true,
+          onlySessions: args.onlySessions,
+          shareBack: args.shareBack,
           ...movesProps(args, r.zone),
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
@@ -602,13 +636,13 @@ function unscheduledNudgeSpec(
     category: "APPOINTMENTS",
     entityRef: unscheduledNudgeEntityRef(args.subscriptionId, args.nudgeHours),
     subject: () =>
-      `${args.consulteeName}'s subscription is waiting for session times`,
+      `${args.consulteeName}'s mentorship is waiting for session times`,
     render: (r) =>
       React.createElement(NewBookingRequestEmail, {
         consultantName: greet(r),
         consulteeName: args.consulteeName,
         planTitle: args.planTitle,
-        appointmentType: "subscription",
+        appointmentType: "mentorship",
         reviewUrl: absolute(args.timingsUrl),
         unsubscribeUrl: r.unsubscribeUrl,
         nudgeHours: args.nudgeHours,
@@ -851,6 +885,8 @@ export interface EventSeatOpenedEmailArgs {
   kind: "WEBINAR" | "CLASS";
   startsAt: Date | null;
   checkoutUrl: string;
+  /** The class was published without times and now has them all. */
+  datesSet?: true;
 }
 
 /** Renders outside any transaction and stages once per recipient under `claim`; never call it inside `tx`. */
@@ -864,7 +900,10 @@ export function stageEventSeatOpenedEmails(
       emailType: EVENT_SEAT_OPENED_EMAIL_TYPE,
       category: "APPOINTMENTS",
       entityRef: `appointment:${args.appointmentId}`,
-      subject: () => `A seat just opened in ${args.planTitle}`,
+      subject: () =>
+        args.datesSet
+          ? `The dates are set for ${args.planTitle}`
+          : `A seat just opened in ${args.planTitle}`,
       render: (r) =>
         React.createElement(EventSeatOpenedEmail, {
           recipientName: greet(r),
@@ -872,6 +911,7 @@ export function stageEventSeatOpenedEmails(
           eventLabel: args.kind === "CLASS" ? "class" : "webinar",
           startsText: startsAt ? whenText(startsAt, r.zone) : null,
           checkoutUrl: absolute(args.checkoutUrl),
+          datesSet: args.datesSet,
           unsubscribeUrl: r.unsubscribeUrl,
         }),
     },
@@ -1287,8 +1327,15 @@ function buildSubscriptionLifecycleEmail(
   };
 }
 
-export const stageSubscriptionLifecycleEmail =
-  defineLifecycleStager<SubscriptionLifecycleEmailArgs>(
+/** Stages a plan's start or cycle email in a change that must not commit without the subscriber's required copy. */
+export const stageSubscriptionLifecycleEmailOrAbort =
+  defineRequiredLifecycleStager<SubscriptionLifecycleEmailArgs>(
+    buildSubscriptionLifecycleEmail,
+  );
+
+/** Renders a plan's start email before the transaction that stages it. */
+export const prepareSubscriptionLifecycleEmail =
+  defineLifecyclePreparer<SubscriptionLifecycleEmailArgs>(
     buildSubscriptionLifecycleEmail,
   );
 
@@ -1350,6 +1397,12 @@ function buildDocumentAndRecordingEmail(args: DocumentAndRecordingEmailArgs): {
 
 export const stageDocumentAndRecordingEmail =
   defineLifecycleStager<DocumentAndRecordingEmailArgs>(
+    buildDocumentAndRecordingEmail,
+  );
+
+/** The before-the-transaction half of {@link stageDocumentAndRecordingEmail}. */
+export const prepareDocumentAndRecordingEmail =
+  defineLifecyclePreparer<DocumentAndRecordingEmailArgs>(
     buildDocumentAndRecordingEmail,
   );
 

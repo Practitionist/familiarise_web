@@ -5,7 +5,10 @@ import {
   type StagedFreezeNotices,
 } from "@/lib/booking/dispute-freeze";
 import type { Tx } from "@/lib/prisma";
-import { refundNoticeOverride } from "@/lib/payments/operations/refund-cause";
+import {
+  refundNote,
+  refundNoticeOverride,
+} from "@/lib/payments/operations/refund-cause";
 import prisma from "../../../lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -30,6 +33,10 @@ import {
   takenOffPaise,
 } from "@/lib/payments/dispute-taken-twice";
 import {
+  goodwillCostPaise,
+  reversedOnSharesPaise,
+} from "@/lib/payments/operations/goodwill-cost";
+import {
   DisputeStatus,
   EarningStatus,
   EarningsHoldReason,
@@ -37,6 +44,7 @@ import {
   Prisma,
   PaymentStatus,
   RefundStatus,
+  type LedgerAccountKind,
 } from "@prisma/client";
 import {
   getRazorpayClient,
@@ -99,6 +107,7 @@ import {
   applyOrgInvoiceCapture,
   attemptSettledInvoiceNotices,
 } from "@/lib/payments/billing/org-invoice-settlement";
+import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
 import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
@@ -195,6 +204,8 @@ export async function handleOrgPaymentSuccess(
   gatewayAmountPaise?: number,
   /** The gateway order the capture was taken on, recorded on a parked invoice capture. */
   gatewayOrderId?: string,
+  /** What the door knows of when the gateway took the money; it dates an invoice receipt. */
+  captureTime?: CaptureTimeEvidence,
 ): Promise<void> {
   // credit_purchase settles the WalletTopUp via `confirmTopUp` from
   // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
@@ -412,6 +423,7 @@ export async function handleOrgPaymentSuccess(
         gatewayPaymentId: razorpayPaymentId,
         gatewayOrderId: gatewayOrderId ?? null,
         capturedPaise: gatewayAmountPaise,
+        captureTime: captureTime ?? { kind: "payment_started" },
         notesOrganizationId: organizationId ?? null,
       }),
     );
@@ -1171,6 +1183,7 @@ export async function handleRefundCreated(
                   ...notificationScope(payment.organizationId),
                   amount,
                   currency: SETTLEMENT_CURRENCY,
+                  note: refundNote(existingRefund.reason, amount),
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
                 {
@@ -1188,6 +1201,7 @@ export async function handleRefundCreated(
                 paymentId: payment.id,
                 amountPaise: amount,
                 currency: SETTLEMENT_CURRENCY,
+                reason: existingRefund.reason,
               });
             }
           }
@@ -1258,6 +1272,7 @@ export async function handleRefundCreated(
                     ...notificationScope(payment.organizationId),
                     amount,
                     currency: SETTLEMENT_CURRENCY,
+                    note: refundNote(reservation.reason, amount),
                     dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                   },
                   {
@@ -1275,6 +1290,7 @@ export async function handleRefundCreated(
                   paymentId: payment.id,
                   amountPaise: amount,
                   currency: SETTLEMENT_CURRENCY,
+                  reason: reservation.reason,
                 });
               }
               return;
@@ -2221,11 +2237,11 @@ export async function settleWonDispute(
   return NO_CLAWBACK_PAGE;
 }
 
-/** What the payment's other settled facts have taken off the sale before this loss (`takenOffPaise`). */
-async function takenBeforeLossPaise(
+/** What the payment's other settled facts have taken off the sale before this loss (`takenOffPaise`), and off the shares. */
+async function takenBeforeLoss(
   tx: Tx,
   dispute: DisputeSettlementInput,
-): Promise<number> {
+): Promise<{ salePaise: number; sharesPaise: number }> {
   const refunds = await tx.refund.findMany({
     where: {
       paymentId: dispute.paymentId,
@@ -2240,8 +2256,15 @@ async function takenBeforeLossPaise(
       cascadedAt: true,
       deletedAt: true,
       metadata: true,
+      purpose: true,
     },
   });
+  const { goodwillCoveredPaise } = refunds.some((r) => r.purpose === "GOODWILL")
+    ? await tx.payment.findUniqueOrThrow({
+        where: { id: dispute.paymentId },
+        select: { goodwillCoveredPaise: true },
+      })
+    : { goodwillCoveredPaise: 0 };
   const disputes = await tx.dispute.findMany({
     where: { paymentId: dispute.paymentId, id: { not: dispute.id } },
     select: {
@@ -2252,7 +2275,15 @@ async function takenBeforeLossPaise(
       decidedAt: true,
     },
   });
-  return takenOffPaise({ refunds, disputes });
+  return {
+    salePaise: takenOffPaise({ refunds, disputes }),
+    sharesPaise: reversedOnSharesPaise({
+      amountPaise: dispute.payment.amountPaise,
+      goodwillCoveredPaise,
+      refunds,
+      disputes,
+    }),
+  };
 }
 
 /**
@@ -2278,7 +2309,8 @@ export async function settleLostDispute(
     await releaseDisputeHolds(tx, dispute);
     return NO_CLAWBACK_PAGE;
   }
-  const takenBeforePaise = await takenBeforeLossPaise(tx, dispute);
+  const { salePaise: takenBeforePaise, sharesPaise: sharesBeforePaise } =
+    await takenBeforeLoss(tx, dispute);
   const { appliedPaise: salePaise } = splitOnSale(
     dispute.payment.amountPaise,
     takenBeforePaise,
@@ -2287,6 +2319,11 @@ export async function settleLostDispute(
   const reversedBeforePaise = Math.min(
     dispute.payment.amountPaise,
     takenBeforePaise,
+  );
+  // The shares bear the loss in full, whatever goodwill had already given of the sale.
+  const sharesAfterPaise = Math.min(
+    dispute.payment.amountPaise,
+    sharesBeforePaise + lostPaise,
   );
   if (lostPaise > salePaise) {
     await raiseTakenTwice(tx, {
@@ -2313,20 +2350,16 @@ export async function settleLostDispute(
     Math.max(
       0,
       (dispute.payment.amountPaise > 0
-        ? prorate(
-            sharePaise,
-            reversedBeforePaise + salePaise,
-            dispute.payment.amountPaise,
-          )
+        ? prorate(sharePaise, sharesAfterPaise, dispute.payment.amountPaise)
         : sharePaise) - alreadyPaise,
     );
 
   // Every share of the payment: a plan's tranche shares as sold size its loss, reversed ones included.
   const consultantEarnings = await tx.expertEarnings.findMany({
-    // Nothing left of the sale reverses no share.
+    // Nothing left of the shares reverses none.
     where: {
       paymentId: dispute.paymentId,
-      ...(salePaise > 0 ? {} : { id: { in: [] } }),
+      ...(sharesAfterPaise > sharesBeforePaise ? {} : { id: { in: [] } }),
     },
     select: {
       id: true,
@@ -2464,7 +2497,7 @@ export async function settleLostDispute(
     where: {
       paymentId: dispute.paymentId,
       status: { in: LOST_REVERSIBLE },
-      ...(salePaise > 0 ? {} : { id: { in: [] } }),
+      ...(sharesAfterPaise > sharesBeforePaise ? {} : { id: { in: [] } }),
     },
     select: {
       id: true,
@@ -2536,6 +2569,8 @@ export async function settleLostDispute(
       disputeId,
       amountPaise: salePaise,
       reversedBeforePaise,
+      sharesBeforePaise,
+      sharesAfterPaise,
       paymentAmountPaise: disputedPayment.amountPaise,
     });
   }
@@ -3095,6 +3130,13 @@ async function applyOrgChargeback(
   });
 }
 
+/** The booking lines that follow the shares rather than the cash. */
+const SHARE_ACCOUNTS: ReadonlySet<LedgerAccountKind> = new Set([
+  "EXPERT_PAYABLE",
+  "ORG_PAYABLE",
+  "PLATFORM_FEE",
+]);
+
 export async function applyB2cChargebackReversal(
   tx: Tx,
   params: {
@@ -3103,6 +3145,9 @@ export async function applyB2cChargebackReversal(
     amountPaise: number;
     /** The sale already reversed by refunds and earlier losses before this one. */
     reversedBeforePaise: number;
+    /** The same on the shares, before and after this loss: goodwill reversed none of them. */
+    sharesBeforePaise: number;
+    sharesAfterPaise: number;
     paymentAmountPaise: number;
   },
 ): Promise<void> {
@@ -3111,9 +3156,14 @@ export async function applyB2cChargebackReversal(
     disputeId,
     amountPaise,
     reversedBeforePaise,
+    sharesBeforePaise,
+    sharesAfterPaise,
     paymentAmountPaise,
   } = params;
-  if (amountPaise <= 0 || paymentAmountPaise <= 0) return;
+  // Goodwill this loss makes good: the bank took money that was already given back.
+  const coveredPaise = sharesAfterPaise - sharesBeforePaise - amountPaise;
+  if ((amountPaise <= 0 && coveredPaise <= 0) || paymentAmountPaise <= 0)
+    return;
 
   // Idempotent: a webhook redelivery re-derives the same key and no-ops.
   const alreadyPosted = await tx.ledgerTransaction.findUnique({
@@ -3143,7 +3193,7 @@ export async function applyB2cChargebackReversal(
   // Past the s.34(2) cutoff the GST stays with the government; PLATFORM_FEE absorbs it below.
   const supply = await tx.payment.findUnique({
     where: { id: paymentId },
-    select: { createdAt: true },
+    select: { createdAt: true, taxAmountPaise: true },
   });
   const gstStays = !!supply && isPastGstCreditNoteCutoff(supply.createdAt);
 
@@ -3163,11 +3213,30 @@ export async function applyB2cChargebackReversal(
         e.direction === "DEBIT" ? ("CREDIT" as const) : ("DEBIT" as const),
       // BigInt division truncates toward zero == Math.floor for these non-negative operands.
       amountPaise: Number(
-        scaledTo(e.amountPaise, reversedBeforePaise + amountPaise) -
-          scaledTo(e.amountPaise, reversedBeforePaise),
+        SHARE_ACCOUNTS.has(e.account.kind)
+          ? scaledTo(e.amountPaise, sharesAfterPaise) -
+              scaledTo(e.amountPaise, sharesBeforePaise)
+          : scaledTo(e.amountPaise, reversedBeforePaise + amountPaise) -
+              scaledTo(e.amountPaise, reversedBeforePaise),
       ),
     }))
     .filter((p) => p.amountPaise > 0);
+  if (coveredPaise > 0 && supply) {
+    postings.push({
+      account: { kind: "PLATFORM_GOODWILL" },
+      direction: "CREDIT",
+      amountPaise: await goodwillCostPaise(
+        tx,
+        {
+          id: paymentId,
+          amountPaise: paymentAmountPaise,
+          taxAmountPaise: supply.taxAmountPaise,
+          createdAt: supply.createdAt,
+        },
+        coveredPaise,
+      ),
+    });
+  }
 
   // Balance the floor residual onto PLATFORM_FEE (the platform absorbs rounding,
   // mirroring refund.ts). residual === 0 for a full chargeback → exact negation.

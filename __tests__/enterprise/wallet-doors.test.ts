@@ -65,6 +65,8 @@ import {
   unfreezeWalletSpend,
 } from "../../lib/payments/wallet-freeze";
 import { walletDriftFindings } from "../../scripts/reconcile/reconcile-ledgers";
+import { largeActionAmountPaise } from "../../lib/backoffice/large-action-digest";
+import { RefundError } from "../../lib/payments/core/types";
 import {
   createRazorpayRefund,
   listRazorpayRefunds,
@@ -83,6 +85,7 @@ type MockDb = {
   walletTopUp: { findMany: jest.Mock };
   ledgerEntry: { findFirst: jest.Mock; groupBy: jest.Mock };
   user: { count: jest.Mock };
+  opsActionLog: { create: jest.Mock };
 };
 const db = jest.requireMock<{ default: MockDb }>("../../lib/prisma").default;
 
@@ -146,10 +149,18 @@ describe("unfreeze", () => {
 });
 
 describe("refund-remaining", () => {
+  it("refuses a refund without the typed REFUND before freezing or refunding: it can refund several top-ups", async () => {
+    const res = await call(refundRemaining);
+
+    expect(res.status).toBe(400);
+    expect(freezeWalletSpend).not.toHaveBeenCalled();
+    expect(listRazorpayRefunds).not.toHaveBeenCalled();
+  });
+
   it("refuses a drifted wallet with 409 WALLET_DRIFTED before freezing or refunding", async () => {
     jest.mocked(walletDriftFindings).mockResolvedValue(drift);
 
-    const res = await call(refundRemaining);
+    const res = await call(refundRemaining, { confirm: "REFUND" });
 
     expect(res).toMatchObject({
       status: 409,
@@ -188,7 +199,7 @@ describe("refund-remaining", () => {
       .mockResolvedValue({ transactionId: "txn", created: true });
     jest.mocked(unfreezeWalletSpend).mockResolvedValue(true);
 
-    const res = await call(refundRemaining);
+    const res = await call(refundRemaining, { confirm: "REFUND" });
 
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({
@@ -214,6 +225,148 @@ describe("refund-remaining", () => {
           amountPaise: 6_000,
         },
       ],
+    });
+  });
+});
+
+describe("what refund-remaining records for the large-action digest", () => {
+  /** What Razorpay holds, by payment id; a new refund joins it as the gateway answers it. */
+  let gateway: Record<string, Awaited<ReturnType<typeof listRazorpayRefunds>>>;
+  let balance: number;
+  let answer: "PENDING" | "SUCCEEDED" | Error;
+
+  beforeEach(() => {
+    gateway = { pay_t1: [], pay_t2: [] };
+    balance = 3_000_000;
+    answer = "PENDING";
+    db.walletTopUp.findMany.mockResolvedValue(
+      ["t1", "t2"].map((id) => ({
+        id,
+        billingAccountId: "ba_1",
+        amountPaise: 1_500_000,
+        clientIdempotencyKey: `we_${id}`,
+        gatewayPaymentId: `pay_${id}`,
+      })),
+    );
+    jest
+      .mocked(listRazorpayRefunds)
+      .mockImplementation(async (id) => [...gateway[id]]);
+    jest
+      .mocked(createRazorpayRefund)
+      .mockImplementation(async ({ paymentIntentId, amount, metadata }) => {
+        if (answer instanceof Error) throw answer;
+        const refund = {
+          refundId: `rfnd_${paymentIntentId}`,
+          amount: amount ?? 0,
+          currency: "INR",
+          status: answer,
+          metadata,
+        };
+        gateway[paymentIntentId].push(refund);
+        return refund;
+      });
+    db.billingAccount.findUniqueOrThrow.mockImplementation(async () => ({
+      walletBalancePaise: balance,
+      ownerOrgId: "org_1",
+    }));
+    db.billingAccount.updateMany.mockImplementation(async ({ data }) => {
+      balance -= data.walletBalancePaise.decrement;
+      return { count: 1 };
+    });
+    jest
+      .mocked(postLedgerTxn)
+      .mockResolvedValue({ transactionId: "txn", created: true });
+  });
+  afterEach(() => {
+    db.billingAccount.findUniqueOrThrow.mockReset();
+    db.billingAccount.updateMany.mockReset();
+    jest.mocked(createRazorpayRefund).mockReset();
+    jest.mocked(listRazorpayRefunds).mockReset();
+  });
+
+  /** One press of the door: the audit row it wrote and the amount the digest reads from it. */
+  const press = async () => {
+    await call(refundRemaining, { confirm: "REFUND" });
+    const { data } = db.opsActionLog.create.mock.lastCall![0];
+    return { after: data.after, listedPaise: largeActionAmountPaise(data) };
+  };
+
+  it("counts a refund Razorpay accepted as pending, and not again when the action is repeated", async () => {
+    const first = await press();
+    expect(first.after).toMatchObject({
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 3_000_000,
+      committedPaise: 3_000_000,
+      committedPendingPaise: 3_000_000,
+    });
+    expect(first.listedPaise).toBe(3_000_000);
+
+    // Still in flight, then settled with the door booking it before the webhook does.
+    expect((await press()).listedPaise).toBeNull();
+    for (const refunds of Object.values(gateway))
+      for (const refund of refunds) refund.status = "SUCCEEDED";
+    const settled = await press();
+    expect(settled.after).toMatchObject({
+      balanceAfterPaise: 0,
+      committedPaise: 0,
+    });
+    expect(settled.listedPaise).toBeNull();
+  });
+
+  it("counts only its own refund beside one already in flight", async () => {
+    gateway.pay_t2.push({
+      refundId: "rfnd_support",
+      amount: 1_500_000,
+      currency: "INR",
+      status: "PENDING",
+      metadata: {},
+    });
+
+    const { after, listedPaise } = await press();
+
+    expect(after).toMatchObject({
+      pendingPaise: 3_000_000,
+      committedPaise: 1_500_000,
+    });
+    expect(listedPaise).toBe(1_500_000);
+  });
+
+  it("counts a settled refund once, with nothing pending", async () => {
+    answer = "SUCCEEDED";
+    const { after, listedPaise } = await press();
+    expect(after).toMatchObject({
+      balanceAfterPaise: 0,
+      committedPaise: 3_000_000,
+      committedPendingPaise: 0,
+    });
+    expect(listedPaise).toBe(3_000_000);
+  });
+
+  it.each(["REFUND_IN_FLIGHT", "REFUND_IDEMPOTENCY_KEY_REUSED"])(
+    "counts nothing when Razorpay answers %s: another request sent the refund",
+    async (code) => {
+      answer = new RefundError("conflict", code, "RAZORPAY");
+      const { after, listedPaise } = await press();
+      expect(after).toMatchObject({
+        stoppedOn: { topUpId: "t1", code },
+        committedPaise: 0,
+      });
+      expect(listedPaise).toBeNull();
+    },
+  );
+
+  it("counts a refund whose answer was lost as pending, and one Razorpay refused not at all", async () => {
+    answer = new RefundError("timed out", "UNKNOWN_ERROR", "RAZORPAY");
+    expect((await press()).after).toMatchObject({
+      stoppedOn: { topUpId: "t1", code: "UNKNOWN_ERROR" },
+      committedPaise: 1_500_000,
+      committedPendingPaise: 1_500_000,
+    });
+
+    answer = new RefundError("refused", "BAD_REQUEST_ERROR", "RAZORPAY");
+    expect((await press()).after).toMatchObject({
+      stoppedOn: { topUpId: "t1", code: "BAD_REQUEST_ERROR" },
+      committedPaise: 0,
     });
   });
 });

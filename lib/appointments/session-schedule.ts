@@ -17,11 +17,13 @@ export interface ScheduleSessionInput {
   key: string;
   startsAt: Date;
   endsAt: Date;
+  /** The session's stored number, which a class is named by; absent, the session is numbered by its place. */
+  storedNumber?: number;
 }
 
 export interface ScheduleSession<T extends ScheduleSessionInput> {
   session: T;
-  /** 1-based position among every session in the list. */
+  /** The stored number when the session carries one, else its 1-based position in the list. */
   number: number;
   /** `yyyy-MM-dd` in the zone. */
   localDay: string;
@@ -86,7 +88,7 @@ export function buildScheduleModel<T extends ScheduleSessionInput>(
 
   const sessions = sorted.map((session, i) => ({
     session,
-    number: i + 1,
+    number: session.storedNumber ?? i + 1,
     localDay: days[i],
     minutes: Math.round(
       (session.endsAt.getTime() - session.startsAt.getTime()) / 60_000,
@@ -144,17 +146,4 @@ export function lengthLabel(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
-}
-
-/**
- * "9:00 – 10:30 AM", or "11:30 AM – 12:30 PM" when the range crosses noon, so
- * a start is never read in the wrong half of the day.
- */
-export function timeRangeLabel(
-  format: (date: Date, pattern: string) => string,
-  start: Date,
-  end: Date,
-): string {
-  const sameHalf = format(start, "a") === format(end, "a");
-  return `${format(start, sameHalf ? "h:mm" : "h:mm a")} – ${format(end, "h:mm a")}`;
 }

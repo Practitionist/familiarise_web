@@ -13,7 +13,7 @@
 3. **No JS Reconcilers for Postgres-Enforced Invariants**: before writing a reconciliation check or runtime assertion, read `prisma/AGENTS.md` and the constraints and triggers in `prisma/migrations/`. Only reconcile across external vendor boundaries (Razorpay, Stream, Resend, Supabase Storage). Booking-overlap limits, which also bind `lib/appointments/` and `utils/scheduling-engine/`: `lib/booking/AGENTS.md`.
 4. **No Dual Schedulers by Default**: every scheduled job runs on the one ticker, gated by `ops:active_cron_platform`; no second scheduler and no GitHub Actions schedule for a registry job. Details, which also bind `app/api/cleanup/`, `app/api/admin/system-jobs/` and `netlify/functions/`: `lib/cron/AGENTS.md`.
 5. **No Ticket-Number Archaeology in Code Comments**:
-   - **NEVER** write multi-paragraph docblocks or inline comments citing historical PR/issue numbers (`#1234`, `FIX #568`, `P1-W02a`, `owner decision Q3`) or narrating what old deleted code used to do. The `Release checks` workflow (`scripts/ci/check-comment-archaeology.ts`) fails comment lines added since `prod` that cite a ticket number, a planning id or "owner decision"; narrated history is caught in review, not by CI.
+   - **NEVER** write multi-paragraph docblocks or inline comments citing historical PR/issue numbers (`#1234`, `FIX #568`, `P1-W02a`, `owner decision Q3`) or narrating what old deleted code used to do. The release run of `ci.yaml` (`scripts/ci/check-comment-archaeology.ts`) fails comment lines added since `prod` that cite a ticket number, a planning id or "owner decision"; narrated history is caught in review, not by CI.
    - Comments must state **only** the current invariant or non-obvious runtime constraint in 1–2 concise lines. Git blame owns history.
 
 ## 2. Core Runtime, Database & Multi-Host Portability Invariants
@@ -26,7 +26,7 @@
    - Every status transition on `Payment`, `Appointment`, `Refund`, or `Payout` must use conditional `updateMany` with the expected prior status in `WHERE` (CAS-in-WHERE), never read-then-update. Payment confirmation rules: `lib/payments/AGENTS.md`.
 3. **Schema Discipline (`prisma/schema.prisma` + `prisma/migrations/`)**:
    - Every schema change, including a CHECK, trigger, partial index, view or SQL function, is a new migration folder in the same pull request as the code, reviewed with it. Write it against a LOCAL database with `npm run db:migrate:dev` (it refuses any other URL); never edit an applied migration.
-   - Two Supabase projects: `familiarise-dev` (local `.env`, previews, the `dev` branch deploy, CI) and `familiarise-prod` (production). A merged migration reaches each only through `.github/workflows/db-migrate.yml`: a push to `dev`, then `prod`, that changes `prisma/migrations` starts it, and it applies nothing until the owner approves it in that database's environment; a `_contract` folder runs only from a hand-started run that names it. **Never** run `prisma db push`, `migrate dev` or `migrate deploy` against either project, or the database-writing `npm run db:*` scripts; the owner runs the seed.
+   - Two Supabase projects: `familiarise-dev` (local `.env`, previews, the `dev` branch deploy, CI) and `familiarise-prod` (production). A merged migration reaches each only through `.github/workflows/db-migrate.yml`: every push to `dev`, then `prod`, starts it, it asks for approval only when `prisma/migrations` changed since the last migrated commit, and it applies nothing until the owner approves it in that database's environment; a `_contract` folder runs only from a hand-started run that names it. **Never** run `prisma db push`, `migrate dev` or `migrate deploy` against either project, or the database-writing `npm run db:*` scripts; the owner runs the seed.
    - Run `npx prisma generate` after editing `prisma/schema.prisma`. Everything else: `prisma/AGENTS.md`.
    - Supabase MCP: reads run freely, several batched into one `execute_sql` call. On familiarise-dev, data writes (`INSERT`, `UPDATE`, `DELETE`, `MERGE`) also run without a prompt; DDL there, and every write on familiarise-prod, another project or a call with no `project_id`, needs the owner's approval in the session, shown by the prompt from `.claude/hooks/supabase-sql-gate.ts` (bypass-permissions mode blocks it instead). MCP DDL is only for an owner-approved emergency, written as a migration in the same pull request.
 4. **Locking (`Postgres` vs `Upstash Redis`)**:
@@ -41,16 +41,20 @@
 
 ## 3. Cloudtop Worktree & Dependency Hygiene
 
-1. **Single Canonical `node_modules`**:
-   - In secondary git worktrees, always symlink the main checkout's `node_modules` (`ln -s <main-checkout>/node_modules node_modules`) and remove the worktree cleanly when finished. Never run standalone `npm ci` copies across worktrees. A worktree shares `node_modules`, so `npx prisma generate` in a worktree rewrites the main checkout's generated client; regenerate from the main checkout when finished (see `.claude/skills/booking/references/verification.md` §3).
+1. **Own `node_modules` per Worktree**:
+   - Create and remove worktrees with `scripts/dev/worktree.sh add <branch> [base]` and `remove <name>`: each gets its own copy of the main checkout's `node_modules` (hard links on Linux, clones on macOS) and its own `.prisma`, so `npx prisma generate` there touches no other. Never symlink `node_modules`. A hard-linked tree must never be written in place: a branch that changes `package.json` or the lockfile deletes its `node_modules` and runs `npm ci` in that worktree.
+   - Run `tsc`, a wide `jest` run and other heavy commands through `scripts/dev/heavy.sh --mem <MB> -- <command>`, which queues them against this machine's memory; `scripts/dev/heavy.sh --machine` prints its size. The two check scripts queue their own steps.
 2. **Minimum Patched Versions**:
    - Never downgrade `next` (`>= 15.5.27`) or `sharp` (`>= 0.35.5`).
 3. **Verification Commands**:
    - Typecheck: `npx tsc --noEmit`
    - Lint: `npm run lint` (errors fail CI; warnings are advisory)
    - Format check: `npm run format:check`
-   - Targeted Jest test: `npx jest path/to/test.ts`
+   - Targeted test: `npx vitest run path/to/x.vt.test.ts`, or `npx jest path/to/x.test.ts` for a file that has not moved.
    - The owner runs `next dev`, `next build` and the database-writing `npm run db:*` scripts (seed, recompute-ratings); `db-migrate.yml` applies migrations once the owner approves the run a merge starts. `.claude/settings.json` deny rules block their usual command forms, and `prisma db push`, for Claude Code in every permission mode (the rules match command text, so they are a guard, not a boundary); `prisma migrate resolve` is denied and `prisma migrate deploy` asks first, so a rehearsal on a local database stays possible; `npm run db:generate` and the loopback-only `npm run db:migrate:dev` stay usable.
+4. **Jest Is Being Removed**:
+   - New unit tests are Vitest (`__tests__/**/*.vt.test.ts[x]`); CI fails a pull request that raises the number of Jest test files.
+   - The last batch deletes the Jest configs, packages and leftovers: `docs/testing/jest-to-vitest.md`.
 
 ## 4. Engineering, Documentation & Review Practices
 

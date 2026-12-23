@@ -27,7 +27,12 @@ import {
   liveOccurrences,
   occurrencesOfAppointment,
 } from "./occurrences";
-import { isReleasedSeat, normalizeStatus, ownSeatStatusOf } from "./status";
+import {
+  isReleasedSeat,
+  normalizeStatus,
+  ownSeatStatusOf,
+  ownSessionsSoldOf,
+} from "./status";
 import { bookingStatus } from "./booking-status";
 import {
   bucketFactsOf,
@@ -37,8 +42,8 @@ import {
   trialHoldFacts,
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
-import { schedulableSessionsOf } from "@/lib/booking/entitlement";
-import { openProposalTarget } from "./consultee-affordances";
+import { seatProgress } from "./class-progress";
+import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -158,22 +163,6 @@ function mapConsultation(
   };
 }
 
-/** A subscription the expert approved: its sold sessions are the row's total. */
-const SOLD_SUBSCRIPTION_STATUSES = new Set([
-  "APPROVED",
-  "APPROVED_PENDING_PAYMENT",
-  "COMPLETED",
-]);
-
-/** Sold now, or before an open whole-booking move parked it at PENDING. */
-function wasSold(status: string, moveOrigin: string | null | undefined) {
-  return (
-    SOLD_SUBSCRIPTION_STATUSES.has(status) ||
-    (typeof moveOrigin === "string" &&
-      SOLD_SUBSCRIPTION_STATUSES.has(moveOrigin))
-  );
-}
-
 function mapSubscription(
   s: TSubscriptionWithPlan,
   now: Date,
@@ -209,14 +198,12 @@ function mapSubscription(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    // A sold plan counts its entitlement, as on the detail page and the host's count.
-    group: {
-      ...groupProgress(occurrences, now),
-      total:
-        (wasSold(status, openProposalTarget([target])?.proposal.originStatus)
-          ? schedulableSessionsOf(s)
-          : null) ?? liveOccurrences(occurrences).length,
-    },
+    group: planProgressOf({
+      subscription: s,
+      status,
+      appointments: [target],
+      live: liveOccurrences(occurrences),
+    }),
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: s.pendingPaymentUrl ?? null,
@@ -263,6 +250,7 @@ function withReleasedSeat(
       status: eventStatus,
       seatStatus: seat?.status,
       seatReleasedAt: seat?.updatedAt ?? null,
+      history: vm.history,
     },
     "LEARNER",
     { zone },
@@ -352,7 +340,13 @@ function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: groupProgress(occurrences, now),
+    group:
+      seatProgress(
+        ownSessionsSoldOf(target),
+        target?.occurrences ?? [],
+        liveOccurrences(occurrences),
+        now,
+      ) ?? groupProgress(occurrences, now),
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: null,

@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-// Invariant: cancel stamps a durable refund-owed marker inside its tx and refunds post-commit under dedupeKey `cancel:<appointmentId>:<paymentId>`.
+// Invariant: cancel stamps a durable refund-owed marker inside its tx and refunds post-commit under dedupeKey `cancel:<appointmentId>:<paymentId>`; its email opens the booking.
 
 import "../../booking-algorithm/setup";
 
@@ -158,6 +158,7 @@ jest.mock("../../../lib/payments/operations/cancellation-policy", () => ({
     tierRefundPct: 50,
     refundPaise: 50_000,
     creditRestoresInFull: false,
+    outage: { sessions: 0, paise: 0 },
   }),
 }));
 const refundBookingPayment = jest.fn();
@@ -216,9 +217,10 @@ jest.mock("../../../lib/email", () => ({
   __esModule: true,
   refundOnItsWay: () => "refund",
 }));
+const mockStageCancelled = jest.fn(async (..._a: unknown[]) => [] as never[]);
 jest.mock("../../../lib/email/senders/booking", () => ({
   __esModule: true,
-  stageAppointmentCancelledEmail: async () => [],
+  stageAppointmentCancelledEmail: (...a: unknown[]) => mockStageCancelled(...a),
 }));
 import { NextRequest } from "next/server";
 import { notifyAppointmentCancelled } from "../../../lib/novu";
@@ -248,9 +250,13 @@ beforeEach(() => {
 });
 
 const cancel = () =>
-  POST(new NextRequest("http://localhost/x", { method: "POST" }), {
-    params: Promise.resolve({ appointmentId: APPT }),
-  });
+  POST(
+    new NextRequest("http://localhost/x", {
+      method: "POST",
+      body: JSON.stringify({ expectedRefundPaise: QUOTED_PAISE }),
+    }),
+    { params: Promise.resolve({ appointmentId: APPT }) },
+  );
 
 describe("cancel route: refund owed durability", () => {
   it("stamps an owed marker with the quoted amount inside the cancel tx", async () => {
@@ -261,6 +267,24 @@ describe("cancel route: refund owed durability", () => {
     expect(markers.length).toBeGreaterThan(0);
     expect(JSON.stringify(markers.map((m) => m.arg))).toContain(
       String(QUOTED_PAISE),
+    );
+  });
+
+  it("links the parties' email to the booking itself, an organisation's booking included", async () => {
+    const row = appointmentRow as { organizationId: string | null };
+    row.organizationId = "org-1";
+    try {
+      expect((await cancel()).status).toBe(200);
+    } finally {
+      row.organizationId = null;
+    }
+    expect(mockStageCancelled).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        dashboardUrl: expect.stringMatching(
+          new RegExp(`/dashboard/go/auto/appointments/${APPT}$`),
+        ),
+      }),
     );
   });
 

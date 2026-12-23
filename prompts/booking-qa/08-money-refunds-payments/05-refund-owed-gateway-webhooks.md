@@ -1,6 +1,6 @@
 # 08-e · Money: refunds owed, gateway failures and webhook disorder
 
-**Needs:** local `next dev`; Razorpay **test mode** keys and the webhook secret for the gateway cases (owner). Owner-approved SQL for every QA-ONLY emulation. Background jobs are NEEDS-OWNER-RUN off production (see 12's README for the protocol and the shared-database caveat).
+**Needs:** local `next dev`; Razorpay **test mode** keys and the webhook secret for the gateway cases (owner). Owner-approved SQL for every QA-ONLY emulation. Background jobs are NEEDS-OWNER-RUN off production (see 12's README for the protocol and which database a local run acts on).
 **Personas:** B1, B2, B3, H1, H2, AD, ST.
 **Docs under test:** `lib/payments/operations/refund-owed.ts`, `scripts/payments/retry-auto-refunds.ts`, `scripts/refunds/reconcile-pending-refunds.ts`, `lib/payments/webhooks/{handlers,auto-refund-marker}.ts`, `.claude/skills/finance/references/verification.md` ("Replaying a webhook").
 
@@ -190,7 +190,10 @@ WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the i
 
 **Cross-check:** B3 sees a refund and no seat; H2's roster doesn't list B3.
 
-**Probe further:** what does B3's email say? Does it explain the seat was released because payment took too long?
+**Probe further:**
+
+- What does B3's email say? Does it explain the seat was released because payment took too long?
+- A class seat whose sold session started meanwhile (local, test keys, owner; the payment is still `PENDING`). B3 starts a checkout for sessions 2 to 4 of a class with the late-join cutoff at 4. QA-ONLY: set the payment's `expiresAt` 10 minutes ago and shift session 2 to 5 minutes ago. The owner posts a signed `payment.captured` whose event time is now. **Expect:** the seat is `CONFIRMED` with `sessionsSold = [2,3,4]`; one `Refund` of a third of the payment (rounded down) with `dedupeKey = occ:<session 2>:pay:<payment>`; `refundOwedKey` empty again once it settles; B3's bell and receipt say "Session 2 had already started when your payment went through, so we returned its share. You keep your seat for the rest of the class." Post the same event again: no second refund. Repeat with the event time 11 minutes ago, inside the hold: no refund at all.
 
 ## MO-67 — A payment with no booking is found and healed
 

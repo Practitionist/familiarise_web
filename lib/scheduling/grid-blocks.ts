@@ -8,9 +8,12 @@ import {
   isOccupiedStatusKey,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
-import type { CellView } from "@/lib/scheduling/week-grid-model";
-import { formatClockTime } from "@/lib/time/display";
+import {
+  draftEventLabel,
+  type CellView,
+} from "@/lib/scheduling/week-grid-model";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
+import { timeRange } from "@/lib/time/time-range";
 
 /** The states drawn as blocks; every other state stays a per-cell fill. */
 export const BLOCK_STATES: ReadonlySet<SlotStatusKey> = new Set<SlotStatusKey>([
@@ -48,7 +51,7 @@ export interface GridBlock {
   statusKey: SlotStatusKey;
   /** Every atom of the run is one the client asked for. */
   isRequested: boolean;
-  /** The overlapping booking's title when the route sent one, else the state's label. */
+  /** "Draft class" for the host's own draft, else the overlapping booking's title when the route sent one, else the state's label. */
   label: string;
   /** "10:00 am–11:30 am" in the grid's zone. */
   timeLabel: string;
@@ -60,11 +63,17 @@ function ownerOf(cell: BlockCell): string {
 }
 
 function blockLabel(cell: BlockCell): string {
-  const title =
-    isOccupiedStatusKey(cell.statusKey) || cell.statusKey === "partiallyBooked"
-      ? cell.overlapping[0]?.title
-      : undefined;
-  return title || cell.stateLabel;
+  if (!isOccupiedStatusKey(cell.statusKey)) {
+    return (
+      (cell.statusKey === "partiallyBooked" && cell.overlapping[0]?.title) ||
+      cell.stateLabel
+    );
+  }
+  return (
+    draftEventLabel(cell.overlapping) ||
+    cell.overlapping[0]?.title ||
+    cell.stateLabel
+  );
 }
 
 /**
@@ -104,7 +113,12 @@ export function buildGridBlocks(
         statusKey: open.paintKey,
         isRequested: open.first.isRequested,
         label: blockLabel(open.first),
-        timeLabel: `${formatClockTime(new Date(open.first.startMs), { zone })}–${formatClockTime(new Date(open.last.endMs), { zone })}`,
+        timeLabel: timeRange(
+          new Date(open.first.startMs),
+          new Date(open.last.endMs),
+          zone,
+          { clock: "grid" },
+        ),
       });
       open = null;
     };

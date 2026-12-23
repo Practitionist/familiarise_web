@@ -26,6 +26,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
 import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { releaseParticipant } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
 import { releasedSeatOwedTx } from "@/lib/payments/operations/event-refunds";
@@ -52,7 +53,7 @@ import {
   formatNotificationDateTime,
   resolveRecipientTimezones,
 } from "@/lib/novu/humanize";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 
@@ -305,7 +306,7 @@ export async function freezePlanForDispute(
   const userIds = [expert?.id, learner?.id].filter(
     (id): id is string => typeof id === "string",
   );
-  const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(wrapper.id);
   const title = sub.mentorshipPlan.title;
   const bells = await stagePlanBells(tx, userIds, {
     key: `dispute-freeze:${args.disputeRowId}`,
@@ -614,6 +615,7 @@ async function endDisputedSeat(
     },
   );
   if (released === 0) return false;
+  await syncExtraSeats(tx, appointmentId, args.now);
   await persistSeatRevocationInTx(tx, appointmentId, [payment.userId]);
   await stageSeatOpenedNotices(tx, appointmentId, args.now);
   const owed = await releasedSeatOwedTx(tx, {

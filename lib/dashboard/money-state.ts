@@ -152,6 +152,8 @@ export type OccurrenceInput = {
 export type PaymentInput = PaymentDisplayLike & {
   amountPaise: bigint | number | string;
   taxAmountPaise?: bigint | number | string | null;
+  /** A refund a door recorded with its cancel and has not sent yet. */
+  refundOwedPaise?: number | null;
   currency: string;
   createdAt: Date | string;
   expiresAt?: Date | string | null;
@@ -226,12 +228,16 @@ export interface BookingPresentationInput {
     pricePaise: bigint | number | string;
     currency: string;
     sessions: number;
+    /** Sessions refunded off the plan; they leave its progress total. */
+    sessionsRefunded?: number;
   } | null;
   names: { payer: string; consultant: string };
   /** #1775 C-5 — a subscription's entitlement summary (lib/booking/entitlement). */
   entitlement?: {
     remaining: number;
     nextBatch: number;
+    /** The plan week being filled, or the one before it, holds a session that took place or is over. */
+    weekHeld?: boolean;
     /** Sessions of the plan that were never delivered. */
     notHeld?: number;
     /** The plan's end has passed. */
@@ -518,6 +524,7 @@ function statusFacts(
     planWait: allocationWait(input, live, paid, now),
     allocateBy: allocateDeadline(input.payments),
     nextBatch: input.entitlement?.nextBatch ?? 0,
+    weekHeld: input.entitlement?.weekHeld,
     history: input.history,
     parkedSessions: input.parkedSessions,
     completedNote: planEndedShortWhy(input),
@@ -628,7 +635,14 @@ function deriveMoney(
         .filter((r) => normalizeStatus(r.status) === status)
         .reduce((s, r) => s + Number(r.amountPaise), 0);
     const back = sum("SUCCEEDED");
-    const pendingRefund = sum("PENDING");
+    // The recorded amount stays until its own refund settles, so the two never add up.
+    const owed = isSponsoredPayment(paid)
+      ? 0
+      : Math.min(
+          Number(paid.refundOwedPaise ?? 0),
+          Number(paid.amountPaise) - back,
+        );
+    const pendingRefund = Math.max(sum("PENDING"), owed);
     if (shown === "REFUNDED") {
       return build(
         "REFUNDED",
@@ -1193,7 +1207,9 @@ export function deriveBookingPresentation(
   // swapping one for the other never changes what number the viewer sees.
   // #1766 — the plan size is the frozen entitlement; delivered sessions are
   // named once they exist (COMPLETED and UNVERIFIED both count as held).
-  const planSessions = input.plan?.sessions;
+  const planSessions = input.plan
+    ? Math.max(0, input.plan.sessions - (input.plan.sessionsRefunded ?? 0))
+    : undefined;
   // A parked session is UNVERIFIED, so it is held for the entitlement but not completed here.
   const completedCount = Math.max(
     0,

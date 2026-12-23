@@ -134,6 +134,8 @@ jest.mock("../../lib/prisma", () => {
         _sum: { amountPaise: mockStore.creditUsedPaise },
       })),
     },
+    // The payment lock an approval by session count takes.
+    $queryRaw: jest.fn(async () => []),
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
@@ -191,6 +193,8 @@ function recommendation(over: Row = {}): Row {
     decidedById: null,
     isApproved: null,
     releasesSeat: false,
+    purpose: null,
+    coveredOccurrenceIds: [],
     voidedAt: null,
     refundId: null,
     refund: null,
@@ -382,7 +386,7 @@ describe("maker and checker", () => {
     await performCaseAction(
       "case-1",
       admin,
-      review(true, { expectedRefundablePaise: 8_000_000 }),
+      review(true, { expectedRefundablePaise: 8_000_000, confirm: "REFUND" }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
   });

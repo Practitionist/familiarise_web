@@ -31,12 +31,15 @@ const tx = {
   },
   appointment: { findUnique: jest.fn() },
   appointmentOccurrence: {
-    findMany: jest.fn(async () => []),
+    findMany: jest.fn(async (): Promise<unknown[]> => []),
     findFirst: jest.fn(async () => null),
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
   chatChannelDirtyMark: { createMany: jest.fn() },
-  appointmentParticipant: { findMany: jest.fn(async () => []) },
+  appointmentParticipant: {
+    findMany: jest.fn(async () => []),
+    updateMany: jest.fn(async () => ({ count: 2 })),
+  },
   expertProfile: { findUnique: jest.fn(async () => null) },
   consultation: { findUnique: jest.fn() },
   mentorship: { findUnique: jest.fn() },
@@ -156,6 +159,7 @@ jest.mock("../../lib/payments/webhooks/legacy-appointment-creation", () => ({
   __esModule: true,
   createAppointmentFromWebhook: (...a: unknown[]) =>
     createAppointmentFromWebhook(...a),
+  LegacyHostTimeHeldError: class extends Error {},
   RecoveryAlreadyDoneError: class extends Error {},
   RecoveryRefusedError: class extends Error {},
 }));
@@ -202,10 +206,10 @@ import { sanitizeRazorpayNotes } from "../../lib/payments/core/razorpay";
 import { checkoutSchema, createCheckoutData } from "../../schemas/checkout";
 
 const BUYER = "buyerUserId00000000000000000001";
-const PLAN = "clw1111111111111111111111";
+const PLAN = "0196f0a0-0000-7000-8000-000000000001";
 const TRIAL = "clw2222222222222222222222";
 const OTHER_TRIAL = "clw4444444444444444444444";
-const RENEWED = "clw3333333333333333333333";
+const RENEWED = "0196f0a0-0000-7000-8000-000000000003";
 const HOUR_MS = 60 * 60 * 1000;
 const FUTURE = new Date(Date.now() + 72 * HOUR_MS);
 
@@ -510,6 +514,44 @@ describe("a capture on a booking that already exists", () => {
     },
   );
 
+  it.each<BookedType>(["TRIAL", "CONSULTATION", "MENTORSHIP"])(
+    "links the %s booking's seats to the captured payment, by the booked type",
+    async (kind) => {
+      primeBooking(kind);
+
+      // The notes name another kind; the booked row decides.
+      expectConfirmed(
+        await handlePaymentSuccess(
+          "order_1",
+          { appointmentType: "WEBINAR" },
+          599400,
+          "pay_1",
+        ),
+      );
+      expect(tx.appointmentParticipant.updateMany).toHaveBeenCalledWith({
+        where: { appointmentId: "appt-1", paymentId: null },
+        data: { paymentId: "pay1" },
+      });
+    },
+  );
+
+  it("links no seat when the capture lands after the session started", async () => {
+    primeBooking("CONSULTATION");
+    tx.appointmentOccurrence.findMany.mockResolvedValueOnce([
+      {
+        id: "occ-1",
+        startsAt: new Date(Date.now() - 60 * 60 * 1000),
+        endsAt: new Date(Date.now() - 30 * 60 * 1000),
+      },
+    ]);
+
+    await handlePaymentSuccess("order_1", {}, 599400, "pay_1");
+
+    expect(tx.appointmentParticipant.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { paymentId: "pay1" } }),
+    );
+  });
+
   it("confirms a trial capture whose notes are empty and moves the booked trial", async () => {
     primeBooking("TRIAL");
 
@@ -608,6 +650,9 @@ describe("a capture on a booking that already exists", () => {
     ]);
     expect(postUnappliedReceipt).toHaveBeenCalledTimes(1);
     expect(transitionTrial).not.toHaveBeenCalled();
+    expect(tx.appointmentParticipant.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { paymentId: "pay1" } }),
+    );
     expect(createEarningsFromPayment).not.toHaveBeenCalled();
     expectNoGatewayRead();
     expectOneParkedEvent(/^Trial booking appt-1 has no trial$/);

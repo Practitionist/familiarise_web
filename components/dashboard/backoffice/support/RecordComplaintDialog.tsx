@@ -29,8 +29,10 @@ import { useToast } from "@/hooks/use-toast";
 import { caseKeyOf } from "@/lib/support/case-key";
 import { throwSupportError } from "@/lib/support/error-copy";
 import { supportKeys } from "@/lib/support/support-keys";
+import { toOperatorWallTime } from "@/lib/time/operator-zone";
 import {
   STAFF_COMPLAINT_CHANNELS,
+  STAFF_COMPLAINT_RECEIVED_MAX_DAYS,
   staffComplaintBody,
   type StaffComplaint,
 } from "@/schemas/staff-complaint";
@@ -58,6 +60,7 @@ export function RecordComplaintDialog({
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [reason, setReason] = useState("");
+  const [receivedAt, setReceivedAt] = useState("");
   const [error, setError] = useState<string | null>(null);
   // A retry reuses the intake key only while the complaint is unchanged.
   const edit =
@@ -77,6 +80,7 @@ export function RecordComplaintDialog({
     setSubject("");
     setDescription("");
     setReason("");
+    setReceivedAt("");
     setError(null);
   };
 
@@ -98,6 +102,7 @@ export function RecordComplaintDialog({
             description,
             reason,
             clientIntakeId: intakeId.current,
+            receivedAt,
           }),
         ),
       });
@@ -224,6 +229,27 @@ export function RecordComplaintDialog({
               </div>
             </div>
           )}
+          <div className="space-y-1.5">
+            <Label htmlFor="complaint-received">
+              When it was received (India time)
+            </Label>
+            <Input
+              id="complaint-received"
+              type="datetime-local"
+              disabled={locked}
+              value={receivedAt}
+              max={toOperatorWallTime(new Date())}
+              onChange={(e) => edit(setReceivedAt)(e.target.value)}
+              aria-describedby="complaint-received-hint"
+            />
+            <p
+              id="complaint-received-hint"
+              className="text-xs text-muted-foreground"
+            >
+              Leave empty if it arrived just now. Its deadlines count from this
+              time, at most {STAFF_COMPLAINT_RECEIVED_MAX_DAYS} days back.
+            </p>
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="complaint-subject">Subject *</Label>
             <Input

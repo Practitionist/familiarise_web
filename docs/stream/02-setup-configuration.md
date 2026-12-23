@@ -215,7 +215,7 @@ Stream enforces strict per-minute rate limits per endpoint at the application le
 | Stream API Endpoint    | Live App Ceiling | Primary Call Sites                                                            |
 | ---------------------- | ---------------- | ----------------------------------------------------------------------------- |
 | `DeleteUser`           | **60 / min**     | `scripts/stream/stream-sync.ts` (`hardDeleteEligibleUsers`), `scrubUser`      |
-| `DeleteChannels`       | **60 / min**     | `lib/stream/chat-channel/reconcile.ts` (180-day purge, one channel per call)  |
+| `DeleteChannels`       | **60 / min**     | `lib/stream/deletion-task.ts` (180-day chat purge, one channel per call)      |
 | `UpdateChannel`        | **300 / min**    | the chat reconciler's `addMembers`, `removeMembers`, `assignRoles`            |
 | `UpdateChannelPartial` | **300 / min**    | the chat reconciler's freeze and unfreeze (at most 100 a run)                 |
 | `QueryMembers`         | **300 / min**    | the chat reconciler, for a channel with more members than the query returned  |

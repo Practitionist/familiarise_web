@@ -7,7 +7,7 @@ import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { bookingNoticeLink, notificationHref } from "@/lib/novu/resolve-href";
 import {
   heldInsteadOf,
   stampRefundsOwed,
@@ -22,6 +22,10 @@ import {
   transitionTrial,
   SLOT_RESCHEDULABLE_FROM,
 } from "@/lib/booking/transitions";
+import {
+  hasExtrasAhead,
+  reasonWithExtras,
+} from "@/lib/booking/extra-session-seats";
 import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { softCancelTrialAppointmentInTx } from "@/lib/trials/cancellation";
@@ -49,7 +53,8 @@ type NotificationPayload = {
 };
 
 function buildCancellationNotification(params: {
-  appointmentId: string;
+  /** The booking every recipient can still open; null for an event, whose refunded seats cannot. */
+  openAppointmentId: string | null;
   appointmentType: string;
   /** ADR 23 — routes the notification to the dashboard owning the session. */
   organizationId: string | null;
@@ -60,6 +65,8 @@ function buildCancellationNotification(params: {
   planTitle: string;
   dateTime: string;
   consulteeName?: string;
+  /** The class's extra sessions end with it. */
+  hadExtras?: boolean;
 }): NotificationPayload | null {
   const userIds = [...params.participantIds];
   if (
@@ -73,19 +80,61 @@ function buildCancellationNotification(params: {
     userIds,
     attendeeIds: params.learnerIds,
     data: {
-      appointmentId: params.appointmentId,
+      ...bookingNoticeLink(
+        params.openAppointmentId,
+        notificationHref(params.organizationId, "appointments"),
+      ),
       appointmentType: params.appointmentType,
       consultantName: params.consultantUser?.name || "Consultant",
       consulteeName: params.consulteeName || "Participants",
       planTitle: params.planTitle,
       dateTime: params.dateTime,
       ...notificationScope(params.organizationId),
-      dashboardUrl: notificationHref(params.organizationId, "appointments"),
-      reason: "Scheduled platform maintenance",
+      reason: reasonWithExtras(
+        "Scheduled platform maintenance",
+        !!params.hadExtras,
+      ),
       cancelledBy: "system",
     },
   };
 }
+
+const SEATS_INCLUDE = {
+  where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+  take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
+  select: { userId: true, role: true },
+} satisfies Prisma.Appointment$participantsArgs;
+
+/** The plan of the two kinds of booking that may have extra sessions. */
+const SOLD_PLAN_INCLUDE = {
+  mentorship: {
+    include: {
+      mentorshipPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+      requestedBy: {
+        select: { user: { select: { id: true, name: true } } },
+      },
+    },
+  },
+  class: {
+    include: {
+      classPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
 
 /** The slot graph the freeze works from — one query, typed once for the helpers. */
 function findAffectedSlots(tx: Tx, appointmentId: string) {
@@ -102,29 +151,10 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
         include: {
           // The roster is the appointment's live participants; a collaborator's
           // old row is not one.
-          participants: {
-            where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-            take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
-            select: { userId: true, role: true },
-          },
+          participants: SEATS_INCLUDE,
           consultation: {
             include: {
               consultationPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { user: { select: { id: true, name: true } } },
-                  },
-                },
-              },
-              requestedBy: {
-                select: { user: { select: { id: true, name: true } } },
-              },
-            },
-          },
-          mentorship: {
-            include: {
-              mentorshipPlan: {
                 select: {
                   title: true,
                   expertProfile: {
@@ -149,17 +179,9 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               },
             },
           },
-          class: {
-            include: {
-              classPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { user: { select: { id: true, name: true } } },
-                  },
-                },
-              },
-            },
+          ...SOLD_PLAN_INCLUDE,
+          extraOf: {
+            include: { participants: SEATS_INCLUDE, ...SOLD_PLAN_INCLUDE },
           },
           trial: {
             include: {
@@ -288,7 +310,7 @@ async function freezeConsultation(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CONSULTATION",
       consultantUser: consultation.consultationPlan?.expertProfile?.user,
@@ -329,7 +351,7 @@ async function freezeSubscription(
 
   const effects = withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "MENTORSHIP",
       consultantUser: subscription.mentorshipPlan?.expertProfile?.user,
@@ -379,7 +401,7 @@ async function freezeWebinar(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "WEBINAR",
       consultantUser: webinar.webinarPlan?.expertProfile?.user,
@@ -399,6 +421,7 @@ async function freezeClass(
 ): Promise<FreezeStepResult> {
   const classEvent = ctx.appointment.class;
   if (!classEvent) return noEffects();
+  const hadExtras = await hasExtrasAhead(tx, ctx.appointment.id);
 
   try {
     await transitionClassEvent(tx, {
@@ -411,7 +434,7 @@ async function freezeClass(
 
   return withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CLASS",
       consultantUser: classEvent.classPlan?.expertProfile?.user,
@@ -419,6 +442,7 @@ async function freezeClass(
       learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: classEvent.classPlan?.title || "Class",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
+      hadExtras,
     }),
     await collaboratorUserIds("class", classEvent.classPlanId, tx),
   );
@@ -447,7 +471,7 @@ async function freezeTrial(
 
   const effects = withNotification(
     buildCancellationNotification({
-      appointmentId: ctx.appointment.id,
+      openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "TRIAL",
       consultantUser: trial.expertProfile?.user,
@@ -468,6 +492,35 @@ async function freezeTrial(
   return effects;
 }
 
+// Tell the seats of an extra session's class or mentorship; only the extra itself is cancelled.
+async function freezeExtra(
+  tx: Tx,
+  ctx: FreezeContext,
+): Promise<FreezeStepResult> {
+  const parent = ctx.appointment.extraOf;
+  const plan = parent?.class?.classPlan ?? parent?.mentorship?.mentorshipPlan;
+  if (!parent || !plan) return noEffects();
+  const idsOf = (seats: typeof parent.participants) =>
+    seats.map((seat) => seat.userId);
+  return withNotification(
+    buildCancellationNotification({
+      openAppointmentId: null,
+      organizationId: ctx.appointment.organizationId,
+      appointmentType: "EXTRA_SESSION",
+      consultantUser: plan.expertProfile?.user,
+      participantIds: idsOf(parent.participants),
+      learnerIds: idsOf(
+        parent.participants.filter((p) => p.role === ParticipantRole.LEARNER),
+      ),
+      planTitle: plan.title,
+      dateTime: ctx.earliestSlot.startsAt.toISOString(),
+    }),
+    parent.class
+      ? await collaboratorUserIds("class", parent.class.classPlanId, tx)
+      : [],
+  );
+}
+
 /**
  * Each appointment type gets its turn inside the transaction. A type that does
  * not apply contributes nothing; a row that is already terminal aborts the
@@ -479,6 +532,7 @@ const FREEZE_STEPS = [
   freezeWebinar,
   freezeClass,
   freezeTrial,
+  freezeExtra,
 ];
 
 /**
@@ -571,6 +625,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
   await closeFrozenSlots(tx, ctx);
   for (const trialId of effects.trialsToTombstone)
     await softCancelTrialAppointmentInTx(tx, trialId);
+  const entityRef = `appointment:${ctx.appointment.id}`;
   for (const {
     userIds,
     attendeeIds,
@@ -581,6 +636,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
     await notifyAppointmentCancelled(userIds, data, {
       tx,
       deferAttempt: true,
+      entityRef,
       dedupeKey: `maintenance-cancel:${ctx.appointment.id}`,
       required: { kind: "CANCELLED_BY_STAFF", recipients: userIds },
     });
@@ -588,6 +644,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
       await notifyAppointmentCancelled(teamIds, data, {
         tx,
         deferAttempt: true,
+        entityRef,
         dedupeKey: `maintenance-cancel:${ctx.appointment.id}:team`,
       });
     }
@@ -600,7 +657,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
       startsAt: data.dateTime ? new Date(data.dateTime) : undefined,
       cancelledBy: "Familiarise",
       reason: data.reason,
-      dashboardUrl: data.dashboardUrl ?? notificationHref(null, "appointments"),
+      dashboardUrl: data.dashboardUrl,
     });
   }
   // Leaving a proposal open reserves openForAppointmentId forever and lets

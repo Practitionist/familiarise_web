@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AppointmentsType, PaymentGateway } from "@prisma/client";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { GST_STATE_OPTIONS } from "@/lib/compliance/state-codes";
+import { idSchema } from "@/schemas/common/id";
 
 /**
  * The 2-digit GST state codes that actually exist, derived from the same map
@@ -99,16 +100,29 @@ export const classSearchParamsSchema = searchParamsSchema.extend({
   eventId: z.string(),
 });
 
+/** No class has this many sessions; bounds the list a class checkout names. */
+const MAX_CLASS_SESSIONS_SHOWN = 1000;
+
+/** Class session numbers, each once, in ascending order. */
+const classSessionsShownSchema = z
+  .array(z.number().int().positive().max(MAX_CLASS_SESSIONS_SHOWN))
+  .min(1)
+  .max(MAX_CLASS_SESSIONS_SHOWN)
+  .refine(
+    (numbers) => numbers.every((n, i) => i === 0 || n > numbers[i - 1]),
+    "List each class session number once, in ascending order",
+  );
+
 // Main checkout schema (for API requests)
 export const checkoutSchema = z
   .object({
     appointmentType: appointmentTypeSchema,
-    planId: z.string().min(1),
-    eventId: z.string().optional(),
+    planId: idSchema,
+    eventId: idSchema.optional(),
     startsAt: z.string().datetime().optional(),
     endsAt: z.string().datetime().optional(),
-    availabilityWindowWeeklyId: z.string().optional(),
-    availabilityWindowCustomId: z.string().optional(),
+    availabilityWindowWeeklyId: idSchema.optional(),
+    availabilityWindowCustomId: idSchema.optional(),
     schedulingPeriodStartsAt: z.string().datetime().optional(),
     schedulingPeriodEndsAt: z.string().datetime().optional(),
     discountCode: z.string().optional(),
@@ -138,10 +152,15 @@ export const checkoutSchema = z
     //   LICENSE   → covered by an active LICENSED_SEAT ProgramAssignment.
     //   INVOICE   → deferred billing; line item lands on next invoice.
     //   PROJECT   → reserved for v2.
-    organizationId: z.string().optional(),
+    organizationId: idSchema.optional(),
     // #1743 — optional renewal link to an APPROVED or COMPLETED subscription
     // for the same plan and consultee.
-    renewsSubscriptionId: z.string().optional(),
+    renewsSubscriptionId: idSchema.optional(),
+    // The total the page showed next to Pay; a higher fresh price is refused with the new total.
+    shownTotalPaise: z.number().int().nonnegative().optional(),
+    // The class session numbers the checkout page showed the buyer; the seat
+    // is sold exactly these or the checkout is refused. Required for a class.
+    classSessionsShown: classSessionsShownSchema.optional(),
   })
   .superRefine((data, ctx) => {
     // === CONSULTATION validation ===
@@ -220,6 +239,15 @@ export const checkoutSchema = z
           });
         }
       }
+    }
+
+    // === CLASS validation ===
+    if (data.appointmentType === "CLASS" && !data.classSessionsShown) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "A class checkout names the sessions its page showed",
+        path: ["classSessionsShown"],
+      });
     }
 
     // === Cross-field validation ===
@@ -375,7 +403,7 @@ export const validateSearchParamsForAppointmentType = (
 };
 
 export const createCheckoutData = (params: {
-  appointmentType: AppointmentsType;
+  appointmentType: CheckoutInput["appointmentType"];
   planId: string;
   paymentGateway: SupportedCheckoutGateway;
   eventId?: string;
@@ -391,6 +419,8 @@ export const createCheckoutData = (params: {
   organizationId?: string;
   consumerStateCode?: string;
   renewsSubscriptionId?: string;
+  shownTotalPaise?: number;
+  classSessionsShown?: number[];
 }): CheckoutInput => {
   return {
     appointmentType: params.appointmentType,
@@ -409,5 +439,7 @@ export const createCheckoutData = (params: {
     organizationId: params.organizationId,
     consumerStateCode: params.consumerStateCode,
     renewsSubscriptionId: params.renewsSubscriptionId,
+    shownTotalPaise: params.shownTotalPaise,
+    classSessionsShown: params.classSessionsShown,
   };
 };

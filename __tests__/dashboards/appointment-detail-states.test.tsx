@@ -13,9 +13,14 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("@tanstack/react-query", () => ({
+  // The page's own read by its key; the review form's; no session was moved.
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
     data:
-      queryKey[0] === "reviewable-session" ? currentReviewable : currentDetail,
+      queryKey[0] === "appointment-detail"
+        ? currentDetail
+        : queryKey[0] === "reviewable-session"
+          ? currentReviewable
+          : [],
     isLoading: false,
     isError: false,
     error: null,
@@ -533,5 +538,15 @@ describe("consultee · a consultation whose one session has ended", () => {
     const html = render("consultee");
     expect(html).not.toContain(">Sessions<");
     expect(html).toContain("Report a problem with this session");
+  });
+});
+
+describe("consultee · a cancelled plan that never had a session", () => {
+  it("says the booking has ended, not that sessions are still to be scheduled", () => {
+    viewerId = "u-rachel";
+    currentDetail = subscriptionDetail({ status: "CANCELLED", sessions: 0 });
+    const html = render("consultee");
+    expect(html).toContain("This booking has ended, so it has no sessions.");
+    expect(html).not.toContain("No sessions scheduled yet.");
   });
 });

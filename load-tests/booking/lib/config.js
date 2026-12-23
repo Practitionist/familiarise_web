@@ -107,6 +107,8 @@ export const PLAN_IDS = list("PLAN_IDS");
 export const EVENT_ID = optional("EVENT_ID", "");
 export const EVENT_PLAN_ID = optional("EVENT_PLAN_ID", "");
 export const EVENT_TYPE = optional("EVENT_TYPE", "WEBINAR");
+/** The session numbers the class's checkout page shows; a class checkout is sold exactly these. */
+export const CLASS_SESSIONS_SHOWN = list("CLASS_SESSIONS_SHOWN").map(Number);
 
 /**
  * The single consultant-minute every scenario-17 buyer fights over. Both are

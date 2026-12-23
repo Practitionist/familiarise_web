@@ -17,20 +17,13 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     mentorshipPlan: { findUnique: jest.fn() },
     learnerProfile: { findUnique: jest.fn() },
-    mentorship: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn(), findMany: jest.fn() },
   },
 }));
 const mockPlanBuyBlockedFor = jest.fn(async () => false);
 jest.mock("../../lib/booking/plan-demand", () => ({
   ...jest.requireActual("../../lib/booking/plan-demand"),
   planBuyBlockedFor: (...a: unknown[]) => mockPlanBuyBlockedFor(...(a as [])),
-}));
-const mockOwnOpenSubscriptionIds = jest.fn(
-  async (..._checkout: unknown[]): Promise<string[]> => [],
-);
-jest.mock("../../lib/payments/checkout/own-open-order", () => ({
-  ownOpenSubscriptionIdsForCheckout: (...a: unknown[]) =>
-    mockOwnOpenSubscriptionIds(...a),
 }));
 jest.mock("../../lib/booking/feasibility", () => {
   const actual = jest.requireActual("../../lib/booking/feasibility");
@@ -46,15 +39,36 @@ import { GET } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/feasibil
 const db = prisma as unknown as {
   mentorshipPlan: { findUnique: jest.Mock };
   learnerProfile: { findUnique: jest.Mock };
-  mentorship: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock; findMany: jest.Mock };
 };
 
-const read = (qs = "") =>
+const PLAN_ID = "0190f5d2-7c1a-7b3e-9a4f-2d6c8e1b5a71";
+/** A live plan of this offering the viewer holds, in the read's own select shape: 3 a week for a month. */
+const ownPlan = (
+  id: string,
+  over: { payments?: { id: string }[]; occurrences?: object[] } = {},
+) => ({
+  id,
+  sessionsTotal: 12,
+  sessionsPerWeek: 3,
+  sessionsRefunded: 0,
+  schedulingPeriodStartsAt: new Date(),
+  schedulingTimezone: "Asia/Kolkata",
+  planEndsAt: null,
+  mentorshipPlan: {
+    totalSessions: 12,
+    sessionsPerWeek: 3,
+    durationInMonths: 1,
+  },
+  appointment: { payments: [], occurrences: [], ...over },
+});
+
+const read = (qs = "", planId = PLAN_ID) =>
   GET(
     new NextRequest(
       `http://localhost/api/plans/subscriptions/plan-1/feasibility${qs}`,
     ),
-    { params: Promise.resolve({ subscriptionPlanId: "plan-1" }) },
+    { params: Promise.resolve({ subscriptionPlanId: planId }) },
   );
 
 const week = (placeable: number) => ({
@@ -66,6 +80,7 @@ const week = (placeable: number) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   (getSession as jest.Mock).mockResolvedValue({ user: { id: "buyer" } });
+  db.mentorship.findMany.mockResolvedValue([]);
   // The route's select: a published public plan of a verified expert.
   db.mentorshipPlan.findUnique.mockResolvedValue({
     status: "PUBLISHED",
@@ -105,6 +120,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
     notice:
       "This expert currently has room for about 1 of 3 sessions a week. Sessions that can't be scheduled before the plan ends are refunded.",
     fullyBooked: false,
+    alreadyHeld: null,
     zone: "Asia/Kolkata",
     renewalStartsAt: null,
   });
@@ -151,28 +167,63 @@ it("tells a buyer the expert's plan-client limit turns them away, before they pa
   );
 });
 
-it("leaves the buyer's own open checkout for this plan out of the expert's demand, as checkout does", async () => {
-  (assessExpertFeasibility as jest.Mock).mockResolvedValue({
-    verdict: "ok",
-    weeks: [week(3), week(3), week(3), week(3)],
-    longestWindowMinutes: 240,
-    bestWeekPublishedSessions: 5,
-    reasons: [],
+describe("the viewer's own plans of this offering", () => {
+  const demandIds = () =>
+    (assessExpertFeasibility as jest.Mock).mock.calls[0][1].planDemand
+      .excludeSubscriptionIds;
+
+  beforeEach(() => {
+    (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+      verdict: "tight",
+      weeks: [week(0), week(3), week(3), week(3)],
+      longestWindowMinutes: 240,
+      bestWeekPublishedSessions: 3,
+      reasons: [{ code: "WEEKS_SHORT", message: "x" }],
+    });
   });
-  mockOwnOpenSubscriptionIds.mockResolvedValueOnce(["sub-own-open"]);
-  const res = await read("?startsAt=2026-11-16T00:00:00.000Z");
-  expect(res.status).toBe(200);
-  expect(mockOwnOpenSubscriptionIds).toHaveBeenCalledWith("buyer", {
-    planId: "plan-1",
-    schedulingPeriodStartsAt: "2026-11-16T00:00:00.000Z",
-    renewsSubscriptionId: undefined,
+
+  it("an unpaid hold never counts against them and leaves the page payable", async () => {
+    db.mentorship.findMany.mockResolvedValue([ownPlan("sub-open")]);
+    const body = await (await read()).json();
+    expect(demandIds()).toEqual(["sub-open"]);
+    expect(body.alreadyHeld).toBeNull();
+    // Only this offering's live plans of this viewer; another plan with the expert still counts.
+    expect(db.mentorship.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          mentorshipPlanId: PLAN_ID,
+          requestedBy: { userId: "buyer" },
+          deletedAt: null,
+          status: { in: ["PENDING", "APPROVED"] },
+        }),
+      }),
+    );
   });
-  expect(assessExpertFeasibility).toHaveBeenCalledWith(
-    expect.anything(),
-    expect.objectContaining({
-      planDemand: { excludeSubscriptionIds: ["sub-own-open"] },
-    }),
-  );
+
+  it("a paid plan with sessions left answers with checkout's own refusal", async () => {
+    db.mentorship.findMany.mockResolvedValue([
+      ownPlan("sub-paid", { payments: [{ id: "pay-1" }] }),
+    ]);
+    const body = await (await read()).json();
+    expect(demandIds()).toEqual(["sub-paid"]);
+    expect(body.alreadyHeld).toBe(
+      "You already have this plan with 12 sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.",
+    );
+  });
+
+  it("the plan being renewed is not one they already hold", async () => {
+    const renewed = "0190f5d2-7c1a-7b3e-9a4f-2d6c8e1b5a70";
+    db.mentorship.findMany.mockResolvedValue([
+      ownPlan(renewed, { payments: [{ id: "pay-1" }] }),
+    ]);
+    const body = await (await read(`?renewsSubscriptionId=${renewed}`)).json();
+    expect(body.alreadyHeld).toBeNull();
+  });
+});
+
+it("answers a plan id that is not an id with a 400, before any read", async () => {
+  expect((await read("", "undefined")).status).toBe(400);
+  expect(db.mentorshipPlan.findUnique).not.toHaveBeenCalled();
 });
 
 it("rejects a malformed start", async () => {
@@ -190,7 +241,7 @@ describe("a renewal's start", () => {
     status: "APPROVED",
     deletedAt: null,
     requestedById: "learner-1",
-    mentorshipPlanId: "plan-1",
+    mentorshipPlanId: PLAN_ID,
     ...overrides,
   });
 
@@ -244,6 +295,20 @@ describe("a renewal's start", () => {
     db.mentorship.findUnique.mockResolvedValue(owned);
     const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
     expect(body.renewalStartsAt).toBe(owned.planEndsAt.toISOString());
+  });
+
+  it("judges the renewal's own weeks, with the plan it renews left out of the demand, as checkout does", async () => {
+    const owned = prior();
+    db.mentorship.findUnique.mockResolvedValue(owned);
+    db.mentorship.findMany.mockResolvedValue([ownPlan(PRIOR_ID)]);
+    await read(`?renewsSubscriptionId=${PRIOR_ID}`);
+    expect(assessExpertFeasibility).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        notBeforeMs: owned.planEndsAt.getTime(),
+        planDemand: { excludeSubscriptionIds: [PRIOR_ID] },
+      }),
+    );
   });
 
   it("rejects a renewal id that is not a uuid", async () => {

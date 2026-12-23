@@ -1,24 +1,13 @@
 /** @jest-environment node */
-import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { rmSync } from "node:fs";
+
+import { ciYaml, runStep, throwawayRepo } from "../fixtures/ci-workflow";
 
 // The `db` output of ci.yaml's `changes` job decides whether the database tier
 // runs; this reads its grep pattern as written.
 function dbPathPattern(): RegExp {
-  const workflow = readFileSync(
-    path.join(__dirname, "../../.github/workflows/ci.yaml"),
-    "utf8",
-  );
   const match = /grep -zEq '([^']+)' \/tmp\/all\.z; then\n\s+db=false/.exec(
-    workflow,
+    ciYaml(),
   );
   if (!match) throw new Error("ci.yaml: the db path filter was not found");
   return new RegExp(match[1]);
@@ -66,53 +55,22 @@ it.each([
   "app/explore/page.tsx",
   "__tests__/payments/x.test.ts",
   "public/logo.svg",
-  ".github/workflows/knip.yml",
+  ".github/workflows/novu-sync.yml",
 ])("skips them for %s", (file) => {
   expect(dbPathPattern().test(file)).toBe(false);
 });
 
 // The whole pick script, run in a throwaway repository.
 function pick(files: string[], release = false): string {
-  const workflow = readFileSync(
-    path.join(__dirname, "../../.github/workflows/ci.yaml"),
-    "utf8",
-  );
-  const step = workflow.slice(workflow.indexOf("        id: pick\n"));
-  const body = step.slice(
-    step.indexOf("        run: |\n") + "        run: |\n".length,
-    step.indexOf("\n  # A docs-only change"),
-  );
-  const repo = mkdtempSync(path.join(tmpdir(), "ci-pick-"));
-  const git = (...args: string[]) =>
-    execFileSync(
-      "git",
-      ["-c", "user.name=ci", "-c", "user.email=ci@example.com", ...args],
-      { cwd: repo },
-    )
-      .toString()
-      .trim();
-  git("init", "-q");
-  git("commit", "-q", "--allow-empty", "-m", "base");
-  const before = git("rev-parse", "HEAD");
-  for (const file of files) {
-    mkdirSync(path.join(repo, path.dirname(file)), { recursive: true });
-    writeFileSync(path.join(repo, file), "x");
-  }
-  git("add", "-A");
-  git("commit", "-q", "-m", "change");
-  const output = path.join(repo, ".git", "output");
-  execFileSync("bash", ["-e", "-c", body], {
-    cwd: repo,
-    env: {
-      ...process.env,
-      EVENT: "push",
-      BEFORE: before,
-      RELEASE: String(release),
-      GITHUB_OUTPUT: output,
-    },
+  const repo = throwawayRepo();
+  const before = repo.commit();
+  repo.commit(...files);
+  const result = runStep("pick", repo.dir, {
+    EVENT: "push",
+    BEFORE: before,
+    RELEASE: String(release),
   });
-  const result = readFileSync(output, "utf8").trim().replace("\n", " ");
-  rmSync(repo, { recursive: true, force: true });
+  rmSync(repo.dir, { recursive: true, force: true });
   return result;
 }
 

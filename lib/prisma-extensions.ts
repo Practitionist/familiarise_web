@@ -114,6 +114,7 @@ export const moneyResultExtensions = {
     taxAmountPaise: f("taxAmountPaise"),
     welcomeDiscountPaise: fn("welcomeDiscountPaise"),
     refundOwedPaise: fn("refundOwedPaise"),
+    goodwillCoveredPaise: f("goodwillCoveredPaise"),
   },
   paymentLeg: { amountPaise: f("amountPaise") },
   refund: { amountPaise: f("amountPaise") },

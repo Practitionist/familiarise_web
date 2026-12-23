@@ -133,6 +133,25 @@ describe("reportAuthLogToSentry (#1856)", () => {
     },
   );
 
+  it("keeps an untrusted-origin refusal to the console", () => {
+    const message = "Invalid origin: https://abc123--familiarise.netlify.app";
+
+    reportAuthLogToSentry("error", message);
+
+    expect(captureMessage).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledWith(`[Better Auth]: ${message}`);
+  });
+
+  it.each([
+    "Invalid origin configuration for trustedOrigins",
+    "Invalid originValidator option",
+    "Failed to read the request: Invalid origin: https://a.example",
+  ])("still sends a near miss (%s)", (message) => {
+    reportAuthLogToSentry("error", message);
+
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("never sends the submitted email to Sentry or console", () => {
     reportAuthLogToSentry("error", "User not found", {
       email: "victim@example.com",

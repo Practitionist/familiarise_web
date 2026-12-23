@@ -75,9 +75,7 @@ jest.mock("../../actions/maintenance/pause-discount-codes", () => ({
 jest.mock("../../actions/maintenance/post-recovery", () => ({
   runPostRecovery: (...args: unknown[]) => recovery(...args),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  stageNowAttemptAfter: jest.fn(),
-}));
+jest.mock("../../lib/novu/stage-then-attempt", () => ({}));
 import {
   GET,
   POST,
@@ -183,9 +181,27 @@ it("names INR on each dispute that blocks the window", async () => {
   const body = (await response.json()) as { disputes: { currency: string }[] };
   expect(body.disputes.map((d) => d.currency)).toEqual(["INR"]);
 });
+it("refuses to take the site offline without the typed OFFLINE, before any state change", async () => {
+  const started = await POST(
+    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+  );
+  expect(started.status).toBe(400);
+  getState.mockResolvedValue({ phase: "DEGRADED", offlineActivatedAt: null });
+  const escalated = await PATCH(
+    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+  );
+  expect(escalated.status).toBe(400);
+  expect(setState).not.toHaveBeenCalled();
+  expect(incident).not.toHaveBeenCalled();
+});
+
 it("activates OFFLINE without invoking booking remediation", async () => {
   const result = await POST(
-    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      confirm: "OFFLINE",
+    }),
   );
   expect(result.status).toBe(200);
   expect(setState).toHaveBeenCalledWith(
@@ -225,7 +241,11 @@ it("retries activation with the same bypass secret and no duplicate incident", a
     betterstackIncidentId: "original-incident",
   });
   const result = await POST(
-    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      confirm: "OFFLINE",
+    }),
   );
   expect((await result.json()).bypassSecret).toBe("original");
   expect(incident).not.toHaveBeenCalled();
@@ -253,7 +273,11 @@ it("returns a retryable partial setup while preserving the OFFLINE gate", async 
     errors: ["remaining backlog"],
   });
   const response = await POST(
-    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      confirm: "OFFLINE",
+    }),
   );
   expect(response.status).toBe(503);
   expect(await response.json()).toMatchObject({
@@ -266,7 +290,11 @@ it("returns a retryable partial setup while preserving the OFFLINE gate", async 
 it("writes no second activation row when another request stamped the window first", async () => {
   stampOffline.mockResolvedValue({ count: 0 });
   const response = await POST(
-    request({ phase: "OFFLINE", reason: "Database maintenance" }),
+    request({
+      phase: "OFFLINE",
+      reason: "Database maintenance",
+      confirm: "OFFLINE",
+    }),
   );
   expect(response.status).toBe(200);
   expect(audit).not.toHaveBeenCalled();
@@ -321,7 +349,11 @@ describe("the Better Stack incident follows the committed transition", () => {
   it("starting OFFLINE opens no incident when the transition rolls back", async () => {
     setState.mockRejectedValueOnce(rolledBack);
     const response = await POST(
-      request({ phase: "OFFLINE", reason: "Database maintenance" }),
+      request({
+        phase: "OFFLINE",
+        reason: "Database maintenance",
+        confirm: "OFFLINE",
+      }),
     );
     expect(response.status).toBe(503);
     expect(incident).not.toHaveBeenCalled();
@@ -330,7 +362,11 @@ describe("the Better Stack incident follows the committed transition", () => {
   it("starting OFFLINE opens the incident after the commit and records it on the window, even when the publish failed", async () => {
     setState.mockRejectedValueOnce(publishFailed);
     const response = await POST(
-      request({ phase: "OFFLINE", reason: "Database maintenance" }),
+      request({
+        phase: "OFFLINE",
+        reason: "Database maintenance",
+        confirm: "OFFLINE",
+      }),
     );
     expect(response.status).toBe(503);
     expect(incident).toHaveBeenCalledTimes(1);

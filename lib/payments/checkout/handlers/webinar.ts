@@ -5,10 +5,13 @@ import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { recordParticipants } from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
-import { AppointmentsType } from "@prisma/client";
+import { AppointmentsType, type ScheduledEventStatus } from "@prisma/client";
 import { isUserRegisteredForWebinar } from "@/lib/payments/utils/participants";
 import { getWebinarCapacity } from "@/lib/events/capacity";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  assertEventPublished,
+  BookingRuleError,
+} from "@/lib/booking/booking-rule-error";
 import {
   WEBINAR_STARTED_MESSAGE,
   webinarSaleClosed,
@@ -20,6 +23,46 @@ import {
   stampRecordedSeat,
   type PriorSeatPayment,
 } from "@/lib/payments/checkout/seats";
+
+/** Refuses a DRAFT, COMPLETED or CANCELLED webinar. */
+function assertWebinarLive(status: ScheduledEventStatus): void {
+  assertEventPublished(status, "This webinar");
+  if (status === "COMPLETED") {
+    throw new Error("This webinar has already ended.");
+  }
+  if (status === "CANCELLED") {
+    throw new Error("This webinar has been cancelled.");
+  }
+}
+
+const webinarUnscheduledError = () =>
+  new Error(
+    "This webinar has not been scheduled yet. Please wait for the consultant to set a date and time.",
+  );
+
+function assertWebinarNotStarted(startsAt: Date | null, at: Date): void {
+  if (!startsAt || webinarSaleClosed(startsAt, at)) {
+    throw new BookingRuleError("WEBINAR_STARTED", WEBINAR_STARTED_MESSAGE);
+  }
+}
+
+/** The handler's own refusals of a webinar that takes no new sale, for a check that writes nothing. */
+export async function assertWebinarOnSale(
+  db: Tx,
+  webinarId: string,
+): Promise<void> {
+  const webinar = await db.webinar.findUnique({
+    where: { id: webinarId },
+    select: { status: true, appointment: { select: { id: true } } },
+  });
+  if (!webinar) throw new Error("Webinar not found");
+  assertWebinarLive(webinar.status);
+  const startsAt = webinar.appointment
+    ? await webinarSessionStartsAt(db, webinar.appointment.id)
+    : null;
+  if (!startsAt) throw webinarUnscheduledError();
+  assertWebinarNotStarted(startsAt, new Date());
+}
 
 export async function handleWebinarCheckout(
   tx: Tx,
@@ -75,23 +118,11 @@ export async function handleWebinarCheckout(
     });
   }
 
-  // Block booking for COMPLETED or CANCELLED webinars
-  const blockedStatuses = ["COMPLETED", "CANCELLED"] as const;
-  if (
-    blockedStatuses.includes(webinar.status as (typeof blockedStatuses)[number])
-  ) {
-    const message =
-      webinar.status === "COMPLETED"
-        ? "This webinar has already ended."
-        : "This webinar has been cancelled.";
-    throw new Error(message);
-  }
+  assertWebinarLive(webinar.status);
 
   // A webinar with no live session is not on sale: its slot timing would default to now.
   if (!webinar.appointment?.occurrences?.[0]) {
-    throw new Error(
-      "This webinar has not been scheduled yet. Please wait for the consultant to set a date and time.",
-    );
+    throw webinarUnscheduledError();
   }
 
   // Check if user is already registered for this webinar
@@ -147,9 +178,7 @@ export async function handleWebinarCheckout(
     // seat write; a seat held before the start and paid inside its hold is honoured at capture.
     sessionStartsAt = await webinarSessionStartsAt(tx, appointment.id);
     heldAt = new Date();
-    if (!sessionStartsAt || webinarSaleClosed(sessionStartsAt, heldAt)) {
-      throw new BookingRuleError("WEBINAR_STARTED", WEBINAR_STARTED_MESSAGE);
-    }
+    assertWebinarNotStarted(sessionStartsAt, heldAt);
     await recordParticipants(
       tx,
       appointment.id,

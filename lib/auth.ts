@@ -36,6 +36,11 @@ import {
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
 import {
+  codeRefusedLater,
+  sendingStopPolicy,
+} from "@/lib/auth/sending-stop-policy";
+import { twoFactorRecovery } from "@/lib/auth/two-factor-recovery";
+import {
   SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
   sessionProfilesAndMemberships,
 } from "@/lib/auth/session-profiles";
@@ -55,6 +60,7 @@ import {
   refreshSessionLifetime,
   sessionMaxAgeMs,
 } from "@/lib/auth/session-lifetime";
+import { refuseErasedSession } from "@/lib/auth/refuse-erased-session";
 import { supersededSessionRevocation } from "@/lib/auth/supersede-session";
 import { breachedPasswordCheck } from "@/lib/auth/password-policy";
 import { networkPrefix, signInThrottle } from "@/lib/auth/account-throttle";
@@ -90,6 +96,7 @@ import { assertSensitiveAuthAction } from "@/lib/auth/step-up";
 import {
   assertOperatorMayRegisterPasskey,
   operatorPasskeyOptions,
+  refusePasskeyOfEndedSession,
 } from "@/lib/auth/passkey-policy";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
 import {
@@ -213,6 +220,7 @@ export const auth = betterAuth({
       await assertOperatorMayRegisterPasskey(ctx);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      await refusePasskeyOfEndedSession(ctx);
       await notifySecurityEvents(ctx);
       return stripSessionToken(ctx);
     }),
@@ -505,10 +513,11 @@ export const auth = betterAuth({
           };
         },
         after: async (session, ctx) => {
-          await recordSessionStart(
+          const live = await recordSessionStart(
             sessionSnapshot(session),
             ctx?.headers ?? ctx?.request?.headers,
           );
+          await refuseErasedSession(session, live);
         },
       },
       // Every Better Auth delete (sign-out, an expired cookie, its revoke
@@ -610,6 +619,9 @@ export const auth = betterAuth({
     // Display-name rules, OTP type restriction, sign-up race answer.
     corePolicy,
 
+    // While email sending is stopped, a code or reset link is refused honestly.
+    sendingStopPolicy,
+
     // Password-changed notice and token cleanup after /change-password.
     accountLifecycle,
 
@@ -626,10 +638,10 @@ export const auth = betterAuth({
       sendVerificationOTP: async ({ email, otp, type }) => {
         // Begins after the response, like the reset link above.
         if (type === "email-verification") {
-          void scheduleAfter(
-            () => sendVerificationCode(email, otp),
-            "auth:verification-code",
-          );
+          const refused = await codeRefusedLater();
+          void scheduleAfter(async () => {
+            if (!refused()) await sendVerificationCode(email, otp);
+          }, "auth:verification-code");
         }
       },
     }),
@@ -659,6 +671,10 @@ export const auth = betterAuth({
         customBackupCodesGenerate: generateBackupCodes,
       },
     }),
+
+    // An ADMIN at a live challenge with no authenticator or backup code left
+    // asks for a one-time emailed link that removes the second factor.
+    twoFactorRecovery,
 
     // After twoFactor(), which clears `newSession` while a challenge is pending.
     supersededSessionRevocation,

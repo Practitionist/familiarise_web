@@ -86,6 +86,7 @@ jest.mock("@/lib/novu/humanize", () => ({
 }));
 jest.mock("@/lib/novu/resolve-href", () => ({
   notificationHref: () => "/appointments",
+  appointmentItemHref: (id: string) => `/appointments/${id}`,
 }));
 jest.mock("@/lib/email/senders/booking", () => ({}));
 
@@ -385,6 +386,8 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
         })),
       },
       appointmentParticipant: { findFirst: jest.fn(async () => seat) },
+      // The class has no extra session ahead.
+      appointment: { findMany: jest.fn(async () => []) },
       $queryRaw: jest.fn(async () => []),
     } as unknown as Tx;
   }

@@ -9,7 +9,6 @@ export const OwnTicketCaseSchema: z.ZodType<OwnTicketCase> = z.object({
   appointmentId: z.string().nullish(),
   filedByOrganizationNotice: z.boolean().optional(),
   canReply: z.boolean().optional(),
-  viewerIsPresenter: z.boolean().optional(),
   subject: z.string(),
   reference: z.string().nullable(),
   topic: z.enum(CASE_TOPICS),
@@ -30,6 +29,17 @@ export const OwnTicketCaseSchema: z.ZodType<OwnTicketCase> = z.object({
     })
     .nullable(),
   organization: z.object({ id: z.string(), name: z.string() }).nullable(),
+  refunds: z
+    .array(
+      z.object({
+        id: z.string(),
+        amountPaise: z.number(),
+        returnedTo: z.enum(["BANK", "ORGANISATION", "CREDITS"]),
+        state: z.enum(["ON_ITS_WAY", "REFUNDED"]),
+        settledAt: z.string().nullable(),
+      }),
+    )
+    .optional(),
   timeline: z.array(
     z.object({
       id: z.string(),

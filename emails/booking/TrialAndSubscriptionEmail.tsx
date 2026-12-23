@@ -40,7 +40,7 @@ export function trialAndSubscriptionSubject(
     case "TRIAL_CANCELLED":
       return `Trial cancelled: ${args.planTitle}`;
     case "SUBSCRIPTION_STARTED":
-      return `Your subscription to ${args.planTitle} is active`;
+      return `Your mentorship is active: ${args.planTitle}`;
     case "SUBSCRIPTION_RENEWED":
       return `Next sessions ready to schedule: ${args.planTitle}`;
   }
@@ -56,7 +56,7 @@ function renderNextCycleSummary(
     typeof remainingSessions === "number"
       ? ` (${remainingSessions} remaining)`
       : "";
-  return ` — ${consultantName ?? "your consultant"} will schedule your next ${batchText}${remainingSuffix}`;
+  return `: ${consultantName ?? "your consultant"} can now schedule your next ${batchText}${remainingSuffix}`;
 }
 
 function renderTrialAndSubscriptionBody(args: {
@@ -129,7 +129,7 @@ function renderTrialAndSubscriptionBody(args: {
     case "SUBSCRIPTION_STARTED":
       return (
         <Text style={paragraph}>
-          Your subscription to <strong>{planTitle}</strong>
+          Your mentorship <strong>{planTitle}</strong>
           {consultantName ? (
             <>
               {" "}
@@ -143,7 +143,8 @@ function renderTrialAndSubscriptionBody(args: {
     case "SUBSCRIPTION_RENEWED":
       return (
         <Text style={paragraph}>
-          Your latest sessions of <strong>{planTitle}</strong> are complete
+          {/* True whether or not the last session is verified yet: it names what can be booked, never what was delivered. */}
+          <strong>{planTitle}</strong> is ready for its next sessions
           {typeof nextBatch === "number"
             ? renderNextCycleSummary(
                 consultantName,
