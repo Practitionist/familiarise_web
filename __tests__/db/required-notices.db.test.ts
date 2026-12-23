@@ -102,6 +102,7 @@ async function stageKind(
       userId,
       {
         ...notificationScope(null),
+        refundRowId: randomUUID(),
         amount: 50_000,
         currency: "INR",
         dashboardUrl: "/dashboard",

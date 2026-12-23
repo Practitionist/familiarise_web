@@ -1600,6 +1600,7 @@ export async function refundRemovedAttendeeSeat(args: {
           args.attendeeUserId,
           {
             ...notificationScope(payment.organizationId),
+            refundRowId: result.refundId,
             amount: amountPaise,
             currency: SETTLEMENT_CURRENCY,
             reason: isOrganiserInitiated

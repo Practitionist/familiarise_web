@@ -555,6 +555,7 @@ async function reconcilePendingRefundsUnlocked(
                 refund.payment.userId,
                 {
                   ...notificationScope(refund.payment.organizationId),
+                  refundRowId: refund.id,
                   amount: refund.amountPaise,
                   currency: SETTLEMENT_CURRENCY,
                   note: outageRefundNote(refund.reason, refund.amountPaise),
@@ -836,6 +837,7 @@ async function bindGatewayRefundToPlaceholder(
             cascade.userId,
             {
               ...notificationScope(cascade.organizationId),
+              refundRowId: placeholderRowId,
               amount: cascade.amountPaise,
               currency: cascade.currency,
               note: outageRefundNote(cascade.reason, cascade.amountPaise),
@@ -1186,6 +1188,7 @@ async function notifyFailedRefundsUnlocked(
           refund.payment.userId,
           {
             ...notificationScope(refund.payment.organizationId),
+            refundRowId: refund.id,
             amount: refund.amountPaise,
             currency: SETTLEMENT_CURRENCY,
             reason: failureReason,

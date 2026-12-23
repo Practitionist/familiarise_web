@@ -1,5 +1,5 @@
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
-import type { SupportCaseStatus } from "@prisma/client";
+import type { Prisma, SupportCaseStatus } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
@@ -16,6 +16,7 @@ import { toDate } from "@/lib/appointments/view-model";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
 import { caseKeyOf, type CaseRef } from "./case-key";
+import { bookingPaymentWhere } from "./case-payment";
 import { isPresenterAuthoredMessage } from "./case-message-actor";
 import { PLAN_TITLE_SELECT, planTitle } from "./case-read";
 import { ticketTopic } from "./case-topic";
@@ -254,20 +255,17 @@ function caseStatusFacts(
   };
 }
 
-export async function readPayment(
-  paymentId: string | null,
-): Promise<StaffCasePayment | null> {
-  if (!paymentId) return null;
-  const p = await prisma.payment.findUnique({
-    where: { id: paymentId },
-    select: {
-      id: true,
-      amountPaise: true,
-      paymentStatus: true,
-      createdAt: true,
-      paymentIntent: true,
-    },
-  });
+const CASE_PAYMENT_SELECT = {
+  id: true,
+  amountPaise: true,
+  paymentStatus: true,
+  createdAt: true,
+  paymentIntent: true,
+} as const;
+
+function casePayment(
+  p: Prisma.PaymentGetPayload<{ select: typeof CASE_PAYMENT_SELECT }> | null,
+): StaffCasePayment | null {
   return p
     ? {
         id: p.id,
@@ -278,6 +276,33 @@ export async function readPayment(
         rail: fundingRailForIntent(p.paymentIntent),
       }
     : null;
+}
+
+export async function readPayment(
+  paymentId: string | null,
+): Promise<StaffCasePayment | null> {
+  if (!paymentId) return null;
+  return casePayment(
+    await prisma.payment.findUnique({
+      where: { id: paymentId },
+      select: CASE_PAYMENT_SELECT,
+    }),
+  );
+}
+
+/** The payment a case opened from a booking is about, for a case that names no payment itself. */
+async function readBookingPayment(
+  supportCase: Parameters<typeof bookingPaymentWhere>[0],
+): Promise<StaffCasePayment | null> {
+  const where = bookingPaymentWhere(supportCase);
+  if (!where) return null;
+  return casePayment(
+    await prisma.payment.findFirst({
+      where,
+      orderBy: { id: "asc" },
+      select: CASE_PAYMENT_SELECT,
+    }),
+  );
 }
 
 /** A removal case's decision deadline, shown only while the case is open and undecided. */
@@ -350,7 +375,11 @@ export async function readCaseWorkspace(
             { showPayment: grants.showPayment },
           )
         : null,
-      grants.showPayment ? readPayment(paymentId) : null,
+      grants.showPayment
+        ? paymentId
+          ? readPayment(paymentId)
+          : readBookingPayment(c)
+        : null,
       prisma.supportCase.findMany({
         where: {
           requesterUserId: c.requesterUserId,

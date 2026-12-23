@@ -46,13 +46,13 @@ const session = (ordinal: number, startsAt: string) => ({
   meeting: null,
 });
 
-const row = (startsAt: string[]) =>
+const row = (startsAt: string[], status = "SCHEDULED") =>
   wrapper({
     appointmentType: "CLASS",
     classId: "cls-1",
     class: {
       id: "cls-1",
-      status: "SCHEDULED",
+      status,
       schedulingTimezone: "America/New_York",
       createdAt: new Date("2027-09-01T00:00:00Z"),
       classPlan: {
@@ -85,8 +85,12 @@ function ControlZone() {
   return <p data-testid="control-zone">{`${zone} ${own}`}</p>;
 }
 
-async function openPage(profileZone: string, startsAt: string[]) {
-  detailWorld.stored = row(startsAt);
+async function openPage(
+  profileZone: string,
+  startsAt: string[],
+  status?: string,
+) {
+  detailWorld.stored = row(startsAt, status);
   detailWorld.detail = await readAppointmentDetail("appt-1");
   detailWorld.viewerId = expert.userId;
   render(
@@ -182,4 +186,16 @@ it("the headline's date follows the zone, and an end on the next day carries its
   );
   expect(headline()).toContain("Monday, 15 November 2027");
   expect(headline()).toContain("10:00 AM – 11:00 AM");
+});
+
+it("captions the last session held on a cancelled booking as the last one, never as the next", async () => {
+  await openPage(
+    "America/New_York",
+    ["2027-10-16T14:00:00Z", "2027-10-23T14:00:00Z"],
+    "CANCELLED",
+  );
+  expect(screen.queryByText("Next session")).toBeNull();
+  expect(
+    screen.getByText("Last session").parentElement?.textContent ?? "",
+  ).toContain("Saturday, 23 October 2027");
 });
