@@ -229,7 +229,7 @@ export async function cancelFutureEngagementsForUser(
       itemWriteFailures,
     });
   }
-  // A seat that ended with no refund, or that stays because its class was delivered, queues no revocation of its own.
+  // The rooms follow the account's standing, whether or not a seat ended or a refund was due.
   const { revokeAccountSeatRooms } =
     await import("@/lib/stream/access-revocation");
   await revokeAccountSeatRooms(targetUserId, deadline);

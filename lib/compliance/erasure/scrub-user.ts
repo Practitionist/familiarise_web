@@ -1753,7 +1753,7 @@ export async function scrubUser(
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });
 
-  // A delivered class blocks no erasure, but its extra session's room may still be open.
+  // A learner whose class is over may still have an extra session of it, whose room follows the account.
   const { revokeAccountSeatRooms } =
     await import("@/lib/stream/access-revocation");
   await revokeAccountSeatRooms(userId);
