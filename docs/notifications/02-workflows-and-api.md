@@ -201,7 +201,7 @@ A completed trial is announced by `stageTrialCompletedNotices` (`lib/booking/tri
 
 ### Mentorships
 
-The event ids, function names and payload type keep the older word "mentorship": staged outbox rows and dedupe keys store the ids.
+The event ids, function names and payload type keep the older word "subscription": staged outbox rows and dedupe keys store the ids.
 
 | Workflow ID              | Trigger Function                                              | Recipients   | Payload Type        |
 | ------------------------ | ------------------------------------------------------------- | ------------ | ------------------- |
