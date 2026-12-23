@@ -15,9 +15,11 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
 
 vi.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: vi.fn(async function () { return {
-    session: { user: { id: "admin_1", role: "ADMIN" } },
-  }; }),
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "admin_1", role: "ADMIN" } },
+    };
+  }),
 }));
 
 const mockTx = vi.hoisted(() => ({
@@ -91,12 +93,16 @@ describe("the fee-waiver doors' audit images", () => {
       verificationStatus: "VERIFIED",
     });
     mockTx.expertFeeWaiver.count.mockResolvedValue(12);
-    mockTx.expertFeeWaiver.create.mockImplementation(
-      async function ({ data }: { data: Record<string, unknown> }) { return {
+    mockTx.expertFeeWaiver.create.mockImplementation(async function ({
+      data,
+    }: {
+      data: Record<string, unknown>;
+    }) {
+      return {
         id: "w_1",
         ...data,
-      }; },
-    );
+      };
+    });
     const res = await post(
       foundingGrant,
       "/api/admin/referrals/founding-waivers",
