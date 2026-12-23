@@ -37,6 +37,7 @@ import {
   OPEN_DISPUTE_WHERE,
   OPEN_ERASURE_WHERE,
   OPEN_PRODUCT_REPORT_WHERE,
+  PENDING_BLOG_SUBMISSION_WHERE,
   ORG_AWAITING_VERIFICATION_WHERE,
   PENDING_CONSULTANT_VERIFICATION_WHERE,
   PENDING_REPORT_WHERE,
@@ -191,6 +192,16 @@ function queueReads(
           where: ORG_AWAITING_VERIFICATION_WHERE,
           ...COUNT_ALL,
           _min: { verificationSubmittedAt: true },
+        }),
+    },
+    blogSubmissions: {
+      count: () =>
+        prisma.blogSubmission.count({ where: PENDING_BLOG_SUBMISSION_WHERE }),
+      detail: () =>
+        prisma.blogSubmission.aggregate({
+          where: PENDING_BLOG_SUBMISSION_WHERE,
+          ...COUNT_ALL,
+          _min: { submittedAt: true },
         }),
     },
     sessions: {
