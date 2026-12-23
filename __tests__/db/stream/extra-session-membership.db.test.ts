@@ -274,7 +274,7 @@ describe("a co-host whose place on the class's team ends", () => {
 });
 
 /** A mentorship and the extra its learner is in; an extra of a mentorship copies no seat. */
-async function mentorshipInExtra(room: { closed?: true } = {}) {
+async function mentorshipInExtra(room: { closed?: boolean } = {}) {
   const host = await seedHost();
   const learner = await seedConsultee();
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);

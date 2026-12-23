@@ -98,7 +98,7 @@ export async function openExtra(
   {
     copies = members,
     closed = false,
-  }: { copies?: string[]; closed?: true } = {},
+  }: { copies?: string[]; closed?: boolean } = {},
 ) {
   const startsAt = new Date(Date.now() - 10 * 60_000);
   const extra = await prisma.appointment.create({
