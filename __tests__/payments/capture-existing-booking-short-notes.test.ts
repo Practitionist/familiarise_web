@@ -35,6 +35,7 @@ const tx = {
     findMany: jest.fn(async (): Promise<unknown[]> => []),
     findFirst: jest.fn(async (): Promise<unknown> => null),
     updateMany: jest.fn(async () => ({ count: 1 })),
+    count: jest.fn(async () => 0),
   },
   chatChannelDirtyMark: { createMany: jest.fn() },
   appointmentParticipant: {
@@ -102,12 +103,14 @@ jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   releaseUnappliedReceipt: jest.fn(async () => undefined),
 }));
 const transitionTrial = jest.fn(async () => undefined);
+const transitionOccurrenceCompletion = jest.fn();
 jest.mock("../../lib/booking/transitions", () => ({
   __esModule: true,
   REQUEST_ALLOWED_FROM: {},
   transitionClassEvent: jest.fn(),
   transitionConsultationRequest: jest.fn(async () => undefined),
-  transitionOccurrenceCompletion: jest.fn(),
+  transitionOccurrenceCompletion: (...a: unknown[]) =>
+    transitionOccurrenceCompletion(...a),
   transitionSubscriptionRequest: jest.fn(),
   transitionTrial: (...a: unknown[]) => transitionTrial(...(a as [])),
   transitionWebinarEvent: jest.fn(),
@@ -820,6 +823,88 @@ describe("a paid trial whose time went to someone else", () => {
     expectTrialReleased();
     expectRefundedOnce();
     expect(refundPayment).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a capture of the wrong amount", () => {
+  const WRONG = 599_300;
+  /** The booking as the release and the failed-payment cleanup read it. */
+  const primeHold = (
+    kind: BookedType | "WEBINAR",
+    trialStatus: TrialStatus = TrialStatus.AWAITING_PAYMENT,
+    otherSales: { id: string }[] = [],
+  ) => {
+    primePayment(kind as BookedType);
+    tx.appointment.findUnique.mockResolvedValue({
+      id: "appt-1",
+      appointmentType: kind,
+      trial: kind === "TRIAL" ? { id: TRIAL, status: trialStatus } : null,
+      payments: otherSales,
+      occurrences: [{ id: "occ-1", isTentative: true, deletedAt: null }],
+      consultation: kind === "CONSULTATION" ? { id: "cons-1" } : null,
+      mentorship: null,
+    });
+  };
+  const capture = () => handlePaymentSuccess("order_1", {}, WRONG, "pay_1");
+
+  beforeEach(() => (notifyTrialCancelled as jest.Mock).mockResolvedValue([]));
+
+  it("frees a consultation's held session, once however often it is delivered", async () => {
+    primeHold("CONSULTATION");
+
+    expect(await capture()).toBe("amount_mismatch");
+    tx.payment.findUnique.mockResolvedValue({
+      ...(await tx.payment.findUnique()),
+      paymentStatus: "SUCCEEDED",
+    });
+    expect(await capture()).toBeNull();
+
+    expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
+    expect(transitionOccurrenceCompletion).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        where: { appointmentId: "appt-1", isTentative: true, deletedAt: null },
+        to: "CANCELLED",
+      }),
+    );
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels an unpaid trial and tells both parties once", async () => {
+    primeHold("TRIAL");
+
+    await capture();
+
+    expect(transitionTrial).toHaveBeenCalledTimes(1);
+    expect(transitionTrial).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        where: { id: TRIAL },
+        to: TrialStatus.CANCELLED,
+      }),
+    );
+    expect(flushNotificationsAfter).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an event, whose sessions every seat shares", () => primeHold("WEBINAR")],
+    [
+      "a trial already scheduled",
+      () => primeHold("TRIAL", TrialStatus.SCHEDULED),
+    ],
+    [
+      "a booking another payment has bought",
+      () => primeHold("CONSULTATION", undefined, [{ id: "pay-other" }]),
+    ],
+  ])("leaves %s alone", async (_what, prime) => {
+    prime();
+
+    expect(await capture()).toBe("amount_mismatch");
+
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+    expect(transitionTrial).not.toHaveBeenCalled();
+    expect(tx.appointment.updateMany).not.toHaveBeenCalled();
+    expect(flushNotificationsAfter).not.toHaveBeenCalled();
   });
 });
 

@@ -17,8 +17,16 @@
  * CANCELLED there and then, and its payment marked for retry-auto-refunds.
  */
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import { PaymentStatus, Prisma, RefundStatus } from "@prisma/client";
-import { confirmExistingAppointment } from "@/lib/payments/webhooks/handlers";
+import {
+  PaymentStatus,
+  Prisma,
+  RefundStatus,
+  TrialStatus,
+} from "@prisma/client";
+import {
+  confirmExistingAppointment,
+  scheduleTrialAtCapture,
+} from "@/lib/payments/webhooks/handlers";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
@@ -68,8 +76,9 @@ function orphanedConfirmationWhere(
 }
 
 /**
- * Re-runs one confirmation. True when it refused a trial: the same commit
- * cancelled it and marked its payment for the auto-refund sweep.
+ * Re-runs one confirmation, moving an unpaid trial to SCHEDULED with it. True
+ * when it refused a trial: the same commit cancelled it and marked its payment
+ * for the auto-refund sweep.
  */
 async function redriveConfirmation(
   payment: { id: string; userId: string },
@@ -79,12 +88,34 @@ async function redriveConfirmation(
   const { trialClosed } = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        const now = new Date();
+        const trial = await tx.trial.findUnique({
+          where: { appointmentId },
+          select: { id: true, status: true, paymentDueAt: true },
+        });
+        const unpaidTrial =
+          trial?.status === TrialStatus.AWAITING_PAYMENT ? trial : null;
         const result = await confirmExistingAppointment(
           tx,
           appointmentId,
           payment.userId,
-          opts,
+          {
+            now,
+            // A lapsed trial's time is on sale again, so it yields to a live hold.
+            holdExpired:
+              opts?.holdExpired === true ||
+              (!!unpaidTrial?.paymentDueAt && unpaidTrial.paymentDueAt < now),
+          },
         );
+        const booked =
+          !result.capturedAfterTerminal && !result.doubleBookingBlocked;
+        if (unpaidTrial && booked) {
+          await scheduleTrialAtCapture(tx, {
+            trialId: unpaidTrial.id,
+            appointmentId,
+            paymentId: payment.id,
+          });
+        }
         if (result.trialClosed) {
           await tx.payment.updateMany({
             where: {
@@ -232,6 +263,8 @@ export interface OrphanedPaymentHealResult {
   success: boolean;
   scanned: number;
   linked: number;
+  /** A trial the re-check refused: cancelled, its payment marked for refund. */
+  trialsRefused: number;
   refunded: number;
   escrowed: number;
   nonGatewaySkipped: number;
@@ -361,6 +394,7 @@ async function reconcileOrphanedPaymentsUnlocked(
     success: true,
     scanned: 0,
     linked: 0,
+    trialsRefused: 0,
     refunded: 0,
     escrowed: 0,
     nonGatewaySkipped: 0,
@@ -434,6 +468,7 @@ async function reconcileOrphanedPaymentsUnlocked(
   const orphanExtra = {
     scanned: result.scanned,
     linked: result.linked,
+    trialsRefused: result.trialsRefused,
     refunded: result.refunded,
     escrowed: result.escrowed,
     nonGatewaySkipped: result.nonGatewaySkipped,
@@ -473,6 +508,7 @@ async function reconcileOrphanedPaymentsUnlocked(
   result.success = result.stillFailing === 0;
   console.log(
     `orphan payments: scanned=${result.scanned} linked=${result.linked} ` +
+      `trialsRefused=${result.trialsRefused} ` +
       `refunded=${result.refunded} escrowed=${result.escrowed} ` +
       `nonGateway=${result.nonGatewaySkipped} topup=${result.topupSkipped} ` +
       `failing=${result.stillFailing}`,
@@ -507,6 +543,7 @@ async function healOneOrphan(
   });
   if (candidates.length === 1) {
     const appointmentId = candidates[0].id;
+    let refused = false;
     const won = await claimAndNotifyOnce({
       claim: () =>
         prisma.payment.updateMany({
@@ -518,12 +555,13 @@ async function healOneOrphan(
           data: { appointmentId },
         }),
       notify: async () => {
-        await redriveConfirmation(payment, appointmentId);
+        refused = await redriveConfirmation(payment, appointmentId);
       },
     });
     // A lost claim means another runner linked it; never fall through to a
     // refund on a row we did not win.
-    if (won) result.linked += 1;
+    if (won && refused) result.trialsRefused += 1;
+    else if (won) result.linked += 1;
     return;
   }
   if (candidates.length > 1) return;

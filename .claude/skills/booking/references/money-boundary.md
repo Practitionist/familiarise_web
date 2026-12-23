@@ -411,7 +411,13 @@ released (`closeTrialAtCapture`), both parties get the `trial-session-cancelled`
 notice, and the payment is refunded in full once through the double-booking
 marker. The orphan-confirmation sweep closes a refused trial the same way and
 leaves the refund to `retry-auto-refunds`; it never re-drives a payment that
-already carries a refund marker.
+already carries a refund marker. A trial a sweep does confirm moves to
+`SCHEDULED` in the same commit (`scheduleTrialAtCapture`).
+
+**A wrong-amount capture frees the time it held.** The commit that marks it for
+refund releases a consultation's, mentorship's or trial's unpaid hold
+(`releaseRefusedHold`). A webinar or class payment points at the shared event
+appointment, so nothing there is released.
 
 **A trial converts only when the plan is paid.** `convertCompletedTrial`
 (`lib/trials/conversion.ts`) moves the consultee's COMPLETED trial with the same

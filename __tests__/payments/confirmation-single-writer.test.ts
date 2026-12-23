@@ -574,7 +574,7 @@ describe("paid trial capture", () => {
   });
 
   it("schedules the trial only after the overlap re-check let it through", () => {
-    expect(arm).not.toContain("to: TrialStatus.SCHEDULED");
+    expect(arm).not.toContain("scheduleTrialAtCapture(");
     const [, afterConfirm] = handlers.split(
       "const confirmResult = await confirmExistingAppointment(",
     );
@@ -582,9 +582,8 @@ describe("paid trial capture", () => {
       .split("if (blocked) {")[1]
       .split("await createEarningsFromPayment(")[0]
       .split(/\} else \{\s+\/\//);
-    expect(blockedArm).not.toContain("to: TrialStatus.SCHEDULED");
-    expect(bookedArm).toContain("to: TrialStatus.SCHEDULED");
-    expect(bookedArm).toContain("fromIn: [TrialStatus.AWAITING_PAYMENT]");
+    expect(blockedArm).not.toContain("scheduleTrialAtCapture(");
+    expect(bookedArm).toContain("scheduleTrialAtCapture(");
   });
 
   it("answers captured_after_release when the trial no longer awaits payment (a CANCELLED trial)", () => {

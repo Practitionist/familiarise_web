@@ -27,6 +27,8 @@ jest.mock("../../lib/novu/outbox", () => ({
 const mockPaymentFindMany = jest.fn();
 const mockPaymentUpdateMany = jest.fn();
 const mockTxPaymentUpdateMany = jest.fn();
+const mockTrialFindUnique = jest.fn();
+const mockScheduleTrial = jest.fn();
 const mockAppointmentFindMany = jest.fn();
 const mockWalletTopUpFindUnique = jest.fn();
 const mockSystemEventFindFirst = jest.fn();
@@ -53,6 +55,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     $transaction: jest.fn((fn: (tx: unknown) => unknown) =>
       fn({
+        trial: { findUnique: (...a: unknown[]) => mockTrialFindUnique(...a) },
         payment: {
           updateMany: (...a: unknown[]) => mockTxPaymentUpdateMany(...a),
         },
@@ -63,6 +66,7 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("../../lib/payments/webhooks/handlers", () => ({
   confirmExistingAppointment: (...a: unknown[]) =>
     mockConfirmExistingAppointment(...a),
+  scheduleTrialAtCapture: (...a: unknown[]) => mockScheduleTrial(...a),
 }));
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
@@ -92,6 +96,7 @@ beforeEach(() => {
   mockAppointmentFindMany.mockResolvedValue([]);
   mockWalletTopUpFindUnique.mockResolvedValue(null);
   mockSystemEventFindFirst.mockResolvedValue(null);
+  mockTrialFindUnique.mockResolvedValue(null);
   mockConfirmExistingAppointment.mockResolvedValue({
     capturedAfterTerminal: false,
   });
@@ -132,6 +137,31 @@ describe("orphan auto-heal", () => {
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
+  it("schedules the unpaid trial it confirmed, yielding to a live hold once its deadline passed", async () => {
+    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
+    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
+    mockTrialFindUnique.mockResolvedValue({
+      id: "trial_1",
+      status: "AWAITING_PAYMENT",
+      paymentDueAt: new Date(Date.now() - 60_000),
+    });
+
+    const r = await reconcileOrphanedPayments({ limit: 10 });
+
+    expect(mockConfirmExistingAppointment).toHaveBeenCalledWith(
+      expect.anything(),
+      "appt_1",
+      "user_1",
+      expect.objectContaining({ holdExpired: true }),
+    );
+    expect(mockScheduleTrial).toHaveBeenCalledWith(expect.anything(), {
+      trialId: "trial_1",
+      appointmentId: "appt_1",
+      paymentId: "pay_orphan_1",
+    });
+    expect(r.linked).toBe(1);
+  });
+
   it("marks a payment for refund in the commit that refused its trial", async () => {
     mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
     mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
@@ -141,8 +171,10 @@ describe("orphan auto-heal", () => {
       trialClosed: { notice: null },
     });
 
-    await reconcileOrphanedPayments({ limit: 10 });
+    const r = await reconcileOrphanedPayments({ limit: 10 });
 
+    // A refusal is not a heal.
+    expect(r).toMatchObject({ linked: 0, trialsRefused: 1 });
     expect(mockTxPaymentUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "pay_orphan_1" }),

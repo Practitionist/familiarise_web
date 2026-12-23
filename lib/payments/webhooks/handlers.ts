@@ -84,6 +84,7 @@ import {
   HOLD_RELEASED_NOTE,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   autoRefundPendingDescription,
+  notSettledElsewhereWhere,
   settledAutoRefundDescription,
   unreturnedCaptureWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
@@ -196,6 +197,8 @@ type PaymentSuccessTxResult =
       paymentId: string;
       gatewayAmountPaise: number;
       expectedAmount: number;
+      /** Both parties' cancelled notice when the refused booking was a trial. */
+      trialNotice: StagedNotificationBundle | null;
     }
   | {
       outcome: "captured_after_release";
@@ -746,6 +749,7 @@ export async function handlePaymentSuccess(
               );
               return null; // Signal: nothing to do, skip Phase 2
             }
+            let trialNotice: StagedNotificationBundle | null = null;
             const stamped = await tx.payment.updateMany({
               where: { id: payment.id, paymentStatus: PaymentStatus.PENDING },
               data: {
@@ -768,6 +772,7 @@ export async function handlePaymentSuccess(
               });
             } else {
               await parkCapture();
+              trialNotice = await releaseRefusedHold(tx, payment);
             }
             console.error(
               JSON.stringify({
@@ -788,6 +793,7 @@ export async function handlePaymentSuccess(
               paymentId: payment.id,
               gatewayAmountPaise,
               expectedAmount: payment.amountPaise,
+              trialNotice,
             };
           }
 
@@ -1197,17 +1203,10 @@ export async function handlePaymentSuccess(
           } else {
             // After the re-check, so a blocked trial never reads as scheduled in its history.
             if (metadata.trialId && trialAwaitsPayment) {
-              await transitionTrial(tx, {
-                reason: "payment captured",
+              await scheduleTrialAtCapture(tx, {
+                trialId: metadata.trialId,
                 appointmentId: appointment.id,
-                where: { id: metadata.trialId },
-                to: TrialStatus.SCHEDULED,
-                fromIn: [TrialStatus.AWAITING_PAYMENT],
-                data: {
-                  paymentId: payment.id,
-                  pendingPaymentUrl: null,
-                  paymentDueAt: null,
-                },
+                paymentId: payment.id,
               });
             }
             // Outside the savepoint: the booking confirms even when earnings
@@ -1456,6 +1455,12 @@ export async function handlePaymentSuccess(
   }
 
   if (txResult.outcome === "amount_mismatch") {
+    if (txResult.trialNotice) {
+      await flushNotificationsAfter(
+        txResult.trialNotice,
+        "capture.trial-cancelled",
+      );
+    }
     const refundablePaise = Math.min(
       txResult.gatewayAmountPaise,
       txResult.expectedAmount,
@@ -3203,6 +3208,72 @@ async function stageStartedBeforePaymentNotice(
   }
 }
 
+/** The unpaid trial a payment has just confirmed: SCHEDULED, bound to that payment. */
+export async function scheduleTrialAtCapture(
+  tx: Tx,
+  args: { trialId: string; appointmentId: string; paymentId: string },
+): Promise<void> {
+  await transitionTrial(tx, {
+    reason: "payment captured",
+    appointmentId: args.appointmentId,
+    where: { id: args.trialId },
+    to: TrialStatus.SCHEDULED,
+    fromIn: [TrialStatus.AWAITING_PAYMENT],
+    data: {
+      paymentId: args.paymentId,
+      pendingPaymentUrl: null,
+      paymentDueAt: null,
+    },
+  });
+}
+
+/**
+ * Frees the unpaid hold of a one-to-one booking whose capture is refused for
+ * its amount, and answers a trial's notice. An event's sessions are shared by
+ * every seat, and a booking another payment has bought is kept.
+ */
+async function releaseRefusedHold(
+  tx: Tx,
+  payment: { id: string; appointmentId: string | null },
+): Promise<StagedNotificationBundle | null> {
+  if (!payment.appointmentId) return null;
+  const booking = await tx.appointment.findUnique({
+    where: { id: payment.appointmentId },
+    select: {
+      id: true,
+      appointmentType: true,
+      trial: { select: { id: true, status: true } },
+      payments: {
+        where: {
+          id: { not: payment.id },
+          paymentStatus: PaymentStatus.SUCCEEDED,
+          AND: [notSettledElsewhereWhere],
+        },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+  if (
+    !booking ||
+    !ONE_TO_ONE_TYPES.has(booking.appointmentType) ||
+    booking.payments.length > 0
+  ) {
+    return null;
+  }
+  if (!booking.trial) {
+    await cleanupFailedPaymentAppointment(tx, booking.id);
+    return null;
+  }
+  if (booking.trial.status !== TrialStatus.AWAITING_PAYMENT) return null;
+  const { notice } = await closeTrialAtCapture(tx, {
+    trialId: booking.trial.id,
+    appointmentId: booking.id,
+    reason: "paid amount did not match",
+  });
+  return notice;
+}
+
 /** A trial its own capture ended; `notice` is null when it had already ended or staging failed. */
 export interface TrialClosedAtCapture {
   notice: StagedNotificationBundle | null;
@@ -3238,8 +3309,8 @@ async function closeTrialAtCapture(
 
 /**
  * Both parties hear that a paid trial was cancelled by its own capture: its
- * session had started, or its time was taken (the trial templates carry no
- * reason line); null when staging failed.
+ * session had started, its time was taken or the amount was wrong (the trial
+ * templates carry no reason line); null when staging failed.
  */
 async function stageTrialCaptureCancelledNotice(
   tx: Tx,

@@ -60,7 +60,10 @@ jest.mock("../../../lib/payments/operations/refund", () => {
 });
 
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
-import { reconcileOrphanedConfirmations } from "../../../scripts/payments/reconcile-orphaned-confirmations";
+import {
+  reconcileOrphanedConfirmations,
+  reconcileOrphanedPayments,
+} from "../../../scripts/payments/reconcile-orphaned-confirmations";
 
 type Held = Awaited<ReturnType<typeof seedPaidTrialHold>>;
 
@@ -106,7 +109,10 @@ const readTrial = (held: Held) =>
   });
 
 /** The trial ended in the capture's commit and nothing was sold. */
-async function expectCancelledAndOwed(held: Held) {
+async function expectCancelledAndOwed(
+  held: Held,
+  marker = /^Auto-refund pending: double-book/,
+) {
   const trial = await readTrial(held);
   expect(trial).toMatchObject({
     status: "CANCELLED",
@@ -126,7 +132,7 @@ async function expectCancelledAndOwed(held: Held) {
   expect(trial.appointment?.payments).toEqual([
     expect.objectContaining({
       paymentStatus: "SUCCEEDED",
-      description: expect.stringMatching(/^Auto-refund pending: double-book/),
+      description: expect.stringMatching(marker),
     }),
   ]);
   expect(
@@ -249,6 +255,43 @@ describe("a paid trial's capture re-checks its time", () => {
     expect(refundPayment).toHaveBeenCalledTimes(1);
   });
 
+  it("cancels a trial whose overlap only the database refuses", async () => {
+    const expert = await seedHost();
+    const held = await seedTrialHold(expert);
+    // The re-check finds a rival by its live seats; with none, only the constraint sees the session.
+    await seedOneToOne(
+      "consultation",
+      expert,
+      await seedConsultee(),
+      windowOf(held),
+      {
+        status: "APPROVED",
+        isTentative: false,
+        participantStatus: "CANCELLED",
+      },
+    );
+
+    await capture(held);
+
+    await expectCancelledAndOwed(held, /occurrence_no_confirmed_overlap/);
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a trial paid the wrong amount and frees its time", async () => {
+    const host = await seedHost();
+    const held = await seedTrialHold(host);
+
+    await handlePaymentSuccess(
+      held.payment.paymentIntent,
+      { appointmentType: "TRIAL", userId: held.buyer.userId },
+      19_900,
+    );
+
+    await expectCancelledAndOwed(held, /^Auto-refund pending: capture amount/);
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+    expect((await pickSameTime(host, held)).status).toBe("AWAITING_PAYMENT");
+  });
+
   it("books a trial whose time is still its own", async () => {
     const expert = await seedHost();
     const held = await seedTrialHold(expert);
@@ -329,5 +372,52 @@ describe("an unpaid trial past its pay deadline", () => {
 
     expect(refused).toBeInstanceOf(TrialTimeRefusedError);
     expect((refused as TrialTimeRefusedError).code).toBe("SLOT_TAKEN");
+  });
+});
+
+describe("a captured payment that lost its booking link", () => {
+  /** The money was taken two hours ago and the payment points at no booking. */
+  async function orphan(held: Held) {
+    await prisma.payment.update({
+      where: { id: held.payment.id },
+      data: {
+        paymentStatus: "SUCCEEDED",
+        appointmentId: null,
+        createdAt: new Date(Date.now() - 2 * HOUR_MS),
+      },
+    });
+  }
+
+  it("is healed onto its unpaid trial, which becomes SCHEDULED and paid", async () => {
+    const held = await seedTrialHold(await seedHost());
+    await orphan(held);
+
+    await reconcileOrphanedPayments();
+
+    expect(await readTrial(held)).toMatchObject({
+      status: "SCHEDULED",
+      paymentId: held.payment.id,
+      paymentDueAt: null,
+      appointment: {
+        occurrences: [expect.objectContaining({ isTentative: false })],
+      },
+    });
+  });
+
+  it("is refunded when the lapsed trial's time is another buyer's live hold", async () => {
+    const host = await seedHost();
+    const held = await seedTrialHold(host);
+    await lapse(held);
+    await orphan(held);
+    const next = await pickSameTime(host, held);
+
+    await reconcileOrphanedPayments();
+
+    await expectCancelledAndOwed(held);
+    expect(
+      await prisma.appointmentOccurrence.count({
+        where: { appointmentId: next.appointmentId, deletedAt: null },
+      }),
+    ).toBe(1);
   });
 });
