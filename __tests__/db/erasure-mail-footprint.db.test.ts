@@ -24,6 +24,11 @@ function message(to: string) {
   };
 }
 
+/** A stored one-click header names the address, as a newsletter message's does. */
+const unsubscribeHeaders = (to: string) => ({
+  "List-Unsubscribe": `<https://familiarise.test/api/newsletter/unsubscribe?email=${encodeURIComponent(to)}&token=t>`,
+});
+
 function queuedEmail(data: {
   recipient: string;
   status: "PENDING" | "RETRY" | "SENT" | "DEAD_LETTER";
@@ -38,6 +43,7 @@ function queuedEmail(data: {
       subject: `For ${data.recipient}`,
       htmlBody: `<p>${data.recipient}</p>`,
       textBody: data.recipient,
+      headers: unsubscribeHeaders(data.recipient),
       emailType: "DB_TIER_TEST",
       ...data,
     },
@@ -225,6 +231,7 @@ describe("erasure mailing footprint", () => {
         htmlBody: true,
         textBody: true,
         replyTo: true,
+        headers: true,
       },
     });
     const row = (id: string) => emails.find((e) => e.id === id);
@@ -248,6 +255,9 @@ describe("erasure mailing footprint", () => {
         textBody: null,
       });
     }
+    for (const id of [byUser.id, byAddress.id, sent.id, dead.id, contact.id]) {
+      expect(row(id)?.headers).toBeNull();
+    }
     expect(row(sent.id)).toMatchObject({ entityRef: marker, status: "SENT" });
     expect(row(dead.id)).toMatchObject({
       status: "DEAD_LETTER",
@@ -266,6 +276,7 @@ describe("erasure mailing footprint", () => {
       recipient: other,
       status: "PENDING",
       htmlBody: `<p>${other}</p>`,
+      headers: unsubscribeHeaders(other),
     });
 
     const batches = await prisma.emailBatchOutbox.findMany({

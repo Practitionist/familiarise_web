@@ -4702,7 +4702,7 @@ enum CampaignRecipientStatus {
   SENT
   SKIPPED
   FAILED
-  /// The provider may have accepted it, but too long ago to resend safely; staff review it.
+  /// The provider may have delivered it: too long ago to resend, or refused under a used key. Never resent; staff review it.
   UNCONFIRMED
 }
 
@@ -8454,6 +8454,10 @@ model EmailOutbox {
   deliveryCategory NotificationCategory?
   /// Set once, immediately before the first provider call; anchors the idempotency window.
   firstAttemptAt   DateTime?             @db.Timestamptz(3)
+  /// The headers sent to Resend, replayed as stored; cleared with the bodies.
+  headers          Json?
+  /// The Resend tags sent with the message, replayed as stored.
+  tags             Json?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)

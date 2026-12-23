@@ -3,6 +3,7 @@ import {
   Resend,
   type CreateEmailRequestOptions,
   type CreateEmailResponse,
+  type Tag,
 } from "resend";
 import type { EmailSuppressionReason, Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
@@ -25,7 +26,7 @@ import {
   type EmailDeliveryPolicy,
 } from "./delivery-policy";
 import { idempotencyKeyFor } from "./idempotency";
-import { RENDER_FAILED } from "./replay-policy";
+import { IDEMPOTENCY_MISMATCH, RENDER_FAILED } from "./replay-policy";
 import {
   createRunReport,
   type RunReport,
@@ -68,9 +69,10 @@ import {
   logHeld,
   recipientsOf,
 } from "./delivery-guard";
+import { wireRequestOf, type WireRequest } from "./wire-request";
 
-// #474 — the already-RENDERED message a sender handed to Resend. We persist
-// THIS verbatim (not the sender args) so retry is a re-send, not a re-render.
+// The rendered message a sender hands over; its row keeps it, so a retry
+// re-sends rather than re-renders.
 export interface RenderedEmail {
   from: string;
   to: string;
@@ -78,9 +80,9 @@ export interface RenderedEmail {
   html: string;
   text?: string;
   replyTo?: string;
-  // #1653 — List-Unsubscribe and friends. Sent inline only: the row does not
-  // persist them, so the relay's resend of a staged row carries none.
+  /** Sent with the message and stored on its row, so every resend carries them. */
   headers?: Record<string, string>;
+  tags?: Tag[];
   /** Stored on the row and rechecked before every send; never sent to Resend. */
   deliveryPolicy?: EmailDeliveryPolicy;
 }
@@ -170,6 +172,12 @@ function withReplyTo(message: RenderedEmail): RenderedEmail {
   return { ...message, replyTo: message.replyTo ?? supportEmail() };
 }
 
+/** The headers and tags of the request a row sends; absent ones stay null. */
+function storedRequestColumns(payload: RenderedEmail) {
+  const { headers, tags } = wireRequestOf(payload);
+  return { headers, tags };
+}
+
 /** The bodies the outbox row keeps; a live code or link never reaches the table. */
 function storedBodies(
   message: RenderedEmail,
@@ -204,6 +212,7 @@ export async function recordFailedEmail(
         replyTo: payload.replyTo ?? null,
         subject: payload.subject,
         ...storedBodies(payload, emailType),
+        ...storedRequestColumns(payload),
         ...deliveryColumns(payload.deliveryPolicy),
         emailType,
         status: "PENDING",
@@ -311,6 +320,7 @@ function stagedRowData(
     replyTo: payload.replyTo ?? null,
     subject: payload.subject,
     ...storedBodies(payload, emailType),
+    ...storedRequestColumns(payload),
     ...deliveryColumns(payload.deliveryPolicy),
     emailType,
     status: refusal ? ("DEAD_LETTER" as const) : ("PENDING" as const),
@@ -545,7 +555,7 @@ function retryWaitMs(
 
 async function sendOnce(
   client: Resend,
-  wirePayload: Omit<RenderedEmail, "deliveryPolicy">,
+  request: WireRequest,
   idempotencyKey: string,
   budgetMs: number,
 ): Promise<SendOutcome> {
@@ -555,7 +565,7 @@ async function sendOnce(
   try {
     // The SDK's post() spreads these options into fetch, so the signal really
     // aborts a slow call; its option type just does not declare it.
-    const data = await client.emails.send(wirePayload, {
+    const data = await client.emails.send(request, {
       idempotencyKey,
       signal,
     } as CreateEmailRequestOptions);
@@ -711,8 +721,8 @@ async function sendWithRetry(
 ): Promise<{ outcome: SendOutcome; refused: DeliverResult | null }> {
   const { client, staged, payload, emailType, idempotencyKey, budgetMs } =
     target;
-  const { deliveryPolicy: _policy, ...wirePayload } = payload;
-  const first = await sendOnce(client, wirePayload, idempotencyKey, budgetMs);
+  const request = wireRequestOf(payload);
+  const first = await sendOnce(client, request, idempotencyKey, budgetMs);
   if (first.ok || !retriesCredential(emailType, first)) {
     return { outcome: first, refused: null };
   }
@@ -750,7 +760,7 @@ async function sendWithRetry(
     };
   }
   // The same key: a first attempt Resend did accept is not a second email.
-  const second = await sendOnce(client, wirePayload, idempotencyKey, budgetMs);
+  const second = await sendOnce(client, request, idempotencyKey, budgetMs);
   if (second.ok) return { outcome: second, refused: null };
   return {
     outcome: {
@@ -925,6 +935,14 @@ async function settleFailedSend(
   const { kind } = outcome;
   if (!staged) {
     await recordFailedEmail(payload, emailType, outcome.error);
+    return false;
+  }
+  // Resend holds an earlier request under this key, so the message may have been delivered.
+  if (kind === "idempotency_mismatch") {
+    await settleRow(staged, emailType, {
+      status: "DEAD_LETTER",
+      lastError: `${IDEMPOTENCY_MISMATCH}: ${errorText(outcome.error)}`,
+    });
     return false;
   }
   await settleRow(staged, emailType, {
