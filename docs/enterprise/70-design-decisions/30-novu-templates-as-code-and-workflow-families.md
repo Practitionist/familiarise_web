@@ -46,6 +46,8 @@ The owner asked whether notifications should be decoupled behind a broker. They 
 
 On 2026-11-06 the maintenance events (`maintenance-scheduled`, `maintenance-started`, `maintenance-ended`) were deleted, so the `platform` family carries only `general-announcement` and `compliance-deadline-alert`, and the event count is 94 (`EVENT_FAMILY` in `lib/novu/templates/families.ts`). Decision 4 above is unchanged: families are always on, read-only and condition-free; the one-time reset of stray native mutes ran before the first read-only sync (Production on 2026-11-08, with 0 mutes found) and its script is deleted. See [the decision record](../../decisions/2026-11-06-notification-single-preference-owner.md).
 
+A family is the unit of opt-out, not of delivery: several families may share one Novu workflow (`WIRE_WORKFLOWS`), and `appointment` and `mentorship` are delivered by the workflow `subscription`, tagged with both categories, because Novu's Free plan refuses a new workflow but still updates a live one. The sync deletes only the workflows a run names. The plan's limits are in the [Novu billing reference](../../../.claude/skills/billing-guardrails/references/novu.md), and the procedure in [How the Novu templates reach Novu](../../notifications/07-template-sync.md).
+
 ## Relations
 
 Supersedes the hand-maintained sections of `docs/notifications/03-novu-template-specs.md` and the manual steps of `docs/enterprise/50-operations/10-novu-console-conditions.md`. Closes the console halves of #1604, #1511, #1085 and #1055. Builds on ADR 23 (notification scope) and ADR 27 (state-as-outbox).
