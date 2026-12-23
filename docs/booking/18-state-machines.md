@@ -102,6 +102,8 @@ Special sets:
 | **COMPLETED** |                                                                    | ✓                               |           |           |
 | **CANCELLED** | ✓ (a draft with placed sessions is cancellable)                    | ✓                               |           |           |
 
+A class that moves to `CANCELLED` takes its extra sessions still ahead with it: `transitionClassEvent` moves each from `SCHEDULED` to `CANCELLED` in the same transaction, with a history row. A class that moves to `COMPLETED` leaves them alone.
+
 A published event stays `SCHEDULED` while its sessions run, and the auto-complete pass moves it to `COMPLETED` once every placed session ended more than an hour ago. A class has one more condition: every sold session is placed (counted by ordinal; a host-cancelled session counts as answered for), or its scheduling period has ended. `classIsFinished` (`lib/booking/class-completion.ts`) checks it inside the completing transaction, after the status compare-and-set, and a class between batches stays `SCHEDULED`.
 
 DRAFT keeps its status through allocation (B2/#1060): "add a session, then

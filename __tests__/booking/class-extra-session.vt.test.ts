@@ -7,6 +7,8 @@
  * it starts: who and what is refused, whose calendars hold it, who is told, and
  * that no money, strike or make-up comes of it.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildWorld,
@@ -140,6 +142,7 @@ describe("adding an extra session", () => {
         toStatus: "SCHEDULED",
         actorUserId: HOST.userId,
         appointmentId: "extra-1",
+        reason: "extra-session-added",
       }),
     ]);
     expect(notifyAppointmentBooked).toHaveBeenCalledTimes(1);
@@ -367,6 +370,21 @@ describe("whose calendars hold an extra still ahead", () => {
       ["asha", "CONFIRMED"],
       ["ben", "CONFIRMED"],
     ]);
+  });
+
+  // Each door that confirms or ends a sold class seat, with how many places in it do.
+  it.each([
+    ["lib/payments/webhooks/handlers.ts", 1],
+    ["lib/payments/checkout/commit/payment-row.ts", 1],
+    ["lib/payments/operations/refund-seat.ts", 1],
+    ["lib/payments/operations/booking-refund.ts", 2],
+    ["lib/booking/seat-leave.ts", 1],
+    ["lib/booking/conduct-removal.ts", 1],
+    ["lib/booking/dispute-freeze.ts", 1],
+    ["lib/moderation/cancel-user-engagements.ts", 1],
+  ])("%s keeps the copies in line in its own transaction", (file, places) => {
+    const source = readFileSync(join(process.cwd(), file), "utf8");
+    expect(source.match(/await syncExtraSeats\(\s*tx,/g)).toHaveLength(places);
   });
 
   it("leaves a started extra as it was, and reads once for a class with none ahead", async () => {
