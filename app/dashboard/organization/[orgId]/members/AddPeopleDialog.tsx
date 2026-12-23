@@ -134,8 +134,9 @@ export function AddPeopleDialog({
               description: `This organization reached its daily limit for invitation emails. Copy ${email.trim()}'s invite link under Invitations, or send it again later.`,
             }
           : {
-              title: "Invitation sent",
-              description: `${email.trim()} joins when they accept the emailed invitation.`,
+              // The answer comes before the mail provider's, so it promises no delivery.
+              title: "Invitation created",
+              description: `We're emailing it to ${email.trim()}. The list under Invitations shows whether the email went out; you can send it again or copy the link there.`,
             },
       );
       setOpen(false);

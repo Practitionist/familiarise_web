@@ -39,6 +39,7 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
+    refundOwedPaise: p.refundOwedPaise,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
     currency: SETTLEMENT_CURRENCY,

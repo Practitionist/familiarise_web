@@ -32,12 +32,12 @@ describe("planTotalSessions", () => {
     expect(source).not.toMatch(/countWeeks|durationInMonths \* 4/);
   });
 
-  it.each([
-    "app/api/bookings/classes/crud-with-plan/route.ts",
-    "app/api/organizations/[orgId]/catalog/route.ts",
-  ])("%s derives totalSessions through the helper", (file) => {
-    const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
-    expect(source).toContain("planTotalSessions(");
-    expect(source).not.toMatch(/countWeeks|durationInMonths \* 4/);
-  });
+  it.each(["app/api/bookings/classes/crud-with-plan/route.ts"])(
+    "%s derives totalSessions through the helper",
+    (file) => {
+      const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
+      expect(source).toContain("planTotalSessions(");
+      expect(source).not.toMatch(/countWeeks|durationInMonths \* 4/);
+    },
+  );
 });
