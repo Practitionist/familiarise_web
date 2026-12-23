@@ -88,12 +88,12 @@ graph TB
     STAFF --> LEARNER
 ```
 
-| Role           | Who They Are                       | What They Can Do                                                                 |
-| -------------- | ---------------------------------- | -------------------------------------------------------------------------------- |
-| **Learner**  | A client/learner seeking expertise | Browse experts, book sessions, join video calls, leave reviews, manage referrals |
-| **Expert** | A professional offering expertise  | Create services, set availability, conduct sessions, earn money, manage payouts  |
-| **Staff**      | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets                  |
-| **Admin**      | Platform owner/super admin         | Everything staff can do + configuration, maintenance mode, tax, system jobs      |
+| Role        | Who They Are                       | What They Can Do                                                                 |
+| ----------- | ---------------------------------- | -------------------------------------------------------------------------------- |
+| **Learner** | A client/learner seeking expertise | Browse experts, book sessions, join video calls, leave reviews, manage referrals |
+| **Expert**  | A professional offering expertise  | Create services, set availability, conduct sessions, earn money, manage payouts  |
+| **Staff**   | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets                  |
+| **Admin**   | Platform owner/super admin         | Everything staff can do + configuration, maintenance mode, tax, system jobs      |
 
 ## The 4 Service Types
 
@@ -101,23 +101,23 @@ graph TB
 graph LR
     subgraph "Service Types"
         C["1:1 Consultation<br/>Single session<br/>One expert + one learner<br/>30-120 minutes"]
-        S["Subscription<br/>Recurring monthly<br/>N calls per week<br/>MRR for experts"]
+        S["Mentorship<br/>Recurring monthly<br/>N calls per week<br/>MRR for experts"]
         W["Webinar<br/>One-to-many broadcast<br/>Up to 100+ participants<br/>Single event"]
         CL["Class<br/>Multi-week cohort<br/>Structured curriculum<br/>4-16 week programs"]
     end
 ```
 
-| Feature              | Consultation               | Mentorship          | Webinar                    | Class                     |
-| -------------------- | -------------------------- | --------------------- | -------------------------- | ------------------------- |
-| **Format**           | 1-on-1                     | 1-on-1 recurring      | 1-to-many                  | Group, multi-session      |
-| **Duration**         | Single session             | Monthly (1-12 months) | Single event               | 4-16 weeks                |
+| Feature              | Consultation         | Mentorship            | Webinar                    | Class                     |
+| -------------------- | -------------------- | --------------------- | -------------------------- | ------------------------- |
+| **Format**           | 1-on-1               | 1-on-1 recurring      | 1-to-many                  | Group, multi-session      |
+| **Duration**         | Single session       | Monthly (1-12 months) | Single event               | 4-16 weeks                |
 | **Participants**     | 2 (expert + learner) | 2                     | Up to 100+                 | Up to N (configurable)    |
-| **Pricing**          | Per session                | Monthly mentorship  | Per attendee               | Per enrollment            |
-| **Trial**            | No                         | Yes (30 or 60 min)    | No                         | No                        |
-| **Collaborators**    | No                         | No                    | Yes (co-hosts, moderators) | Yes (co-instructors, TAs) |
-| **Recording**        | Optional                   | Optional              | Optional                   | Optional                  |
-| **Materials**        | Yes                        | Yes + curriculum      | Yes                        | Yes + curriculum          |
-| **Request Approval** | Yes                        | Yes                   | No (direct checkout)       | No (direct checkout)      |
+| **Pricing**          | Per session          | Monthly mentorship    | Per attendee               | Per enrollment            |
+| **Trial**            | No                   | Yes (30 or 60 min)    | No                         | No                        |
+| **Collaborators**    | No                   | No                    | Yes (co-hosts, moderators) | Yes (co-instructors, TAs) |
+| **Recording**        | Optional             | Optional              | Optional                   | Optional                  |
+| **Materials**        | Yes                  | Yes + curriculum      | Yes                        | Yes + curriculum          |
+| **Request Approval** | Yes                  | Yes                   | No (direct checkout)       | No (direct checkout)      |
 
 ---
 
@@ -299,7 +299,7 @@ graph TD
 graph TD
     A[Go to Planner] --> B{Choose Service Type}
     B -->|1:1| C[Create Consultation Plan<br/>Title, description, price,<br/>duration, topics]
-    B -->|Recurring| D[Create Subscription Plan<br/>Monthly price, calls/week,<br/>session duration, trial option]
+    B -->|Recurring| D[Create Mentorship Plan<br/>Monthly price, calls/week,<br/>session duration, trial option]
     B -->|Group Live| E[Create Webinar<br/>Title, date, max participants,<br/>price, collaborators]
     B -->|Multi-week| F[Create Class<br/>Duration in months, meetings/week,<br/>curriculum, collaborators]
 
@@ -819,8 +819,8 @@ graph TD
 
 ### Payment Gateways
 
-| Gateway      | Region        | Payment Methods                              | When Used                       |
-| ------------ | ------------- | -------------------------------------------- | ------------------------------- |
+| Gateway      | Region        | Payment Methods                              | When Used                     |
+| ------------ | ------------- | -------------------------------------------- | ----------------------------- |
 | **Razorpay** | India         | UPI, debit/credit cards, netbanking, wallets | Indian learners paying in INR |
 | **Stripe**   | International | Credit/debit cards, ACH, SEPA                | Non-Indian learners           |
 
@@ -921,11 +921,11 @@ stateDiagram-v2
 
 | Line Item                                 | Amount   |
 | ----------------------------------------- | -------- |
-| Learner pays                            | ₹1,000   |
+| Learner pays                              | ₹1,000   |
 | Platform commission (10-20%)              | ₹100-200 |
-| Expert gross earnings                 | ₹800-900 |
+| Expert gross earnings                     | ₹800-900 |
 | TDS deduction (10% with PAN, 20% without) | ₹80-180  |
-| Net payout to expert                  | ₹720-820 |
+| Net payout to expert                      | ₹720-820 |
 
 ### Payout Process
 
@@ -1140,8 +1140,8 @@ These pages are accessible without logging in:
 | Page             | URL                                     | Purpose                                                  |
 | ---------------- | --------------------------------------- | -------------------------------------------------------- |
 | Landing page     | `/`                                     | Homepage with hero, features, experts, testimonials, FAQ |
-| Expert directory | `/explore/experts`                      | Browse all experts                                   |
-| Expert profile   | `/explore/experts/[id]`                 | View individual expert                               |
+| Expert directory | `/explore/experts`                      | Browse all experts                                       |
+| Expert profile   | `/explore/experts/[id]`                 | View individual expert                                   |
 | Programs         | `/explore/programs`                     | Browse webinars and classes                              |
 | Webinar detail   | `/explore/programs/plans/webinars/[id]` | View webinar details                                     |
 | Class detail     | `/explore/programs/plans/classes/[id]`  | View class details                                       |
@@ -1429,14 +1429,14 @@ erDiagram
 | **Payment**              | PENDING → SUCCEEDED / FAILED / EXPIRED                                            | Payment processing lifecycle              |
 | **Refund**               | PENDING → SUCCEEDED / FAILED / CANCELLED                                          | Refund processing                         |
 | **Dispute**              | NEEDS_RESPONSE → UNDER_REVIEW → WON / LOST / CHARGE_REFUNDED                      | Chargeback lifecycle                      |
-| **Earnings**             | PENDING → HELD → READY → PAID / REFUNDED                                          | Expert money lifecycle                |
+| **Earnings**             | PENDING → HELD → READY → PAID / REFUNDED                                          | Expert money lifecycle                    |
 | **Payout**               | PENDING → APPROVED → PROCESSING → COMPLETED / FAILED                              | Money transfer to bank                    |
 | **Request**              | PENDING → APPROVED → SCHEDULED → COMPLETED / REJECTED / CANCELLED / EXPIRED       | Booking request lifecycle                 |
 | **Trial**                | PENDING → SCHEDULED → COMPLETED → CONVERTED / CANCELLED / REJECTED                | Trial lifecycle                           |
 | **Window interest**      | WAITING → NOTIFIED → BOOKED / EXPIRED                                             | "Notify me if this time opens" (1:1 only) |
 | **Document Review**      | PENDING → IN_REVIEW → APPROVED / REJECTED / NEEDS_REVISION                        | Document review workflow                  |
 | **Recording**            | RECORDING → PROCESSING → READY → TRANSFERRING → AVAILABLE / FAILED / EXPIRED      | Recording storage lifecycle               |
-| **Profile Verification** | PENDING → APPROVED / REJECTED / NEEDS_INFO                                        | Expert verification                   |
+| **Profile Verification** | PENDING → APPROVED / REJECTED / NEEDS_INFO                                        | Expert verification                       |
 | **Moderation Report**    | PENDING → UNDER_REVIEW → DISMISSED / ACTION_TAKEN / ESCALATED                     | Content moderation                        |
 | **Support Ticket**       | OPEN → IN_PROGRESS → RESOLVED / CLOSED                                            | Support workflow                          |
 | **Collaborator**         | PENDING → ACCEPTED / DECLINED / EXPIRED / REMOVED; ACCEPTED → REMOVED / WITHDRAWN | Collaboration invitation                  |
@@ -1445,37 +1445,37 @@ erDiagram
 
 # Part 7: Glossary
 
-| Term                | Meaning                                                                                              |
-| ------------------- | ---------------------------------------------------------------------------------------------------- |
-| **GMV**             | Gross Merchandise Value — total value of all transactions on the platform                            |
-| **MAC**             | Monthly Active Experts — experts who complete at least 1 session per month                   |
-| **MRR**             | Monthly Recurring Revenue — revenue from subscriptions that recur each month                         |
-| **Commission**      | Platform fee (10-20% of each transaction)                                                            |
+| Term                | Meaning                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------ |
+| **GMV**             | Gross Merchandise Value — total value of all transactions on the platform                        |
+| **MAC**             | Monthly Active Experts — experts who complete at least 1 session per month                       |
+| **MRR**             | Monthly Recurring Revenue — revenue from subscriptions that recur each month                     |
+| **Commission**      | Platform fee (10-20% of each transaction)                                                        |
 | **TDS**             | Tax Deducted at Source — Indian tax law requiring 10% deduction on expert payouts (Section 194J) |
-| **PAN**             | Permanent Account Number — Indian tax ID required for TDS compliance                                 |
-| **GST**             | Goods and Services Tax — 18% tax on services in India                                                |
-| **UPI**             | Unified Payments Interface — instant payment system in India (0% gateway fee!)                       |
-| **Stream.io**       | Third-party service providing video calling and chat functionality                                   |
-| **Razorpay**        | Indian payment gateway (UPI, cards, netbanking)                                                      |
-| **Stripe**          | International payment gateway (cards, ACH, SEPA)                                                     |
-| **Supabase**        | Open-source Firebase alternative providing database (PostgreSQL) and file storage                    |
-| **BetterAuth**      | Authentication library used for login/signup                                                         |
-| **Novu**            | Notification infrastructure for in-app notifications                                                 |
-| **Resend**          | Email delivery service for transactional emails                                                      |
-| **Upstash Redis**   | Serverless Redis used for caching and rate limiting                                                  |
-| **Webhook**         | HTTP callback — payment gateways send these to confirm payment status                                |
-| **Cron Job**        | Scheduled task that runs periodically (e.g., every hour) to maintain platform health                 |
-| **Idempotency Key** | Unique identifier ensuring an operation only executes once (prevents double payments/payouts)        |
-| **Cold Storage**    | Recording storage in Cloudflare R2 until the retention deadline vs temporary Stream S3 (14 days)     |
-| **RBAC**            | Role-Based Access Control — different features visible based on user role                            |
-| **UTC**             | Coordinated Universal Time — all time slots stored in UTC, converted to local time for display       |
-| **Hold Period**     | Time between payment and payout eligibility (dispute protection window)                              |
-| **Learner**       | A user who books sessions (the buyer/client)                                                         |
-| **Expert**      | A user who provides sessions (the expert/seller)                                                     |
-| **Plan**            | A service offering created by an expert (has pricing, description, etc.)                          |
-| **Slot**            | A time window when an expert is available for booking                                             |
-| **Appointment**     | A confirmed booking between expert and learner                                                 |
-| **Payout Batch**    | A group of payouts processed together (usually monthly)                                              |
+| **PAN**             | Permanent Account Number — Indian tax ID required for TDS compliance                             |
+| **GST**             | Goods and Services Tax — 18% tax on services in India                                            |
+| **UPI**             | Unified Payments Interface — instant payment system in India (0% gateway fee!)                   |
+| **Stream.io**       | Third-party service providing video calling and chat functionality                               |
+| **Razorpay**        | Indian payment gateway (UPI, cards, netbanking)                                                  |
+| **Stripe**          | International payment gateway (cards, ACH, SEPA)                                                 |
+| **Supabase**        | Open-source Firebase alternative providing database (PostgreSQL) and file storage                |
+| **BetterAuth**      | Authentication library used for login/signup                                                     |
+| **Novu**            | Notification infrastructure for in-app notifications                                             |
+| **Resend**          | Email delivery service for transactional emails                                                  |
+| **Upstash Redis**   | Serverless Redis used for caching and rate limiting                                              |
+| **Webhook**         | HTTP callback — payment gateways send these to confirm payment status                            |
+| **Cron Job**        | Scheduled task that runs periodically (e.g., every hour) to maintain platform health             |
+| **Idempotency Key** | Unique identifier ensuring an operation only executes once (prevents double payments/payouts)    |
+| **Cold Storage**    | Recording storage in Cloudflare R2 until the retention deadline vs temporary Stream S3 (14 days) |
+| **RBAC**            | Role-Based Access Control — different features visible based on user role                        |
+| **UTC**             | Coordinated Universal Time — all time slots stored in UTC, converted to local time for display   |
+| **Hold Period**     | Time between payment and payout eligibility (dispute protection window)                          |
+| **Learner**         | A user who books sessions (the buyer/client)                                                     |
+| **Expert**          | A user who provides sessions (the expert/seller)                                                 |
+| **Plan**            | A service offering created by an expert (has pricing, description, etc.)                         |
+| **Slot**            | A time window when an expert is available for booking                                            |
+| **Appointment**     | A confirmed booking between expert and learner                                                   |
+| **Payout Batch**    | A group of payouts processed together (usually monthly)                                          |
 
 ---
 

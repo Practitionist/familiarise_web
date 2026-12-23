@@ -317,7 +317,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │  AMAZON CHIME SDK                │  │  AWS APPSYNC + API GATEWAY WEBSOCKET            │  │
 │  │  (Replaces Stream Video)         │  │  (Replaces Stream Chat)                          │  │
 │  │                                  │  │                                                  │  │
-│  │  Meetings:                       │  │  Option A: AppSync (GraphQL Mentorships)       │  │
+│  │  Meetings:                       │  │  Option A: AppSync (GraphQL Subscriptions)       │  │
 │  │  • 1:1 consultations            │  │    • Real-time chat messages                     │  │
 │  │  • Group webinars (up to 250)   │  │    • Typing indicators                           │  │
 │  │  • Class sessions               │  │    • Read receipts                               │  │

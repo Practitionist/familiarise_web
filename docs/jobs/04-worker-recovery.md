@@ -129,7 +129,7 @@ After commit, `driveRefundOwed` invokes the canonical refund door. The existing
 `retry-auto-refunds` sweep owns unfinished markers; stable keys preserve replay
 identity after an uncertain gateway result. This does not change refund amounts,
 rails, attempt ceilings or operator handoff. The already hardened 48-hour paid
-unallocated arm keeps its existing contract. The unpaid pending-subscription
+unallocated arm keeps its existing contract. The unpaid pending-mentorship
 cohort continues to exclude successful payments in both selection and mutation.
 
 Already-expired rows without an owed marker are not selected for retrospective

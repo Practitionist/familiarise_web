@@ -113,7 +113,7 @@ When multiple users try to book the same consultation slot simultaneously, you n
 │    APPROVAL LOCK        │     │    LOCK                 │
 │                         │     │                         │
 │ Key Pattern:            │     │ Key Pattern:            │
-│ mentorship-approval:  │     │ event-checkout:         │
+│ subscription-approval:  │     │ event-checkout:         │
 │   {mentorshipId}      │     │   {eventType}:          │
 │                         │     │   {eventId}             │
 │ TTL: 60 seconds         │     │                         │

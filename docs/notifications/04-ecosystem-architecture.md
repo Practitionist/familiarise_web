@@ -226,13 +226,13 @@ Every sending address is built on the `EMAIL_TRANSACTIONAL_DOMAIN` and `EMAIL_NE
 | `app/api/cleanup/appointment-reminders/route.ts`            | appointmentReminder (cron)                       |
 | `scripts/appointments/auto-complete-appointments.ts`        | appointmentCompleted (cron)                      |
 | `app/api/scheduling/request-for-approval/route.ts`          | newBookingRequest                                |
-| `app/api/bookings/mentorships/`                           | mentorshipStarted, mentorshipCancelled       |
+| `app/api/bookings/mentorships/`                             | mentorshipStarted, mentorshipCancelled           |
 | `app/api/trials/route.ts` + `[trialId]/route.ts`            | trial\* (4)                                      |
 | `app/api/user/support-tickets/route.ts`                     | supportTicketCreated                             |
 | `app/api/staff/support-tickets/[id]/responses/route.ts`     | supportTicketResponse                            |
 | `app/api/user/reviews/route.ts`                             | newReview                                        |
 | `app/api/admin/verification/` + `app/api/staff/moderation/` | verificationStatusChanged                        |
-| `app/api/verification/submit/route.ts`                      | newExpertApplication                         |
+| `app/api/verification/submit/route.ts`                      | newExpertApplication                             |
 | `lib/payments/payouts/payout-service.ts`                    | payoutProcessed, payoutFailed                    |
 | `lib/collaborators/notifications.ts`                        | collaborator-\* (8), plan-cohost-\* (2)          |
 | `app/api/stream/webhooks/route.ts`                          | recordingAvailable                               |
@@ -369,7 +369,7 @@ flowchart LR
 ```
 
 **Data path for recording notification:**
-`Stream.io call.recording_ready` → `route.ts` → `prisma.meeting.findFirst({where: {streamCallId}})` → `include: appointmentOccurrence → appointment → consultation/subscription/webinar/class` → extract expert name + participant user IDs from slot's M2M `user` relation → `notifyRecordingAvailable(userIds, {dashboardUrl, ...})` (no media URL; the link opens the in-app recordings page)
+`Stream.io call.recording_ready` → `route.ts` → `prisma.meeting.findFirst({where: {streamCallId}})` → `include: appointmentOccurrence → appointment → consultation/mentorship/webinar/class` → extract expert name + participant user IDs from slot's M2M `user` relation → `notifyRecordingAvailable(userIds, {dashboardUrl, ...})` (no media URL; the link opens the in-app recordings page)
 
 ---
 
@@ -431,14 +431,14 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ## Dashboard & Admin Features
 
-| Feature                      | Route                                | Who                                 | What It Does                                                      |
-| ---------------------------- | ------------------------------------ | ----------------------------------- | ----------------------------------------------------------------- |
+| Feature                      | Route                                | Who                           | What It Does                                                      |
+| ---------------------------- | ------------------------------------ | ----------------------------- | ----------------------------------------------------------------- |
 | **Notification Preferences** | Settings page                        | Admin, Staff, Expert, Learner | Channel and category switches + email quiet hours                 |
-| **Bell Icon / Inbox**        | All dashboards                       | All roles                           | Novu in-app notifications, unread count, click-to-redirect        |
-| **Announcements**            | POST /api/announcements              | Admin                               | Create announcement; optional confirmed inbox fan-out             |
-| **Newsletter Send**          | POST /api/admin/newsletter/broadcast | Admin only                          | Record a campaign for a filtered audience; the email job sends it |
-| **Newsletter Stats**         | (not built)                          | —                                   | Would show subscriber count, open rates                           |
-| **Verification Review**      | /dashboard/admin/verification        | Admin, Staff                        | Review applications → triggers verificationStatusChanged          |
+| **Bell Icon / Inbox**        | All dashboards                       | All roles                     | Novu in-app notifications, unread count, click-to-redirect        |
+| **Announcements**            | POST /api/announcements              | Admin                         | Create announcement; optional confirmed inbox fan-out             |
+| **Newsletter Send**          | POST /api/admin/newsletter/broadcast | Admin only                    | Record a campaign for a filtered audience; the email job sends it |
+| **Newsletter Stats**         | (not built)                          | —                             | Would show subscriber count, open rates                           |
+| **Verification Review**      | /dashboard/admin/verification        | Admin, Staff                  | Review applications → triggers verificationStatusChanged          |
 
 ---
 

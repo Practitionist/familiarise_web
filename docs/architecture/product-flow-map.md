@@ -13,7 +13,7 @@ flowchart TD
     Platform["🏪 Familiarise Platform\n\"Shopify for Knowledge Businesses\""]
 
     Platform --> C["📞 Consultation\n1-on-1 · single session · 30–90 min"]
-    Platform --> S["🔁 Subscription\n1-on-1 · recurring program · 4–32 sessions"]
+    Platform --> S["🔁 Mentorship\n1-on-1 · recurring program · 4–32 sessions"]
     Platform --> W["📡 Webinar\nGroup live event · N learners · 1 session"]
     Platform --> CL["🎓 Class\nGroup structured course · 6–20 sessions"]
 
@@ -26,7 +26,7 @@ flowchart TD
 | Product          | Who buys                | Who delivers      | Sessions        | Key Mechanic                       |
 | ---------------- | ----------------------- | ----------------- | --------------- | ---------------------------------- |
 | **Consultation** | Individual or Org       | Solo expert       | 1               | Approval gate + doc review         |
-| **Subscription** | Individual or Org       | Solo expert       | 4–32 over weeks | 3 allocation modes + trial funnel  |
+| **Mentorship**   | Individual or Org       | Solo expert       | 4–32 over weeks | 3 allocation modes + trial funnel  |
 | **Webinar**      | Many individuals or Org | Expert + co-hosts | 1               | Fixed capacity, sold out when full |
 | **Class**        | Many individuals or Org | Expert + TAs      | 6–20            | Curriculum + collaborator splits   |
 
@@ -257,7 +257,7 @@ flowchart TD
 
 ---
 
-## 8. Subscription Journeys — Trial, Allocation, Org Cap
+## 8. Mentorship Journeys — Trial, Allocation, Org Cap
 
 ```mermaid
 flowchart TD
@@ -546,18 +546,18 @@ flowchart LR
 
 Every journey is a combination of these axes:
 
-| Axis                                    | Options                                                                             |
-| --------------------------------------- | ----------------------------------------------------------------------------------- |
-| **Service type**                        | Consultation · Mentorship · Webinar · Class                                       |
-| **Approval mode**                       | Direct · Requires approval                                                          |
+| Axis                                  | Options                                                                             |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| **Service type**                      | Consultation · Mentorship · Webinar · Class                                         |
+| **Approval mode**                     | Direct · Requires approval                                                          |
 | **Allocation mode** (mentorship only) | Auto · Manual · Requested slots                                                     |
 | **Trial** (mentorship only)           | None · Trial no-convert · Trial converts                                            |
-| **Payment source**                      | Personal card · Org wallet · Org invoice · Org license · Credits+card · Wallet+card |
-| **Capacity**                            | Available · Sold out                                                                |
-| **Collaboration**                       | Solo expert · With co-host/TA (revenue split)                                   |
-| **Document review**                     | None · Learner uploads · Expert responds                                      |
-| **Recording**                           | None · Stream 2-week · Supabase permanent                                           |
-| **Org program cap**                     | None · Under cap · Overage BLOCK · Overage CHARGE\_MEMBER · Overage CHARGE\_ORG     |
+| **Payment source**                    | Personal card · Org wallet · Org invoice · Org license · Credits+card · Wallet+card |
+| **Capacity**                          | Available · Sold out                                                                |
+| **Collaboration**                     | Solo expert · With co-host/TA (revenue split)                                       |
+| **Document review**                   | None · Learner uploads · Expert responds                                            |
+| **Recording**                         | None · Stream 2-week · Supabase permanent                                           |
+| **Org program cap**                   | None · Under cap · Overage BLOCK · Overage CHARGE\_MEMBER · Overage CHARGE\_ORG     |
 
 **~3,000+ distinct end-to-end paths.** ~15–20 primary journeys cover 90% of real usage. The rest are edge cases handled automatically by the state machine + cron jobs.
 
@@ -599,7 +599,7 @@ flowchart TD
 | Webhook handlers       | `lib/payments/webhooks/handlers.ts`                                      |
 | Explore pages          | `app/explore/`                                                           |
 | Checkout pages         | `app/checkout/plans/`                                                    |
-| Expert dashboard   | `app/dashboard/expert/[expertId]/`                               |
+| Expert dashboard       | `app/dashboard/expert/[expertId]/`                                       |
 | Org dashboard          | `app/dashboard/organization/`                                            |
 
 ---

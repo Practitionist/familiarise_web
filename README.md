@@ -10,8 +10,8 @@ An expert can publish five kinds of offering: a one-off consultation, a mentorsh
 
 ### Who is it for?
 
-- **Experts (experts)** are mentors, coaches, instructors and industry professionals who want to sell their time, courses and files. They set availability, receive requests, run sessions over video and chat, and track earnings and payouts.
-- **Learners (learners)** are career changers, students and working professionals who book sessions, join webinars and classes, buy recordings and digital products, and review what they bought.
+- **Experts** are mentors, coaches, instructors and industry professionals who want to sell their time, courses and files. They set availability, receive requests, run sessions over video and chat, and track earnings and payouts.
+- **Learners** are career changers, students and working professionals who book sessions, join webinars and classes, buy recordings and digital products, and review what they bought.
 - **Organisations** sponsor members' bookings through licensed seats or a credit pool, a prepaid wallet and consolidated invoices, and can sign members in through their own single sign-on. See the [enterprise docs](docs/enterprise/README.md).
 - **Staff and admins** run the back office: support cases, moderation, refunds, disputes, payouts, compliance filings and system jobs.
 
@@ -20,7 +20,7 @@ An expert can publish five kinds of offering: a one-off consultation, a mentorsh
 | Feature                             | Description                                                                                                                                        |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Consultations and trials**        | One-off sessions, and free trial sessions that can convert into a paid plan.                                                                       |
-| **Mentorships**                   | A fixed number of sessions over a term, booked against the expert's availability.                                                                  |
+| **Mentorships**                     | A fixed number of sessions over a term, booked against the expert's availability.                                                                  |
 | **Classes and webinars**            | Seats in scheduled group sessions; a full webinar or class is simply sold out.                                                                     |
 | **Scheduling**                      | Timezone-aware booking from the expert's weekly or custom availability, with reschedules and cancellations.                                        |
 | **Video and chat**                  | Live meetings and direct messages through Stream, with optional recording ([chat and video HLD](docs/start-here/06-chat-and-video-system-hld.md)). |
@@ -96,7 +96,6 @@ Tags:
 | Digital-product bundles, and digital products inside a package                                           | OPTIONAL      | After packages                                                                  | [#3082](https://github.com/Practitionist/familiarise_web/issues/3082) |
 | Curated kits that combine items from several experts                                                     | OPTIONAL (P3) | After Membership                                                                | [#3507](https://github.com/Practitionist/familiarise_web/issues/3507) |
 | Hide the "Async Review" offering label, which no product sells                                           | OPTIONAL      | Any time                                                                        | [#3508](https://github.com/Practitionist/familiarise_web/issues/3508) |
-| Rename the old meaning of "mentorship" to "mentorship" across code and docs                            | TODO (P3)     | In pull requests of 150 files or fewer                                          | [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) |
 
 The words have fixed meanings:
 
@@ -105,7 +104,6 @@ The words have fixed meanings:
 - **Membership:** the learner's paid plan.
 - **Expert Pro:** the expert's paid plan.
 - **Subscription:** only the billing word in copy and on invoices. `BillingSubscription`, the organisation licence, keeps its name.
-- **Mentorships** in the Key Features table is the old meaning, a fixed number of sessions over a term, which [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) renames to mentorship.
 
 ## Repo versus Notion
 
