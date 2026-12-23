@@ -44,83 +44,9 @@ New tests are Vitest tests. CI enforces it: `scripts/ci/check-jest-ratchet.ts` f
 
 A `vi.mock` factory that lacks an export makes Vitest throw when the code under test reads it, where Jest answered `undefined`. A `try` in the code can swallow that throw, and the suite then passes on the wrong path. `vitest.missing-export.ts` fails the file and names each export. Add the name to the factory, as `undefined` when the test does not need it. `__tests__/agents/vitest-missing-export.vt.test.ts` fails if a Vitest upgrade stops the check from working.
 
-## Converting a batch
+## Converting the rest
 
-One pull request per batch, into `dev`, at most 150 test files. The owner reads and merges it.
-
-### Order
-
-| Batch | Folders under `__tests__/`                                         |
-| ----- | ------------------------------------------------------------------ |
-| 1     | `time`, `ui`, `lib`, `schemas`, `schema`, `schedule`, `storage`    |
-| 2     | `explore`, `plans`, `offerings`, `events`, `profiles`, `referrals` |
-| 3     | `dashboard`, `dashboards`                                          |
-| 4     | `appointments`, `scheduling`                                       |
-| 5     | `support`                                                          |
-| 6     | `stream`, `chat`, `meetings`                                       |
-| 7     | `email`, `notifications`, `documents`, `reviews`, `moderation`     |
-| 8     | `observability`, `maintenance`                                     |
-| 9     | `booking-algorithm`                                                |
-| 10    | what is left outside the list below                                |
-
-Not part of these batches: `db`, `payments`, `backoffice`, `enterprise`, `booking`, `security`, `auth`, `sso`, `compliance`, `trials`, `digital-products`, `collaborators`, and any file whose name contains refund, payout, price, checkout, wallet, ledger, race, lock, access or permission.
-
-### The prompt
-
-Fill in the first two lines and give the whole block to one agent.
-
-```text
-BATCH: <number>
-FOLDERS: <folder names under __tests__/, from the order table>
-
-Convert the Jest test files of these folders in this repository to Vitest. Read AGENTS.md and docs/testing/jest-to-vitest.md first. If vitest.config.mts is not on dev, stop.
-
-NEVER:
-- change product code, a config file, a setup file or a script; only test files and test helpers change. A test that shows a product bug is reported, not fixed.
-- delete, skip, rename or loosen a test or an assertion, or raise a timeout.
-- add `any`, `@ts-ignore`, `eslint-disable`, `.skip`, `.only` or `.todo`.
-- edit a `.vt` helper that is already on dev so that it behaves differently.
-- run a database suite, `next dev`, `next build` or anything against a real database or vendor.
-- push to dev or prod, or merge your own pull request.
-If you cannot convert a file safely, leave it on Jest and list it.
-
-1. Branch `vitest/batch-<number>` from the latest origin/dev. List the files:
-   for d in <folders>; do git ls-files "__tests__/$d" | grep -E '\.test\.tsx?$' | grep -vE '\.vt\.|\.db\.test\.' | grep -vE '(refund|payout|price|checkout|wallet|ledger|race|lock|access|permission)[^/]*$'; done > /tmp/batch.txt
-   Remove every file that an open pull request changes, and list those:
-   for n in $(gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[].number'); do gh api "repos/{owner}/{repo}/pulls/$n/files?per_page=100" --paginate --jq '.[].filename'; done | sort -u > /tmp/open.txt
-   grep -vxFf /tmp/open.txt /tmp/batch.txt > /tmp/batch.free && mv /tmp/batch.free /tmp/batch.txt
-   More than 150 files: split the batch and do the first part. In every shell, first: unset DATABASE_URL DIRECT_URL
-2. BEFORE:
-   npx jest --coverage=false --json --outputFile=jest-report.json --runTestsByPath $(cat /tmp/batch.txt)
-   Every test must pass. If one does not, stop and report it.
-3. node_modules/.bin/tsx scripts/dev/vitest/convert.ts $(cat /tmp/batch.txt)
-   It writes each file as `<name>.vt.test.ts[x]`, removes the original, copies the helpers that use jest, and prints what to check by hand and the lines that still name an old file.
-4. Run the new files in groups of about 25, at most three agents at once, and fix what is left. Known causes:
-   - "No X export is defined on the mock": add `X: undefined` to that vi.mock factory. Do not invent an implementation. The check in vitest.missing-export.ts fails a file for this even when all its tests pass.
-   - `vi.mock` or `vi.hoisted` inside a describe, test or function throws: move it to the top of the file, or use `vi.doMock`.
-   - A variable a mock factory reads must be made in `vi.hoisted`.
-   - `resetModules` does not forget what a mocked module's factory returned.
-   - `mockReset` puts back the function given to `vi.fn(impl)`. A test that relied on undefined says `mockReturnValue(undefined)`.
-   - `new` on a mock made from an arrow function throws: use `function`.
-   - A helper that loads a module after `resetModules` becomes async, and every caller awaits it.
-   - `nextTick` and `queueMicrotask` are not faked unless asked for.
-   - A `beforeEach` that returns a value needs braces. A `resolves` or `rejects` needs `await`. `done` callbacks become promises.
-   - Types: import `Mock`, `Mocked`, `MockInstance` from "vitest"; type a mocked Prisma method with `vi.mocked(prisma, { deep: true })`.
-   If more than one file in five needs a fix by hand, stop after the first group and report.
-5. AFTER, with the new paths:
-   npx vitest run --reporter=json --outputFile.json=vitest-report.json $(sed -E 's/\.test\.(tsx?)$/.vt.test.\1/' /tmp/batch.txt)
-   python3 scripts/dev/vitest/compare.py
-   It must say 0 files differ. Put its last line in the pull request.
-6. Show that the tests still test something, for one suite in ten and at least five. Break one line of the product code the suite covers. Run the new suite and note the failing tests. Run the old suite against the same broken line:
-   git show origin/dev:__tests__/<path>.test.ts > __tests__/<path>.test.ts && npx jest --coverage=false --runTestsByPath __tests__/<path>.test.ts; rm __tests__/<path>.test.ts
-   The same tests must fail in both. Restore the line. `git status` must show no product file.
-7. npx eslint --fix on the changed files, then npx tsc --noEmit, npx prettier --check on the changed files, and npm run test:vitest.
-   git add -A, commit, then: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/dev
-   A copied helper brings its old comments with it; remove any ticket number it reports.
-8. `git diff --stat origin/dev` must show files under __tests__/ only. Open one pull request into dev titled `test(vitest): batch <number>, <folders>`. Do not merge it.
-
-The pull request says: files converted; files left on Jest and why; the compare line; a table of suite, broken line, tests failed in Jest, tests failed in Vitest; the run time of the batch under both runners; any product bug seen; and what you did not check.
-```
+The remaining suites are split into lanes, and any number of machines can convert them at once. The procedure, the known differences between the runners and the finish lane are in `.claude/skills/vitest-migration/SKILL.md`; the lanes are in `lanes.json` beside it. To start a machine, paste `prompts/programmes/01-vitest.md`. The board is in the tracking issue.
 
 ## Coverage threshold
 

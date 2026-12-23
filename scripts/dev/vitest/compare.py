@@ -5,7 +5,20 @@
 import collections
 import json
 import os
+import re
 import sys
+
+
+def title(test):
+    # Each runner prints an object, a Date or an Error in a title in its own way, so only its place is compared.
+    text = " ".join(test["ancestorTitles"] + [test["title"]])
+    # Innermost braces first, so that two objects in one title do not swallow the words between them.
+    for _ in range(20):
+        text = re.sub(r"\{[^{}]*\}", "\0", text)
+    text = text.replace("\0", "{...}")
+    text = re.sub(r"\n +at [^\n]*:\d+:\d+\)?", "", text)
+    text = re.sub(r"\[\w*Error: [^\]]*\](?: \{\.\.\.\})?", "{...}", text).replace(" {...} to ", " to ")
+    return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3} \w{3} \d\d \d{4} [\d:]+ GMT\+0000 \([^)]*\)", "<date>", text)
 
 
 def read(handle):
@@ -13,7 +26,7 @@ def read(handle):
         suites = json.load(handle)["testResults"]
     return {
         os.path.relpath(suite["name"]).replace(".vt.test.", ".test."): collections.Counter(
-            (" ".join(t["ancestorTitles"] + [t["title"]]), t["status"]) for t in suite["assertionResults"]
+            (title(t), t["status"]) for t in suite["assertionResults"]
         )
         for suite in suites
     }
