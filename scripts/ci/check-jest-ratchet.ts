@@ -2,7 +2,7 @@
  * The number of Jest unit test files may only go down: a new test is a Vitest one (`*.vt.test.ts`).
  * The baseline is read from the merge base with the given ref; the database tier is not counted.
  *
- * Usage: tsx scripts/ci/check-jest-ratchet.ts <base-ref>
+ * Usage: [BASE_REF=<branch>] tsx scripts/ci/check-jest-ratchet.ts   (compares with origin/<branch>, default dev)
  */
 import { execFileSync } from "node:child_process";
 
@@ -25,12 +25,13 @@ export function ratchetFailure(
   const now = jestTestFiles(after);
   if (now.length <= known.size) return null;
   const added = now.filter((file) => !known.has(file));
+  const quoted = added.map((file) => `'${file}'`).join(" ");
   return [
     `The number of Jest test files went up, from ${known.size} to ${now.length}. New unit tests are Vitest (docs/testing/jest-to-vitest.md).`,
     "New Jest files:",
     ...added.map((file) => `  ${file}`),
     "Convert them with:",
-    `  node_modules/.bin/tsx scripts/dev/vitest/convert.ts ${added.map((file) => `'${file}'`).join(" ")}`,
+    `  node_modules/.bin/tsx scripts/dev/vitest/convert.ts ${quoted}`,
   ].join("\n");
 }
 
@@ -43,9 +44,10 @@ const git = (...args: string[]) =>
 const filesAt = (ref: string) =>
   git("ls-tree", "-r", "-z", "--name-only", ref).split("\0");
 
-function main(base: string | undefined) {
-  if (!base || !REF.test(base)) {
-    console.error("usage: check-jest-ratchet.ts <base-ref>");
+function main(branch: string) {
+  const base = `origin/${branch}`;
+  if (!REF.test(branch)) {
+    console.error(`BASE_REF is not a branch name: ${branch}`);
     process.exit(2);
   }
   const mergeBase = git("merge-base", base, "HEAD").trim();
@@ -57,4 +59,6 @@ function main(base: string | undefined) {
   console.log(`No rise in Jest test files since the merge base with ${base}.`);
 }
 
-if (process.argv[1]?.endsWith("check-jest-ratchet.ts")) main(process.argv[2]);
+if (process.argv[1]?.endsWith("check-jest-ratchet.ts")) {
+  main(process.env.BASE_REF || "dev");
+}

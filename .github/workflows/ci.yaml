@@ -251,7 +251,7 @@ jobs:
         if: github.event_name == 'pull_request' && env.RELEASE != 'true'
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: node_modules/.bin/tsx scripts/ci/check-jest-ratchet.ts "origin/${BASE_REF}"
+        run: node_modules/.bin/tsx scripts/ci/check-jest-ratchet.ts
 
       - name: Workflow hygiene guard
         # A `${{ secrets.X }}` that doesn't exist interpolates an empty string
