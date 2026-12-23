@@ -3,6 +3,19 @@
 // Every account's password, minted by `scripts/dev/e2e-local.sh` for one run.
 export const PASSWORD = process.env.E2E_PASSWORD ?? "";
 
+/** Signs in with the password, then a code from the authenticator seeded with this secret. */
+export const STAFF = {
+  name: "Sam Staff",
+  email: "sam.staff@e2e.example.invalid",
+  totpSecret: "e2eonlystaffauthenticatorsecret1",
+};
+
+// Only the support journey opens a case for this learner.
+export const ASKING_LEARNER = {
+  name: "Asha Asker",
+  email: "asha.asker@e2e.example.invalid",
+};
+
 export const LEARNER = {
   name: "Leela Learner",
   email: "leela.learner@e2e.example.invalid",

@@ -1,11 +1,14 @@
 /** Writes the fixture in `people.ts` into an empty, migrated database. */
 import { type BookingMode, DayOfWeek, type PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
+import { symmetricEncrypt } from "better-auth/crypto";
 
 import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 
+import { AUTH_SECRET } from "./local-env";
 import {
   APPROVED_PLAN,
+  ASKING_LEARNER,
   CLASS_HOST,
   CLASS_LEARNER,
   DECLINED_PLAN,
@@ -25,6 +28,7 @@ import {
   PASSWORD,
   REQUEST_EXPERT,
   REQUESTING_LEARNER,
+  STAFF,
 } from "./people";
 
 /** A signed-up, verified, onboarded account with a password and the consents sign-up records. */
@@ -59,6 +63,29 @@ async function person(
     await db.consentArtifact.create({ data });
   }
   return user;
+}
+
+/** A staff account with its authenticator enrolled, stored the way Better Auth stores it. */
+export async function seedStaff(
+  db: PrismaClient,
+  who: typeof STAFF,
+  passwordHash: string,
+) {
+  const user = await person(db, who, passwordHash);
+  await db.user.update({
+    where: { id: user.id },
+    data: { role: "STAFF", twoFactorEnabled: true },
+  });
+  await db.staffProfile.create({ data: { userId: user.id } });
+  const encrypt = (data: string) =>
+    symmetricEncrypt({ key: AUTH_SECRET, data });
+  await db.twoFactor.create({
+    data: {
+      userId: user.id,
+      secret: await encrypt(who.totpSecret),
+      backupCodes: await encrypt("[]"),
+    },
+  });
 }
 
 /** The same local hours in India on each of these days. */
@@ -155,6 +182,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     throw new Error("E2E_PASSWORD is unset: use scripts/dev/e2e-local.sh.");
   }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
+  await seedStaff(db, STAFF, passwordHash);
 
   const learner = async (who: { name: string; email: string }) => {
     const user = await person(db, who, passwordHash);
@@ -167,6 +195,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     REQUESTING_LEARNER,
     CLASS_LEARNER,
     INVITEE,
+    ASKING_LEARNER,
   ]) {
     await learner(who);
   }
