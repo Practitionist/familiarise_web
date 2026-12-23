@@ -65,7 +65,9 @@ beforeEach(() => {
 });
 
 function drive() {
-  const req = new NextRequest("http://localhost/api/organizations/org-1/payouts/export");
+  const req = new NextRequest(
+    "http://localhost/api/organizations/org-1/payouts/export",
+  );
   return GET(req, { params: Promise.resolve({ orgId: "org-1" }) });
 }
 
@@ -102,6 +104,14 @@ describe("GET /payouts/export", () => {
         where: { organizationId: "org-1" },
       }),
     );
+  });
+
+  it("ends a failed export with a notice row, because a plain link has no other signal", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    m.organizationPayout.findMany.mockRejectedValue(new Error("timeout"));
+    const lines = (await (await drive()).text()).trim().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatch(/^EXPORT ERROR: /);
   });
 
   it("escapes commas/quotes in identifiers", async () => {

@@ -26,6 +26,7 @@ jest.mock("../../lib/prisma", () => ({
 import { GET as history } from "@/app/api/consultant/earnings/history/route";
 import { GET as exportCsv } from "@/app/api/consultant/earnings/export/route";
 import { getSession } from "@/lib/auth-server";
+import { downloadCsv } from "@/lib/csv/download-csv";
 import prisma from "@/lib/prisma";
 import { applyRateLimit } from "@/lib/rate-limit";
 
@@ -312,6 +313,41 @@ describe("export", () => {
     store([row]);
     expect((await lines())[0]).toContain(`,"'=HYPERLINK(""http://x"")",`);
   });
+
+  it.each([
+    [
+      "an earnings read",
+      () => findEarnings.mockRejectedValue(new Error("timeout")),
+    ],
+    [
+      "a TDS read after the earnings",
+      () => findTds.mockRejectedValue(new Error("timeout")),
+    ],
+  ])(
+    "%s that fails breaks off the download, so the browser saves nothing",
+    async (_name, fail) => {
+      store(many(3), [tds()]);
+      fail();
+      const originalFetch = global.fetch;
+      const link = { click: jest.fn() };
+      const save = jest
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:export");
+      Object.assign(global, {
+        document: { createElement: () => link },
+        fetch: (url: string) => exportCsv(get(url)),
+      });
+      try {
+        await expect(downloadCsv(EXPORT)).rejects.toThrow();
+        expect(save).not.toHaveBeenCalled();
+        expect(link.click).not.toHaveBeenCalled();
+      } finally {
+        global.fetch = originalFetch;
+        Reflect.deleteProperty(global, "document");
+        save.mockRestore();
+      }
+    },
+  );
 
   it("names the file by its year, refuses a year that is not one, and is rate limited", async () => {
     const named = async (query: string) =>

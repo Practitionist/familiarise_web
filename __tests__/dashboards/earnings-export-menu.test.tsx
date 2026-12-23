@@ -58,14 +58,14 @@ function pick(name: string) {
   fireEvent.keyDown(screen.getByRole("menuitem", { name }), { key: "Enter" });
 }
 
-function answer(ok: boolean) {
+function answer(ok: boolean, blob = async () => new Blob(["x"])) {
   const fetchMock = jest.fn().mockResolvedValue({
     ok,
     status: ok ? 200 : 500,
     headers: new Headers({
       "Content-Disposition": 'attachment; filename="e.csv"',
     }),
-    blob: async () => new Blob(["x"]),
+    blob,
   });
   global.fetch = fetchMock;
   return fetchMock;
@@ -89,8 +89,14 @@ it.each([
   expect(mockToast).not.toHaveBeenCalled();
 });
 
-it("saves nothing and says so when the download fails, then can be used again", async () => {
-  answer(false);
+it.each([
+  ["is refused", () => answer(false)],
+  [
+    "breaks off partway",
+    () => answer(true, () => Promise.reject(new TypeError("network error"))),
+  ],
+])("saves nothing and says so when the download %s", async (_how, fail) => {
+  fail();
   show(true);
   pick("All years");
   await waitFor(() =>

@@ -59,6 +59,7 @@ export async function GET(req: NextRequest) {
           subsystem: "consultant",
           op: "earnings-export",
         }),
+      errorOnFailure: true,
       fetchPage: async (cursor, take) => {
         const page = await readPersonalEarningsPage(
           expertProfileId,

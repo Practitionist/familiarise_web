@@ -1,6 +1,6 @@
 const FILENAME = /filename="([^"]+)"/;
 
-/** Fetches a CSV in the browser and saves it under the server's name; throws when the server refuses. */
+/** Fetches a CSV in the browser and saves it under the server's name; throws, saving nothing, when the server refuses or the body breaks off. */
 export async function downloadCsv(url: string): Promise<Response> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Export answered ${response.status}`);

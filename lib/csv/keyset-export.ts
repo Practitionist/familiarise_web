@@ -62,6 +62,11 @@ export interface KeysetCsvOptions<TRow> {
   rowToCells: (row: TRow) => Array<string | number | null | undefined>;
   /** Server-side sink for mid-stream failures (client only sees a notice). */
   onError?: (err: unknown, context: { iterations: number }) => void;
+  /**
+   * A failed read errors the stream, so a page that fetches the body sees it fail.
+   * Off, the file ends with a notice row: the only signal an export opened as a link has.
+   */
+  errorOnFailure?: boolean;
   chunkSize?: number;
   /** Iteration ceiling; default 400 × chunkSize = 200k rows. */
   maxIterations?: number;
@@ -133,6 +138,10 @@ export function keysetCsvStream<TRow>(
         }
       } catch (err) {
         opts.onError?.(err, { iterations });
+        if (opts.errorOnFailure) {
+          controller.error(err);
+          return;
+        }
         controller.enqueue(
           noticeRow(
             "EXPORT ERROR: export failed mid-stream — contact support.",
