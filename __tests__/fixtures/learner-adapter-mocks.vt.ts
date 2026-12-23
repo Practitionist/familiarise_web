@@ -31,7 +31,7 @@ export function lazyJoinModule(): object {
 export const learnerRows: Record<string, Record<string, unknown>[]> = {};
 
 /** `lib/prisma` answering the learner's list reads from {@link learnerRows}, projected through each query's select. */
-export async function learnerListPrismaModule(): object {
+export async function learnerListPrismaModule(): Promise<object> {
   const { projectRow } = (await vi.importActual<
     typeof import("./prisma-projection")
   >("./prisma-projection")) as {
