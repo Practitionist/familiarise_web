@@ -1,6 +1,6 @@
 /**
- * Join-loading parity check against the live database. Read-only: it runs
- * against the shared database on every push to dev.
+ * Join-loading parity check against the database `DATABASE_URL` names. Read-only,
+ * and run by hand: no workflow runs it.
  *
  * One existing payment read runs with relationLoadStrategy "join" and with
  * "query", and the two results must be deeply equal. The payment's earnings,
