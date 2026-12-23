@@ -263,8 +263,19 @@ const mockDb = {
     });
     return count;
   }),
+  // A throw puts every payment row back, as a rolled-back transaction does.
   $transaction: jest.fn(
-    async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
+    async (fn: (tx: unknown) => unknown): Promise<unknown> => {
+      const before = [...mockRows].map(
+        ([id, row]) => [id, { ...row }] as const,
+      );
+      try {
+        return await fn(mockDb);
+      } catch (error) {
+        for (const [id, row] of before) Object.assign(mockRows.get(id)!, row);
+        throw error;
+      }
+    },
   ),
 };
 
@@ -1380,13 +1391,22 @@ describe("retry-auto-refunds: the owed cohort", () => {
       );
     });
 
-    it("is not reported settled when the hold cannot be written, so its transaction rolls back", async () => {
+    it("still owes when the hold cannot be written, and the next run starts it", async () => {
       emptied("CANCELLED");
       mockDb.expertEarnings.updateMany.mockRejectedValueOnce(
         new Error("connection reset"),
       );
       const result = await retryAutoRefunds();
       expect(result.owed.settled).toBe(0);
+      expect(mockRows.get("m1")!.refundOwedKey).toBe("cancel:appt-1:m1");
+
+      emptied("CANCELLED");
+      const retried = await retryAutoRefunds();
+      expect(retried.owed.settled).toBe(1);
+      expect(mockRows.get("m1")!.refundOwedKey).toBeNull();
+      expect(mockDb.expertEarnings.updateMany).toHaveBeenLastCalledWith(
+        keptTranches,
+      );
     });
 
     it("leaves a live plan's tranches to their sessions", async () => {
