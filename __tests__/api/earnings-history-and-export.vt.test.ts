@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,19 +7,20 @@
  * the signed-in expert's own personal earnings only, pages by (createdAt, id)
  * with no row skipped or repeated, and the CSV ends with the TDS records.
  */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(),
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(),
   earningsExportLimiter: {},
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertEarnings: { findMany: jest.fn() },
-    tDSRecord: { findMany: jest.fn() },
+    expertEarnings: { findMany: vi.fn() },
+    tDSRecord: { findMany: vi.fn() },
   },
 }));
 
@@ -30,10 +31,10 @@ import { downloadCsv } from "@/lib/csv/download-csv";
 import prisma from "@/lib/prisma";
 import { applyRateLimit } from "@/lib/rate-limit";
 
-const session = getSession as jest.Mock;
-const limit = applyRateLimit as jest.Mock;
-const findEarnings = prisma.expertEarnings.findMany as jest.Mock;
-const findTds = prisma.tDSRecord.findMany as jest.Mock;
+const session = getSession as Mock;
+const limit = applyRateLimit as Mock;
+const findEarnings = prisma.expertEarnings.findMany as Mock;
+const findTds = prisma.tDSRecord.findMany as Mock;
 
 const uuid = (n: number) =>
   `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -329,8 +330,8 @@ describe("export", () => {
       store(many(3), [tds()]);
       fail();
       const originalFetch = global.fetch;
-      const link = { click: jest.fn() };
-      const save = jest
+      const link = { click: vi.fn() };
+      const save = vi
         .spyOn(URL, "createObjectURL")
         .mockReturnValue("blob:export");
       Object.assign(global, {

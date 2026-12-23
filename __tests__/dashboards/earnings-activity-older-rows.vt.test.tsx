@@ -3,6 +3,7 @@
  * fetches the rows after the seed by a (createdAt, id) cursor with none skipped or
  * repeated, and an account that fits in the seed asks for nothing more.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -55,7 +56,7 @@ const payload = (rows: Row[], seed: number): EarningsResponse => ({
 /** The history route over `rows`: it accepts only what the route's own schema accepts. */
 function historyRoute(rows: Row[], failures = 0, pageSize = 100) {
   let left = failures;
-  const fetchMock = jest.fn(async (input: string) => {
+  const fetchMock = vi.fn(async (input: string) => {
     if (left > 0) {
       left -= 1;
       return { ok: false, status: 500, json: async () => ({}) };

@@ -2,11 +2,12 @@
  * The Summary's export menu: owner only, opened and chosen from the keyboard, it
  * asks the export route for the year picked and says so when the download fails.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -21,19 +22,19 @@ let saved: string[];
 
 beforeEach(() => {
   saved = [];
-  URL.createObjectURL = jest.fn(() => "blob:export");
-  URL.revokeObjectURL = jest.fn();
-  jest
-    .spyOn(HTMLAnchorElement.prototype, "click")
-    .mockImplementation(function click(this: HTMLAnchorElement) {
+  URL.createObjectURL = vi.fn(() => "blob:export");
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function click(this: HTMLAnchorElement) {
       saved.push(this.download);
-    });
+    },
+  );
 });
 afterEach(() => {
   global.fetch = originalFetch;
   URL.createObjectURL = originalCreate;
   URL.revokeObjectURL = originalRevoke;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 function show(isOwnDashboard: boolean) {
@@ -59,7 +60,7 @@ function pick(name: string) {
 }
 
 function answer(ok: boolean, blob = async () => new Blob(["x"])) {
-  const fetchMock = jest.fn().mockResolvedValue({
+  const fetchMock = vi.fn().mockResolvedValue({
     ok,
     status: ok ? 200 : 500,
     headers: new Headers({
