@@ -7,6 +7,7 @@
  * event and appointment type the buyer's Razorpay order was minted for.
  */
 
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 import type { PlatformRole } from "@prisma/client";
@@ -16,7 +17,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 let mockRole = vi.hoisted(() => "ADMIN" as PlatformRole);
 let mockSessionCreatedAt = vi.hoisted(() => new Date());
 vi.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: vi.fn(async (surface: string) => {
+  requireBackofficeSurface: vi.fn(async (surface: BackofficeSurface) => {
     const { hasBackofficePermission } = await vi.importActual<
       typeof import("../../lib/auth/backoffice-permissions")
     >("../../lib/auth/backoffice-permissions");
