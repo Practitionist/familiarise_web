@@ -1,5 +1,5 @@
 import { TConsultantProfile } from "@/types/consultant";
-import { convertUtcToTimezone } from "@/utils/dateTimeUtils";
+import { timeRangeParts } from "@/lib/time/time-range";
 import { hasWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
 import { z } from "zod";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
@@ -139,13 +139,20 @@ export function customWindowRefusalMessage(
   if (!refusal.success) return null;
   const refused = submitted?.[refusal.data.index];
   if (!refused) return null;
-  const day = new Date(refused.startsAt).toLocaleDateString("en-US", {
+  const startsAt = new Date(refused.startsAt);
+  const day = startsAt.toLocaleDateString("en-US", {
     timeZone: zone,
     weekday: "long",
     month: "long",
     day: "numeric",
   });
-  const named = `${day}, ${convertUtcToTimezone(refused.startsAt, zone)} to ${convertUtcToTimezone(refused.endsAt, zone)}`;
+  const { from, to } = timeRangeParts(
+    startsAt,
+    new Date(refused.endsAt),
+    zone,
+    { clock: "editor" },
+  );
+  const named = `${day}, ${from} to ${to}`;
   if (refusal.data.code === "PAST") {
     return `${named} has already ended. Remove it or pick a later time.`;
   }

@@ -6,9 +6,10 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
+import { timeRangeParts } from "@/lib/time/time-range";
 import {
+  formatForViewer,
   formatInViewerZone,
-  zoneLabel,
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
 import { CountdownBadge } from "./CountdownBadge";
@@ -55,6 +56,12 @@ export function NextUpHero({
   const anchorSession = vm.nextAt
     ? vm.occurrences.find((s) => s.startsAt.getTime() === vm.nextAt?.getTime())
     : undefined;
+  const hours =
+    vm.nextAt && anchorSession?.endsAt
+      ? timeRangeParts(vm.nextAt, anchorSession.endsAt, viewerZone.zone, {
+          named: !viewerZone.own,
+        })
+      : null;
 
   return (
     <motion.div
@@ -103,22 +110,15 @@ export function NextUpHero({
                     {formatInViewerZone(
                       vm.nextAt,
                       viewerZone.zone,
-                      "EEE, d MMM · h:mm a",
+                      "EEE, d MMM",
                     )}
-                    {anchorSession?.endsAt && (
+                    {" · "}
+                    {hours?.from ??
+                      formatForViewer(vm.nextAt, viewerZone, "h:mm a")}
+                    {hours && (
                       <span className="text-muted-foreground font-normal">
                         {" – "}
-                        {formatInViewerZone(
-                          anchorSession.endsAt,
-                          viewerZone.zone,
-                          "h:mm a",
-                        )}
-                      </span>
-                    )}
-                    {!viewerZone.own && (
-                      <span className="text-muted-foreground font-normal">
-                        {" "}
-                        {zoneLabel(vm.nextAt, viewerZone.zone)}
+                        {hours.to}
                       </span>
                     )}
                   </span>
