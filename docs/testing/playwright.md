@@ -36,7 +36,7 @@ scripts/dev/e2e-local.sh
 scripts/dev/e2e-local.sh sign-in.spec.ts --headed
 ```
 
-The script starts its own Postgres and Redis, builds the app and removes the containers afterwards. It overwrites this checkout's `.next` directory. Because it builds the app, the owner or CI runs it, not an agent. `playwright test --list` works without any of this.
+The script starts its own Postgres and Redis, builds the app and removes the containers afterwards. It overwrites this checkout's `.next` directory, and only one run fits on a machine at a time (ports 3100 and 8079). Because it builds the app, the owner or CI runs it, not an agent. `playwright test --list` needs none of this, but it too refuses a shell whose database or Redis variables name another machine.
 
 When a journey fails in CI, the job log prints the page as the journey last saw it, and the `browser-journeys` artifact holds the trace. Open it with `npx playwright show-trace <trace.zip>`.
 
