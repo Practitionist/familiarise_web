@@ -1,0 +1,16 @@
+{
+ "keep": [
+  "LOAD_GATE_CONSULTEE_\\w+",
+  "CONSULTEE_NO_SHOW",
+  "dm_consultee_user_id"
+ ],
+ "keepStrings": [
+  "CONSULTEE_NO_SHOW"
+ ],
+ "skipFiles": [
+  "__tests__/schema/learner-role-value.vt.test.ts",
+  ".github/",
+  "app/support/_data/help-articles.generated.ts"
+ ],
+ "wordStrings": true
+}

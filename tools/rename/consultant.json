@@ -1,0 +1,62 @@
+{
+ "keep": [
+  "CONSULTANTS_SUFFIX",
+  "WITHDRAWN_BY_CONSULTANT",
+  "CONSULTANT_NO_SHOW",
+  "CONSULTANT_SELF",
+  "LOAD_GATE_CONSULTANT_\\w+",
+  "dm_consultant_user_id",
+  "consultant_payout_\\w+",
+  "consultant_(earnings|review|profile|fee)_\\w+",
+  "\\w+_consultant_(key|chk)"
+ ],
+ "keepStrings": [
+  "Consultant(Payout|Earnings|FeeWaiver|Profile|Review|ProfileVerification)",
+  "consultantPayouts",
+  "WITHDRAWN_BY_CONSULTANT",
+  "CONSULTANT_NO_SHOW",
+  "CONSULTANT_SELF",
+  "CONSULTANTS",
+  "(Management|Wellness|Educational|Leadership) Consultant"
+ ],
+ "skipFiles": [
+  "__tests__/schema/expert-compound-values.vt.test.ts",
+  "__tests__/schema/baseline-leftover-mentorship-names.vt.test.ts",
+  "__tests__/schema/expert-stored-json-keys.vt.test.ts",
+  "__tests__/schema/expert-ledger-finding-keys.test.ts",
+  ".github/",
+  "prisma/sql/"
+ ],
+ "keepLines": {
+  "app/api/admin/referrals/founding-waivers/route.ts": [
+   "consultantProfileId: waiver.expertProfileId"
+  ],
+  "app/api/admin/referrals/waivers/route.ts": [
+   "consultantProfileId: priorWaiver.expertProfileId",
+   "consultantProfileId: waiver.expertProfileId"
+  ],
+  "lib/api/plans/offering-owner.ts": [
+   "consultantProfileId: expertProfileId"
+  ],
+  "lib/booking/expert-reliability.ts": [
+   "consultantProfileId: args.expertProfileId"
+  ],
+  "lib/booking/class-sessions.ts": [
+   "consultantProfileId: hosted.cls.classPlan"
+  ],
+  "lib/payments/payouts/consultant-tds.ts": [
+   "consultantProfileId: input.expertProfileId"
+  ],
+  "app/api/consultant/payout-accounts/freeze/route.ts": [
+   "context: { consultantProfileId"
+  ],
+  "scripts/reconcile/reconcile-ledgers.ts": [
+   "consultantEarningsId: rev.id"
+  ]
+ },
+ "wordStrings": true,
+ "keepNames": [
+  "scripts/db/recompute-consultant-ratings.ts",
+  "scripts/appointments/detect-consultant-no-shows.ts"
+ ]
+}
