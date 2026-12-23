@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-/** `/checkout/plans/consultation/<planId>`: the summary before money moves. */
+/** `/checkout/plans/<kind>/<planId>`: the summary before money moves. */
 export function checkoutScreen(page: Page) {
   return {
     summary: page.getByRole("region", { name: "Consultation Pricing" }),

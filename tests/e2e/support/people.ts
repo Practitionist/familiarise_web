@@ -125,3 +125,21 @@ export const PROFILE_PLAN = {
   pricePaise: 0,
   durationInHours: 0.5,
 };
+
+export const WEBINAR_LEARNER = {
+  name: "Sana Seatholder",
+  email: "sana.seatholder@e2e.example.invalid",
+};
+
+/** Hosts the free webinar, and nothing else. */
+export const WEBINAR_HOST = {
+  name: "Hari Host",
+  email: "hari.host@e2e.example.invalid",
+};
+
+export const FREE_WEBINAR = {
+  title: "Portfolio open house",
+  pricePaise: 0,
+  durationInHours: 1,
+  maxParticipants: 20,
+};

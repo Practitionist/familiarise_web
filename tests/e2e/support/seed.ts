@@ -9,6 +9,7 @@ import {
   DECLINED_PLAN,
   EXPERT,
   FREE_PLAN,
+  FREE_WEBINAR,
   HOURS_EXPERT,
   HOURS_PLAN,
   LEARNER,
@@ -26,6 +27,8 @@ import {
   TRIAL_LEARNER,
   TRIAL_PLAN,
   UNONBOARDED_LEARNER,
+  WEBINAR_HOST,
+  WEBINAR_LEARNER,
 } from "./people";
 
 /** A verified account with a password and the consents sign-up records, onboarded unless told otherwise. */
@@ -118,6 +121,51 @@ async function verifiedExpert(
   });
 }
 
+/** A published webinar with one session ten days out, which its host is already seated on. */
+async function freeWebinar(
+  db: PrismaClient,
+  host: { id: string; userId: string },
+) {
+  const startsAt = new Date();
+  startsAt.setUTCDate(startsAt.getUTCDate() + 10);
+  startsAt.setUTCHours(12, 0, 0, 0);
+  const endsAt = new Date(
+    startsAt.getTime() + FREE_WEBINAR.durationInHours * 60 * 60 * 1000,
+  );
+  await db.webinarPlan.create({
+    data: {
+      ...FREE_WEBINAR,
+      expertProfileId: host.id,
+      webinars: {
+        create: {
+          status: "SCHEDULED",
+          appointment: {
+            create: {
+              appointmentType: "WEBINAR",
+              occurrences: {
+                create: {
+                  ordinal: 1,
+                  startsAt,
+                  endsAt,
+                  isTentative: false,
+                  expertProfileId: host.id,
+                },
+              },
+              participants: {
+                create: {
+                  userId: host.userId,
+                  role: "EXPERT",
+                  status: "CONFIRMED",
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
 export async function seed(db: PrismaClient): Promise<void> {
   if (!PASSWORD) {
     throw new Error("E2E_PASSWORD is unset: use scripts/dev/e2e-local.sh.");
@@ -135,6 +183,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     REQUESTING_LEARNER,
     TRIAL_LEARNER,
     NOTICES_LEARNER,
+    WEBINAR_LEARNER,
   ]) {
     await learner(who);
   }
@@ -170,4 +219,8 @@ export async function seed(db: PrismaClient): Promise<void> {
   await verifiedExpert(db, PROFILE_EXPERT, passwordHash, domain.id, [
     PROFILE_PLAN,
   ]);
+  await freeWebinar(
+    db,
+    await verifiedExpert(db, WEBINAR_HOST, passwordHash, domain.id, []),
+  );
 }
