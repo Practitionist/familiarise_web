@@ -3,7 +3,7 @@
  */
 
 /**
- * The workflow sync writes every family always-on and read-only, and treats
+ * The workflow sync writes every workflow always-on and read-only, and treats
  * subscriber-editable live preferences or a leftover step condition as drift.
  */
 
@@ -14,11 +14,11 @@ import type {
   UpdateWorkflowDto,
   WorkflowResponseDto,
 } from "@novu/api/models/components";
-import { FAMILIES, toFamilyDto } from "@/lib/novu/templates";
+import { WIRE_WORKFLOWS, toWorkflowDto } from "@/lib/novu/templates";
 import { apply, diff } from "@/scripts/novu/sync-workflows";
 
-const family = FAMILIES.find((f) => f.id === "support-ticket")!;
-const want = toFamilyDto(family);
+const workflow = WIRE_WORKFLOWS.find((w) => w.id === "support-ticket")!;
+const want = toWorkflowDto(workflow);
 const readOnly = {
   all: { enabled: true, readOnly: true },
   channels: { in_app: { enabled: true } },
@@ -54,7 +54,7 @@ function liveWorkflow(
 }
 
 describe("sync-workflows", () => {
-  it("sees no drift on a live family that already matches", () => {
+  it("sees no drift on a live workflow that already matches", () => {
     expect(diff(liveWorkflow(), want)).toEqual([]);
   });
 
