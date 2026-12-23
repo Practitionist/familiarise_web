@@ -171,7 +171,10 @@ it.each([
   },
 );
 
-const completingTx = {} as Tx;
+// The trial's session was held.
+const completingTx = {
+  appointmentOccurrence: { findFirst: async () => null },
+} as unknown as Tx;
 const trialParties = {
   trialId: "t1",
   consultantUserId: "e",

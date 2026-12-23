@@ -93,7 +93,11 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
-import { AWAITING_HUMAN, UNSETTLED_MISS } from "@/lib/booking/misses";
+import {
+  AWAITING_HUMAN,
+  EXPERT_ABSENCE,
+  UNSETTLED_MISS,
+} from "@/lib/booking/misses";
 import { sessionHostUserIds } from "@/lib/booking/session-hosts";
 import { recomputeMenteesHelped } from "@/lib/profiles/mentees-helped";
 import { stampTrialEarningsHold } from "@/lib/trials/earnings-hold";
@@ -211,7 +215,16 @@ function completableSubscriptionWhere(settled: SettledAnd) {
   } satisfies Prisma.MentorshipWhereInput;
 }
 
-function completableTrialWhere(bufferTime: Date) {
+// A trial also waits for an unconfirmed expert absence, which may cancel it; its final CAS repeats this.
+const NO_OPEN_TRIAL_VERDICT = {
+  occurrences: {
+    none: {
+      OR: [AWAITING_HUMAN, { ...EXPERT_ABSENCE, outcomeConfirmedAt: null }],
+    },
+  },
+} satisfies Prisma.AppointmentWhereInput;
+
+export function completableTrialWhere(bufferTime: Date) {
   return {
     status: TrialStatus.SCHEDULED,
     // A free trial's void is a record only, so the unsettled-miss
@@ -219,7 +232,7 @@ function completableTrialWhere(bufferTime: Date) {
     appointment: {
       AND: [
         { occurrences: allLiveOccurrencesEnded(bufferTime) },
-        { occurrences: { none: AWAITING_HUMAN } },
+        NO_OPEN_TRIAL_VERDICT,
         {
           occurrences: {
             none: {
@@ -1103,7 +1116,7 @@ async function completeTrials(
         prisma.$transaction(async (tx) => {
           await transitionTrial(tx, {
             where: { id: trial.id },
-            whereAnd: NO_PARKED_SESSION,
+            whereAnd: { appointment: NO_OPEN_TRIAL_VERDICT },
             to: TrialStatus.COMPLETED,
             data: { completedAt },
           });
