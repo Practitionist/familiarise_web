@@ -225,7 +225,9 @@ export async function priorSeatReadMock(): Promise<object> {
   >("../../../lib/payments/checkout/seats");
   return {
     ...actual,
-    findPriorSeatPayment: async (...args: unknown[]) => {
+    findPriorSeatPayment: async (
+      ...args: Parameters<typeof actual.findPriorSeatPayment>
+    ) => {
       const prior = await actual.findPriorSeatPayment(...args);
       if (priorSeatRead.skip > 0) {
         priorSeatRead.skip -= 1;
@@ -273,7 +275,9 @@ export async function conflictingPaymentRowMock(): Promise<object> {
   >("../../../lib/payments/checkout/commit/payment-row");
   return {
     ...actual,
-    writeCheckoutPayment: async (...args: unknown[]) => {
+    writeCheckoutPayment: async (
+      ...args: Parameters<typeof actual.writeCheckoutPayment>
+    ) => {
       const row = await actual.writeCheckoutPayment(...args);
       commitWrites.written.push(row.id);
       if (commitWrites.conflictFirst && commitWrites.written.length === 1) {
