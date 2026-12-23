@@ -267,7 +267,8 @@ const dockerRuns = () =>
 /** Claims one lane and switches to its branch; false when another machine holds it. */
 function take(programme: string, { lane, state, last }: LaneState) {
   const branch = branchName(programme, lane.id, (last?.attempt ?? 0) + 1);
-  const resumed = state === "stale" && last?.ageHours != null ? last : null;
+  const resumed =
+    state === "stale" && typeof last?.ageHours === "number" ? last : null;
   // Read again just before the claim: its worker may have come back.
   if (resumed && fetchAgeHours(resumed.branch) < STALE_HOURS) return false;
   const parent = resumed ? git("rev-parse", "FETCH_HEAD") : "origin/dev";
