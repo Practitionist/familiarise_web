@@ -62,6 +62,7 @@ vi.mock("@/lib/booking/backup-interest", () => ({
   flushBackupInterestNotices: vi.fn(),
 }));
 vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   releaseParticipant: vi.fn(),
 }));
 vi.mock("@/lib/booking/event-waitlist", () => ({

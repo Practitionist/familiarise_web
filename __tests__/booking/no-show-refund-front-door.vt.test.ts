@@ -116,6 +116,7 @@ const mockSettle = vi.hoisted(() =>
   }),
 );
 vi.mock("../../lib/meetings/settle-attendance", () => ({
+  SETTLE_MEETING_SELECT: undefined,
   settleOccurrenceAttendance: (...a: unknown[]) =>
     mockSettle(...(a as [never])),
 }));

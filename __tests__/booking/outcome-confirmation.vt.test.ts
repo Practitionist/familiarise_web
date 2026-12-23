@@ -23,7 +23,11 @@ vi.mock("../../lib/prisma", async () => {
     systemEvent: memTable([], "se"),
   };
   client.$transaction = (fn: (tx: unknown) => unknown) => fn(client);
-  return { __esModule: true, default: client };
+  return {
+    Tx: undefined,
+    __esModule: true,
+    default: client,
+  };
 });
 vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: vi.fn(async (_id: string, fn: () => Promise<unknown>) =>

@@ -31,6 +31,7 @@ vi.mock("../../lib/novu/policy", () => ({
   bellRecipientZones: vi.fn(async () => new Map()),
 }));
 vi.mock("../../lib/email/preferences", () => ({
+  EMAIL_PREFERENCE_SELECT: undefined,
   loadEmailRecipients: vi.fn(async () => [
     {
       userId: "learner",

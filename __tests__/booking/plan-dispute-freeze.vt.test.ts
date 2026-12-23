@@ -58,6 +58,7 @@ vi.mock("@/lib/novu/stage-bell", () => ({
   stageBell: (...a: unknown[]) => stageBell(...a),
 }));
 vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   releaseParticipant: (...a: unknown[]) => releaseParticipant(...a),
 }));
 vi.mock("@/lib/booking/event-waitlist", () => ({
