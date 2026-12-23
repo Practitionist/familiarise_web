@@ -50,7 +50,7 @@ export const SUPERSEDED_HOLD_NOTE =
  * (PENDING ∧ fresh) and the next attempt mints fresh.
  *
  * Race-safe without a claim column: every schema-valid checkout input takes
- * a distributed lock keyed identically for the same user+plan (consultee +
+ * a distributed lock keyed identically for the same user+plan (learner +
  * slot atoms for slot shapes, event-checkout:<type>:<event|plan> otherwise),
  * so two concurrent remounts serialize before reaching here and the loser
  * observes the winner's COMMITTED row; same-key duplicates stay covered by
@@ -65,7 +65,7 @@ export interface ReusableOrder {
   /** #1861 L1 — the hold's end, echoed so Checkout can time out before it. */
   expiresAt?: Date | null;
   /** The booked window's slot rows (consultation/class shape); empty for
-   *  subscription placeholders whose period lives on the slot rows too. */
+   *  mentorship placeholders whose period lives on the slot rows too. */
   appointment?: {
     occurrences: Array<{ startsAt: Date; endsAt: Date }>;
   } | null;
@@ -103,14 +103,14 @@ export interface OpenOrderTarget {
   /** Subscription billing-period window; both-null rows only match a
    *  both-null request. */
   schedulingPeriod?: { startsAt: Date; endsAt: Date } | null;
-  /** A non-renewal subscription whose start the server takes from its own clock. */
+  /** A non-renewal mentorship whose start the server takes from its own clock. */
   startsNow?: boolean;
 }
 
 /** Clock skew allowed between the checkout's clamped start and the row's insert time. */
 const START_NOW_SKEW_MS = 60_000;
 
-/** A non-renewal subscription whose stored start is no later than its insert: its start was clamped to "now". */
+/** A non-renewal mentorship whose stored start is no later than its insert: its start was clamped to "now". */
 function startedNow(sub: {
   schedulingPeriodStartsAt: Date;
   createdAt: Date;
@@ -407,7 +407,7 @@ async function classifyOpenOrders(
 
     // Gate 1 — slot window: a checkout for a DIFFERENT time never resumes
     // this order, and never kills it either: a live order for another window
-    // is another booking (open in another tab), and the consultee lock and
+    // is another booking (open in another tab), and the learner lock and
     // overlap check already guard the two against each other.
     if (params.appointmentType === "CONSULTATION") {
       const run = slotRunWindow(appt?.occurrences);
@@ -421,7 +421,7 @@ async function classifyOpenOrders(
     }
     if (params.appointmentType === "MENTORSHIP") {
       const reqPeriod = params.schedulingPeriod ?? null;
-      // Subscription windows ride the SAME slot rows as consultations when
+      // Mentorship windows ride the SAME slot rows as consultations when
       // direct-slot booked, or live on `appointment.subscription` when minted
       // as a scheduling-period placeholder (which has no occurrences yet).
       const subRow = appt?.mentorship;

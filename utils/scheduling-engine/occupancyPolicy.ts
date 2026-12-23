@@ -26,8 +26,8 @@ import { requestHoldDeadline } from "@/lib/dashboard/money-state";
  * Consultation/Subscription statuses that count as "slot occupied"
  * These are active booking states where the slot should block future availability.
  *
- * - PENDING: User submitted, awaiting consultant approval (tentative hold)
- * - APPROVED: Consultant approved (confirmed)
+ * - PENDING: User submitted, awaiting expert approval (tentative hold)
+ * - APPROVED: Expert approved (confirmed)
  * - APPROVED_PENDING_PAYMENT: Approved but payment not yet completed
  */
 export const OCCUPIED_REQUEST_STATUSES: AppointmentStatus[] = [
@@ -83,7 +83,7 @@ export const NOT_DRAFT_EVENT = {
  * Build a Prisma OR clause for filtering appointments by occupied status.
  * Use this in any query that needs to determine slot occupancy/conflicts.
  *
- * @param consultantProfileId - Optional consultant profile ID to scope the query
+ * @param consultantProfileId - Optional expert profile ID to scope the query
  * @returns Prisma OR clause array for appointment filtering
  */
 export function buildOccupiedAppointmentFilter(
@@ -169,7 +169,7 @@ export function buildOccupiedAppointmentFilter(
   // Add trial session filter.
   //
   // AWAITING_PAYMENT occupies too: a paid trial's slot is reserved the moment
-  // the consultant accepts, and stays reserved while the learner pays. Counting
+  // the expert accepts, and stays reserved while the learner pays. Counting
   // only SCHEDULED would let someone else book the same slot during the payment
   // window, and the capture webhook would then confirm a trial into a
   // double-booked slot. The expiry job releases it by moving the trial to
@@ -202,25 +202,25 @@ export function buildOccupiedAppointmentFilter(
 }
 
 /**
- * Everything that occupies one consultant's calendar.
+ * Everything that occupies one expert's calendar.
  *
- * A consultant is busy for an active appointment when ANY of three things is
+ * An expert is busy for an active appointment when ANY of three things is
  * true: they are connected to one of its slots (they are attending it, in any
  * role), it is delivered under one of their own plans, or they hold an
  * ACCEPTED co-host seat on its webinar/class plan. All three arms are needed:
  *
  *   - Slot participation alone misses group events, whose slot rows connect
  *     registrants rather than the host.
- *   - Plan ownership alone misses every appointment where the consultant is
- *     themselves the consultee — booked with a DIFFERENT consultant, so no plan
+ *   - Plan ownership alone misses every appointment where the expert is
+ *     themselves the learner — booked with a DIFFERENT expert, so no plan
  *     of theirs is involved.
- *   - Both alone miss the appointments where the consultant is a co-host:
+ *   - Both alone miss the appointments where the expert is a co-host:
  *     co-hosts are NOT slot participants (only the plan owner is denormalized
  *     onto AppointmentOccurrence, AE-2 #784), so a co-hosted webinar painted
  *     green on the co-host's own grid while the time was physically committed.
  *
  * The availability grid used to ask only the second question while the
- * allocator asked only the first, so a consultant who was a consultee elsewhere
+ * allocator asked only the first, so an expert who was a learner elsewhere
  * saw a green cell that every allocation mode then rejected as booked. Both
  * sides now call this.
  */
@@ -231,7 +231,7 @@ export function buildConsultantOccupancyWhere(
 ): Prisma.AppointmentWhereInput {
   const reachesConsultant: Prisma.AppointmentWhereInput[] = [
     {
-      // The consultant holds a seat (as consultee elsewhere) on an
+      // The expert holds a seat (as learner elsewhere) on an
       // appointment with a row that still holds its time; a lapsed seat hold
       // holds nothing.
       participants: { some: timeHoldingParticipant(now, consultantUserId) },
@@ -259,7 +259,7 @@ export function buildConsultantOccupancyWhere(
 }
 
 /**
- * Webinar/class appointments where this consultant holds an ACCEPTED co-host
+ * Webinar/class appointments where this expert holds an ACCEPTED co-host
  * seat. Mirrors the collaborator arms of `commitmentClauses`
  * (`lib/collaborators/availability.ts`) without importing it — that module
  * owns a Prisma client instance, which must not leak into this shared filter
@@ -446,7 +446,7 @@ export function timeHoldingParticipant(
   };
 }
 
-/** A consultee seat that holds a place on a group event right now. */
+/** A learner seat that holds a place on a group event right now. */
 export function seatHoldingParticipant(
   now: Date,
 ): Prisma.AppointmentParticipantWhereInput {

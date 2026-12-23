@@ -1,6 +1,6 @@
 /**
  * RazorpayX Payouts Integration
- * Handles fund transfers to consultants via RazorpayX Payouts API
+ * Handles fund transfers to experts via RazorpayX Payouts API
  *
  * API Documentation: https://razorpay.com/docs/api/x/payouts/
  */
@@ -330,7 +330,7 @@ const PAYOUT_IDEMPOTENCY_ALLOWED_CHARS = /^[A-Za-z0-9 _-]+$/;
  * Fold a caller's idempotency key onto one RazorpayX will accept.
  *
  * #1377 — both money-out paths overshot the limit. An organization payout sends
- * `payout_<uuid>` (43 characters) and a consultant payout prefers the
+ * `payout_<uuid>` (43 characters) and an expert payout prefers the
  * `idempotencyKey` persisted on the row, `payout_<profileId>_<batchId>` (72),
  * so every live submission would have been refused at the header rather than
  * deduplicated. The persisted value stays as it is — it is also the row's
@@ -596,7 +596,7 @@ export class RazorpayPayoutsService {
   // ============================================
 
   /**
-   * Create a contact (consultant) in RazorpayX
+   * Create a contact (expert) in RazorpayX
    */
   async createContact(request: CreateContactRequest): Promise<Contact> {
     return this.apiRequest<Contact>("POST", "/contacts", {
@@ -727,7 +727,7 @@ export class RazorpayPayoutsService {
   }
 
   /**
-   * #1675 PR-Y2 — reverse penny drop: the consultant pays ₹1 from their own
+   * #1675 PR-Y2 — reverse penny drop: the expert pays ₹1 from their own
    * UPI app and RazorpayX hands back the account behind it. The docs label
    * `source_account_number` ambiguously; their example carries the merchant's
    * RazorpayX account, which is the only number we know at this point.
@@ -1092,7 +1092,7 @@ export function getRazorpayPayoutsService(): RazorpayPayoutsService {
     const { keyId, keySecret } = resolveRazorpayXCredentials();
 
     // PM-10 — ENABLE_LIVE_PAYOUTS, not NODE_ENV, is the posture where real
-    // money leaves via RazorpayX: the consultant rail holds submissions
+    // money leaves via RazorpayX: the expert rail holds submissions
     // behind it (payout-service.ts) and the org rail behind the same flag
     // (org-payout-service.ts). A TEST key there means payouts vanish into
     // test mode — no bank account is ever debited — while our ledger marks

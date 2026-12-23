@@ -1,5 +1,5 @@
 /**
- * The subscription quota painted over the availability grid: how much of the
+ * The mentorship quota painted over the availability grid: how much of the
  * current cycle is held, which days already carry the per-day cap, and the
  * footer sentence. Pure and Prisma-free so the client parses and paints it
  * with the same rules the route used.

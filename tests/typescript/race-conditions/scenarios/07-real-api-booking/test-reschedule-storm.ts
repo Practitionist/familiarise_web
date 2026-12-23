@@ -34,7 +34,7 @@ async function run() {
   });
   if (!plan || !consultee) {
     console.log(
-      "⏭️  SKIP — no published consultation plan or consultee in seed data",
+      "⏭️  SKIP — no published consultation plan or learner in seed data",
     );
     process.exit(0);
   }

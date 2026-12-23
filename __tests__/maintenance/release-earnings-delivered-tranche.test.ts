@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-// Invariant: a subscription tranche whose stamped hold has passed is released
+// Invariant: a mentorship tranche whose stamped hold has passed is released
 // although later sessions of its plan are still scheduled. Every other release
 // gate still holds it, an unstamped tranche stays, the plan's organisation
 // earning waits for the whole plan, and no other earning is released while a

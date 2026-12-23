@@ -50,7 +50,7 @@ export class CollaboratorUnavailableError extends Error {
 /**
  * #2010 — host schedule-conflict error when a webinar or class time-commit
  * overlaps an existing confirmed session, live tentative hold, or accepted
- * co-host commitment on the consultant's calendar.
+ * co-host commitment on the expert's calendar.
  */
 export class ConsultantScheduleConflictError extends Error {
   constructor(
@@ -473,15 +473,15 @@ export async function assertCollaboratorsAvailable(
 }
 
 /**
- * #2010 — Throws ConsultantScheduleConflictError if the host consultant has ANY
+ * #2010 — Throws ConsultantScheduleConflictError if the host expert has ANY
  * live overlapping commitment across all 5 offering types (Consultation,
- * Subscription, Webinar, Class, Trial), live tentative checkout holds, or
+ * Mentorship, Webinar, Class, Trial), live tentative checkout holds, or
  * accepted co-host commitments on another plan.
  *
  * Complements the PostgreSQL `occurrence_no_confirmed_overlap` GiST exclusion
  * constraint, which only sees non-tentative occurrences whose
- * `consultantProfileId` equals this consultant (missing live tentative holds
- * and co-hosted events where another consultant is the plan owner).
+ * `consultantProfileId` equals this expert (missing live tentative holds
+ * and co-hosted events where another expert is the plan owner).
  */
 export async function assertConsultantAvailableForWindows(
   db: Tx | typeof prisma,

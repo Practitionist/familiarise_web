@@ -213,11 +213,11 @@ export async function POST(req: NextRequest) {
     }
     const validatedData = result.data;
 
-    // Reviews are always authored as the session user's own consultee profile.
+    // Reviews are always authored as the session user's own learner profile.
     const sessionLearnerProfileId = session.user.learnerProfileId;
     if (!sessionLearnerProfileId) {
       return NextResponse.json(
-        { error: "You need a consultee profile to post a review" },
+        { error: "You need a learner profile to post a review" },
         { status: 403 },
       );
     }
@@ -242,7 +242,7 @@ export async function POST(req: NextRequest) {
 
     // Create + rating recompute in one transaction so the denormalized
     // ConsultantProfile.rating (explore sort/filter) never drifts. Serializable
-    // + retry so two concurrent reviews for the same consultant can't lose-update
+    // + retry so two concurrent reviews for the same expert can't lose-update
     // the recomputed average (P2034 aborts one, retry then sees the committed row).
     const writeResult = await withSerializableRetry(() =>
       prisma.$transaction(

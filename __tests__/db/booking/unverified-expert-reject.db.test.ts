@@ -133,9 +133,9 @@ import { endUnpaidSalesInTx } from "../../../lib/booking/unverified-expert-sales
 const PRICE_PAISE = 80_000;
 /** The learner's notice: neutral, the expert named, no reason given; no charge promised once an order existed. */
 const CLOSED_NO_ORDER =
-  "Database tier consultant isn't taking bookings right now, so your request was closed. No payment was taken.";
+  "Database tier expert isn't taking bookings right now, so your request was closed. No payment was taken.";
 const CLOSED_AFTER_ORDER =
-  "Database tier consultant isn't taking bookings right now, so your request was closed. If you were charged, the money is refunded automatically.";
+  "Database tier expert isn't taking bookings right now, so your request was closed. If you were charged, the money is refunded automatically.";
 const PAY_PAGE_AFTER_ORDER =
   "This expert isn't taking bookings right now. If you were charged, the money is refunded automatically.";
 

@@ -1,5 +1,5 @@
 /**
- * GET/PUT /api/consultant/experience — the signed-in consultant's work
+ * GET/PUT /api/consultant/experience — the signed-in expert's work
  * experience, education, certifications and achievements (#1527 §14).
  * Session-derived; the PUT replaces all four lists through the onboarding
  * writer and answers a validation refusal as a 400 with the first issue.

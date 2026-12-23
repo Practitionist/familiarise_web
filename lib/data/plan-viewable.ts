@@ -30,7 +30,7 @@ export async function canViewPlanDetail(
     visibility: OrgPlanVisibility;
     organizationId: string | null;
     archivedAt?: Date | null;
-    /** #1527 Q4 — select it on 1:1 and subscription plans so drafts 404. */
+    /** #1527 Q4 — select it on 1:1 and mentorship plans so drafts 404. */
     status?: OfferingPlanStatus | null;
     /** Select `publicProfileFacts` so an unverified expert's plan 404s. */
     expertProfile: {

@@ -49,7 +49,7 @@ async function runTest() {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Validation: "Booking registry checks if slot already taken",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });

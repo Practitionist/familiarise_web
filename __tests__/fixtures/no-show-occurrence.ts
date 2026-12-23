@@ -1,5 +1,5 @@
 /**
- * Occurrence fixtures for the consultant no-show detector. Fixed UTC dates keep
+ * Occurrence fixtures for the expert no-show detector. Fixed UTC dates keep
  * the classifier's incident and occurrence-window checks deterministic.
  */
 

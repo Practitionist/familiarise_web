@@ -35,7 +35,7 @@ export type EndedBooking =
 type EndedRequestNotice = EndedRequestFields & EndedBooking;
 
 /**
- * #1703 D2 — the consultee's notice when a request expires without them:
+ * #1703 D2 — the learner's notice when a request expires without them:
  * the 24 h pay-link lapsed, or the expert never answered within 48 h. Bell
  * and email ride their outboxes, so a re-run cannot ring twice (the bell's
  * transactionId is derived from this payload; the email dedupes on content).
@@ -51,7 +51,7 @@ export const PAY_LINK_LAPSED_REASON =
 export const UNANSWERED_REQUEST_REASON =
   "The expert did not respond within 48 hours, so the request expired. No payment was taken.";
 
-// #1589 N-P0-03 — the paid-but-never-scheduled subscription; the refund rides
+// #1589 N-P0-03 — the paid-but-never-scheduled mentorship; the refund rides
 // the same sweep through the booking refund front door.
 export const UNSCHEDULED_SUBSCRIPTION_REASON =
   "The expert did not schedule any sessions within 30 days, so the mentorship expired. Your payment is being refunded.";

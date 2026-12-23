@@ -122,9 +122,9 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         // engagement = one Appointment row = one calendar occurrence.
         //   - CONSULTATION/WEBINAR: 1 (single Appointment created here)
         //   - CLASS: N (count of appointments the learner enrolled in,
-        //     all known at checkout because consultant pre-allocated)
+        //     all known at checkout because expert pre-allocated)
         //   - MENTORSHIP: null → SKIP recordBookingUtilization at
-        //     checkout. Slots are allocated lazily by the consultant;
+        //     checkout. Slots are allocated lazily by the expert;
         //     debits land in createAppointments (lib/booking/allocation/commit),
         //     1 per allocation batch.
         let engagementsForCap: number | null = null;
@@ -154,7 +154,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         const appointmentOrganizationId =
           fundingSource === "PERSONAL" ? null : organizationId;
 
-        // A direct-slot 1:1 (consultation or subscription) re-checks the
+        // A direct-slot 1:1 (consultation or mentorship) re-checks the
         // buyer's calendar inside the commit that writes the hold.
         const assertBuyerSlotFree = async () => {
           if (!validatedData.startsAt || !validatedData.endsAt) return;
@@ -355,7 +355,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         const noticePaidBy = overageBell ? null : paidBy;
         // Every notice is staged after the commit's last refusal.
         const seatNotice = await stageConfirmedSeatNotice(noticePaidBy);
-        // A consultation or subscription confirmed here never sees a capture.
+        // A consultation or mentorship confirmed here never sees a capture.
         const oneToOneType = validatedData.appointmentType;
         const oneToOneNotice =
           skipPayment &&

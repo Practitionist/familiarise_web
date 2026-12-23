@@ -3,7 +3,7 @@
  */
 
 /**
- * D8/D9 — returning one subscription session to the plan (24 h boundary, the
+ * D8/D9 — returning one mentorship session to the plan (24 h boundary, the
  * cap of 2 with a racing loser, the 7-day extension once, the allowance, the
  * consultee-only door) and D10 — the strike writer and the completion rate.
  */
@@ -161,7 +161,7 @@ beforeEach(() => {
   state.spentCount = 1;
 });
 
-describe("returning a subscription session to the plan", () => {
+describe("returning a mentorship session to the plan", () => {
   it("releases it by CAS, spends one return and extends the plan by exactly 7 days", async () => {
     const out = await run();
     const cas = tx.appointmentOccurrence.updateManyAndReturn.mock
@@ -205,7 +205,7 @@ describe("returning a subscription session to the plan", () => {
     expect(stageBell).not.toHaveBeenCalled();
   });
 
-  it("answers 403 to anyone but the plan's consultee", async () => {
+  it("answers 403 to anyone but the plan's learner", async () => {
     await expect(
       returnSessionToPlan({
         appointmentId: "appt-1",

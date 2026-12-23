@@ -758,7 +758,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
  * initiator still wants to move so the booking belongs in the allocate queue.
  * That left a paid booking in exactly the shape `expireUnallocatedPaidSubscriptions`
  * selects — PENDING, zero live sessions, no open proposal — and the decline is
- * what removed the proposal from that cohort, so a consultant saying "no, not
+ * what removed the proposal from that cohort, so an expert saying "no, not
  * that time" ended with the platform refunding the buyer in full 48 hours later.
  * Withdraw and expiry already restored; decline joins them, and adds the case
  * they do not have: the original time has since been taken, so the slots cannot
@@ -882,7 +882,7 @@ describe("decline ends the request and restores what it released", () => {
 
   it("re-throws a held lock instead of answering as if the decline landed", async () => {
     // A lock outcome is the ROUTE's answer (423/503), not this module's to
-    // swallow: returning `{done:true}` here would tell a consultant their decline
+    // swallow: returning `{done:true}` here would tell an expert their decline
     // was recorded while the proposal is still open and still answerable.
     useDeclineRow();
     mockWithAppointmentLock.mockImplementation(() => {
@@ -1056,7 +1056,7 @@ describe("the respond route drives the loop for the counterparty", () => {
 
   // #1583 A-P0-04 — decline writes occurrence rows, so it takes the appointment
   // atom too. A held lock must be answered, not swallowed: reporting a decline
-  // that never landed would tell a consultant their answer was recorded.
+  // that never landed would tell an expert their answer was recorded.
   it("answers 423 on a decline while the appointment lock is held", async () => {
     useDeclineRow();
     mockWithAppointmentLock.mockImplementation(() => {
@@ -1139,7 +1139,7 @@ describe("the respond route drives the loop for the counterparty", () => {
     });
   });
 
-  it("resolves a subscription proposal against the subscription event", async () => {
+  it("resolves a mentorship proposal against the mentorship event", async () => {
     mockRequestFindFirst.mockResolvedValue(
       openRequestRow({
         appointment: {
@@ -1212,9 +1212,9 @@ describe("#1008 — a disputed booking is frozen against acceptance", () => {
  * which reads correctly only while the initiator IS one of the two
  * participants. An org admin rescheduling a session their organization funded
  * matches neither profile, so the test was true for BOTH parties at once: the
- * consultee could accept a proposal opened on their own behalf, and either
+ * learner could accept a proposal opened on their own behalf, and either
  * party could confirm a move the other had never seen. An org admin acts on the
- * payer's side, so the consultant is the one who answers.
+ * payer's side, so the expert is the one who answers.
  */
 describe("who counts as the counterparty", () => {
   const ORG_ADMIN_USER = "org-admin-user-1";
@@ -1237,7 +1237,7 @@ describe("who counts as the counterparty", () => {
     });
   }
 
-  it("consultant opened it — the consultee answers, the consultant cannot", async () => {
+  it("expert opened it — the learner answers, the expert cannot", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTANT_USER));
 
     mockGetSession.mockResolvedValue(sessionOf(CONSULTEE_USER));
@@ -1251,7 +1251,7 @@ describe("who counts as the counterparty", () => {
     );
   });
 
-  it("consultee opened it — the consultant answers, the consultee cannot", async () => {
+  it("learner opened it — the expert answers, the learner cannot", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTEE_USER));
 
     mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
@@ -1265,7 +1265,7 @@ describe("who counts as the counterparty", () => {
     );
   });
 
-  it("an org admin opened it — that is a payer-side act, so only the consultant answers", async () => {
+  it("an org admin opened it — that is a payer-side act, so only the expert answers", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(ORG_ADMIN_USER));
     mockMembershipFindUnique.mockResolvedValue({
       status: "ACTIVE",
@@ -1288,10 +1288,10 @@ describe("who counts as the counterparty", () => {
   // The same tagged-only booking with a PARTY opener — the case the name above
   // used to describe. The funding gate is consulted only for an opener who is
   // NEITHER party, so a learner's own proposal on a booking their org merely
-  // tagged resolves exactly as it does on a funded one: the consultant
+  // tagged resolves exactly as it does on a funded one: the expert
   // answers it, and the learner may not confirm their own request. Pinned so
   // the tag is never read as authority over a learner's own negotiation.
-  it("a learner who opened a tagged-only proposal is still answered by the consultant", async () => {
+  it("a learner who opened a tagged-only proposal is still answered by the expert", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTEE_USER));
     mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
 
@@ -1333,7 +1333,7 @@ describe("lifecycle hygiene wiring", () => {
   it("the booked notification carries the session time (#1085)", () => {
     const handlers = read("lib/payments/webhooks/handlers.ts");
     // B9 — the notification is SKIPPED when no slot exists yet (a
-    // subscription placeholder rendered a blank date placeholder), and when
+    // mentorship placeholder rendered a blank date placeholder), and when
     // it fires the time is guaranteed present (non-optional chain).
     expect(handlers).toContain(
       "appointment_booked_notification_skipped_no_slots",

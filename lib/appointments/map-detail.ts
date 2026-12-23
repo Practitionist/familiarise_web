@@ -2,7 +2,7 @@
  * Detail-payload mapper: readAppointmentDetail's { appointment }
  * → one AppointmentVM so the detail page reuses
  * the shared timeline/badge/action machinery. Role decides the counterpart:
- * consultees see the consultant; consultants see the consultee (or the plan
+ * learners see the expert; experts see the learner (or the plan
  * host for group events).
  */
 
@@ -78,7 +78,7 @@ function eventOf(appointment: TDetailAppointment): {
       status: normalizeStatus(trial.status?.toString()),
       consultant: person(
         trial.mentorshipPlan?.expertProfile?.user,
-        "Unknown Consultant",
+        "Unknown Expert",
       ),
       expertProfileId: trial.mentorshipPlan?.expertProfile?.id ?? null,
       consultee: person(trial.learnerProfile?.user, "Unknown User"),
@@ -92,7 +92,7 @@ function eventOf(appointment: TDetailAppointment): {
       status: normalizeStatus(consultation.status?.toString()),
       consultant: person(
         consultation.consultationPlan?.expertProfile?.user,
-        "Unknown Consultant",
+        "Unknown Expert",
       ),
       expertProfileId: consultation.consultationPlan?.expertProfile?.id ?? null,
       consultee: person(consultation.requestedBy?.user, "Unknown User"),
@@ -106,7 +106,7 @@ function eventOf(appointment: TDetailAppointment): {
       status: normalizeStatus(subscription.status?.toString()),
       consultant: person(
         subscription.mentorshipPlan?.expertProfile?.user,
-        "Unknown Consultant",
+        "Unknown Expert",
       ),
       expertProfileId: subscription.mentorshipPlan?.expertProfile?.id ?? null,
       consultee: person(subscription.requestedBy?.user, "Unknown User"),
@@ -118,7 +118,7 @@ function eventOf(appointment: TDetailAppointment): {
   return {
     title: plan?.title ?? (webinar ? "Webinar" : "Class"),
     status: normalizeStatus((webinar?.status ?? cls?.status)?.toString()),
-    consultant: person(plan?.expertProfile?.user, "Unknown Consultant"),
+    consultant: person(plan?.expertProfile?.user, "Unknown Expert"),
     expertProfileId: plan?.expertProfile?.id ?? plan?.expertProfileId ?? null,
     consultee: null,
     pendingPaymentUrl: null,

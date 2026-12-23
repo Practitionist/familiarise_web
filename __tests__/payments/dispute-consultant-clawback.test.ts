@@ -3,7 +3,7 @@
  */
 
 /**
- * The automatic consultant clawback for a LOST dispute on a PAID earning, wired
+ * The automatic expert clawback for a LOST dispute on a PAID earning, wired
  * into `handleDisputeUpdated` (app/api/webhooks/utils.ts).
  *
  * What this pins:
@@ -405,7 +405,7 @@ const loseWithFigure = () =>
     Number(store.disputes.find((d) => d.disputeId === "disp_1")?.amountPaise),
   );
 
-describe("LOST dispute on a PAID consultant earning — the clawback", () => {
+describe("LOST dispute on a PAID expert earning — the clawback", () => {
   test.each([
     ["moves into another live status", "under_review"],
     ["is redelivered in the live status it already has", "open"],
@@ -507,7 +507,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
 
   test("the clawback is NET of TDS — it never reclaims the withheld tax", async () => {
     seedPayment(10_000);
-    // Gross payout 10_000, TDS withheld 1_000, so the consultant received 9_000.
+    // Gross payout 10_000, TDS withheld 1_000, so the expert received 9_000.
     seedEarning({
       id: "ce_paid",
       expertSharePaise: 6_000,
@@ -664,7 +664,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
 });
 
 describe("LOST dispute on an org-funded payment", () => {
-  test("never books a consultant receivable: the org already bore the chargeback", async () => {
+  test("never books an expert receivable: the org already bore the chargeback", async () => {
     seedPayment(10_000);
     store.payments.get("pay_db_1")!.organizationId = "org_1";
     store.orgRailLegs = 1;

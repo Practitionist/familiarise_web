@@ -64,7 +64,7 @@ const formatCount = (n: number) =>
   n === 1 ? "1 upcoming session" : `${n} upcoming sessions`;
 
 /**
- * The plan's freeze marks, one history row each on the subscription: paused
+ * The plan's freeze marks, one history row each on the mentorship: paused
  * when a freeze is first applied, then resumed or ended by the verdict. The
  * plan is paused while its latest mark is the pause, since that row's time.
  */

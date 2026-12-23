@@ -138,7 +138,7 @@ const renderWithQueries = (ui: ReactElement) =>
 
 async function renderPreview() {
   renderWithQueries(<RequestsInboxPreview expertProfileId={CP} />);
-  // Two reads in a row: the subscription tab waits on the consultation counts.
+  // Two reads in a row: the mentorship tab waits on the consultation counts.
   await waitFor(
     () => expect(screen.queryByText("Loading requests")).toBeNull(),
     { timeout: 8000 },
@@ -192,7 +192,7 @@ describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
     expect(screen.queryByText(/Career chat/)).toBeNull();
   }, 10_000);
 
-  it("opens Subscriptions, the tab holding the counted row", async () => {
+  it("opens Mentorships, the tab holding the counted row", async () => {
     const { landingType, seededTabs } = await openRequests();
     expect(landingType).toBe("subscription");
     expect(seededTabs).toEqual(["subscription"]);
@@ -242,7 +242,7 @@ describe("the tab a Requests link without `type` opens", () => {
   });
 
   it("keeps its filter after a reload once the counts change", () => {
-    // Bare /requests landed on Subscriptions; the expert picks "Next cycle".
+    // Bare /requests landed on Mentorships; the expert picks "Next cycle".
     const written = nextInboxSearch("", { chip: "next-cycle" }, "subscription");
     // A consultation arrives, so a bare link would now land on Consultations.
     const reloaded = readInboxParams(

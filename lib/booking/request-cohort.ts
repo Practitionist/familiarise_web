@@ -3,7 +3,7 @@ import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 
 /**
  * A direct checkout is the buyer's own purchase in flight, not a request: it
- * becomes something the consultant answers only once a payment on its wrapper
+ * becomes something the expert answers only once a payment on its wrapper
  * has succeeded (a paid plan still needs its first cycle placed).
  */
 const SUCCEEDED = { paymentStatus: "SUCCEEDED" } as const;

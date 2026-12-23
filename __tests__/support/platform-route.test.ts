@@ -312,7 +312,7 @@ describe("GET /api/support/platform", () => {
     expect(res.status).toBe(401);
   });
 
-  it("offers the expert tax flow only to a caller with a live consultant profile", async () => {
+  it("offers the expert tax flow only to a caller with a live expert profile", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
     const ids = async () =>
       ((await (await GET()).json()).data.flows as { id: string }[]).map(

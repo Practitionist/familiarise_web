@@ -3,10 +3,10 @@
  * paid for.
  *
  * Before this there were three exits with three semantics: the cancel route
- * (consultation and subscription only, so a trial's Cancel on Home answered
+ * (consultation and mentorship only, so a trial's Cancel on Home answered
  * 403, CE-01), the checkout-hold DELETE (keyed by payment, not booking) and
  * the trial DELETE (which also refunds). This module dispatches per kind:
- *   - consultation / subscription: the request goes to CANCELLED;
+ *   - consultation / mentorship: the request goes to CANCELLED;
  *   - trial: the trial goes to CANCELLED and its held session is tombstoned;
  *   - webinar / class: the caller's HELD seat is released; the event itself
  *     stays live for everyone else.
@@ -121,7 +121,7 @@ type TxOutcome =
       seatOpened?: StagedSeatOpened | null;
     };
 
-/** Consultation or subscription: the request itself ends CANCELLED. */
+/** Consultation or mentorship: the request itself ends CANCELLED. */
 async function abandonRequest(
   tx: Tx,
   target: AbandonTarget & { requestId: string },

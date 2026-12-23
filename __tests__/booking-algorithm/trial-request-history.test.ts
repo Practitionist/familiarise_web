@@ -212,7 +212,7 @@ describe("POST /api/trials keeps the pair's history", () => {
 
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({
-        error: "You have already requested a trial with this consultant",
+        error: "You have already requested a trial with this expert",
         code: "TRIAL_ALREADY_REQUESTED",
       });
       expect(mockedCreate).not.toHaveBeenCalled();

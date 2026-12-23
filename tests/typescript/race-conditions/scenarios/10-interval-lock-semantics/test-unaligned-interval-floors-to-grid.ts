@@ -56,7 +56,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Interval A (unaligned)": unaligned.label,
     "Interval B (aligned)": aligned.label,
     "A's Atoms": atomIsos(unaligned).join(", "),

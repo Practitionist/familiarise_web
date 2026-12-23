@@ -47,7 +47,7 @@ describe("field-map", () => {
     ]);
   });
 
-  it("every consultant payload field the wizard collects has an owning step", () => {
+  it("every expert payload field the wizard collects has an owning step", () => {
     for (const field of [
       "name",
       "description",

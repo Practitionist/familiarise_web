@@ -243,7 +243,7 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
     Boolean(subscriptionPlanId) &&
     Boolean(subscriptionId);
 
-  // A subscription's detail view always carries its held-sessions progress.
+  // A mentorship's detail view always carries its held-sessions progress.
   const remainingSessions =
     vm.group && vm.group.total > 0
       ? Math.max(0, vm.group.total - vm.group.completed)
@@ -351,7 +351,7 @@ export function ConsulteeExtraActions({
             href={`/checkout/plans/subscription/${subscriptionPlanId}?renewsSubscriptionId=${subscriptionId}`}
           >
             <RotateCcw className="mr-1.5 h-4 w-4" />
-            Renew Subscription
+            Renew Mentorship
           </Link>
         </Button>
       )}
@@ -441,8 +441,8 @@ function ConsulteeNotices({
 
   const renewalNudgeMessage =
     remainingSessions === 1
-      ? `1 session left in your subscription with ${expertName}. Renew now to keep your momentum going.`
-      : `You've completed all sessions in this subscription with ${expertName}. Renew to continue working together.`;
+      ? `1 session left in your mentorship with ${expertName}. Renew now to keep your momentum going.`
+      : `You've completed all sessions in this mentorship with ${expertName}. Renew to continue working together.`;
 
   return (
     <>

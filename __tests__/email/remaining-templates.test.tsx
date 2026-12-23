@@ -273,7 +273,7 @@ describe("newsletter, booking window, and verification email templates", () => {
     expect(welcomeOut).toContain(`href="${unsubscribeLink}"`);
   });
 
-  it("WindowOpenedEmail renders consultant name, freed window, and booking CTA", () => {
+  it("WindowOpenedEmail renders expert name, freed window, and booking CTA", () => {
     const bookUrl = "https://app.test/explore/experts/exp_1";
     const out = html(
       <WindowOpenedEmail

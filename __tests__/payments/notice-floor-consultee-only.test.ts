@@ -3,7 +3,7 @@
  */
 
 /**
- * The reschedule notice floor: only the consultee side's own moves of the
+ * The reschedule notice floor: only the learner side's own moves of the
  * session being cancelled shorten the notice, read from the release record on
  * the reschedule request (original start against the release instant), and it
  * never stands in for a missing live session.
@@ -55,7 +55,7 @@ function occurrence(
   };
 }
 
-/** A consultee move of `ordinal` released `noticeHours` before its old start, 12 days ago. */
+/** A learner move of `ordinal` released `noticeHours` before its old start, 12 days ago. */
 function move(
   ordinal: number,
   noticeHours: number,
@@ -166,7 +166,7 @@ describe("reschedule notice floor", () => {
     expect(quoteFor(ctx).refundPaise).toBe(0);
   });
 
-  it("applies the consultee's own short-notice move of this session", async () => {
+  it("applies the learner's own short-notice move of this session", async () => {
     const ctx = await contextOf(
       fakeDb({
         occurrences: [occurrence("new", 1, 144, "SCHEDULED")],

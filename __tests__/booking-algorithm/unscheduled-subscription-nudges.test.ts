@@ -3,7 +3,7 @@
  */
 
 /**
- * #1703 / #1775 C-4 — consultant nudges for a paid plan that still has no
+ * #1703 / #1775 C-4 — expert nudges for a paid plan that still has no
  * session times: the stage is the latest of hour 12 / 24 / 36 since the
  * capture the row has reached, the
  * bell is keyed per stage through the notification outbox and the email
@@ -113,7 +113,7 @@ describe("nudge stage", () => {
 
 describe("nudgeUnscheduledSubscriptions", () => {
   it("sends the stage once — bell keyed through the outbox, then the email", async () => {
-    // The nudge read is the one subscription cohort that pins deletedAt.
+    // The nudge read is the one mentorship cohort that pins deletedAt.
     db.mentorship.findMany.mockImplementation(
       async (args: { where: { deletedAt?: null } }) =>
         args.where.deletedAt === null ? [waitingSubscription(30)] : [],

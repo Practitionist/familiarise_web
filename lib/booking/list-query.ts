@@ -63,7 +63,7 @@ export function requestListOrderBy(
 
 /**
  * Statuses only the `[id]` PATCH may write. The list PATCH has no approval
- * lock, no payment-link step and no self-approval check, so a consultee could
+ * lock, no payment-link step and no self-approval check, so a learner could
  * flip their own PENDING row to APPROVED through it (#1704).
  */
 export const APPROVAL_STATUSES_DETAIL_ONLY: ReadonlySet<AppointmentStatus> =

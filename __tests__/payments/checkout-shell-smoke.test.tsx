@@ -308,7 +308,7 @@ describe("shared plan checkout", () => {
     expect(await screen.findByText("₹1,179.41")).toBeTruthy();
   });
 
-  it("a fully booked subscription checkout says so on its disabled pay button", async () => {
+  it("a fully booked mentorship checkout says so on its disabled pay button", async () => {
     const answer = global.fetch as jest.Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
@@ -343,11 +343,11 @@ describe("shared plan checkout", () => {
     expect(screen.queryByText("Sold out")).toBeNull();
   });
 
-  it("renders the subscription checkout with the pay-now line", async () => {
+  it("renders the mentorship checkout with the pay-now line", async () => {
     renderPage(
       <SubscriptionCheckoutPage params={params} searchParams={search({})} />,
     );
-    const { heading, total } = await findPricedCheckout("Subscription Pricing");
+    const { heading, total } = await findPricedCheckout("Mentorship Pricing");
     expect(heading).toBeTruthy();
     expect(total).toBeTruthy();
     expect(screen.getByText("Pay with Razorpay")).toBeTruthy();

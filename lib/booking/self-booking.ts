@@ -6,7 +6,7 @@ import { Refusal } from "@/lib/errors/refusal";
  * without this a seller could route a sponsor's money, a request hold or a
  * trial to their own calendar and payout.
  * Every buyer door (checkout, request-for-approval, trial create, backup
- * interest) calls it with the caller's consultant profile id.
+ * interest) calls it with the caller's expert profile id.
  */
 export function assertNotSelfBooking(
   buyerConsultantProfileId: string | null | undefined,

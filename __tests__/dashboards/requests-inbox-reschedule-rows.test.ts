@@ -1,7 +1,7 @@
 /**
  * A booking a reschedule put back to PENDING is never a request to decline:
  * the client's proposal is accepted (or placed) or turned down to keep the
- * original time, the consultant's own proposal waits on the client and can
+ * original time, the expert's own proposal waits on the client and can
  * only be withdrawn, and the row's clock is the proposal's own expiry.
  */
 
@@ -92,7 +92,7 @@ describe("Requests inbox rows for a booking being moved", () => {
     );
   });
 
-  it("the consultant's own proposal waits on the client, with Withdraw only", async () => {
+  it("the expert's own proposal waits on the client, with Withdraw only", async () => {
     const row = await rowFor("EXPERT", true);
     expect(actionsOf(row)).toEqual({
       primary: null,
@@ -104,7 +104,7 @@ describe("Requests inbox rows for a booking being moved", () => {
     );
   });
 
-  it("the consultant's own 'any time works' offers no placement the server refuses", async () => {
+  it("the expert's own 'any time works' offers no placement the server refuses", async () => {
     const row = await rowFor("EXPERT", false);
     expect(actionsOf(row)).toEqual({
       primary: null,
@@ -124,7 +124,7 @@ describe("Requests inbox rows for a booking being moved", () => {
     ).toBe("Move: Wed 23 Sep, 12:00 PM to Thu 24 Sep, 12:00 PM UTC");
   });
 
-  it("a subscription keeps its count line, and headlines an open move by its times", async () => {
+  it("a mentorship keeps its count line, and headlines an open move by its times", async () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
     const s = serve([paidUnallocatedSubscription]);
@@ -138,7 +138,7 @@ describe("Requests inbox rows for a booking being moved", () => {
       now: NOW,
     });
     const sub = rows.find((r) => r.id === "s-paid");
-    if (!sub?.entitlement) throw new Error("subscription row missing");
+    if (!sub?.entitlement) throw new Error("mentorship row missing");
     expect(whenLine(sub, viewer)).toBe("0 of 24 booked · pick 2");
     const moving = await rowFor("LEARNER", true);
     expect(

@@ -146,7 +146,7 @@ describe("X-4 — the Needs-you band", () => {
     return html;
   };
 
-  it("says so when nothing needs the consultee", () => {
+  it("says so when nothing needs the learner", () => {
     expect(renderBand({ pendingPayments: [], lapsedPayLinks: [] })).toContain(
       "Nothing needs you",
     );

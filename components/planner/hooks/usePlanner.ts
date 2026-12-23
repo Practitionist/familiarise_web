@@ -95,7 +95,7 @@ export function useArchiveOffering(
 }
 
 /**
- * Delete a 1:1 or subscription PLAN, or a webinar/class SESSION instance —
+ * Delete a 1:1 or mentorship PLAN, or a webinar/class SESSION instance —
  * the guarded booking routes check payments and upcoming slots (#622).
  */
 const DELETE_PATH = {

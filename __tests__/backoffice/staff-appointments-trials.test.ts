@@ -193,7 +193,7 @@ it("prices a trial from what the buyer agreed to, not the plan's later price", a
     free: false,
     removed: false,
     duration: 30,
-    // The trial's own consultant hosts it, whoever wrote the plan.
+    // The trial's own expert hosts it, whoever wrote the plan.
     consultant: { name: "Bela" },
     consultee: { name: "Ravi" },
   });

@@ -231,7 +231,7 @@ type PaymentSuccessTxResult =
       seatReleased: boolean;
       // The money landed after the first session had started; refunded in full.
       sessionStarted: boolean;
-      // That consultee notice, staged in this transaction; null if staging failed.
+      // That learner notice, staged in this transaction; null if staging failed.
       startedNotice: StagedRequestExpiredNotice | null;
       earningsCreatedInPhase1: boolean;
       appointmentForEmails: AppointmentForEmails | null;
@@ -1253,7 +1253,7 @@ export async function handlePaymentSuccess(
                 });
                 earningsCreatedInPhase1 = true;
                 console.log(
-                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, consultant ${resolvedInTx.expertProfileId}`,
+                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, expert ${resolvedInTx.expertProfileId}`,
                 );
               }
               await tx.$executeRaw`RELEASE SAVEPOINT sp_phase1_earnings`;
@@ -1664,7 +1664,7 @@ export async function handlePaymentSuccess(
         });
 
         console.log(
-          `💰 Earnings record created for payment ${paymentId}, consultant ${resolved.expertProfileId}`,
+          `💰 Earnings record created for payment ${paymentId}, expert ${resolved.expertProfileId}`,
         );
       }
     } catch (earningsError) {
@@ -2536,7 +2536,7 @@ async function confirmApprovalStatus(
     });
 
     if (!subscription) {
-      throw new Error(`Subscription ${entityId} not found`);
+      throw new Error(`Mentorship ${entityId} not found`);
     }
 
     const flagTerminal = async (status: AppointmentStatus) => {
@@ -2544,7 +2544,7 @@ async function confirmApprovalStatus(
       await recordSystemErrorSafe({
         organizationId: null,
         category: "PAYMENT",
-        summary: `Payment captured for subscription ${entityId} in terminal state ${status} — refund needed`,
+        summary: `Payment captured for mentorship ${entityId} in terminal state ${status} — refund needed`,
         err: new Error("CAPTURE_AFTER_TERMINAL_STATE"),
         context: { entityType: "subscription", entityId },
         db: tx,
@@ -2556,7 +2556,7 @@ async function confirmApprovalStatus(
       await flagTerminal(subscription.status);
     } else {
       console.log(
-        `ℹ️ Subscription ${entityId} payment received - keeping status as ${subscription.status} (consultant will allocate slots)`,
+        `ℹ️ Mentorship ${entityId} payment received - keeping status as ${subscription.status} (expert will allocate slots)`,
       );
     }
     // A trial converts only once the plan is paid for.
@@ -3134,7 +3134,7 @@ async function closeStartedBeforePayment(
   });
 }
 
-/** The consultee notice for a capture that landed after the session started. */
+/** The learner notice for a capture that landed after the session started. */
 async function loadStartedBeforePaymentNotice(
   db: Pick<Tx, "appointment">,
   appointmentId: string,

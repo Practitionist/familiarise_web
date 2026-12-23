@@ -80,7 +80,7 @@ beforeEach(() => {
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
     if (url.startsWith("/api/profiles/consultee")) {
-      return json(404, { error: "Consultee profile not found" });
+      return json(404, { error: "Learner profile not found" });
     }
     if (url === "/api/trials" && method === "POST") {
       return json(201, { success: true });

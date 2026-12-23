@@ -45,7 +45,7 @@ interface ProfileSectionProps {
 }
 
 /**
- * Profile tab of the consultant settings form — photos and video, domain
+ * Profile tab of the expert settings form — photos and video, domain
  * expertise, professional background, enhanced profile (headline / socials /
  * skills). The media uploaders save on their own, outside the settings PUT.
  * Presentational only: form state lives in useConsultantSettingsForm so the combined

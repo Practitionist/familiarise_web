@@ -1,5 +1,5 @@
 /**
- * The reschedule notice floor through the real doors: the consultee moves a
+ * The reschedule notice floor through the real doors: the learner moves a
  * session with short notice (the release writes its record, the auto-confirm
  * re-places the session and the released row is gone), then cancels the moved
  * session far ahead. The shorter notice they gave when moving it is the notice
@@ -115,7 +115,7 @@ describe("reschedule notice floor, end to end", () => {
     expect(request.releasedSessions).toEqual([
       { ordinal: 1, startsAt: startsAt.toISOString() },
     ]);
-    // Inside the host's published hours, a consultee proposal confirms
+    // Inside the host's published hours, a learner proposal confirms
     // itself: the released row is replaced by the new one.
     expect(request.status).toBe("AUTO_ACCEPTED");
     const live = await prisma.appointmentOccurrence.findMany({

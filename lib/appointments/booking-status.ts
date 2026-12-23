@@ -163,7 +163,7 @@ const UNPAID_OPEN = new Set([
 const CONFIRMED_FAMILY = new Set(["APPROVED", "SCHEDULED", ""]);
 const COMPLETED_FAMILY = new Set(["COMPLETED", "CONVERTED"]);
 const RELEASED_SEAT = new Set(["CANCELLED", "REFUNDED"]);
-// The consultant's withdraw-approval and the capture write these reasons.
+// The expert's withdraw-approval and the capture write these reasons.
 const WITHDRAWN_BY_CONSULTANT = "WITHDRAWN_BY_CONSULTANT";
 const PAYMENT_CAPTURED = "payment captured";
 

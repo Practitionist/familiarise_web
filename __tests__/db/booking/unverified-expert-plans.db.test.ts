@@ -136,7 +136,7 @@ async function listedIds(
 }
 
 describe("an unverified expert's plans", () => {
-  it("are listed by the 1:1 and subscription plan APIs to the expert only", async () => {
+  it("are listed by the 1:1 and mentorship plan APIs to the expert only", async () => {
     const pending = await seedExpert("PENDING_VERIFICATION");
     const plans = await seedPlans(pending, null);
     const verified = await seedExpert("VERIFIED");
@@ -466,7 +466,7 @@ describe("an unverified expert's plans", () => {
     expect(stranger.headers.get("Cache-Control")).toBe("private, no-store");
   }, 30_000);
 
-  it("keys the shared 1:1 and subscription lists on every query they read", async () => {
+  it("keys the shared 1:1 and mentorship lists on every query they read", async () => {
     viewAs(null);
     for (const [list, path] of [
       [listConsultationPlans, "/api/plans/consultations"],

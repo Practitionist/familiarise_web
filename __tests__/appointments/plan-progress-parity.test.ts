@@ -3,7 +3,7 @@
  */
 
 /**
- * One subscription, one count on every screen: total is sold minus refunded,
+ * One mentorship, one count on every screen: total is sold minus refunded,
  * completed is held sessions only. Sold 8, refunded 1; A held, B learner
  * absent, C voided, D parked for ops, E ended 40 min ago but not yet swept,
  * F upcoming, G cancelled: 2 of 7 everywhere.

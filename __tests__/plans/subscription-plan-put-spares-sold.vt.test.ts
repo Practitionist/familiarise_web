@@ -3,7 +3,7 @@
  */
 
 /**
- * The subscription plan PUT spares what clients already bought: it stamps the
+ * The mentorship plan PUT spares what clients already bought: it stamps the
  * sold rows' terms from the plan BEFORE it changes the plan, answers with how
  * many active clients keep their terms, and refuses to switch a sold plan
  * between months and weeks.

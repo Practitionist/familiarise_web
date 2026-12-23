@@ -285,7 +285,7 @@ it("a free trial is confirmed with the request: notices staged, nothing minted",
   expect((await res.json()).data.status).toBe("SCHEDULED");
 });
 
-it("a busy consultee key answers its retryable 409, not a 500", async () => {
+it("a busy learner key answers its retryable 409, not a 500", async () => {
   const { ConsulteeBookingBusyError } = jest.requireMock(
     "../../utils/appointmentlock",
   );

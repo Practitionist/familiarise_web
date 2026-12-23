@@ -692,7 +692,7 @@ describe("TDS tab", () => {
     expect(pageText()).not.toMatch(/Showing the first/);
   });
 
-  it("names no statute section in a heading, shows no tile, and never says Consultant", async () => {
+  it("names no statute section in a heading, shows no tile, and never says Expert", async () => {
     serve();
     renderPage(TDS);
     await screen.findByRole("table");

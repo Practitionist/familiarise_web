@@ -147,7 +147,7 @@ export function HomeTab({
   const now = useNowTick();
   const { data: session } = useSession();
   // Sponsoring-org lookup for the indigo "Sponsored · <Org>" badge —
-  // shows on org-funded appointments only, mirroring the consultee
+  // shows on org-funded appointments only, mirroring the learner
   // dashboard convention. Resolution lives in session-labels so every
   // surface renders the same name.
   const orgMemberships = session?.user?.organizationMemberships ?? [];
@@ -296,7 +296,7 @@ export function HomeTab({
                       // appointment with a slot inside the window lit up Join,
                       // including one still awaiting payment or already
                       // completed. The same guard the appointments adapter and
-                      // the consultee side use.
+                      // the learner side use.
                       const isJoinable =
                         joinableSlot !== null &&
                         isConfirmedStatus(

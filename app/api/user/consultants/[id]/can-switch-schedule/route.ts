@@ -5,7 +5,7 @@ import { checkActiveAppointments } from "@/lib/booking/active-appointments";
 
 import { getSession } from "@/lib/auth-server";
 /**
- * Check if a consultant can switch their schedule type.
+ * Check if an expert can switch their schedule type.
  * Returns canSwitch: false if there are active/pending appointments.
  */
 export async function GET(
@@ -20,7 +20,7 @@ export async function GET(
 
     const { id: consultantId } = await params;
 
-    // Verify the consultant exists
+    // Verify the expert exists
     const consultant = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       select: { id: true, userId: true, scheduleType: true },
@@ -28,12 +28,12 @@ export async function GET(
 
     if (!consultant) {
       return NextResponse.json(
-        { error: "Consultant not found" },
+        { error: "Expert not found" },
         { status: 404 },
       );
     }
     // Only the owner may read their booking-load pre-flight; the count leaks
-    // how busy a consultant is.
+    // how busy an expert is.
     if (consultant.userId !== session.user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

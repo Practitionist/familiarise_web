@@ -15,7 +15,7 @@ import { humanizeEnum } from "@/lib/ui/tone";
 
 /**
  * End users read "Expert" and "Learner", B2C and B2B alike (the same words
- * as the membership personas). Internal ids stay consultant / consultee.
+ * as the membership personas). Internal ids stay expert / learner.
  */
 export const PERSONAL_SIDE_LABEL = {
   consultant: "Expert",
@@ -52,7 +52,7 @@ export function userRoleLabel(role: string | null | undefined): string {
  *
  * Operator identity wins over consumer identity so an org-owner who
  * also happens to have a LearnerProfile lands on their operator
- * home, not a consumer surface. Consultant wins over consultee so
+ * home, not a consumer surface. Expert wins over learner so
  * an expert who also consumes content on the platform lands on their
  * earnings surface.
  *
@@ -154,7 +154,7 @@ function membershipStatusLabel(m: DashboardFacetMembership): string | null {
 /**
  * Every dashboard a user can switch to, grouped You / Organizations / Platform
  * (#1527 Q1). Facets follow capability (which profiles exist), not the single
- * PlatformRole, so a consultant who also booked sessions sees Learner too. Org
+ * PlatformRole, so an expert who also booked sessions sees Learner too. Org
  * links go to the bare org route, which lands each role on its own page.
  */
 export function resolveDashboardFacets(

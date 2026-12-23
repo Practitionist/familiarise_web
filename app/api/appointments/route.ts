@@ -14,10 +14,10 @@
  * Default scope is `personal` — backwards-compatible with any caller
  * that doesn't pass the param.
  *
- * NOT TO BE CONFUSED WITH `/api/dashboard/{consultee|consultant}/[id]/events`
+ * NOT TO BE CONFUSED WITH `/api/dashboard/{consultee|expert}/[id]/events`
  * which is the pre-existing 5-type-union "all my bookings widget"
  * endpoint. That one returns
- * `{consultations, subscriptions, webinars, classes, trials}` flattened
+ * `{consultations, mentorships, webinars, classes, trials}` flattened
  * for a per-user dashboard tab — not paginated, scope-aware. This
  * endpoint returns a paginated `Appointment[]` (parent rows only) for
  * use by org-side dashboards + the new scope-toggle UX. Both endpoints

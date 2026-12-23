@@ -83,7 +83,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-describe("the consultee grid poll", () => {
+describe("the learner grid poll", () => {
   it("polls with the ETag while visible, keeps its data on a 304, and stops while hidden", async () => {
     const grid = { "2026-11-02": [{ startsAt: "2026-11-02T10:00:00.000Z" }] };
     fetchMock

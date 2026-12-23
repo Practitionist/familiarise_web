@@ -11,7 +11,7 @@ import { config } from "./config";
  * Reschedule proposals — the concrete times each side wants, not just which
  * slots to drop.
  *
- * A reschedule used to reach the consultant carrying LESS information than the
+ * A reschedule used to reach the expert carrying LESS information than the
  * original booking, so the local database had no way to render the proposal
  * banner, or exercise the "at most one live reschedule per appointment" guard.
  * These rows give every one of those surfaces something to act on.
@@ -200,7 +200,7 @@ async function loadSubscriptionCandidates(
         organizationId: appointment.organizationId,
         consulteeUserId,
         consultantUserId,
-        // A subscription moves individual sessions, not the whole plan.
+        // A mentorship moves individual sessions, not the whole plan.
         slots: appointment.occurrences.slice(
           0,
           faker.number.int({ min: 1, max: 2 }),
@@ -285,7 +285,7 @@ async function openProposal(
  * claims: two requests, one appointment, no collision, because only the open
  * row holds `openForAppointmentId`.
  *
- * AUTO_ACCEPTED describes a consultee proposal that landed inside published
+ * AUTO_ACCEPTED describes a learner proposal that landed inside published
  * availability, so its proposed times ARE the times the slots now hold — the
  * auto-confirm path writes them onto the released rows before allocating.
  */
@@ -358,7 +358,7 @@ async function resolvedProposal(
 
 export async function createRescheduleProposals(): Promise<void> {
   console.log(
-    `Creating ${NUM_OPEN_CONSULTATION} consultation + ${NUM_OPEN_SUBSCRIPTION} subscription open and ${NUM_RESOLVED} resolved reschedule proposals...`,
+    `Creating ${NUM_OPEN_CONSULTATION} consultation + ${NUM_OPEN_SUBSCRIPTION} mentorship open and ${NUM_RESOLVED} resolved reschedule proposals...`,
   );
 
   const cutoff = new Date(Date.now() + EARLIEST_RESCHEDULABLE_MS);
@@ -388,7 +388,7 @@ export async function createRescheduleProposals(): Promise<void> {
 
   for (const candidate of consultationCandidates) {
     if (opened.length >= NUM_OPEN_CONSULTATION) break;
-    // LEARNER-initiated and awaiting the consultant: the state the requests
+    // LEARNER-initiated and awaiting the expert: the state the requests
     // queue and the proposal banner are built for.
     const created = await openProposal(candidate, {
       status: "PENDING_REVIEW",
@@ -398,7 +398,7 @@ export async function createRescheduleProposals(): Promise<void> {
   }
 
   // Subscription-origiated open proposals. This cohort existed to produce
-  // COUNTERED rows; it stays because it is the only coverage a subscription
+  // COUNTERED rows; it stays because it is the only coverage a mentorship
   // proposal gets, and it is the shape `checkActiveAppointments` counts.
   let openedSubscription = 0;
   for (const candidate of subscriptionCandidates) {
@@ -424,6 +424,6 @@ export async function createRescheduleProposals(): Promise<void> {
   }
 
   console.log(
-    `Created ${opened.length} open (${NUM_OPEN_CONSULTATION} consultation + ${openedSubscription} subscription) and ${resolved} resolved reschedule proposals`,
+    `Created ${opened.length} open (${NUM_OPEN_CONSULTATION} consultation + ${openedSubscription} mentorship) and ${resolved} resolved reschedule proposals`,
   );
 }

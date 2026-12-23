@@ -587,7 +587,7 @@ export async function planPublishFeasibility(
 }
 
 /**
- * What the allocate page tells the expert about a subscription's coming
+ * What the allocate page tells the expert about a mentorship's coming
  * weeks, counting today's bookings: nothing when every week fits, otherwise
  * which weeks can't and what happens to sessions that never get a time.
  */

@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
 
     if (withProgramCount) {
       // All four plan types count as "programs" on a topic. Consultation and
-      // subscription plans were silently excluded, so topics only carried by
+      // mentorship plans were silently excluded, so topics only carried by
       // 1:1 offerings reported zero and were filtered out entirely.
       const topics = await prisma.topic.findMany({
         relationLoadStrategy: "join",

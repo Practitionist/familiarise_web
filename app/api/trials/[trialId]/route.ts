@@ -175,7 +175,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       );
     }
 
-    // #1589 T-P1-02 — a lost link is re-minted on the consultee's own read
+    // #1589 T-P1-02 — a lost link is re-minted on the learner's own read
     // while the pay window is open, so "unavailable" is no longer terminal.
     if (
       trial.learnerProfile.userId === session.user.id &&
@@ -362,12 +362,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       });
       if (doorRefusal) return doorRefusal;
 
-      // Consultee can only cancel their trials
+      // Learner can only cancel their trials
       if (isTrialConsultee && !isTrialConsultant && !isPrivilegedUser) {
         if (status !== TrialStatus.CANCELLED) {
           return NextResponse.json(
             {
-              error: "Consultees can only cancel trial sessions",
+              error: "Learners can only cancel trial sessions",
               code: "FORBIDDEN",
             },
             { status: 403 },
@@ -375,7 +375,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         }
       }
 
-      // CONVERTED requires consultant or privileged
+      // CONVERTED requires expert or privileged
       if (
         status === TrialStatus.CONVERTED &&
         !isTrialConsultant &&
@@ -383,7 +383,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       ) {
         return NextResponse.json(
           {
-            error: "Only the consultant can convert a trial",
+            error: "Only the expert can convert a trial",
             code: "FORBIDDEN",
           },
           { status: 403 },
@@ -496,25 +496,25 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         deferredCancellation = {
           appointmentId: existingTrial.appointmentId,
           paymentId: existingTrial.paymentId,
-          // The consultee is the only non-privileged actor the guards let through.
+          // The learner is the only non-privileged actor the guards let through.
           isConsultantInitiated: !isTrialConsultee,
         };
       }
 
-      // Handle trial conversion — requires a linked subscription
+      // Handle trial conversion — requires a linked mentorship
       if (status === TrialStatus.CONVERTED) {
         if (!subscriptionId) {
           return NextResponse.json(
             {
               error:
-                "subscriptionId is required when converting a trial to a subscription",
+                "subscriptionId is required when converting a trial to a mentorship",
               code: "VALIDATION_FAILED",
             },
             { status: 400 },
           );
         }
 
-        // Validate the subscription exists and belongs to the same plan/consultee
+        // Validate the mentorship exists and belongs to the same plan/consultee
         const subscription = await prisma.mentorship.findUnique({
           where: { id: subscriptionId },
           select: {
@@ -527,7 +527,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
         if (!subscription) {
           return NextResponse.json(
-            { error: "Subscription not found", code: "NOT_FOUND" },
+            { error: "Mentorship not found", code: "NOT_FOUND" },
             { status: 404 },
           );
         }
@@ -535,7 +535,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         if (subscription.mentorshipPlanId !== existingTrial.mentorshipPlanId) {
           return NextResponse.json(
             {
-              error: "Subscription must belong to the same plan as the trial",
+              error: "Mentorship must belong to the same plan as the trial",
               code: "VALIDATION_FAILED",
             },
             { status: 400 },
@@ -546,7 +546,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           return NextResponse.json(
             {
               error:
-                "Subscription must belong to the same consultee as the trial",
+                "Mentorship must belong to the same learner as the trial",
               code: "VALIDATION_FAILED",
             },
             { status: 400 },
@@ -560,14 +560,14 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           return NextResponse.json(
             {
               error:
-                "Subscription must be approved or active before converting a trial",
+                "Mentorship must be approved or active before converting a trial",
               code: "VALIDATION_FAILED",
             },
             { status: 400 },
           );
         }
 
-        // Link the subscription to the trial
+        // Link the mentorship to the trial
         updateData.convertedToMentorship = {
           connect: { id: subscriptionId },
         };
@@ -697,7 +697,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return NextResponse.json(
         {
           error:
-            "Subscription must be approved or active before converting a trial",
+            "Mentorship must be approved or active before converting a trial",
           code: "VALIDATION_FAILED",
         },
         { status: 400 },
@@ -853,7 +853,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     // moved since the read 409s instead of being cancelled on a stale view,
     // and the tombstone and refund read the committed row, not the pre-read.
     const lockId = existingTrial.appointmentId;
-    // Anyone but the learner cancels on the consultant's side, so the learner
+    // Anyone but the learner cancels on the expert's side, so the learner
     // is refunded in full (`consultantInitiatedPct`). Only the trial's own
     // expert cancelling a confirmed trial earns a strike; an operator does not.
     const isConsultantInitiated = !actor.isLearner;

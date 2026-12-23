@@ -56,7 +56,7 @@ async function runTest() {
     Category: config.category,
     "Test Users": "User 1 (immediate), User 2 (concurrent then retry)",
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Retry Delay": "After 500ms",
     "Expected Outcome":
       "User 1 succeeds, User 2 conflicts (then could retry on different slot)",

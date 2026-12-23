@@ -233,7 +233,7 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
   });
 
   it("an ORGANIZATION-recipient snapshot carries bps that sum to 10000 (#1584 P1-EC01)", async () => {
-    // The org absorbs the consultant slice; the persisted bps used to keep
+    // The org absorbs the expert slice; the persisted bps used to keep
     // the card's 10/80 split next to consultantSharePaise: 0.
     tx.orgMembership.findFirst.mockResolvedValue({
       id: "mem-1",

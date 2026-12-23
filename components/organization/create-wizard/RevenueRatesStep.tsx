@@ -115,12 +115,12 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
             )}
           />
           <p className="text-xs text-zinc-500">
-            Your org&apos;s cut from each consultant&apos;s booking.
+            Your org&apos;s cut from each expert&apos;s booking.
           </p>
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="consultant-rate">Consultant payout (%)</Label>
+          <Label htmlFor="consultant-rate">Expert payout (%)</Label>
           <Controller
             control={control}
             name="expertBps"
@@ -139,7 +139,7 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
             )}
           />
           <p className="text-xs text-zinc-500">
-            What each consultant keeps. Can be overridden per consultant via a
+            What each expert keeps. Can be overridden per expert via a
             membership rate-card override.
           </p>
         </div>

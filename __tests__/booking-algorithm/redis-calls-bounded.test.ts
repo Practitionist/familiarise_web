@@ -262,7 +262,7 @@ describe("a lifecycle door's tiers share the request deadline", () => {
   });
 });
 
-it("the consultee key lives one attempt plus slack, not minutes", async () => {
+it("the learner key lives one attempt plus slack, not minutes", async () => {
   const lock = await lockConsulteeBooking("user-1");
   expect(lock.ttl).toBeLessThanOrEqual(60_000);
 });

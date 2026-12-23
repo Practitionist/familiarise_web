@@ -2,7 +2,7 @@ import { z } from "zod";
 import { RequestStatusEnum } from "./enums";
 
 export const UpdateSubscriptionStatusSchema = z.object({
-  id: z.string().min(1, "Subscription ID is required"),
+  id: z.string().min(1, "Mentorship ID is required"),
   status: RequestStatusEnum,
 });
 

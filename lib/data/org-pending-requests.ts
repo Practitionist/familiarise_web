@@ -2,7 +2,7 @@
  * Org-funded bookings that nobody has scheduled yet — the payer's view.
  *
  * #1166 B2B gap 8. Allocation is a delivery act, so the Requests page is gated
- * on holding a consultant profile. That left the org's OWNER and MAINTAINER —
+ * on holding an expert profile. That left the org's OWNER and MAINTAINER —
  * the people who answer for the money — with no surface at all for a request
  * their organization funded and no expert has put slots against. This read
  * backs that view. It returns display facts only: there is nothing to act on

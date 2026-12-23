@@ -60,7 +60,7 @@ async function fetchWithErrorHandling<T>(
   return (json?.data ?? json) as T;
 }
 
-// Consultant fetchers
+// Expert fetchers
 export const consultantFetchers = {
   dashboard: (consultantId: string) =>
     fetchWithErrorHandling<TConsultantDashboardResponse>(
@@ -100,7 +100,7 @@ export const consultantFetchers = {
   details: (consultantId: string) =>
     fetchWithErrorHandling<TConsultantProfile>(
       `/api/user/consultants/${consultantId}`,
-      "Consultant details fetch failed",
+      "Expert details fetch failed",
     ),
 
   planner: (consultantId: string, orgScope?: string | null) =>
@@ -112,7 +112,7 @@ export const consultantFetchers = {
     ),
 };
 
-// Consultee fetchers
+// Learner fetchers
 export const consulteeFetchers = {
   events: (consulteeId: string, orgScope?: string | null) =>
     fetchWithErrorHandling<TConsulteeEventsResponse>(
@@ -159,12 +159,12 @@ const STALE_TIMES = {
 const GC_TIME = 10 * 60 * 1000; // 10 minutes
 
 /**
- * Consultant Dashboard Queries
+ * Expert Dashboard Queries
  */
 export function createConsultantQueries(
   consultantId: string,
   /**
-   * B1-personal-retrofit: org-scope filter for the consultant's
+   * B1-personal-retrofit: org-scope filter for the expert's
    * requests / planner / documents queries. Threaded into queryKey
    * so swap-flips invalidate the cache.
    */
@@ -208,7 +208,7 @@ export function createConsultantQueries(
       retry: 2,
     },
 
-    // Consultant profile details
+    // Expert profile details
     details: {
       queryKey: ["consultant-details", consultantId] as const,
       queryFn: () => consultantFetchers.details(consultantId),
@@ -233,7 +233,7 @@ export function createConsultantQueries(
 }
 
 /**
- * Consultee Dashboard Queries
+ * Learner Dashboard Queries
  */
 export function createConsulteeQueries(
   consulteeId: string,
@@ -246,7 +246,7 @@ export function createConsulteeQueries(
 ) {
   const scopeKey = orgScope ?? "personal";
   return {
-    // All events (appointments, subscriptions, classes, webinars)
+    // All events (appointments, mentorships, classes, webinars)
     events: {
       queryKey: ["consultee-events", consulteeId, scopeKey] as const,
       queryFn: () => consulteeFetchers.events(consulteeId, orgScope),
@@ -274,7 +274,7 @@ export function createConsulteeQueries(
       refetchOnWindowFocus: false,
     },
 
-    // Consultee profile
+    // Learner profile
     profile: {
       queryKey: ["consultee-profile", consulteeId] as const,
       queryFn: () => consulteeFetchers.profile(consulteeId),

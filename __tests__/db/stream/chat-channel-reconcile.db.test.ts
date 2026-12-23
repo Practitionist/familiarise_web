@@ -153,7 +153,7 @@ describe("an event chat requires paid seats only", () => {
 });
 
 describe("a direct message's last session", () => {
-  it("ignores deleted and moved sessions, keeps scopes apart, and counts a paid subscription's period", async () => {
+  it("ignores deleted and moved sessions, keeps scopes apart, and counts a paid mentorship's period", async () => {
     const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
     const org = await seedOrg();
     const live = await pastConsultation(host, learner, 40);

@@ -1126,7 +1126,7 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
         deltaPaise: splitSum - p.originalAmountPaise,
         details: {
           unit: "paise",
-          note: "Σ(platform fee + consultant shares + org shares) diverges from Payment.originalAmountPaise — a split leaked or minted paise (#778 §C).",
+          note: "Σ(platform fee + expert shares + org shares) diverges from Payment.originalAmountPaise — a split leaked or minted paise (#778 §C).",
         },
       });
     }

@@ -88,7 +88,7 @@ const ACTION_LABEL: Record<RowAction["kind"], string> = {
 };
 
 /**
- * The consultee proposed these times, so approving is ANSWERING the
+ * The learner proposed these times, so approving is ANSWERING the
  * proposal through respond (#1163): open, consultee-initiated, naming times.
  */
 export function answerableProposal(row: InboxRowInput) {
@@ -110,7 +110,7 @@ export function openProposal(row: InboxRowInput) {
 }
 
 /**
- * Dialog-free approval: the consultee named times that fully cover what the
+ * Dialog-free approval: the learner named times that fully cover what the
  * plan needs, nothing is mid-reschedule, and no proposal is open. Only these
  * rows may be batch-approved (#1775).
  */
@@ -135,7 +135,7 @@ const isDestructive = (action: RowAction) =>
 /**
  * A booking being moved is answered, never declined: the client's proposal is
  * accepted (or placed, when any time works) or turned down to keep the original
- * time; the consultant's own request, with times or without, is only withdrawn
+ * time; the expert's own request, with times or without, is only withdrawn
  * (the server never lets the expert place over it); released sessions with no
  * request left need a new time.
  */
@@ -216,7 +216,7 @@ export function rowActions(
   return { primary: null, secondary: [] };
 }
 
-/** One line, one time, always with its zone: the consultee is often in another one (#1705). */
+/** One line, one time, always with its zone: the learner is often in another one (#1705). */
 export function formatDateTime(
   value: Date | string,
   viewer: ViewerZone,

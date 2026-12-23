@@ -1,5 +1,5 @@
-// MANUAL mode: the consultant's chosen times, under the same lock envelope as
-// AUTO (one consultant-wide key, then the consultee, then the slot batch).
+// MANUAL mode: the expert's chosen times, under the same lock envelope as
+// AUTO (one consultant-wide key, then the learner, then the slot batch).
 
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -104,7 +104,7 @@ import {
 /**
  * MANUAL ALLOCATION: Validate and allocate user-selected slots
  *
- * IMPORTANT: This method allows consultants to manually select specific slots
+ * IMPORTANT: This method allows experts to manually select specific slots
  * for appointments, bypassing the auto-allocation algorithm.
  *
  * VALIDATION REQUIREMENTS:
@@ -114,12 +114,12 @@ import {
  *
  * 2. All slots must pass universal validation:
  *    - In the future (not past dates)
- *    - Match consultant's availability schedule
+ *    - Match expert's availability schedule
  *    - No conflicts with existing appointments
  *
  * 3. Event-specific rules apply:
  *    - Consultations: Consecutive slots (may cross midnight)
- *    - Subscriptions: Weekly limits enforced
+ *    - Mentorships: Weekly limits enforced
  *    - Webinars: Consecutive slots required
  *    - Classes: Session grouping validated
  */
@@ -136,7 +136,7 @@ export async function manualAllocate(
    */
   excludeRescheduleRequestId?: string,
   /**
-   * The consultant explicitly accepting the selected times as-is: skips
+   * The expert explicitly accepting the selected times as-is: skips
    * ONLY the availability-window check. Conflicts, caps, scheduling period
    * and future-time all still apply.
    */
@@ -169,7 +169,7 @@ export async function manualAllocate(
   if (!consultantProfileId) {
     return {
       success: false,
-      error: `${eventType} not found or has no consultant`,
+      error: `${eventType} not found or has no expert`,
       errorCode: "NOT_FOUND",
       httpStatus: 400,
     };
@@ -198,11 +198,11 @@ export async function manualAllocate(
     ALLOCATION_GRANT_TTL_MS,
     allocatorLockWait(deadline),
   );
-  // Lock order: consultant → consultee → slot batch. The consultee key (one
+  // Lock order: expert → learner → slot batch. The learner key (one
   // person is never booked with two experts at once) is held only from the
   // batch to the write, so the buyer's own checkout is not refused while the
   // expert's picks are read and validated; the in-transaction recheck reads
-  // the consultee's calendar under it.
+  // the learner's calendar under it.
   let consulteeLock: ApprovalLock | null = null;
   let slotGrant: SlotBatchGrant | null = null;
   try {
@@ -223,7 +223,7 @@ export async function manualAllocate(
 
     // Multi-tab guard: a fresh dialog allocation must 409 if another
     // session already allocated this event (re-checked in-txn below).
-    // #1766 — a subscription decides after its rows are read (see below).
+    // #1766 — a mentorship decides after its rows are read (see below).
     if (mustBeUnscheduled(eventType, initialAllocation)) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
     }
@@ -371,7 +371,7 @@ export async function manualAllocate(
     const newSlots = slots.filter((slot) => !held.has(slot.getTime()));
 
     // #1065 — a hand-placed allocation answers a stated preference just as an
-    // auto one does (it does not READ the preference — the consultant chose
+    // auto one does (it does not READ the preference — the expert chose
     // the times — but it consumes the request all the same). Captured before
     // the write txn deletes these rows.
     const releasedOccurrenceIds = releasedOccurrenceIdsOf(existingAppointments);
@@ -485,14 +485,14 @@ export async function manualAllocate(
       consultant,
       config,
       appointmentIdsToExclude,
-      // #676 AE-1 — also check the consultee's calendar
+      // #676 AE-1 — also check the learner's calendar
       {
         consulteeUserId,
         excludeOccurrenceIds: occurrenceIdsToExclude,
-        // Co-host arm: the consultant's own ACCEPTED seats occupy too.
+        // Co-host arm: the expert's own ACCEPTED seats occupy too.
         expertProfileId: consultantProfileId,
         leadTimeMs,
-        // The consultant explicitly accepting these times as-is.
+        // The expert explicitly accepting these times as-is.
         overrideAvailabilityWindow: override,
         heldSlotStarts,
       },
@@ -521,7 +521,7 @@ export async function manualAllocate(
         allocatorLockWait(deadline),
       );
     }
-    // Lock order: consultant → consultee → slot batch over every busy profile.
+    // Lock order: expert → learner → slot batch over every busy profile.
     // Picked times never wait: a held one is a typed 409 naming the times.
     const batchProfiles = await allocationBatchProfiles({
       eventType,
@@ -578,7 +578,7 @@ export async function manualAllocate(
         if (!recheck.isValid) {
           throw slotTakenRefusal(recheck.errors);
         }
-        // The consultant's explicit override waives availability, here as out of tx.
+        // The expert's explicit override waives availability, here as out of tx.
         if (!override) {
           await assertSlotsStillPublished(tx, consultantProfileId, newSlots);
         }

@@ -1,5 +1,5 @@
 /**
- * A subscription paid wholly in referral credit that ended after some
+ * A mentorship paid wholly in referral credit that ended after some
  * sessions were delivered: the credits rail restores whole or not at all, so
  * ops answers its undelivered share by hand, and its tranches wait unheld
  * until they do.
@@ -59,7 +59,7 @@ export async function closeCreditReturnWithoutCredit(
   const plan = payment?.appointment?.mentorship;
   if (!payment || !plan) {
     throw new RefundValidationError(
-      "This payment is not for a subscription.",
+      "This payment is not for a mentorship.",
       "NOT_SESSION_CREDIT",
       { paymentId: input.paymentId },
     );

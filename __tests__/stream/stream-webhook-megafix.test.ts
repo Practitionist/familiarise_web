@@ -441,7 +441,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
     const windowStart = new Date("2026-10-10T10:00:00Z");
     const windowEnd = new Date("2026-10-10T11:00:00Z");
 
-    it("does not penalize host with CUT_SHORT when consultee clicked End early or call timed out", () => {
+    it("does not penalize host with CUT_SHORT when learner clicked End early or call timed out", () => {
       const baseIntervals = [
         {
           userId: "host-1",

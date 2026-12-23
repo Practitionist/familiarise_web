@@ -57,7 +57,7 @@ const mockPrisma = {
   mentorship: {
     findUnique: jest.fn().mockResolvedValue(null),
   },
-  // Whether the consultee is an expert too.
+  // Whether the learner is an expert too.
   expertProfile: {
     findUnique: jest.fn().mockResolvedValue(null),
   },
@@ -122,7 +122,7 @@ const customConsultant = makeConsultantData({
 // ─── checkSlotAvailability ──────────────────────────────────────────────────
 
 /**
- * The "reaches this consultant" OR clause of the conflict query: the AND also
+ * The "reaches this expert" OR clause of the conflict query: the AND also
  * carries the occupying-status OR first, so callers must select by content
  * (the participants arm), not by position.
  */
@@ -183,7 +183,7 @@ describe("checkSlotAvailability", () => {
           },
         ],
         consultation: { status: "APPROVED" },
-        // The consultant is a live participant: their own booking.
+        // The expert is a live participant: their own booking.
         participants: [{ userId: "user-1" }],
       },
     ]);
@@ -198,7 +198,7 @@ describe("checkSlotAvailability", () => {
       },
     ]);
     const detail = result.conflicts?.[0];
-    // The event's consultant gets a link to their own booking, no name.
+    // The event's expert gets a link to their own booking, no name.
     expect(
       describeConflict(
         detail!.slot,
@@ -222,9 +222,9 @@ describe("checkSlotAvailability", () => {
     });
   });
 
-  it("tells the consultant their client is busy, without naming the client's other booking", async () => {
+  it("tells the expert their client is busy, without naming the client's other booking", async () => {
     const slots = futureSlots(1);
-    // The consultee's session with another expert (not on this consultant's calendar).
+    // The learner's session with another expert (not on this expert's calendar).
     mockPrisma.appointment.findMany.mockResolvedValue([
       {
         id: "other-expert-apt",
@@ -345,7 +345,7 @@ describe("checkSlotAvailability", () => {
     });
   });
 
-  it("adds the co-host arm when the consultant profile is known (AE-2)", async () => {
+  it("adds the co-host arm when the expert profile is known (AE-2)", async () => {
     await service.checkSlotAvailability(
       futureSlots(1),
       "user-1",
@@ -400,7 +400,7 @@ describe("checkSlotAvailability", () => {
     });
   });
 
-  it("omits the co-host arm when no consultant profile is given", async () => {
+  it("omits the co-host arm when no expert profile is given", async () => {
     await service.checkSlotAvailability(futureSlots(1), "user-1");
     const call = mockPrisma.appointment.findMany.mock.calls[0][0] as {
       where: Prisma.AppointmentWhereInput;
@@ -435,7 +435,7 @@ describe("checkSlotAvailability", () => {
     expect(result.isValid).toBe(true);
   });
 
-  it("should skip expired payment conflicts (subscription)", async () => {
+  it("should skip expired payment conflicts (mentorship)", async () => {
     const slots = futureSlots(1);
     mockPrisma.appointment.findMany.mockResolvedValue([
       {
@@ -462,7 +462,7 @@ describe("checkSlotAvailability", () => {
     expect(result.isValid).toBe(true);
   });
 
-  it("should NOT skip non-expired subscription payment conflicts", async () => {
+  it("should NOT skip non-expired mentorship payment conflicts", async () => {
     const slots = futureSlots(1);
     mockPrisma.appointment.findMany.mockResolvedValue([
       {
@@ -845,7 +845,7 @@ describe("validate: consultation event", () => {
 // ─── validate: webinar ──────────────────────────────────────────────────────
 
 describe("validate: per-day session cap (#898)", () => {
-  // Class cap is 2 sessions/day (subscription is 1/day). The cap was previously
+  // Class cap is 2 sessions/day (mentorship is 1/day). The cap was previously
   // only enforced at allocation-selection time + the client guard; these cover
   // the new hard server-side check in validateClass.
   it("accepts a class at the per-day cap (2 one-hour sessions on one day)", async () => {
@@ -1122,10 +1122,10 @@ describe("Slot duration fix", () => {
   });
 });
 
-// ─── VAL-3: Subscription slot count modulo check ────────────────────────────
+// ─── VAL-3: Mentorship slot count modulo check ────────────────────────────
 
-describe("validate: subscription slot count modulo", () => {
-  it("should reject subscription with incomplete session (3 slots for 1-hour sessions = 1.5 sessions)", async () => {
+describe("validate: mentorship slot count modulo", () => {
+  it("should reject mentorship with incomplete session (3 slots for 1-hour sessions = 1.5 sessions)", async () => {
     // 1-hour sessions = 2 slots per session; 3 slots is not a multiple of 2
     const result = await service.validate(
       "subscription",
@@ -1138,7 +1138,7 @@ describe("validate: subscription slot count modulo", () => {
     expect(result.errors[0]).toContain("multiple of 2");
   });
 
-  it("should accept subscription with complete sessions (4 slots for 1-hour sessions)", async () => {
+  it("should accept mentorship with complete sessions (4 slots for 1-hour sessions)", async () => {
     // 4 slots = 2 complete 1-hour sessions — passes modulo check
     mockPrisma.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
@@ -1192,7 +1192,7 @@ describe("validate: subscription slot count modulo", () => {
 // ─── #676 AE-1: consultee-side conflict check ───────────────────────────────
 
 describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", () => {
-  it("includes the consultee in the conflict query when consulteeUserId is set", async () => {
+  it("includes the learner in the conflict query when consulteeUserId is set", async () => {
     await service.validate(
       "consultation",
       "event-1",
@@ -1202,7 +1202,7 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
       undefined,
       { consulteeUserId: "consultee-ae1" },
     );
-    // The single batched conflict query must scan the consultee's calendar too.
+    // The single batched conflict query must scan the learner's calendar too.
     expect(
       JSON.stringify(mockPrisma.appointment.findMany.mock.calls),
     ).toContain("consultee-ae1");
@@ -1244,7 +1244,7 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
     expect(JSON.stringify(conflictReach())).not.toContain("collaborators");
   });
 
-  it("does NOT add a consultee to the scan for group events", async () => {
+  it("does NOT add a learner to the scan for group events", async () => {
     mockPrisma.appointment.findMany.mockClear();
     await service.validate(
       "webinar",

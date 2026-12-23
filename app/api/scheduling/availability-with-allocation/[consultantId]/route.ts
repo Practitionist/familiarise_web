@@ -155,7 +155,7 @@ function closedRuns(
   return runs;
 }
 
-/** A missing or soft-deleted consultant publishes nothing. */
+/** A missing or soft-deleted expert publishes nothing. */
 function consultantGone() {
   return NextResponse.json(
     {
@@ -189,15 +189,15 @@ function isOwnLiveSession(o: {
   );
 }
 
-// An org operator acting for a member consultant (RequestSchedulingTab
-// mounts mode="allocate" for org admins allocating on a consultant's behalf)
-// is authorized the same as the owning consultant. isPrivileged only covers
+// An org operator acting for a member expert (RequestSchedulingTab
+// mounts mode="allocate" for org admins allocating on an expert's behalf)
+// is authorized the same as the owning expert. isPrivileged only covers
 // PLATFORM staff, so without this an org admin 403s and loses the whole
 // calendar rather than just the tooltip detail. The roles come from the org
 // matrix; consultantProfileId + persona: "EXPERT" identifies the org the
-// consultant belongs to.
+// expert belongs to.
 //
-// #1851 decision 10 — only for the org's own members. With a consultee named,
+// #1851 decision 10 — only for the org's own members. With a learner named,
 // that person must be an ACTIVE member of the SAME org: the busy/free oracle
 // used to answer for any user id on the platform.
 async function isOrgAdminOfConsultant(
@@ -256,11 +256,11 @@ export async function GET(
       searchParams.get("endDateInUtc") || searchParams.get("endDate");
     const timezone = searchParams.get("timezone") || "UTC";
 
-    // #997 Phase 2 — explicit opt-in for the consultant Allocate-Slots
+    // #997 Phase 2 — explicit opt-in for the expert Allocate-Slots
     // calendar's per-interval tooltip metadata (title/participant name).
     // This route is otherwise PUBLIC (consultee/trials browsing, see
     // middleware.ts) so the richer include is gated behind BOTH the flag
-    // AND session ownership — a consultee's request never satisfies the
+    // AND session ownership — a learner's request never satisfies the
     // ownership check, so their response is byte-identical to before.
     const includeAppointmentDetailsRequested =
       searchParams.get("includeAppointmentDetails") === "true";
@@ -294,7 +294,7 @@ export async function GET(
     const freesOwnSessions =
       movingEvent || (searchParams.get("replan") === "1" && Boolean(classId));
     // The booking horizon binds a 1:1 session, request or trial, placed or
-    // moved: not a webinar, a class or a subscription's plan weeks.
+    // moved: not a webinar, a class or a mentorship's plan weeks.
     const horizonApplies = !webinarId && !classId && !requestedSubscriptionId;
 
     // The gates below need the caller's identity, so resolve it once. Skipped
@@ -309,7 +309,7 @@ export async function GET(
     // Ownership is a fact about the database, not about the session.
     //
     // The session field is a snapshot from when the session was minted, so a
-    // consultant whose profile link changed since then fails this check while
+    // expert whose profile link changed since then fails this check while
     // requirePersonalProfileAccess — which re-reads the user — lets them onto
     // the page. The result was a page that rendered and then 403'd its own
     // calendar. Session first because it is free and almost always right; the
@@ -321,8 +321,8 @@ export async function GET(
           where: { id: consultantId, userId: session.user.id },
         })) > 0);
 
-    // Resolved lazily, only when details were asked for. The consultee gate
-    // below runs its own narrower check, which also needs the consultee to be
+    // Resolved lazily, only when details were asked for. The learner gate
+    // below runs its own narrower check, which also needs the learner to be
     // a member of the admin's org (#1851 decision 10).
     let orgAdminCheck: Promise<boolean> | null = null;
     const isOrgAdmin = () => {
@@ -336,10 +336,10 @@ export async function GET(
       // Three outcomes, not two.
       //
       // The detail payload carries plan titles and participant names. The
-      // consultant may see their own; platform staff may see anyone's. An org
-      // admin allocating for a member consultant needs the CALENDAR — which
-      // cells are taken — but not what each block is: the consultant's personal
-      // bookings with unrelated consultees are content, and ADR 20 gives an org
+      // expert may see their own; platform staff may see anyone's. An org
+      // admin allocating for a member expert needs the CALENDAR — which
+      // cells are taken — but not what each block is: the expert's personal
+      // bookings with unrelated learners are content, and ADR 20 gives an org
       // metadata, not content.
       //
       // So they are neither authorized nor refused. They get the same
@@ -357,9 +357,9 @@ export async function GET(
             code: "NOT_OWNER",
             httpStatus: 403,
             userMessage:
-              "Only this consultant can see their appointment details.",
+              "Only this expert can see their appointment details.",
             devMessage:
-              "Forbidden: appointment details require consultant ownership",
+              "Forbidden: appointment details require expert ownership",
             context: { consultantId, userId: session?.user?.id },
           }),
         });
@@ -367,21 +367,21 @@ export async function GET(
       includeAppointmentDetails = maySeeDetails;
     }
 
-    // The allocator treats the LEARNER's bookings with ANY consultant as
-    // occupied, so a grid that only knows the consultant paints cells green
+    // The allocator treats the LEARNER's bookings with ANY expert as
+    // occupied, so a grid that only knows the expert paints cells green
     // that then fail validateNoConflicts. Callers who know whose calendar is
     // being booked pass it here.
     //
     // Gated because this route is otherwise PUBLIC: an ungated parameter would
     // be a busy/free oracle for any user id. You may ask about yourself, or the
-    // consultant (and staff) may ask about a consultee booking with them.
+    // expert (and staff) may ask about a learner booking with them.
     let consulteeUserId: string | null = null;
     if (requestedConsulteeUserId) {
       // The org-admin arm belongs here too. This parameter only marks cells
       // BUSY — it carries no titles or names — so it is metadata, which ADR 20
       // does allow an org to see, and allocation is wrong without it: the grid
       // would paint cells green that validation then rejects. It answers only
-      // for a consultee in the admin's own org (#1851 decision 10).
+      // for a learner in the admin's own org (#1851 decision 10).
       const isSelf = session?.user?.id === requestedConsulteeUserId;
       // Role gates must read fresh even on the cached path: the cached
       // session can lag a demotion or ban by ~5 min (#1807), and this branch
@@ -518,7 +518,7 @@ export async function GET(
       const callerId = session.user.id;
       const subscriptionConsulteeId = subscription.requestedBy.userId;
       const isSubscriptionConsultee = callerId === subscriptionConsulteeId;
-      // Fresh role, as in the consultee gate: the cached session can lag a demotion.
+      // Fresh role, as in the learner gate: the cached session can lag a demotion.
       const mayReadQuota =
         isSubscriptionConsultee ||
         isOwningConsultant ||
@@ -670,7 +670,7 @@ export async function GET(
     //
     // Placed after the authorization gates on purpose: a caller who has since
     // lost access is refused up there, so a 304 can never serve stale
-    // permission. The resolved (not requested) detail flag and the consultee id
+    // permission. The resolved (not requested) detail flag and the learner id
     // are hashed into the tag, so the two payload shapes cannot collide.
     // Window-scoped (#1697): a booking in another week leaves this tag alone.
     const marker = await readAvailabilityGridMarker(
@@ -680,10 +680,10 @@ export async function GET(
       { startsAt: startDate, endsAt: endDate },
       { webinarId, classId },
     );
-    // A soft-deleted consultant is refused before the 304, so no poller keeps
+    // A soft-deleted expert is refused before the 304, so no poller keeps
     // a stale green grid for them.
     if (marker?.consultantDeletedAt) return consultantGone();
-    // No marker = no such consultant; fall through so the 404 below still answers.
+    // No marker = no such expert; fall through so the 404 below still answers.
     const etag = marker
       ? availabilityGridEtag(marker, {
           consultantId,
@@ -717,9 +717,9 @@ export async function GET(
       });
     }
 
-    // 1. Fetch consultant's availability
+    // 1. Fetch expert's availability
     // #1691 Item 2 — When the ETag marker probe already returned the primary
-    // consultant's `scheduleType`, only fetch the active availability window
+    // expert's `scheduleType`, only fetch the active availability window
     // relation (`WEEKLY` or `CUSTOM`) instead of loading both tables.
     const consultant = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
@@ -864,18 +864,18 @@ export async function GET(
     let detailAppointments: AppointmentForOverlapMeta[] = [];
     const occupancyNow = now;
 
-    // The consultee's own bookings — with ANY consultant — folded in below so
+    // The learner's own bookings — with ANY expert — folded in below so
     // the grid and the allocator agree on what is free for BOTH parties.
     //
-    // Deliberately a SECOND query rather than a third arm of the consultant's
+    // Deliberately a SECOND query rather than a third arm of the expert's
     // OR: the detail branch attaches plan titles and participant names, and a
-    // consultee's booking with a *different* consultant must read as busy and
+    // learner's booking with a *different* expert must read as busy and
     // nothing more (ADR 20). Merged, those rows would inherit that metadata.
     // A PrismaPromise does not execute until awaited, so it is handed to the
-    // Promise.all below to run alongside the consultant query rather than
+    // Promise.all below to run alongside the expert query rather than
     // after it — separate query, same round-trip.
     //
-    // A consultee who is an expert is busy on their own calendar too (hosted
+    // A learner who is an expert is busy on their own calendar too (hosted
     // sessions, accepted co-host seats), as checkout reads them.
     const learnerProfile = consulteeUserId
       ? await prisma.expertProfile.findUnique({
@@ -1007,7 +1007,7 @@ export async function GET(
         .flatMap((appt) => appt.occurrences);
     }
 
-    // No overlap metadata is attached to these: the consultant may see that the
+    // No overlap metadata is attached to these: the expert may see that the
     // time is taken, not what it is taken by (ADR 20). Already resolved by the
     // Promise.all above — this await does not add a round-trip.
     const otherPartySlots: { startsAt: Date; endsAt: Date }[] = [];
@@ -1136,7 +1136,7 @@ export async function GET(
         endsAt: slot.endsAt,
       }));
 
-    // Apply schedule type filtering based on consultant's preference
+    // Apply schedule type filtering based on expert's preference
     const filteredWeeklySlots =
       consultant.scheduleType === "WEEKLY" ? weeklySlots : [];
     const filteredCustomSlots =

@@ -1,7 +1,7 @@
 /**
- * Event Processing Utilities for Consultee Home Dashboard
+ * Event Processing Utilities for Learner Home Dashboard
  *
- * Provides type-safe processing of consultee events (consultations, subscriptions,
+ * Provides type-safe processing of learner events (consultations, mentorships,
  * webinars, classes) into a unified ProcessedEvent format for display.
  */
 
@@ -58,7 +58,7 @@ interface ProcessedCollaborator {
   role: string;
 }
 
-/** Whether the consultee holds a seat on a group event. */
+/** Whether the learner holds a seat on a group event. */
 export type BookingStatus = "CONFIRMED" | null;
 
 export interface ProcessedEvent {
@@ -95,7 +95,7 @@ export interface ProcessedEvent {
   // re-deriving a time window (#1554).
   joinableOccurrence?: ProcessedOccurrence | null;
   // Registration state for webinars/classes. There is no queue any more —
-  // either the consultee holds a seat or the row is a plain event card.
+  // either the learner holds a seat or the row is a plain event card.
   bookingStatus?: BookingStatus;
   // Collaborators (co-hosts) for webinars/classes
   collaborators?: ProcessedCollaborator[];
@@ -190,8 +190,8 @@ interface SessionPick extends SlotWithContext {
  * #1061 — this used to return the first slot whose `startsAt` was in the
  * FUTURE. From minute 0 of a one-hour session that is the second half-hour
  * row, so Home greyed Join out while the session was live and then, once the
- * second row's own window opened, dropped the consultee into a different room
- * from the consultant. `startsAt`/`endsAt` now describe the run, and
+ * second row's own window opened, dropped the learner into a different room
+ * from the expert. `startsAt`/`endsAt` now describe the run, and
  * `rawSlot` is the run's anchor — the row the video room is keyed to.
  */
 function findNextSlot(
@@ -389,20 +389,20 @@ function processConsultation(
 }
 
 /**
- * Process a subscription into a ProcessedEvent
+ * Process a mentorship into a ProcessedEvent
  */
 function processSubscription(
   subscription: TSubscriptionWithPlan,
   now: Date = new Date(),
 ): ProcessedEvent | null {
-  // #1554 — one wrapper per subscription, N occurrences.
+  // #1554 — one wrapper per mentorship, N occurrences.
   const nextAppointment = subscription.appointment;
   const allSlots: SlotWithContext[] = nextAppointment
     ? toSlotContexts(nextAppointment.occurrences ?? [], nextAppointment.id)
     : [];
 
   const nextSlot = findNextSlot(allSlots, now);
-  // A paid subscription awaiting allocation has a wrapper and no occurrences;
+  // A paid mentorship awaiting allocation has a wrapper and no occurrences;
   // it used to vanish from Home (#1703).
   const planFacts = listStatusFacts(nextAppointment, []);
   if (
@@ -554,7 +554,7 @@ function processWebinar(
     },
   };
 
-  // Registered = the consultee is connected to at least one session slot.
+  // Registered = the learner is connected to at least one session slot.
   // A host's session confirms the event, not this learner's unpaid seat.
   const bookingStatus: BookingStatus =
     !gate.unpaid && (webinar.appointment?.occurrences?.length ?? 0) > 0
@@ -764,7 +764,7 @@ export interface SessionGroup {
  * Group an event's slots into sessions with a time-based status.
  *
  * #1199 — this grouped by appointmentId alone, which says a booking is one
- * session no matter when its rows sit. A subscription's Tuesday 09:00 and
+ * session no matter when its rows sit. A mentorship's Tuesday 09:00 and
  * Thursday 16:00 sittings therefore merged into a single phantom session.
  * #1554 — one row is one call, so the live rows are the sessions.
  */
@@ -798,7 +798,7 @@ export function processAllEvents(
     if (processed) events.push(processed);
   });
 
-  // Process subscriptions
+  // Process mentorships
   eventsData.subscriptions?.forEach((s) => {
     const processed = processSubscription(s, now);
     if (processed) events.push(processed);

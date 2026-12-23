@@ -84,7 +84,7 @@ export function NotificationInbox() {
    * carry.
    *
    * Only rendered for someone who actually belongs to an organization: a purely
-   * B2C consultant has one context, and an "All / Personal" pair that always
+   * B2C expert has one context, and an "All / Personal" pair that always
    * shows the same list is noise. `scope` exists precisely so this filter can be
    * written — Novu matches payload fields by equality, and "organizationId is
    * null" is not expressible that way.

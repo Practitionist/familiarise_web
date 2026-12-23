@@ -1,16 +1,16 @@
 /**
- * The platform accepts consultees worldwide and pays consultants in India only.
+ * The platform accepts learners worldwide and pays experts in India only.
  *
  * Those two halves are genuinely different and are constantly conflated, so
  * this component says both in one place rather than letting each surface
  * paraphrase it. Buyers anywhere can pay — Razorpay accepts international
- * cards, converts at the buyer's bank and settles INR. Consultants are a
+ * cards, converts at the buyer's bank and settles INR. Experts are a
  * different matter: paying someone outside India means Section 195 withholding,
  * treaty relief against a tax residency certificate, and a Form 15CA/15CB
  * filing per remittance, and RazorpayX cannot pay a foreign bank account at
  * all. `processSinglePayout` therefore refuses a non-resident payout outright.
  *
- * This exists so a consultant learns that before building a profile, not after
+ * This exists so an expert learns that before building a profile, not after
  * earning money they cannot withdraw.
  */
 import { Globe, Info } from "lucide-react";
@@ -52,11 +52,11 @@ export function IndiaOnlyPayoutNotice({
         Clients worldwide, payouts to India only
       </AlertTitle>
       <AlertDescription className="text-muted-foreground">
-        Consultees can book and pay you from anywhere — international cards are
+        Learners can book and pay you from anywhere — international cards are
         accepted and settled in INR. To be paid, though, you need an Indian bank
         account: we withhold TDS under Section 194-O, which applies to
         residents, and our payout rail only reaches Indian accounts. Support for
-        non-resident consultants is not built yet, so if you cannot receive INR
+        non-resident experts is not built yet, so if you cannot receive INR
         into an Indian account, please hold off until we announce it.
       </AlertDescription>
     </Alert>

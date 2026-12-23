@@ -51,7 +51,7 @@ async function renewalStartFor(
     planId,
   );
   if (!priorPlanEnd) return null;
-  // Checkout refuses a subscription already renewed, so it shows no start either.
+  // Checkout refuses a mentorship already renewed, so it shows no start either.
   const source = await prisma.mentorship.findUnique({
     where: { id: query.renewsSubscriptionId },
     select: { renewal: { select: { status: true, deletedAt: true } } },
@@ -75,7 +75,7 @@ async function renewalStartFor(
  * they already have the plan (409 `SUBSCRIPTION_ALREADY_ACTIVE`) or the first
  * week holds nothing (409 `NOT_PLACEABLE`). Counts only, never times or other
  * buyers' bookings. With `renewsSubscriptionId` it also returns the start
- * checkout will store; a subscription the viewer cannot renew answers exactly like no renewal.
+ * checkout will store; a mentorship the viewer cannot renew answers exactly like no renewal.
  */
 export async function GET(
   request: NextRequest,

@@ -27,7 +27,7 @@ interface SubscriptionValidationResult {
 }
 
 /**
- * Server-side subscription rules for a proposed set of 30-minute atoms: every
+ * Server-side mentorship rules for a proposed set of 30-minute atoms: every
  * atom inside the current cycle's half-open window, no more whole sessions
  * than the cycle's `nextBatch`, and never past the frozen entitlement. The
  * rolling cycle is the only weekly counter.
@@ -64,7 +64,7 @@ export class SubscriptionValidationService {
     });
 
     if (!subscription) {
-      throw new Error("Subscription not found");
+      throw new Error("Mentorship not found");
     }
 
     const schedulingTimezone =
@@ -129,7 +129,7 @@ export class SubscriptionValidationService {
     if (result.totalCallsScheduled > result.maxTotalCalls) {
       result.isValid = false;
       result.errors.push(
-        `[PLAN_TOTAL_REACHED] Total calls (${result.totalCallsScheduled}) exceed subscription limit (${result.maxTotalCalls})`,
+        `[PLAN_TOTAL_REACHED] Total calls (${result.totalCallsScheduled}) exceed mentorship limit (${result.maxTotalCalls})`,
       );
     }
 

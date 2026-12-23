@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-// Invariant: a subscription is paid at purchase, so no approval, allocation,
+// Invariant: a mentorship is paid at purchase, so no approval, allocation,
 // allocation replay or pay page ever mints it a pay link.
 
 import "../booking-algorithm/setup";
@@ -76,7 +76,7 @@ it("replaying the allocation of a legacy unpaid plan answers the same refusal", 
   ).rejects.toMatchObject(unpaid);
 });
 
-it("the pay page never re-mints a lapsed subscription order", async () => {
+it("the pay page never re-mints a lapsed mentorship order", async () => {
   mockPaymentRow.mockResolvedValue({
     id: "pay-1",
     userId: "buyer",

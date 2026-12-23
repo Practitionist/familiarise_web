@@ -1,5 +1,5 @@
 /**
- * An operator's hold and release of one earning, consultant or organisation.
+ * An operator's hold and release of one earning, expert or organisation.
  *
  * Hold places an OPERATOR hold on a PENDING or READY row. Release clears the
  * operator and moderation holds (the ones an admin disposes of) and is refused
@@ -60,7 +60,7 @@ function requireReason(reason: string) {
   }
 }
 
-/** The earning and the table it lives in; consultant ids are tried first. */
+/** The earning and the table it lives in; expert ids are tried first. */
 async function readEarning(db: EarningsHoldDb, id: string) {
   const select = { id: true, status: true, payment: OPEN_CLAIMS } as const;
   const consultant = await db.expertEarnings.findUnique({

@@ -1,9 +1,9 @@
 /**
  * The Reschedule menu item's slot-derived gate.
  *
- * Both sides now share one predicate because they drifted: the consultee's had
- * the zero-slot and in-flight checks, the consultant's had neither, so a
- * consultant could open a picker for a booking with nothing to move or one
+ * Both sides now share one predicate because they drifted: the learner's had
+ * the zero-slot and in-flight checks, the expert's had neither, so a
+ * expert could open a picker for a booking with nothing to move or one
  * already awaiting a new time — reaching a 409 or PROPOSAL_WINDOW_CLOSED that
  * the menu should never have offered.
  */
@@ -46,7 +46,7 @@ describe("occurrencesAllowReschedule", () => {
   });
 
   it("stays permissive about sessions that merely finished", () => {
-    // COMPLETED is not RESCHEDULED: a subscription with past sessions and
+    // COMPLETED is not RESCHEDULED: a mentorship with past sessions and
     // future ones is still movable.
     expect(
       occurrencesAllowReschedule([

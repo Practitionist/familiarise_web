@@ -6,7 +6,7 @@
  * #1134 P1-7 — recording consent.
  *
  * The property that matters is that a refusal has an EFFECT. Before this, the
- * consultee's only signal was a `REC hh:mm` pill that appeared after recording
+ * learner's only signal was a `REC hh:mm` pill that appeared after recording
  * had started; there was no notice, no refusal, and no record. A prompt that
  * cannot change the outcome is worse than none, because it launders the
  * absence of choice.
@@ -135,7 +135,7 @@ describe("the recording gate", () => {
   it("never names who declined", async () => {
     mockConsent.count.mockResolvedValue(1);
     const { reason } = await getRecordingBlock("s1", CONSULTATION);
-    // Telling the consultant WHICH participant refused makes refusing socially
+    // Telling the expert WHICH participant refused makes refusing socially
     // costly, which is the same as not offering the choice.
     expect(reason).not.toMatch(/u1|user|participant-\w+/i);
     expect(reason).toMatch(/a participant declined/i);

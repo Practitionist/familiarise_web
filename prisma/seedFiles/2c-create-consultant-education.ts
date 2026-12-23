@@ -9,21 +9,21 @@ import {
 } from "./utils";
 
 /**
- * Create education records for consultants
+ * Create education records for experts
  * Should be called after users are created
  */
 export async function createConsultantEducation(
   consultants: UserWithProfiles[],
 ): Promise<void> {
   console.log(
-    `Creating education records for ${consultants.length} consultants...`,
+    `Creating education records for ${consultants.length} experts...`,
   );
 
   for (const consultant of consultants) {
     if (!consultant.expertProfile) continue;
 
     try {
-      // Get domain for this consultant
+      // Get domain for this expert
       const profile = await prisma.expertProfile.findUnique({
         where: { id: consultant.expertProfile.id },
         include: { domain: true },
@@ -31,7 +31,7 @@ export async function createConsultantEducation(
 
       const domainName = profile?.domain?.name || "Technology";
 
-      // Create 1-3 education records per consultant
+      // Create 1-3 education records per expert
       const numEducation = faker.number.int({ min: 1, max: 3 });
       let currentEndYear = new Date().getFullYear() - 2;
 
@@ -78,10 +78,10 @@ export async function createConsultantEducation(
       }
     } catch (error) {
       console.error(
-        `Failed to create education for consultant ${consultant.id}:`,
+        `Failed to create education for expert ${consultant.id}:`,
         error,
       );
     }
   }
-  console.log("Finished creating consultant education records");
+  console.log("Finished creating expert education records");
 }

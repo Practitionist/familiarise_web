@@ -129,8 +129,8 @@ describe("checkout-success terminal states", () => {
   );
 
   // The MENTORSHIP card must not headline "Activated!" over a request the
-  // consultant had not approved.
-  it("never says Activated for a REQUESTED subscription", async () => {
+  // expert had not approved.
+  it("never says Activated for a REQUESTED mentorship", async () => {
     global.fetch = jest.fn().mockResolvedValue(
       verifyAnswer(200, {
         appointmentType: "MENTORSHIP",
@@ -146,7 +146,7 @@ describe("checkout-success terminal states", () => {
     });
     await step(0);
 
-    expect(container.textContent).toContain("awaiting consultant approval");
+    expect(container.textContent).toContain("awaiting expert approval");
     expect(container.textContent).not.toContain("Activated");
   });
 

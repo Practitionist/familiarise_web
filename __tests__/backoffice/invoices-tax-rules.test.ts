@@ -280,7 +280,7 @@ describe("the year summary file", () => {
     ]);
     expect(text).toBe(
       [
-        '"Financial Year","Consultant Name","Email","User ID","Masked PAN","Total Credited (INR)","TDS Deducted (INR)","Deduction Count","Form 26Q (Form 140) Status"',
+        '"Financial Year","Expert Name","Email","User ID","Masked PAN","Total Credited (INR)","TDS Deducted (INR)","Deduction Count","Form 26Q (Form 140) Status"',
         '"2026-27","Asha Rao","asha@example.test","user-a","XXXXXX234F","90000.00","350.00","3","Pending"',
         '"2026-27","\'=cmd ""x""","","cp-b","Missing","10000.00","-5.00","1","Filed"',
         '"2026-27","Unnamed Expert","asha@example.test","","XXXXXX234F","90000.00","350.00","3","Pending"',

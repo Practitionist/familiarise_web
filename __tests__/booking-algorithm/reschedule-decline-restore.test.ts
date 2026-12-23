@@ -20,7 +20,7 @@
  * - A decline was a status transition and nothing else, which left the parent
  *   in the PENDING that `expireUnallocatedPaidSubscriptions` selects: paid,
  *   zero live sessions, no open proposal. The decline is what removed the
- *   proposal from that cohort, so a consultant saying "no, not that time" ended
+ *   proposal from that cohort, so an expert saying "no, not that time" ended
  *   with the platform refunding the buyer in full 48 hours later.
  *
  * State-based prisma mock (the `reschedule-withdraw-behavior` idiom): the tx
@@ -544,9 +544,9 @@ describe("the propose response's outcome code", () => {
     ).toEqual({ code: "RELEASED", message: base.releaseMessage });
   });
 
-  it("keeps the consultant sentence for a consultant's own proposal", () => {
+  it("keeps the expert sentence for an expert's own proposal", () => {
     // Auto-confirm is asymmetric on purpose: a consultant-initiated proposal
-    // NEVER confirms without the consultee, so this is "waiting", not a failure
+    // NEVER confirms without the learner, so this is "waiting", not a failure
     // to place the times.
     expect(
       rescheduleProposeOutcome({
@@ -557,7 +557,7 @@ describe("the propose response's outcome code", () => {
     ).toBe("AWAITING_ANSWER");
   });
 
-  it("keeps the consultant sentence when the attempt never got to decide", () => {
+  it("keeps the expert sentence when the attempt never got to decide", () => {
     for (const reason of [
       "APPOINTMENT_BUSY",
       "BOOKING_LOCK_UNAVAILABLE",
@@ -581,11 +581,11 @@ describe("the propose response's outcome code", () => {
     ).toBe("AWAITING_ANSWER");
   });
 
-  it("does not claim the consultant will confirm a time we already refused", () => {
+  it("does not claim the expert will confirm a time we already refused", () => {
     // The fixed sentence asserted a human action for a refusal the server had
     // just detected — a taken slot, no availability, a stale tentative count.
     // SLOT_TAKEN withdraws the request before an outcome is worded, and a
-    // stale read keeps the proposal for the consultant.
+    // stale read keeps the proposal for the expert.
     for (const reason of [
       "NO_AVAILABILITY",
       "SLOT_SHORTAGE",
@@ -597,7 +597,7 @@ describe("the propose response's outcome code", () => {
         autoConfirmReason: reason,
       });
       expect(out.code).toBe("NOT_PLACEABLE");
-      expect(out.message).not.toContain("sent to the consultant");
+      expect(out.message).not.toContain("sent to the expert");
     }
   });
 
@@ -650,7 +650,7 @@ describe("a decline restores the booking it declined to move", () => {
     expect(recordSystemErrorSafe).not.toHaveBeenCalled();
   });
 
-  it("restores a whole subscription's released sessions too", async () => {
+  it("restores a whole mentorship's released sessions too", async () => {
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
@@ -705,7 +705,7 @@ describe("a decline restores the booking it declined to move", () => {
 
 describe("a decline whose original time is gone parks instead of failing", () => {
   /**
-   * The exclusion violation the real restore meets: the consultant's original
+   * The exclusion violation the real restore meets: the expert's original
    * time was booked by someone else while the proposal was open, so flipping
    * the released row back to confirmed hits `occurrence_no_confirmed_overlap`.
    * Installed on the transaction stub, which is rebuilt per transaction, rather

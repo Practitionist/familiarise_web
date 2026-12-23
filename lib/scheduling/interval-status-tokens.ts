@@ -387,7 +387,7 @@ export function outsideCoHostHoursLabel(firstNames: readonly string[]): string {
 }
 
 /**
- * An outline drawn OVER a cell's own state: the consultee's requested times
+ * An outline drawn OVER a cell's own state: the learner's requested times
  * on the allocate grid. Not a status, so it never replaces the fill.
  */
 export const REQUESTED_OUTLINE = {

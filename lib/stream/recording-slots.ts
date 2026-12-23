@@ -310,7 +310,7 @@ function titleOf(row: BookingRow): string {
   );
 }
 
-/** The booking's host-side consultant profiles: owner and accepted presenters. */
+/** The booking's host-side expert profiles: owner and accepted presenters. */
 function hostProfileIds(row: BookingRow): string[] {
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan;
   return [
@@ -322,7 +322,7 @@ function hostProfileIds(row: BookingRow): string[] {
   ].filter((id): id is string => Boolean(id));
 }
 
-/** The plan owner's consultant profile. */
+/** The plan owner's expert profile. */
 function ownerProfileId(row: BookingRow): string | null {
   return (
     row.consultation?.consultationPlan.expertProfileId ??

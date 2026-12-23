@@ -12,7 +12,7 @@
  * #1569 D4 — a VOIDED class, webinar or consultation session rides the same
  * machine (a webinar or consultation seat gets its full refundable balance).
  *
- * A subscription whose plan end has passed settles once: every session not
+ * A mentorship whose plan end has passed settles once: every session not
  * delivered (voided, returned or never placed) is refunded pro rata through a
  * durable `plan-end:` owed marker stamped in the commit that completes the plan.
  * A plan already COMPLETED with a void still unsettled settles it through the
@@ -145,7 +145,7 @@ type CancelledSession = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof DUE_SELECT;
 }>;
 
-/** The plan-end refund of a subscription's undelivered sessions, one per payment. */
+/** The plan-end refund of a mentorship's undelivered sessions, one per payment. */
 export const planEndRefundKey = (subscriptionId: string, paymentId: string) =>
   `plan-end:${subscriptionId}:pay:${paymentId}`;
 const PLAN_ENDED_HISTORY_REASON = "PLAN_ENDED";
@@ -237,7 +237,7 @@ async function settleUnlocked(
  * The cohort: a host-cancelled class session or a voided class, webinar or
  * consultation session whose make-up window is over; not yet settled.
  * A void whose negative verdict is unconfirmed waits for it, and its 14 days
- * then run from the confirmation. Subscription voids settle with their plan instead.
+ * then run from the confirmation. Mentorship voids settle with their plan instead.
  */
 function dueWhere(now: Date): Prisma.AppointmentOccurrenceWhereInput {
   const windowOver = new Date(now.getTime() - MAKEUP_WINDOW_DAYS * DAY_MS);
@@ -712,7 +712,7 @@ async function refundAndTell(
         payload: {
           planTitle: planTitleOf(session),
           amount: formattedAmount,
-          // The seat holder is always a consultee.
+          // The seat holder is always a learner.
           dashboardUrl,
           ...(pending ? { refundStarted: true } : {}),
           returnedTo,

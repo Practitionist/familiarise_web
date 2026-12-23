@@ -117,7 +117,7 @@ describe("every creation path records the participant edge (#1544 / #1554)", () 
     ],
     ["lib/trials/book-trial.ts", /recordParticipants\(/],
     // #1554 — the planner mints the wrapper itself for a webinar or class and
-    // must seat the consultant, or the reconcile sweep reads it as drift.
+    // must seat the expert, or the reconcile sweep reads it as drift.
     [
       "app/api/bookings/webinars/crud-with-plan/route.ts",
       /recordParticipants\(/,

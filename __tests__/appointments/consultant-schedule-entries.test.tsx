@@ -1,6 +1,6 @@
 /**
  * The schedule entries on an expert's booking, as the appointments list and the
- * booking page both get them from the consultant adapter: which entry a kind
+ * booking page both get them from the expert adapter: which entry a kind
  * and state is offered, and where it leads.
  */
 import { renderHook } from "@testing-library/react";

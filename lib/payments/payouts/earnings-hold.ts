@@ -98,7 +98,7 @@ export async function withNewExpertHold(
 }
 
 /**
- * Stamps `holdUntilAt` on the deferred consultant earnings `where` selects,
+ * Stamps `holdUntilAt` on the deferred expert earnings `where` selects,
  * adding the new-expert days per payee; answers the rows stamped.
  */
 export async function stampConsultantHolds(
@@ -163,7 +163,7 @@ const UNRELEASED = {
  * expiry, decline) or confirmed (auto-confirm, accept): every unreleased hold later
  * than what the live sessions imply (plus the new-expert days) returns to it.
  * Never earlier than that; a NULL hold (an undelivered tranche) and a settled
- * subscription cycle's tranche are left alone.
+ * mentorship cycle's tranche are left alone.
  */
 export async function restoreEarningsHold(
   db: PrismaLike,
@@ -184,7 +184,7 @@ export async function restoreEarningsHold(
   const holdHours = holdHoursFor(
     appointment.appointmentType as AppointmentType,
   );
-  // A settled subscription cycle keeps its own hold (cycle settle + hold).
+  // A settled mentorship cycle keeps its own hold (cycle settle + hold).
   const where = {
     paymentId: { in: appointment.payments.map((p) => p.id) },
     ...UNRELEASED,
@@ -240,8 +240,8 @@ export async function restoreEarningsHold(
  * Re-anchor every unreleased earning of the appointment's payments after its
  * live occurrences changed (first allocation, top-up, reschedule). PENDING rows
  * and rows held from PENDING, which stay HELD; a READY or PAID row has already
- * left the hold, and a subscription tranche keeps the date its cycle stamped.
- * A consultant row's date carries the payee's new-expert days; an
+ * left the hold, and a mentorship tranche keeps the date its cycle stamped.
+ * An expert row's date carries the payee's new-expert days; an
  * organisation row's never does.
  *
  * The capture instant is the earnings row's own `createdAt` — Payment carries
@@ -270,7 +270,7 @@ export async function recomputeEarningsHold(
   const holdHours = holdHoursFor(
     appointment.appointmentType as AppointmentType,
   );
-  // A subscription tranche keeps its own date: only the completion path stamps
+  // A mentorship tranche keeps its own date: only the completion path stamps
   // it, and once stamped a later session never moves it.
   const wherePendingHold = {
     paymentId: { in: appointment.payments.map((p) => p.id) },

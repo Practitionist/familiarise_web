@@ -299,7 +299,7 @@ it.each<Case>([
     1,
   ],
   [
-    "subscription plan list",
+    "mentorship plan list",
     "@/app/api/plans/subscriptions/route",
     {},
     (b) => b.data as unknown[],

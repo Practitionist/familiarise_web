@@ -1,5 +1,5 @@
 /**
- * Lock order event checkout → appointment → auto-allocate → consultee → slot
+ * Lock order event checkout → appointment → auto-allocate → learner → slot
  * batch: a webinar or class plans under its checkout key, an event that already
  * has its booking wrapper runs under that wrapper's appointment lock, and a
  * caller that already holds it hands it over instead.

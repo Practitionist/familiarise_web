@@ -78,7 +78,7 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expertProfileId: "cp_1",
   };
 
-  it("normal mode requires a consultant profile", () => {
+  it("normal mode requires an expert profile", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: false,

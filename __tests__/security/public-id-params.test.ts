@@ -82,7 +82,7 @@ const routes: Array<[string, Call]> = [
         ),
       ),
   ],
-  ["consultant profile", byPath(expertProfile, "id")],
+  ["expert profile", byPath(expertProfile, "id")],
   ["review", byPath(review, "id")],
   ["weekly window", byPath(weeklyWindow, "id")],
   ["custom window", byPath(customWindow, "id")],

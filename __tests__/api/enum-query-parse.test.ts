@@ -71,7 +71,7 @@ describe("GET /api/user", () => {
   });
 });
 
-describe("GET consultee payments", () => {
+describe("GET learner payments", () => {
   it.each(["status=bogus", "range=forever"])(
     "refuses %s with 400",
     async (q) => {

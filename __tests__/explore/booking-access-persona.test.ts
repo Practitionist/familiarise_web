@@ -36,7 +36,7 @@ describe("readTrialEligibility", () => {
 
   it("lets an expert with no learner profile yet book a trial", async () => {
     const fetchFn = jest.fn(async () =>
-      json(404, { error: "Consultee profile not found" }),
+      json(404, { error: "Learner profile not found" }),
     );
     await expect(readTrialEligibility(fetchFn, query)).resolves.toEqual({
       isEligible: true,

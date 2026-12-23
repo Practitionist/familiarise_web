@@ -27,7 +27,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
  */
 
 /**
- * Shared include shape for consultant list queries.
+ * Shared include shape for expert list queries.
  *
  * Typed via `satisfies Prisma.ExpertProfileInclude` so Prisma's
  * generated types validate the shape at compile time — the returned
@@ -100,8 +100,8 @@ export const consultantListInclude = {
 
 // Separate include for org membership.
 //
-// Arch 4-Modified shape: a consultant belongs to an org via `OrgMembership`
-// (relation name "ConsultantMembership"). "Consultant" in the org context
+// Arch 4-Modified shape: an expert belongs to an org via `OrgMembership`
+// (relation name "ConsultantMembership"). "Expert" in the org context
 // is `OrgMembership.persona = EXPERT`, and a hosting org is `Organization.canHost=true`.
 //
 // Typed via `satisfies` so Prisma's generated include types validate the
@@ -143,7 +143,7 @@ export const orgMembershipInclude = {
 } satisfies Prisma.ExpertProfileInclude;
 
 // Merged include for the public card-shaped reads (explore list route + curated
-// rows). Returning the raw row would carry the consultant's statutory PII scalars
+// rows). Returning the raw row would carry the expert's statutory PII scalars
 // (residency/MSME/Udyam, ...) — so EVERY caller
 // must project through `toConsultantCard`, never spread the row. (#945)
 export const consultantCardInclude = {
@@ -161,7 +161,7 @@ type ConsultantCardRow = Prisma.Result<
 >[number];
 
 /**
- * Project a consultant row to the PUBLIC card shape. This is an explicit
+ * Project an expert row to the PUBLIC card shape. This is an explicit
  * allowlist on purpose: the row carries India statutory PII (PAN, bank/SWIFT,
  * TDS, residency, MSME) that must NEVER reach a public response or the
  * Server→Client boundary. Add a field here only if a card actually renders it.
@@ -224,7 +224,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
   };
 }
 
-// Shared sort → orderBy for the consultants list (the API route + the cached
+// Shared sort → orderBy for the experts list (the API route + the cached
 // default page below). Unknown/absent sort falls back to name A→Z.
 export function orderByForSort(
   sort: string,
@@ -291,7 +291,7 @@ export async function fetchExpertsMetadata() {
           },
         },
       }),
-    // Consultant metadata (counts, domain breakdown, avg rating, sessions);
+    // Expert metadata (counts, domain breakdown, avg rating, sessions);
     // soft-deleted profiles leave public surfaces.
     () =>
       prisma.expertProfile.count({
@@ -324,13 +324,13 @@ export async function fetchExpertsMetadata() {
         select: { publishedRating: true, ratedReviewerCount: true },
       }),
     // Meetings actually held. The unit is the SLOT: an Appointment carries no
-    // status of its own and a subscription spans many meetings. UNVERIFIED
+    // status of its own and a mentorship spans many meetings. UNVERIFIED
     // (past, no meeting record) is excluded: "may have happened" is not a claim.
     () =>
       prisma.appointmentOccurrence.count({
         where: SOLD_SESSIONS_HELD_WHERE,
       }),
-    // Available languages — distinct across verified consultants. ORM read + JS
+    // Available languages — distinct across verified experts. ORM read + JS
     // dedupe (no raw SQL): pull the verified profiles' `languages` arrays and
     // flatten/unique/sort in app code. The verified-consultant set is small enough
     // that this is cheaper than it looks and avoids a Postgres `unnest`.
@@ -339,7 +339,7 @@ export async function fetchExpertsMetadata() {
         where: { verificationStatus: "VERIFIED", deletedAt: null },
         select: { languages: true },
       }),
-    // Available companies (from verified consultants' work experiences)
+    // Available companies (from verified experts' work experiences)
     () =>
       prisma.workExperience.findMany({
         where: {
@@ -528,12 +528,12 @@ export const getCuratedExperts = unstable_cache(
   { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
-// Cached default consultants page — the explore landing's most common read
+// Cached default experts page — the explore landing's most common read
 // (unfiltered, verified, page 1). Keyed per (sort, limit) so the handful of
 // default sort/limit combos each get one short-lived entry, served from the Next
 // data cache instead of opening a cross-region pooled connection on every load.
 // Tagged "experts" (same as getCuratedExperts) so it is cleared by the
-// revalidateTag("experts") that consultant verify/edit/delete now fires via
+// revalidateTag("experts") that expert verify/edit/delete now fires via
 // purgeExpertSurfaces (lib/data/public-cache.ts); the 60s revalidate is the
 // backstop. (#945 — pairs with the route's no-store fail-open; #932 caching.)
 /** Top-rated verified experts in one field, for its category page. */

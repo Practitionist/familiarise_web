@@ -100,7 +100,7 @@ export async function POST(
 
       if (!expertProfile) {
         return NextResponse.json(
-          { error: "Consultant profile not found" },
+          { error: "Expert profile not found" },
           { status: 400 },
         );
       }

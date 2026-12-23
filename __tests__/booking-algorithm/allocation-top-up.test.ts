@@ -71,7 +71,7 @@ function confirmedOccurrence(ordinal: number, startISO: string) {
 
 const WRAPPER_ID = "apt-sub-topup";
 
-/** The subscription's ONE purchase wrapper carrying its held calls (#1554). */
+/** The mentorship's ONE purchase wrapper carrying its held calls (#1554). */
 function wrapperWith(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
   return {
     id: WRAPPER_ID,
@@ -223,7 +223,7 @@ beforeEach(() => {
     mockTx.mentorship.findUnique(),
   );
   // One array answers all three reads: the event's own wrapper, the
-  // consultant's occupancy scan and the consultee's. The confirmed session
+  // expert's occupancy scan and the learner's. The confirmed session
   // therefore blocks its own interval, which is what a top-up requires.
   mockPrisma.appointment.findMany.mockResolvedValue([wrapperWith([WEEK_1])]);
   // #1766 — the in-txn held-count re-check sees the same one session.
@@ -301,15 +301,15 @@ describe("#1206 top-up allocation", () => {
     expect(result.placedSessions).toBe(0);
     expect(result.requiredSessions).toBe(4);
     expect(result.unplacedSessions).toBe(0);
-    // Nothing was written, and — the point of the suppressor — the consultee
+    // Nothing was written, and — the point of the suppressor — the learner
     // is not paged by an hourly sweep that changed nothing.
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
     expect(notifyBooked).not.toHaveBeenCalled();
   });
 
-  it("without the flag, a held subscription still appends instead of re-planning (#1766)", async () => {
+  it("without the flag, a held mentorship still appends instead of re-planning (#1766)", async () => {
     // Before #1766 the ordinary auto path re-planned, which started by
-    // deleting the paid session. A subscription with held sessions now takes
+    // deleting the paid session. A mentorship with held sessions now takes
     // the additive arm whatever the flag says — and this transaction has no
     // delete members, so any regression throws instead of quietly passing.
     const result = await allocate({

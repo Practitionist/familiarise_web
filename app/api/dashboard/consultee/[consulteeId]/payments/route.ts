@@ -17,7 +17,7 @@ const HistoryFiltersSchema = z.object({
 });
 
 /**
- * The consultee's own payment history. Auth and `?orgScope=` resolution live
+ * The learner's own payment history. Auth and `?orgScope=` resolution live
  * here; the rows come from `readConsulteePayments`, the same read the RSC
  * page seeds with (#1675 X1). `?page=&status=&range=` page and filter the
  * history (#1527); `?view=summary` answers Home's two "This month" facts.
@@ -52,7 +52,7 @@ export async function GET(
       );
     }
 
-    // #674 org-scope filter: an Acme + Zeta consultee's history splits per org
+    // #674 org-scope filter: an Acme + Zeta learner's history splits per org
     // context; personal scope = the untagged rows.
     const scopeResolution = await resolveCallerScope({
       rawOrgScope: searchParams.get("orgScope"),
@@ -95,7 +95,7 @@ export async function GET(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "dashboard" } },
     );
-    console.error("Error fetching consultee payments:", error);
+    console.error("Error fetching learner payments:", error);
     return NextResponse.json(
       { error: "Failed to fetch payments" },
       { status: 500 },

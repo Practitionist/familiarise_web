@@ -2,7 +2,7 @@
 export const RECORDING_RETENTION_SCHEDULE = {
   /** 1:1 consultations and trials, after the session. */
   oneToOneDays: 90,
-  /** Subscriptions, after the subscription ends. */
+  /** Mentorships, after the mentorship ends. */
   subscriptionDays: 90,
   /** Webinars after the session; classes after the final session. */
   groupDays: 365,

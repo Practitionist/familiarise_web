@@ -62,7 +62,7 @@ export async function GET(
     const quote = await quoteTrialRefund({
       appointmentId: trial.appointmentId,
       paymentId: trial.paymentId,
-      // DELETE's own rule: only the consultee's cancel is consultee-initiated.
+      // DELETE's own rule: only the learner's cancel is consultee-initiated.
       isConsultantInitiated: !actor.isLearner,
     });
 

@@ -81,7 +81,7 @@ export const POST = withOpsAction(
       if (!profile) {
         throw new OpsRefusal(
           "CONSULTANT_NOT_FOUND",
-          "Consultant profile not found.",
+          "Expert profile not found.",
           404,
         );
       }

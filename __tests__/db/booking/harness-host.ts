@@ -54,7 +54,7 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
   });
 }
 
-/** A consultee who can check out (billing state recorded). */
+/** A learner who can check out (billing state recorded). */
 export async function seedBuyer(): Promise<SeededConsultee> {
   const buyer = await seedConsultee();
   await prisma.learnerProfile.update({

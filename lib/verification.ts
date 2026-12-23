@@ -2,8 +2,8 @@ import prisma from "@/lib/prisma";
 import { ExpertVerificationStatus } from "@prisma/client";
 
 /**
- * Check if a consultant is verified
- * @param consultantProfileId - The consultant profile ID
+ * Check if an expert is verified
+ * @param consultantProfileId - The expert profile ID
  * @returns Object with isVerified status and verification details
  */
 export async function checkConsultantVerification(
@@ -25,7 +25,7 @@ export async function checkConsultantVerification(
     return {
       isVerified: false,
       status: ExpertVerificationStatus.PENDING_VERIFICATION,
-      message: "Consultant profile not found",
+      message: "Expert profile not found",
     };
   }
 
@@ -54,7 +54,7 @@ export async function checkConsultantVerification(
 }
 
 /**
- * Check verification by user ID (looks up consultant profile)
+ * Check verification by user ID (looks up expert profile)
  * @param userId - The user ID
  * @returns Object with isVerified status and verification details
  */
@@ -79,7 +79,7 @@ export async function checkConsultantVerificationByUserId(
     return {
       isVerified: false,
       status: null,
-      message: "Consultant profile not found",
+      message: "Expert profile not found",
     };
   }
 

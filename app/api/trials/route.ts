@@ -113,7 +113,7 @@ export async function GET(request: NextRequest) {
     // #org-appts — profile ids are carried independently of the singular
     // platform role, so a dual-profile user (e.g. a host EXPERT whose
     // marketplace role is LEARNER) must see a trial whether they are its
-    // consultee OR its delivering consultant. Trials stay B2C: this is a pure
+    // learner OR its delivering expert. Trials stay B2C: this is a pure
     // ownership union, never org-scoped. When neither side is requested via an
     // explicit `?consultant/learnerProfileId=`, we fall back to the union of
     // whichever profiles the caller holds (built below as an OR).
@@ -123,7 +123,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json(
           {
             error:
-              "No consultant or consultee profile configured. Please complete onboarding.",
+              "No expert or learner profile configured. Please complete onboarding.",
           },
           { status: 422 },
         );
@@ -147,7 +147,7 @@ export async function GET(request: NextRequest) {
 
     // #674 org-scope filter. Trial.organizationId is populated by
     // the backfill — keeps Acme-context views from leaking Zeta trial
-    // bookings into the consultant's "Trials" tab.
+    // bookings into the expert's "Trials" tab.
     const scopeResolution = await resolveCallerScope({
       rawOrgScope: searchParams.get("orgScope"),
       user: session.user,
@@ -417,14 +417,14 @@ export async function POST(request: NextRequest) {
     // A soft-deleted expert's plan answers as missing, as checkout does.
     if (!subscriptionPlan || subscriptionPlan.expertProfile.deletedAt) {
       return NextResponse.json(
-        { error: "Subscription plan not found" },
+        { error: "Mentorship plan not found" },
         { status: 404 },
       );
     }
 
     if (subscriptionPlan.expertProfileId !== consultantProfileId) {
       return NextResponse.json(
-        { error: "Subscription plan does not belong to this consultant" },
+        { error: "Mentorship plan does not belong to this expert" },
         { status: 400 },
       );
     }
@@ -531,14 +531,14 @@ export async function POST(request: NextRequest) {
     if (blockingTrial) {
       return NextResponse.json(
         {
-          error: "You have already requested a trial with this consultant",
+          error: "You have already requested a trial with this expert",
           code: "TRIAL_ALREADY_REQUESTED",
         },
         { status: 409 },
       );
     }
 
-    // Get consultee info for activity log
+    // Get learner info for activity log
     const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: learnerProfileId },
       include: {
@@ -554,7 +554,7 @@ export async function POST(request: NextRequest) {
 
     if (!learnerProfile) {
       return NextResponse.json(
-        { error: "Consultee profile not found" },
+        { error: "Learner profile not found" },
         { status: 404 },
       );
     }
@@ -568,7 +568,7 @@ export async function POST(request: NextRequest) {
     });
 
     // Lock order: the expert's request cap (its count and the insert run
-    // under it), then the consultee, then the slot atoms — checkout's order.
+    // under it), then the learner, then the slot atoms — checkout's order.
     // A rival request for the pair that passed the read above is refused by
     // the in-transaction recheck or the pair index, with the same 409.
     // One deadline for all three tiers: a wait on one is not available to the next.
@@ -803,7 +803,7 @@ export async function POST(request: NextRequest) {
     if (!trial) {
       return NextResponse.json(
         {
-          error: "You have already requested a trial with this consultant",
+          error: "You have already requested a trial with this expert",
           code: "TRIAL_ALREADY_REQUESTED",
         },
         { status: 409 },

@@ -3,7 +3,7 @@
  */
 
 /**
- * A voided subscription session is not settled mid-plan: while the plan runs
+ * A voided mentorship session is not settled mid-plan: while the plan runs
  * the entitlement still offers it. Only when the fixed plan end has passed
  * does the plan settle, once, through a durable `plan-end:` owed marker for
  * every session not delivered.
@@ -177,7 +177,7 @@ jest.mock("../../lib/prisma", () => {
   const db = {
     appointmentOccurrence: {
       // The day-14 cohort answers only the arms its WHERE asks for: a void on
-      // a subscription comes back only when the WHERE names subscriptions.
+      // a mentorship comes back only when the WHERE names mentorships.
       findMany: async ({ where }: { where: Record<string, unknown> }) => {
         if ("appointmentId" in where) return state.rows;
         return JSON.stringify(where).includes('"subscription"') &&

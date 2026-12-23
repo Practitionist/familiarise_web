@@ -1,4 +1,4 @@
-// The allocator's event read (consultant, config, org context) and the CAS
+// The allocator's event read (expert, config, org context) and the CAS
 // status write that lands the event once its times exist.
 
 import type { Tx, PrismaLike } from "@/lib/prisma";
@@ -340,7 +340,7 @@ export async function updateEventStatus(
 }
 
 /**
- * Fetch event data including consultant and config
+ * Fetch event data including expert and config
  */
 export async function fetchEventData(
   // #908 — accepts the base client so event/config reads can run OUTSIDE the
@@ -656,7 +656,7 @@ export async function fetchEventData(
   }
 
   if (!expertProfile) {
-    throw new AllocationNotFoundError("Consultant profile not found");
+    throw new AllocationNotFoundError("Expert profile not found");
   }
 
   // FIX: Validate date ordering for events with scheduling periods

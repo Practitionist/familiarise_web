@@ -1,7 +1,7 @@
 /**
  * One buyer, two tabs, one plan:
  *  - different windows: both checkouts stay live and neither supersedes the
- *    other (the consultee key serialises them; their windows do not overlap);
+ *    other (the learner key serialises them; their windows do not overlap);
  *  - the same idempotency key with a different priced input is a new attempt:
  *    the stored fingerprint refuses to replay the first order for it, while the
  *    same inputs replay it.

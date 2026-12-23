@@ -1165,9 +1165,9 @@ function isStrongVerdict(
 }
 
 export interface OutcomeConfirmRun {
-  /** Stamped confirmed this run, the consultant no-shows claimed among them. */
+  /** Stamped confirmed this run, the expert no-shows claimed among them. */
   confirmed: number;
-  /** Consultant no-shows confirmed and claimed: cancelled, refund owed and driven, strike written. */
+  /** Expert no-shows confirmed and claimed: cancelled, refund owed and driven, strike written. */
   claimed: number;
   /** Strong no-show proposals whose booking no longer meets the detector's rules: left for ops. */
   declined: number;
@@ -1440,7 +1440,7 @@ const confirmVerb = (row: {
   if (row.hostMiss) return "confirm the expert's absence";
   return row.planNoShow
     ? "confirm the plan no-show"
-    : "claim the consultant no-show";
+    : "claim the expert no-show";
 };
 
 /** Judges one page and confirms its strong verdicts that are closed or agreed and not disputed. */

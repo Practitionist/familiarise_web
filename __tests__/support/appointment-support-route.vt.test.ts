@@ -8,7 +8,7 @@
  * The regression that started this: seeded demo databases mint readable slug
  * ids (`demo0813-appt-ba`), and the old `z.string().uuid()` param gate 400'd
  * them with "Invalid appointment id" before the DB lookup could speak — the
- * toast every consultant on the preview deploy saw. These pin the opaque-id
+ * toast every expert on the preview deploy saw. These pin the opaque-id
  * contract and the coded envelope at the route boundary.
  */
 

@@ -480,7 +480,7 @@ describe("ensure-call-type-grants", () => {
    * always will, because the transform writes it a few lines earlier. It says
    * nothing about whether anybody HOLDS the role — and until the mint started
    * naming members `call_member`, the answer for every call created by the app
-   * was no: the consultant was stamped `host` (not a role on this call type at
+   * was no: the expert was stamped `host` (not a role on this call type at
    * all) and everyone else `user`. A green run and a total video outage.
    */
   describe("pre-flight: somebody has to hold the role", () => {

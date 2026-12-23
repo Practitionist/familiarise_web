@@ -26,7 +26,7 @@ import { stageRaisedClawback } from "@/lib/payments/payouts/clawback-notificatio
  *
  * Production callers (#776 §C):
  *   - PAYOUT_CLAWBACK   — the dispute-lost branch of handleDisputeUpdated.
- *   - CONSULTANT_CLAWBACK — the same branch's consultant rail: a lost dispute on
+ *   - CONSULTANT_CLAWBACK — the same branch's expert rail: a lost dispute on
  *                         an earning a COMPLETED ConsultantPayout already paid.
  *   - BOOKING / OVERAGE — single-payment reversals still flow through
  *                         `refundPayment` (it owns the gateway phases); nothing
@@ -403,7 +403,7 @@ export function consultantClawbackKey(
 }
 
 /**
- * Consultant clawback for a PAID payout (no reverse-transfer on this rail):
+ * Expert clawback for a PAID payout (no reverse-transfer on this rail):
  * `Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE`, net of TDS. A pure
  * reclassification of the debit the chargeback reversal left on the payable.
  */
@@ -482,10 +482,10 @@ export async function postConsultantPayoutClawback(
   try {
     posted = await postLedgerTxn(tx, {
       idempotencyKey: consultantClawbackKey(input.refundId, consultantPayoutId),
-      // Counters a consultant `payout:<id>` txn (doc §4.4), hence PAYOUT.
+      // Counters an expert `payout:<id>` txn (doc §4.4), hence PAYOUT.
       kind: "PAYOUT",
       payoutId: consultantPayoutId,
-      description: `Consultant payout clawback: ${amountPaise} paise from payout ${consultantPayoutId} (${input.reason})`,
+      description: `Expert payout clawback: ${amountPaise} paise from payout ${consultantPayoutId} (${input.reason})`,
       postings: [
         {
           account: {
@@ -510,13 +510,13 @@ export async function postConsultantPayoutClawback(
   } catch (err) {
     reportSentryError(err, { subsystem: "payments", level: "fatal" });
     console.error(
-      `[ledger] consultant payout clawback posting FAILED for payout ${consultantPayoutId} (refund tx rolls back): ${err instanceof Error ? err.message : String(err)}`,
+      `[ledger] expert payout clawback posting FAILED for payout ${consultantPayoutId} (refund tx rolls back): ${err instanceof Error ? err.message : String(err)}`,
     );
     void recordSystemErrorSafe({
-      // Consultant counterparty: no org to attribute to.
+      // Expert counterparty: no org to attribute to.
       organizationId: null,
       category: "LEDGER",
-      summary: `Consultant payout clawback ledger posting failed for payout ${consultantPayoutId}`,
+      summary: `Expert payout clawback ledger posting failed for payout ${consultantPayoutId}`,
       err,
       context: {
         consultantPayoutId,

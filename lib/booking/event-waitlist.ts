@@ -439,7 +439,7 @@ function assertJoinable(
  */
 export async function joinEventWaitlist(args: {
   userId: string;
-  /** The caller's own consultant profile, for the self-booking guard. */
+  /** The caller's own expert profile, for the self-booking guard. */
   viewerConsultantProfileId: string | null;
   session: Parameters<typeof canViewPlanDetail>[1];
   kind: EventWaitlistKind;

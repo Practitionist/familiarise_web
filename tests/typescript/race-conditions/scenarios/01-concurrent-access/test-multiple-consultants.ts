@@ -1,12 +1,12 @@
 /**
- * Test: Multiple Consultants with Overlapping Bookings
+ * Test: Multiple Experts with Overlapping Bookings
  * Category: 01 - Concurrent Access Patterns
  *
- * Scenario: Multiple users book the same time slot but with different consultants
+ * Scenario: Multiple users book the same time slot but with different experts
  * Expected: All users succeed (201), no conflicts
  *
  * This test validates that the locking mechanism correctly isolates
- * bookings by consultant (consultant-specific locking).
+ * bookings by expert (consultant-specific locking).
  */
 
 import {
@@ -34,7 +34,7 @@ async function runTest() {
   resetBookingRegistry();
 
   const config: TestConfig = {
-    testName: "Multiple Consultants with Overlapping Bookings",
+    testName: "Multiple Experts with Overlapping Bookings",
     category: "01-concurrent-access",
     concurrentUsers: 3,
     slotTime: "",
@@ -58,15 +58,15 @@ async function runTest() {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant 1": consultant1,
-    "Consultant 2": consultant2,
-    "Consultant 3": consultant3,
+    "Expert 1": consultant1,
+    "Expert 2": consultant2,
+    "Expert 3": consultant3,
     "Expected Outcome": `${config.expectedSuccesses} successes, ${config.expectedConflicts} conflicts`,
   });
 
   const startTime = Date.now();
 
-  // Execute concurrent bookings for different consultants
+  // Execute concurrent bookings for different experts
   const results: BookingResult[] = await Promise.all([
     simulateBookingAttempt(slot.start, consultant1, user1),
     simulateBookingAttempt(slot.start, consultant2, user2),

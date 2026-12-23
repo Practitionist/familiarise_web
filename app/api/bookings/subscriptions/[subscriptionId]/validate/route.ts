@@ -1,5 +1,5 @@
 /**
- * Subscription Slot Validation API Route
+ * Mentorship Slot Validation API Route
  *
  * Refactored to use unified ScheduleValidationService + SubscriptionValidationService
  * Reduced from 240 lines to ~100 lines
@@ -92,7 +92,7 @@ export async function POST(
 
     // LAYER 1: Zod Schema Validation (type-safe, automatic type inference)
     try {
-      // Validate subscription ID from URL params
+      // Validate mentorship ID from URL params
       eventIdSchema.parse(subscriptionId);
 
       // Validate request body and get typed data
@@ -100,7 +100,7 @@ export async function POST(
       if (read.error) return read.error;
       const body = validationRequestSchema.parse(read.body);
 
-      // Fetch subscription with necessary relations
+      // Fetch mentorship with necessary relations
       const subscription = await prisma.mentorship.findUnique({
         where: { id: subscriptionId },
         include: subscriptionInclude,
@@ -108,7 +108,7 @@ export async function POST(
 
       if (!subscription) {
         return NextResponse.json(
-          { error: "Subscription not found" },
+          { error: "Mentorship not found" },
           { status: 404 },
         );
       }
@@ -118,7 +118,7 @@ export async function POST(
 
       if (!expertProfile) {
         return NextResponse.json(
-          { error: "Consultant profile not found" },
+          { error: "Expert profile not found" },
           { status: 400 },
         );
       }
@@ -126,7 +126,7 @@ export async function POST(
       // Convert slots to Date objects
       const slotDates = body.slots.map((slot) => new Date(slot));
 
-      // Exclude this subscription's own tentative occurrences (initial request
+      // Exclude this mentorship's own tentative occurrences (initial request
       // holds or released reschedule occurrences) so they are not reported as
       // conflicts or double-counted against weekly/total limits.
       const excludeOccurrenceIds = await findTentativeOccurrenceIdsForEvent(
@@ -135,7 +135,7 @@ export async function POST(
       );
       const consulteeUserId = subscription.requestedBy?.user?.id;
 
-      // Subscription rules (the current cycle's window and cap, the plan total);
+      // Mentorship rules (the current cycle's window and cap, the plan total);
       // the cycle window is also the period the business validation clamps to.
       const subscriptionValidationService = new SubscriptionValidationService(
         prisma,

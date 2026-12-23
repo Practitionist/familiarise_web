@@ -35,7 +35,7 @@ export type AvailabilityWindowData = Record<string, AvailabilityDaySlots>;
 /** One grid answer: the cells by day and the overlays the pickers read. */
 interface AvailabilityAnswer {
   data: AvailabilityWindowData;
-  /** The plan's weekly/day limit, when a subscription was named. */
+  /** The plan's weekly/day limit, when a mentorship was named. */
   quota: GridQuota | null;
   /** The lead time the server applied to these cells. */
   leadMs: number | null;
@@ -168,7 +168,7 @@ function useGridPollOptions() {
   };
 }
 
-/** Marks every grid read for this consultant stale, so mounted readers refetch now. */
+/** Marks every grid read for this expert stale, so mounted readers refetch now. */
 export function invalidateAvailability(
   queryClient: QueryClient,
   consultantId: string | undefined,
@@ -250,7 +250,7 @@ export function availabilityQueryKey(
 
 /**
  * Shared availability-with-allocation reader: the expert page, its booking
- * dialog and the consultee's mobile day list. `timezone` is the display
+ * dialog and the learner's mobile day list. `timezone` is the display
  * zone the days are keyed in; `consulteeUserId` scopes the overlay to the
  * buyer (their own holds, their plan limits).
  *
@@ -258,7 +258,7 @@ export function availabilityQueryKey(
  * fetch the same endpoint independently on every mount — two overlapping
  * allocation computes per visit, plus a third when the overview fired with the
  * `"UTC"` fallback before browser-timezone detection landed. One query key
- * per (consultant, window, timezone) means overlapping readers share a single
+ * per (expert, window, timezone) means overlapping readers share a single
  * in-flight request, and date clicks inside an already-loaded week cost zero
  * requests (`staleTime` 30s mirrors the endpoint's `private, max-age=30`).
  *

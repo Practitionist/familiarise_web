@@ -461,7 +461,7 @@ beforeEach(() => {
   });
 });
 
-/** The buyer. No consultant profile — nobody buys their own plan here. */
+/** The buyer. No expert profile — nobody buys their own plan here. */
 function userRow() {
   return {
     id: "user-1",

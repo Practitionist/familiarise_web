@@ -141,7 +141,7 @@ export function isOccupiedByLiveAppointment(
 
 /**
  * The structured twin of a `[CONFLICT]` string: which booking, and whether it
- * sits on the consultant's own calendar (otherwise the consultee is the busy
+ * sits on the expert's own calendar (otherwise the learner is the busy
  * party). Never whose booking it is: a conflict names a time, not a person.
  * Slot is seconds-precision ISO, the shape the validate routes report.
  */
@@ -183,8 +183,8 @@ export class ScheduleValidationService {
     slots: Date[],
     consultantUserId: string,
     consultantProfileId?: string,
-    // #1583 B-P1-06 — the requesting consultee, so their own overlap on
-    // another consultant is a conflict here as it is in revalidateConflicts.
+    // #1583 B-P1-06 — the requesting learner, so their own overlap on
+    // another expert is a conflict here as it is in revalidateConflicts.
     consulteeUserId?: string,
   ): Promise<ValidationResult> {
     return await this.validateNoConflicts(
@@ -203,7 +203,7 @@ export class ScheduleValidationService {
    * locks). Converts the common race (a slot taken between the out-of-txn read
    * and the write) into a clean typed conflict instead of a raw #440 GiST
    * constraint throw. Unlike {@link checkSlotAvailability}, it forwards the
-   * exclude set and the consultee so the in-txn check matches the out-of-txn one.
+   * exclude set and the learner so the in-txn check matches the out-of-txn one.
    */
   async revalidateConflicts(
     slots: Date[],
@@ -246,17 +246,17 @@ export class ScheduleValidationService {
      */
     options?: {
       /**
-       * #676 AE-1 — when set, the consultee's calendar is checked too, so a
-       * consultee can't be double-booked across event types at the same instant.
+       * #676 AE-1 — when set, the learner's calendar is checked too, so a
+       * learner can't be double-booked across event types at the same instant.
        */
       consulteeUserId?: string;
       /**
-       * The consultant explicitly accepting times outside their own published
+       * The expert explicitly accepting times outside their own published
        * availability. Skips ONLY the availability-window check — conflicts,
        * caps, scheduling period and future-time all still apply, because those
-       * protect other people's bookings rather than the consultant's
+       * protect other people's bookings rather than the expert's
        * preference. Callers must have established that the requester is the
-       * consultant or a privileged user before setting this.
+       * expert or a privileged user before setting this.
        */
       overrideAvailabilityWindow?: boolean;
       /**
@@ -271,7 +271,7 @@ export class ScheduleValidationService {
        */
       excludeOccurrenceIds?: string[];
       /**
-       * Consultant's profile id for the co-host arm of the conflict check.
+       * Expert's profile id for the co-host arm of the conflict check.
        * An ACCEPTED webinar/class seat commits real time but is not a slot
        * participation, so without this the roster clause below never sees it
        * and the grid (which counts it via buildConsultantOccupancyWhere)
@@ -381,7 +381,7 @@ export class ScheduleValidationService {
 
     // FIX: Server-side scheduling period validation
     // This was only done client-side, which could be bypassed
-    // Now enforced on the server for all subscriptions and classes
+    // Now enforced on the server for all mentorships and classes
     if (config.schedulingPeriodStartsAt && config.schedulingPeriodEndsAt) {
       const periodCheck = this.validateSchedulingPeriod(
         slots,
@@ -759,7 +759,7 @@ export class ScheduleValidationService {
     slots: Date[],
     consultantUserId: string,
     excludeAppointmentIds?: string[],
-    // #676 AE-1 — the consultee is a participant too; an overlapping slot
+    // #676 AE-1 — the learner is a participant too; an overlapping slot
     // sharing either party is a real conflict.
     consulteeUserId?: string,
     excludeOccurrenceIds?: string[],
@@ -781,7 +781,7 @@ export class ScheduleValidationService {
 
     // FIX Issue #464: Replace N+1 per-slot queries with a single batch query.
     // Previously each slot triggered its own findFirst, causing transaction
-    // timeouts (>120s) for subscriptions with thousands of slots.
+    // timeouts (>120s) for mentorships with thousands of slots.
 
     // Step 1: Compute time envelope across ALL proposed slots.
     // Slots may not be sorted (checkSlotAvailability doesn't sort),
@@ -796,8 +796,8 @@ export class ScheduleValidationService {
       if (endMs > latestEnd) latestEnd = endMs;
     }
 
-    // #676 AE-1 — a slot is a conflict if EITHER the consultant or (when
-    // present) the consultee already holds an overlapping slot. One query.
+    // #676 AE-1 — a slot is a conflict if EITHER the expert or (when
+    // present) the learner already holds an overlapping slot. One query.
     const participantIds = consulteeUserId
       ? [consultantUserId, consulteeUserId]
       : [consultantUserId];
@@ -827,7 +827,7 @@ export class ScheduleValidationService {
             // occurrence window is a separate predicate on the same
             // appointment. However, hosted webinars and classes (and legacy
             // rows) are owned via plan consultantProfileId or occurrence
-            // consultantProfileId without always minting a CONSULTANT
+            // consultantProfileId without always minting a EXPERT
             // AppointmentParticipant row, and accepted co-host commitments
             // ride Collaborator (AE-2 #784). Include all three arms so
             // validateNoConflicts matches buildConsultantOccupancyWhere.
@@ -910,7 +910,7 @@ export class ScheduleValidationService {
           ...LIVE_OCCUPANCY_READ,
           webinar: { select: { id: true } },
           class: { select: { id: true } },
-          // Whether the booking is on the consultant's own calendar.
+          // Whether the booking is on the expert's own calendar.
           participants: {
             where: timeHoldingParticipant(now, consultantUserId),
             select: { userId: true },
@@ -938,7 +938,7 @@ export class ScheduleValidationService {
 
       if (existingAppointment) {
         // Time only, never whose booking: the other booking may be the
-        // consultee's own with another expert. The ISO start is what the
+        // learner's own with another expert. The ISO start is what the
         // validate routes extract; `conflicts` carries the structured detail.
         errors.push(`[CONFLICT] Slot already booked: ${slot.toISOString()}`);
         const onConsultantCalendar =
@@ -1008,7 +1008,7 @@ export class ScheduleValidationService {
         const slotWord = invalidSlots.length === 1 ? "slot" : "slots";
         const verbTense = invalidSlots.length === 1 ? "does" : "do";
         errors.push(
-          `[OUTSIDE_AVAILABILITY] The selected ${slotWord} ${verbTense} not match the consultant's available days and times. ` +
+          `[OUTSIDE_AVAILABILITY] The selected ${slotWord} ${verbTense} not match the expert's available days and times. ` +
             `Please choose from the green "Available" slots shown in the calendar.`,
         );
       }
@@ -1065,13 +1065,13 @@ export class ScheduleValidationService {
 
         if (isConsecutiveIssue) {
           errors.push(
-            `[OUTSIDE_AVAILABILITY] The consultant doesn't have enough consecutive availability for this ${slots.length === 2 ? "1-hour" : `${slots.length * 0.5}-hour`} event. ` +
+            `[OUTSIDE_AVAILABILITY] The expert doesn't have enough consecutive availability for this ${slots.length === 2 ? "1-hour" : `${slots.length * 0.5}-hour`} event. ` +
               `Only ${validSlotCount} of ${slots.length} required time slots ${verbTense} available. ` +
-              `The consultant needs to add more consecutive time slots to their schedule.`,
+              `The expert needs to add more consecutive time slots to their schedule.`,
           );
         } else {
           errors.push(
-            `[OUTSIDE_AVAILABILITY] The selected ${slotWord} ${verbTense} not available in the consultant's schedule. ` +
+            `[OUTSIDE_AVAILABILITY] The selected ${slotWord} ${verbTense} not available in the expert's schedule. ` +
               `Please choose from the green "Available" slots shown in the calendar. ` +
               `Only specific times are available for booking.`,
           );
@@ -1093,7 +1093,7 @@ export class ScheduleValidationService {
    * Prevents bypassing scheduling period restrictions via direct API calls.
    *
    * APPLIES TO:
-   * - Subscriptions: Must schedule all calls within [startDate, endDate]
+   * - Mentorships: Must schedule all calls within [startDate, endDate]
    * - Classes: Must schedule all sessions within [startDate, endDate]
    *
    * NOT APPLICABLE TO:
@@ -1224,7 +1224,7 @@ export class ScheduleValidationService {
   }
 
   /**
-   * EVENT-SPECIFIC: Validate subscription slots
+   * EVENT-SPECIFIC: Validate mentorship slots
    * Uses the existing SubscriptionValidationService
    */
   private async validateSubscription(
@@ -1266,7 +1266,7 @@ export class ScheduleValidationService {
     // Reject incomplete sessions (matches validateClass behavior)
     if (slotsPerSession > 1 && slots.length % slotsPerSession !== 0) {
       errors.push(
-        `[VALIDATION] Subscription requires slot count to be a multiple of ${slotsPerSession} ` +
+        `[VALIDATION] Mentorship requires slot count to be a multiple of ${slotsPerSession} ` +
           `(${sessionDuration}-hour sessions), but ${slots.length} slots were provided`,
       );
       return { isValid: false, errors, warnings };
@@ -1280,7 +1280,7 @@ export class ScheduleValidationService {
     // over the wrapper's live rows. The tentative rows still exist in the DB
     // during a re-allocation after a reschedule and would otherwise count as
     // "existing calls", causing a false cycle-cap violation when the
-    // consultant proposes the same number of new slots.
+    // expert proposes the same number of new slots.
     const subscriptionOccurrences =
       await this.prismaClient.appointmentOccurrence.findMany({
         where: {
@@ -1308,7 +1308,7 @@ export class ScheduleValidationService {
       [...excludedOccurrences],
     );
 
-    // #898 follow-up — server-side per-DAY cap (subscription ≤1/day). The
+    // #898 follow-up — server-side per-DAY cap (mentorship ≤1/day). The
     // SubscriptionValidationService enforces the rolling cycle cap; the per-day
     // cap previously lived only in allocation selection + the client guard.
     // Constant shared with the allocator (utils/scheduling-engine/sessionCaps.ts)
@@ -1469,7 +1469,7 @@ export class ScheduleValidationService {
       );
     }
 
-    // Validate per-session consecutiveness (matches subscription validation).
+    // Validate per-session consecutiveness (matches mentorship validation).
     // Grouping by UTC day is incorrect because cross-midnight sessions split
     // slots across two UTC dates, causing false "non-consecutive" errors.
     if (slotsPerSession > 1) {
@@ -1557,7 +1557,7 @@ export class ScheduleValidationService {
   }
 
   /**
-   * #898 follow-up — server-side per-DAY session cap (subscription 1/day,
+   * #898 follow-up — server-side per-DAY session cap (mentorship 1/day,
    * class 2/day). Keyed by the event's scheduling-timezone day via
    * ScheduleCalculationService.dayKey (ADR B9) — the same key the client guards
    * and auto-allocate use. The old toDateString() key depended on the

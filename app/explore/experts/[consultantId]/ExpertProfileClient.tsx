@@ -227,7 +227,7 @@ export function ExpertProfileClient({
     ) => {
       if (!consultantDetails) {
         toast({
-          title: "Consultant details not found",
+          title: "Expert details not found",
           variant: "destructive",
         });
         return;
@@ -240,7 +240,7 @@ export function ExpertProfileClient({
       );
 
       if (!activePlan) {
-        toast({ title: "Subscription unavailable", variant: "destructive" });
+        toast({ title: "Mentorship unavailable", variant: "destructive" });
         return;
       }
 
@@ -426,7 +426,7 @@ export function ExpertProfileClient({
               reviewCount={consultantDetails._count.reviews}
               publishedRating={consultantDetails.publishedRating}
               ratedReviewerCount={consultantDetails.ratedReviewerCount}
-              // #1300 — a review is about the CONSULTANT, so it is written on
+              // #1300 — a review is about the EXPERT, so it is written on
               // their profile. It was only ever writable from the appointment
               // detail page, which contradicted the model. A client island
               // because eligibility is a per-user answer and this page is

@@ -36,7 +36,7 @@ import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 
 /**
- * The dashboard grid's data: consultant details, the server-resolved
+ * The dashboard grid's data: expert details, the server-resolved
  * availability window (one cell per 30-minute atom), and this booking's own
  * sessions. The server is the only source of a cell's status; the client adds
  * only what depends on the clock (past) in the component.
@@ -101,7 +101,7 @@ interface AppointmentSubscription {
   planEndsAt?: string | null;
 }
 
-/** What the cycle heading needs from the subscription row. */
+/** What the cycle heading needs from the mentorship row. */
 export interface SubscriptionMeta {
   sessionsTotal: number;
   sessionsRefunded: number;
@@ -220,11 +220,11 @@ interface CalendarData {
   eventTentativeSlots: BookableInterval[];
   eventOccurrences: EventOccurrence[];
   subscriptionMeta: SubscriptionMeta | null;
-  /** The plan's weekly/day limit for the subscription being booked, if any. */
+  /** The plan's weekly/day limit for the mentorship being booked, if any. */
   quota: GridQuota | null;
   /** The half-open window `serverCells` answers for; null before the first answer. */
   cellsWindow: { startMs: number; endMs: number } | null;
-  /** First load only: until consultant details and the first window settle. */
+  /** First load only: until expert details and the first window settle. */
   loading: boolean;
   /** A navigation or explicit refetch is in flight; the grid stays mounted. */
   refreshing: boolean;
@@ -392,7 +392,7 @@ export function useCalendarData(
       setConsultantDetails(data);
     } catch (fetchError) {
       // AllocationService already reported it; the screen gets plain copy.
-      console.error("Error fetching consultant details:", fetchError);
+      console.error("Error fetching expert details:", fetchError);
       setConsultantError(CALENDAR_LOAD_ERROR);
     } finally {
       setSettled((previous) =>

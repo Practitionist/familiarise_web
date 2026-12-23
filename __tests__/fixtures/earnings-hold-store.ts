@@ -197,7 +197,7 @@ export function createEarningsHoldStore<
       expertEarnings: earningsTable(consultant, "expertEarningsId"),
       organizationEarnings: earningsTable(org, "organizationEarningsId"),
       earningsHold,
-      // The reversal writer's row for each consultant earning it reverses.
+      // The reversal writer's row for each expert earning it reverses.
       expertEarningsReversal: { create: jest.fn(async () => ({})) },
     },
     activeReasons(id: string): EarningsHoldReason[] {

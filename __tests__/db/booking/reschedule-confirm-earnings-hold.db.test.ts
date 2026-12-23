@@ -308,7 +308,7 @@ describe("the earnings hold across a reschedule's endings", () => {
   );
 });
 
-it("a subscription's reschedule request leaves a delivered cycle's stamped tranche on its date, open or withdrawn", async () => {
+it("a mentorship's reschedule request leaves a delivered cycle's stamped tranche on its date, open or withdrawn", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedConsultee();

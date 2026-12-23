@@ -28,7 +28,7 @@ import { reportSentryError } from "@/lib/observability/report";
  *
  * `lib/moderation/side-effects.ts` already does the hard part of a suspension
  * — `banned: true` + `banExpires` + `deleteMany` on every session, plus the
- * consultant earnings hold and the collaborator-standings removal — and this
+ * expert earnings hold and the collaborator-standings removal — and this
  * route calls it rather than re-implementing any of it. A second, thinner
  * implementation of "suspend a user" is how the two drift and how one of them
  * ends up missing the session revocation.

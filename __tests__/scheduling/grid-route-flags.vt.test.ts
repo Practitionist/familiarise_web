@@ -3,9 +3,9 @@
  */
 
 /**
- * The availability grid route: a soft-deleted consultant publishes nothing
+ * The availability grid route: a soft-deleted expert publishes nothing
  * (and is never 304'd into a stale grid), cells inside the booking lead time
- * carry `tooSoon`, the subscription quota overlay is authorized, painted
+ * carry `tooSoon`, the mentorship quota overlay is authorized, painted
  * and folded into the ETag, and only the host's own move frees the event's sessions.
  */
 
@@ -134,7 +134,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("soft-deleted consultant", () => {
+describe("soft-deleted expert", () => {
   it("answers 404 from the marker, even for a validator that matched before", async () => {
     const live = await GET(request(DAY_QUERY), { params });
     const etag = live.headers.get("ETag") as string;
@@ -245,7 +245,7 @@ describe("quota overlay", () => {
     ...extra,
   });
 
-  /** The subscription row; its occurrences answer the aggregate and the 200-path read. */
+  /** The mentorship row; its occurrences answer the aggregate and the 200-path read. */
   function subscription(occurrences: ReturnType<typeof occurrence>[]) {
     mockedOccurrenceStats.mockResolvedValue({
       _count: { _all: occurrences.length },
@@ -306,7 +306,7 @@ describe("quota overlay", () => {
     expect(mockedMarker).not.toHaveBeenCalled();
   });
 
-  it("refuses an anonymous caller and a plan under another consultant", async () => {
+  it("refuses an anonymous caller and a plan under another expert", async () => {
     mockedSubscription.mockResolvedValue(subscription([]));
     expect((await GET(request(SUB_QUERY), { params })).status).toBe(403);
     mockedSession.mockResolvedValue({ user: { id: "user-consultee" } });
@@ -366,7 +366,7 @@ describe("quota overlay", () => {
     expect(nextDay.every((c) => c.limitReached)).toBe(true);
   });
 
-  it("folds the subscription's occurrences into the ETag", async () => {
+  it("folds the mentorship's occurrences into the ETag", async () => {
     mockedSession.mockResolvedValue({ user: { id: "user-consultee" } });
     mockedSubscription.mockResolvedValue(
       subscription([occurrence("2026-09-20T10:00:00.000Z")]),
@@ -895,7 +895,7 @@ describe("the 90-day booking horizon", () => {
     );
   });
 
-  it("does not apply to a class, a webinar or a subscription's plan weeks", async () => {
+  it("does not apply to a class, a webinar or a mentorship's plan weeks", async () => {
     expect(await flagged(`${HORIZON_DAY}&classId=class-1`)).toEqual([]);
     expect(
       await flagged(`${HORIZON_DAY}&classId=class-1&purpose=allocate`),

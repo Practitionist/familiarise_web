@@ -1,7 +1,7 @@
 /**
- * Subscription entitlement — the ONE counter every surface reads.
+ * Mentorship entitlement — the ONE counter every surface reads.
  *
- * A subscription plan is an entitlement plus a fixed end: `sessionsTotal` is
+ * A mentorship plan is an entitlement plus a fixed end: `sessionsTotal` is
  * snapshotted at purchase and everything else is derived here from the
  * wrapper's live occurrences. The rolling cycle is the only weekly counter;
  * the allocator only ever accepts `nextBatch`, inside a half-open cycle
@@ -179,7 +179,7 @@ function shiftWallDate(
   return new Date(atMinute.getTime() + second * 1000 + ms);
 }
 
-/** Fixed plan end: `start` plus `months` on the consultant's wall clock,
+/** Fixed plan end: `start` plus `months` on the expert's wall clock,
  * clamped to the month's last day (Jan 31 + 1 → Feb 28/29), exclusive. */
 export function planEndOf(start: Date, months: number, tz: string): Date {
   return shiftWallDate(start, tz, ({ y, m, d }) => {
@@ -339,7 +339,7 @@ export function subscriptionPlanTotals(plan: PurchasePlanShape): {
 }
 
 /**
- * The terms a purchase freezes onto the subscription: the weekly cap, the
+ * The terms a purchase freezes onto the mentorship: the weekly cap, the
  * session length, the sessions sold and the fixed plan end.
  */
 export function purchaseTermsOf(
@@ -396,7 +396,7 @@ export function activeClientsNotice(count: number): string | null {
   return `${clients} their current terms. Changes apply to new buyers only.`;
 }
 
-/** The weekly cap a sold subscription runs on: frozen at purchase, else the plan's. */
+/** The weekly cap a sold mentorship runs on: frozen at purchase, else the plan's. */
 export function soldSessionsPerWeek(sub: {
   sessionsPerWeek: number | null;
   mentorshipPlan: { sessionsPerWeek: number };
@@ -404,7 +404,7 @@ export function soldSessionsPerWeek(sub: {
   return sub.sessionsPerWeek ?? sub.mentorshipPlan.sessionsPerWeek;
 }
 
-/** The session length a sold subscription runs on, in minutes. */
+/** The session length a sold mentorship runs on, in minutes. */
 export function soldSessionMinutes(sub: {
   sessionMinutes: number | null;
   mentorshipPlan: { sessionDurationInHours: number };
@@ -426,7 +426,7 @@ export interface SoldTermsShape {
   };
 }
 
-/** The entitlement terms of a sold subscription, frozen columns first. */
+/** The entitlement terms of a sold mentorship, frozen columns first. */
 export function soldTermsOf(
   sub: SoldTermsShape,
 ): Pick<
@@ -551,7 +551,7 @@ export function subscriptionEntitlement(
         (isCompleted(o) || isScheduled(o)) && indexOf(toDate(o.startsAt)) === k,
     ).length;
 
-  // The current plan week, and the next one once it is full: a consultant
+  // The current plan week, and the next one once it is full: an expert
   // may schedule a week ahead, never further, and never pack two weeks into one.
   const current = Math.min(Math.max(0, indexOf(now)), count - 1);
   const candidates = [current, current + 1].filter((k) => k < count);
@@ -609,7 +609,7 @@ export function placeableNow(entitlement: SubscriptionEntitlement): number {
 }
 
 /**
- * The window a subscription reschedule may target: the allocator's own window
+ * The window a mentorship reschedule may target: the allocator's own window
  * (the auto-confirm runs it), computed with the sessions being moved released.
  * The picker clamps to it, so a pick the server would drop is never offered.
  */

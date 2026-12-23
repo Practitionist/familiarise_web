@@ -356,7 +356,7 @@ function orgPurchase() {
   return row;
 }
 
-it("settles an organisation's product to the organisation, with no consultant on the shim", async () => {
+it("settles an organisation's product to the organisation, with no expert on the shim", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
   mockTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockTx.organizationEarnings.findFirst.mockResolvedValue({ id: "org-earn-1" });
@@ -424,7 +424,7 @@ it("settles an organisation's sale holding its row between the product lock and 
   expect(mockRefund).not.toHaveBeenCalled();
 });
 
-it("settles a consultant's sale without writing any organisation row", async () => {
+it("settles an expert's sale without writing any organisation row", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
     purchase("PENDING"),
   );

@@ -1,5 +1,5 @@
 /**
- * The buyer's trial pick (`POST /api/trials`): the consultee chooses a start
+ * The buyer's trial pick (`POST /api/trials`): the learner chooses a start
  * from the expert's open windows, and the time is written in the same
  * transaction as the trial. A free trial is confirmed at once (SCHEDULED, a
  * confirmed session); a paid one holds the time as a tentative session while
@@ -101,10 +101,10 @@ export interface BookTrialArgs {
 }
 
 /** Writes the trial, its appointment and its session on the caller's transaction;
- *  the caller holds the consultee lock and the window's slot atoms. */
+ *  the caller holds the learner lock and the window's slot atoms. */
 export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   const now = args.now ?? new Date();
-  // Counted under the caller's consultee lock, in the transaction that
+  // Counted under the caller's learner lock, in the transaction that
   // inserts, so two requests cannot both take the day's last trial.
   const requestedToday = await tx.trial.findMany({
     where: {
@@ -120,7 +120,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     throw new TrialDailyLimitError(new Date(oldest.getTime() + TRIAL_DAY_MS));
   }
 
-  // Re-read under the caller's consultee lock, so a rival request for the pair has committed.
+  // Re-read under the caller's learner lock, so a rival request for the pair has committed.
   const held = await tx.trial.findFirst({
     where: blockingTrialWhere({
       learnerProfileId: args.learnerProfileId,
@@ -243,7 +243,7 @@ export async function lockTrialPickInTx(
 }
 
 /**
- * The consultee lock, then the slot atoms over the host's calendar and, for a
+ * The learner lock, then the slot atoms over the host's calendar and, for a
  * buyer who is an expert too, their own: checkout's global order (taken after
  * the expert's request-cap lock). Resolves to the release, which frees them in
  * reverse. Throws the lock module's typed errors; nothing is held on a throw.

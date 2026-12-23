@@ -37,7 +37,7 @@ function assertWebinarLive(status: ScheduledEventStatus): void {
 
 const webinarUnscheduledError = () =>
   new Error(
-    "This webinar has not been scheduled yet. Please wait for the consultant to set a date and time.",
+    "This webinar has not been scheduled yet. Please wait for the expert to set a date and time.",
   );
 
 function assertWebinarNotStarted(startsAt: Date | null, at: Date): void {
@@ -167,7 +167,7 @@ export async function handleWebinarCheckout(
   }
 
   // Seat the user on the webinar's appointment.
-  // Webinar participants attend the entire session on the consultant's
+  // Webinar participants attend the entire session on the expert's
   // occurrences; the seat is one participant row (#1554), never a new row.
   if (appointment && appointment.occurrences.length > 0) {
     // #1852 — the seat carries its OWN payer org, not the host's: one

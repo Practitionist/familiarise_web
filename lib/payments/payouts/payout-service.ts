@@ -1,6 +1,6 @@
 /**
  * Payout Service
- * Provider-agnostic consultant payout orchestration with admin approval workflow.
+ * Provider-agnostic expert payout orchestration with admin approval workflow.
  */
 
 import { casMiss } from "@/lib/cron/run-counters";
@@ -344,7 +344,7 @@ const PAYOUT_BATCH_LOCK_TTL = 15 * 60_000;
 interface PayoutBatchRun {
   batchId: string;
   minted: number;
-  /** Consultants whose mint threw; the rest of the batch still ran. */
+  /** Experts whose mint threw; the rest of the batch still ran. */
   failed: number;
 }
 
@@ -371,14 +371,14 @@ export interface PayoutBatchSlice extends PayoutBatchRun {
 
 /**
  * One bounded slice of the scheduled batch: mints at most `limit` payouts and
- * skips consultants already given a batch payout since `windowStart`, so every
- * slice of one window batches each consultant at most once.
+ * skips experts already given a batch payout since `windowStart`, so every
+ * slice of one window batches each expert at most once.
  */
 export async function createPayoutBatchSlice(opts: {
   limit: number;
   windowStart?: Date;
   createdBy?: string;
-  /** True once the run must stop starting consultants; the rest are reported as `remaining`. */
+  /** True once the run must stop starting experts; the rest are reported as `remaining`. */
   pastDeadline?: RunDeadline;
 }): Promise<PayoutBatchSlice> {
   return runPayoutBatch(undefined, opts);
@@ -476,7 +476,7 @@ async function runPayoutBatch(
       },
     });
 
-    // Only a minted payout spends the slice budget; a skipped consultant is a cheap read.
+    // Only a minted payout spends the slice budget; a skipped expert is a cheap read.
     let minted = 0;
     let visited = 0;
     let stopped = false;
@@ -485,7 +485,7 @@ async function runPayoutBatch(
       expertProfileId: consultantProfileId,
     } of eligibleConsultants) {
       if (opts.limit !== undefined && minted >= opts.limit) break;
-      // A skipped consultant costs a read too, so the run's time bounds the loop as well as the mint count.
+      // A skipped expert costs a read too, so the run's time bounds the loop as well as the mint count.
       if (opts.pastDeadline?.()) break;
       visited += 1;
       try {
@@ -509,7 +509,7 @@ async function runPayoutBatch(
         if (error instanceof PayoutExpertPausedError) continue;
         const message = error instanceof Error ? error.message : String(error);
         console.error(
-          `[Payouts] Mint failed for consultant ${consultantProfileId} in ${batchId}: ${message}`,
+          `[Payouts] Mint failed for expert ${consultantProfileId} in ${batchId}: ${message}`,
         );
         failures.push({
           expertProfileId: consultantProfileId,
@@ -555,7 +555,7 @@ interface ConsultantPayoutDraft {
 }
 
 /**
- * Atomically sums a consultant's READY earnings, creates the payout row, and
+ * Atomically sums an expert's READY earnings, creates the payout row, and
  * claims the earnings READY → BATCHED inside a single transaction.
  */
 function resolvePayoutMethodFromAccountType(
@@ -703,19 +703,19 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
         });
         if (!account) {
           console.warn(
-            `No verified payout account for consultant ${consultantProfileId}`,
+            `No verified payout account for expert ${consultantProfileId}`,
           );
           return null;
         }
         const hold = payoutAccountHold(account);
         if (hold) {
-          console.warn(`Skipping consultant ${consultantProfileId}: ${hold}`);
+          console.warn(`Skipping expert ${consultantProfileId}: ${hold}`);
           return null;
         }
         // Skip unimplemented gateways before claiming earnings into BATCHED.
         if (isUnimplementedGateway(account.provider)) {
           console.warn(
-            `Skipping consultant ${consultantProfileId}: payout account is on ` +
+            `Skipping expert ${consultantProfileId}: payout account is on ` +
               `"${account.provider}", which has no implementation.`,
           );
           return null;
@@ -788,7 +788,7 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
 
         if (linkResult.count !== picked.chosen.length) {
           throw new Error(
-            `Payout linking race: expected ${picked.chosen.length} earnings, linked ${linkResult.count} for consultant ${consultantProfileId}. Rolling back.`,
+            `Payout linking race: expected ${picked.chosen.length} earnings, linked ${linkResult.count} for expert ${consultantProfileId}. Rolling back.`,
           );
         }
         return {
@@ -1473,7 +1473,7 @@ export const REQUEST_PAYOUT_RUN_BOUNDS = {
   lockTtlMs: 2 * 60_000,
 } as const;
 
-/** APPROVED consultant payouts still under the retry cap; the disbursement run's cohort. */
+/** APPROVED expert payouts still under the retry cap; the disbursement run's cohort. */
 export const APPROVED_PAYOUT_WHERE = {
   status: PayoutStatus.APPROVED,
   retryCount: { lt: PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS },
@@ -1501,7 +1501,7 @@ export async function processApprovedPayouts(
 
   if (!ENABLE_LIVE_PAYOUTS) {
     console.warn(
-      "[Payouts] ENABLE_LIVE_PAYOUTS is off — holding approved consultant payouts.",
+      "[Payouts] ENABLE_LIVE_PAYOUTS is off — holding approved expert payouts.",
     );
     return [];
   }
@@ -1509,7 +1509,7 @@ export async function processApprovedPayouts(
   const controls = await readPayoutControls(prisma);
   if (controls.payoutsStopped) {
     console.warn(
-      "[Payouts] Payouts are stopped — holding approved consultant payouts.",
+      "[Payouts] Payouts are stopped — holding approved expert payouts.",
     );
     return [];
   }
@@ -2056,7 +2056,7 @@ type ClaimGateOutcome =
   | { kind: "already_claimed" }
   | { kind: "claimed"; admittedAt: Date };
 
-/** The consultant rail's platform hold: the stop switch, or an administrator's pause of the expert. */
+/** The expert rail's platform hold: the stop switch, or an administrator's pause of the expert. */
 async function consultantSendHeld(
   db: PrismaLike,
   expertProfileId: string,
@@ -2485,8 +2485,8 @@ async function processSinglePayout(
     });
     if (consultantTaxInfo && !consultantTaxInfo.isIndianResident) {
       throw new Error(
-        "Payouts to non-resident consultants are not supported yet (Section 195 TDS not implemented). " +
-          `Consultant: ${payout.expertProfileId}. Please process this payout manually.`,
+        "Payouts to non-resident experts are not supported yet (Section 195 TDS not implemented). " +
+          `Expert: ${payout.expertProfileId}. Please process this payout manually.`,
       );
     }
 
@@ -3197,7 +3197,7 @@ async function parkConsultantPayoutTx(
     db: tx,
     category: "PAYOUT",
     severity: "ERROR",
-    message: `PAYOUT_NEEDS_RECONCILIATION: consultant payout ${row.id} may have been sent and waits for an operator to resolve it (${cause})`,
+    message: `PAYOUT_NEEDS_RECONCILIATION: expert payout ${row.id} may have been sent and waits for an operator to resolve it (${cause})`,
     context: {
       payoutId: row.id,
       consultantProfileId: row.expertProfileId,
@@ -4169,10 +4169,10 @@ export async function handlePayoutWebhook(
       category: "PAYOUT",
       severity:
         status === "PENDING" || status === "PROCESSING" ? "WARN" : "ERROR",
-      message: `Payout webhook ${status} matched no consultant payout (provider id ${providerPayoutId}, reference ${referenceId ?? "none"})`,
+      message: `Payout webhook ${status} matched no expert payout (provider id ${providerPayoutId}, reference ${referenceId ?? "none"})`,
       context: { provider: _provider, providerPayoutId, referenceId, status },
     });
-    reportSentryMessage("Payout webhook matched no consultant payout", {
+    reportSentryMessage("Payout webhook matched no expert payout", {
       subsystem: "payments",
       level: "warning",
       extra: { providerPayoutId, referenceId, status },
@@ -4496,7 +4496,7 @@ export async function markConsultantPayoutReversed(
               db: tx,
               category: "PAYOUT",
               severity: "ERROR",
-              message: `PAYOUT_REVERSED_CLAWBACK_ALREADY_RECOVERED: payout ${payout.id} was reversed after ${voided.alreadyRecoveredPaise}p of the clawbacks raised on it had been recovered from later payouts; that sum is owed back to the consultant`,
+              message: `PAYOUT_REVERSED_CLAWBACK_ALREADY_RECOVERED: payout ${payout.id} was reversed after ${voided.alreadyRecoveredPaise}p of the clawbacks raised on it had been recovered from later payouts; that sum is owed back to the expert`,
               context: {
                 payoutId: payout.id,
                 consultantProfileId: payout.expertProfileId,
@@ -4564,7 +4564,7 @@ export async function markConsultantPayoutReversed(
           });
 
           console.log(
-            `↩️  Consultant payout ${payout.id} reversed after completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,
+            `↩️  Expert payout ${payout.id} reversed after completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,
           );
 
           return { wasNoOp: false, payoutId: payout.id };
@@ -4611,7 +4611,7 @@ export async function markConsultantPayoutReversed(
             }),
           });
           console.log(
-            `↩️  Consultant payout ${payout.id} reversed prior to completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,
+            `↩️  Expert payout ${payout.id} reversed prior to completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,
           );
           return { wasNoOp: false, payoutId: payout.id };
         }

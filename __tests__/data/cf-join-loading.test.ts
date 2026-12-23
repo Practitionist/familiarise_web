@@ -168,7 +168,7 @@ const reads: Case[] = [
     () => readPendingCheckout({ paymentId: "pay-1", viewerUserId: "u1" }),
   ],
   [
-    "consultant payout detail",
+    "expert payout detail",
     "expertPayout",
     "findFirst",
     () =>
@@ -203,7 +203,7 @@ const reads: Case[] = [
     arrangementRun,
   ],
   [
-    "consultant dashboard profile",
+    "expert dashboard profile",
     "expertProfile",
     "findUnique",
     () => getConsultantDashboard(CONSULTANT_ID),
@@ -293,7 +293,7 @@ const reads: Case[] = [
   ["planner webinars", "webinar", "findMany", plannerRun, arrangePlanner],
   ["planner classes", "class", "findMany", plannerRun, arrangePlanner],
   [
-    "consultant profile",
+    "expert profile",
     "expertProfile",
     "findUnique",
     () => consultantProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
@@ -313,7 +313,7 @@ const reads: Case[] = [
     () => readBookingMaterials(ID, "u1"),
   ],
   [
-    "allocation subscription",
+    "allocation mentorship",
     "mentorship",
     "findUnique",
     () => readAllocationRequest(ID, "subscription"),
@@ -402,7 +402,7 @@ const reads: Case[] = [
     () => readFilesExport("u1"),
   ],
   [
-    "subscriptions list",
+    "mentorships list",
     "mentorship",
     "findMany",
     () => subscriptionsList(req("/api/bookings/subscriptions")),
@@ -414,7 +414,7 @@ const reads: Case[] = [
     () => orgMaterials(req("/x"), orgParams),
   ],
   [
-    "consultant by user",
+    "expert by user",
     "expertProfile",
     "findFirst",
     () => consultantByUser(req("/api/profiles/consultant?userId=u9")),
@@ -441,7 +441,7 @@ const reads: Case[] = [
     },
   ],
   [
-    "consultee detail",
+    "learner detail",
     "learnerProfile",
     "findUnique",
     () => consulteeDetail(req("/x"), { params: Promise.resolve({ id: ID }) }),

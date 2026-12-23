@@ -431,9 +431,9 @@ const RESCHEDULE_AWAITING_TIME: Record<
   RescheduleOutcomeFields["outcome"],
   string
 > = {
-  MOVED: "a new time your consultant will confirm",
-  PROPOSED: "a new time your consultant will confirm",
-  RELEASED: "a new time your consultant will confirm",
+  MOVED: "a new time your expert will confirm",
+  PROPOSED: "a new time your expert will confirm",
+  RELEASED: "a new time your expert will confirm",
   DECLINED: "the time it was already booked for",
   WITHDRAWN: "the time it was already booked for",
   EXPIRED: "the time it was already booked for",
@@ -834,7 +834,7 @@ export const notifyTrialCancelled = defineZonedMultiNotifier(
   trialWire,
 );
 
-// Subscriptions
+// Mentorships
 export const notifySubscriptionStarted =
   defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_STARTED);
 export const notifySubscriptionRenewed =

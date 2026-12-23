@@ -12,7 +12,7 @@
  * that tested incentives found incentivised reviews MORE negative with no
  * revenue effect.
  *
- * A review is about the CONSULTANT — one per person, editable. The session is
+ * A review is about the EXPERT — one per person, editable. The session is
  * provenance: it proves the review is genuine and it is what granted access to
  * this form.
  */

@@ -1,5 +1,5 @@
 /**
- * The subscription editor's notice that a terms edit spares existing buyers:
+ * The mentorship editor's notice that a terms edit spares existing buyers:
  * the plan GET tells the author how many live clients the plan has.
  */
 import { z } from "zod";

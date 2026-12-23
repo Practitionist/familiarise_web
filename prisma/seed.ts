@@ -99,12 +99,12 @@ async function seed() {
     const admins = users.filter((user) => user.role === "ADMIN");
     const staff = users.filter((user) => user.role === "STAFF");
 
-    console.log(`  Created ${consultants.length} consultants`);
-    console.log(`  Created ${consultees.length} consultees`);
+    console.log(`  Created ${consultants.length} experts`);
+    console.log(`  Created ${consultees.length} learners`);
     console.log(`  Created ${admins.length} admins`);
     console.log(`  Created ${staff.length} staff members`);
 
-    // Phase 2: Professional background (for consultants)
+    // Phase 2: Professional background (for experts)
     console.log("\n[Phase 2] Creating professional background data...");
     console.log("Creating work experiences...");
     await createWorkExperiences(consultants);
@@ -112,13 +112,13 @@ async function seed() {
     console.log("Creating certifications...");
     await createCertifications(consultants);
 
-    console.log("Creating consultant education records...");
+    console.log("Creating expert education records...");
     await createConsultantEducation(consultants);
 
-    console.log("Creating consultee education history...");
+    console.log("Creating learner education history...");
     await createConsulteeEducation(consultees);
 
-    console.log("Creating consultant achievements...");
+    console.log("Creating expert achievements...");
     await createAchievements(consultants);
 
     // Phase 3: Topics (needed for webinars and classes)
@@ -130,7 +130,7 @@ async function seed() {
     console.log("Creating consultation plans...");
     await createConsultationPlans(consultants);
 
-    console.log("Creating subscription plans...");
+    console.log("Creating mentorship plans...");
     await createSubscriptionPlans(consultants);
 
     console.log("Creating webinar plans...");
@@ -160,7 +160,7 @@ async function seed() {
     // `learnersHelpedCount` is a stored column with no seed value (see
     // 1a-create-users.ts), so the derived figure is written here — the first
     // moment a delivered session exists. Without it a dev database shows every
-    // consultant as 0 until the hourly auto-complete pass first runs, which on
+    // expert as 0 until the hourly auto-complete pass first runs, which on
     // a freshly seeded database may be never.
     console.log("Deriving learnersHelpedCount from delivered sessions...");
     await recomputeAllMenteesHelped();
@@ -170,7 +170,7 @@ async function seed() {
     console.log("Creating newsletter mailing-list members...");
     await createNewsletterMailingListMembers();
 
-    console.log("Creating consultant reviews...");
+    console.log("Creating expert reviews...");
     await createConsultantReviews(consultants);
 
     // Phase 8: Payment-related data
@@ -210,7 +210,7 @@ async function seed() {
     console.log("Creating payout accounts...");
     await createPayoutAccounts();
 
-    console.log("Creating consultant earnings...");
+    console.log("Creating expert earnings...");
     await createConsultantEarnings();
 
     console.log("Creating payouts...");
@@ -254,8 +254,8 @@ async function seed() {
     console.log(`\nTotal time: ${timeElapsed.toFixed(2)} seconds`);
     console.log("\nSummary:");
     console.log(`  - Users: ${users.length}`);
-    console.log(`    - Consultants: ${consultants.length}`);
-    console.log(`    - Consultees: ${consultees.length}`);
+    console.log(`    - Experts: ${consultants.length}`);
+    console.log(`    - Learners: ${consultees.length}`);
     console.log(`    - Staff: ${staff.length}`);
     console.log(`    - Admins: ${admins.length}`);
   } catch (error) {

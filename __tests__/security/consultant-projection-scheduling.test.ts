@@ -46,7 +46,7 @@ import { getConsultantAppointments } from "../../lib/data/consultant-appointment
 
 beforeEach(() => jest.clearAllMocks());
 
-describe("scheduling consultant projection (behavioural)", () => {
+describe("scheduling expert projection (behavioural)", () => {
   it("appointment detail gives 1:1 parties the party select and seat holders the host select", async () => {
     mockRequireApiAuth.mockResolvedValue({
       session: { user: { id: "admin", role: "ADMIN" } },
@@ -107,7 +107,7 @@ describe("scheduling consultant projection (behavioural)", () => {
   });
 });
 
-describe("scheduling consultant projection (source)", () => {
+describe("scheduling expert projection (source)", () => {
   const ROUTES = [
     {
       rel: "app/api/scheduling/appointments/[appointmentId]/route.ts",

@@ -75,7 +75,7 @@ export interface PayoutReconciliationResult {
 /** COMPLETED payouts this recent are polled for a bank reversal. */
 const COMPLETED_REVERSAL_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
-/** Stale PENDING/PROCESSING consultant payouts that carry a gateway reference. */
+/** Stale PENDING/PROCESSING expert payouts that carry a gateway reference. */
 function stalePayoutWhere(
   minAge: Date,
   maxAge: Date,
@@ -268,7 +268,7 @@ async function reconcilePayoutStatusUnlocked(
       console.log(`   Provider Payout ID: ${payout.providerPayoutId}`);
       console.log(`   Current Status: ${payout.status}`);
       console.log(
-        `   Consultant: ${payout.expertProfile.user.name || "Unknown"}`,
+        `   Expert: ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
         `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amountPaise / 100).toFixed(2)}`,
@@ -385,7 +385,7 @@ async function reconcilePayoutStatusUnlocked(
         } else if (mappedStatus === PayoutStatus.FAILED) {
           failedCount++;
           console.log(
-            `   ⚠️ Payout failed - consultant may need notification!`,
+            `   ⚠️ Payout failed - expert may need notification!`,
           );
         }
       } else {

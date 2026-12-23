@@ -1,9 +1,9 @@
 /**
- * The consultant's plan-week reminder: owed for the CURRENT plan week while it
+ * The expert's plan-week reminder: owed for the CURRENT plan week while it
  * has sessions to place, on the week's first day from 09:00 in the
- * consultant's zone, the next day and the third; never at night, never for a
+ * expert's zone, the next day and the third; never at night, never for a
  * next week opened early, never once the week is full; one sentence per
- * consultant however many plans are due.
+ * expert however many plans are due.
  */
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("../../lib/novu/service", () => ({}));
@@ -77,8 +77,8 @@ it("starts every ladder day at 09:00, so one run batches the day's plans", () =>
   ).not.toBeNull();
 });
 
-it("anchors on the consultant's own zone", () => {
-  // 09:00 IST on Mon 9 Mar is 03:30 UTC; a London consultant waits for 09:00 London.
+it("anchors on the expert's own zone", () => {
+  // 09:00 IST on Mon 9 Mar is 03:30 UTC; a London expert waits for 09:00 London.
   expect(
     weekNudgeFor(plan(delivered), at(WEEK_TWO, 9.5), "Europe/London"),
   ).toBeNull();
@@ -103,7 +103,7 @@ it("is not owed for a next week opened early, nor for a full week", () => {
   expect(weekNudgeFor(plan(bothFull), at(WEEK_TWO, 10), TZ)).toBeNull();
 });
 
-it("one sentence per consultant, however many plans are due", () => {
+it("one sentence per expert, however many plans are due", () => {
   expect(
     weekSummary([{ consulteeName: "Priya", number: 5, sessions: 2 }]),
   ).toBe("Priya's week 5 (2 sessions) still needs session times.");

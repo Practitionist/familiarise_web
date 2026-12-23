@@ -10,13 +10,13 @@ export async function fetchConsultantData(
     });
     if (!response.ok) {
       throw new Error(
-        `Failed to fetch consultant data: ${response.statusText}`,
+        `Failed to fetch expert data: ${response.statusText}`,
       );
     }
     const data: ApiResponse<TConsultantProfile> = await response.json();
     return data.data;
   } catch (error) {
-    console.error("Error fetching consultant data:", error);
+    console.error("Error fetching expert data:", error);
     throw error;
   }
 }

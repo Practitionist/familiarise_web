@@ -7,7 +7,7 @@
  * `scripts/payments/cleanup-abandoned-payments.ts`:
  *   - the reminder fires once (the EmailOutbox row it staged is the guard),
  *     never after payment, never after expiry;
- *   - the 24 h expiry tells the consultee the link lapsed.
+ *   - the 24 h expiry tells the learner the link lapsed.
  * The 48 h PENDING expiry's notice is pinned beside its sweep in
  * request-hold-hygiene.test.ts.
  */
@@ -222,7 +222,7 @@ describe("remindApprovalPaymentsDue", () => {
   });
 });
 
-describe("the 24 h expiry tells the consultee", () => {
+describe("the 24 h expiry tells the learner", () => {
   it("notifies once the lapsed request has committed as EXPIRED", async () => {
     db.consultation.findMany.mockResolvedValue([
       {
@@ -259,10 +259,10 @@ describe("the 24 h expiry tells the consultee", () => {
     );
   });
 
-  // #1732 — a subscription's placeholder appointment has no tentative
+  // #1732 — a mentorship's placeholder appointment has no tentative
   // occurrence, so only this cohort can see its lapsed link; it now EXPIREs
   // through the same CAS and notifies on the win.
-  it("expires a subscription's lapsed link through the shared CAS and notifies", async () => {
+  it("expires a mentorship's lapsed link through the shared CAS and notifies", async () => {
     db.consultation.findMany.mockResolvedValue([]);
     db.mentorship.findMany.mockResolvedValue([
       {
@@ -307,7 +307,7 @@ describe("the 24 h expiry tells the consultee", () => {
     );
   });
 
-  it("skips a subscription whose CAS lost (paid or moved on) without a notice", async () => {
+  it("skips a mentorship whose CAS lost (paid or moved on) without a notice", async () => {
     db.consultation.findMany.mockResolvedValue([]);
     db.mentorship.findMany.mockResolvedValue([
       {

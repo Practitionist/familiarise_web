@@ -3,9 +3,9 @@
  * - #1688: Co-host busy check at checkout, trials & webhook revival
  * - #1689 / #1691 / #1723: Co-host availability validation, ETag key & CDN suffix matching
  * - #1692: Allocator follow-ups (manual allowPartial, SlotShortageError, requested group-event rejection, reschedule schema guard)
- * - #1690: Cross-midnight session week bucketing, subscription slotEnd boundary & timezone-aware countWeeks
+ * - #1690: Cross-midnight session week bucketing, mentorship slotEnd boundary & timezone-aware countWeeks
  * - #1693: Unified SCHEDULING_INTERVAL_MS constant
- * - #1743: Subscription renewal schema & error classification
+ * - #1743: Mentorship renewal schema & error classification
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -412,7 +412,7 @@ describe("#1692 — Reschedule schema guard", () => {
   });
 });
 
-describe("#1743 — Subscription renewal schema and error classification", () => {
+describe("#1743 — Mentorship renewal schema and error classification", () => {
   it("accepts optional renewsSubscriptionId in checkoutSchema", () => {
     const parsed = checkoutSchema.safeParse({
       appointmentType: "MENTORSHIP",
@@ -428,7 +428,7 @@ describe("#1743 — Subscription renewal schema and error classification", () =>
 
   it("classifies ALREADY_RENEWED as 409 and INVALID_RENEWAL_SOURCE as 400", () => {
     const alreadyRenewedErr = Object.assign(
-      new Error("This subscription has already been renewed"),
+      new Error("This mentorship has already been renewed"),
       { code: "ALREADY_RENEWED" },
     );
     const invalidSourceErr = Object.assign(
@@ -441,7 +441,7 @@ describe("#1743 — Subscription renewal schema and error classification", () =>
   });
 });
 
-describe("#1715 Bug 4 — Subscription slot limits use 30-min slots and totalSessions", () => {
+describe("#1715 Bug 4 — Mentorship slot limits use 30-min slots and totalSessions", () => {
   it("computes minSlots and maxSlots in 30-min slots while preserving totalSessions as call count", () => {
     const limits = getSlotLimits("subscription", {
       sessionDurationInHours: 1.5,

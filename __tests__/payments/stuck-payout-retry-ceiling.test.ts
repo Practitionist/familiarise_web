@@ -3,7 +3,7 @@
  */
 
 /**
- * Consultant retry in place: a staged payout the gateway confirms it never
+ * Expert retry in place: a staged payout the gateway confirms it never
  * received is sent again from PROCESSING with the body it was staged with,
  * through the send gate, until PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS or six days
  * after its first submission. Past either it is parked for a person: still
@@ -86,7 +86,7 @@ let mockEarnings: Row[];
 let mockOrgPayouts: Row[];
 let mockLive: boolean;
 let mockGated: "dispute" | "refund" | "member_overage" | null;
-/** Every status the consultant payout has held, in order. */
+/** Every status the expert payout has held, in order. */
 let mockTrail: string[];
 const mockPlanTds = jest.fn();
 
@@ -1260,7 +1260,7 @@ describe("an operator resolves a parked payout", () => {
 describe("each rail has its own share of a run's time", () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it("a consultant backlog never starves an organisation payout: it is retried on every run, whichever rail goes first", async () => {
+  it("an expert backlog never starves an organisation payout: it is retried on every run, whichever rail goes first", async () => {
     const SLOT = 2 * 3_600_000;
     const base = Math.floor(Date.now() / SLOT) * SLOT;
     let now = base;
@@ -1274,7 +1274,7 @@ describe("each rail has its own share of a run's time", () => {
       retryCount: 0,
       updatedAt: new Date(0),
     });
-    // Five stuck consultant payouts, each lookup five seconds of a slow gateway.
+    // Five stuck expert payouts, each lookup five seconds of a slow gateway.
     const backlog = [1, 2, 3, 4, 5].map((n) => ({
       ...mockCopy(mockPayout),
       id: `po_slow_${n}`,

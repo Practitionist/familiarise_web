@@ -37,7 +37,7 @@ export interface ConsentGate {
 /**
  * #1134 P1-7 — the pre-join recording notice.
  *
- * Before this, a consultee's first sign that a session was being recorded was a
+ * Before this, a learner's first sign that a session was being recorded was a
  * small `REC hh:mm` pill that appeared once recording had already started. No
  * notice, no way to refuse, no record that anyone had been told — on a product
  * whose 1:1 sessions are career and health conversations.
@@ -146,7 +146,7 @@ export function useRecordingConsent(meetingId: string): ConsentGate {
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               {isOptOut
-                ? "Your consultant may record this session for their notes. You can decline and still join — the recording simply will not be available to them."
+                ? "Your expert may record this session for their notes. You can decline and still join — the recording simply will not be available to them."
                 : "A recording is part of what attendees receive, and it will be shared with everyone enrolled. If you would rather not be recorded, cancel your booking for a refund instead of joining."}
             </p>
 
@@ -162,7 +162,7 @@ export function useRecordingConsent(meetingId: string): ConsentGate {
                   ? isOptOut
                     ? "You allowed recording. You can change this before joining."
                     : "Acknowledged."
-                  : "You declined. Your consultant will not be able to record."}
+                  : "You declined. Your expert will not be able to record."}
               </p>
             ) : (
               <div className="mt-3 flex flex-wrap gap-2">

@@ -1,9 +1,9 @@
 /**
- * One payout, as the consultant it pays reads it: the TDS walk, the status
+ * One payout, as the expert it pays reads it: the TDS walk, the status
  * timeline, the UTR once COMPLETED and the earnings it settled.
  *
- * The consultant profile id is in the payout's WHERE (and the earnings'), so a
- * payout of another consultant reads as null. The page binds the profile to the
+ * The expert profile id is in the payout's WHERE (and the earnings'), so a
+ * payout of another expert reads as null. The page binds the profile to the
  * session first (requirePersonalProfileAccess).
  */
 

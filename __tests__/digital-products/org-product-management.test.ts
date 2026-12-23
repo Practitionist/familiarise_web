@@ -6,7 +6,7 @@
  * Who manages an organisation's product, through the real routes and the real
  * `requireOrgAccess`: a catalog manager of the owning organisation reaches every
  * owner door; a member without `catalog.manage`, a manager of another
- * organisation, a consultant who is not a member and a platform operator do
+ * organisation, an expert who is not a member and a platform operator do
  * not (operators keep only their own doors, here the download bypass). The
  * organisation routes create a PUBLIC draft only while hosting organisations are
  * enabled and refuse a visibility in the body.

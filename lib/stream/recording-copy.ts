@@ -182,7 +182,7 @@ export function retentionText(
     case "WHILE_ACTIVE":
       return "Kept while the booking is active";
     case "SUBSCRIPTION_ACTIVE":
-      return `Kept while ${host ? "the" : "your"} subscription is active, then ${RECORDING_RETENTION_SCHEDULE.subscriptionDays} days`;
+      return `Kept while ${host ? "the" : "your"} mentorship is active, then ${RECORDING_RETENTION_SCHEDULE.subscriptionDays} days`;
     case "CLASS_RUNNING":
       return `Kept until ${yearsOrDays(RECORDING_RETENTION_SCHEDULE.groupDays)} after the last session`;
   }

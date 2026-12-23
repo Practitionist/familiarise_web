@@ -6,10 +6,10 @@ import { UserIcon } from "lucide-react";
 import type { AppointmentSearchResult } from "@/schemas/stream-search";
 
 /**
- * One row per conversation: a consultation and a subscription with the same
+ * One row per conversation: a consultation and a mentorship with the same
  * person collapse into a single entry, because they are a single channel.
  * A pair has one DM thread per funding context, so the badges
- * "Consultation & Subscription" describe two reasons to be in one thread, not
+ * "Consultation & Mentorship" describe two reasons to be in one thread, not
  * two threads.
  */
 export type GroupedConversation = {
@@ -89,7 +89,7 @@ export function groupConversations(
 }
 
 function kindLabel({ hasConsultation, hasSubscription }: GroupedConversation) {
-  if (hasConsultation && hasSubscription) return "Consultation & Subscription";
+  if (hasConsultation && hasSubscription) return "Consultation & Mentorship";
   return hasConsultation ? "Consultation" : "Subscription";
 }
 

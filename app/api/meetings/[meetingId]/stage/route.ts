@@ -34,7 +34,7 @@ const stageRequestSchema = z.object({
  * POST /api/meetings/[meetingId]/stage
  * Server-side stage moderation route for Webinar and Class sessions.
  * Allows any verified host (plan owner, accepted co-presenter collaborator, or
- * occurrence-assigned org consultant) to approve or decline attendee stage requests
+ * occurrence-assigned org expert) to approve or decline attendee stage requests
  * even when they are not the Stream call's `created_by` user.
  */
 export async function POST(

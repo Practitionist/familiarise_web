@@ -95,7 +95,7 @@ describe("archived plans leave public discovery", () => {
     expect(src).toContain("eventPlanDiscoverableWhere(");
   });
 
-  it("the 1:1 and subscription lists compose the 1:1 filter", () => {
+  it("the 1:1 and mentorship lists compose the 1:1 filter", () => {
     // #1527 Q4 — both models now carry archivedAt and a draft status, so their
     // public lists go through oneOnOnePlanListWhere (discovery filter for
     // everyone but the owner's planner), never the event-plan filter.

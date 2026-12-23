@@ -91,7 +91,7 @@ export function oneOnOnePlanDiscoverableWhere() {
 }
 
 /**
- * #1527 Q4 — `where` for the 1:1 and subscription list GETs. The owner's
+ * #1527 Q4 — `where` for the 1:1 and mentorship list GETs. The owner's
  * planner reads its own plans through them, so the owner keeps drafts and the
  * archived rows it restores from; every other viewer gets the discovery filter.
  */
@@ -112,11 +112,11 @@ export function oneOnOnePlanListWhere(
   };
 }
 
-/** Every query key the 1:1 and subscription list GETs read. */
+/** Every query key the 1:1 and mentorship list GETs read. */
 const ONE_ON_ONE_LIST_QUERY = ["page", "limit", "consultantId"] as const;
 
 /**
- * #1527 Q4 — a list filtered to one consultant may be the owner's view with
+ * #1527 Q4 — a list filtered to one expert may be the owner's view with
  * drafts in it, so it is never shared. The unfiltered list is, keyed on every
  * query it reads so no page or filter is answered with another's entry.
  */
@@ -154,8 +154,8 @@ export function planSaleRefusal(plan: {
  *
  * A plan is viewable when it is not archived AND either it is publicly visible
  * or the viewer is an ACTIVE member of the org that owns it. OrgMembership is the
- * only thing that can widen it — being the authoring consultant is deliberately
- * NOT enough, because the consultant already reads their own plans through the
+ * only thing that can widen it — being the authoring expert is deliberately
+ * NOT enough, because the expert already reads their own plans through the
  * planner, which is org-internal by design.
  */
 export async function isPlanViewable(
@@ -164,11 +164,11 @@ export async function isPlanViewable(
     organizationId: string | null;
     archivedAt?: Date | null;
     /**
-     * The plan's authoring consultant. Present only where the caller loaded it;
+     * The plan's authoring expert. Present only where the caller loaded it;
      * absent keeps the previous behaviour exactly.
      */
     expertProfileId?: string | null;
-    /** #1527 Q4 — present on 1:1 and subscription plans only. */
+    /** #1527 Q4 — present on 1:1 and mentorship plans only. */
     status?: OfferingPlanStatus | null;
     /** The owner's public facts; null for an ownerless webinar or class plan. */
     expertProfile: {
@@ -182,7 +182,7 @@ export async function isPlanViewable(
     organizationId: string;
   }) => Promise<boolean>,
   /**
-   * The viewer's own consultant profile, when they have one.
+   * The viewer's own expert profile, when they have one.
    *
    * This is the owner-preview arm: an author may open their own unpublished or
    * archived offering at its REAL detail URL, so "preview" is the actual page

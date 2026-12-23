@@ -1,5 +1,5 @@
 // Writes the allocation's occurrences onto the event's purchase wrapper,
-// seats its participants, and debits a subscription's cap.
+// seats its participants, and debits a mentorship's cap.
 
 import { recordParticipants } from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
@@ -28,16 +28,16 @@ import type { PendingOverageNotification } from "@/lib/payments/billing/overage-
  *
  * ARCHITECTURE:
  * - One Appointment = one PURCHASE (the wrapper checkout or the planner
- *   created); a subscription or class is one wrapper with N occurrences.
+ *   created); a mentorship or class is one wrapper with N occurrences.
  * - One AppointmentOccurrence = one call, carrying its real endsAt and a
  *   1-based ordinal inside the wrapper.
  * - The 30-minute interval is the unit of arithmetic only.
  *
  * The wrapper is REUSED whenever it exists (the payment-bearing row for a
- * subscription, the class row the planner minted, a preserved 1:1 row); a
+ * mentorship, the class row the planner minted, a preserved 1:1 row); a
  * fresh wrapper is created only when the event has none. Returns the one
  * wrapper in a single-element array, which is what every caller reads, and a
- * subscription's member-due overage notice to send after commit.
+ * mentorship's member-due overage notice to send after commit.
  *
  * DEFENSIVE VALIDATION:
  * This is a defensive check - slot count should already be validated
@@ -107,7 +107,7 @@ export async function createAppointments(
     );
   }
 
-  // #440 — denormalize the consultant onto each slot for the DB-level
+  // #440 — denormalize the expert onto each slot for the DB-level
   // overlap guard. The column is nullable for LEGACY rows only — an active
   // allocation without a resolvable profile would silently disable the
   // guard, so it throws instead (review catch on #843).
@@ -117,7 +117,7 @@ export async function createAppointments(
   });
   if (!consultantProfileRow) {
     throw new Error(
-      `Consultant profile not found for user ${consultantUserId} — refusing to create slots without the #440 overlap-guard column`,
+      `Expert profile not found for user ${consultantUserId} — refusing to create slots without the #440 overlap-guard column`,
     );
   }
 
@@ -150,7 +150,7 @@ export async function createAppointments(
   let newOccurrenceIds: string[] = [];
   try {
     const relationField = getEventRelationField(eventType);
-    // #1554 — the purchase wrapper already exists for every subscription
+    // #1554 — the purchase wrapper already exists for every mentorship
     // (checkout minted it) and for a class the planner scheduled; attach to
     // it. The event FKs are @unique, so a second create would be a P2002.
     const wrapperId =
@@ -277,8 +277,8 @@ export async function createAppointments(
   //
   // CONSULTATION/WEBINAR debit at checkout (1 engagement, slots known
   // synchronously). CLASS debits at enrolment (N engagements, all
-  // occurrences pre-allocated by the consultant). MENTORSHIP is the
-  // only event type with truly lazy allocation — the consultant adds calls
+  // occurrences pre-allocated by the expert). MENTORSHIP is the
+  // only event type with truly lazy allocation — the expert adds calls
   // one-at-a-time via the Requests tab — so the cap debit must happen
   // here, once per occurrence created (#1554: the engagement is the call).
   //

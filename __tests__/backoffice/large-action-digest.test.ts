@@ -180,7 +180,7 @@ it("lists yesterday's money actions of ₹10,000 or more and refunds above ₹5,
     expect(sent.html).toContain(amount);
   }
   expect(sent.html).not.toContain("₹20,000");
-  expect(sent.html).not.toContain("Consultant payout approved");
+  expect(sent.html).not.toContain("Expert payout approved");
   expect(sent.html).toContain("since=2026-12-15&amp;until=2026-12-15");
   expect(mockReport).not.toHaveBeenCalled();
 });

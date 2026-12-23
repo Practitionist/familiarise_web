@@ -1,5 +1,5 @@
 /**
- * A consultant no-show's money step, run only once its proposed HOST_ABSENT
+ * An expert no-show's money step, run only once its proposed HOST_ABSENT
  * verdict is confirmed (the window-close pass or ops): one transaction cancels
  * the consultation and its proposed sessions, stamps the full refund owed and
  * records the strike; the refund is then driven through the booking front door.
@@ -254,7 +254,7 @@ export type NoShowJudgement = { claim: NoShowClaim } | { bar: NoShowClaimBar };
 /**
  * Whether the claim may run on this booking now: a live, paid, APPROVED consultation with no
  * vetoing sibling. By "evidence" (the pass and ops Confirm) the strike session must also be a
- * standing proposal and the consultant have no stay on any proposed session. By "operator" the
+ * standing proposal and the expert have no stay on any proposed session. By "operator" the
  * verdict is the operator's own: the door parks the strike session as the proposal, and the
  * stored presence is not asked.
  */
@@ -314,7 +314,7 @@ export function judgeNoShowClaim(
   const proposal = appointment.occurrences.filter(
     (o) => o.id === strike.id || isStanding(o),
   );
-  // Any stay of the consultant on a proposed session, even after the booked end, is not a no-show.
+  // Any stay of the expert on a proposed session, even after the booked end, is not a no-show.
   if (
     by === "evidence" &&
     proposal.some((o) =>
@@ -349,7 +349,7 @@ export function judgeNoShowClaim(
 
 /**
  * The claim the detector's rules allow on this booking now, or null: a live paid
- * consultation whose every live session is a standing expert-absent proposal the consultant has no stay in.
+ * consultation whose every live session is a standing expert-absent proposal the expert has no stay in.
  */
 export function noShowClaimOf(
   row: ClaimRow,
@@ -482,7 +482,7 @@ export class NoShowDuringOutageError extends Error {
   }
 }
 
-/** The full refund a consultant no-show owes, under the arm's own key. */
+/** The full refund an expert no-show owes, under the arm's own key. */
 export function noShowRefundOwed(paymentId: string): RefundOwedMarker {
   return {
     paymentId,
@@ -490,7 +490,7 @@ export function noShowRefundOwed(paymentId: string): RefundOwedMarker {
     // Distinct from every expiry arm's key, so a later refund of the same
     // payment for another reason is a real ALREADY_FULLY_REFUNDED.
     key: `consultant-no-show:${paymentId}`,
-    reason: "consultant no-show (#471)",
+    reason: "expert no-show (#471)",
   };
 }
 
@@ -531,10 +531,10 @@ export async function claimNoShowTx(
     to: AppointmentStatus.CANCELLED,
     fromIn: CANCELLABLE_FROM,
     actorUserId,
-    reason: "#471 consultant no-show — auto-cancelled + refunded",
+    reason: "#471 expert no-show — auto-cancelled + refunded",
     data: {
       cancellationReason: CancellationReason.EXPERT_UNAVAILABLE,
-      cancellationNotes: "#471 consultant no-show — auto-cancelled + refunded",
+      cancellationNotes: "#471 expert no-show — auto-cancelled + refunded",
       cancelledAt: now,
     },
   });
@@ -549,7 +549,7 @@ export async function claimNoShowTx(
     data: { deletedAt: now, outcomeConfirmedAt: now },
     allowZero: false,
     actorUserId,
-    reason: "consultant no-show",
+    reason: "expert no-show",
   });
   const rest = claim.occurrenceIds.filter(
     (id) => id !== claim.strikeOccurrenceId,
@@ -566,7 +566,7 @@ export async function claimNoShowTx(
       data: { deletedAt: now },
       allowZero: true,
       actorUserId,
-      reason: "consultant no-show",
+      reason: "expert no-show",
     });
     // A session another writer took since the read rolls the whole claim back.
     if (moved !== rest.length) {
@@ -693,7 +693,7 @@ async function notifyNoShowParties(
     planTitle: claim.planTitle,
     dashboardUrl,
     cancelledBy: "system",
-    reason: "Consultant did not attend the scheduled session.",
+    reason: "Expert did not attend the scheduled session.",
   }).catch((e) => console.error(`[no-show] cancellation notify failed:`, e));
 
   // The email twin of the bell; the refund line goes to the learner alone.
@@ -704,7 +704,7 @@ async function notifyNoShowParties(
       attendeeUserIds: [claim.consulteeUserId],
       startsAt: claim.startsAt,
       cancelledBy: "Familiarise",
-      reason: "Consultant did not attend the scheduled session.",
+      reason: "Expert did not attend the scheduled session.",
       refundText:
         refundedPaise > 0
           ? refundNoticeText(
@@ -741,7 +741,7 @@ async function notifyNoShowRefund(
     refundRowId: refund.refundRowId,
     amount: refund.paise,
     currency: SETTLEMENT_CURRENCY,
-    reason: "consultant no-show",
+    reason: "expert no-show",
     appointmentType: "consultation",
     consultantName: party.consultantName,
     dashboardUrl: notificationHref(party.organizationId, "appointments"),

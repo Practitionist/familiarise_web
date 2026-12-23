@@ -191,7 +191,7 @@ describe("an open reschedule keeps the allocator's cycle anchor", () => {
       "sub-1",
       makeConsecutiveSlotISOs("2025-01-08T10:00:00.000Z", 2),
       [],
-      // The validate route excludes the subscription's tentative rows.
+      // The validate route excludes the mentorship's tentative rows.
       ["occ-7"],
     );
     expect(result.errors).toEqual([]);

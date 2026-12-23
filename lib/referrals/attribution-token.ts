@@ -27,7 +27,7 @@ function mac(key: Buffer, consultantProfileId: string, iat: string): string {
 }
 
 /**
- * The consultant profile the token was minted for, or null when it is malformed, forged,
+ * The expert profile the token was minted for, or null when it is malformed, forged,
  * older than the attribution window, or the secret is unusable. Never throws.
  */
 export function verifyExpertVia(

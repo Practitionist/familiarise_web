@@ -313,7 +313,7 @@ describe("Section 194-O taxable base (#1132)", () => {
 
   it("treats an unknown entity type as ineligible rather than exempt", () => {
     // Under-withholding is our s.201 liability; over-withholding the
-    // consultant reclaims at assessment. Fail toward withholding.
+    // expert reclaims at assessment. Fail toward withholding.
     const r = resolve194OTaxablePaise({
       grossBeforePaise: 0,
       grossThisPayoutPaise: 100_000,

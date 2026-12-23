@@ -88,7 +88,7 @@ describe("recomputeEarningsHold", () => {
   }
 
   it("extends a PENDING hold to the last live call's end plus the hold hours", async () => {
-    // A subscription captured on 1 Sep with its first allocation landing a
+    // A mentorship captured on 1 Sep with its first allocation landing a
     // call on 20 Sep: the capture-time hold (7 days) would release the money
     // before any call was held.
     const { client, update, orgUpdate } = db({

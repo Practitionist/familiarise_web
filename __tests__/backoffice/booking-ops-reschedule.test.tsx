@@ -131,7 +131,7 @@ describe("BookingOpsPanel reschedule door", () => {
     expect(body).toEqual({ reason: "Expert asked to move it" });
   });
 
-  it("releases one live session of a subscription, and offers none for a past one", async () => {
+  it("releases one live session of a mentorship, and offers none for a past one", async () => {
     serve(view());
     renderPanel();
     const perSession = await screen.findAllByRole("button", {

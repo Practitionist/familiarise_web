@@ -36,7 +36,7 @@ export async function GET(
     const fullRead = isOwner || session.user.role === "ADMIN";
     if (!fullRead && !isPrivileged(session.user.role)) {
       return forbiddenResponse(
-        "You can only access your own consultee profile",
+        "You can only access your own learner profile",
       );
     }
 
@@ -66,7 +66,7 @@ export async function GET(
 
     if (!consultee) {
       return NextResponse.json(
-        { error: "Consultee profile not found" },
+        { error: "Learner profile not found" },
         { status: 404 },
       );
     }
@@ -85,7 +85,7 @@ export async function GET(
         error:
           error instanceof Error
             ? error.message
-            : "Failed to get consultee profile",
+            : "Failed to get learner profile",
       },
       { status: 500 },
     );
@@ -108,7 +108,7 @@ export async function PATCH(
     // The owner only; operators read a learner's profile but never edit it.
     if (!checkOwnership(session, id, "consultee")) {
       return forbiddenResponse(
-        "You can only update your own consultee profile",
+        "You can only update your own learner profile",
       );
     }
 
@@ -122,7 +122,7 @@ export async function PATCH(
 
     if (!existingConsultee) {
       return NextResponse.json(
-        { error: "Consultee profile not found for updating" },
+        { error: "Learner profile not found for updating" },
         { status: 404 },
       );
     }
@@ -153,11 +153,11 @@ export async function PATCH(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "user" } },
     );
-    console.error("Error updating consultee:", error);
+    console.error("Error updating learner:", error);
     return NextResponse.json(
       {
         error:
-          "An unexpected error occurred while updating the consultee profile",
+          "An unexpected error occurred while updating the learner profile",
         details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },
@@ -195,7 +195,7 @@ export async function DELETE(
     });
     if (!owner || owner.userId !== session.user.id) {
       return forbiddenResponse(
-        "You can only delete your own consultee profile",
+        "You can only delete your own learner profile",
       );
     }
 
@@ -249,17 +249,17 @@ export async function DELETE(
       if (isForeignKeyViolation(error)) return bookingHistoryBlocksDelete();
       throw error;
     }
-    return NextResponse.json({ message: "Consultee profile deleted" });
+    return NextResponse.json({ message: "Learner profile deleted" });
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "user" } },
     );
-    console.error("Error deleting consultee:", error);
+    console.error("Error deleting learner:", error);
     return NextResponse.json(
       {
         error:
-          "An unexpected error occurred while deleting the consultee profile",
+          "An unexpected error occurred while deleting the learner profile",
         details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },

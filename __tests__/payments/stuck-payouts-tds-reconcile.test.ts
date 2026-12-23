@@ -43,7 +43,7 @@ jest.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutFailed: (...a: unknown[]) => markOrgPayoutFailed(...a),
   applyOrgGatewayStatus: jest.fn(async () => false),
 }));
-// The consultant park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
+// The expert park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
 jest.mock("../../lib/payments/payouts/payout-service", () => ({
   ...jest.requireActual("../../lib/payments/payouts/payout-service"),
   parkConsultantPayoutForOperator: jest.fn(async () => "parked"),

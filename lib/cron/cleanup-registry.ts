@@ -688,7 +688,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "create-payout-batch": {
     meta: {
       title: "Create payout batch",
-      description: "Mint the weekly consultant and organisation payout batch",
+      description: "Mint the weekly expert and organisation payout batch",
       operatorDescription:
         "Creates the weekly payouts for experts and organisations",
       category: "Payouts",
@@ -732,7 +732,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "detect-consultant-no-shows": {
     meta: {
       title: "Detect expert no-shows",
-      description: "Propose a no-show on sessions the consultant never joined",
+      description: "Propose a no-show on sessions the expert never joined",
       operatorDescription:
         "Flags sessions the expert never joined as a possible no-show",
       category: "Appointments",
@@ -764,7 +764,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           unsettled: r.unsettled,
         }),
         items: (r) => ({ processed: r.detected }),
-        failureMessage: "Failed to detect consultant no-shows",
+        failureMessage: "Failed to detect expert no-shows",
       }),
   },
 
@@ -1449,7 +1449,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Process payouts",
       description:
-        "Disburse approved consultant and organisation payouts through RazorpayX",
+        "Disburse approved expert and organisation payouts through RazorpayX",
       operatorDescription:
         "Sends approved payouts to experts and organisations",
       category: "Payouts",

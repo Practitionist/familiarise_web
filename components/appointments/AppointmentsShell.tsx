@@ -50,7 +50,7 @@ type View = "list" | "calendar";
 
 /**
  * Per-viewer tabs. A row waiting on the other side (a request, or
- * a move the viewer proposed) has its own Waiting tab; the consultant's other
+ * a move the viewer proposed) has its own Waiting tab; the expert's other
  * pre-confirmation work lives in Requests and only appears under All.
  * "All" leads where it exists, matching the filter bar's "All types" chip.
  */
@@ -194,7 +194,7 @@ function resolveTab(param: string | null, viewer: Viewer): TabValue {
   const tabs = TABS[viewer];
   const known = tabs.find((t) => t.value === param);
   if (known) return known.value;
-  // Old BookingHistoryTab deep-links: the consultee has no All tab now.
+  // Old BookingHistoryTab deep-links: the learner has no All tab now.
   if (param === "history" || param === "all") {
     return viewer === "consultant" ? "all" : "past";
   }
@@ -229,13 +229,13 @@ interface AppointmentsShellProps {
    *  client format every time from one zone (hydration #418). */
   viewerZone: ViewerZone;
   orgFilterSlot?: ReactNode;
-  /** Side-query error/retry banners (consultant trials/unscheduled). */
+  /** Side-query error/retry banners (expert trials/unscheduled). */
   notices?: ReactNode;
-  /** Row id (VM id) to flash + scroll to (consultant ?highlight= deep-link). */
+  /** Row id (VM id) to flash + scroll to (expert ?highlight= deep-link). */
   highlightedId?: string | null;
-  /** Consultant Requests URL — "In Requests" chips on pre-confirmation rows. */
+  /** Expert Requests URL — "In Requests" chips on pre-confirmation rows. */
   requestsHref?: string;
-  /** Under the bucket tabs: the consultant's window notice + "Load older". */
+  /** Under the bucket tabs: the expert's window notice + "Load older". */
   footer?: ReactNode;
   /** A compact strip right under the next appointment (the learner's alerts). */
   afterHero?: ReactNode;
@@ -274,7 +274,7 @@ export function AppointmentsShell({
     setLocalView(null);
   }, [requestedView]);
   const tab = localTab ?? resolveTab(requestedTab, viewer);
-  // Legacy consultee ?tab=calendar deep-links land on the calendar view.
+  // Legacy learner ?tab=calendar deep-links land on the calendar view.
   const urlView: View =
     requestedView === "calendar" || requestedTab === "calendar"
       ? "calendar"

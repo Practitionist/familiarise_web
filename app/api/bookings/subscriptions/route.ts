@@ -155,8 +155,8 @@ export async function GET(request: NextRequest) {
           status: true,
           requestedAt: true,
           bookingSource: true,
-          // What the consultee actually said. The Requests table had a wide
-          // empty column and no way to see it, so the consultant allocated
+          // What the learner actually said. The Requests table had a wide
+          // empty column and no way to see it, so the expert allocated
           // times without ever reading the one thing explaining the request.
           requestNotes: true,
           schedulingPeriodStartsAt: true,
@@ -225,7 +225,7 @@ export async function PATCH(request: NextRequest) {
     }
     const { id, status } = result.data;
 
-    // First fetch the subscription to validate it exists and get all necessary data
+    // First fetch the mentorship to validate it exists and get all necessary data
     // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingSubscription = await prisma.mentorship.findUnique({
       where: { id },
@@ -254,21 +254,21 @@ export async function PATCH(request: NextRequest) {
 
     if (!existingSubscription) {
       return NextResponse.json(
-        { error: "Subscription not found" },
+        { error: "Mentorship not found" },
         { status: 404 },
       );
     }
 
     if (!existingSubscription.mentorshipPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
-        { error: "Invalid subscription: missing consultant information" },
+        { error: "Invalid mentorship: missing expert information" },
         { status: 400 },
       );
     }
 
     if (!existingSubscription.requestedBy?.user?.id) {
       return NextResponse.json(
-        { error: "Invalid subscription: missing requestedBy information" },
+        { error: "Invalid mentorship: missing requestedBy information" },
         { status: 400 },
       );
     }
@@ -284,7 +284,7 @@ export async function PATCH(request: NextRequest) {
       existingSubscription.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
-        "You can only modify subscriptions you are a participant in",
+        "You can only modify mentorships you are a participant in",
       );
     }
 
@@ -405,11 +405,11 @@ export async function PATCH(request: NextRequest) {
       { tags: { subsystem: "bookings" } },
     );
     console.error(
-      "Error updating subscription:",
+      "Error updating mentorship:",
       error instanceof Error ? error.message : "Unknown error",
     );
     return NextResponse.json(
-      { error: "An error occurred while updating subscription" },
+      { error: "An error occurred while updating mentorship" },
       { status: 500 },
     );
   }

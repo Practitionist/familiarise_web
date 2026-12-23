@@ -104,7 +104,7 @@ describe("requested-times approval conflicts", () => {
       await waitFor(() =>
         expect(validateSlots.mock.calls.length).toBeGreaterThanOrEqual(2),
       );
-      // The consultant can try again in place.
+      // The expert can try again in place.
       await waitFor(() =>
         expect(
           screen.getByRole("button", { name: "Allocate requested times" }),

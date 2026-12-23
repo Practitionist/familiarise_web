@@ -56,7 +56,7 @@ export interface RecordOverageInput {
   organizationId: string | null;
   paymentGateway: PaymentGateway;
   /**
-   * True when metering a lazily allocated subscription session after
+   * True when metering a lazily allocated mentorship session after
    * initial signup, where the parent orgPayment may already be invoiced or
    * have exhausted its un-carved INVOICE_ACCRUAL balance.
    */

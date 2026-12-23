@@ -25,7 +25,7 @@ import { RescheduleClient } from "./RescheduleClient";
 import { TrialRescheduleClient } from "./TrialRescheduleClient";
 
 /**
- * The consultee's reschedule surface.
+ * The learner's reschedule surface.
  *
  * A page rather than the dialog it replaces: every defect found reviewing that
  * dialog — labels overflowing their column, a legend that would not fit, a
@@ -48,11 +48,11 @@ const loadConsulteeUserId = cache(async (consulteeId: string) =>
 );
 
 /**
- * Binds the appointment to the URL's consultee. Mirrors the detail page.
+ * Binds the appointment to the URL's learner. Mirrors the detail page.
  *
  * Shared with generateMetadata deliberately: metadata runs BEFORE the body's
  * guards and is not covered by them, so without this the page `<title>` named
- * the offering and the consultant for any appointment id a signed-in user
+ * the offering and the expert for any appointment id a signed-in user
  * cared to try.
  */
 function consulteeOwns(
@@ -72,7 +72,7 @@ function consulteeOwns(
 
 /**
  * Names the booking, not the task. "Reschedule" on a backgrounded tab does not
- * say which of a consultee's sessions is being moved (#1064).
+ * say which of a learner's sessions is being moved (#1064).
  */
 export async function generateMetadata({
   params,
@@ -115,7 +115,7 @@ export default async function RescheduleAppointmentPage({
   ]);
   if (!detail || !profile) notFound();
 
-  // Binds the appointment to the URL's consultee; binding that consultee to
+  // Binds the appointment to the URL's learner; binding that learner to
   // the SESSION is the guard above.
   if (!consulteeOwns(detail.appointment, consulteeId, profile.userId)) {
     notFound();
@@ -168,8 +168,8 @@ export default async function RescheduleAppointmentPage({
     );
   }
 
-  // The picker draws the CONSULTANT's availability, and this route's params
-  // carry no consultant — so it is resolved from the booking, here, rather
+  // The picker draws the EXPERT's availability, and this route's params
+  // carry no expert — so it is resolved from the booking, here, rather
   // than shipped to the client to look up.
   const resolved = buildRescheduleSubject(detail);
   if (!resolved) notFound();

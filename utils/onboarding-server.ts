@@ -198,7 +198,7 @@ async function syncAvailabilitySlots(
   tx: Tx,
   timezone?: string,
 ) {
-  // #1326 — this path stored 0 for a consultant with no onboarding timezone,
+  // #1326 — this path stored 0 for an expert with no onboarding timezone,
   // so their whole published week projected as if they lived in UTC. One
   // resolver now answers for every write path, and a conflicting caller value
   // throws into the failed transaction rather than being written.
@@ -214,7 +214,7 @@ async function syncAvailabilitySlots(
       where: { expertProfileId: consultantProfileId },
     });
 
-    // The contract refuses an empty set: a CONSULTANT with scheduleType WEEKLY
+    // The contract refuses an empty set: a EXPERT with scheduleType WEEKLY
     // and no windows is unbookable and no guard would ever notice (the wizard
     // enforced "at least one" client-side only).
     const zoneRefusal = weeklyZoneRefusal(rowTimezone);
@@ -613,7 +613,7 @@ async function replaceCertifications(
  * rows already (unlinked, owned by this user), so the core links them by id
  * with the ownership predicate — the arbitrary-id linking #1224 described is
  * gone. An id-less entry from an older draft is not persistable: the wizard
- * defers verification and the consultant re-uploads from Settings.
+ * defers verification and the expert re-uploads from Settings.
  */
 async function submitVerificationRequest(
   userId: string,
@@ -624,7 +624,7 @@ async function submitVerificationRequest(
     body;
 
   if (!verificationLinkedinUrl?.trim()) {
-    throw new Error("LinkedIn URL is required for consultant verification");
+    throw new Error("LinkedIn URL is required for expert verification");
   }
   if (!verificationDocuments || verificationDocuments.length === 0) {
     throw new Error("At least one verification document is required");
@@ -688,7 +688,7 @@ type OnboardingResult = {
   };
   error?: string;
   verificationWarning?: string;
-  /// True when the consultant finished onboarding without completing the
+  /// True when the expert finished onboarding without completing the
   /// verification package (LinkedIn + ≥1 document). The profile exists with
   /// verificationStatus PENDING_VERIFICATION; the client uses this to show a
   /// "finish from Settings" message instead of "under review".
@@ -809,9 +809,9 @@ function reportUnexpected(error: unknown, op: string) {
 }
 
 /**
- * Post-transaction consultant verification. Returns a warning string when the
+ * Post-transaction expert verification. Returns a warning string when the
  * profile saved but the verification submission failed; `deferred: true` when
- * the consultant finished without a complete verification package. The policy
+ * the expert finished without a complete verification package. The policy
  * itself lives in `shouldSubmitVerification` (onboarding-shared) so it stays
  * unit-testable outside this server-only module.
  */
@@ -831,7 +831,7 @@ async function maybeSubmitConsultantVerification(
   // Deferred path (#onboarding-ux): the profile is real and saved with the
   // model default PENDING_VERIFICATION ("onboarding complete, awaiting
   // review"); marketplace visibility continues to gate on verification, so a
-  // deferred consultant is simply unlisted until they finish from Settings.
+  // deferred expert is simply unlisted until they finish from Settings.
   // Whatever LinkedIn they did enter still lands on the User row.
   if (!hasDocuments || !hasLinkedin) {
     if (hasLinkedin) {
@@ -855,7 +855,7 @@ async function maybeSubmitConsultantVerification(
     return undefined;
   } catch (verificationError) {
     // #698 OB-3 — never silent: the profile is committed and stays
-    // PENDING_VERIFICATION, so the consultant can finish from Settings; the
+    // PENDING_VERIFICATION, so the expert can finish from Settings; the
     // failure itself is paged so ops sees the rate, not just the user.
     Sentry.captureException(
       verificationError instanceof Error

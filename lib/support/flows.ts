@@ -67,7 +67,7 @@ const noShowFlowAttendee: FlowDefinition = {
   },
 };
 
-// --- No-show (provider side): the consultee didn't turn up -------------------
+// --- No-show (provider side): the learner didn't turn up -------------------
 const noShowFlowProvider: FlowDefinition = {
   category: "NO_SHOW",
   title: "The participant didn't join",

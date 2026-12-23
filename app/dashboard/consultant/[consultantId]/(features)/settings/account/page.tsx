@@ -2,7 +2,7 @@ import { AccountSettings } from "@/components/dashboard/account";
 import { OwnerOnlySettingsNote } from "@/components/dashboard/OwnerOnlySettingsNote";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
 
-/** Settings › Account (#1527 §14) — the same component as the consultee's. */
+/** Settings › Account (#1527 §14) — the same component as the learner's. */
 export default async function ConsultantAccountSettingsPage({
   params,
 }: Readonly<{ params: Promise<{ consultantId: string }> }>) {

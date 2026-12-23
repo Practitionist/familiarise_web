@@ -4,21 +4,21 @@ import { UserWithProfiles } from "./1a-create-users";
 import { generateInstitution, generateDegree } from "./utils";
 
 /**
- * Create education history for consultees
+ * Create education history for learners
  * Should be called after users are created
  */
 export async function createConsulteeEducation(
   consultees: UserWithProfiles[],
 ): Promise<void> {
   console.log(
-    `Creating education history for ${consultees.length} consultees...`,
+    `Creating education history for ${consultees.length} learners...`,
   );
 
   for (const consultee of consultees) {
     if (!consultee.learnerProfile) continue;
 
     try {
-      // Create 1-2 education records per consultee
+      // Create 1-2 education records per learner
       const numEducation = faker.number.int({ min: 1, max: 2 });
       let currentEndYear = new Date().getFullYear();
 
@@ -92,10 +92,10 @@ export async function createConsulteeEducation(
       }
     } catch (error) {
       console.error(
-        `Failed to create education for consultee ${consultee.id}:`,
+        `Failed to create education for learner ${consultee.id}:`,
         error,
       );
     }
   }
-  console.log("Finished creating consultee education history");
+  console.log("Finished creating learner education history");
 }

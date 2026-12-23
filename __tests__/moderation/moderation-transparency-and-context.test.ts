@@ -219,7 +219,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     const authorUserId = "550e8400-e29b-41d4-a716-446655440001";
     const consultantUserId = "550e8400-e29b-41d4-a716-446655440002";
 
-    it("returns deterministic reportReference when reviewed consultant reports a review", async () => {
+    it("returns deterministic reportReference when reviewed expert reports a review", async () => {
       const createdReportId = "12345678-90ab-cdef-1234-567890abcdef";
       mockGetSession.mockResolvedValue({
         user: { id: consultantUserId, role: "CONSULTANT" },

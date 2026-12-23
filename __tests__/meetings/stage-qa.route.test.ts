@@ -325,7 +325,7 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
       },
     });
     mockFindFirstParticipant.mockResolvedValue({ userId: "user_consultee_99" });
-    mockFindUniqueUser.mockResolvedValue({ name: "Consultee User" });
+    mockFindUniqueUser.mockResolvedValue({ name: "Learner User" });
 
     const res = await POST(
       makeReq({ action: "send_chat", text: "Hello before screen share!" }),

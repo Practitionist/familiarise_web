@@ -59,7 +59,7 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
     { queues: [{ key: "emailRetries", items: { rows: [{ id: "m1" }] } }] },
   ],
   [
-    "TDS consultants",
+    "TDS experts",
     consultantsPageSchema,
     { financialYear: "2026-27", consultants: [], deducteeCount: 0, ...page },
     { financialYear: "2026-27", consultants: [{ totalTDS: "12" }], ...page },

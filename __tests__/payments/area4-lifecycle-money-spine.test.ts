@@ -73,10 +73,10 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
   });
 
   describe("F-4.12 (User Decision A1) — Reschedule notice floor prevents cancellation tier laundering", () => {
-    it("clamps hoursUntilNextSession to the consultee's own short-notice move of this session", async () => {
+    it("clamps hoursUntilNextSession to the learner's own short-notice move of this session", async () => {
       const nowMs = Date.now();
       const rescheduleMoment = new Date(nowMs - 22 * 60 * 60 * 1000);
-      // The released slot started 6 hours after the consultee moved it.
+      // The released slot started 6 hours after the learner moved it.
       const tombstonedStart = new Date(
         rescheduleMoment.getTime() + 6 * 60 * 60 * 1000,
       );
@@ -131,7 +131,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
         prisma as never,
       );
 
-      // Without the floor it would be ~120 hours; the consultee's own move gave 6.
+      // Without the floor it would be ~120 hours; the learner's own move gave 6.
       expect(ctx.hoursUntilNextSession).toBe(6);
     });
 
@@ -264,8 +264,8 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
     });
   });
 
-  describe("F-4.9 & F-4.13 (User Decision A4) — Subscription cancellation stamps both consultant & organization earnings", () => {
-    it("stamps holdUntilAt on remaining unstamped consultant tranches and organization earnings and is idempotent on repeat calls", async () => {
+  describe("F-4.9 & F-4.13 (User Decision A4) — Subscription cancellation stamps both expert & organization earnings", () => {
+    it("stamps holdUntilAt on remaining unstamped expert tranches and organization earnings and is idempotent on repeat calls", async () => {
       const now = new Date("2026-06-10T10:00:00.000Z");
       const tx = {
         expertEarnings: {

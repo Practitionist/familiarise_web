@@ -4,9 +4,9 @@ import { getSession } from "@/lib/auth-server";
 import type { Session } from "@/lib/auth";
 
 /**
- * The session + the caller's own consultant id, or a ready-to-return
+ * The session + the caller's own expert id, or a ready-to-return
  * 401/404. Collapses the identical auth preamble previously copy-pasted
- * across consultant finance routes (tax-info, payout-setup, reverse-penny-drop
+ * across expert finance routes (tax-info, payout-setup, reverse-penny-drop
  * validation) — Sonar flagged the repetition once the freshness bulk touched
  * it (#1814). Routes needing a fuller profile (tax rows, payout accounts
  * with relations) keep their own query; this is only the id gate.
@@ -28,7 +28,7 @@ export async function requireOwnConsultantProfile(): Promise<
   if (!profile) {
     return {
       error: NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       ),
     };

@@ -40,7 +40,7 @@ it("reads only custom rows still ending in the future, and selects rather than i
   expect(profile.user).toEqual({ select: { id: true, timezone: true } });
 });
 
-it("a consultant whose custom rows have all ended still reads as configured: a shortage, not NO_AVAILABILITY", async () => {
+it("an expert whose custom rows have all ended still reads as configured: a shortage, not NO_AVAILABILITY", async () => {
   const consultant = {
     userId: "consultant-1",
     scheduleType: "CUSTOM" as const,

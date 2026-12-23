@@ -5,7 +5,7 @@
 /**
  * Pins the consultant-Home read regressions that produce quietly-wrong
  * numbers rather than errors: the slot-time ranking anchored at the
- * consultant's own today, the empty-id guard on the display read, and the
+ * expert's own today, the empty-id guard on the display read, and the
  * Available tile from one grouped earnings read.
  */
 
@@ -38,7 +38,7 @@ const apptFindMany = m.appointment.findMany;
 // 2026-10-31 20:00 UTC is already 1 Nov 01:30 in Kolkata.
 const NOW = new Date("2026-10-31T20:00:00Z");
 
-describe("consultant Home read shape", () => {
+describe("expert Home read shape", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     m.expertProfile.findUnique.mockResolvedValue({
@@ -84,7 +84,7 @@ describe("consultant Home read shape", () => {
     m.bookingStatusHistory.findMany.mockResolvedValue([]);
   });
 
-  it("ranks Home appointments by slot time, anchored at the consultant's start of today", async () => {
+  it("ranks Home appointments by slot time, anchored at the expert's start of today", async () => {
     await getConsultantDashboard("cp-1", NOW);
 
     // The ranking read (plans no org hosts), then the org-sessions strip

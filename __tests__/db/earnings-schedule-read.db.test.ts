@@ -215,7 +215,7 @@ it("groups a class and a mentorship by booking, part and state in one statement"
     [1, "PENDING", null, 80_000],
     [2, "PENDING", null, 80_000],
   ]);
-  expect(weeks[0].title).toBe("Database tier subscription");
+  expect(weeks[0].title).toBe("Database tier mentorship");
   expect(weeks[0].appointmentId).toBe(plan.appointmentId);
 
   // The grouped sums equal the per-row sums.

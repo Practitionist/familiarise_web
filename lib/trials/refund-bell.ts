@@ -24,7 +24,7 @@ export function stageTrialRefundedBell(
     recipients: [trial.consulteeUserId],
     payload: {
       planTitle: trial.planTitle,
-      consultantName: trial.consultantName ?? "The consultant",
+      consultantName: trial.consultantName ?? "The expert",
       // The recipient is always the learner.
       dashboardUrl: goHref("client", "payments"),
       refundStarted: true,

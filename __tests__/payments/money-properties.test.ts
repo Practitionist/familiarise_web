@@ -365,7 +365,7 @@ describe("computeRefundPct", () => {
         ),
     );
 
-  it("answers a rung of the ladder, a percentage within 0..100, and the consultant percentage when the expert cancels", () => {
+  it("answers a rung of the ladder, a percentage within 0..100, and the expert percentage when the expert cancels", () => {
     fc.assert(
       fc.property(
         ladder,
@@ -541,7 +541,7 @@ describe("sequences of partial refunds", () => {
     );
   });
 
-  it("a subscription cancelled before any session is delivered or scheduled refunds the whole gross at the default ladder", () => {
+  it("a mentorship cancelled before any session is delivered or scheduled refunds the whole gross at the default ladder", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: MAX_PAISE }),
@@ -569,7 +569,7 @@ describe("sequences of partial refunds", () => {
     );
   });
 
-  it("a subscription refund stays within the gross, the refundable balance and the undelivered share", () => {
+  it("a mentorship refund stays within the gross, the refundable balance and the undelivered share", () => {
     const NOW = Date.parse("2026-06-01T00:00:00Z");
     fc.assert(
       fc.property(

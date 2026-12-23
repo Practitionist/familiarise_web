@@ -4,8 +4,8 @@
 
 /**
  * FAMILIARISE_WEB-2V / #1703 B10 — the event-slots read admits the delivering
- * consultant whose session predates their profile (fresh DB read), and the
- * requesting consultee whose picker names the consultant's id, but only when
+ * expert whose session predates their profile (fresh DB read), and the
+ * requesting learner whose picker names the expert's id, but only when
  * an event id bounds the read; a stranger with the same query is refused.
  */
 
@@ -43,7 +43,7 @@ describe("canReadEventSlots", () => {
     });
   });
 
-  it("admits the consultant whose fresh profile id matches the filter", async () => {
+  it("admits the expert whose fresh profile id matches the filter", async () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: "consultant-1",
       learnerProfileId: null,
@@ -62,7 +62,7 @@ describe("canReadEventSlots", () => {
     ).resolves.toBe(true);
   });
 
-  it("admits the requesting consultee of a named subscription", async () => {
+  it("admits the requesting learner of a named mentorship", async () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: null,
       learnerProfileId: "consultee-1",
@@ -81,7 +81,7 @@ describe("canReadEventSlots", () => {
     ).resolves.toBe(true);
   });
 
-  it("refuses a stranger, and refuses the consultee without an event id", async () => {
+  it("refuses a stranger, and refuses the learner without an event id", async () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: "consultant-9",
       learnerProfileId: "consultee-9",

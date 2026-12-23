@@ -48,7 +48,7 @@ export const OrgInvitationEmail = ({
             </Text>
             <Text style={paragraph}>
               Familiarise is an expert services marketplace where you can
-              connect with consultants, join webinars, attend classes, and grow
+              connect with experts, join webinars, attend classes, and grow
               your skills.
             </Text>
             <Section style={buttonContainer}>

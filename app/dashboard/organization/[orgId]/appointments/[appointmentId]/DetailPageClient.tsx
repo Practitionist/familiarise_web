@@ -17,20 +17,20 @@ import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
  * paid for. ADR 19 puts org-funded work in the org dashboard, so the actions
  * belong here too.
  *
- * Reuses the same `AppointmentDetailClient` and consultee adapter the B2C tree
+ * Reuses the same `AppointmentDetailClient` and learner adapter the B2C tree
  * mounts, which is what makes reschedule, cancel and report identical in both
  * places rather than a second implementation that drifts. Only `detailHref` is
  * overridden, so navigating within the detail view keeps the member inside the
  * org context instead of bouncing them to `/dashboard/consultee/...`.
  *
- * Reschedule still deep-links to the personal consultee reschedule heatmap
+ * Reschedule still deep-links to the personal learner reschedule heatmap
  * (no org-native picker yet), but carries a `returnTo` back to THIS page so
  * finishing or abandoning the flow no longer ejects the member into the
  * personal dashboard (#1166). `consulteeId` is passed from the SSR page
  * (already loaded for the participation check) because this URL has `orgId`,
  * not `consulteeId`.
  *
- * `role="consultee"` because this page is the ATTENDING side. An EXPERT
+ * `role="learner"` because this page is the ATTENDING side. An EXPERT
  * delivering org sessions manages them from Requests and their own tree; the
  * two roles want different actions on the same row, and conflating them behind
  * one page is how the appointments surfaces drifted before.

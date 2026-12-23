@@ -16,7 +16,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: jest.fn(),
       updateManyAndReturn: jest.fn(),
     },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
+    // The allocator's slot batch reads co-host seats and an expert learner's own profile.
     expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),

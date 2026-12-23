@@ -52,7 +52,7 @@ const appointment = {
   class: null,
 };
 
-it("a host-org operator cancels at the consultant tier without striking the expert", async () => {
+it("a host-org operator cancels at the expert tier without striking the expert", async () => {
   const actor = await resolveCancelActor(appointment, {
     id: "u-operator",
     role: "LEARNER",

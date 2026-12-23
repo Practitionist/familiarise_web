@@ -1,6 +1,6 @@
 import { ReferralsPage } from "@/components/dashboard/shared/ReferralsPage";
 
-/** Invite & earn — shared with the consultant dashboard; see the component. */
+/** Invite & earn — shared with the expert dashboard; see the component. */
 export default async function ConsulteeReferralsPage({
   params,
 }: Readonly<{ params: Promise<{ consulteeId: string }> }>) {

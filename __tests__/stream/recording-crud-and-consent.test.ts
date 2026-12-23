@@ -110,7 +110,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
   });
 
   describe("PATCH /api/stream/recordings/[recordingId]", () => {
-    it("allows the host consultant to rename a recording", async () => {
+    it("allows the host expert to rename a recording", async () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "consultant-user-1",

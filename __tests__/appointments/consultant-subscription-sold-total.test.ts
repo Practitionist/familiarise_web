@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-/** The host's subscription row counts against the sessions sold, not the sessions placed; a class keeps its live count. */
+/** The host's mentorship row counts against the sessions sold, not the sessions placed; a class keeps its live count. */
 
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 

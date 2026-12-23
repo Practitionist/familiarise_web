@@ -5,7 +5,7 @@
  * February and a 31-day month spanning six Sunday weeks) and the full
  * calculateRequiredSlots matrix for every event type, sessionsPerWeek 1–7, and
  * session durations 0.5–2h. Also pins the totalSessions-authoritative rule
- * and the throw for a subscription with no period.
+ * and the throw for a mentorship with no period.
  */
 
 process.env.TZ = "Asia/Kolkata";
@@ -101,7 +101,7 @@ describe("calculateRequiredSlots per event type", () => {
     ).toBe(Math.ceil(duration / 0.5));
   });
 
-  it("subscription matrix: sessionsPerWeek 1–7 × duration 0.5–2h over an exact 4-week period", () => {
+  it("mentorship matrix: sessionsPerWeek 1–7 × duration 0.5–2h over an exact 4-week period", () => {
     const schedulingPeriodStartsAt = new Date("2026-06-21T00:00:00.000Z"); // Sunday
     const schedulingPeriodEndsAt = new Date("2026-07-18T23:59:59.000Z"); // Saturday
     for (let sessionsPerWeek = 1; sessionsPerWeek <= 7; sessionsPerWeek++) {
@@ -119,7 +119,7 @@ describe("calculateRequiredSlots per event type", () => {
     }
   });
 
-  it("class matrix mirrors subscription math", () => {
+  it("class matrix mirrors mentorship math", () => {
     const schedulingPeriodStartsAt = new Date("2026-06-21T00:00:00.000Z");
     const schedulingPeriodEndsAt = new Date("2026-07-18T23:59:59.000Z");
     for (let sessionsPerWeek = 1; sessionsPerWeek <= 7; sessionsPerWeek++) {
@@ -151,7 +151,7 @@ describe("calculateRequiredSlots per event type", () => {
     ).toBe(4 * 2);
   });
 
-  it("subscription without a scheduling period throws (no silent 4-weeks/month guess)", () => {
+  it("mentorship without a scheduling period throws (no silent 4-weeks/month guess)", () => {
     expect(() =>
       ScheduleCalculationService.calculateRequiredSlots("subscription", {
         sessionsPerWeek: 1,

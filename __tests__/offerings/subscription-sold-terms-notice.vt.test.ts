@@ -1,5 +1,5 @@
 /**
- * The subscription editor tells the author that a terms edit spares the plan's
+ * The mentorship editor tells the author that a terms edit spares the plan's
  * live clients: the loader asks the plan GET for them, and the count becomes
  * the Pricing section's description.
  */
@@ -37,7 +37,7 @@ it("puts the notice on the Pricing section only", () => {
   );
 });
 
-it("asks the plan GET for the live-client count when loading a subscription", () => {
+it("asks the plan GET for the live-client count when loading a mentorship", () => {
   const loader = fs.readFileSync(
     path.join(process.cwd(), "components/offerings/editor/load-offering.ts"),
     "utf8",

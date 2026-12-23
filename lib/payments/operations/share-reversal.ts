@@ -75,7 +75,7 @@ export async function reverseShares(
   // -----------------------------------------------------------------------
   // Step 6: ConsultantEarnings reversal.
   // -----------------------------------------------------------------------
-  // A subscription's rows are one tranche per cycle, and the refund
+  // A mentorship's rows are one tranche per cycle, and the refund
   // is the UNDELIVERED sessions, so the clawback (one proportion of the
   // summed share) is consumed newest-tranche-first rather than pro rata per
   // row. Rows with no ordinal keep the per-row proportion below; the ledger
@@ -143,7 +143,7 @@ export async function reverseShares(
         : null;
 
     // Decided from the earning and its payout alone: whoever funded the
-    // payment, a share already paid out is owed back by the consultant.
+    // payment, a share already paid out is owed back by the expert.
     accumulatePaidConsultantClawback(
       consultantClawbacks,
       earnings,
@@ -162,7 +162,7 @@ export async function reverseShares(
           organizationId: null,
           category: "PAYOUT",
           severity: "WARN",
-          message: `Consultant payout clawback initiated: ${claw.netAmountPaise} paise from payout ${consultantPayoutId}`,
+          message: `Expert payout clawback initiated: ${claw.netAmountPaise} paise from payout ${consultantPayoutId}`,
           context: {
             paymentId: payment.id,
             refundId: by.key,
@@ -182,7 +182,7 @@ export async function reverseShares(
   // -----------------------------------------------------------------------
   let organizationEarningsReversed = 0;
   // Only an organisation payout clawback writes the organisation's own audit
-  // row; a consultant clawback does not stand in for it.
+  // row; an expert clawback does not stand in for it.
   let orgClawbackAudited = false;
   // What each ORG row ACTUALLY absorbed, keyed by earning id — the org twin of
   // `appliedByEarning` above, for the identical reason.

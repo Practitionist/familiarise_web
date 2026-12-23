@@ -18,7 +18,7 @@ import {
 } from "@/lib/appointments/class-progress";
 
 /**
- * The consultant half of the manage-timings page. A class opens on its weekly
+ * The expert half of the manage-timings page. A class opens on its weekly
  * pattern scheduler (mobile-friendly, previews all N sessions); the week grid
  * stays one click away as the calendar view. A class with some sessions
  * scheduled opens on the grid, which keeps them and adds the missing ones. The grid owns its own submit

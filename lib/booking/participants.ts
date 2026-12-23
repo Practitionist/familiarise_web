@@ -65,7 +65,7 @@ export async function recordParticipants(
   } = {},
 ): Promise<void> {
   if (entries.length === 0) return;
-  // Dedupe on userId: a consultant booking their own slot as consultee is
+  // Dedupe on userId: an expert booking their own slot as learner is
   // rejected upstream, but the join accepts one user once and so must we.
   const seen = new Set<string>();
   // The hold this write starts: a new seat, a staff row taken over, or a released seat bought again.

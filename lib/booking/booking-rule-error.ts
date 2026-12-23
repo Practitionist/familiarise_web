@@ -210,7 +210,7 @@ export function assertPlanOnSale(
   }
 }
 
-/** A subscription approved without a successful payment: a plan is paid at purchase. */
+/** A mentorship approved without a successful payment: a plan is paid at purchase. */
 export function subscriptionUnpaidError(): BookingRuleError {
   return new BookingRuleError(
     "SUBSCRIPTION_UNPAID",

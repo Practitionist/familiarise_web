@@ -81,7 +81,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Interval: `${long.label} (${atomIsos(long).length} atoms)`,
     "Blocked Atom": `${blocker.start.toISOString()} (TTL ${BLOCKER_TTL_MS}ms)`,
     "Interval TTL": `${INTERVAL_TTL_MS}ms`,

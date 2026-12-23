@@ -14,7 +14,7 @@ export const SELLING_ORGANIZATION_WHERE = {
 } as const satisfies Prisma.OrganizationWhereInput;
 
 /**
- * Who may sell a product right now: any consultant owner, or an owning
+ * Who may sell a product right now: any expert owner, or an owning
  * organisation that is ACTIVE and hosts, while hosting organisations are enabled.
  */
 export function sellingOwnerWhere(): Prisma.DigitalProductWhereInput {

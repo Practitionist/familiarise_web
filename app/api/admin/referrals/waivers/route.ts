@@ -284,7 +284,7 @@ export const POST = withOpsAction(
       if (!body.consultantUserId) {
         throw new OpsRefusal(
           "MISSING_CONSULTANT",
-          "Consultant user ID, email, or profile ID is required.",
+          "Expert user ID, email, or profile ID is required.",
           400,
         );
       }
@@ -307,7 +307,7 @@ export const POST = withOpsAction(
       if (!profile) {
         throw new OpsRefusal(
           "CONSULTANT_NOT_FOUND",
-          "Target consultant profile not found.",
+          "Target expert profile not found.",
           404,
         );
       }
@@ -342,7 +342,7 @@ export const POST = withOpsAction(
         if (!matchesRole) {
           throw new OpsRefusal(
             "REFERRAL_CONSULTANT_MISMATCH",
-            "Target consultant does not match the referral party for the selected waiver reason.",
+            "Target expert does not match the referral party for the selected waiver reason.",
             400,
           );
         }

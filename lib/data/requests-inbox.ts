@@ -1,5 +1,5 @@
 /**
- * The ONE read behind the consultant Requests inbox: the RSC page seeds
+ * The ONE read behind the expert Requests inbox: the RSC page seeds
  * react-query with it, `/api/bookings/inbox` answers with it, and the Home
  * preview shows its first rows. Every row carries the input
  * `deriveBookingPresentation` (lib/dashboard/money-state.ts) reads, built the
@@ -7,8 +7,8 @@
  * Home and the detail page cannot disagree about a booking.
  *
  * Sources per type: consultation requests in PENDING and
- * APPROVED_PENDING_PAYMENT, subscription requests in PENDING (the needs-you
- * predicates), subscriptions whose
+ * APPROVED_PENDING_PAYMENT, mentorship requests in PENDING (the needs-you
+ * predicates), mentorships whose
  * live cycle is finished, trials in AWAITING_PAYMENT, and unpaid
  * direct checkouts still inside their pay window (listed, never counted).
  * Chips narrow the sources server-side. A time sort over one source pages in
@@ -130,7 +130,7 @@ const INBOX_APPOINTMENT_SELECT = {
     },
     organization: { select: { name: true } },
     // #1760 — the EXPIRED edge tells a lapsed pay link from an unanswered
-    // request. #1846 added the second arm: a consultant's withdraw-approval now
+    // request. #1846 added the second arm: an expert's withdraw-approval now
     // ends in CANCELLED rather than EXPIRED, so the `toStatus: "EXPIRED"` filter
     // alone would drop the edge that says WHO ended the booking. Added, not
     // substituted — the EXPIRED edge is still what proves a pay link lapsed, and
@@ -390,7 +390,7 @@ function namesOf(
 ): InboxRowInput["names"] {
   return {
     payer: requester?.user.name ?? "The attendee",
-    consultant: consultant?.user.name ?? "The consultant",
+    consultant: consultant?.user.name ?? "The expert",
   };
 }
 
@@ -402,7 +402,7 @@ function wrapperFacts(a: AppointmentRow | null, appointmentType: string) {
     payments: (a?.payments ?? []).map(toPaymentInput),
     refunds: (a?.payments ?? []).flatMap((p) => p.refunds),
     disputes: (a?.payments ?? []).flatMap((p) => p.disputes),
-    // The consultant is never the co-payer, so no child rows are theirs.
+    // The expert is never the co-payer, so no child rows are theirs.
     childPayments: [] as PaymentInput[],
     sponsorOrgName: (a?.payments ?? []).some(isSponsoredPayment)
       ? (a?.organization?.name ?? null)
@@ -805,7 +805,7 @@ function answerToday(holdMs: number, now: Date) {
  * expired) after its original time was claimed by another booking: its only
  * occurrences are still `RESCHEDULED`, no live confirmed session exists, and
  * no `PENDING_REVIEW` proposal remains open. Surface it in the Requests inbox
- * so the consultant can allocate a replacement slot.
+ * so the expert can allocate a replacement slot.
  */
 function strandedApprovedConsultationWhere(
   cp: string,

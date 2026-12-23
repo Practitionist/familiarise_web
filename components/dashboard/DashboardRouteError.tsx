@@ -2,7 +2,7 @@
 
 /**
  * Shared body for the app-router `error.tsx` boundaries of the dashboard
- * trees (organization / consultant / consultee).
+ * trees (organization / expert / learner).
  *
  * Next.js 15 requires a file-convention `error.tsx` per segment to catch
  * errors thrown during server rendering or from React Server Components —

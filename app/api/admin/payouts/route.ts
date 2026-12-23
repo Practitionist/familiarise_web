@@ -148,7 +148,7 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * POST /api/admin/payouts — mint a payout batch for the named consultants.
+ * POST /api/admin/payouts — mint a payout batch for the named experts.
  * ADMIN, step-up, a reason and an ops log row; a retry re-mints nothing,
  * because the first run already claimed every READY earning.
  */

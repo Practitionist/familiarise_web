@@ -70,8 +70,8 @@ export interface ListAppointmentsResult {
 /**
  * Build the Prisma `where` clause for the requested scope.
  *
- *   - `personal`: the user's B2C rows. Booked or attended (consultee side) when
- *     the booking carries no org tag; delivered (consultant side) when the plan
+ *   - `personal`: the user's B2C rows. Booked or attended (learner side) when
+ *     the booking carries no org tag; delivered (expert side) when the plan
  *     has no host org, whatever sponsor tag the booking carries.
  *   - `orgMember`: one member's rows within the org, split the same way: booked
  *     or attended when tagged to this org, delivered when this org hosts the plan.

@@ -164,11 +164,11 @@ function roleOf(
 /**
  * POST /api/appointments/[appointmentId]/reschedule
  *
- * Releases a consultation, a whole subscription, chosen subscription sessions
+ * Releases a consultation, a whole mentorship, chosen mentorship sessions
  * (`slotIds`) or a trial's one session, and opens the booking's one
  * reschedule request: with
- * `proposedSlots` it is a proposal (a consultee's may auto-confirm), without
- * them it is preference-only ("any time works") and the consultant places the
+ * `proposedSlots` it is a proposal (a learner's may auto-confirm), without
+ * them it is preference-only ("any time works") and the expert places the
  * time; a trial always names its one new window and moves once per side.
  * Either way the request expires back to the original time. Webinars
  * re-time and class sessions cancel + make-up instead. A 1:1 move from or to a
@@ -858,7 +858,7 @@ async function requestReschedule(
             const rescheduledHoldUntil = new Date(
               anchorMs + holdHours * 60 * 60 * 1000,
             );
-            // A subscription tranche keeps the date its delivered cycle stamped.
+            // A mentorship tranche keeps the date its delivered cycle stamped.
             const pendingEarningsWhere = {
               status: "PENDING" as const,
               holdUntilAt: { not: null, lt: rescheduledHoldUntil },
@@ -901,7 +901,7 @@ async function requestReschedule(
                 fromIn: [appointment.consultation.status],
               });
             } else if (appointment.mentorship) {
-              // #448 — a per-session reschedule leaves the subscription's
+              // #448 — a per-session reschedule leaves the mentorship's
               // status alone (the sessions carry RESCHEDULED); only a
               // whole-plan release re-enters PENDING.
               if (isPerSessionReschedule) {
@@ -1072,15 +1072,15 @@ async function requestReschedule(
       throw asOutOfTime(err, "reschedule");
     });
 
-    // A consultee's proposal that lands in published availability and finds both
+    // A learner's proposal that lands in published availability and finds both
     // calendars free needs no approval, so take it now. Deliberately AFTER the
     // transaction: validating inside it would pin a pooled connection through
     // the whole availability check, which is the shape #908 documents as having
     // 500'd with "Unable to start a transaction in the given time".
     //
     // Failure here is an ordinary outcome, not an error: a transient one leaves
-    // the proposal for the consultant to answer, and a refusal of the times
-    // themselves drops them so the consultant places the session instead.
+    // the proposal for the expert to answer, and a refusal of the times
+    // themselves drops them so the expert places the session instead.
     let autoConfirmed = false;
     let timesStillOffered = Boolean(result.rescheduleRequestId);
     // #FAMILIARISE_WEB-2W — the refusal reason used to be discarded, which
@@ -1186,7 +1186,7 @@ async function requestReschedule(
             }
           }
           // Someone took those times a moment ago: put the booking back and
-          // let the consultee pick again rather than leave a dead proposal.
+          // let the learner pick again rather than leave a dead proposal.
           if (!outcome.confirmed && autoConfirmTimesTaken(outcome.reason)) {
             const undone = await withdrawRescheduleRequest({
               rescheduleRequestId: result.rescheduleRequestId,
@@ -1416,7 +1416,7 @@ async function requestReschedule(
 
     // The outcomes read very differently to a user — you're moved, we've asked,
     // we could not place that time, or nothing was proposed — and the previous
-    // two-branch version answered "sent to the consultant" for every one of
+    // two-branch version answered "sent to the expert" for every one of
     // them, asserting a cause the server had just detected was something else.
     // The policy module owns the mapping so the code and the sentence cannot
     // disagree.
@@ -1436,7 +1436,7 @@ async function requestReschedule(
       // The stable half of the answer: a client branches on this and never on
       // the sentence beside it. The proposal's own status is not on the wire,
       // so before this there was nothing to branch on that could tell "waiting
-      // for the consultant" from "nothing is pending any more".
+      // for the expert" from "nothing is pending any more".
       outcome: outcome.code,
       message: outcome.message,
     });

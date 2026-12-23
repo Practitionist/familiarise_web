@@ -13,11 +13,11 @@ import {
 } from "./plan-content";
 
 export async function createClassPlans(consultants: UserWithProfiles[]) {
-  console.log(`Creating class plans for ${consultants.length} consultants...`);
+  console.log(`Creating class plans for ${consultants.length} experts...`);
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
     if (!consultant.expertProfile) {
-      console.warn(`Skipping consultant ${consultant.id} - no profile found`);
+      console.warn(`Skipping expert ${consultant.id} - no profile found`);
       continue;
     }
     try {
@@ -178,12 +178,12 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
       ]);
     } catch (error) {
       console.error(
-        `Failed to create class plans for consultant ${consultant.id}:`,
+        `Failed to create class plans for expert ${consultant.id}:`,
         error,
       );
     }
     if ((i + 1) % 10 === 0 || i === consultants.length - 1) {
-      console.log(`Created class plans for ${i + 1} consultants`);
+      console.log(`Created class plans for ${i + 1} experts`);
     }
   }
 }

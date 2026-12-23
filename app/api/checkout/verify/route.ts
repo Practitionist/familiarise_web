@@ -126,7 +126,7 @@ async function deriveBookingState(
       childPayments: [],
       sponsorOrgName: null,
       holdExpiresAt: null,
-      names: { payer: "you", consultant: "the consultant" },
+      names: { payer: "you", consultant: "the expert" },
     },
     "LEARNER",
     { viewerZone },

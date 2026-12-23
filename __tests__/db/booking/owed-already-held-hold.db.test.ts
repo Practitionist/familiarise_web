@@ -1,7 +1,7 @@
 /**
  * A door whose refund another door's owed refund already holds (first writer
  * wins) adds no marker; on real Postgres it records one needs-human event and
- * holds the payment's unpaid earnings, consultant and host organisation, under
+ * holds the payment's unpaid earnings, expert and host organisation, under
  * an OPERATOR hold keyed on that event, in the door's own transaction. A replay
  * adds neither a second event nor a second hold. The payment stays on the
  * needs-human list, with the amount to refund by hand, until it is paid and an
@@ -410,7 +410,7 @@ describe("a door whose refund another door's owed refund holds", () => {
     const actual = jest.requireActual(
       "../../../lib/payments/payouts/earnings-holds",
     ) as typeof import("../../../lib/payments/payouts/earnings-holds");
-    // The consultant rail holds its row; the org rail's row keeps moving.
+    // The expert rail holds its row; the org rail's row keeps moving.
     place
       .mockImplementationOnce(actual.placeEarningsHolds)
       .mockImplementationOnce(

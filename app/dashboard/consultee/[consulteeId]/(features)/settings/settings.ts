@@ -1,5 +1,5 @@
 /**
- * The consultee Settings hub's sections (#1527 §14): one URL each under
+ * The learner Settings hub's sections (#1527 §14): one URL each under
  * `/settings/<slug>`, grouped the way the shared SettingsLayout shows them.
  * Directive-free so the server redirect page and the client layout share it.
  */

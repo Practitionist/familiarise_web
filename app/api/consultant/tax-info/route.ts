@@ -1,6 +1,6 @@
 /**
- * Consultant Tax Info API
- * Manage PAN, GSTIN, and other tax-related info for consultants
+ * Expert Tax Info API
+ * Manage PAN, GSTIN, and other tax-related info for experts
  */
 
 import { reportSentryError } from "@/lib/observability/report";
@@ -23,7 +23,7 @@ import {
 
 /**
  * GET /api/consultant/tax-info
- * Get the authenticated consultant's tax info
+ * Get the authenticated expert's tax info
  */
 // S3776 — PAN encryption extracted so PUT stays under the complexity budget.
 function buildPanFields(
@@ -137,7 +137,7 @@ export async function GET() {
 
     if (!expertProfile) {
       return NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       );
     }
@@ -172,7 +172,7 @@ export async function GET() {
 
 /**
  * PUT /api/consultant/tax-info
- * Create or update the authenticated consultant's tax info
+ * Create or update the authenticated expert's tax info
  */
 export async function PUT(req: NextRequest) {
   try {

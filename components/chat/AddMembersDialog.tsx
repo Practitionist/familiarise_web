@@ -67,7 +67,7 @@ export const AddMembersDialog = ({
    * `hooks/scheduling/useCalendarData.ts`.
    *
    * Unlike ChannelSearch there is deliberately NO minimum-length guard. An
-   * empty term is a real query here — it lists everyone the consultant may add
+   * empty term is a real query here — it lists everyone the expert may add
    * — and gating it would leave the dialog blank until you typed.
    */
   const requestIdRef = useRef(0);
@@ -105,7 +105,7 @@ export const AddMembersDialog = ({
         );
 
         if (!response.ok) {
-          throw new Error("Failed to search consultees");
+          throw new Error("Failed to search learners");
         }
 
         const data = await response.json();
@@ -117,10 +117,10 @@ export const AddMembersDialog = ({
         if (error instanceof DOMException && error.name === "AbortError")
           return;
         if (requestId !== requestIdRef.current) return;
-        console.error("Error searching consultees:", error);
+        console.error("Error searching learners:", error);
         toast({
           title: "Couldn't search learners",
-          description: "Failed to search consultees",
+          description: "Failed to search learners",
           variant: "destructive",
         });
       } finally {
@@ -226,7 +226,7 @@ export const AddMembersDialog = ({
             Add Members
           </ResponsiveModalTitle>
           <ResponsiveModalDescription>
-            Search and select consultees to add to this channel.
+            Search and select learners to add to this channel.
           </ResponsiveModalDescription>
         </ResponsiveModalHeader>
 
@@ -280,8 +280,8 @@ export const AddMembersDialog = ({
           ) : consultees.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground text-sm">
               {hasSearched
-                ? "No consultees found. Try a different search term."
-                : "Type to search for consultees"}
+                ? "No learners found. Try a different search term."
+                : "Type to search for learners"}
             </div>
           ) : (
             <div className="divide-y">

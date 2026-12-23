@@ -62,7 +62,7 @@ export interface OrgActorDetailProps {
     paid?: boolean;
     /** Sessions parked for ops. */
     parkedSessions?: number;
-    /** A subscription's plan end has passed. */
+    /** A mentorship's plan end has passed. */
     planEnded?: boolean;
     reschedule?: OpenRescheduleInput | null;
     expertName: string | null;

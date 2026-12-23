@@ -99,7 +99,7 @@ function GroupTile({
 export function CategoriesSection({
   consultantsByDomain,
 }: Readonly<{
-  /** Verified consultant counts keyed by lowercased domain name. */
+  /** Verified expert counts keyed by lowercased domain name. */
   consultantsByDomain: Record<string, number>;
 }>) {
   // A tile shows while any of its domains has verified experts, and lists only those domains.

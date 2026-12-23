@@ -96,7 +96,7 @@ describe("scopeAppointmentDetail", () => {
 
   it("leaves a 1:1 booking whole for its attendee, whoever paid", () => {
     // A sponsored consultation: the Payment's userId is the org admin's, and
-    // the attending consultee must still see the booking's payment.
+    // the attending learner must still see the booking's payment.
     const consultation = {
       appointment: {
         id: "appt-1to1",

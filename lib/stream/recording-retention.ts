@@ -145,7 +145,7 @@ function platformDeadline(input: RetentionInput): Date | null {
 }
 
 /**
- * When a recording is deleted, or null while its subscription or class still
+ * When a recording is deleted, or null while its mentorship or class still
  * runs; an org cap can only shorten the platform schedule.
  */
 export function recordingRetentionDeadline(input: RetentionInput): Date | null {
@@ -175,7 +175,7 @@ const endOf = (sub: SubscriptionEnd): Date => {
     : planEnd;
 };
 
-/** A renewal continues the subscription, so its end is the last renewal's end. */
+/** A renewal continues the mentorship, so its end is the last renewal's end. */
 async function subscriptionChainEnd(
   start: SubscriptionEnd,
   deadline = Infinity,
@@ -251,7 +251,7 @@ type Candidate = Prisma.RecordingGetPayload<{
   select: typeof candidateSelect;
 }>;
 
-/** Recordings of one subscription share its renewal chain, so a page walks each chain once. */
+/** Recordings of one mentorship share its renewal chain, so a page walks each chain once. */
 function cachedChainEnd(
   start: SubscriptionEnd,
   cache: Map<string, Promise<Date>>,
@@ -329,7 +329,7 @@ type RetentionOccurrence = Prisma.AppointmentOccurrenceGetPayload<{
 
 /**
  * When a recording of this session, recorded at its start, would be deleted
- * (null: not while the subscription or class runs). Reads the renewal chain on `db`.
+ * (null: not while the mentorship or class runs). Reads the renewal chain on `db`.
  */
 export async function sessionRetentionDeadline(
   db: PrismaLike,
@@ -702,7 +702,7 @@ async function warnExpiringRecordings(
   }
 }
 
-/** A persistent ID bound rotates past active subscriptions and failed rows. */
+/** A persistent ID bound rotates past active mentorships and failed rows. */
 async function findDueRecordings(
   now: Date,
   limit: number,

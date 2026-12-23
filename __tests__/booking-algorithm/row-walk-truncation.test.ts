@@ -118,7 +118,7 @@ const truncationWarnings = () =>
   );
 
 describe("#1194 — the candidate-start ceiling is no longer silent", () => {
-  it("warns, with consultant and event ids, when the cap ends the walk", async () => {
+  it("warns, with expert and event ids, when the cap ends the walk", async () => {
     // A 26-hour weekly row: the walk consumes its 50 starts and the 51st is
     // still inside the row, so the ceiling — not the row — ended it.
     mockTx.consultation.findUnique.mockResolvedValue(

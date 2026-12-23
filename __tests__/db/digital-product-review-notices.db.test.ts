@@ -134,7 +134,7 @@ beforeEach(() => {
 });
 
 describe("a new review rings its seller", () => {
-  it("stages one bell to the consultant, in the review's transaction", async () => {
+  it("stages one bell to the expert, in the review's transaction", async () => {
     const { host, product, buyer } = await consultantProductWithBuyer();
     await prisma.user.update({
       where: { id: buyer.userId },

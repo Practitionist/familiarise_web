@@ -34,7 +34,7 @@ export const consultationMetadataSchema = baseMetadataSchema.extend({
 });
 
 /**
- * Subscription metadata schema
+ * Mentorship metadata schema
  * Requires planId and either direct slots OR scheduling period
  */
 export const subscriptionMetadataSchema = baseMetadataSchema
@@ -81,9 +81,9 @@ export const classMetadataSchema = baseMetadataSchema.extend({
  * Trial metadata schema
  *
  * A paid trial's appointment already exists when the intent is created (the
- * consultant accepted and the slot is held), so `trialId` is what the handler
+ * expert accepted and the slot is held), so `trialId` is what the handler
  * needs to move the session out of AWAITING_PAYMENT. `planId` is the parent
- * subscription plan the trial belongs to.
+ * mentorship plan the trial belongs to.
  *
  * Without this arm the switch below threw "Unsupported appointment type", which
  * routes to CRITICAL_PAYMENT_WITHOUT_APPOINTMENT — the learner charged and the
@@ -135,7 +135,7 @@ export function normalizeLegacySlotKeys(
 export function validateWebhookMetadata(rawMetadata: Record<string, string>) {
   // #1462 — an empty-string note is an ABSENT field, not a present one. The
   // optional datetime fields above accept a missing key and reject `""`, so a
-  // scheduling-period subscription whose order was minted with
+  // scheduling-period mentorship whose order was minted with
   // `startsAt: ""` failed validation on every capture and stranded the sale as
   // REQUIRES_MANUAL_RECOVERY. The builder no longer emits those keys, but
   // gateway notes are persisted external data and a Razorpay order never

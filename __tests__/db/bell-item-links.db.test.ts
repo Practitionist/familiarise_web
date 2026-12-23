@@ -123,7 +123,7 @@ describe("a booking bell's link on an organisation-funded booking", () => {
     );
     expect(await landing(learner.userId, appointmentId)).toBe(orgView);
     expect(await landing(owner.userId, appointmentId)).toBe(orgView);
-    // Not a party and no longer a member: the consultee page's party check refuses it.
+    // Not a party and no longer a member: the learner page's party check refuses it.
     expect(await landing(removed.userId, appointmentId)).toBe(
       `/dashboard/consultee/${removed.learnerProfileId}/appointments/${appointmentId}`,
     );
@@ -178,7 +178,7 @@ describe("a booking bell's link for the plan's team", () => {
     expect(await landing(moderator.userId, appointmentId)).toBe(
       hosted(moderator.expertProfileId),
     );
-    // The same URL shape, but the consultant page admits only the plan's
+    // The same URL shape, but the expert page admits only the plan's
     // owner and ACCEPTED collaborators, so it answers 404.
     expect(await readGoParticipation(gone.userId, appointmentId)).toMatchObject(
       { asConsultant: false, asConsultee: false },

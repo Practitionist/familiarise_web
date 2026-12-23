@@ -113,7 +113,7 @@ const reads: Case[] = [
     () => webinarDetail(req("/x"), params("webinarId")),
   ],
   [
-    "subscription detail",
+    "mentorship detail",
     expert,
     "mentorship",
     "findUniqueOrThrow",

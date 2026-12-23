@@ -1,4 +1,4 @@
-# Consultee Specialized - Career Switchers
+# Learner Specialized - Career Switchers
 
 ## Target: Professionals making career transitions
 
@@ -25,7 +25,7 @@ Thinking about a career change? You're probably:
 
 **Here's what you really need:** Someone who's made the exact transition you're considering.
 
-I'm launching **Familiarise** — a platform where you can connect with consultants who've successfully switched careers and can guide you through the process.
+I'm launching **Familiarise** — a platform where you can connect with experts who've successfully switched careers and can guide you through the process.
 
 **How it helps:**
 
@@ -40,7 +40,7 @@ I'm launching **Familiarise** — a platform where you can connect with consulta
 **Why this works better than generic advice:**
 
 Generic article: "10 steps to change careers"
-Familiarise consultant: "Here's exactly how I went from accountant to UX designer in 8 months, including the 3 mistakes I made and how you can avoid them."
+Familiarise expert: "Here's exactly how I went from accountant to UX designer in 8 months, including the 3 mistakes I made and how you can avoid them."
 
 **The launch offer:** We're giving free early access to our first users. We're actively improving the platform (especially our booking flow), but you'll get direct access to experts at a fraction of what traditional career coaching costs.
 

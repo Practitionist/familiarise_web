@@ -54,9 +54,9 @@ export async function GET(
   const since30d = new Date(Date.now() - 30 * 24 * 3_600_000);
 
   // #1554 / #1550 — per-call ratings only, and grouped in the database by the
-  // consultant column the feedback row now carries: no row leaves Postgres. The
+  // expert column the feedback row now carries: no row leaves Postgres. The
   // group key includes the rater because the floors are counted in PEOPLE, so
-  // each (consultant, rater) pair comes back once with its count and sum.
+  // each (expert, rater) pair comes back once with its count and sum.
   const attendeeRatings = orgQualitySignalWhere(orgId, "occurrence");
   const grouped = (where: Prisma.AppointmentFeedbackWhereInput) =>
     prisma.appointmentFeedback.groupBy({
@@ -96,7 +96,7 @@ export async function GET(
   const round1 = (n: number) => Math.round(n * 10) / 10;
 
   /** Respondents are PEOPLE, never rows. Feedback is one row per CALL, so a single
-   *  member rating three sessions of one subscription would clear a row-counted
+   *  member rating three sessions of one mentorship would clear a row-counted
    *  floor alone — and the "average" handed back would be their own rating. */
   const summarise = (pairs: Pair[]) => {
     const raters = new Set(pairs.map((p) => p.userId));
@@ -113,7 +113,7 @@ export async function GET(
   const overall = summarise(allTime);
   const last30 = summarise(recent);
 
-  // Per consultant. Rows whose call carries no consultant (a group plan with no
+  // Per expert. Rows whose call carries no expert (a group plan with no
   // named expert) form their own cohort under a sentinel key: never a line in
   // the breakdown, but in the suppression arithmetic, because they are exactly
   // what "total minus the published lines" would otherwise isolate.
@@ -206,7 +206,7 @@ export async function GET(
       /** The floor itself, so the UI can say "needs 5 responses" rather than
        *  rendering an unexplained blank. */
       minRespondents: ORG_QUALITY_MIN_RESPONDENTS,
-      /** Per consultant, already floored and secondarily suppressed. */
+      /** Per expert, already floored and secondarily suppressed. */
       byConsultant: published.map((c) => ({
         expertProfileId: c.expertProfileId,
         name: c.name,

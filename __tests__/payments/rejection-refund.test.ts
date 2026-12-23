@@ -7,7 +7,7 @@
  *
  * Direct checkout captures BEFORE the request row exists — `createConsultation`
  * / `createSubscription` land it `PENDING` with a `SUCCEEDED` payment already
- * attached. `REJECTED` is legally reachable from `PENDING`, so a consultant
+ * attached. `REJECTED` is legally reachable from `PENDING`, so an expert
  * declining a direct-checkout booking left the buyer paid-up with nothing, and
  * with no way out: `REJECTED` is not in `CANCELLABLE_FROM`, so the cancel route
  * 409s and the money simply stayed captured.
@@ -18,7 +18,7 @@
  *  - the whole booking's payment is found, not just one appointment's
  *  - an unpaid request mints no refund at all
  *  - the refund never throws — the rejection has already committed
- *  - ONLY the consultant can trigger it (see the security case below)
+ *  - ONLY the expert can trigger it (see the security case below)
  */
 
 const mockResolveContext = jest.fn();
@@ -272,7 +272,7 @@ describe("refundRejectedRequest", () => {
   });
 
   it("ignores the clock — a rejection is never time-tiered", async () => {
-    // The session is an hour out, where a consultee cancelling gets nothing.
+    // The session is an hour out, where a learner cancelling gets nothing.
     mockResolveContext.mockResolvedValue({
       ...PAID,
       hoursUntilNextSession: 1,

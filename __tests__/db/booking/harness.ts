@@ -66,7 +66,7 @@ type HoldShape = {
 };
 
 /**
- * One consultation (or subscription) with one occurrence on the host's
+ * One consultation (or mentorship) with one occurrence on the host's
  * calendar, both parties seated, and an optional payment.
  */
 export async function seedOneToOne(
@@ -101,7 +101,7 @@ export async function seedOneToOne(
   } else {
     const plan = await prisma.mentorshipPlan.create({
       data: {
-        title: "Database tier subscription",
+        title: "Database tier mentorship",
         pricePaise: price,
         expertProfileId: host.expertProfileId,
       },
@@ -205,7 +205,7 @@ export async function seedOneToOne(
 }
 
 /**
- * A paid subscription (by default 2 sessions a week for a month) whose first
+ * A paid mentorship (by default 2 sessions a week for a month) whose first
  * cycle is not placed yet: the plan, the wrapper with both participants, and
  * a captured card payment.
  */
@@ -223,7 +223,7 @@ export async function seedPaidSubscription(
   const price = BigInt(400_000);
   const plan = await prisma.mentorshipPlan.create({
     data: {
-      title: "Database tier subscription",
+      title: "Database tier mentorship",
       pricePaise: price,
       expertProfileId: host.expertProfileId,
       sessionsPerWeek,

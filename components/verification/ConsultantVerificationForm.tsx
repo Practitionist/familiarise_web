@@ -128,7 +128,7 @@ export default function ConsultantVerificationForm({
           Profile Verification
         </AlertTitle>
         <AlertDescription className="text-muted-foreground">
-          To maintain the quality of our platform, we verify all consultant
+          To maintain the quality of our platform, we verify all expert
           profiles. Your LinkedIn profile and at least one supporting document
           (certification, degree, license, or ID) are required.
         </AlertDescription>
@@ -224,7 +224,7 @@ export default function ConsultantVerificationForm({
             complete
           </li>
           <li>
-            Once verified, your profile will be visible in the consultant
+            Once verified, your profile will be visible in the expert
             directory
           </li>
         </ol>

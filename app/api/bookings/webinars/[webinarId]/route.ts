@@ -112,7 +112,7 @@ export async function PUT(
       );
     }
 
-    // Only the owning consultant or ADMIN/STAFF can update a webinar instance
+    // Only the owning expert or ADMIN/STAFF can update a webinar instance
     const webinarData = await prisma.webinar.update({
       where: {
         id: webinarId,
@@ -178,7 +178,7 @@ export async function DELETE(
   try {
     const { webinarId } = await params;
 
-    // Only the owning consultant or ADMIN/STAFF may delete an instance. The
+    // Only the owning expert or ADMIN/STAFF may delete an instance. The
     // same filter scopes the read and the delete, so a foreign id is a 404
     // rather than an existence oracle.
     const owned = {

@@ -66,7 +66,7 @@ export interface GuardedMembership {
 
 type MembershipReader = Pick<Tx, "orgMembership">;
 
-/** The membership that makes a consultant an active expert of an organisation. */
+/** The membership that makes an expert an active expert of an organisation. */
 const activeExpertMembership = (consultantProfileId: string) =>
   ({
     expertProfileId: consultantProfileId,
@@ -75,7 +75,7 @@ const activeExpertMembership = (consultantProfileId: string) =>
   }) satisfies Prisma.OrgMembershipWhereInput;
 
 /**
- * A consultant delivers, or edits, an organisation's plan only while an ACTIVE
+ * An expert delivers, or edits, an organisation's plan only while an ACTIVE
  * member of that organisation with the EXPERT persona.
  */
 export function activeOrgExpertWhere(
@@ -86,7 +86,7 @@ export function activeOrgExpertWhere(
 }
 
 /**
- * The webinar or class plans a consultant manages as their named expert: a
+ * The webinar or class plans an expert manages as their named expert: a
  * personal plan, or an organisation's plan while an active expert member of it.
  */
 export function managedAsNamedExpertWhere(consultantProfileId: string) {

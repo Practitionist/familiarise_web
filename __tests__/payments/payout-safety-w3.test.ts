@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Payout safety pins: one consultant's mint failure leaves the batch running,
+ * Payout safety pins: one expert's mint failure leaves the batch running,
  * a gateway completion of a locally FAILED payout re-attaches or claws back,
  * a reversed payout voids the clawbacks raised on it, a changed default
  * account cools off, and live RazorpayX calls leave only through the proxy.
@@ -117,7 +117,7 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
-it("FIN-18: a consultant whose mint throws is reported once and the batch moves on", async () => {
+it("FIN-18: an expert whose mint throws is reported once and the batch moves on", async () => {
   db.expertEarnings.groupBy.mockResolvedValue([
     { expertProfileId: "cp_a" },
     { expertProfileId: "cp_b" },

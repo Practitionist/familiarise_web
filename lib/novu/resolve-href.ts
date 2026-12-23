@@ -20,7 +20,7 @@ import { goHref } from "@/lib/dashboard/go";
  *     the LEARNER who attended and the EXPERT who delivered both reach the same
  *     `/dashboard/organization/<id>/…` page.
  *   - B2C work → `/dashboard/go/auto/<surface>` (#1527). Deliberately NOT a
- *     guessed personal route: the consultant and the consultee have different
+ *     guessed personal route: the expert and the learner have different
  *     dashboards, and the go resolver picks each viewer's own side of the
  *     surface. A bare `/dashboard` only reached the viewer's role home, so a
  *     dual-role user landed on the wrong side.

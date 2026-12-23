@@ -172,7 +172,7 @@ function downloadFyEarningsCsv(data: EarningsResponse) {
     "Attribution / Filing Status",
     "Gross Amount (INR)",
     "Platform Fee (INR)",
-    "Net Consultant Share (INR)",
+    "Net Expert Share (INR)",
     "FY Cumulative Credited (INR)",
     "TDS Deducted (INR)",
     "TDS Rate (%)",

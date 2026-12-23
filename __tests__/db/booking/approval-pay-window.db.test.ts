@@ -282,7 +282,7 @@ describe("unpaid approval pay window", () => {
     );
   }, 30_000);
 
-  it("the consultee's notice for a capture after the session started commits with the capture, even when the refund throws", async () => {
+  it("the learner's notice for a capture after the session started commits with the capture, even when the refund throws", async () => {
     const host = await seedHost();
     const consultee = await seedConsultee();
     const startsAt = new Date(Date.now() - 30 * MIN);

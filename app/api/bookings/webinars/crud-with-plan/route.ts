@@ -89,7 +89,7 @@ import {
 /**
  * Nested include for "what is the current live run?".
  *
- * Ordering by `startsAt` alone is not enough: the consultee reschedule route
+ * Ordering by `startsAt` alone is not enough: the learner reschedule route
  * leaves replaced atoms in place as `RESCHEDULED`, so `[0]` becomes the *old*
  * earlier dead row. Duration-only planner edits then rewrote the live run back
  * onto the cancelled time. Filter at the query (and again with `isDeadOccurrence`
@@ -120,7 +120,7 @@ const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
   topics: true,
   scheduledAt: true,
 }).extend({
-  expertProfileId: z.string().min(1, "Consultant profile ID is required"),
+  expertProfileId: z.string().min(1, "Expert profile ID is required"),
   // An organisation's catalog manager creates the plan for the organisation.
   organizationId: z.string().min(1).optional(),
   // #1780 row 2 — the plan's free-cancellation window (24–168 h).
@@ -172,7 +172,7 @@ export async function POST(request: NextRequest) {
       JSON.stringify(body, null, 2),
     );
 
-    // Verification check - consultant must be verified to create webinars
+    // Verification check - expert must be verified to create webinars
     if (body.expertProfileId) {
       const verification = await checkConsultantVerification(
         body.expertProfileId,
@@ -440,7 +440,7 @@ export async function POST(request: NextRequest) {
               });
 
               // #1554 — the roster is AppointmentParticipant; the planner seats the
-              // consultant on the wrapper exactly as the allocator does, or the
+              // expert on the wrapper exactly as the allocator does, or the
               // reconcile sweep reads every planner-scheduled webinar as drift.
               if (webinar.appointment) {
                 await recordParticipants(
@@ -1128,7 +1128,7 @@ export async function PATCH(request: NextRequest) {
                     }
 
                     // Prefer the PATCH-requested owner when transferring the plan so
-                    // rewritten atoms land on the new consultant's calendar (and
+                    // rewritten atoms land on the new expert's calendar (and
                     // occurrence_no_confirmed_overlap protects the right profile).
                     const ownerProfileId =
                       consultantProfileId ?? existingPlan.expertProfileId;
@@ -1274,7 +1274,7 @@ export async function PATCH(request: NextRequest) {
                           },
                           select: { id: true },
                         });
-                        // #1554 — seat the (possibly transferred) owner as CONSULTANT.
+                        // #1554 — seat the (possibly transferred) owner as EXPERT.
                         const owner = await tx.expertProfile.findUnique({
                           where: { id: ownerProfileId },
                           select: { userId: true },

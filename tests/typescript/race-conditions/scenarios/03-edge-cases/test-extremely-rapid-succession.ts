@@ -54,7 +54,7 @@ async function runTest() {
     Category: config.category,
     "Rapid Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Timing: "<10ms gaps between requests",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });

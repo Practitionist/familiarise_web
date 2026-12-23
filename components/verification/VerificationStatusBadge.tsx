@@ -137,7 +137,7 @@ export function VerifiedBadge({
           </div>
         </TooltipTrigger>
         <TooltipContent>
-          <p>Verified Consultant</p>
+          <p>Verified Expert</p>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

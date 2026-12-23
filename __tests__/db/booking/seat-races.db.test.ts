@@ -231,7 +231,7 @@ describe("seat checkout", () => {
   }, 240_000);
 });
 
-/** Seats a consultee occupies on the event, live payment or not. */
+/** Seats a learner occupies on the event, live payment or not. */
 async function heldOrConfirmedSeats(appointmentId: string): Promise<number> {
   return prisma.appointmentParticipant.count({
     where: {

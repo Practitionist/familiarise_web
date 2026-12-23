@@ -1,6 +1,6 @@
 /**
  * After an availability write, which upcoming sessions now sit outside the
- * consultant's published hours? Availability is an offer for NEW bookings; a
+ * expert's published hours? Availability is an offer for NEW bookings; a
  * SCHEDULED occurrence is a materialized contract that keeps its time
  * (Calendly / Cal.com semantics). So a shrink is allowed, and this is the
  * notice that travels with it — never a refusal. See
@@ -58,7 +58,7 @@ export const NONE_UNCOVERED: UncoveredUpcoming = {
   sessions: [],
 };
 
-/** Bounded scan: a consultant with more upcoming sessions than this is told about the first ones. */
+/** Bounded scan: an expert with more upcoming sessions than this is told about the first ones. */
 const SCAN_LIMIT = 500;
 
 export async function findUncoveredUpcoming(
@@ -238,7 +238,7 @@ export async function settleAvailabilityWrite(
     select: {
       scheduleType: true,
       // No `deletedAt` filter: availability rows are removed by `deleteMany`
-      // (see the consultant delete door), never tombstoned, so the filter could
+      // (see the expert delete door), never tombstoned, so the filter could
       // only ever hide nothing — and the columns no longer exist.
       availabilityWindowsWeekly: { select: WEEKLY_COVERAGE_SELECT },
       availabilityWindowsCustom: {

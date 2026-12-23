@@ -1,12 +1,12 @@
 /**
  * Release Earnings Script
  *
- * Releases both consultant AND host-organization earnings from their hold
+ * Releases both expert AND host-organization earnings from their hold
  * period to READY status. Earnings are held for a period after payment so a
  * refund or dispute lands before the money is payable.
  *
  * Both arms run in one pass, so a host organisation's retained share reaches
- * READY for `createOrgPayoutBatch` like a consultant's.
+ * READY for `createOrgPayoutBatch` like an expert's.
  *
  * Registered as `release-earnings` in lib/cron/cleanup-registry.ts and run by
  * the ticker every 15 minutes (`TARGET_EVERY_MINUTES` in lib/cron/schedule.ts).
@@ -38,7 +38,7 @@ import { stageEarningsAvailableNotices } from "@/lib/payments/payouts/earnings-a
  */
 export interface ReleaseResult {
   success: boolean;
-  /** Consultant earnings moved PENDING → READY. Unchanged in meaning (#1471). */
+  /** Expert earnings moved PENDING → READY. Unchanged in meaning (#1471). */
   releasedCount: number;
   /**
    * #1471 — host-organization earnings moved PENDING → READY. A separate
@@ -57,7 +57,7 @@ export interface ReleaseEarningsOptions {
    *
    * #1471 — the cap applies to EACH table independently, matching the #1390
    * decision for the ticker: a run bounded at 200 may release up to 200
-   * consultant rows and up to 200 organization rows. */
+   * expert rows and up to 200 organization rows. */
   limit?: number;
 }
 
@@ -118,7 +118,7 @@ const EVERY_SESSION_DELIVERED = {
 /**
  * The release gates that do not depend on delivery: no money owed back, and no
  * session owing a make-up, parked for a human or carrying an unconfirmed
- * learner-absent verdict. A subscription's misses do not hold it
+ * learner-absent verdict. A mentorship's misses do not hold it
  * (`EARNINGS_HOLDING_MISS`).
  */
 const RELEASE_GATES_BESIDE_DELIVERY = {
@@ -149,7 +149,7 @@ export const RELEASABLE_PAYMENT = {
 } satisfies Prisma.PaymentWhereInput;
 
 /**
- * The gate on one consultant earning. A plan tranche is dated only when its
+ * The gate on one expert earning. A plan tranche is dated only when its
  * cycle is delivered and loses the date when a void un-delivers it, so a dated
  * tranche does not wait for the plan's later sessions; every other gate holds
  * it. Any other earning waits for every live session of its booking.
@@ -204,7 +204,7 @@ export function clearOfIncidents(incidents: IncidentWindow[]): {
   };
 }
 
-/** Consultant earnings past their hold; shared by the read, the claim and, without incidents, the ticker's idle probe. */
+/** Expert earnings past their hold; shared by the read, the claim and, without incidents, the ticker's idle probe. */
 function releasableEarningsWhere(
   now: Date,
   incidents: IncidentWindow[],
@@ -333,13 +333,13 @@ async function releaseEarningsFromHoldUnlocked(
     );
 
     console.log(
-      `📊 Found ${earningsToRelease.length} consultant earnings ready for release`,
+      `📊 Found ${earningsToRelease.length} expert earnings ready for release`,
     );
     result.releasedCount = releasedCount;
 
     for (const earning of earningsToRelease) {
       console.log(
-        `✅ Released consultant earning ${earning.id}: ₹${(earning.expertSharePaise / 100).toFixed(2)} for ${earning.expertProfile.user.name || "Unknown"}`,
+        `✅ Released expert earning ${earning.id}: ₹${(earning.expertSharePaise / 100).toFixed(2)} for ${earning.expertProfile.user.name || "Unknown"}`,
       );
     }
 
@@ -407,9 +407,9 @@ async function releaseEarningsFromHoldUnlocked(
 
     // Summary
     console.log(`\n📈 Release Summary:`);
-    console.log(`   ✅ Released: ${result.releasedCount} consultant earnings`);
+    console.log(`   ✅ Released: ${result.releasedCount} expert earnings`);
     console.log(
-      `   💰 Consultant total: ₹${(earningsToRelease.reduce((sum, e) => sum + e.expertSharePaise, 0) / 100).toFixed(2)}`,
+      `   💰 Expert total: ₹${(earningsToRelease.reduce((sum, e) => sum + e.expertSharePaise, 0) / 100).toFixed(2)}`,
     );
     console.log(
       `   ✅ Released: ${result.organizationEarningsReleased} organization earnings`,

@@ -204,7 +204,7 @@ export function useConsultationCheckout(
       }
       const data = await planRes.json();
       if (!data.data.expertProfile?.user) {
-        throw new Error("Consultant details not found");
+        throw new Error("Expert details not found");
       }
 
       let slot: Record<string, unknown> | null = null;

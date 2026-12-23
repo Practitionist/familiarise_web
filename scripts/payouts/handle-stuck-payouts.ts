@@ -837,7 +837,7 @@ async function reconcileStuckOrgPayout(
       return;
     }
     if (ref.kind === "none") {
-      // The same retry in place, ceiling and key window as the consultant rail.
+      // The same retry in place, ceiling and key window as the expert rail.
       const retry = await retryStagedOrgPayout(payout.id, {
         deadlineAt: runEndsAt,
         signal,

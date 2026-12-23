@@ -5,7 +5,7 @@
 /**
  * #997 Phases 2-3 — server-computed calendar status grid.
  *
- * Covers the PURE aggregation helpers extracted for the consultant
+ * Covers the PURE aggregation helpers extracted for the expert
  * Allocate-Slots calendar's server-side move:
  *
  *  - buildOverlapMetaIndex / overlapMetaCandidatesFor / extractOverlapTitleAndParticipant
@@ -50,7 +50,7 @@ describe("extractOverlapTitleAndParticipant", () => {
     expect(result).toEqual({ title: "Career Coaching", with: "Jane Doe" });
   });
 
-  it("extracts subscription title + requester name", () => {
+  it("extracts mentorship title + requester name", () => {
     const result = extractOverlapTitleAndParticipant({
       id: "a2",
       appointmentType: "MENTORSHIP",

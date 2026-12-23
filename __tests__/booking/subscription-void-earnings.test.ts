@@ -3,7 +3,7 @@
  */
 
 /**
- * A subscription's voids never hold its earnings: the plan's earnings release
+ * A mentorship's voids never hold its earnings: the plan's earnings release
  * per delivered tranche, and the money a void is owed is settled at plan end
  * or by the cancel quote, so an unsettled void holds the plan's completion
  * instead. Consultation, class and webinar misses still hold their earnings.
@@ -23,8 +23,8 @@ import { RELEASABLE_PAYMENT } from "@/scripts/earnings/release-earnings";
 import { setSessionOutcome } from "@/lib/backoffice/session-outcomes";
 import type { Tx } from "@/lib/prisma";
 
-describe("subscription misses do not hold earnings", () => {
-  it("the earnings-holding miss is an unsettled miss off a subscription", () => {
+describe("mentorship misses do not hold earnings", () => {
+  it("the earnings-holding miss is an unsettled miss off a mentorship", () => {
     expect(EARNINGS_HOLDING_MISS).toEqual({
       ...UNSETTLED_MISS,
       appointment: { mentorshipId: null },
@@ -40,7 +40,7 @@ describe("subscription misses do not hold earnings", () => {
     );
   });
 
-  it("subscription auto-complete waits for unsettled misses and undecided sessions, like the event arms", () => {
+  it("mentorship auto-complete waits for unsettled misses and undecided sessions, like the event arms", () => {
     const source = fs.readFileSync(
       path.join(
         process.cwd(),

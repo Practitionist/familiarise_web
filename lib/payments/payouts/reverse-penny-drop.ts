@@ -1,7 +1,7 @@
 /**
- * Reverse penny drop for a consultant's payout account (#1675 PR-Y2).
+ * Reverse penny drop for an expert's payout account (#1675 PR-Y2).
  *
- * The consultant pays ₹1 from their own UPI app to the intent RazorpayX
+ * The expert pays ₹1 from their own UPI app to the intent RazorpayX
  * mints; RazorpayX refunds it and answers with the bank account behind that
  * UPI id. We then create the contact + fund account for that account and
  * persist a reference-only row: the fund-account id, the last four digits,

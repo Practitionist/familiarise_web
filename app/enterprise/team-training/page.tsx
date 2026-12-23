@@ -22,7 +22,7 @@ const FAQS = [
   {
     question: "Who chooses the experts?",
     answer:
-      "By default, learners can book across the Familiarise marketplace. If you need a shortlist, we can configure a consultant allowlist on the program.",
+      "By default, learners can book across the Familiarise marketplace. If you need a shortlist, we can configure an expert allowlist on the program.",
   },
   {
     question: "How is this different from corporate mentorship?",

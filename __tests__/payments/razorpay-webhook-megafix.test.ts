@@ -661,7 +661,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       );
     });
 
-    it("preserves PROCESSING status on consultant payout when non-terminal queued status arrives", async () => {
+    it("preserves PROCESSING status on expert payout when non-terminal queued status arrives", async () => {
       const db = getMockDb();
       const updateManyMock = jest.fn(async () => ({ count: 1 }));
       db.expertPayout = {

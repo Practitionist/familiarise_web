@@ -11,7 +11,7 @@ describe("resolvePersonalDashboardHref", () => {
     ).toBe("/dashboard/org-workspace/ow-1/home");
   });
 
-  it("falls back to consultant when no orgWorkspace exists", () => {
+  it("falls back to expert when no orgWorkspace exists", () => {
     expect(
       resolvePersonalDashboardHref({
         orgWorkspaceProfileId: null,
@@ -21,7 +21,7 @@ describe("resolvePersonalDashboardHref", () => {
     ).toBe("/dashboard/consultant/cp-9/home");
   });
 
-  it("falls back to consultee when only learnerProfileId is set", () => {
+  it("falls back to learner when only learnerProfileId is set", () => {
     expect(
       resolvePersonalDashboardHref({
         orgWorkspaceProfileId: null,

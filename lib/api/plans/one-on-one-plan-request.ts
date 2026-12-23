@@ -90,7 +90,7 @@ export async function openOneOnOnePlanCreate(request: NextRequest) {
     return {
       ok: false as const,
       response: NextResponse.json(
-        { error: "Consultant profile ID is required" },
+        { error: "Expert profile ID is required" },
         { status: 400 },
       ),
     };
@@ -106,7 +106,7 @@ export async function openOneOnOnePlanCreate(request: NextRequest) {
       response: NextResponse.json(
         {
           error:
-            "You do not have permission to create plans for this consultant profile",
+            "You do not have permission to create plans for this expert profile",
         },
         { status: 403 },
       ),

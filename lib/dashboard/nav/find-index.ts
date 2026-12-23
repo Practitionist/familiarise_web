@@ -96,7 +96,7 @@ const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
   },
 };
 
-/** `/dashboard/<tree>/…` → the tree's segment ("organization", "consultant"). */
+/** `/dashboard/<tree>/…` → the tree's segment ("organization", "expert"). */
 const treeOf = (basePath: string) => basePath.split("/")[2] ?? "";
 
 const lastSegment = (path: string) =>

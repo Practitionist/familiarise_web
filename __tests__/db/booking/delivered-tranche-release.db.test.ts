@@ -113,7 +113,7 @@ it("releases the delivered cycle's tranche on its own date while the next cycle 
   expect(first.holdUntilAt).not.toBeNull();
   expect(second.holdUntilAt).toBeNull();
 
-  // The 168 h subscription hold on the delivered cycle has passed.
+  // The 168 h mentorship hold on the delivered cycle has passed.
   await prisma.expertEarnings.update({
     where: { id: first.id },
     data: { holdUntilAt: new Date(Date.now() - HOUR_MS) },

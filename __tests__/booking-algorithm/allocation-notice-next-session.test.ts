@@ -89,7 +89,7 @@ const tx = {
   },
 } as unknown as Tx;
 
-it("names the next live session on a subscription top-up", async () => {
+it("names the next live session on a mentorship top-up", async () => {
   await stageAllocationNotices(tx, "subscription", "sub-1");
 
   const payload = (notifyAppointmentBooked as jest.Mock).mock.calls[0][1];

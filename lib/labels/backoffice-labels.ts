@@ -87,7 +87,7 @@ export const ORG_STATUS: Record<OrgStatus, ToneLabel> = {
 export const orgStatus = (v: string | null | undefined) =>
   resolve(ORG_STATUS, v);
 
-/** The subscription list's derived plan state, as the route sends it (lower case). */
+/** The mentorship list's derived plan state, as the route sends it (lower case). */
 export const SUBSCRIPTION_DISPLAY_STATUS: Record<
   "active" | "expiring_soon" | "expired" | "cancelled",
   ToneLabel

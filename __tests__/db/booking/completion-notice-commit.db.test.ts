@@ -1,6 +1,6 @@
 /**
  * A completion's email commits with the completion, on real Postgres:
- * auto-complete's consultation, subscription and trial passes and the trial
+ * auto-complete's consultation, mentorship and trial passes and the trial
  * PATCH write it in the completing transaction, so a failed write or a template
  * that throws leaves the booking open for the next run, the next run completes it with one email, and
  * a run after that writes nothing more. The learner's copy is required mail,
@@ -190,7 +190,7 @@ const SWEPT: {
     },
   },
   {
-    name: "a subscription whose last session was delivered",
+    name: "a mentorship whose last session was delivered",
     arrange: async () => {
       const done = await completedOneToOne("subscription");
       await prisma.mentorship.update({

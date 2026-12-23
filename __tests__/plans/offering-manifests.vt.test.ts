@@ -96,7 +96,7 @@ describe("offering manifests", () => {
 
   it("exposes session duration on both recurring types", () => {
     // The class dialog hardcoded this to 1 and never rendered it, so every
-    // class was a one-hour-session class while subscriptions could set it.
+    // class was a one-hour-session class while mentorships could set it.
     for (const manifest of [SUBSCRIPTION_MANIFEST, CLASS_MANIFEST]) {
       expect(fieldNames(manifest)).toContain("sessionDurationInHours");
       expect(fieldNames(manifest)).toContain("sessionsPerWeek");
@@ -287,7 +287,7 @@ describe("slot status tokens", () => {
     expect(CONSULTANT_LEGEND_KEYS.filter((k) => !known.has(k))).toEqual([]);
   });
 
-  it("explains every state the consultant grid can render", async () => {
+  it("explains every state the expert grid can render", async () => {
     const { SLOT_STATUS_TOKENS, CONSULTANT_LEGEND_KEYS } =
       await import("@/lib/scheduling/interval-status-tokens");
     // A state with no legend row is a colour nobody can interpret. `unavailable`
@@ -366,7 +366,7 @@ describe("the price hint names the lowest price the server takes", () => {
   });
 });
 
-it("the subscription price hint is true for a new expert's longer hold", () => {
+it("the mentorship price hint is true for a new expert's longer hold", () => {
   const price = SUBSCRIPTION_MANIFEST.sections
     .flatMap((section) => section.fields)
     .find((field) => field.name === "price");

@@ -1,7 +1,7 @@
 /**
- * Consultant mapper: the flat TAppointment[] list (getConsultantAppointments)
+ * Expert mapper: the flat TAppointment[] list (getConsultantAppointments)
  * plus the trials / unscheduled-events side-queries → AppointmentVM[].
- * Subscription and class appointments sharing a parent collapse to ONE group
+ * Mentorship and class appointments sharing a parent collapse to ONE group
  * row (the old AppointmentGroupCard grouping), with per-session detail in
  * vm.occurrences.
  */
@@ -35,7 +35,7 @@ import {
   type PersonVM,
 } from "./view-model";
 
-/* Structural inputs for the consultant list rows; lib stays route-agnostic
+/* Structural inputs for the expert list rows; lib stays route-agnostic
  * and imports nothing from an app route. */
 
 export interface ConsultantTrialLike {
@@ -206,7 +206,7 @@ export function getAppointmentLifecycleStatus(
   return eventFacts(appointment).status;
 }
 
-/** The consultant Home's status for a bare appointment, an open move included. */
+/** The expert Home's status for a bare appointment, an open move included. */
 export function consultantHomeStatus(
   stored: TAppointment,
   now: Date = new Date(),
@@ -305,7 +305,7 @@ function mapSingle(
   });
   return {
     id: `appointment-${appointment.id}`,
-    // Always the viewing consultant: this is their own list.
+    // Always the viewing expert: this is their own list.
     expertProfileId: consultantId,
     appointmentId: appointment.id,
     kind: appointment.appointmentType as AppointmentVM["kind"],
@@ -413,7 +413,7 @@ function mapGroup(
       : `class-${first.classId}`;
   return {
     id: groupId,
-    // Always the viewing consultant: this is their own list.
+    // Always the viewing expert: this is their own list.
     expertProfileId: consultantId,
     appointmentId: target?.id ?? first.id,
     kind: first.appointmentType as AppointmentVM["kind"],
@@ -480,7 +480,7 @@ function mapTrial(
   return {
     id: `trial-${t.id}`,
     trialId: t.id,
-    // Always the viewing consultant: this is their own list.
+    // Always the viewing expert: this is their own list.
     expertProfileId: consultantId,
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
@@ -516,7 +516,7 @@ function mapUnscheduledClass(
   const plan = c.classPlan;
   return {
     id: `unscheduled-class-${c.id}`,
-    // Always the viewing consultant: this is their own list.
+    // Always the viewing expert: this is their own list.
     expertProfileId: consultantId,
     appointmentId: null,
     kind: "CLASS",
@@ -551,7 +551,7 @@ function mapUnscheduledWebinar(
   const status = normalizeStatus(w.status);
   return {
     id: `unscheduled-webinar-${w.id}`,
-    // Always the viewing consultant: this is their own list.
+    // Always the viewing expert: this is their own list.
     expertProfileId: consultantId,
     appointmentId: null,
     kind: "WEBINAR",

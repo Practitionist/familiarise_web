@@ -3,7 +3,7 @@
  */
 
 /**
- * #1766 (PR-Z2) — a subscription's earnings tranches are delivery-enforced
+ * #1766 (PR-Z2) — a mentorship's earnings tranches are delivery-enforced
  * escrow. The completion path stamps `holdUntilAt` on every tranche whose cycle
  * is now delivered in full and on nothing beyond it; a cancellation stamps
  * whatever is still unstamped so the value the refund leaves behind can pay

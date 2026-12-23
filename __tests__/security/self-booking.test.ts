@@ -56,7 +56,7 @@ import { handleCheckout } from "../../lib/payments/checkout";
 import { calls, resetDouble } from "../booking/repro/checkout-harness/setup";
 import type { Overrides } from "../booking/repro/checkout-harness/setup";
 
-/** The buyer, who may also hold a consultant profile of their own. */
+/** The buyer, who may also hold an expert profile of their own. */
 const buyer = (consultantProfileId: string | null) => ({
   ...buyerRow(),
   expertProfile: consultantProfileId ? { id: consultantProfileId } : null,

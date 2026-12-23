@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * Public projection for ConsultantProfile — the safe, non-PII scalar allowlist used
- * to `select` a consultant row anywhere it crosses a trust boundary (a public
+ * to `select` an expert row anywhere it crosses a trust boundary (a public
  * response, or another principal's payload). Mirrors the vetted field set in
  * `getConsultantDetail`.
  *
@@ -38,7 +38,7 @@ export const consultantPublicScalars = {
   verificationStatus: true,
   learnersHelpedCount: true,
   scheduleType: true,
-  // #1703 D1/D4 — how the consultant takes bookings; not PII.
+  // #1703 D1/D4 — how the expert takes bookings; not PII.
   bookingMode: true,
   isAcceptingRequests: true,
   maxOpenRequests: true,
@@ -108,7 +108,7 @@ export const CONSULTANT_PII_FIELDS = [
  * of the allowlist for a product reason and rejected here for the same one.
  */
 export const CONSULTANT_INTERNAL_SCORE_FIELDS = [
-  // #1300 — the raw, unshrunk, unsuppressed mean: 5.0 for a consultant with one
+  // #1300 — the raw, unshrunk, unsuppressed mean: 5.0 for an expert with one
   // review and 0 for one with none, the two outcomes the publication threshold
   // exists to prevent. #1554 dropped the column; the name stays rejected here so
   // a producer that reintroduces it by hand fails closed.
@@ -132,8 +132,8 @@ export const CONSULTANT_SENSITIVE_RELATIONS = [
 ] as const;
 
 /**
- * Zod OUTPUT contract for the flat public consultant API responses — defense-in-depth
- * over the `select` allowlist. It declares the safe consultant scalars, `.passthrough()`s
+ * Zod OUTPUT contract for the flat public expert API responses — defense-in-depth
+ * over the `select` allowlist. It declares the safe expert scalars, `.passthrough()`s
  * the relations (so nothing legitimate is dropped), and hard-fails via `.superRefine`
  * if ANY PII key is present. Net effect: `consultantPublicApiSchema.parse(row)` returns
  * the row unchanged when clean, but FAILS CLOSED (throws → the route 500s) rather than
@@ -180,7 +180,7 @@ export const consultantPublicApiSchema = z
       if (f in val) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Sensitive field/relation "${f}" must not appear in a public consultant payload`,
+          message: `Sensitive field/relation "${f}" must not appear in a public expert payload`,
         });
       }
     }

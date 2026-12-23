@@ -166,7 +166,7 @@ interface PlannerData {
  * (webinarInclude carries appointment.participants) — the old
  * helper re-queried the same rows from Postgres a second time per request.
  * FIX #556 semantics preserved: live seats only, deduplicated per webinar,
- * consultant host excluded.
+ * expert host excluded.
  */
 function countWebinarParticipants(
   webinars: Array<{
@@ -234,7 +234,7 @@ async function getClassParticipantCounts(
 
     for (const classEvent of classCounts) {
       // Unique users on the class's one wrapper (#1554).
-      // FIX #556: Exclude the consultant host from participant count
+      // FIX #556: Exclude the expert host from participant count
       const uniqueUserIds = new Set<string>();
 
       for (const seat of classEvent.appointment?.participants ?? []) {
@@ -274,7 +274,7 @@ export async function GET(
 
     if (!consultantId) {
       return NextResponse.json(
-        { error: "Consultant ID is required" },
+        { error: "Expert ID is required" },
         { status: 400 },
       );
     }
@@ -305,7 +305,7 @@ export async function GET(
       memberships: callerMemberships,
       userRole: session.user.role,
       userId: session.user.id,
-      // Self-scoped consultant endpoint.
+      // Self-scoped expert endpoint.
       allowAllForOwner: true,
     });
     if (!scopeResolution.ok) {
@@ -469,7 +469,7 @@ export async function GET(
     }
 
     // Participant counts for all events (owned + collaborated).
-    // FIX #556: the consultant's own userId is excluded — reuse the
+    // FIX #556: the expert's own userId is excluded — reuse the
     // consultantUser already fetched for org-scope resolution above (the
     // old code re-fetched the identical row here).
     const classIds = classes.map((c) => c.id);

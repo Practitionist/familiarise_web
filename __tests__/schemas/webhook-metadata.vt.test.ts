@@ -68,7 +68,7 @@ describe("validateWebhookMetadata — slot-key rename dual-read", () => {
 });
 
 /**
- * #1462 — a scheduling-period subscription carries no direct slots, and the
+ * #1462 — a scheduling-period mentorship carries no direct slots, and the
  * builder used to send `startsAt`/`endsAt` to the gateway as empty strings.
  * `z.string().datetime().optional()` admits an ABSENT key and rejects `""`, so
  * every capture for such a sale failed validation and was stamped
@@ -94,7 +94,7 @@ describe("validateWebhookMetadata — empty-string notes are absent fields", () 
     });
 
     if (parsed.appointmentType !== "MENTORSHIP") {
-      throw new Error("expected subscription metadata");
+      throw new Error("expected mentorship metadata");
     }
     expect(parsed.startsAt).toBeUndefined();
     expect(parsed.endsAt).toBeUndefined();

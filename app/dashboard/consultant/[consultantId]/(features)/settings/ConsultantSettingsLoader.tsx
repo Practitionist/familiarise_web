@@ -14,7 +14,7 @@ import { fetchConsultantData } from "../../utils/fetchHelpers";
 import { consultantSettingsQueryKey } from "./settings";
 
 /**
- * Loads the consultant profile a section edits and renders the four states
+ * Loads the expert profile a section edits and renders the four states
  * (skeleton, error, empty, data) once, so each section page is only its body.
  */
 export function ConsultantSettingsLoader({
@@ -85,7 +85,7 @@ export function ConsultantSettingsLoader({
 }
 
 /**
- * A hub section page whose body edits the consultant profile: resolves the
+ * A hub section page whose body edits the expert profile: resolves the
  * route param, pads the content and runs the loader above.
  */
 export function ConsultantSettingsSectionPage({

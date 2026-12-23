@@ -29,7 +29,7 @@ export { APPROVAL_STATUSES_DETAIL_ONLY };
 
 /**
  * The response halves of the #1704 guards, shared by the consultation and
- * subscription request routes so each rule has one body. Server-only:
+ * mentorship request routes so each rule has one body. Server-only:
  * lib/booking/list-query.ts stays importable from the client tab.
  */
 
@@ -112,8 +112,8 @@ export function refuseApprovalOnListRoute(
 }
 
 /**
- * Shared guard for `PATCH /api/bookings/{consultations,subscriptions}` list
- * endpoints: only `REJECTED` (by the consultant or privileged actor) is legal.
+ * Shared guard for `PATCH /api/bookings/{consultations,mentorships}` list
+ * endpoints: only `REJECTED` (by the expert or privileged actor) is legal.
  */
 export function validateListRequestStatusPatch(
   status: AppointmentStatus,
@@ -129,7 +129,7 @@ export function validateListRequestStatusPatch(
     !isPrivilegedActor
   ) {
     return forbiddenResponse(
-      "Only the consultant can decline a request. Cancel it instead.",
+      "Only the expert can decline a request. Cancel it instead.",
     );
   }
 
@@ -159,8 +159,8 @@ export function validateListRequestStatusPatch(
 }
 
 /**
- * Shared guard for `PATCH /api/bookings/{consultations,subscriptions}/[id]`
- * detail endpoints: only `APPROVED` and `REJECTED` (by the consultant or
+ * Shared guard for `PATCH /api/bookings/{consultations,mentorships}/[id]`
+ * detail endpoints: only `APPROVED` and `REJECTED` (by the expert or
  * privileged actor, and never self-approved) are legal.
  */
 export function validateDetailRequestStatusPatch(
@@ -186,7 +186,7 @@ export function validateDetailRequestStatusPatch(
     !isPrivilegedActor
   ) {
     return forbiddenResponse(
-      "Only the consultant can decline a request. Cancel it instead.",
+      "Only the expert can decline a request. Cancel it instead.",
     );
   }
 
@@ -195,7 +195,7 @@ export function validateDetailRequestStatusPatch(
     !isConsultant &&
     !isPrivilegedActor
   ) {
-    return forbiddenResponse("Only the consultant can approve a request.");
+    return forbiddenResponse("Only the expert can approve a request.");
   }
 
   if (status === AppointmentStatus.CANCELLED) {
@@ -301,7 +301,7 @@ export async function releaseDeclinedRequestHold(
   const holdNotices = await stageNoticesForAppointmentHolds(tx, held.id);
   await transitionOccurrenceCompletion(tx, {
     actorUserId: actorUserId ?? null,
-    reason: "Request declined by consultant",
+    reason: "Request declined by expert",
     where: { appointmentId: held.id, deletedAt: null },
     to: "CANCELLED",
     data: { deletedAt: new Date(), isTentative: false },
@@ -310,12 +310,12 @@ export async function releaseDeclinedRequestHold(
   await transitionParticipant(tx, { appointmentId: held.id }, "CANCELLED");
   await declineOpenReschedules(tx, held.id, {
     actorUserId: actorUserId ?? null,
-    reason: "Request declined by consultant",
+    reason: "Request declined by expert",
   });
   // A capture landing after this is parked and refunded by the capture-after-release path.
   await expirePendingPaymentsInTx(tx, {
     appointmentId: held.id,
-    reason: "Request declined by consultant",
+    reason: "Request declined by expert",
   });
   return holdNotices ?? { bells: [], emails: [] };
 }

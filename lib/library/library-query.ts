@@ -168,7 +168,7 @@ export interface LibrarySession {
   appointmentId: string;
   kind: LibraryKind;
   title: string;
-  /** The first live session, or a subscription's start. */
+  /** The first live session, or a mentorship's start. */
   startsAt: string | null;
   /** Live sessions on the booking, when known. */
   sessionCount: number | null;
@@ -302,7 +302,7 @@ export type LibraryRetention =
 
 /** A recordings card's header facts and the upcoming sessions it leaves out. */
 export interface LibraryTimeline {
-  /** Hosts read neutral wording ("Batch", "the subscription"). */
+  /** Hosts read neutral wording ("Batch", "the mentorship"). */
   viewerRole: "host" | "learner";
   sessionCount: number;
   firstSessionAt: string | null;

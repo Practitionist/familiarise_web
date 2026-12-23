@@ -199,7 +199,7 @@ export function listStatusFacts(
 }
 
 /**
- * A subscription row's plan end has passed, as its booking page reads it;
+ * A mentorship row's plan end has passed, as its booking page reads it;
  * undefined for other kinds and for a row whose end cannot be resolved.
  */
 export function planEndedOf(

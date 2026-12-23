@@ -144,7 +144,7 @@ export function requestLockBudget(until?: number): LockRetryConfig {
 }
 
 /**
- * The allocator's wait per lock tier (appointment, consultant, consultee):
+ * The allocator's wait per lock tier (appointment, expert, learner):
  * at most ~0.9 s, so three tiers stay inside the allocate request budget.
  */
 export const ALLOCATOR_LOCK_RETRY_CONFIG: LockRetryConfig = {
@@ -576,7 +576,7 @@ export async function lockSubscriptionApproval(
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
     throw new Error(
-      "Lock contention: Another approval is in progress for this subscription. Please try again.",
+      "Lock contention: Another approval is in progress for this mentorship. Please try again.",
     );
   }
 }
@@ -763,7 +763,7 @@ const LEARNER_KEY_PREFIX = "learner-time:";
 /**
  * Every half-hour atom of every learner entry, de-duplicated and sorted. These
  * keys exist only as Postgres advisory locks inside a 1:1 write transaction;
- * nothing sets them in Redis, where the consultee key serialises the learner.
+ * nothing sets them in Redis, where the learner key serialises the learner.
  */
 export function learnerTimeKeys(
   entries: readonly LearnerTimeEntry[],
@@ -1047,7 +1047,7 @@ export async function unlockSlotBooking(locks: ApprovalLock[]): Promise<void> {
 }
 
 // ============================================================================
-// Public API - Event Checkout, Appointment, Auto-Allocate & Consultee Locks
+// Public API - Event Checkout, Appointment, Auto-Allocate & Learner Locks
 // ============================================================================
 
 /** The key keeps the old spelling of MENTORSHIP, so an old and a new build contend on one mutex. */
@@ -1231,7 +1231,7 @@ export async function renewAppointmentLock(
   if (!(await extendLock(lock, ttl))) throw new LockLostError(lock.key);
 }
 
-/** Another allocation for the same expert holds the consultant tier right now. */
+/** Another allocation for the same expert holds the expert tier right now. */
 export class AutoAllocateBusyError extends Error {
   readonly httpStatus = 409 as const;
   readonly retryAfterSeconds = 5;
@@ -1331,7 +1331,7 @@ export async function unlockConsulteeBooking(
 }
 
 /**
- * Re-arm the consultee key ahead of a write attempt, outside its transaction.
+ * Re-arm the learner key ahead of a write attempt, outside its transaction.
  * A grant that is no longer ours answers the key's busy 409, so the attempt
  * never writes unserialised.
  */

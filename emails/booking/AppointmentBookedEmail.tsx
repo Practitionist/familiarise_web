@@ -29,7 +29,7 @@ export interface AppointmentBookedEmailProps {
 }
 
 // One payload reaches both parties, so the copy switches on `role`: the
-// consultee hears "confirmed", the consultant "new booking" or "new mentorship".
+// learner hears "confirmed", the expert "new booking" or "new mentorship".
 export default function AppointmentBookedEmail({
   role,
   recipientName,

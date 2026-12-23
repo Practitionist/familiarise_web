@@ -4,8 +4,8 @@
 
 /**
  * A digital product sale settles through createEarningsFromPayment's real
- * output. An organisation-owned product (no consultant, organisation id on the
- * shim) writes one OrganizationEarnings OWNER row, no consultant row, and one
+ * output. An organisation-owned product (no expert, organisation id on the
+ * shim) writes one OrganizationEarnings OWNER row, no expert row, and one
  * balanced BOOKING journal; the fee follows the organisation's default rate
  * card or, without one, the default platform fee. A consultant-owned product
  * keeps its single-owner path, organisation expert or not.
@@ -280,7 +280,7 @@ describe("an organisation-owned product sale", () => {
     expect(created.ledger).toHaveLength(1);
   });
 
-  it("with neither a consultant nor an organisation writes nothing", async () => {
+  it("with neither an expert nor an organisation writes nothing", async () => {
     const sale = productSale({ organizationId: ORG });
     await expect(
       createEarningsFromPayment({
@@ -298,7 +298,7 @@ describe("an organisation-owned product sale", () => {
 });
 
 describe("a consultant-owned product sale (unchanged)", () => {
-  it("an independent author: one consultant row on the default fee", async () => {
+  it("an independent author: one expert row on the default fee", async () => {
     await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
     expect(created.org).toEqual([]);

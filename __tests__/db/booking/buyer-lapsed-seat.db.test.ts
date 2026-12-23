@@ -126,7 +126,7 @@ const SEATS: Array<[string, () => SeatShape, boolean]> = [
   ],
 ];
 
-/** A consultee holding a seat of `shape` on a webinar at the webinar's time. */
+/** A learner holding a seat of `shape` on a webinar at the webinar's time. */
 async function consulteeWithSeat(shape: SeatShape) {
   const webinar = await seedWebinar({ capacity: 5 });
   const consultee = await seedConsultee();
@@ -160,7 +160,7 @@ async function consulteeWithSeat(shape: SeatShape) {
 
 describe("seat liveness in the production validator", () => {
   it.each(SEATS)(
-    "%s: held against the consultee's time only while it is live",
+    "%s: held against the learner's time only while it is live",
     async (_label, shape, blocks) => {
       const { webinar, consultee } = await consulteeWithSeat(shape());
       const expert = await seedHost();
@@ -183,7 +183,7 @@ describe("seat liveness in the production validator", () => {
 
 describe("seat liveness in the capture recheck", () => {
   it.each(SEATS)(
-    "%s: blocks the consultee's 1:1 capture only while it is live",
+    "%s: blocks the learner's 1:1 capture only while it is live",
     async (_label, shape, blocks) => {
       const { webinar, consultee } = await consulteeWithSeat(shape());
       const expert = await seedHost();
@@ -208,7 +208,7 @@ describe("seat liveness in the capture recheck", () => {
 
 // ---------------------------------------------------------------------------
 // The allocator's search reads the same seat liveness as the validator, on
-// both arms: the consultee's own seats and the expert's seats as a client.
+// both arms: the learner's own seats and the expert's seats as a client.
 // ---------------------------------------------------------------------------
 
 /** One hour of custom availability exactly over the webinar's time. */
@@ -247,7 +247,7 @@ const search = (
 
 describe("seat liveness in the allocator search", () => {
   it.each(SEATS)(
-    "%s: keeps the consultee's time off the search only while it is live",
+    "%s: keeps the learner's time off the search only while it is live",
     async (_label, shape, blocks) => {
       const { webinar, consultee } = await consulteeWithSeat(shape());
       const expert = await seedHost();

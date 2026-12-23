@@ -445,7 +445,7 @@ async function createConsultantProfileData() {
       ScheduleType.CUSTOM,
     ]),
 
-    // Consultant profile fields
+    // Expert profile fields
     headline: generateHeadline(domain.name),
     websiteUrl: faker.datatype.boolean({ probability: 0.6 })
       ? faker.internet.url()
@@ -468,7 +468,7 @@ async function createConsultantProfileData() {
     verificationStatus,
     // `learnersHelpedCount` is deliberately NOT set here. It used to be
     // `experience * faker.number.int({min:5,max:20})`, which made every
-    // consultant's public "mentees helped" a random integer frozen at seed
+    // expert's public "mentees helped" a random integer frozen at seed
     // time. It is now DERIVED from delivered sessions by
     // `recomputeMenteesHelped` (lib/profiles/mentees-helped.ts), which the
     // hourly auto-complete pass calls and the seed calls once here, after the
@@ -561,8 +561,8 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
   );
 
   console.log(`Creating ${NUM_USERS} users...`);
-  console.log(`  - ${NUM_CONSULTANTS} consultants`);
-  console.log(`  - ${NUM_CONSULTEES} consultees`);
+  console.log(`  - ${NUM_CONSULTANTS} experts`);
+  console.log(`  - ${NUM_CONSULTEES} learners`);
   console.log(`  - ${NUM_STAFF} staff members`);
   console.log(`  - ${NUM_ADMINS} admins`);
   if (NUM_ADMINS === 0) {
@@ -718,7 +718,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         },
       });
 
-      // For consultees, add a WorkExperience or Education record at User level
+      // For learners, add a WorkExperience or Education record at User level
       if (userRole === "LEARNER") {
         const consulteeStage = user.learnerProfile?.careerStage;
         if (consulteeStage === "STUDENT") {

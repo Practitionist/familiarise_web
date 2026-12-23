@@ -23,7 +23,7 @@ import type { PlatformRole } from "@prisma/client";
  *     customer's, not the operator's, and nothing a support agent does with a
  *     replay ticket requires watching the session.
  *   - ADMIN alone executes money above the staff limits (refunds, payouts,
- *     settlements, clawbacks, chargeback responses, subscription changes),
+ *     settlements, clawbacks, chargeback responses, mentorship changes),
  *     owns org lifecycle and platform config, and takes the destructive user
  *     actions (ban, role change). Staff are interns and employees with
  *     turnover; irreversible actions concentrate on the account that answers
@@ -150,8 +150,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "team.read": OPERATORS,
 
   // A recording is the single most sensitive artefact the platform
-  // holds: the full audio and video of a private 1:1 between a consultee and
-  // a consultant, neither of whom consented to an operator watching it.
+  // holds: the full audio and video of a private 1:1 between a learner and
+  // an expert, neither of whom consented to an operator watching it.
   // Staff resolve "my replay is missing" tickets, and every fact they need for
   // that (status, storage location, duration, expiry) is metadata — none of it
   // requires playback. So staff read the record and admin alone can watch it.

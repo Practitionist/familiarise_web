@@ -105,7 +105,7 @@ describe("restoreEarningsHold", () => {
     expect(orgUpdates).toEqual([]);
   });
 
-  it("leaves a settled subscription cycle's tranche to its own hold", async () => {
+  it("leaves a settled mentorship cycle's tranche to its own hold", async () => {
     const { db } = fakeDb(pushed);
     await restoreEarningsHold(db, "appt-1");
     const where = (db.expertEarnings.findMany as unknown as jest.Mock).mock

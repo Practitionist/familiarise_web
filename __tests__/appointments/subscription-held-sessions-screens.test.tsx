@@ -174,5 +174,5 @@ it("the learner's booking page keeps the plain Renew button with 2 of 4 held", a
       openChat={jest.fn()}
     />,
   );
-  expect(screen.getByText("Renew Subscription")).toBeInTheDocument();
+  expect(screen.getByText("Renew Mentorship")).toBeInTheDocument();
 });

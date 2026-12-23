@@ -56,7 +56,7 @@ const PATH_INFO: Record<
   EXPERT: {
     title: "I want to offer my expertise",
     description:
-      "Create a consultant profile, get verified, and start taking sessions",
+      "Create an expert profile, get verified, and start taking sessions",
   },
   LEARNER: {
     title: "I want expert guidance",
@@ -624,15 +624,15 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           <p className="text-muted-foreground">
             {selectedPath === "EXPERT" && (
               <>
-                As a <strong>Consultant</strong>, you'll be able to create
+                As a <strong>Expert</strong>, you'll be able to create
                 consultation plans, set your availability, and connect with
-                consultees who need your expertise.
+                learners who need your expertise.
               </>
             )}
             {selectedPath === "LEARNER" && (
               <>
-                As a <strong>Consultee</strong>, you'll be able to browse
-                consultants, book sessions, and get personalized guidance from
+                As a <strong>Learner</strong>, you'll be able to browse
+                experts, book sessions, and get personalized guidance from
                 experts in your field.
               </>
             )}

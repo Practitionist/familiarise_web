@@ -172,7 +172,7 @@ function view(
 }
 
 describe("the slot rule", () => {
-  it("matches hosts by consultant profile and group learners by an entitled seat", () => {
+  it("matches hosts by expert profile and group learners by an entitled seat", () => {
     const host = { ...LEARNER, expertProfileId: "host" };
     expect(recordingViewerOf(classBooking("b2"), host, false)?.role).toBe(
       "host",
@@ -663,7 +663,7 @@ describe("the recordings list's 1:1 previews", () => {
       payments: [refunded(amountPaise)],
       occurrences: [session(1, 5, [{ id: "rec" }])],
     };
-    // Earlier tests leave answers on these reads: the viewer here is a learner, never a consultant.
+    // Earlier tests leave answers on these reads: the viewer here is a learner, never an expert.
     (prisma.appointment.findMany as jest.Mock).mockReset();
     (prisma.appointment.findFirst as jest.Mock).mockReset();
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({

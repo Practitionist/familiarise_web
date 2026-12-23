@@ -2,7 +2,7 @@
  * @vitest-environment node
  *
  * The chat search offers exactly the conversations `/api/stream/channels/open`
- * will accept, finds them by the OTHER party, plan title, email (consultants
+ * will accept, finds them by the OTHER party, plan title, email (experts
  * only) or session date, and ranks before it caps.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -201,7 +201,7 @@ describe("what the query asks of the database", () => {
   it("searches only the other party's name, never the caller's own", async () => {
     await search({ q: "karen" });
     const arms = mockConsultations.mock.calls[0][0].where.AND[0].OR;
-    // Consultee caller: the consultant's name, guarded by "I am the requester".
+    // Learner caller: the expert's name, guarded by "I am the requester".
     expect(arms).toContainEqual({
       requestedBy: { userId: "viewer" },
       consultationPlan: {
@@ -210,7 +210,7 @@ describe("what the query asks of the database", () => {
         },
       },
     });
-    // Consultant caller: the consultee's name or email, guarded by "I am the host".
+    // Expert caller: the learner's name or email, guarded by "I am the host".
     expect(arms).toContainEqual({
       consultationPlan: { expertProfile: { userId: "viewer" } },
       requestedBy: {
@@ -282,7 +282,7 @@ describe("what the query asks of the database", () => {
 });
 
 describe("the rows it returns", () => {
-  it("labels a consultee's row with the consultant and points at the real channel", async () => {
+  it("labels a learner's row with the expert and points at the real channel", async () => {
     const consultant = {
       id: "karen",
       name: "Karen Anderson",
@@ -309,7 +309,7 @@ describe("the rows it returns", () => {
     ]);
   });
 
-  it("shows a consultant the consultee's email only when the email is what matched", async () => {
+  it("shows an expert the learner's email only when the email is what matched", async () => {
     const consultee = {
       id: "asha",
       name: "Asha Rao",
@@ -326,7 +326,7 @@ describe("the rows it returns", () => {
     expect(byName[0].counterpartyEmail).toBeUndefined();
   });
 
-  it("never returns a consultant's email to a consultee", async () => {
+  it("never returns an expert's email to a learner", async () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "c1",

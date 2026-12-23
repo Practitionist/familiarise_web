@@ -4,7 +4,7 @@ import type {
   StaffAppointmentType,
 } from "@/lib/data/staff-appointments-schema";
 
-/** The row's lowercase wire label as the `AppointmentsType` value: "subscription" is MENTORSHIP. */
+/** The row's lowercase wire label as the `AppointmentsType` value: "mentorship" is MENTORSHIP. */
 export function appointmentTypeOf(type: string): string {
   return type === "subscription" ? "MENTORSHIP" : type.toUpperCase();
 }

@@ -50,7 +50,7 @@ jest.mock("../../lib/prisma", () => ({
 
 import { getStaffAppointments } from "../../lib/data/staff-appointments";
 
-it("resolves consultant and consultee from one batched user read", async () => {
+it("resolves expert and learner from one batched user read", async () => {
   const { appointments } = await getStaffAppointments({
     scope: { kind: "all" },
   });

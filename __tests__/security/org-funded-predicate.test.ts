@@ -149,7 +149,7 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
     expect(where.deletedAt).toBeNull();
   });
 
-  it("uses the subscription key for a subscription booking", async () => {
+  it("uses the mentorship key for a mentorship booking", async () => {
     m.payment.findFirst.mockResolvedValue({
       legs: [{ source: "INVOICE_ACCRUAL" }],
     });

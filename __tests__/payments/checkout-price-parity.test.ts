@@ -256,7 +256,7 @@ describe("checkout price parity — the edges that actually move money", () => {
   });
 
   it("leaves the earnings base at the list price, not the charged price", async () => {
-    // Discounts and credits are platform-funded; the consultant accrues on the
+    // Discounts and credits are platform-funded; the expert accrues on the
     // plan's list price, so the derivation has to keep that number distinct.
     const derived = await deriveCheckoutAmount({
       basePaise: 500000,

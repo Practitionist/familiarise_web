@@ -38,7 +38,7 @@ export interface OrgPlanOption {
   planType: MaterialPlanType;
 }
 
-/** The lowercase plan-kind label: "subscription" is the MENTORSHIP plan type. */
+/** The lowercase plan-kind label: "mentorship" is the MENTORSHIP plan type. */
 function planKindLabel(planType: MaterialPlanType): string {
   return planType === "MENTORSHIP" ? "subscription" : planType.toLowerCase();
 }

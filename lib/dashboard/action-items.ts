@@ -14,8 +14,8 @@ import {
  *
  * Pure functions over data those pages already fetch — no new endpoints. The
  * org dashboard has had this since #1019 (`deriveActionItems` in
- * lib/enterprise/org-activation.ts); this is the same idea for consultants
- * and consultees, and reuses that module's `ActionItem` shape so one panel
+ * lib/enterprise/org-activation.ts); this is the same idea for experts
+ * and learners, and reuses that module's `ActionItem` shape so one panel
  * component renders all three.
  *
  * The bar for inclusion is deliberately high: an item earns a place here only
@@ -114,9 +114,9 @@ export function imminentSessionItem(
 export interface ConsultantActionInput {
   /** The Requests badge's number: everything in the inbox waiting on them. */
   pendingApprovals: number;
-  /** Documents uploaded by consultees and awaiting this consultant's review. */
+  /** Documents uploaded by learners and awaiting this expert's review. */
   documentsAwaitingReview?: number;
-  /** #1527 — a learner proposed new times; the consultant answers. */
+  /** #1527 — a learner proposed new times; the expert answers. */
   rescheduleReplies?: { appointmentId: string; counterpartName: string }[];
   /** #1569 — missed class sessions still owed a make-up, with the deadline. */
   owedMakeUps?: {
@@ -125,9 +125,9 @@ export interface ConsultantActionInput {
     title: string;
     deadline: string;
   }[];
-  /** Collaboration invitations still PENDING for this consultant. */
+  /** Collaboration invitations still PENDING for this expert. */
   collabInvites?: number;
-  /** Live reviews with no reply from this consultant. */
+  /** Live reviews with no reply from this expert. */
   reviewsToReply?: number;
   upcomingSessions: ImminentSession[];
   basePath: string;
@@ -280,7 +280,7 @@ export interface ConsulteeActionInput {
 }
 
 /**
- * The consultee's "Needs you" inbox (#1527 §7.1). A request still waiting on
+ * The learner's "Needs you" inbox (#1527 §7.1). A request still waiting on
  * the expert (PENDING_APPROVAL) is deliberately absent: the learner cannot
  * move it, and Appointments › Waiting on expert already lists it.
  */

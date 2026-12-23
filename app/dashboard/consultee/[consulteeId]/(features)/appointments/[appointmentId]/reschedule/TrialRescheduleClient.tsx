@@ -17,7 +17,7 @@ import { trialProposalAtoms } from "@/lib/trials/proposal-atoms";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
 
 /**
- * The consultee's trial reschedule: the single-time picker at the reschedule
+ * The learner's trial reschedule: the single-time picker at the reschedule
  * lead (24 h), one new time of the trial's length. A time in the expert's open
  * hours that both calendars have free confirms at once; the route refuses a
  * second move by the same side.

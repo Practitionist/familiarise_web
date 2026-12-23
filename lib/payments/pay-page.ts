@@ -161,7 +161,7 @@ function readPayPageRow(paymentId: string) {
 
 function detailHref(row: PayPageRow): string {
   const consulteeId = row.user.learnerProfile?.id;
-  // #1527 — a payer without a consultee profile is an edge case (defensive,
+  // #1527 — a payer without a learner profile is an edge case (defensive,
   // not the normal path); auto still resolves the viewer's own side.
   return consulteeId && row.appointmentId
     ? `/dashboard/consultee/${consulteeId}/appointments/${row.appointmentId}`
@@ -314,7 +314,7 @@ const NEVER_CONFIRMED = new Set<AppointmentStatus>([
   AppointmentStatus.REJECTED,
 ]);
 
-/** A 1:1 or subscription booking that ended without ever confirming; a capture on it is refunded. */
+/** A 1:1 or mentorship booking that ended without ever confirming; a capture on it is refunded. */
 function neverConfirmed(row: PayPageRow): boolean {
   const { consultation, mentorship: subscription } = row.appointment ?? {};
   const status = consultation?.status ?? subscription?.status;

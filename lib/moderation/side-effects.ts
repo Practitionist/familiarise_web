@@ -473,9 +473,9 @@ async function banOrSuspendUser(
   return result;
 }
 
-// Freezes the banned consultant's unpaid earnings under a MODERATION hold for
+// Freezes the banned expert's unpaid earnings under a MODERATION hold for
 // admin disposition; rows another owner already holds gain this hold too.
-// Undefined when the target has no consultant profile.
+// Undefined when the target has no expert profile.
 async function holdBannedConsultantEarnings(
   tx: Tx,
   targetUserId: string,

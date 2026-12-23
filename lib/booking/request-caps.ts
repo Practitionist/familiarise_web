@@ -11,9 +11,9 @@ import {
  * Anti-scalper cap for request-for-approval holds (booking-journey audit B1).
  *
  * Every PENDING consultation request pins a tentative slot that blocks the
- * consultant's calendar, and nothing used to bound how many one account
+ * expert's calendar, and nothing used to bound how many one account
  * could accumulate — the hourly rate limiter still allowed a bot farm to pin
- * a popular consultant's entire inventory for days. The cap is on ACTIVE
+ * a popular expert's entire inventory for days. The cap is on ACTIVE
  * (PENDING) requests only: approved-awaiting-payment requests are bounded by
  * Payment.expiresAt sweeps instead, and terminal requests hold nothing.
  */
@@ -21,7 +21,7 @@ import {
 export const MAX_ACTIVE_REQUESTS_PER_USER = 3;
 
 /**
- * How many consultation requests this consultee has waiting for an answer:
+ * How many consultation requests this learner has waiting for an answer:
  * PENDING, actually submitted as a request (a checkout hold is not one) and
  * still inside its hold window.
  *
@@ -53,7 +53,7 @@ export async function countActiveConsultationRequests(
   });
 }
 
-/** The consultee's own cap, as a typed refusal with plain copy. */
+/** The learner's own cap, as a typed refusal with plain copy. */
 export const REQUEST_CAP_REACHED = {
   code: "REQUEST_CAP_REACHED",
   message: `You already have ${MAX_ACTIVE_REQUESTS_PER_USER} requests waiting for an answer. Wait for an expert to reply, or withdraw one from your dashboard, then try again.`,

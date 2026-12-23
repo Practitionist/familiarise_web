@@ -110,7 +110,7 @@ describe("the plans an expert hosts with collaborators", () => {
   });
 });
 
-describe("collaborations consultant projection (behavioural)", () => {
+describe("collaborations expert projection (behavioural)", () => {
   it("the plan team and the hosted lists join each collaborator's profile as id, userId and name/image", async () => {
     const { teamRead, hostedReads } = await readerArgs();
     expect(teamRead).toHaveLength(1);
@@ -153,7 +153,7 @@ describe("collaborations consultant projection (behavioural)", () => {
   });
 });
 
-describe("collaborations consultant projection (source)", () => {
+describe("collaborations expert projection (source)", () => {
   it.each([
     "lib/collaborators/queries.ts",
     "lib/collaborators/viewer.ts",

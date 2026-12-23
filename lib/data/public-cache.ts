@@ -13,7 +13,7 @@
  *    always needed on top of the tag: purging the data alone leaves the already
  *    rendered document in place.
  *
- * The consultant and organisation DETAIL pages have no data cache at all — only
+ * The expert and organisation DETAIL pages have no data cache at all — only
  * segment ISR — so for those the path purge is the whole mechanism.
  *
  * Call these AFTER the write commits (never inside a `$transaction` callback: a
@@ -82,7 +82,7 @@ export async function purgePlanSurfaces(
 }
 
 /**
- * A consultant entered, left, or changed on the public surfaces — verification
+ * An expert entered, left, or changed on the public surfaces — verification
  * flips, profile-content edits, soft/hard delete.
  *
  * `consultantProfileId` is the id the public profile route is keyed by; pass it

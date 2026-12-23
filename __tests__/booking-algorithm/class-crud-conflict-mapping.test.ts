@@ -8,7 +8,7 @@
  *
  * The webinar arms have mapped 23P01 (`occurrence_no_confirmed_overlap`) to a 409
  * since #784, but the class arms fell through to the generic catch, so a
- * consultant who double-booked themselves got "An error occurred" and a Sentry
+ * expert who double-booked themselves got "An error occurred" and a Sentry
  * page. The class POST was also the last crud-with-plan transaction still
  * running at Read Committed, which is what let the overlapping write reach the
  * constraint at all.

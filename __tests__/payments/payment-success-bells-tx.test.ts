@@ -72,7 +72,7 @@ const PAYMENT = {
   user: { id: "booker-1", name: "Riya", learnerProfile: null },
 } as unknown as PaymentWithUser;
 
-// A subscription bought at checkout: its placeholder booking has no session yet.
+// A mentorship bought at checkout: its placeholder booking has no session yet.
 const SUBSCRIPTION_ROW = {
   ...APPOINTMENT_ROW,
   occurrences: [],
@@ -183,7 +183,7 @@ describe("stagePaymentSuccessBells", () => {
     );
   });
 
-  it("tells only the expert of a captured subscription, under the key the checkout rails use", async () => {
+  it("tells only the expert of a captured mentorship, under the key the checkout rails use", async () => {
     const { tx, upserts } = confirmationTx(SUBSCRIPTION_ROW);
     const appointment = await loadAppointmentForEmails(tx, "appt-1");
     if (!appointment) throw new Error("appointment not loaded");

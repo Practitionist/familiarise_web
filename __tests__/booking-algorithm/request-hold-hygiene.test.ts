@@ -5,7 +5,7 @@
  * Anti-scalper cap for request-for-approval holds (booking-journey audit B1)
  * and the 48h PENDING-consultation expiry that keeps it honest.
  *
- * A PENDING request pins a tentative slot that blocks the consultant's
+ * A PENDING request pins a tentative slot that blocks the expert's
  * calendar; nothing used to bound how many one account could accumulate or
  * how long a hold could live (30 days, swept daily). These tests pin the cap
  * constant, the count query shape, and the expiry's slot release.
@@ -30,7 +30,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn(),
       count: jest.fn(),
     },
-    // The week-reminder scan sizes its consultant rotation first.
+    // The week-reminder scan sizes its expert rotation first.
     expertProfile: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
@@ -73,7 +73,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
     refundBookingPayment(...(a as [never])),
 }));
 
-// #1703 D2 — the consultee's "nobody answered" notice rides after each commit.
+// #1703 D2 — the learner's "nobody answered" notice rides after each commit.
 const mockNotifyExpired = jest.fn();
 jest.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
@@ -124,7 +124,7 @@ const isIdOnlyProjection = (select: Record<string, unknown> | undefined) =>
 
 // Source-text pin (same style as approval-path-correctness.test.ts): the RFA
 // route must acquire the LEARNER lock before the slot atoms — direct
-// checkout uses consultee → atoms, and the reverse order here would be a
+// checkout uses learner → atoms, and the reverse order here would be a
 // classic ABBA deadlock against it (audit B8a).
 const rfaRoute = readFileSync(
   resolve(__dirname, "../../app/api/scheduling/request-for-approval/route.ts"),
@@ -132,7 +132,7 @@ const rfaRoute = readFileSync(
 );
 
 describe("RFA route lock order", () => {
-  it("takes the request cap, then the consultee lock, then the slot atoms", () => {
+  it("takes the request cap, then the learner lock, then the slot atoms", () => {
     const capAt = rfaRoute.indexOf("await lockRequestCap(");
     const consulteeAt = rfaRoute.indexOf("await lockConsulteeBooking(");
     const atomsAt = rfaRoute.indexOf("await lockSlotBatch(");
@@ -152,7 +152,7 @@ describe("RFA active-request cap", () => {
     expect(MAX_ACTIVE_REQUESTS_PER_USER).toBe(3);
   });
 
-  it("counts only PENDING submitted requests of this consultee", async () => {
+  it("counts only PENDING submitted requests of this learner", async () => {
     (prisma.consultation.count as jest.Mock).mockResolvedValue(2);
     const n = await countActiveConsultationRequests(
       prisma as never,
@@ -222,7 +222,7 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     expect(result.success).toBe(true);
     expect(result.consultationsExpired).toBe(3);
     expect(result.consultationSlotsReleased).toBe(5);
-    // #1703 D2 — the 48 h expiry tells the consultee (c1 carries a party).
+    // #1703 D2 — the 48 h expiry tells the learner (c1 carries a party).
     expect(mockNotifyExpired).toHaveBeenCalledTimes(1);
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -21,14 +21,14 @@
  */
 export const MIN_REVIEWS_FOR_PUBLIC_RATING = 5;
 
-/** One consultant's publishable score and the reviews standing behind it. */
+/** One expert's publishable score and the reviews standing behind it. */
 export interface IRatedProfile {
   publishedRating: number | null;
   reviewCount: number;
 }
 
 export interface IDirectoryRating {
-  /** Mean over REVIEWS, not over consultants; 0 when none qualify. */
+  /** Mean over REVIEWS, not over experts; 0 when none qualify. */
   averageRating: number;
   /** The reviews that actually fed that mean — the gate's denominator. */
   publishedReviewCount: number;
@@ -37,7 +37,7 @@ export interface IDirectoryRating {
 /**
  * The directory-wide "Average Rating" as a visitor reads that label: the mean
  * over published REVIEWS, `Σ(rating × reviewCount) / Σ(reviewCount)`, not the
- * mean over consultants.
+ * mean over experts.
  *
  * Weighting matters because the unweighted figure lets a five-review newcomer
  * outvote an expert with a hundred: A at 100×4.0 with B at 5×5.0 reads 4.5
@@ -83,7 +83,7 @@ export type ExpertStatKey = "experts" | "rating" | "sessions";
 export type ProgramStatKey = "classes" | "webinars" | "learners";
 
 export interface IExpertStatsInput {
-  /** Verified, non-deleted consultant profiles. */
+  /** Verified, non-deleted expert profiles. */
   totalConsultants: number;
   /** Review-weighted mean of the PUBLISHED scores; 0 when none qualify. */
   averageRating: number;

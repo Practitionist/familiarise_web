@@ -76,7 +76,7 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
       patch(`http://localhost/api/bookings/consultations/${ID}`, { status }),
       params("consultationId") as never,
     ),
-  "subscription detail": () =>
+  "mentorship detail": () =>
     patchSubscription(
       patch(`http://localhost/api/bookings/subscriptions/${ID}`, { status }),
       params("subscriptionId") as never,
@@ -90,7 +90,7 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
               status,
             }),
           ),
-        "subscription list": () =>
+        "mentorship list": () =>
           patchSubscriptionList(
             patch("http://localhost/api/bookings/subscriptions", {
               id: ID,

@@ -267,8 +267,8 @@ describe("a booking being moved is not a new request", () => {
             learnerProfileId: null,
             name: "Host",
           };
-    // The consultant names times (a proposal the client must accept); the
-    // client lets the consultant choose ("any time works").
+    // The expert names times (a proposal the client must accept); the
+    // client lets the expert choose ("any time works").
     const at = hoursAhead(24 * 6);
     const res = await reschedule(
       json(
@@ -293,7 +293,7 @@ describe("a booking being moved is not a new request", () => {
     return { host, buyer };
   }
 
-  it("the consultant's own proposal never counts as a request to answer", async () => {
+  it("the expert's own proposal never counts as a request to answer", async () => {
     const { host } = await released("EXPERT");
     expect(
       await countRequestsToAnswer({
@@ -302,7 +302,7 @@ describe("a booking being moved is not a new request", () => {
     ).toBe(0);
   });
 
-  it("the client's proposal is still the consultant's to answer", async () => {
+  it("the client's proposal is still the expert's to answer", async () => {
     const { host } = await released("LEARNER");
     expect(
       await countRequestsToAnswer({

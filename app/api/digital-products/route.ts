@@ -1,5 +1,5 @@
 /**
- * GET  /api/digital-products — the signed-in consultant's own products.
+ * GET  /api/digital-products — the signed-in expert's own products.
  * POST /api/digital-products — create a DRAFT product owned by their profile.
  */
 import { NextResponse } from "next/server";

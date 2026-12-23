@@ -3,7 +3,7 @@
  */
 
 /**
- * Two consultant pins: Delete is offered only on an untouched plan, and the
+ * Two expert pins: Delete is offered only on an untouched plan, and the
  * Reviews inbox reads the session's own profile and nobody else's.
  */
 

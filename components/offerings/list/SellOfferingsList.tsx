@@ -8,7 +8,7 @@ import { EventManagementDashboard } from "@/components/planner/components/EventM
 import { createConsultantQueries } from "@/lib/dashboard-queries";
 import type { OfferingPlanType } from "@/lib/offerings/stats";
 
-// 1:1 and subscription tabs list plans only; the planner read is group events.
+// 1:1 and mentorship tabs list plans only; the planner read is group events.
 const NO_GROUP_EVENTS = { webinars: [], classes: [], participantCounts: {} };
 
 /** One Sell tab's plans; webinar and class instances come from the planner. */

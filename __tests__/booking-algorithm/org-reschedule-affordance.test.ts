@@ -1,5 +1,5 @@
 /**
- * Org appointment detail reuses the consultee adapter but its URL has orgId,
+ * Org appointment detail reuses the learner adapter but its URL has orgId,
  * not consulteeId. Without an override the Reschedule overflow never appears.
  */
 
@@ -104,15 +104,15 @@ describe("returnTo hop safety (#1166)", () => {
   });
 });
 
-describe("consultant reschedule legend wiring", () => {
-  it("TimePicker sets showConsultantLegend for consultant propose, not consultee", () => {
+describe("expert reschedule legend wiring", () => {
+  it("TimePicker sets showConsultantLegend for expert propose, not learner", () => {
     const src = readFileSync(
       path.join(root, "components/scheduling/TimePicker.tsx"),
       "utf8",
     );
     expect(src).toContain('policy.kind === "RESCHEDULE_CONSULTANT"');
     expect(src).toContain("showConsultantLegend");
-    // Must not key the consultant legend solely on eventId (consultee also has it).
+    // Must not key the expert legend solely on eventId (learner also has it).
     expect(src).not.toMatch(
       /showConsultantLegend=\{\s*Boolean\(subject\.eventId\)\s*\}/,
     );

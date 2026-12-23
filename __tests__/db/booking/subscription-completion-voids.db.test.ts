@@ -1,5 +1,5 @@
 /**
- * A subscription's voided session is paid back exactly once, on real Postgres:
+ * A mentorship's voided session is paid back exactly once, on real Postgres:
  *  - auto-complete never completes a plan early while a void is unsettled or a
  *    past session is still undecided, so plan-end settlement owns the money;
  *  - at plan end the undelivered share is refunded once through the owed marker;
@@ -170,7 +170,7 @@ beforeEach(() => {
   );
 });
 
-describe("subscription completion vs voids", () => {
+describe("mentorship completion vs voids", () => {
   it("3 delivered + 1 void unreplaced: never completed early; at plan end the void is refunded once", async () => {
     const plan = await seedPlan({
       status: "APPROVED",

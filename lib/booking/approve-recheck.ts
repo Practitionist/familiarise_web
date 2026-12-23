@@ -7,7 +7,7 @@ import { liveParticipant } from "@/lib/booking/participants";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 
-/** Party-neutral: the other booking may be the consultee's own, with someone else. */
+/** Party-neutral: the other booking may be the learner's own, with someone else. */
 export const HELD_TIME_TAKEN =
   "Another booking now holds this time. Decline this request or propose a new time.";
 

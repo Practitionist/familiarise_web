@@ -19,7 +19,7 @@ import { isRefusal } from "@/lib/errors/refusal";
 /**
  * #1778 — "Notify me if this time opens". POST registers (idempotent on the
  * window, three at most), DELETE withdraws one, GET lists the caller's own.
- * Consultee only; nothing here reserves a time.
+ * Learner only; nothing here reserves a time.
  */
 
 const RegisterSchema = z.object({

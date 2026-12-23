@@ -5,7 +5,7 @@ import { ConsultantSettingsSectionPage } from "../settings/ConsultantSettingsLoa
 import { AvailabilityForm } from "./AvailabilityForm";
 
 /**
- * /dashboard/consultant/[consultantId]/availability — the hours a consultant
+ * /dashboard/consultant/[consultantId]/availability — the hours an expert
  * publishes. A top-level destination rather than a Settings tab:
  * it is a daily work surface, not a preference, which is where Calendly and
  * Cal.com put it too.

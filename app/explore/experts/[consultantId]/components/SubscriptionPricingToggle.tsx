@@ -207,7 +207,7 @@ export default function SubscriptionPricingToggle({
   const { toast } = useToast();
   const { formatBuyerPrice, formatBuyerPriceLabel, noteFor } = useBuyerPrice();
   // The active plan is tracked by id so plans that share a duration (e.g. two
-  // 3-month subscriptions) remain independently selectable and bookable. Back
+  // 3-month mentorships) remain independently selectable and bookable. Back
   // from sign-in on the trial step (?action=trial&plan=…) the page selects that plan.
   const activeSubscriptionOption = subscriptionOptions.some(
     (opt) => opt.id === selectedPlanId,
@@ -232,7 +232,7 @@ export default function SubscriptionPricingToggle({
     );
   }, [activeSubscriptionOption, subscriptionOptions]);
 
-  // Find the subscription plan for the current selection by id (not duration)
+  // Find the mentorship plan for the current selection by id (not duration)
   // so duplicate-duration plans resolve to the exact one the user selected.
   const selectedPlanDetails = useMemo(() => {
     if (!selectedOption?.id) return null;
@@ -302,7 +302,7 @@ export default function SubscriptionPricingToggle({
   }, [autoOpenTrial, trialOpen, autoTrialHandled, openTrialStep]);
 
   // #1766 — the buyer picks a START only; the window is the first cycle and
-  // the server derives it again in the consultant's zone. Shown here in the
+  // the server derives it again in the expert's zone. Shown here in the
   // viewer's zone so the summary reads in their own calendar.
   // The picked calendar day starts at midnight in the viewer's zone.
   const firstCycle = useMemo(() => {
@@ -491,7 +491,7 @@ export default function SubscriptionPricingToggle({
                           title: "Not Eligible",
                           description:
                             trialEligibility.reason ||
-                            "You have already requested a trial with this consultant",
+                            "You have already requested a trial with this expert",
                           variant: "destructive",
                         });
                         return;
@@ -571,7 +571,7 @@ export default function SubscriptionPricingToggle({
             <DialogDescription className="text-zinc-400">
               {step === "trial"
                 ? `Pick a time for a ${selectedPlanDetails?.trialDurationMinutes ?? 0}-minute trial.`
-                : "Your consultant schedules one cycle at a time; the first cycle starts on the date you pick."}
+                : "Your expert schedules one cycle at a time; the first cycle starts on the date you pick."}
             </DialogDescription>
           </DialogHeader>
           <div className="dark shrink-0">

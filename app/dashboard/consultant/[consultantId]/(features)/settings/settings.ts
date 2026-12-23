@@ -44,7 +44,7 @@ export interface Tag {
   domainId: string;
 }
 
-/** Extracts editable form fields from a consultant profile into initial form state. */
+/** Extracts editable form fields from an expert profile into initial form state. */
 export const getInitialFormData = (
   consultant: TConsultantProfile,
 ): FormData => ({
@@ -107,7 +107,7 @@ export const settingsSavePayload = (
 });
 
 /**
- * The zone a consultant's schedule is shown and typed in, weekly hours and
+ * The zone an expert's schedule is shown and typed in, weekly hours and
  * custom dates alike: the zone their weekly rows carry, else `fallback` (the
  * account's zone, then the device's) for a schedule with no weekly rows.
  */

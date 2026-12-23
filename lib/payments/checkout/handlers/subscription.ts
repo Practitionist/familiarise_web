@@ -1,4 +1,4 @@
-// Creates the subscription with its first-cycle window and frozen
+// Creates the mentorship with its first-cycle window and frozen
 // entitlement, plus the placeholder wrapper the payment hangs on.
 
 import { recordParticipants } from "@/lib/booking/participants";
@@ -52,7 +52,7 @@ export async function handleSubscriptionCheckout(
   await assertPlanNotHeldWithSessionsLeft(tx, purchase, learnerProfileId);
   await assertSubscriptionDemandRoom(tx, purchase, learnerProfileId);
 
-  // Create subscription - consultant will allocate slots via Requests tab
+  // Create mentorship - expert will allocate slots via Requests tab
   let subscription: Prisma.MentorshipGetPayload<Record<string, never>>;
   try {
     subscription = await tx.mentorship.create({
@@ -64,7 +64,7 @@ export async function handleSubscriptionCheckout(
         bookingSource: "DIRECT_CHECKOUT",
         schedulingPeriodStartsAt: startDate,
         schedulingPeriodEndsAt: endDate,
-        // #1076 — caps bucket on the consultant's days, not the column default.
+        // #1076 — caps bucket on the expert's days, not the column default.
         schedulingTimezone,
         // #1766 — the entitlement, cadence and length are frozen at purchase.
         ...terms,
@@ -80,7 +80,7 @@ export async function handleSubscriptionCheckout(
       isUniqueViolationOn(createErr, "renewsSubscriptionId")
     ) {
       throw Object.assign(
-        new Error("This subscription has already been renewed."),
+        new Error("This mentorship has already been renewed."),
         { httpStatus: 409, code: "ALREADY_RENEWED" },
       );
     }
@@ -92,7 +92,7 @@ export async function handleSubscriptionCheckout(
 
   // FIX Issue #2: Create placeholder appointment for payment linkage
   // This ensures webhook uses NEW FLOW (confirm) not LEGACY FLOW (create duplicate)
-  // Makes this handler symmetrical with others - consultant allocates slots later
+  // Makes this handler symmetrical with others - expert allocates slots later
   const appointment = await tx.appointment.create({
     data: {
       appointmentType: AppointmentsType.MENTORSHIP,

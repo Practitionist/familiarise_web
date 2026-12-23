@@ -151,7 +151,7 @@ export interface SyncPaymentEarningsOptions {
   limit?: number;
 }
 
-/** A payment that has a booking but no consultant anyone could ever pay. */
+/** A payment that has a booking but no expert anyone could ever pay. */
 type UnaccruablePayment = {
   id: string;
   appointmentId: string | null;
@@ -175,10 +175,10 @@ function unaccruedAlertKey(paymentId: string, now: Date): string {
  * Escalate the payments this sweep can never heal (#1319).
  *
  * `createEarningsFromPayment` returns null with a `console.warn` when it cannot
- * resolve a consultant, and the sweep counted that as "skipped" — so a payment
+ * resolve an expert, and the sweep counted that as "skipped" — so a payment
  * that no run will ever accrue was re-read every hour, forever, and said so
  * only into a log nobody reads. A booking that exists but resolves no
- * consultant is unambiguous: nobody can be paid for it, and the data needs a
+ * expert is unambiguous: nobody can be paid for it, and the data needs a
  * human.
  *
  * A payment with no appointment AT ALL is deliberately not paged here. That
@@ -235,7 +235,7 @@ async function pageUnaccruablePayments(
         severity: "ERROR",
         message:
           `Payment ${payment.id} has been SUCCEEDED for ${ageHours}h with no ` +
-          `consultant earnings and no consultant to accrue them to; the sync ` +
+          `expert earnings and no expert to accrue them to; the sync ` +
           `sweep cannot heal it: EARNINGS_UNACCRUABLE_NO_CONSULTANT`,
         context: {
           paymentId: payment.id,
@@ -261,7 +261,7 @@ async function pageUnaccruablePayments(
 
   if (newlyPagedIds.length > 0) {
     reportSentryMessage(
-      "EARNINGS_UNACCRUABLE_NO_CONSULTANT: SUCCEEDED payment(s) with no consultant to accrue earnings to",
+      "EARNINGS_UNACCRUABLE_NO_CONSULTANT: SUCCEEDED payment(s) with no expert to accrue earnings to",
       {
         subsystem: "payments",
         op: "sync-payment-earnings.unaccruable",
@@ -299,7 +299,7 @@ async function retireUnaccruablePayments(
         },
         data: {
           description: [
-            `${MANUAL_RECOVERY_PREFIX} EARNINGS_UNACCRUABLE_NO_CONSULTANT; no consultant to accrue earnings to.`,
+            `${MANUAL_RECOVERY_PREFIX} EARNINGS_UNACCRUABLE_NO_CONSULTANT; no expert to accrue earnings to.`,
             payment.description ? `Was: ${payment.description}` : null,
           ]
             .filter(Boolean)
@@ -484,7 +484,7 @@ async function syncPaymentEarningsUnlocked(
         appointment?.class?.classPlan?.expertProfileId;
 
       // A webinar or class plan may be owned by an organisation with no
-      // consultant; its seat settles to that organisation, as at capture.
+      // expert; its seat settles to that organisation, as at capture.
       const groupPlan =
         appointment?.webinar?.webinarPlan ?? appointment?.class?.classPlan;
       const ownerOrganizationId =
@@ -493,7 +493,7 @@ async function syncPaymentEarningsUnlocked(
           : (groupPlan.organizationId ?? appointment?.organizationId ?? null);
 
       if (!appointment || (!consultantProfileId && !ownerOrganizationId)) {
-        // A booking that resolves no consultant and no owning organisation
+        // A booking that resolves no expert and no owning organisation
         // will not heal on the next run either, so it is escalated rather
         // than skipped in silence. Fresh payments are left alone: settlement
         // runs post-commit and may still be in flight.
@@ -508,7 +508,7 @@ async function syncPaymentEarningsUnlocked(
           });
         }
         console.log(
-          `⏭️ Skipping payment ${payment.id} - no consultant profile found`,
+          `⏭️ Skipping payment ${payment.id} - no expert profile found`,
         );
         skippedCount++;
         continue;

@@ -78,7 +78,7 @@ export interface SingleTimePickerProps {
   ownHoursOnly?: boolean;
   /** Times the moving event's other sessions keep. */
   staying?: readonly { startMs: number; endMs: number }[];
-  /** The viewer as a consultee, so their own busy times read taken. */
+  /** The viewer as a learner, so their own busy times read taken. */
   consulteeUserId?: string;
   /** The event being placed or moved: a move frees its own sessions. */
   event?: AvailabilityEvent;

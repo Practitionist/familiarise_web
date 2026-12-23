@@ -73,7 +73,7 @@ async function nullEndBuckets(
     cursor = rows[rows.length - 1].id;
   }
   Sentry.captureMessage(
-    "admin subscriptions: rows without a plan end exceed the read cap",
+    "admin mentorships: rows without a plan end exceed the read cap",
     {
       level: "warning",
       extra: { cap: NULL_END_CAP },
@@ -321,9 +321,9 @@ export async function GET(req: NextRequest) {
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "admin" } },
     );
-    console.error("Error fetching subscriptions:", error);
+    console.error("Error fetching mentorships:", error);
     return NextResponse.json(
-      { error: "Failed to fetch subscriptions" },
+      { error: "Failed to fetch mentorships" },
       { status: 500 },
     );
   }

@@ -3,7 +3,7 @@
  */
 
 /**
- * #1527 Q4 — a DRAFT 1:1 or subscription plan is invisible to buyers and
+ * #1527 Q4 — a DRAFT 1:1 or mentorship plan is invisible to buyers and
  * refused for new sales, while the pay-link path for already-approved requests
  * stays open so unpublishing never strands a booking.
  */

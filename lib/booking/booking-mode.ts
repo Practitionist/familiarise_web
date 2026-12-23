@@ -24,7 +24,7 @@ export function consultationCtaFor(mode: BookingMode): ConsultationCta {
 export const REQUEST_NOT_OFFERED_MESSAGE =
   "This expert takes instant bookings. Pick a free time and continue to checkout.";
 
-/** The consultee's recourse while the expert is paused; a pause stops new 1:1 bookings and trials. */
+/** The learner's recourse while the expert is paused; a pause stops new 1:1 bookings and trials. */
 export const CONSULTANT_PAUSED_HINT =
   "This expert is not taking new 1:1 bookings right now — pick another expert or try again later. Their webinars and classes stay open.";
 

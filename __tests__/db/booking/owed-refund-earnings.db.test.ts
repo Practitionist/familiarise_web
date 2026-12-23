@@ -2,7 +2,7 @@
  * An ended plan whose refund is owed keeps its host's earnings held, on real
  * Postgres: the plan-end settlement stamps the tranche holds and the owed
  * marker in one commit, the gateway keeps failing, and once the holds have run
- * out neither the consultant nor the host-organisation earning is released
+ * out neither the expert nor the host-organisation earning is released
  * until the marker clears (a successful re-drive, or support settling it by
  * hand after the drive's attempts are spent). An ambiguous gateway answer
  * spends no attempt, the reconciled refund clears its own marker, and a hand
@@ -56,7 +56,7 @@ const gatewayDown = () =>
 
 /**
  * A 4-session plan that ended an hour ago with 3 sessions delivered and 1
- * voided, paid by card, with one unstamped consultant tranche and one
+ * voided, paid by card, with one unstamped expert tranche and one
  * unstamped host-organisation earning on its payment.
  */
 async function seedEndedPlan() {
@@ -189,7 +189,7 @@ async function settleWithFailingGatewayAndLetHoldsLapse(s: Seeded) {
   expect(stamped.consultant.holdUntilAt).not.toBeNull();
   expect(stamped.org.holdUntilAt).not.toBeNull();
 
-  // The 168 h subscription hold has passed.
+  // The 168 h mentorship hold has passed.
   const lapsed = new Date(Date.now() - HOUR_MS);
   await prisma.expertEarnings.update({
     where: { id: s.consultantEarningId },

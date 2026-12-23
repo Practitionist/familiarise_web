@@ -107,7 +107,7 @@ const DISPUTE_REASON_LABEL: Record<string, string> = {
   fraudulent: "Fraudulent payment claim",
   product_not_received: "Goods never arrived",
   product_unacceptable: "Goods not as described",
-  subscription_canceled: "Cancelled subscription",
+  subscription_canceled: "Cancelled mentorship",
   credit_not_processed: "Credit never processed",
   unrecognized: "Charge not recognised",
   duplicate: "Duplicate charge",
@@ -148,7 +148,7 @@ export const LEDGER_ACCOUNT_LABEL: Record<LedgerAccountKind, string> = {
   EXPERT_DEBT_WRITE_OFF: "Expert debt written off",
 };
 
-/** Subscription plan statuses come off the wire in lower case. */
+/** Mentorship plan statuses come off the wire in lower case. */
 export const SUBSCRIPTION_STATUS_LABEL: Record<string, string> = {
   active: "Active",
   expiring_soon: "Expiring soon",

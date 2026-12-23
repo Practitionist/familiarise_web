@@ -178,7 +178,7 @@ describe("newTimeDoor", () => {
   });
 });
 
-describe("consultee overflow", () => {
+describe("learner overflow", () => {
   beforeEach(() => {
     mockSession = {
       id: "u-learner",
@@ -207,7 +207,7 @@ describe("consultee overflow", () => {
   });
 });
 
-describe("consultant overflow", () => {
+describe("expert overflow", () => {
   beforeEach(() => {
     mockSession = {
       id: "u-expert",
@@ -252,7 +252,7 @@ describe("sheet note for a booking with no session left", () => {
       />,
     );
 
-  it("tells the consultee the expert places the new time, with support", () => {
+  it("tells the learner the expert places the new time, with support", () => {
     sheet("consultee");
     expect(screen.getByText(/Priya will place a new time\./)).toBeTruthy();
     expect(

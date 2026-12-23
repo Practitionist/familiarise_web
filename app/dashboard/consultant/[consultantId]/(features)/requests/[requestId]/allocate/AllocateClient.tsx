@@ -13,7 +13,7 @@ import {
 import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
 
 /**
- * The consultant's allocation surface, replacing the dialog the requests table
+ * The expert's allocation surface, replacing the dialog the requests table
  * used to open. The grid owns the submit here — `useEventSlotAllocation`
  * inside it POSTs the allocation — so this only decides where to go
  * afterwards: on to the next request awaiting the expert when there is one,
@@ -38,7 +38,7 @@ export function AllocateClient({
   pinnedAt?: Date | null;
   /** The viewer's profile zone from the page, so the grid matches the dashboard (#1703 QA-1). */
   viewerZone: string | null;
-  /** Feasibility warnings for a subscription's coming weeks, shown in the tray. */
+  /** Feasibility warnings for a mentorship's coming weeks, shown in the tray. */
   warnings?: string[];
   /** The next booking that awaits this expert, in the Requests list's order; null when none does. */
   nextRequestHref: string | null;

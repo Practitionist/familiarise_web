@@ -1,7 +1,7 @@
 /**
  * #1163 / #1169 PR 4b (UI half) — the respond endpoint has UI callers, and
  * withdraw has one. Source contracts: these assert the wiring that turns the
- * API loop shipped in PR 4a into something a consultee can actually click.
+ * API loop shipped in PR 4a into something a learner can actually click.
  */
 
 import fs from "fs";
@@ -77,7 +77,7 @@ describe("#1163 — the proposal card answers through the lifecycle endpoints", 
   });
 });
 
-describe("#1163 — the consultee list surfaces the proposal", () => {
+describe("#1163 — the learner list surfaces the proposal", () => {
   it("the adapter navigates to the appointment CARRYING the proposal", () => {
     expect(adapter).toContain("openProposalTarget");
     expect(adapter).toContain("groupAppointments");
@@ -107,7 +107,7 @@ describe("the learner's reschedule toast", () => {
   });
 });
 
-describe("#1163 — the consultant inbox answers proposals", () => {
+describe("#1163 — the expert inbox answers proposals", () => {
   it("Approve routes an answerable proposal through respond-accept", () => {
     expect(inbox).toContain("answerableProposal");
     expect(inbox).toContain("/reschedule/respond");
@@ -122,7 +122,7 @@ describe("#1163 — the consultant inbox answers proposals", () => {
     expect(inboxRow).toContain("p.proposedTimes.length === 0");
   });
 
-  it("decline is confirmed, covers subscriptions, and disables in flight", () => {
+  it("decline is confirmed, covers mentorships, and disables in flight", () => {
     expect(inbox).toContain(
       "declineRequest({ id: row.id, type: requestType(row) })",
     );
@@ -140,9 +140,9 @@ describe("the reschedule page moves a trial with the buyer's slot list", () => {
   });
 });
 
-describe("#1766 — the Requests inbox sizes a subscription's batch off the entitlement", () => {
+describe("#1766 — the Requests inbox sizes a mentorship's batch off the entitlement", () => {
   it("asks for this cycle's nextBatch, never the lifetime total", () => {
-    // The requiredSlots arm for a fresh subscription (no tentative rows).
+    // The requiredSlots arm for a fresh mentorship (no tentative rows).
     const arm = inboxRead.slice(
       inboxRead.indexOf("const freshBatch ="),
       inboxRead.indexOf(
@@ -158,7 +158,7 @@ describe("#1766 — the Requests inbox sizes a subscription's batch off the enti
 });
 
 describe("#1766 — the Requests list row reads entitlement words", () => {
-  it("says booked-of-total and the pick, never a bare slot count, for a subscription", () => {
+  it("says booked-of-total and the pick, never a bare slot count, for a mentorship", () => {
     const entitlement = subscriptionEntitlement({
       sessionsTotal: 12,
       sessionsRefunded: 0,

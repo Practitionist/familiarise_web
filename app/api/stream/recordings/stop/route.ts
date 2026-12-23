@@ -2,7 +2,7 @@
  * Stop Recording API Route
  * POST /api/stream/recordings/stop
  *
- * Stops recording for a video call. Only consultants can stop recordings.
+ * Stops recording for a video call. Only experts can stop recordings.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
 
     if (!meeting) return fileApiError("NOT_FOUND");
 
-    // Look up consultant profile for the logged-in user
+    // Look up expert profile for the logged-in user
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
           }
         : meeting;
 
-    // Verify the consultant owns this appointment using helper function
+    // Verify the expert owns this appointment using helper function
     const { isOwner } = getMeetingOwnershipInfo(
       normalizedMeeting,
       expertProfile?.id,

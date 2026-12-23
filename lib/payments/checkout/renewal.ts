@@ -1,4 +1,4 @@
-// Which prior subscription a renewal may anchor to, and when a plan starts.
+// Which prior mentorship a renewal may anchor to, and when a plan starts.
 
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
@@ -49,7 +49,7 @@ export function resolvePlanStart(
 }
 
 /**
- * #1743 — only an active or completed subscription may be renewed; a PENDING /
+ * #1743 — only an active or completed mentorship may be renewed; a PENDING /
  * APPROVED_PENDING_PAYMENT / SCHEDULED request has not run yet and cannot
  * anchor a successor cycle.
  */
@@ -138,7 +138,7 @@ export async function resolvePriorSubscriptionForRenewal(
   ) {
     throw Object.assign(
       new Error(
-        "The subscription being renewed was not found or cannot be renewed.",
+        "The mentorship being renewed was not found or cannot be renewed.",
       ),
       { httpStatus: 400, code: "INVALID_RENEWAL_SOURCE" },
     );
@@ -149,7 +149,7 @@ export async function resolvePriorSubscriptionForRenewal(
     if (isLiveRenewal(child)) {
       if (replacedSubscriptionIds.includes(child.id)) return priorSubscription;
       throw Object.assign(
-        new Error("This subscription has already been renewed."),
+        new Error("This mentorship has already been renewed."),
         { httpStatus: 409, code: "ALREADY_RENEWED" },
       );
     }
@@ -176,7 +176,7 @@ export async function resolvePriorSubscriptionForRenewal(
     if (cleared.count !== 1) {
       throw Object.assign(
         new PaymentError(
-          "This subscription has already been renewed.",
+          "This mentorship has already been renewed.",
           "ALREADY_RENEWED",
         ),
         { httpStatus: 409 },
@@ -188,7 +188,7 @@ export async function resolvePriorSubscriptionForRenewal(
 }
 
 /**
- * The first cycle a subscription checkout books, in the expert's zone, or null
+ * The first cycle a mentorship checkout books, in the expert's zone, or null
  * when the request names neither a start nor a plan it renews.
  */
 export async function resolveSubscriptionCheckoutPeriod(

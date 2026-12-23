@@ -15,10 +15,10 @@ export async function GET(request: NextRequest) {
     if (authResult.error) return authResult.error;
     const { session } = authResult;
 
-    // Only ADMIN/STAFF can list all consultees
+    // Only ADMIN/STAFF can list all learners
     if (!isPrivileged(session.user.role)) {
       return forbiddenResponse(
-        "Only administrators and staff can list all consultees",
+        "Only administrators and staff can list all learners",
       );
     }
 
@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "user" } },
     );
-    console.error("Error getting consultees:", error);
+    console.error("Error getting learners:", error);
     return NextResponse.json(
       { error: "Internal Server Error" },
       { status: 500 },

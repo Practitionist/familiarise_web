@@ -215,7 +215,7 @@ beforeEach(() => {
 });
 
 describe("stampOwedOrHeld when another door's marker holds the payment", () => {
-  it("records one strict event and holds the consultant and organisation earnings under OPERATOR, keyed on it", async () => {
+  it("records one strict event and holds the expert and organisation earnings under OPERATOR, keyed on it", async () => {
     const held = await stampOwedOrHeld(txWith({ heldKey: HELD_KEY }), MARKER);
     expect(held).toMatchObject({ heldKey: HELD_KEY, heldPaise: 1_000 });
     expect(mockRecordSystemEvent).toHaveBeenCalledWith(

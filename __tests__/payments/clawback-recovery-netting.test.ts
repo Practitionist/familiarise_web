@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * A clawback owed by a consultant is netted from their next payout, never
+ * A clawback owed by an expert is netted from their next payout, never
  * below the payout floor, and whatever the payout cannot absorb carries to
  * the one after — all read from and posted to the ledger.
  */

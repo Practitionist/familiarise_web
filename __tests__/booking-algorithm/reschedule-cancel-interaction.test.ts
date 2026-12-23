@@ -19,7 +19,7 @@ const MINIMUM_HOURS_BEFORE_RESCHEDULE = 24;
 
 describe("the reschedule-then-cancel refund vector stays closed", () => {
   it("cannot reschedule into a better refund tier, because the thresholds coincide", () => {
-    // Once a consultee can write a new startsAt, moving an imminent session
+    // Once a learner can write a new startsAt, moving an imminent session
     // further out would raise the refund tier read at cancellation
     // (cancel/route.ts computes hoursUntilStart from the earliest slot). That
     // exploit is blocked only because you may not reschedule at all until you

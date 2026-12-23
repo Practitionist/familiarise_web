@@ -11,7 +11,7 @@ import type { BookingTypeLabel } from "@/lib/scheduling/time-picker-subject";
 import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
 
 /**
- * The consultee half of the reschedule page: the shared picker, the consultee
+ * The learner half of the reschedule page: the shared picker, the learner
  * policy, and the mutation hook that already owns this API call and its cache
  * invalidation.
  */

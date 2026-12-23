@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
           where: {
             ...(webinarPlanOrgWhere && { webinarPlan: webinarPlanOrgWhere }),
             OR: [
-              // Get webinars where consultee is registered through appointments
+              // Get webinars where learner is registered through appointments
               { appointment: learnerLiveSeat(learnerProfileId) },
             ],
             ...dateFilter,
@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
             appointment: {
               include: {
                 occurrences: { orderBy: { startsAt: "asc" } },
-                // A group appointment carries every attendee's Payment; return only this consultee's.
+                // A group appointment carries every attendee's Payment; return only this learner's.
                 payments: {
                   where: {
                     user: { learnerProfile: { id: learnerProfileId } },

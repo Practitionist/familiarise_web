@@ -86,7 +86,7 @@ export async function calculateAmountAndValidate(
       null;
 
     // Lazy-create LearnerProfile if this is the user's first
-    // consumer action. ORG_OPERATOR / CONSULTANT users who also book
+    // consumer action. ORG_OPERATOR / EXPERT users who also book
     // personal sessions (valid, if rare) would hit "User profile not
     // found" before this helper existed — now we seed the profile on
     // demand inside the checkout tx.
@@ -104,7 +104,7 @@ export async function calculateAmountAndValidate(
 
     // Get plan and validate availability without creating records
     // E2E-audit P1 fix — purchase-path storefront gates. Detail pages hide
-    // unverified consultants' profiles and archived (withdrawn-from-sale)
+    // unverified experts' profiles and archived (withdrawn-from-sale)
     // plans, but this transaction looked rows up by bare id, so a stale or
     // hand-built URL could still pay an unverified seller or buy a pulled
     // plan. Mirror lib/data/consultant-detail.ts's VERIFIED rule and
@@ -133,7 +133,7 @@ export async function calculateAmountAndValidate(
       );
       // #1527 Q4 — new sales only. Pay-links minted for approved requests
       // (approval-payment.ts) deliberately skip this, so unpublishing a plan
-      // never strands a booking the consultant already accepted.
+      // never strands a booking the expert already accepted.
       if (planSaleRefusal(p)) {
         throw new BookingRuleError(
           "PLAN_NOT_PUBLISHED",
@@ -203,15 +203,15 @@ export async function calculateAmountAndValidate(
         });
 
         if (!plan) {
-          throw new Error("Subscription plan not found");
+          throw new Error("Mentorship plan not found");
         }
 
         // #781 §B — soft-deleted expert is not bookable
         if (plan.expertProfile?.deletedAt) {
-          throw new Error("Subscription plan not found");
+          throw new Error("Mentorship plan not found");
         }
 
-        assertPlanPurchasable(plan, "This subscription");
+        assertPlanPurchasable(plan, "This mentorship");
 
         // The buyer's User id; see the consultation arm above.
         await validateSlotAvailability(
@@ -502,7 +502,7 @@ export async function calculateAmountAndValidate(
         { httpStatus: 409, code: "DISCOUNT_NOT_APPLICABLE" },
       );
     }
-    // Original plan price before any discounts/credits, used for consultant
+    // Original plan price before any discounts/credits, used for expert
     // earnings — discounts are platform-funded, not consultant-funded.
     const { originalAmount, taxAmount, creditsApplied } = derived;
     amount = derived.amount;
@@ -519,7 +519,7 @@ export async function calculateAmountAndValidate(
       discountDropped,
       learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
-      // that resolves the consultee so the invoice mint needs no extra read.
+      // that resolves the learner so the invoice mint needs no extra read.
       consulteeBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
       classSessionsQuoted,

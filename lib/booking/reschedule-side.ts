@@ -59,8 +59,8 @@ export function consulteeUserIdOf(
 }
 
 /**
- * Whether this caller acts for one side of a booking today: the consultee side
- * is the buyer or the paying org's admin; the consultant side is the expert or
+ * Whether this caller acts for one side of a booking today: the learner side
+ * is the buyer or the paying org's admin; the expert side is the expert or
  * a host-org operator, and for a trial only its own expert, under the same
  * organisation rule as every other booking.
  */

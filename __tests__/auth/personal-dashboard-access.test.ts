@@ -38,14 +38,14 @@ function session(user: Record<string, unknown>) {
 beforeEach(() => mockGetSession.mockReset());
 
 describe("requirePersonalProfileAccess", () => {
-  it("lets a learner open their own consultee profile", async () => {
+  it("lets a learner open their own learner profile", async () => {
     session({ role: "LEARNER", learnerProfileId: "ce1" });
     await expect(
       requirePersonalProfileAccess("consultee", "ce1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
   });
 
-  it("lets an expert open their own consultant profile", async () => {
+  it("lets an expert open their own expert profile", async () => {
     session({ role: "CONSULTANT", expertProfileId: "ca1" });
     await expect(
       requirePersonalProfileAccess("consultant", "ca1"),

@@ -194,7 +194,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     expect(res.status).toBe(403);
   });
 
-  it("an onboarded CONSULTANT cannot turn into an org owner", async () => {
+  it("an onboarded EXPERT cannot turn into an org owner", async () => {
     mockRequireApiAuth.mockResolvedValue({
       session: {
         user: { id: "user-2", role: "USER", onboardingCompleted: true },

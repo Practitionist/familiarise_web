@@ -216,7 +216,7 @@ export async function PUT(
 }
 
 /**
- * Sole-owner archive/restore (#1494) — a consultant stops selling a 1:1
+ * Sole-owner archive/restore (#1494) — an expert stops selling a 1:1
  * offering without the org-catalog bulk-archive path and without the
  * DELETE this plan family refuses once it has associated consultations.
  */

@@ -45,7 +45,7 @@ export interface MonthlyEarning {
 }
 
 /**
- * Trailing per-month earnings buckets for the consultant analytics chart.
+ * Trailing per-month earnings buckets for the expert analytics chart.
  * Aggregates ALL rows in the window (not the paginated history slice —
  * a `limit`-truncated reduce would undercount every month but the newest).
  * Empty months are zero-filled so the chart never has gaps.

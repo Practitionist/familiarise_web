@@ -9,7 +9,7 @@
  *
  * unlockSlotInterval releases in reverse and never throws (#1169). A release
  * that missed an atom would leave the slot unbookable until its TTL lapsed,
- * which is invisible in production until a consultant reports a dead hour.
+ * which is invisible in production until an expert reports a dead hour.
  */
 
 import {
@@ -58,7 +58,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Interval: `${interval.label} → [${atomIsos(interval).join(", ")}]`,
     "Overlapping Interval": overlapping.label,
     "Expected Outcome": "all atom keys cleared, both re-acquisitions succeed",

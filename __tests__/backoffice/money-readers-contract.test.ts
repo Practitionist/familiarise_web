@@ -5,7 +5,7 @@
 /**
  * Each money reader's real output parses with the schema its screen uses, so
  * a drift between route and screen fails here. Also pinned: the disputes email
- * gate, the batched approver and target reads, and the TDS consultants paging.
+ * gate, the batched approver and target reads, and the TDS experts paging.
  */
 
 import { NextRequest } from "next/server";
@@ -376,7 +376,7 @@ it("disputes order each page with an id tie-break", async () => {
   ]);
 });
 
-describe("TDS consultants view", () => {
+describe("TDS experts view", () => {
   it("pages by the largest withholding after the filing filter", async () => {
     mockViewer.role = "ADMIN";
     const body = await get(

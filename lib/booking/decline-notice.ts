@@ -110,7 +110,7 @@ async function readDeclinedRequest(
     requestId,
     buyerUserId: row.requestedBy.userId,
     buyerName: row.requestedBy.user.name,
-    consultantName: plan?.expertProfile?.user?.name || "Your consultant",
+    consultantName: plan?.expertProfile?.user?.name || "Your expert",
     planTitle: planTitleOrSessionLabel(plan?.title ?? null, appointmentType),
     appointmentId: appointment?.id ?? null,
     appointmentType,

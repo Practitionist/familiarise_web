@@ -1,5 +1,5 @@
 /**
- * Consultant Payout Account Management API
+ * Expert Payout Account Management API
  * Update/Delete specific payout accounts
  */
 
@@ -196,7 +196,7 @@ async function ownPayoutAccount(userId: string, id: string) {
     return {
       ok: false as const,
       response: NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       ),
     };

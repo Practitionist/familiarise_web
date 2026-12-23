@@ -3,7 +3,7 @@
  */
 
 /**
- * The fixed plan end: start + durationInMonths on the consultant's wall
+ * The fixed plan end: start + durationInMonths on the expert's wall
  * clock, month-end clamped and exclusive; the entitlement's cycle window
  * never reaches past it, and a renewal starts no earlier than it.
  */
@@ -21,7 +21,7 @@ const NEW_YORK = "America/New_York";
 const KATHMANDU = "Asia/Kathmandu";
 
 describe("planEndOf", () => {
-  it("adds calendar months on the consultant's wall clock", () => {
+  it("adds calendar months on the expert's wall clock", () => {
     // 10:00 IST on 15 Mar → 10:00 IST on 15 Jun.
     expect(
       planEndOf(new Date("2026-03-15T04:30:00Z"), 3, KOLKATA).toISOString(),
@@ -61,7 +61,7 @@ describe("planEndOf", () => {
     ).toBe("2026-03-08T07:30:00.000Z");
   });
 
-  it("reads the calendar day in the consultant's zone, not UTC", () => {
+  it("reads the calendar day in the expert's zone, not UTC", () => {
     // 23:00Z on 31 Jan is already 1 Feb 04:45 in Kathmandu (+05:45).
     expect(
       planEndOf(new Date("2027-01-31T23:00:00Z"), 1, KATHMANDU).toISOString(),

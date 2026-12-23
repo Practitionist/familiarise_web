@@ -3,7 +3,7 @@
  */
 
 /**
- * One rule, pinned from every side: `startDay` is the day the CONSULTANT
+ * One rule, pinned from every side: `startDay` is the day the EXPERT
  * published in their own calendar, and every surface projects a weekly row
  * from its local columns in its own zone.
  */
@@ -129,7 +129,7 @@ describe("resolveWeeklyUtcOffsetMinutes (#1326)", () => {
     expect(resolveWeeklyUtcOffsetMinutes({ profileTimezone })).toBe(expected);
   });
 
-  it("uses the real offset for a consultant outside the launch zone", () => {
+  it("uses the real offset for an expert outside the launch zone", () => {
     expect(resolveWeeklyUtcOffsetMinutes({ profileTimezone: NEW_YORK })).toBe(
       getTimezoneOffsetMinutes(NEW_YORK),
     );
@@ -257,7 +257,7 @@ describe("a block ending at local midnight keeps its last atom (#1415)", () => {
 // ─── 5. The dual-written DST columns ────────────────────────────────────────
 
 describe("weeklyRowLocalColumns", () => {
-  it("describes an IST pre-dawn row in the consultant's own wall clock", () => {
+  it("describes an IST pre-dawn row in the expert's own wall clock", () => {
     expect(
       weeklyRowLocalColumns(
         {
@@ -302,7 +302,7 @@ describe("weeklyRowLocalColumns", () => {
   });
 });
 
-describe("the save path's local columns are what the consultant typed", () => {
+describe("the save path's local columns are what the expert typed", () => {
   it.each([NEW_YORK, "Europe/London", "Australia/Sydney", IST])(
     "%s 09:00–12:00 Monday stays 09:00–12:00 whatever the season",
     (timezone) => {

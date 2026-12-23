@@ -5,7 +5,7 @@
 /**
  * The grid's ETag must move when a PENDING hold lapses by the clock alone (no
  * row written), when a cell enters the booking lead time, and when the
- * consultant is soft-deleted, or pollers keep a stale grid through 304s.
+ * expert is soft-deleted, or pollers keep a stale grid through 304s.
  */
 
 import {
@@ -102,7 +102,7 @@ describe("availabilityGridEtag clock folds", () => {
     );
   });
 
-  it("changes when the consultant is soft-deleted", () => {
+  it("changes when the expert is soft-deleted", () => {
     expect(
       availabilityGridEtag(
         marker({ consultantDeletedAt: new Date("2026-09-07T08:00:00.000Z") }),
@@ -111,7 +111,7 @@ describe("availabilityGridEtag clock folds", () => {
     ).not.toBe(availabilityGridEtag(marker(), key()));
   });
 
-  it("changes when the subscription's occurrences move outside the window", () => {
+  it("changes when the mentorship's occurrences move outside the window", () => {
     const base = {
       mentorshipId: "sub-1",
       subscriptionUpdatedAt: new Date("2026-09-01T00:00:00.000Z"),
@@ -165,7 +165,7 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     expect(hold).toMatch(
       /^min\(p\."expiresAt"\) FROM "Payment" p JOIN reach r ON r\.id = p\."appointmentId" WHERE p\."paymentStatus" = 'PENDING' AND p\."expiresAt" > now\(\)\) AS "nextHoldExpiry"/,
     );
-    // `reach` spans the consultant, consultee and co-host arms, in the window.
+    // `reach` spans the expert, learner and co-host arms, in the window.
     expect(sql).toContain('WHERE p."userId" = $?');
     expect(values).toContain("user-consultee");
     expect(sql).toContain(
@@ -176,7 +176,7 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     );
   });
 
-  it("reads the consultant's tombstone", async () => {
+  it("reads the expert's tombstone", async () => {
     const { sql } = await capturedSql();
     expect(sql).toContain('AS "consultantDeletedAt"');
   });

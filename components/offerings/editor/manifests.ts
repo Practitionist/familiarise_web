@@ -63,7 +63,7 @@ const basicsSection = (noun: string): SectionSpec => ({
     },
     {
       // All four Prisma models carry imageUrl; only webinar and class ever
-      // rendered an uploader, so consultation and subscription could never
+      // rendered an uploader, so consultation and mentorship could never
       // have a cover image at all.
       name: "imageUrl",
       kind: "image",
@@ -187,7 +187,7 @@ const supportLevelField = {
 };
 
 /**
- * Shared pricing fields. Subscription and class pricing were line-identical
+ * Shared pricing fields. Mentorship and class pricing were line-identical
  * blocks (Sonar flags the copy past 30 lines), so the common fields live
  * here once: span varies, so these are factories, not consts.
  */
@@ -205,7 +205,7 @@ const priceField = (
   span,
 });
 
-/** When a subscription's expert is paid: the subscription hold, and the new-expert days on top. */
+/** When a mentorship's expert is paid: the mentorship hold, and the new-expert days on top. */
 const SUBSCRIPTION_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
@@ -287,7 +287,7 @@ const waitlistFields: FieldSpec[] = [
 ];
 
 /**
- * Subscription has no 30-minute-step refine on this column (ClassPlan does,
+ * Mentorship has no 30-minute-step refine on this column (ClassPlan does,
  * #1071), so the copy differs and stays a parameter rather than a shared
  * string that would lie on one of the two types.
  */
@@ -322,7 +322,7 @@ const extrasSection = (recordingFields: FieldSpec[] = []): SectionSpec => ({
 });
 
 /**
- * #1527 §7.2 — the subscription trial the API has always accepted
+ * #1527 §7.2 — the mentorship trial the API has always accepted
  * (schemas/plans.ts) but no form could set. The price is edited in whole
  * rupees like `price`; the service converts it to paise.
  */

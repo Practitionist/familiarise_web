@@ -7,9 +7,9 @@
  * 1. WEBINAR and CLASS Stream Video call provisioning (complete VideoSettingsRequest
  *    and AudioSettingsRequest required by Stream's Go backend, contract guard against
  *    partial settings_override.video/audio that caused HTTP 400 code 4).
- * 2. Single-active-session consultant concurrency across all 5 offering types
- *    (Consultation, Subscription, Webinar, Class, Trial) and roles (Host,
- *    Accepted Co-Presenter/Collaborator, Consultee).
+ * 2. Single-active-session expert concurrency across all 5 offering types
+ *    (Consultation, Mentorship, Webinar, Class, Trial) and roles (Host,
+ *    Accepted Co-Presenter/Collaborator, Learner).
  */
 
 import { buildCallSettingsOverride } from "@/lib/meetings/room-ready";
@@ -160,7 +160,7 @@ describe("Issue #2010 Part 1 — Webinar & Class Stream Video Settings Contract"
   });
 });
 
-describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", () => {
+describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () => {
   it("includes TrialSession and direct occurrence.consultantProfileId in collaborator commitmentClauses", async () => {
     const findFirst = jest.fn().mockResolvedValue(null);
     const db = {

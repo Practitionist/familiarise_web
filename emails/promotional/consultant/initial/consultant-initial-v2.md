@@ -1,4 +1,4 @@
-# Consultant Initial Outreach - Version 2
+# Expert Initial Outreach - Version 2
 
 ## Collaborative Tone | Focus: Building Together
 
@@ -8,7 +8,7 @@
 
 1. Help Us Build the Perfect Consulting Platform (Free Access)
 2. We're Building Familiarise For You - Want to Help Shape It?
-3. Consultants Needed: Help Us Create What You've Always Wanted
+3. Experts Needed: Help Us Create What You've Always Wanted
 
 ---
 
@@ -16,7 +16,7 @@
 
 Hi [Consultant Name],
 
-I'll get straight to the point: **we're building a platform for consultants, and we need your help.**
+I'll get straight to the point: **we're building a platform for experts, and we need your help.**
 
 Most consulting platforms are built by people who've never run a consulting practice. We're doing it differently.
 
@@ -25,7 +25,7 @@ Most consulting platforms are built by people who've never run a consulting prac
 Familiarise is an all-in-one platform where you can offer:
 
 - 1-on-1 consultations
-- Ongoing subscription mentorship
+- Ongoing mentorship mentorship
 - Live webinars
 - Structured multi-session classes
 
@@ -33,7 +33,7 @@ All with built-in scheduling, payments, and client management.
 
 **Why I'm reaching out:**
 
-We're in launch mode and offering free access to consultants who want to help us build the right solution. We're being honest with you — our booking algorithm is good, but we're refining it based on real consultant feedback. You might hit a snag here or there, but we'll fix it immediately.
+We're in launch mode and offering free access to experts who want to help us build the right solution. We're being honest with you — our booking algorithm is good, but we're refining it based on real expert feedback. You might hit a snag here or there, but we'll fix it immediately.
 
 **What you get:**
 
@@ -66,6 +66,6 @@ P.S. - This isn't a beta test where feedback disappears into the void. You'll se
 
 ### Best For:
 
-- Consultants frustrated with existing platforms
-- Consultants who value transparency
+- Experts frustrated with existing platforms
+- Experts who value transparency
 - Early adopters and tech-savvy professionals

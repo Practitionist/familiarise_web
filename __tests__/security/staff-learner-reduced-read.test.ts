@@ -4,7 +4,7 @@
 
 /**
  * STAFF who are not a party read a learner in the public shape on the learner
- * list, the trial read and the consultant appointment rows; ADMIN, the owner
+ * list, the trial read and the expert appointment rows; ADMIN, the owner
  * and a party read it in full. The consultation read is covered beside its
  * status refusals.
  */
@@ -137,7 +137,7 @@ describe("the trial detail read", () => {
   });
 });
 
-describe("the consultant appointments rows", () => {
+describe("the expert appointments rows", () => {
   const row = {
     consultation: {
       consultationPlan: { expertProfile: { id: "cp-1" } },

@@ -250,7 +250,7 @@ function isVerificationReviewer(role: string | null | undefined): boolean {
 }
 
 /**
- * One verification document for its uploader, the consultant whose request
+ * One verification document for its uploader, the expert whose request
  * it belongs to, or platform ADMIN or STAFF; anyone else reads not found.
  */
 export async function authorizeVerificationDocument(

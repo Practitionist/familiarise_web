@@ -164,7 +164,7 @@ describe.each(["MANAGER", "EXPERT"])(
       expect(mockTransaction).not.toHaveBeenCalled();
     });
 
-    it("passes requireOnboarded after the gate, with no consultee profile", async () => {
+    it("passes requireOnboarded after the gate, with no learner profile", async () => {
       mockLookupSession.mockResolvedValue({
         kind: "session",
         session: {

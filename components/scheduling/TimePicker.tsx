@@ -51,7 +51,7 @@ import { createSubmissionKeys } from "@/lib/api/submission-key";
 
 /**
  * The one surface for choosing times, shared by allocation, both reschedule
- * roles, incident rebooking and a consultant's own event timings. Differences
+ * roles, incident rebooking and an expert's own event timings. Differences
  * live in the policy object (`time-picker-policy.ts`), not in branches here.
  *
  * Picking one or a few times works on any screen: below `md` the heat map is
@@ -217,7 +217,7 @@ export function TimePicker({
     [focusAt, subject, openedAt],
   );
 
-  // A subscription whose sessions span two plan weeks starts with the next
+  // A mentorship whose sessions span two plan weeks starts with the next
   // week's sessions picked: a release moves one week at a time.
   const [initialRelease] = React.useState(() => {
     const plan = subject.rescheduleEntitlement;
@@ -387,7 +387,7 @@ export function TimePicker({
     [isRecurring, subject.eventType, subject.schedulingTimezone, listZone],
   );
 
-  // A subscription move may only target the plan week the server would place
+  // A mentorship move may only target the plan week the server would place
   // into once these sessions are released; outside it the pick is dropped.
   const allowed = React.useMemo((): { start?: Date; end?: Date } => {
     const input = subject.rescheduleEntitlement;

@@ -162,7 +162,7 @@ export async function handleClassCheckout(
   // A make-up keeps its session's number, so it changes nothing here.
   assertSessionsShownOnSale(data.classSessionsShown, sessionsSold);
 
-  // Class participants attend every session on the consultant's occurrences;
+  // Class participants attend every session on the expert's occurrences;
   // the seat is one participant row on the wrapper (#1554), never new rows.
   // #1852 — the seat carries its own payer org (see handleWebinarCheckout).
   await recordParticipants(tx, wrapper.id, [{ userId, role: "LEARNER" }], {

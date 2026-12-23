@@ -48,7 +48,7 @@ async function runTest() {
     Category: config.category,
     Load: `${config.concurrentUsers} concurrent requests`,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Metric: "Requests processed per second",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });

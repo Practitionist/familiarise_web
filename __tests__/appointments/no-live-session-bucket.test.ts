@@ -68,7 +68,7 @@ describe("bookings with no live session", () => {
     expect(noSessionLabel(null)).toBe("Not scheduled");
   });
 
-  it("the consultant list maps a slot-less subscription wrapper without crashing", () => {
+  it("the expert list maps a slot-less mentorship wrapper without crashing", () => {
     const wrapper = {
       id: "a-sub",
       appointmentType: "MENTORSHIP",

@@ -50,7 +50,7 @@ interface PlanWithCollaborators {
 // =============================================================================
 
 /**
- * Determine the collaborator role for the current consultant on a webinar/class appointment.
+ * Determine the collaborator role for the current expert on a webinar/class appointment.
  * Returns null for consultations/subscriptions (no collaborators) or solo events without collaborators.
  *
  * Uses PlanWithCollaborators cast + Array.isArray guard because not all Prisma
@@ -157,8 +157,8 @@ export const getConsumeeName = (
 };
 
 // Get the relevant image based on appointment type
-// For consultations/subscriptions/trials: returns the consultee (requester) image
-// For webinars/classes: returns the consultant (host) image
+// For consultations/subscriptions/trials: returns the learner (requester) image
+// For webinars/classes: returns the expert (host) image
 export const getConsumeeImage = (appointment: TAppointment): string => {
   if (!appointment) return "/placeholder.svg";
   const appt = appointment as AppointmentWithTrial;
@@ -177,13 +177,13 @@ export const getConsumeeImage = (appointment: TAppointment): string => {
     case "TRIAL":
       return appt.trial?.learnerProfile?.user?.image ?? "/placeholder-user.jpg";
     case "WEBINAR":
-      // For webinars, show the consultant (host) image
+      // For webinars, show the expert (host) image
       return (
         appointment.webinar?.webinarPlan?.expertProfile?.user?.image ??
         "/placeholder.svg"
       );
     case "CLASS":
-      // For classes, show the consultant (instructor) image
+      // For classes, show the expert (instructor) image
       return (
         appointment.class?.classPlan?.expertProfile?.user?.image ??
         "/placeholder.svg"
@@ -237,7 +237,7 @@ export const getSlotTimes = (appointment: TAppointment): Date[] => {
 };
 
 /**
- * Session progress for one Home group: a subscription counts its sold plan and
+ * Session progress for one Home group: a mentorship counts its sold plan and
  * held sessions, as its list row does; a class counts its live and elapsed rows.
  */
 export const calculateSessionProgress = (
@@ -424,14 +424,14 @@ export const getTodayAppointments = (
 ): TAppointment[] => {
   const todayKey = formatInViewerZone(referenceDate, zone, "yyyy-MM-dd");
 
-  // First expand appointments with multiple slots (only for subscriptions and classes)
+  // First expand appointments with multiple slots (only for mentorships and classes)
   const expandedAppointments = appointments.flatMap((appointment) => {
     const liveSlots = liveSlotsOf(appointment);
     if (liveSlots.length === 0) {
       return [];
     }
 
-    // Only expand subscriptions and classes by slot
+    // Only expand mentorships and classes by slot
     // Consultations and webinars keep all slots together as one event
     if (
       appointment.appointmentType === "MENTORSHIP" ||
@@ -479,7 +479,7 @@ export const getUpcomingAppointments = (
 
   // First filter out completed appointments
   const filteredAppointments = withLiveSlots.filter((appointment) => {
-    // For multi-slotted appointments (subscription and class)
+    // For multi-slotted appointments (mentorship and class)
     if (
       (appointment.appointmentType === "MENTORSHIP" &&
         appointment.mentorship) ||

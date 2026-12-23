@@ -3,10 +3,10 @@
  */
 
 /**
- * Every allocation mode takes the consultee key in the global order
- * (consultant tier → consultee → slot batch) and only after its reads and
+ * Every allocation mode takes the learner key in the global order
+ * (expert tier → learner → slot batch) and only after its reads and
  * validation, so the buyer's own checkout is never refused while an expert's
- * picks are being read; the in-transaction recheck reads the consultee's
+ * picks are being read; the in-transaction recheck reads the learner's
  * calendar under the key, so the move widens no race.
  */
 import fs from "node:fs";
@@ -25,7 +25,7 @@ describe.each(MODES)("%s", (rel) => {
     return i;
   };
 
-  it("takes the consultee key once, after validation and before the slot batch", () => {
+  it("takes the learner key once, after validation and before the slot batch", () => {
     expect(src.match(/\blockConsulteeBooking\(/g)).toHaveLength(1);
     const consultant = at("lockAutoAllocate(");
     const validated = at(".validate(");
@@ -36,7 +36,7 @@ describe.each(MODES)("%s", (rel) => {
     expect(consultee).toBeLessThan(batch);
   });
 
-  it("re-checks the consultee's calendar inside the write transaction", () => {
+  it("re-checks the learner's calendar inside the write transaction", () => {
     const recheck = at(".revalidateConflicts(");
     expect(recheck).toBeGreaterThan(at("bookingTransaction("));
     expect(src.slice(recheck, recheck + 400)).toContain("consulteeUserId");

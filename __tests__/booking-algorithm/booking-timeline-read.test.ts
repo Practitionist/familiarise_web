@@ -119,7 +119,7 @@ function historyRows() {
       entityId: "consult-1",
       fromStatus: "PENDING",
       toStatus: "APPROVED",
-      reason: "approved by the consultant",
+      reason: "approved by the expert",
       createdAt: new Date("2026-09-02T10:00:00.000Z"),
       actorUser: { id: "user-2", name: "Ravi" },
     },

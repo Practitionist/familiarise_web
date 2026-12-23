@@ -5,7 +5,7 @@ import { useCallback, useMemo } from "react";
 import type { IConsultantCardData } from "@/types/consultant";
 import { CONSULTANTS_PER_PAGE, type IExpertFilters } from "../utils";
 
-// Enhanced React Query fetcher function with error handling for consultants
+// Enhanced React Query fetcher function with error handling for experts
 const fetchConsultantsData = async (url: string) => {
   const res = await fetch(url);
 

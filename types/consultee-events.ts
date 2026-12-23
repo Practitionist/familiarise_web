@@ -7,7 +7,7 @@ import type {
 } from "@/hooks/useEvents";
 
 /**
- * Types for the consultee events API response
+ * Types for the learner events API response
  * Matches the Prisma queries in /api/dashboard/consultee/[consulteeId]/events/route.ts
  *
  * Extends base types from hooks/useEvents with collaborator data

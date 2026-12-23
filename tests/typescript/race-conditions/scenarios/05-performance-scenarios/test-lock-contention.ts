@@ -60,7 +60,7 @@ async function runTest() {
     "Concurrent Users": config.concurrentUsers,
     Slots: `${slots.length} different slots`,
     Contention: "2 users per slot",
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `${config.expectedSuccesses} successes, ${config.expectedConflicts} conflicts`,
   });
 

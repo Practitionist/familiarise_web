@@ -4,7 +4,7 @@
 
 /**
  * The expert cancels a scheduled trial through trial DELETE: the learner is
- * refunded in full (the consultant tier, whatever the notice), the refund-owed
+ * refunded in full (the expert tier, whatever the notice), the refund-owed
  * marker is stamped in the cancel commit under `trial-cancel:<trial>:<payment>`
  * with the amount the dialog showed, and a strike is recorded in the same
  * transaction. A free trial owes nothing but still records the strike. The
@@ -255,7 +255,7 @@ describe("the expert cancels a scheduled trial", () => {
     });
   });
 
-  it("a full refund even inside the learner's 0% tier: the consultant tier ignores notice", async () => {
+  it("a full refund even inside the learner's 0% tier: the expert tier ignores notice", async () => {
     state.hoursAhead = 0.5;
     const res = await del({ confirmedRefundPaise: 50_000 });
     expect(res.status).toBe(200);

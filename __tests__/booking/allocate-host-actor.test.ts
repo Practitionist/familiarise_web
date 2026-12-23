@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-// Invariant: allocation is host-side (plan consultant, host-org operator, staff);
+// Invariant: allocation is host-side (plan expert, host-org operator, staff);
 // on an organisation's plan the named expert hosts only while its active expert;
 // only the expert or staff may waive the rules; a sponsor org allocates only
 // a booking the expert already APPROVED, and its audit row is written on the
@@ -107,13 +107,13 @@ describe("resolveEventHostActor", () => {
   const actor = (user: Partial<HostSession["user"]>) =>
     resolveEventHostActor(sessionOf(user), "consultation", "c1");
 
-  it("refuses the consultee", async () => {
+  it("refuses the learner", async () => {
     expect(await actor({})).toBeNull();
   });
 
   const NAMED_EXPERT = { role: "CONSULTANT", expertProfileId: "cp-host" };
 
-  it("admits the plan's own consultant while an active expert of the organisation that owns the plan", async () => {
+  it("admits the plan's own expert while an active expert of the organisation that owns the plan", async () => {
     expect(await actor(NAMED_EXPERT)).toBe("consultant");
     expect(activeExpertCount).toHaveBeenCalledWith({
       where: {
@@ -125,7 +125,7 @@ describe("resolveEventHostActor", () => {
     });
   });
 
-  it("refuses the plan's own consultant once no longer an active expert of that organisation", async () => {
+  it("refuses the plan's own expert once no longer an active expert of that organisation", async () => {
     activeExpertCount.mockResolvedValue(0);
     expect(await actor(NAMED_EXPERT)).toBeNull();
   });
@@ -139,7 +139,7 @@ describe("resolveEventHostActor", () => {
     expect(membershipFindUnique).not.toHaveBeenCalled();
   });
 
-  it("refuses a consultant who is this booking's consultee", async () => {
+  it("refuses an expert who is this booking's learner", async () => {
     expect(
       await actor({ role: "CONSULTANT", expertProfileId: "cp-other" }),
     ).toBeNull();
@@ -250,7 +250,7 @@ describe("allocate rule-waiving flags", () => {
     });
   });
 
-  it("honours them for the plan's own consultant", async () => {
+  it("honours them for the plan's own expert", async () => {
     apiUser = {
       id: "u-cp",
       role: "CONSULTANT",

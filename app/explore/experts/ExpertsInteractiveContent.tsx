@@ -198,7 +198,7 @@ export default function ExpertsInteractiveContent({
                 </h2>
                 <p className="text-zinc-400 text-sm md:text-base max-w-lg mx-auto">
                   Search by name, skill, or specialty to connect with top
-                  consultants
+                  experts
                 </p>
               </div>
             </div>

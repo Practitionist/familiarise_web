@@ -1,5 +1,5 @@
 /**
- * #1675 / #1527 W2 — the consultee's own payment history: the one read the
+ * #1675 / #1527 W2 — the learner's own payment history: the one read the
  * RSC page seeds react-query with and the API route answers with, so the
  * first paint and every refetch carry the same rows through the same
  * buyer-safe select. Each row also carries the input `derivePaymentPresentation`
@@ -8,7 +8,7 @@
  * page cannot disagree about a payment.
  *
  * Auth stays with the caller: the route checks the session against the URL's
- * consultee, the page runs `requirePersonalProfileAccess`. #1527 — the history
+ * learner, the page runs `requirePersonalProfileAccess`. #1527 — the history
  * is paged (offset, one page at a time) instead of silently capped at 250 rows.
  */
 
@@ -327,7 +327,7 @@ export function paymentRowSelect(userId: string) {
           },
         },
         // #1760 — the EXPIRED edge tells a lapsed pay link from an
-        // unanswered request. #1846 added the second arm: a consultant's
+        // unanswered request. #1846 added the second arm: an expert's
         // withdraw-approval now ends in CANCELLED, so the `toStatus: "EXPIRED"`
         // filter alone would drop the edge that names the expert who ended it.
         // Added rather than substituted — the EXPIRED edge is still what proves
@@ -408,7 +408,7 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   const a = p.appointment;
   const request = a ? lifecycleOf(a) : null;
   const plan = planRow(a);
-  const consultantName = plan?.expertProfile?.user?.name ?? "The consultant";
+  const consultantName = plan?.expertProfile?.user?.name ?? "The expert";
   const source = a ? bookingSourceOf(a) : null;
   const holdExpiresAt = holdDeadlineOf({
     payments: [p],

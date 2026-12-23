@@ -1,7 +1,7 @@
 /**
  * Server-side ownership guard for the personal dashboard trees.
  *
- * The consultee and consultant layouts decide ownership in a client effect,
+ * The learner and expert layouts decide ownership in a client effect,
  * after the server has rendered, and `middleware.ts` only checks that a
  * session cookie is present. So every server page under
  * `/dashboard/consultee/[id]` or `/dashboard/consultant/[id]` that reads by the

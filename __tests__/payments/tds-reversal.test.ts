@@ -209,7 +209,7 @@ describe("recordTdsReversal", () => {
 
 describe("two reversals on one payout in one quarter", () => {
   it("both commit, and the one reversal row the unique key allows sums them", async () => {
-    // A stateful tx that enforces (consultant, FY, quarter, payout, isReversal).
+    // A stateful tx that enforces (expert, FY, quarter, payout, isReversal).
     const rows: Row[] = [{ ...ORIGINAL, challanNumber: null }];
     const earning = { ...EARNING, refundedSharePaise: 0 };
     const adjustments: Row[] = [];

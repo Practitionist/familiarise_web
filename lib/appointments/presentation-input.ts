@@ -1,6 +1,6 @@
 /**
  * #1675 — the detail payload → `deriveBookingPresentation` input. One mapper
- * so the consultant and consultee pages hand the derivation the same facts;
+ * so the expert and learner pages hand the derivation the same facts;
  * Prisma-free (types only) so the client component can import it.
  */
 
@@ -167,7 +167,7 @@ export function lifecycleOf(
     : null;
 }
 
-/** How a consultation or subscription began; null for a trial or an event seat. */
+/** How a consultation or mentorship began; null for a trial or an event seat. */
 export function bookingSourceOf(a: LifecycleRows): string | null {
   return a.consultation?.bookingSource ?? a.mentorship?.bookingSource ?? null;
 }
@@ -366,7 +366,7 @@ export function presentationNames(
     a.trial?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  const consultant = plan?.expertProfile?.user?.name ?? "The consultant";
+  const consultant = plan?.expertProfile?.user?.name ?? "The expert";
   const requester =
     a.consultation?.requestedBy?.user?.name ??
     a.mentorship?.requestedBy?.user?.name ??

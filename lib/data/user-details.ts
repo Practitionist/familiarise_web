@@ -72,7 +72,7 @@ function withProfileIds<T extends ProfileRows>(row: T): T & UserProfileIds {
  * The logged-in user's own record, as GET /api/user/[id] serves it.
  *
  * Extracted from GET /api/user/[id] so the server layout can PREFETCH it. The
- * consultant dashboard layout is a client component that returns
+ * expert dashboard layout is a client component that returns
  * `DashboardShellSkeleton` instead of `children` while its queries are
  * loading — always true during SSR — so no dashboard markup reached the HTML
  * at all (measured on #1103: no `<h1`, no nav, FCP ~6s). Hydrating this query

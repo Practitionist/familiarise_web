@@ -112,7 +112,7 @@ export function DocumentAndRecordingEmail({
 
       {kind === "DOCUMENT_REVIEWED" ? (
         <Text style={paragraph}>
-          <strong>{actorName ?? "Your consultant"}</strong> updated{" "}
+          <strong>{actorName ?? "Your expert"}</strong> updated{" "}
           <strong>{fileName}</strong>
           {reviewStatus ? (
             <>
@@ -149,7 +149,7 @@ export function DocumentAndRecordingEmail({
 
       {kind === "RECORDING_REMOVED" ? (
         <Text style={paragraph}>
-          <strong>{actorName ?? "Your consultant"}</strong> removed the
+          <strong>{actorName ?? "Your expert"}</strong> removed the
           recording <strong>{fileName}</strong> from your session.
         </Text>
       ) : null}

@@ -2,7 +2,7 @@
  * Purchase-intent preservation across the auth wall (#booking-journey).
  *
  * A guest who picks a slot and hits a paywall must land back EXACTLY where
- * they were — same consultant, same plan, same selected time — after
+ * they were — same expert, same plan, same selected time — after
  * sign-in/sign-up/onboarding. Two mechanisms cooperate:
  *
  * 1. `callbackUrl` (query param): carries the DESTINATION through

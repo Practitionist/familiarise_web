@@ -3,7 +3,7 @@
  */
 
 /**
- * #1504 — the consultant no-show refund was structurally unreachable.
+ * #1504 — the expert no-show refund was structurally unreachable.
  *
  * `auto-complete-appointments` runs at :07 and claims every APPROVED/SCHEDULED
  * consultation whose slots ended more than an hour ago;
@@ -11,7 +11,7 @@
  * only considers a booking whose slots ended more than two hours ago. The
  * completing job therefore always got there first, the booking was COMPLETED
  * before the detector could look at it, and the promised full refund for a
- * consultant who never joined could not fire in production.
+ * expert who never joined could not fire in production.
  *
  * These pins hold the partition: an unattended consultation belongs to the
  * detector, an attended one belongs to auto-complete, and no consultation
@@ -275,7 +275,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("auto-complete still completes a consultation the consultant attended", async () => {
+  it("auto-complete still completes a consultation the expert attended", async () => {
     db.consultation.findMany.mockResolvedValue([
       consultation(90, [LEARNER, CONSULTANT], "COMPLETED"),
     ]);
@@ -303,7 +303,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     expect(result.consultationsCompleted).toBe(1);
   });
 
-  it("does not complete a subscription with entitlement remaining (#1766)", async () => {
+  it("does not complete a mentorship with entitlement remaining (#1766)", async () => {
     // Cycle one of a 12-plan is delivered and nothing is live: the old sweep
     // flipped the request to COMPLETED (terminal) and stranded the other 8.
     const delivered = Array.from({ length: 4 }, (_, i) => ({

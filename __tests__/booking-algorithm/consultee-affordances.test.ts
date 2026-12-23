@@ -6,7 +6,7 @@ import {
   type OpenRescheduleProposal,
 } from "@/lib/appointments/consultee-affordances";
 
-describe("#1005 consultee affordances", () => {
+describe("#1005 learner affordances", () => {
   it("allows reschedule only for 1:1 kinds, a trial included", () => {
     expect(consulteeMayReschedule("CONSULTATION")).toBe(true);
     expect(consulteeMayReschedule("MENTORSHIP")).toBe(true);

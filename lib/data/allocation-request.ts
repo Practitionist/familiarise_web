@@ -86,7 +86,7 @@ const slotSelect = {
 /**
  * #1780 R-2 (FAMILIARISE_WEB-4X) — the allocate page's read answers null for
  * a missing or foreign id instead of throwing, so the page reaches its own
- * notFound(). A request owned by another consultant reads as missing.
+ * notFound(). A request owned by another expert reads as missing.
  */
 export async function readAllocationRequest(
   requestId: string,

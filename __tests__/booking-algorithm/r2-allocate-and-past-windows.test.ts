@@ -4,7 +4,7 @@
 
 /**
  * #1780 R-2 — the allocate page's read answers null (so the page reaches its
- * notFound) for a request owned by another consultant or one that fails to
+ * notFound) for a request owned by another expert or one that fails to
  * read; an availability save that carries an old, unchanged past window plus
  * a valid new one is accepted, while a new past window is still refused.
  */

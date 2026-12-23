@@ -29,7 +29,7 @@ export interface CreatePayoutBatchesRun {
 }
 
 /**
- * The scheduled consultant and org batch, `limit` units per rail. The org
+ * The scheduled expert and org batch, `limit` units per rail. The org
  * period ends at `windowStart` so every slice of one window reuses the same
  * idempotency key; a manual run without it ends the period now. Both rails
  * stop starting payees at one deadline counted from `startedAt`, and report
@@ -130,7 +130,7 @@ export interface ProcessPayoutsRun {
 }
 
 /**
- * The scheduled disbursement run, consultant then org, `limit` units per rail. Transient failures whose
+ * The scheduled disbursement run, expert then org, `limit` units per rail. Transient failures whose
  * retry is due get their successor first, which joins this run's approved queue in its order and gates.
  * `success` is false only when APPROVED rows wait behind a held lock or a balance hold;
  * row failures are counted in `failed` and `orgErrors`.

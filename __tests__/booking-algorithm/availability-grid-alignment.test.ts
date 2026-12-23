@@ -5,7 +5,7 @@
  * START, so a row at `startTimeUtc: 615` (10:15 UTC) yields cells at :15 and
  * :45 — and `slotStartRefusal` (lib/payments/utils/slot-validation) refuses any
  * start where `getTime() % SLOT_GRID_MS !== 0` with SLOT_NOT_ON_GRID, in
- * checkout AND in request-for-approval. Such a consultant's grid is not harder
+ * checkout AND in request-for-approval. Such an expert's grid is not harder
  * to book, it is 100% unbookable.
  *
  * The guard lives in `lib/scheduling/availability-contract`, which is the one
@@ -95,7 +95,7 @@ describe("weekly windows", () => {
     ).toBe("GRID");
     // The same carry-over shape one notch shorter — 23:45 → Tue 00:10 is 25
     // minutes — is too short AND off the grid, so duration is still what a
-    // consultant is told first. The overnight arm gets the ordering too.
+    // expert is told first. The overnight arm gets the ordering too.
     expect(
       validateWeeklyWindow(weekly(1425, 10, "MONDAY", "TUESDAY"))?.code,
     ).toBe("DURATION");
@@ -113,7 +113,7 @@ describe("weekly windows", () => {
 
   it("still speaks RANGE, ORDER and DURATION first", () => {
     // The grid is checked last on purpose: the cheaper, more specific complaint
-    // about the same row is the one a consultant can act on most directly.
+    // about the same row is the one an expert can act on most directly.
     expect(validateWeeklyWindow(weekly(-1, 60))?.code).toBe("RANGE");
     expect(validateWeeklyWindow(weekly(60.5, 120))?.code).toBe("RANGE");
     expect(validateWeeklyWindow(weekly(600, 540))?.code).toBe("ORDER");
@@ -221,7 +221,7 @@ const WEEK_INDEX: Record<string, number> = {
   SUNDAY: 6,
 };
 
-/** Seeded weekday rows as [start, end) minutes of the consultant's local week, sorted. */
+/** Seeded weekday rows as [start, end) minutes of the expert's local week, sorted. */
 function seededLocalWeek(
   days: [DayOfWeek, readonly number[]][],
   offset: number,
@@ -258,7 +258,7 @@ const startSubsets = Array.from(
 );
 
 describe("what the seed relies on", () => {
-  it("seeded weekday rows never overlap on the consultant's local week, in any zone", () => {
+  it("seeded weekday rows never overlap on the expert's local week, in any zone", () => {
     const found: string[] = [];
     for (const offset of ALL_OFFSETS) {
       for (const starts of startSubsets) {

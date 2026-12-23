@@ -44,13 +44,13 @@ function expectPlainText(text: string) {
 
 describe("onboarding consent copy", () => {
   it.each([
-    ["consultee notice", <DataProtectionNotice key="a" audience="consultee" />],
+    ["learner notice", <DataProtectionNotice key="a" audience="consultee" />],
     [
-      "consultant notice",
+      "expert notice",
       <DataProtectionNotice key="b" audience="consultant" />,
     ],
     [
-      "consultee agreement step",
+      "learner agreement step",
       <ConsulteeAgreementForm
         key="c"
         onNext={jest.fn()}
@@ -59,7 +59,7 @@ describe("onboarding consent copy", () => {
       />,
     ],
     [
-      "consultant agreement block",
+      "expert agreement block",
       <TermsAndPrivacyAgreement
         key="d"
         onTermsChange={jest.fn()}

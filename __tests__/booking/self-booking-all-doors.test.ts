@@ -172,7 +172,7 @@ describe("assertNotSelfBooking", () => {
     }
   });
 
-  it("lets a learner without a consultant profile, or another expert, through", () => {
+  it("lets a learner without an expert profile, or another expert, through", () => {
     expect(() =>
       assertNotSelfBooking(null, { expertProfileId: "cp_1" }),
     ).not.toThrow();

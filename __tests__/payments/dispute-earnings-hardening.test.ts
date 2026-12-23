@@ -10,7 +10,7 @@
  *    release restores it; each dispute releases only its own EarningsHold.
  * 2. Paid-earning clawback — the LOST loops queried status:HELD only, missing
  *    earnings already paid out before the chargeback landed. Both loops now
- *    include PAID rows; the consultant rail has no auto-clawback, so it flips
+ *    include PAID rows; the expert rail has no auto-clawback, so it flips
  *    state truthfully and pages ops once per dispute with the total.
  * 3. Proration — reversals are floored to `share × deducted/payment`, and a
  *    partially reversed share stays payable for the rest.
@@ -698,7 +698,7 @@ describe("FIN-08 — the poll and the webhook settle a verdict identically", () 
 });
 
 describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
-  test("PAID consultant earnings flip REFUNDED and page ops ONCE with the total", async () => {
+  test("PAID expert earnings flip REFUNDED and page ops ONCE with the total", async () => {
     seedPayment(10_000);
     store.expertEarnings.push(
       {

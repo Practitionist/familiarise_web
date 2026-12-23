@@ -16,7 +16,7 @@ export function inboxPrismaModule(): object {
   };
 }
 
-/** `next/navigation` on the consultant's Requests page, consultation tab. */
+/** `next/navigation` on the expert's Requests page, consultation tab. */
 export function inboxNavigationModule(): object {
   return {
     usePathname: () => "/dashboard/consultant/cp-1/requests",

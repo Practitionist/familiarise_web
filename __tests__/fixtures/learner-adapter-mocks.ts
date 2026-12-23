@@ -1,6 +1,6 @@
 /**
  * Module stand-ins for rendering the learner's appointments adapter as the
- * learner `u-l` on consultee `cee-1`, each used as a `jest.mock` factory
+ * learner `u-l` on learner `cee-1`, each used as a `jest.mock` factory
  * through `jest.requireActual`. Nothing here imports app code.
  */
 

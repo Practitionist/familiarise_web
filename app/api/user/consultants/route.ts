@@ -161,7 +161,7 @@ export async function GET(request: NextRequest) {
       });
     }
     if (minRating !== undefined && !isNaN(minRating)) {
-      // The score the card shows, so a filter never surfaces a consultant under a number the card hides.
+      // The score the card shows, so a filter never surfaces an expert under a number the card hides.
       conditions.push(personScoreAtLeast(minRating));
     }
     if (companies.length > 0) {
@@ -257,7 +257,7 @@ export async function GET(request: NextRequest) {
     // 500 + captured error. Real defects still capture + surface. Mirrors the
     // announcements route (#931) and lib/data/fail-open.
     if (isTransientDbError(error)) {
-      reportTransient("consultants list read", error, {
+      reportTransient("experts list read", error, {
         subsystem: "consultants",
       });
       // `no-store`: the degraded EMPTY result must NEVER be cached. With a shared

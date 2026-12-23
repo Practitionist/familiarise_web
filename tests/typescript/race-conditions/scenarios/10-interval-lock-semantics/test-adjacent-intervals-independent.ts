@@ -8,7 +8,7 @@
  *
  * Atoms are half-open [start, end), so a booking that ENDS at 10:30 never keys
  * the 10:30 atom (#1169). The over-locking failure mode is as costly as the
- * under-locking one: it would serialise a consultant's whole day.
+ * under-locking one: it would serialise an expert's whole day.
  */
 
 import {
@@ -55,7 +55,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Interval A": `${earlier.label} → [${atomIsos(earlier).join(", ")}]`,
     "Interval B": `${later.label} → [${atomIsos(later).join(", ")}]`,
     "Shared Atoms": sharedAtoms(earlier, later).length,

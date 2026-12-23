@@ -19,7 +19,7 @@ vi.mock("../../lib/prisma", () => ({
       findFirst: vi.fn(),
       updateManyAndReturn: vi.fn(),
     },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
+    // The allocator's slot batch reads co-host seats and an expert learner's own profile.
     expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
     collaborator: { findMany: vi.fn().mockResolvedValue([]) },
     $transaction: vi.fn(),

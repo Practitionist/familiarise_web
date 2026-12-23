@@ -288,7 +288,7 @@ async function onExitRightTripped(
       payload: {
         planTitle: hosted.cls.classPlan.title,
         misses,
-        // #1527 — every seat holder here is a consultee.
+        // #1527 — every seat holder here is a learner.
         dashboardUrl,
       },
       dedupeKey: `exit-avail:${hosted.cls.id}:${userId}`,
@@ -410,7 +410,7 @@ export async function cancelClassSession(
         );
       }
       if (seatUserIds.length > 0) {
-        // Every seat holder here is a consultee.
+        // Every seat holder here is a learner.
         const cancelPayload = cancelBell(dashboardUrl);
         // A seat holder who cancelled the session themself keeps their own switches.
         const others = seatUserIds.filter((id) => id !== actorUserId);
@@ -640,7 +640,7 @@ async function stageVoidMakeUpNotice(
       consultantName: args.hostName,
       dateTime: zoned(args.startsAt, zone),
       makeUpBy: zoned(makeUpDeadline(args.windowStart), zone),
-      // Every seat holder here is a consultee.
+      // Every seat holder here is a learner.
       dashboardUrl,
     }),
     `occ-void:${args.occurrenceId}`,
@@ -1194,7 +1194,7 @@ export async function scheduleClassMakeUp(
                     dateTime: zoned(startsAt, zone),
                     leaveBy: zoned(leaveBy, zone),
                     clash: group.clash,
-                    // #1527 — every seat holder here is a consultee.
+                    // #1527 — every seat holder here is a learner.
                     dashboardUrl,
                   }),
                   `makeup:${sourceOccurrenceId}${group.clash ? ":clash" : ""}`,

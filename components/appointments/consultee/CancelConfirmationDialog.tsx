@@ -75,8 +75,8 @@ interface CancelConfirmationDialogProps {
    */
   previewUrl?: string | null;
   /**
-   * Who is cancelling. The consultant cancels someone else's booking: the
-   * client is refunded in full and it counts against the consultant's
+   * Who is cancelling. The expert cancels someone else's booking: the
+   * client is refunded in full and it counts against the expert's
    * reliability, so the buyer's "you paid" copy never reaches them.
    */
   viewerRole?: "consultee" | "consultant";
@@ -266,7 +266,7 @@ export function CancelConfirmationDialog({
     dialogTitle = `Cancel ${appointmentType}?`;
   }
 
-  // The consultant's line names the client's full refund; the reliability line
+  // The expert's line names the client's full refund; the reliability line
   // below it stands even when the quote could not be loaded.
   const consultantRefundLine = (quoted?: {
     paise: number;

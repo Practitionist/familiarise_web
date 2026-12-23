@@ -47,7 +47,7 @@ describe("Stream Chat Types", () => {
       expect(eventType).toBe("consultation");
     });
 
-    it("should support subscription event type", () => {
+    it("should support mentorship event type", () => {
       const eventType: EventChannelType = "subscription";
       expect(eventType).toBe("subscription");
     });

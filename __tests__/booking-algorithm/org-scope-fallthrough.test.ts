@@ -83,7 +83,7 @@ describe("fall-through 1 — the chat sidebar's Stream filter", () => {
   });
 });
 
-describe("fall-through 2 — the consultee events read", () => {
+describe("fall-through 2 — the learner events read", () => {
   it("pins every booking model to the org for an orgMember", async () => {
     jest.resetModules();
     // Typed as jest.Mock so `.mock.calls[n][0]` is readable — the inferred
@@ -201,7 +201,7 @@ describe("fall-through 4 — the consultation request list", () => {
   });
 });
 
-describe("fall-through 5 — the consultant appointments list", () => {
+describe("fall-through 5 — the expert appointments list", () => {
   it("hands the resolved Scope down whole rather than a hand-rolled filter", async () => {
     jest.resetModules();
     const readConsultantAppointmentsPage: jest.Mock = jest.fn(async () => ({

@@ -42,7 +42,7 @@ describe("the cohort floor", () => {
   it("is the industry number, not the one we started with", () => {
     // Glint and Culture Amp both publish 5. Ours was 3, chosen when the rows were
     // one per booking rather than one per call — so one member rating three
-    // sessions of a single subscription used to clear it alone.
+    // sessions of a single mentorship used to clear it alone.
     expect(FLOOR).toBe(5);
   });
 

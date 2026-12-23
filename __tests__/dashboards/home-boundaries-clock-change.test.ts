@@ -3,7 +3,7 @@
  */
 
 // Invariant: Home's "today" and "this month" start at the first instant of the
-// consultant's calendar day, whatever the host zone (run with TZ set to check).
+// expert's calendar day, whatever the host zone (run with TZ set to check).
 
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 

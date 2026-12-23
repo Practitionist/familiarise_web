@@ -1,8 +1,8 @@
 /**
- * #1766 — the next cycle of a subscription is APPENDED, never re-planned.
+ * #1766 — the next cycle of a mentorship is APPENDED, never re-planned.
  *
  * A 12-session plan at 4 a week has finished its first cycle (4 COMPLETED
- * rows, nothing live). The consultant hand-places the next 4: the allocator
+ * rows, nothing live). The expert hand-places the next 4: the allocator
  * takes the additive arm — no delete step at all — and the new rows continue
  * the wrapper's ordinals at 5–8. The transaction mock has no delete members,
  * so a regression into the replan path throws instead of quietly passing.
@@ -178,14 +178,14 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-describe("#1766 manual allocation of a subscription's next cycle", () => {
+describe("#1766 manual allocation of a mentorship's next cycle", () => {
   it("appends four sessions at ordinals 5–8 and deletes nothing", async () => {
     const result = await allocate({
       eventType: "subscription",
       eventId: "sub-cycle",
       mode: "manual",
       slots: CYCLE_TWO_SLOTS,
-      // What the allocate page sends today; a held subscription ignores it.
+      // What the allocate page sends today; a held mentorship ignores it.
       initialAllocation: true,
     });
 

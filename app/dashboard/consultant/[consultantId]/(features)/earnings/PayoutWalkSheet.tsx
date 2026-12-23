@@ -21,7 +21,7 @@ import {
 /**
  * #1675 PR-Y — the money walk behind one payout: your share → TDS at the
  * stamped rate (s.194-O) → what reached the bank, with the UTR and the date.
- * `ConsultantPayout` was never read by a consultant route before this page, so
+ * `ConsultantPayout` was never read by an expert route before this page, so
  * the withholding was invisible to the person it was withheld from.
  */
 

@@ -69,8 +69,8 @@ jest.mock("../../../lib/rate-limit", () =>
 );
 
 /**
- * The Redis slot tier and the consultee key have lapsed: every batch and every
- * consultee grant is given, renewed and released, so one learner's two
+ * The Redis slot tier and the learner key have lapsed: every batch and every
+ * learner grant is given, renewed and released, so one learner's two
  * bookings reach their transactions together.
  */
 jest.mock("../../../utils/appointmentlock", () => {

@@ -343,7 +343,7 @@ const EVENT_SELECT = {
   correlationId: true,
 } as const;
 
-/** A subscription paid in referral credit whose undelivered share waits on ops. */
+/** A mentorship paid in referral credit whose undelivered share waits on ops. */
 const PARTIAL_CREDIT_PREFIX = "partial-credit:";
 
 const eventFieldsSchema = z.object({

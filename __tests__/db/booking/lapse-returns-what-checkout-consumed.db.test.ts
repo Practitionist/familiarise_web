@@ -2,7 +2,7 @@
  * A lapsed approved request gives back what its open order's checkout consumed
  * (the referral credit, the discount-code use and the programme engagement),
  * through the real lapse callers on real Postgres:
- *  - the pay-link sweep and the consultant's Withdraw each return all three;
+ *  - the pay-link sweep and the expert's Withdraw each return all three;
  *  - a request whose order was captured, or is already EXPIRED, returns none;
  *  - a second lapse, sequential or concurrent, returns nothing more.
  */
@@ -248,7 +248,7 @@ describe("a lapsed approved request returns what its order's checkout consumed",
     expect(payment.paymentStatus).toBe("EXPIRED");
   }, 30_000);
 
-  it("the consultant's Withdraw returns it", async () => {
+  it("the expert's Withdraw returns it", async () => {
     const seeded = await seedApprovedWithCredit("PENDING");
     await expect(withdrawBy(seeded)).resolves.toEqual({ status: "CANCELLED" });
     expect(await consumed(seeded)).toEqual(RETURNED);

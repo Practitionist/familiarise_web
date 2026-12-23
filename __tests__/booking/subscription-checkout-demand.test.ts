@@ -52,7 +52,7 @@ const plan = {
 };
 const refusal = (code: string) =>
   Object.assign(new Error(`refused: ${code}`), { httpStatus: 409, code });
-/** The rows a subscription checkout reads on the in-memory double. */
+/** The rows a mentorship checkout reads on the in-memory double. */
 const rows = {
   "user.findUnique": () => buyerRow(),
   "mentorshipPlan.findUnique": () => plan,
@@ -182,7 +182,7 @@ it("a pause flipped while the order is minted is refused by the commit, which to
   });
 });
 
-/** The buyer's live subscription to this plan, none of its 12 sessions scheduled. */
+/** The buyer's live mentorship to this plan, none of its 12 sessions scheduled. */
 const liveSubscription = {
   sessionsTotal: 12,
   sessionsPerWeek: 3,

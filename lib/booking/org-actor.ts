@@ -46,7 +46,7 @@ const ACTION_GRANT: Record<OrgActorAction, OrgSurface> = {
 /**
  * The booking facts the act-for-org verbs read. `organizationId` is the org
  * stamped at checkout for an org-context booking; the two plan ids tell a
- * 1:1 or subscription booking from a group session, and they double as the
+ * 1:1 or mentorship booking from a group session, and they double as the
  * lookup key for the funding check below (both columns are `@unique`, and
  * `isActForOrgBooking` admits nothing without one of them).
  */
@@ -138,7 +138,7 @@ export function isActForOrgBooking(target: OrgActorTarget): boolean {
  * Reads the booking's own funding Payment rather than trusting the tag. The
  * relation filter is what makes one row the right row: an overage side-charge
  * carries `appointmentId: null` (so it can never match), and for the 1:1 /
- * subscription shapes this gate admits, `@@unique([userId, appointmentId])`
+ * mentorship shapes this gate admits, `@@unique([userId, appointmentId])`
  * leaves at most one funding row per payer.
  *
  * The status filter is the union `SUCCEEDED | PENDING`, and it is a UNION rather
@@ -188,7 +188,7 @@ export async function isOrgFundedByOrg(
 /**
  * #1166 ORG-9 half — lifecycle authorization for the org that funds a booking.
  * An ACTIVE member holding the action's grant may act on the PAYER side of the
- * policy tiers (never the consultant side). Returns the acting membership so
+ * policy tiers (never the expert side). Returns the acting membership so
  * the caller can write the audit row, or null when the caller may not act.
  *
  * Three gates, in cost order: the shape pre-filter, the membership row, then

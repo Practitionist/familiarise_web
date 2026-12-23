@@ -22,7 +22,7 @@ import type {
  *  - Client hooks in app/explore/programs/hooks.ts handle infinite scroll
  */
 
-/** Shared select for consultant profile in plan queries.
+/** Shared select for expert profile in plan queries.
  *
  * Public explore-programs surface — explicit `select` (not bare `include`) so
  * we never leak India statutory PII (udyamNumber, MSME status, etc.) into a

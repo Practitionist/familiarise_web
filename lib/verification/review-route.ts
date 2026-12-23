@@ -1,6 +1,6 @@
 /**
  * The PATCH door of `/api/admin/verification/[id]`: a reason, the decision
- * through `reviewVerificationTx` (which stages the consultant's bell and email)
+ * through `reviewVerificationTx` (which stages the expert's bell and email)
  * and the audit row on one Serializable transaction, then the public-surface
  * purge and the notice attempts after commit.
  */
@@ -66,7 +66,7 @@ export const reviewVerificationDoor = withOpsAction(
           round: decided.round,
           message: DECISION_MESSAGE[body.status],
         },
-        // VERIFIED puts the consultant on the public surfaces, anything else takes them off.
+        // VERIFIED puts the expert on the public surfaces, anything else takes them off.
         afterCommit: async () => {
           purgeExpertSurfaces(decided.expertProfileId);
           if (bell?.success && bell.staged) await attemptTrigger(bell.staged);

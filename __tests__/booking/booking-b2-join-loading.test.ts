@@ -178,7 +178,7 @@ it("availability grid (public, webinar) reads in joined statements", async () =>
   expect(expectJoinedCalls("appointment", "findMany")).toBeGreaterThan(0);
 });
 
-it("availability grid (detail + consultee) reads in joined statements", async () => {
+it("availability grid (detail + learner) reads in joined statements", async () => {
   mockCaller = expert;
   mockSessionUser = {
     id: "owner-1",

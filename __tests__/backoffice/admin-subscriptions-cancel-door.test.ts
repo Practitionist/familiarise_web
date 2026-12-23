@@ -3,8 +3,8 @@
  */
 
 /**
- * The back-office subscription CANCEL only marks a row cancelled, so it is for
- * a subscription with no booking. One with a booking is refused: its sessions,
+ * The back-office mentorship CANCEL only marks a row cancelled, so it is for
+ * a mentorship with no booking. One with a booking is refused: its sessions,
  * seats and refund belong to the booking's cancel.
  */
 
@@ -62,7 +62,7 @@ beforeAll(async () => {
 beforeEach(() => jest.clearAllMocks());
 
 describe("POST /api/admin/subscriptions CANCEL", () => {
-  it("refuses a subscription that has a booking and writes nothing", async () => {
+  it("refuses a mentorship that has a booking and writes nothing", async () => {
     m.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
       status: "APPROVED",
@@ -80,7 +80,7 @@ describe("POST /api/admin/subscriptions CANCEL", () => {
     expect(mockTransition).not.toHaveBeenCalled();
   });
 
-  it("marks a subscription with no booking cancelled", async () => {
+  it("marks a mentorship with no booking cancelled", async () => {
     m.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
       status: "PENDING",

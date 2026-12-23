@@ -3,7 +3,7 @@
  * allocator: the reschedule route releases it (RESCHEDULED, tentative) and
  * opens the booking's one `RescheduleRequest` carrying exactly one new window,
  * and this module moves the released session onto that window when the
- * request is confirmed — by auto-confirm for a consultee proposal inside the
+ * request is confirmed — by auto-confirm for a learner proposal inside the
  * expert's open hours, or by the counterparty's Accept. Decline, withdraw and
  * expiry restore the original time through `restoreRescheduledBooking`, like
  * every other booking.
@@ -108,7 +108,7 @@ async function lockProposalAndSessionsInTx(
 /**
  * Move the released trial session onto the proposal's window and close the
  * proposal (`AUTO_ACCEPTED` or `ACCEPTED`) in one transaction, under the
- * appointment lock, the consultee lock and the window's slot atoms. The window
+ * appointment lock, the learner lock and the window's slot atoms. The window
  * must be the trial's length, at least the reschedule lead away, inside the
  * expert's open hours and free on both calendars; anything else writes nothing
  * and answers a reason the reschedule proposal policy already speaks

@@ -55,7 +55,7 @@ export type StreamRecordingListing =
 
 /**
  * The slice of a Meeting the recording sync actually reads. Structural
- * rather than a Prisma payload type: the consultant and consultee paths reach
+ * rather than a Prisma payload type: the expert and learner paths reach
  * this point through different `include` shapes.
  */
 export type SyncableSession = {
@@ -566,7 +566,7 @@ export class RecordingService {
   }
 
   /**
-   * Sync a consultant's own and collaborated sessions from the last
+   * Sync an expert's own and collaborated sessions from the last
    * SYNC_WINDOW_DAYS, newest first, SYNC_PAGE_SIZE meetings per call.
    */
   static async syncRecordingsForConsultant(
@@ -630,8 +630,8 @@ export class RecordingService {
   }
 
   /**
-   * Sync the sessions a consultee holds a live (not fully refunded) payment
-   * for, over the same window and page bounds as the consultant sync.
+   * Sync the sessions a learner holds a live (not fully refunded) payment
+   * for, over the same window and page bounds as the expert sync.
    */
   static async syncRecordingsForConsultee(
     userId: string,
@@ -675,7 +675,7 @@ export class RecordingService {
       meeting.occurrence.appointment.payments.some(isPaymentEntitled),
     );
     const { recordings, failed } = await this.syncMeetingPage(entitled);
-    streamLogger.info("Recording sync completed for consultee", {
+    streamLogger.info("Recording sync completed for learner", {
       userId,
       sessionCount: entitled.length,
       syncedCount: recordings.length,

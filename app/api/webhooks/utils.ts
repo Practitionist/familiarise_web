@@ -688,7 +688,7 @@ async function recordUnmatchedRefundEvent(
  * Dispatches to one of three branches based on what the refund is paying
  * back:
  *   1. B2C appointment payment (`Payment` row keyed on `paymentIntent`):
- *      reverse consultant earnings + referral credits (legacy path).
+ *      reverse expert earnings + referral credits (legacy path).
  *   2. Enterprise wallet top-up (`WalletEntry.providerPaymentId`):
  *      credit a compensating REFUND WalletEntry so the wallet balance
  *      decreases and FundingLedger stays balanced.
@@ -2160,7 +2160,7 @@ export function reportConsultantClawbackPage(
   void recordSystemErrorSafe({
     organizationId: null,
     category: "PAYOUT",
-    summary: `Chargeback clawback needed: ${page.earnings} PAID consultant earning(s) on dispute ${page.disputeId} — ${page.amountPaise} paise auto-booked as receivable(s) ${page.clawbackKeys.join(", ") || "none — collect by hand"}. The gross share reversed is ${page.grossReversedPaise} paise; the receivable is NET of TDS because the transfer was net, so collect the NET figure and do not pursue the withheld tax (it is reversed separately by recordTdsReversal).`,
+    summary: `Chargeback clawback needed: ${page.earnings} PAID expert earning(s) on dispute ${page.disputeId} — ${page.amountPaise} paise auto-booked as receivable(s) ${page.clawbackKeys.join(", ") || "none — collect by hand"}. The gross share reversed is ${page.grossReversedPaise} paise; the receivable is NET of TDS because the transfer was net, so collect the NET figure and do not pursue the withheld tax (it is reversed separately by recordTdsReversal).`,
     err: new Error("CONSULTANT_PAID_EARNING_CLAWBACK"),
     context: { ...page },
   });
@@ -2448,7 +2448,7 @@ export async function settleLostDispute(
       consultantGrossReversedPaise += reversalNow;
       consultantManualRecoveryCount++;
       // Only a COMPLETED payout moved cash. An org-rail payment's funder bore
-      // the chargeback (applyOrgChargeback), so no consultant receivable.
+      // the chargeback (applyOrgChargeback), so no expert receivable.
       if (
         !orgFunded &&
         earning.payoutId &&
@@ -2504,7 +2504,7 @@ export async function settleLostDispute(
     };
   }
 
-  // The HOST org's earnings, mirroring the consultant loop. Distinct from
+  // The HOST org's earnings, mirroring the expert loop. Distinct from
   // applyOrgChargeback below, which recovers the sponsor-FUNDER's money.
   const lostOrgEarnings = await tx.organizationEarnings.findMany({
     where: {
@@ -3314,7 +3314,7 @@ async function recordWebhookStatus(
  * which already handles audit log + earnings release + Novu fire.
  *
  * On miss (no matching OrganizationPayout), fall through to the
- * consultant-payout path (`handlePayoutWebhook`). The consultant path
+ * consultant-payout path (`handlePayoutWebhook`). The expert path
  * already soft-skips orphan IDs and returns 200 to prevent gateway
  * retry storms.
  *
@@ -3495,7 +3495,7 @@ export async function handleRazorpayPayoutWebhook(
         );
       }
       console.log(
-        `✅ RazorpayX consultant payout ${payoutData.id} reversed after completion`,
+        `✅ RazorpayX expert payout ${payoutData.id} reversed after completion`,
       );
       return;
     }
@@ -3523,7 +3523,7 @@ export async function handleRazorpayPayoutWebhook(
     payoutData.id,
     status,
     payoutData.failure_reason,
-    // UTR — forward the bank reference so a completing consultant payout
+    // UTR — forward the bank reference so a completing expert payout
     // persists it, mirroring the org branch above.
     payoutData.utr,
     payoutData.reference_id,
@@ -3537,6 +3537,6 @@ export async function handleRazorpayPayoutWebhook(
   }
 
   console.log(
-    `✅ RazorpayX consultant payout ${payoutData.id} webhook processed: ${status}`,
+    `✅ RazorpayX expert payout ${payoutData.id} webhook processed: ${status}`,
   );
 }

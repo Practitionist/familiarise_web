@@ -112,17 +112,17 @@ export const ChannelInfoAndManageDialog = ({
 
   const displayName = displayInfo.displayName;
 
-  // Check if current user is the event owner consultant.
+  // Check if current user is the event owner expert.
   //
-  // The `client.user.role === "CONSULTANT"` conjunct that used to be here could
+  // The `client.user.role === "EXPERT"` conjunct that used to be here could
   // never be true: `client.user.role` is the STREAM role, and `mapRoleToStream`
-  // collapses every non-staff account — consultants included — to `"user"`.
+  // collapses every non-staff account — experts included — to `"user"`.
   // So the whole predicate was constantly false and the host's remove-member
   // control never rendered. ChatSidebar carries a comment warning about exactly
   // this trap.
   //
   // Dropping the conjunct rather than swapping in the app role: for an event
-  // channel, `created_by_id` IS the host consultant (channel.action.ts sets it
+  // channel, `created_by_id` IS the host expert (channel.action.ts sets it
   // from the plan's consultantProfile), so the ownership test already implies
   // the role. Adding a second source of truth would only create a way for the
   // two to disagree.

@@ -285,7 +285,7 @@ export async function redateTranchesAfterVoid(
 /**
  * Terminal stamp on cancellation: whatever tranche value the refund leaves
  * behind (a half-delivered cycle, the kept share of a late cancel) must still
- * reach the consultant, and no further completion will ever stamp it. The
+ * reach the expert, and no further completion will ever stamp it. The
  * refund cascade that follows caps each row at share − refunded, so stamping
  * first changes nothing about what it claws back.
  */
@@ -452,7 +452,7 @@ export async function settleSubscriptionCycle(
   if (claim.count === 0) return none;
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
   const consultantName =
-    sub.mentorshipPlan.expertProfile?.user?.name ?? "Your consultant";
+    sub.mentorshipPlan.expertProfile?.user?.name ?? "Your expert";
   // Staged on `tx` only, so an unconfigured Novu raises nothing here; the caller attempts it after commit.
   const bell = await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,

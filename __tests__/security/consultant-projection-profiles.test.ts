@@ -3,7 +3,7 @@
  */
 
 /**
- * Profiles group: the public consultant GET, the owner PUT and the onboarding
+ * Profiles group: the public expert GET, the owner PUT and the onboarding
  * result hand back only the projected keys. The onboarding result is driven in
  * `__tests__/onboarding/recovery.test.ts`, which owns its mocks.
  */

@@ -78,7 +78,7 @@ jest.mock("../../lib/payments/operations/refund-owed", () => ({
   driveRefundOwed: (...args: unknown[]) => mockDriveRefundOwed(...args),
 }));
 
-// The no-show detector moves money only on Stream's settled record: only the consultee was there.
+// The no-show detector moves money only on Stream's settled record: only the learner was there.
 jest.mock("../../lib/meetings/settle-attendance", () => ({
   __esModule: true,
   settleOccurrenceAttendance: jest.fn(async () => ({
@@ -215,7 +215,7 @@ const refundKeys = (): string[] =>
 // Fixtures
 // ---------------------------------------------------------------------------
 
-/** A paid, stale wrapper whose consultant never allocated a session. */
+/** A paid, stale wrapper whose expert never allocated a session. */
 function paidPlanRow(id: string) {
   return {
     id,
@@ -237,7 +237,7 @@ function paidPlanRow(id: string) {
   };
 }
 
-/** A paid, stale PENDING consultation, consultant never answered. */
+/** A paid, stale PENDING consultation, expert never answered. */
 function pendingConsultationRow(id: string) {
   return {
     id,
@@ -251,7 +251,7 @@ function pendingConsultationRow(id: string) {
   };
 }
 
-/** A proposed consultant no-show on `occ-1`, as the claim's read returns it. */
+/** A proposed expert no-show on `occ-1`, as the claim's read returns it. */
 function noShowCandidate(paymentId: string) {
   return {
     id: "cons-1",
@@ -412,7 +412,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
   // Pinned for completeness: the PENDING-subscription arm cannot reach a
   // SUCCEEDED payment in production (its cohort carries
   // NOT: HAS_SUCCEEDED_PAYMENT), but the key it WOULD use has to stay distinct
-  // from the APPROVED arm's — both are subscription arms, which is exactly why
+  // from the APPROVED arm's — both are mentorship arms, which is exactly why
   // the key cannot be built from the wrapper.
   it("keys the PENDING-subscription arm separately from the APPROVED arm", async () => {
     db.mentorship.findMany.mockImplementation(
@@ -428,7 +428,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
     expect(refundKeys()).toEqual(["pending-subscription:pay-1"]);
   });
 
-  it("keys the consultant no-show refund under its own arm", async () => {
+  it("keys the expert no-show refund under its own arm", async () => {
     db.consultation.findFirst.mockResolvedValue(noShowCandidate("pay-1"));
     db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
       { id: "occ-1", appointmentId: "apt-1" },

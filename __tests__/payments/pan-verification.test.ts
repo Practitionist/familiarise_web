@@ -3,7 +3,7 @@
  */
 
 /**
- * The admin door verifies the PAN and the name stated on it together; a consultant
+ * The admin door verifies the PAN and the name stated on it together; an expert
  * entering a PAN must state that name, and a new PAN or a different name resets the check.
  */
 

@@ -29,7 +29,7 @@ export interface ConsultantChecklistSnapshot {
   profile: ProfileFieldInputs;
   /** Availability rows for the schedule type the expert actually runs. */
   hasAvailability: boolean;
-  /** A discoverable 1:1, subscription, webinar or class plan, or a published product. */
+  /** A discoverable 1:1, mentorship, webinar or class plan, or a published product. */
   hasPublishedOffering: boolean;
   payout: Pick<
     PayoutRequirements,

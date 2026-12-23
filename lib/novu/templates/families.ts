@@ -82,15 +82,15 @@ const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   "session-media":
     "What a session produced: session recordings and shared documents, and uploads that did not finish.",
   payment: "The payer's money going out.",
-  refund: "Money contested or coming back; consultant and ops.",
+  refund: "Money contested or coming back; expert and ops.",
   payout:
-    "The consultant's earnings becoming available and leaving for their bank.",
+    "The expert's earnings becoming available and leaving for their bank.",
   referral: "Referral credits earned and granted.",
   mentorship: "Mentorship lifecycle.",
   trial: "Free-trial lifecycle.",
   "support-ticket": "Ops-facing and owner-facing support case events.",
   feedback:
-    "Product feedback to admins; reviews to consultants and product sellers; replies and one rating reminder to product buyers.",
+    "Product feedback to admins; reviews to experts and product sellers; replies and one rating reminder to product buyers.",
   account: "Verification, security, moderation and applications. No opt-out.",
   collaborator:
     "Co-hosting invitations and team changes on a plan, and a co-host change told to its seat holders.",

@@ -187,7 +187,7 @@ function classMatch(
 
 /**
  * The OTHER party, relative to whoever is signed in. Labelling every row with the
- * consultant named the viewer on a consultant's own dashboard.
+ * expert named the viewer on an expert's own dashboard.
  */
 function resolveCounterparty(
   viewerUserId: string,

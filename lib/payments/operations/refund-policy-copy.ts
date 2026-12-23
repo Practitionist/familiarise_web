@@ -52,7 +52,7 @@ export const REFUND_POLICY_COPY = {
     "If the host cancels the event or the whole class, every session not yet held is refunded in full.",
   subscriptionExpertCancel: `If your expert, our team or the expert's organisation cancels a subscription, every session not yet held is refunded in full, whatever the timing. Sessions already held are not refunded.`,
   subscription:
-    "You can cancel a subscription at any time. Sessions not yet scheduled are refunded in full, scheduled sessions at the notice ladder above for their own start time, and sessions already held are not refunded. A session that was already refunded on its own is not refunded twice.",
+    "You can cancel a mentorship at any time. Sessions not yet scheduled are refunded in full, scheduled sessions at the notice ladder above for their own start time, and sessions already held are not refunded. A session that was already refunded on its own is not refunded twice.",
   subscriptionOutage:
     "A session that a problem on our side ruined is refunded at its full share of the price if the plan is cancelled or ends before you have taken it again, whatever the cancellation terms are.",
 } as const;

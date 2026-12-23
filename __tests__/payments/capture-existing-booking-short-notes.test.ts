@@ -225,7 +225,7 @@ function checkoutNotes(
   return notes;
 }
 
-/** The subscription hook's payload: the period start, and a renewal source when renewing. */
+/** The mentorship hook's payload: the period start, and a renewal source when renewing. */
 const subscriptionNotes = (extra: { renewsSubscriptionId?: string } = {}) =>
   checkoutNotes({
     appointmentType: AppointmentsType.MENTORSHIP,
@@ -438,7 +438,7 @@ describe("a lock timeout inside a Phase 1 savepoint fails the whole capture", ()
 });
 
 describe("a capture on a booking that already exists", () => {
-  it("confirms a subscription whose minted notes carry the period start and no end", async () => {
+  it("confirms a mentorship whose minted notes carry the period start and no end", async () => {
     const notes = subscriptionNotes();
     expect(notes.schedulingPeriodStartsAt).toBeDefined();
     expect(notes).not.toHaveProperty("schedulingPeriodEndsAt");
@@ -587,7 +587,7 @@ describe("a capture on a booking that already exists", () => {
     );
   });
 
-  it("moves no trial for a subscription whose notes name one", async () => {
+  it("moves no trial for a mentorship whose notes name one", async () => {
     primeBooking("MENTORSHIP");
 
     expectConfirmed(
@@ -693,7 +693,7 @@ describe("a capture on a booking that already exists", () => {
 });
 
 describe("a capture with no booking yet", () => {
-  it("still parks the same short subscription notes: the create path needs the period", async () => {
+  it("still parks the same short mentorship notes: the create path needs the period", async () => {
     // The Payment row exists and has no booking: the create path, not a pre-mint adoption.
     primePayment(null);
 

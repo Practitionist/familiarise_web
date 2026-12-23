@@ -70,7 +70,7 @@ jest.mock("../../lib/prisma", () => {
       // The console reads its one occurrence by id; the make-up probe reads by ordinal.
       findFirst: async (args: { where?: { id?: string } } = {}) =>
         args.where?.id ? state.due[0] : state.madeUp,
-      // Subscription voids of ended plans are a separate, money-free stamp.
+      // Mentorship voids of ended plans are a separate, money-free stamp.
       updateMany: async (args: { where: { appointment?: unknown } }) =>
         args.where.appointment ? { count: 0 } : stamp(),
     },

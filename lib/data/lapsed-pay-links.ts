@@ -30,7 +30,7 @@ const PLAN_SELECT = {
 /**
  * Personal-pinned like the pending-payments read it rides with (ADR 19).
  * Two reads, not a history join: the history row is keyed on the polymorphic
- * entityId, and a subscription that never got its wrapper has no appointment
+ * entityId, and a mentorship that never got its wrapper has no appointment
  * to join through.
  */
 export async function readLapsedPayLinks(

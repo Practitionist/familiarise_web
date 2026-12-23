@@ -327,7 +327,7 @@ async function freezeConsultation(
   );
 }
 
-// Cancel subscription appointment if applicable — CAS-guarded.
+// Cancel mentorship appointment if applicable — CAS-guarded.
 async function freezeSubscription(
   tx: Tx,
   ctx: FreezeContext,
@@ -586,7 +586,7 @@ async function closeFrozenSlots(tx: Tx, ctx: FreezeContext): Promise<void> {
   // #1846 SM-B13 — through the helper, so each slot writes its history row.
   // The tombstone is half of the soft-cancel, as on every other cancel path:
   // since #1694 the overlap constraint exempts only `deletedAt IS NOT NULL`, so
-  // a CANCELLED row without it kept blocking the consultant's time.
+  // a CANCELLED row without it kept blocking the expert's time.
   await transitionOccurrenceCompletion(tx, {
     reason: MAINTENANCE_REASON,
     where: { id: { in: ctx.slots.map((s) => s.id) } },

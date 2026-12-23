@@ -89,7 +89,7 @@ function customRows(startIso: string, count: number) {
   });
 }
 
-/** A 12-month class: 8 sessions, 1/week, over a consultant with published days. */
+/** A 12-month class: 8 sessions, 1/week, over an expert with published days. */
 function classWith(rows: ReturnType<typeof customRows>) {
   return {
     id: "class-1",
@@ -260,7 +260,7 @@ describe("the merged custom-availability index", () => {
     ]);
     // An atom spanning the SEAM of two back-to-back rows is still refused: the
     // scan this replaces tested ONE row at a time, and a merge that crossed the
-    // seam would silently widen what a consultant published.
+    // seam would silently widen what an expert published.
     expect(indexCoversAtom(merged, at("2026-09-20T11:30:00Z").getTime())).toBe(
       false,
     );
@@ -330,7 +330,7 @@ describe("the search's time budget", () => {
     );
   });
 
-  it("says it spent the budget, once, with the consultant and event named", async () => {
+  it("says it spent the budget, once, with the expert and event named", async () => {
     mockTx.class.findUnique.mockResolvedValue(
       classWith(customRows("2025-06-01T09:00:00.000Z", 120)),
     );
@@ -376,7 +376,7 @@ describe("the search's time budget", () => {
     });
 
     // A partial plan from a walk that never saw the whole window would not be
-    // the earliest fit; the consultant retries or picks the times by hand.
+    // the earliest fit; the expert retries or picks the times by hand.
     expect(result.success).toBe(false);
     expect(result.errorCode).toBe("SEARCH_TIMEOUT");
     expect(placedOccurrences()).toHaveLength(0);

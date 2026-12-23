@@ -3,7 +3,7 @@
  */
 
 /**
- * The subscription quota painted over the availability grid: a full cycle
+ * The mentorship quota painted over the availability grid: a full cycle
  * paints every in-window cell "Limit reached", a full day paints only that
  * day, an open reschedule batch reopens the cycle, and day keys follow the
  * scheduling zone across DST.

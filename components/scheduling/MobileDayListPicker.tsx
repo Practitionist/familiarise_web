@@ -34,7 +34,7 @@ import { cn } from "@/utils/tailwind";
 export interface MobileDayListPickerProps {
   consultantId: string;
   consulteeUserId?: string;
-  /** The subscription being moved, so the plan's limits show. */
+  /** The mentorship being moved, so the plan's limits show. */
   mentorshipId?: string;
   /** Sessions being moved; the limit overlay counts them as free. */
   releasingIds?: readonly string[];
@@ -106,7 +106,7 @@ function NoTimesNote({
 }
 
 /**
- * The consultee's picker below `md`: a row of day chips over two weeks and
+ * The learner's picker below `md`: a row of day chips over two weeks and
  * the session starts each day offers, read from the same grid endpoint as the
  * desktop heat map. It opens on the latest of today, the allowed window's
  * start and the focused session, and pages two weeks at a time up to the

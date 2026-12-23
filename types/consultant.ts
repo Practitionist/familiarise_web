@@ -5,14 +5,14 @@ import { Prisma } from "@prisma/client";
  * This type uses Prisma's generated types to ensure type safety and consistency with the database schema.
  *
  * @typedef {Object} TConsultantProfile
- * @property {Object} user - The user associated with this consultant profile.
+ * @property {Object} user - The user associated with this expert profile.
  * @property {Object[]} availabilityWindowWeekly - Weekly availability slots for recurring schedules.
  * @property {Object[]} availabilityWindowCustom - Custom availability slots for flexible scheduling.
- * @property {Object[]} consultationPlans - Consultation plans offered by the consultant.
- * @property {Object[]} mentorshipPlans - Subscription plans offered by the consultant.
- * @property {Object[]} webinarPlans - Webinar plans offered by the consultant.
- * @property {Object[]} classPlans - Class plans offered by the consultant.
- * @property {Object[]} reviews - Reviews received by the consultant.
+ * @property {Object[]} consultationPlans - Consultation plans offered by the expert.
+ * @property {Object[]} mentorshipPlans - Mentorship plans offered by the expert.
+ * @property {Object[]} webinarPlans - Webinar plans offered by the expert.
+ * @property {Object[]} classPlans - Class plans offered by the expert.
+ * @property {Object[]} reviews - Reviews received by the expert.
  */
 export type TConsultantProfile = Prisma.ExpertProfileGetPayload<{
   include: {
@@ -38,7 +38,7 @@ export type TConsultantProfile = Prisma.ExpertProfileGetPayload<{
 };
 
 /**
- * Data shape for consultant cards in public listings.
+ * Data shape for expert cards in public listings.
  * Used by FeaturedExperts, ExpertRow, ExpertMiniCard, ConsultantCard,
  * and FeaturedExpertsSection. Works with both server (lib/data/) and
  * client (useConsultants hook) data sources via structural typing.

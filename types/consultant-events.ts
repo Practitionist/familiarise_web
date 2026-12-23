@@ -3,7 +3,7 @@ import type { ActivationStep } from "@/lib/enterprise/org-activation";
 import { TAppointment } from "@/types/appointment";
 
 /**
- * Types for the consultant dashboard API response
+ * Types for the expert dashboard API response
  * Matches the API in /api/dashboard/consultant/[consultantId]/route.ts
  *
  * Naming convention: T prefix for types (e.g., TConsultantOrgSession)
@@ -15,7 +15,7 @@ export interface TConsultantClientBooking {
   startsAt: Date | string;
   endsAt: Date | string | null;
   expertName: string;
-  /** The session on the consultant's learner dashboard; null without a learner profile. */
+  /** The session on the expert's learner dashboard; null without a learner profile. */
   href: string | null;
 }
 
@@ -46,12 +46,12 @@ export interface TFinancialSummary {
   availableEarnings: number;
 }
 
-/** Exactly what the consultant Home renders; nothing else is read. */
+/** Exactly what the expert Home renders; nothing else is read. */
 export interface TConsultantDashboardResponse {
   appointments: TAppointment[];
   /** Next org-hosted sessions to deliver, metadata only. */
   orgSessions: TConsultantOrgSession[];
-  /** Next sessions this consultant booked as a client; read-only busy time. */
+  /** Next sessions this expert booked as a client; read-only busy time. */
   clientBookings?: TConsultantClientBooking[];
   /** Share of requests answered within a day over the last 30 days. */
   responseRate: {

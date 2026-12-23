@@ -9,7 +9,7 @@
  * session. #1144 recorded this feature as ending calls "at the slot boundary";
  * #1160 corrected that, and the correction is the whole design: Stream's timer
  * counts from the moment the FIRST PARTICIPANT JOINS, not from `starts_at`. Set
- * to the booked length, a consultant arriving fifteen minutes early to check
+ * to the booked length, an expert arriving fifteen minutes early to check
  * their camera would have the SFU hard-terminate the session before the booked
  * end, ejecting both parties mid-sentence.
  *
@@ -31,7 +31,7 @@ const after = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
 
 describe("resolveMaxCallDurationSeconds", () => {
   it("always leaves room for the earliest legitimate arrival", () => {
-    // The consultant may be in the room CONSULTANT_JOIN_WINDOW_MS before the
+    // The expert may be in the room CONSULTANT_JOIN_WINDOW_MS before the
     // booked start, and the clock starts when they arrive. A cap that did not
     // cover that window would eat the end of the session.
     const booked = 120;

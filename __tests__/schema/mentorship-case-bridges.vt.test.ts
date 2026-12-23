@@ -23,7 +23,7 @@ vi.mock("@/lib/auth-client", () => ({ __esModule: true, authClient: {} }));
 
 const appointmentType = z.nativeEnum(AppointmentsType);
 
-describe("the lowercase subscription label and the MENTORSHIP enum value", () => {
+describe("the lowercase mentorship label and the MENTORSHIP enum value", () => {
   it("the staff list sends a value the route parses, for every type option", () => {
     for (const option of TYPE_OPTIONS.filter((o) => o.value !== "all")) {
       expect(

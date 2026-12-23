@@ -250,7 +250,7 @@ export function findProductAssetUpload(
   where: {
     assetId: string;
     productId: string;
-    /** The product's owner pair, exactly as stored: one consultant or one organisation. */
+    /** The product's owner pair, exactly as stored: one expert or one organisation. */
     owner: {
       expertProfileId: string | null;
       organizationId: string | null;

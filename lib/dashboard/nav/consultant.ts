@@ -63,7 +63,7 @@ export function buildConsultantNav(consultantId: string): DashboardNav {
         label: "Sell",
         items: [
           {
-            name: "1:1 & subscriptions",
+            name: "1:1 & mentorships",
             icon: UserRound,
             path: "sell/sessions",
           },
@@ -144,7 +144,7 @@ export const CONSULTANT_PAGE_LABELS: Record<string, string> = {
   offerings: "Sell",
   "digital-product": "Digital product",
   sell: "Sell",
-  sessions: "1:1 & subscriptions",
+  sessions: "1:1 & mentorships",
   programs: "Group programs",
   products: "Products",
   blog: "Write for the blog",

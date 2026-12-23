@@ -154,7 +154,7 @@ describe("imminentSessionItem", () => {
 });
 
 describe("deriveConsultantActionItems", () => {
-  it("is empty when nothing is blocked on the consultant", () => {
+  it("is empty when nothing is blocked on the expert", () => {
     expect(
       deriveConsultantActionItems({
         pendingApprovals: 0,

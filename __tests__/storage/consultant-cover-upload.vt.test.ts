@@ -3,7 +3,7 @@
  */
 
 /**
- * The consultant cover and display image targets: the cover's authoriser
+ * The expert cover and display image targets: the cover's authoriser
  * admits only the profile's own user, the display image can only ever be the
  * caller's own, both upload to private staging, the commit checks a private
  * claim copy of the staged bytes and copies the claim to a fresh key in the public bucket, the cover swap

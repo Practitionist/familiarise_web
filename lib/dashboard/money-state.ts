@@ -211,7 +211,7 @@ export interface BookingPresentationInput {
    * transitions.ts `HistoryMeta.reason`), and it is the only thing that
    * distinguishes the several writers of one terminal status — CANCELLED is
    * written by the buyer's abandon, by a decline's restore and by the
-   * consultant's withdraw-approval alike. A reader that selects `fromStatus`
+   * expert's withdraw-approval alike. A reader that selects `fromStatus`
    * and `toStatus` without it cannot tell them apart, which is why the readers
    * widen their `where` as well as their `select` where a reason matters.
    */
@@ -233,7 +233,7 @@ export interface BookingPresentationInput {
     sessionsRefunded?: number;
   } | null;
   names: { payer: string; consultant: string };
-  /** #1775 C-5 — a subscription's entitlement summary (lib/booking/entitlement). */
+  /** #1775 C-5 — a mentorship's entitlement summary (lib/booking/entitlement). */
   entitlement?: {
     remaining: number;
     nextBatch: number;
@@ -292,7 +292,7 @@ const toDateOrNull = (v: Date | string | null | undefined): Date | null =>
   v === null || v === undefined ? null : toDate(v);
 
 // PENDING requests expire in expire-stale-requests.ts (48 h consultation,
-// 30 d subscription); the held slots release with them. Mirrored, not
+// 30 d mentorship); the held slots release with them. Mirrored, not
 // imported: that script loads Prisma.
 const REQUEST_HOLD_MS: Record<string, number> = {
   CONSULTATION: 48 * 60 * 60 * 1000,
@@ -323,7 +323,7 @@ export function allocateDeadline(
   return new Date(clock.getTime() + ALLOCATE_WINDOW_MS);
 }
 
-/** #1775 C-5 — the plan's paid cycle 1, or its next cycle, awaits the consultant. */
+/** #1775 C-5 — the plan's paid cycle 1, or its next cycle, awaits the expert. */
 function allocationWait(
   input: BookingPresentationInput,
   live: OccurrenceInput[],
@@ -809,7 +809,7 @@ function deriveNext(
     if (booking === "REQUESTED")
       return { kind: "APPROVE_OR_DECLINE", label: "Approve", deadline };
     // #1775 — the deadline is the pay order's own clock (the live PENDING
-    // row's expiresAt), the same one the consultee's PAY carries.
+    // row's expiresAt), the same one the learner's PAY carries.
     // An approved request's pay link; a pay-first checkout hold is the buyer's own.
     if (
       booking === "AWAITING_PAYMENT" &&

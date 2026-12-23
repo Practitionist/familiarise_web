@@ -349,7 +349,7 @@ describe("org nav role walk (#1527 matrix)", () => {
     ).toEqual([...EXPECTED[role]].sort());
   });
 
-  it("Requests follows the page's own predicate: a consultant profile", () => {
+  it("Requests follows the page's own predicate: an expert profile", () => {
     const paths = (consultantProfileId: string | null) =>
       flattenNav(
         buildOrganizationNav({

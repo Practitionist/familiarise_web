@@ -17,16 +17,16 @@ import { answerableBy, countRequestsToAnswer } from "@/lib/data/needs-you";
 import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
 
 /**
- * #1527 §7.2 — the consultant Home's "Needs you" strip: only what is blocked
- * on this consultant, each with one next click. Attestation is gone (#1569
+ * #1527 §7.2 — the expert Home's "Needs you" strip: only what is blocked
+ * on this expert, each with one next click. Attestation is gone (#1569
  * decides outcomes); owed make-ups and reschedule replies took its place.
  * Reads run in sequence under PG_POOL_MAX=1.
  */
 
 export interface ConsultantNeedsYou {
-  /** The Requests badge's own number: rows waiting on this consultant's answer. */
+  /** The Requests badge's own number: rows waiting on this expert's answer. */
   requestsToAnswer: number;
-  /** A learner proposed new times and waits on this consultant (#1163). */
+  /** A learner proposed new times and waits on this expert (#1163). */
   rescheduleReplies: { appointmentId: string; counterpartName: string }[];
   /** #1569 — a host-cancelled or voided class session with no make-up yet. */
   owedMakeUps: {
@@ -36,18 +36,18 @@ export interface ConsultantNeedsYou {
     /** Made up and HELD by this instant, or every seat is refunded one unit. */
     deadline: string;
   }[];
-  /** Learner uploads waiting on this consultant's review. */
+  /** Learner uploads waiting on this expert's review. */
   documentsAwaitingReview: number;
-  /** Collaboration invitations this consultant has not answered. */
+  /** Collaboration invitations this expert has not answered. */
   collabInvites: number;
-  /** Live reviews with no reply from this consultant. */
+  /** Live reviews with no reply from this expert. */
   reviewsToReply: number;
 }
 
 const DAY_MS = 86_400_000;
 const LIST_TAKE = 5;
 
-/** 1:1 and subscription bookings on this consultant's plans no org hosts (sponsor-tagged included). */
+/** 1:1 and subscription bookings on this expert's plans no org hosts (sponsor-tagged included). */
 const personalOneToOne = (
   consultantProfileId: string,
 ): Prisma.AppointmentWhereInput => ({
@@ -199,7 +199,7 @@ export async function readConsultantNeedsYou(
   };
 }
 
-/** Every booking arm this consultant delivers, personal or org-funded. */
+/** Every booking arm this expert delivers, personal or org-funded. */
 const deliveredBy = (
   consultantProfileId: string,
 ): Prisma.AppointmentWhereInput => ({

@@ -13,7 +13,7 @@ export interface OrgWizardData {
   // Step 0: Org Info
   name: string;
   // Capabilities replace the old kind enum. An org either sponsors
-  // bookings, hosts consultants, or both (HYBRID is just both true).
+  // bookings, hosts experts, or both (HYBRID is just both true).
   canSponsor: boolean;
   canHost: boolean;
   description: string;
@@ -121,7 +121,7 @@ export function getSteps(capabilities: {
             key: "revenue-rates" as const,
             label: "Revenue Rates",
             subtitle:
-              "Configure how earnings are split between the platform, your organization, and consultants.",
+              "Configure how earnings are split between the platform, your organization, and experts.",
           },
         ]
       : []),

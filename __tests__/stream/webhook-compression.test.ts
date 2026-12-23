@@ -61,7 +61,7 @@ const EVENT = JSON.stringify({
   call_cid: "default:slot-c0d2fdc8-523f-48c7-9fed-fa1a5d9830fb",
   created_at: "2026-08-30T10:00:00.000Z",
   participant: {
-    user: { id: "cmqb17w91009stxyo3enzheni", name: "A Consultee" },
+    user: { id: "cmqb17w91009stxyo3enzheni", name: "A Learner" },
     user_session_id: "sess-".padEnd(120, "x"),
   },
   padding: "x".repeat(300),

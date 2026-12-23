@@ -137,8 +137,8 @@ export function formatNotificationAmountBare(
  * {{planTitle}}" — so every branch is capitalised; a person's name already is.
  *
  * One payload reaches BOTH parties, which is why the field names the person
- * rather than describing them: "Your consultant" would be false for the
- * consultant reading their own copy. The role-relative strings survive only as
+ * rather than describing them: "Your expert" would be false for the
+ * expert reading their own copy. The role-relative strings survive only as
  * fallbacks for a record whose name is missing (#536).
  */
 export function cancelledByLabel(
@@ -146,7 +146,7 @@ export function cancelledByLabel(
   names: { consultantName?: string | null; consulteeName?: string | null },
 ): string {
   if (cancelledBy === "consultant") {
-    return names.consultantName?.trim() || "Your consultant";
+    return names.consultantName?.trim() || "Your expert";
   }
   if (cancelledBy === "consultee") {
     return names.consulteeName?.trim() || "The participant";
@@ -173,11 +173,11 @@ const CANCELLATION_REASON_LABEL: Record<CancellationReason, string> = {
   FINANCIAL_REASONS: "financial reasons",
   PERSONAL_EMERGENCY: "a personal emergency",
   NO_LONGER_NEEDED: "the session was no longer needed",
-  EXPERT_UNAVAILABLE: "the consultant was unavailable",
-  EXPERT_EMERGENCY: "an emergency on the consultant's side",
+  EXPERT_UNAVAILABLE: "the expert was unavailable",
+  EXPERT_EMERGENCY: "an emergency on the expert's side",
   PAYMENT_FAILED: "the payment did not go through",
   EXPIRED: "the booking expired before it was confirmed",
-  EXPERT_ISSUE: "an issue on the consultant's side",
+  EXPERT_ISSUE: "an issue on the expert's side",
   TECHNICAL_ISSUE: "a technical issue",
   MODERATION: "a moderation decision on this account",
   OTHER: "a reason the other party did not specify",

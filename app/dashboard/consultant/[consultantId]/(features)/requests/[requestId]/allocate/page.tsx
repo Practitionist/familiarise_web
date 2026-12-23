@@ -25,11 +25,11 @@ import {
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 
-/** How far ahead the allocate page checks a subscription's room. */
+/** How far ahead the allocate page checks a mentorship's room. */
 const HOST_FEASIBILITY_WEEKS = 8;
 
 /**
- * The consultant's slot-allocation surface.
+ * The expert's slot-allocation surface.
  *
  * Placing N sessions across a scheduling period under per-day and per-week
  * caps is a page-sized task that was living in a dialog. The heatmap stays —
@@ -44,7 +44,7 @@ type PageProps = {
   // request that has never been scheduled — the ordinary case here.
   params: Promise<{ consultantId: string; requestId: string }>;
   // `at` pins the grid on one instant — the confirm dialog's "Pick another
-  // time" hand-off sends the consultee's requested slot here (#1703 F5).
+  // time" hand-off sends the learner's requested slot here (#1703 F5).
   searchParams: Promise<{ type?: string; at?: string }>;
 };
 
@@ -107,7 +107,7 @@ function parsePinnedAt(at: string | undefined): Date | null {
 }
 
 /**
- * Names the booking, not the task. A consultant working three requests has
+ * Names the booking, not the task. An expert working three requests has
  * three of these tabs open, and "Allocate slots" on all of them tells them
  * nothing (#1064).
  */
@@ -124,7 +124,7 @@ export async function generateMetadata({
   );
   // Metadata runs BEFORE the body's guards and is not covered by them, so the
   // same ownership check runs here — otherwise the tab title named the
-  // offering and the buyer for any request id a signed-in consultant tried.
+  // offering and the buyer for any request id a signed-in expert tried.
   if (!request || request.expertProfileId !== consultantId) {
     return { title: "Allocate slots — Familiarise" };
   }
@@ -167,16 +167,16 @@ export default async function AllocateSlotsPage({
     redirect(canonicalPath(fallbackType));
   }
 
-  // Binds the request to the URL's consultant; the guard above binds that
-  // consultant to the session.
+  // Binds the request to the URL's expert; the guard above binds that
+  // expert to the session.
   if (request.expertProfileId !== consultantId) notFound();
   // This URL outlives the work: it is linkable from a notification, survives a
   // refresh, and goBack() pushes, so the back button returns here once the
-  // allocation is done. Without this a consultant reopens a live grid for a
+  // allocation is done. Without this an expert reopens a live grid for a
   // request that is already cancelled, rejected or fully placed.
   //
   // ALLOCATION_APPROVABLE_FROM, not `=== PENDING`: a partial reschedule is
-  // allocated from this same page, and a subscription is deliberately NOT
+  // allocated from this same page, and a mentorship is deliberately NOT
   // flipped back to PENDING when one of its sessions is released (#448), so it
   // arrives here still APPROVED.
   //
@@ -270,7 +270,7 @@ export default async function AllocateSlotsPage({
     readNextRequestHref(consultantId, request),
   ]);
 
-  // The coming plan weeks' room for a subscription, counting today's bookings:
+  // The coming plan weeks' room for a mentorship, counting today's bookings:
   // from the plan week being filled, never past the plan's end.
   const cycle = request.entitlement?.cycle;
   const feasibilityWeeks = cycle

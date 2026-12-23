@@ -64,7 +64,7 @@ function mockTx(opts: MockOpts = {}) {
     .fn()
     .mockResolvedValue({ count: opts.draftCount ?? 0 });
   const eventCount = jest.fn().mockResolvedValue(opts.unpaidSiblings ?? 0);
-  // The parent's one consultant earning, held by its member overage.
+  // The parent's one expert earning, held by its member overage.
   const holds = createEarningsHoldStore();
   holds.consultant.push({
     id: "ce1",

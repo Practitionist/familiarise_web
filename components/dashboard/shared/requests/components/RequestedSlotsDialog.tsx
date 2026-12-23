@@ -46,7 +46,7 @@ import {
 // Slot with tentative status. completionStatus distinguishes a fresh
 // REQUEST_SUBMITTED hold (tentative + SCHEDULED — the requested times ARE the
 // offer) from a reschedule release (tentative + RESCHEDULED — the stored times
-// are what the consultee asked to move away from).
+// are what the learner asked to move away from).
 interface SlotWithStatus {
   startsAt: string;
   isTentative: boolean;
@@ -57,7 +57,7 @@ type ValidationResult = ValidationVerdictSource;
 
 /** What the host reports once the allocation has been written (#1703 F5). */
 export interface RequestedSlotsConfirmation {
-  /** The consultant's own detail page for the new appointment, when known. */
+  /** The expert's own detail page for the new appointment, when known. */
   appointmentHref: string | null;
   /** The learner still has to pay: the times are held, not booked. */
   awaitingPayment: boolean;
@@ -89,7 +89,7 @@ interface RequestedSlotsDialogProps {
    */
   refusal?: { message: string; attempt: number } | null;
   /**
-   * A reschedule with no answerable consultee proposal cannot confirm its
+   * A reschedule with no answerable learner proposal cannot confirm its
    * stored times: those rows still carry the times being moved AWAY from
    * (the reschedule route never rewrites startsAt), so the server's
    * requested-slots mode refuses them by design. When set, the confirm
@@ -100,7 +100,7 @@ interface RequestedSlotsDialogProps {
   /** The allocate page for this request — every "pick another time" exit
    * in the dialog is a real link there, never a disabled button. #1705 */
   allocateHref: string;
-  /** The consultant's detail page for a conflicting booking they own (#1703 C8). */
+  /** The expert's detail page for a conflicting booking they own (#1703 C8). */
   appointmentHrefFor?: (appointmentId: string) => string;
   onConfirm: (override: boolean) => Promise<void>;
   onCancel: () => void;
@@ -417,7 +417,7 @@ export function RequestedSlotsDialog({
             )}
             {verdict.kind === "outsidePeriod" && (
               <span className="text-muted-foreground">
-                Outside the subscription&apos;s scheduling period
+                Outside the mentorship&apos;s scheduling period
               </span>
             )}
             {needsAnotherTime && (
@@ -516,7 +516,7 @@ export function RequestedSlotsDialog({
       );
     }
     if (rescheduleNeedsAllocator) {
-      // The stored times are what the consultee asked to MOVE AWAY from —
+      // The stored times are what the learner asked to MOVE AWAY from —
       // confirming them here would re-book the very times the reschedule is
       // trying to leave, and the server refuses it. A real link to the
       // surface that places replacement times.

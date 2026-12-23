@@ -49,7 +49,7 @@ async function runTest() {
     Scenario: "Peak hours (9-11 AM) - high demand",
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString() + " (PEAK HOUR)",
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
 

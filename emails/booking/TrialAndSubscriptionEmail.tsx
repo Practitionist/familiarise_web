@@ -56,7 +56,7 @@ function renderNextCycleSummary(
     typeof remainingSessions === "number"
       ? ` (${remainingSessions} remaining)`
       : "";
-  return `: ${consultantName ?? "your consultant"} can now schedule your next ${batchText}${remainingSuffix}`;
+  return `: ${consultantName ?? "your expert"} can now schedule your next ${batchText}${remainingSuffix}`;
 }
 
 function renderTrialAndSubscriptionBody(args: {

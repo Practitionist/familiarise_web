@@ -2,14 +2,14 @@
  * Test: Disjoint-Atom Parallel Load
  * Category: 11 - Load and Stress
  *
- * Scenario: 40 consultees book 40 different 30-minute slots on the SAME
- * consultant, all at once.
+ * Scenario: 40 learners book 40 different 30-minute slots on the SAME
+ * expert, all at once.
  * Expected: 40 bookings, 0 conflicts, and a wall clock nowhere near what
  * serialised bookings would cost.
  *
- * Atom keys are per-slot, not per-consultant, so a consultant's day stays
+ * Atom keys are per-slot, not per-consultant, so an expert's day stays
  * parallel (#1169). This is the guard against "fix the double-booking by
- * locking the whole consultant": that passes every correctness test in this
+ * locking the whole expert": that passes every correctness test in this
  * suite and quietly turns a busy calendar into a queue.
  */
 
@@ -64,7 +64,7 @@ async function runTest() {
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": CONCURRENT_USERS,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Slots: `${CONCURRENT_USERS} adjacent ${ATOM_MINUTES}-minute atoms (${span.label})`,
     "Wall-Clock Ceiling": `${WALL_CLOCK_CEILING_MS}ms`,
     "Expected Outcome": `${CONCURRENT_USERS} bookings, 0 conflicts`,

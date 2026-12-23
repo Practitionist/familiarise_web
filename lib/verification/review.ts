@@ -2,7 +2,7 @@
  * The one writer for a staff / admin verification decision, run on the
  * audited door's Serializable transaction. It CASes the row from an open
  * state, bounds the NEEDS_INFO loop, requires a reason code on every flagged
- * document, recomputes the completion score, and stages the consultant's bell
+ * document, recomputes the completion score, and stages the expert's bell
  * and email in the same transaction. The vendor attempts are the caller's job,
  * after commit. See docs/onboarding/04-verification-lifecycle.md.
  */
@@ -62,7 +62,7 @@ export interface ReviewVerificationDecided {
   previousStatus: ProfileVerificationStatus;
   profileStatus: ExpertVerificationStatus;
   round: number;
-  /** The consultant's bell + email, staged in the transaction; attempt after commit. */
+  /** The expert's bell + email, staged in the transaction; attempt after commit. */
   staged: {
     bell: TriggerResult | null;
     email: StagedOnboardingEmail | null;

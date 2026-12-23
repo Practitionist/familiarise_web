@@ -217,7 +217,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
 describe("Reschedule — Type mismatch returns proper 400", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // Authenticated as consultant (participant)
+    // Authenticated as expert (participant)
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
@@ -243,7 +243,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     expect(body.error).toContain("mismatch");
   });
 
-  it("should return 400 when query type CONSULTATION doesn't match subscription", async () => {
+  it("should return 400 when query type CONSULTATION doesn't match mentorship", async () => {
     const appointment = makeSubscriptionAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
@@ -308,10 +308,10 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
     expect(body.rescheduleType).toBe("entire_booking");
   });
 
-  it("should succeed for subscription without ?type param via derivedType", async () => {
+  it("should succeed for mentorship without ?type param via derivedType", async () => {
     const appointment = makeSubscriptionAppointment();
     const mockTx = makeMockTx(appointment);
-    // For subscription entire reschedule, the route calls findMany twice
+    // For mentorship entire reschedule, the route calls findMany twice
     mockTx.appointment.findMany
       .mockResolvedValueOnce([
         { id: "apt-1", occurrences: appointment.occurrences },
@@ -455,7 +455,7 @@ describe("Reschedule — Response shape", () => {
     );
   });
 
-  it("should return individual_session for single slotId in subscription", async () => {
+  it("should return individual_session for single slotId in mentorship", async () => {
     const appointment = makeSubscriptionAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(

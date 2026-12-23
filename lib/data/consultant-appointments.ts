@@ -1,8 +1,8 @@
 /**
- * Shared read for the consultant Appointments list. #890
+ * Shared read for the expert Appointments list. #890
  *
  * Single source of truth for the appointment-list payload behind
- * `GET /api/scheduling/appointments`. Both that route and the consultant
+ * `GET /api/scheduling/appointments`. Both that route and the expert
  * Appointments server page call this directly so SSR hydration and the
  * client `useQuery` resolve identical payloads — the route wraps it in
  * `{ data }`, the prefetch returns it raw (matching
@@ -130,7 +130,7 @@ const olderThan = (
  * inner array (NOT wrapped in `{ data }`). Auth/scope checks are the
  * caller's responsibility.
  *
- * The consultant Appointments page calls this with just
+ * The expert Appointments page calls this with just
  * `{ consultantProfileId, scope: { kind: "personal" } }` (the default
  * "personal" view); the route passes the full arg set parsed from the
  * request query string.
@@ -196,7 +196,7 @@ export async function readConsultantAppointmentsPage(
     now = new Date(),
   } = args;
 
-  // A consultant's delivery splits on the plan's host org (a sponsor tag on
+  // An expert's delivery splits on the plan's host org (a sponsor tag on
   // the booking is a funding rail); a buyer's or attendee's view on the tag.
   const planHost = scopeToPlanHostWhere(scope);
   const whereClause: Prisma.AppointmentWhereInput = consultantProfileId

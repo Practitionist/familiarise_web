@@ -4,11 +4,11 @@
 
 /**
  * #1598 P4-P0-05 / #1584 P1-ER01 — the erasure process route ran `scrubUser`
- * with no money-in-flight check, and the scrub left the consultee's own free
+ * with no money-in-flight check, and the scrub left the learner's own free
  * text (profile goals, trial notes, consultation request notes) intact. The
  * route now refuses with ERASURE_BLOCKED_MONEY_IN_FLIGHT while a payout, an
  * unpaid earning, a sole-owner invoice or a live dispute exists, and the scrub
- * nulls the consultee text inside its transaction.
+ * nulls the learner text inside its transaction.
  */
 
 // Digital product erasure has its own suite; these scrubs own no products.
@@ -180,7 +180,7 @@ beforeEach(() => {
   counts.organizationInvoice = 0;
 });
 
-describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
+describe("erasure money gate and learner free text (#1598 P4-P0-05)", () => {
   it("refuses a user with a BATCHED earning with the typed code and never scrubs", async () => {
     counts.expertEarnings = 1;
 
@@ -195,7 +195,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(prisma.erasureRequest.updateMany).not.toHaveBeenCalled();
   });
 
-  it("scrubs a clean user and nulls the consultee's goals in the transaction", async () => {
+  it("scrubs a clean user and nulls the learner's goals in the transaction", async () => {
     const res = await post();
 
     expect(res.status).toBe(200);

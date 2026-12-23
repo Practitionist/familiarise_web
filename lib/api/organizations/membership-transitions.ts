@@ -99,13 +99,13 @@ export async function ensureConsultantProfile(
 /**
  * Recompute `ConsultantProfile.isIndependent` from current membership
  * state. Call this AFTER any membership mutation that touches the
- * consultant's expert-persona memberships:
+ * expert's expert-persona memberships:
  *   - PATCH /api/organizations/[orgId]/members/[memberId] (role / status change)
  *   - DELETE /api/organizations/[orgId]/members/[memberId] (soft-delete)
  *   - invitation accept (create EXPERT via accept flow)
  *   - SSO auto-join (create EXPERT via custom session hook)
  *
- * Rule: `isIndependent = true` iff the consultant has ZERO active
+ * Rule: `isIndependent = true` iff the expert has ZERO active
  * expert-persona memberships at HOST-capable orgs (`organization.canHost = true`). The
  * flag drives the "Hosted by X" badge on the marketplace explore page.
  *

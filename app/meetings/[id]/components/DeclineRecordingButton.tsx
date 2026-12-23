@@ -44,7 +44,7 @@ export default function DeclineRecordingButton({
     if (!result.recordingStopped) {
       toast({
         title: "Recording declined",
-        description: "Your consultant can no longer record this session.",
+        description: "Your expert can no longer record this session.",
       });
     }
     setOpen(false);
@@ -71,7 +71,7 @@ export default function DeclineRecordingButton({
           <AlertDialogTitle>Stop recording this session?</AlertDialogTitle>
           <AlertDialogDescription>
             The recording stops for everyone straight away, and everything
-            captured so far is discarded. Your consultant will not receive any
+            captured so far is discarded. Your expert will not receive any
             recording of this session, and it cannot be restarted. You stay in
             the call.
           </AlertDialogDescription>

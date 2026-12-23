@@ -26,7 +26,7 @@ import { readRequestsInbox } from "@/lib/data/requests-inbox";
  * GET /api/bookings/inbox — the Requests inbox's HTTP twin (#1775). The RSC
  * page seeds react-query through `readRequestsInbox` directly; every refetch
  * comes here with the same arguments and gets the same payload. Auth and
- * org-scope resolution mirror `/api/bookings/consultations`: a consultant
+ * org-scope resolution mirror `/api/bookings/consultations`: an expert
  * reads only their own profile, ADMIN/STAFF may read any.
  *
  * `?countsOnly=1` answers the nav badge with `countRequestsToAnswer`, the

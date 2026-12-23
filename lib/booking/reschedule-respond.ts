@@ -2,9 +2,9 @@
  * The counterparty's answer to a reschedule proposal — the half of the loop
  * #1064 never shipped (#1163). ACCEPTED and DECLINED existed only as enum
  * members: the sole DECLINED writer was the cancel route closing proposals as
- * a side-effect, ACCEPTED only ever arrived as a by-product of the consultant
- * allocating, and the consultee had no way to answer at all while the
- * consultant's toast claimed "the consultee has been asked to accept".
+ * a side-effect, ACCEPTED only ever arrived as a by-product of the expert
+ * allocating, and the learner had no way to answer at all while the
+ * expert's toast claimed "the learner has been asked to accept".
  *
  * Accept mirrors auto-confirm's design: the proposed times go straight to the
  * allocator (`manual` mode, wide lock), which performs the full availability /
@@ -18,7 +18,7 @@
  * whole-booking reschedule puts the parent in PENDING, a decline leaves the
  * released sessions tentative, and the proposal — no longer open — stops being
  * the thing that kept `expireUnallocatedPaidSubscriptions` off it, so a
- * consultant saying "no, not that time" ended with the platform refunding the
+ * expert saying "no, not that time" ended with the platform refunding the
  * buyer in full and the sessions sitting in an allocate queue nobody is told
  * about. Restoring is withdraw's and expiry's path, unchanged
  * (`lib/booking/reschedule-restore.ts`); what decline adds is the case where
@@ -133,7 +133,7 @@ export async function acceptProposal(args: {
   }
   if (request.proposedTimes.length === 0) {
     // A preference-only request (#1065) proposes no concrete times — there is
-    // nothing to accept as-is; the consultant answers it by allocating.
+    // nothing to accept as-is; the expert answers it by allocating.
     return { done: false, reason: "NO_PROPOSED_TIMES" };
   }
 
@@ -343,7 +343,7 @@ export async function declineProposal(args: {
             });
           } catch (err) {
             if (!isRestoreMiss(err)) throw err;
-            // The consultant's original time was taken while the proposal was
+            // The expert's original time was taken while the proposal was
             // open, so the booking cannot go back to it. Recorded, then
             // rethrown: this transaction rolls back whole — the proposal stays
             // open and nothing moved — and the fallback below commits the

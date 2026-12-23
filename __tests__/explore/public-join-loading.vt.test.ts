@@ -134,7 +134,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       () => consultationList(req("/api/plans/consultations")),
     ],
     [
-      "subscription list",
+      "mentorship list",
       "mentorshipPlan",
       "findMany",
       () => subscriptionList(req("/api/plans/subscriptions")),
@@ -148,7 +148,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
         (rows["consultationPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
     ],
     [
-      "subscription detail",
+      "mentorship detail",
       "mentorshipPlan",
       "findUniqueOrThrow",
       () => subscriptionDetail(req("/x"), planParams("subscriptionPlanId")),
@@ -156,13 +156,13 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
         (rows["mentorshipPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
     ],
     [
-      "consultant detail",
+      "expert detail",
       "expertProfile",
       "findUnique",
       () => getConsultantDetail("0190a000-0000-7000-8000-000000000001"),
     ],
     [
-      "consultant reviews",
+      "expert reviews",
       "expertReview",
       "findMany",
       () => getConsultantReviews("0190a000-0000-7000-8000-000000000001"),

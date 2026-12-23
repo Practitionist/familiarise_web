@@ -252,7 +252,7 @@ it("a gateway capture writes its earnings held while a member overage on the pay
 });
 
 /**
- * A paid two-session subscription whose tranches the deferred writer (the
+ * A paid two-session mentorship whose tranches the deferred writer (the
  * capture's post-commit retry, the heal sweep) mints; `held` leaves a member
  * overage unpaid on it first.
  */
@@ -287,7 +287,7 @@ async function mintSubscription(held: boolean) {
   return { host, appointmentId, periodStart, parent, side };
 }
 
-/** One confirmed hour-long session on the subscription. */
+/** One confirmed hour-long session on the mentorship. */
 const addSession = (
   appointmentId: string,
   consultantProfileId: string,
@@ -307,7 +307,7 @@ const addSession = (
     },
   });
 
-it("stamps a delivered subscription tranche while it is held, so paying the overage lets it release", async () => {
+it("stamps a delivered mentorship tranche while it is held, so paying the overage lets it release", async () => {
   const { host, appointmentId, periodStart, parent, side } =
     await mintSubscription(true);
   const minted = await earningsOf(parent.id);
@@ -341,8 +341,8 @@ it("stamps a delivered subscription tranche while it is held, so paying the over
   }
 });
 
-describe("a delivered subscription tranche keeps its stamped date when a later cycle is scheduled", () => {
-  /** A two-cycle subscription whose first cycle is delivered and settled; `held` leaves a member overage unpaid on it. */
+describe("a delivered mentorship tranche keeps its stamped date when a later cycle is scheduled", () => {
+  /** A two-cycle mentorship whose first cycle is delivered and settled; `held` leaves a member overage unpaid on it. */
   async function deliverFirstCycle(held: boolean) {
     const { host, appointmentId, periodStart, parent, side } =
       await mintSubscription(held);

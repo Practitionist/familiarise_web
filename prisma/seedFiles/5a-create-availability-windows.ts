@@ -21,13 +21,13 @@ export async function createSlotsOfAvailability(
   consultants: UserWithProfiles[],
 ) {
   console.log(
-    `Creating slots of availability for ${consultants.length} consultants...`,
+    `Creating slots of availability for ${consultants.length} experts...`,
   );
 
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
     if (!consultant.expertProfile) {
-      console.warn(`Skipping consultant ${consultant.id} - no profile found`);
+      console.warn(`Skipping expert ${consultant.id} - no profile found`);
       continue;
     }
 
@@ -81,7 +81,7 @@ export async function createSlotsOfAvailability(
           }
         }
 
-        // Add some weekend slots for consultants who work weekends (20% chance)
+        // Add some weekend slots for experts who work weekends (20% chance)
         if (faker.number.int({ min: 1, max: 5 }) === 1) {
           const weekendDays = [DayOfWeek.SATURDAY, DayOfWeek.SUNDAY];
           for (const dayOfWeek of weekendDays) {
@@ -180,13 +180,13 @@ export async function createSlotsOfAvailability(
       }
     } catch (error) {
       console.error(
-        `Failed to create slots for consultant ${consultant.id}:`,
+        `Failed to create slots for expert ${consultant.id}:`,
         error,
       );
     }
 
     if ((i + 1) % 10 === 0 || i === consultants.length - 1) {
-      console.log(`Created availability slots for ${i + 1} consultants`);
+      console.log(`Created availability slots for ${i + 1} experts`);
     }
   }
 }

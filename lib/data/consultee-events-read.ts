@@ -1,9 +1,9 @@
 /**
- * Shared read for the consultee events surface. #890
+ * Shared read for the learner events surface. #890
  *
- * Single source of truth for the 5-booking-type union the consultee
+ * Single source of truth for the 5-booking-type union the learner
  * dashboard Home + Appointments views render. Both the API route
- * (`/api/dashboard/consultee/[consulteeId]/events`) and the consultee
+ * (`/api/dashboard/consultee/[consulteeId]/events`) and the learner
  * home server page call this directly so SSR hydration and the client
  * `useQuery` resolve byte-identical payloads — the route wraps it in
  * `{ data, success }`, the prefetch returns it raw (matching
@@ -42,12 +42,12 @@ import { planCollaboratorScalars } from "@/lib/api/plans/consultant-projection";
 import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 
 /**
- * #1163 — the live proposal, so the consultee SEES a consultant-initiated
+ * #1163 — the live proposal, so the learner SEES a consultant-initiated
  * reschedule and can answer it (accept / decline / withdraw), instead of
  * "Awaiting schedule confirmation" forever.
  *
  * Only the two 1:1 kinds carry proposals (`supportsProposals`), and the respond
- * route refuses anything else, so this rides consultation + subscription and
+ * route refuses anything else, so this rides consultation + mentorship and
  * nothing else — loading it on a group event would cost a relation read per row
  * on a TTFB-bound query to render an answer nobody can give.
  */
@@ -66,7 +66,7 @@ const liveProposalInclude = {
     initiatedById: true,
     proposedTimes: {
       orderBy: { startsAt: "asc" },
-      // #1163 — the consultee card filters these to the current round.
+      // #1163 — the learner card filters these to the current round.
       select: { startsAt: true, endsAt: true, round: true },
     },
   },
@@ -102,13 +102,13 @@ function callerPaymentsInclude(userId: string) {
 /** Thrown when the consulteeId has no profile — route maps to 404. */
 export class ConsulteeProfileNotFoundError extends Error {
   constructor(consulteeId: string) {
-    super(`Consultee profile not found: ${consulteeId}`);
+    super(`Learner profile not found: ${consulteeId}`);
     this.name = "ConsulteeProfileNotFoundError";
   }
 }
 
 /**
- * Read the consultee's event union for a resolved scope. Returns the
+ * Read the learner's event union for a resolved scope. Returns the
  * inner payload shape (NOT wrapped in `{ data, success }`).
  */
 /** The booking's parked-session count, each parked session marked, and the settlement currency of its plan and payments. */
@@ -173,7 +173,7 @@ export async function readConsulteeEvents(
   consulteeId: string,
   scope: Scope,
 ): Promise<TConsulteeEventsResponse> {
-  // Get the userId from the consultee profile to match slot membership
+  // Get the userId from the learner profile to match slot membership
   const learnerProfile = await prisma.learnerProfile.findUnique({
     where: { id: consulteeId },
     select: { userId: true },
@@ -195,7 +195,7 @@ export async function readConsulteeEvents(
   // org context differently:
   //   - Consultation / Webinar (1:1 appointment): filter via
   //     `appointment.is.organizationId`
-  //   - Subscription / Class (1:many appointments): filter via
+  //   - Mentorship / Class (1:many appointments): filter via
   //     `appointments.some.organizationId` so the parent surfaces if
   //     ANY child appointment matches the scope
   //   - Trial: filter directly via `organizationId`
@@ -210,7 +210,7 @@ export async function readConsulteeEvents(
     scopeToWhereOrgId(scope);
 
   // TTFB bound: cap each booking query to recent-or-future rows. The
-  // consultee Home calendar lets users page backward month-by-month, so
+  // learner Home calendar lets users page backward month-by-month, so
   // the lower bound is 1 year (not 90 days) to keep that browse window
   // intact while a multi-year veteran no longer pulls full history.
   const since = new Date();
@@ -274,7 +274,7 @@ export async function readConsulteeEvents(
           requestedById: consulteeId,
           // Org scope only — NO slot requirement (see consultation above);
           // take:EVENTS_TAKE bounds the row count without hiding slot-less
-          // PENDING subscriptions. #887
+          // PENDING mentorships. #887
           ...(manyApptOrgWhere && { appointment: manyApptOrgWhere }),
         },
         include: {
@@ -458,7 +458,7 @@ export async function readConsulteeEvents(
         take: EVENTS_TAKE,
         relationLoadStrategy: "join",
       }),
-      // Trial sessions requested by the consultee
+      // Trial sessions requested by the learner
       prisma.trial.findMany({
         where: {
           learnerProfileId: consulteeId,

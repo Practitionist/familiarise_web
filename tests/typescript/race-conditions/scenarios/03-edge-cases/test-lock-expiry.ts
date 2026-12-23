@@ -69,7 +69,7 @@ async function runTest() {
   logTestStart(config.testName, {
     Category: config.category,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Lock TTL": "2000ms (short for testing)",
     "Expected Outcome": "User 1 holds lock until expiry, User 2 succeeds after",
   });

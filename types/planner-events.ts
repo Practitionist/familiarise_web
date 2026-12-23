@@ -52,7 +52,7 @@ export type ClassEvent = Omit<TClass, "classPlan"> & {
   firstSessionAt?: string | null;
 };
 
-// Consultant profile summary type for plan events
+// Expert profile summary type for plan events
 type ConsultantProfileSummary = {
   id: string;
   userId: string;
@@ -65,7 +65,7 @@ type ConsultantProfileSummary = {
   };
 };
 
-// Plan-level event types for consultation and subscription
+// Plan-level event types for consultation and mentorship
 export type ConsultationPlanEvent = {
   type: "consultation";
   id?: string;
@@ -185,8 +185,8 @@ interface BasePlannerProps {
   isOpen: boolean;
   onClose: () => void;
   /**
-   * The consultant profile that DELIVERS the session. On the personal planner
-   * this is the signed-in consultant; on the org catalog it is the EXPERT the
+   * The expert profile that DELIVERS the session. On the personal planner
+   * this is the signed-in expert; on the org catalog it is the EXPERT the
    * operator picked, which is why it stays a plain id rather than being read
    * from the session inside the form.
    */
@@ -194,7 +194,7 @@ interface BasePlannerProps {
   isSaving?: boolean;
   /**
    * Org that OWNS the plan. Absent or null means a personal B2C plan, which is
-   * the default and what the consultant planner passes. Only Webinar and Class
+   * the default and what the expert planner passes. Only Webinar and Class
    * accept a non-null value — `ConsultationPlan`/`SubscriptionPlan` require a
    * `consultantProfileId` in the schema and so can never be solely org-owned.
    */

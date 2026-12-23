@@ -9,8 +9,8 @@
  * portal serialization (FVU) as the explicit remaining human step.
  *
  * #1354 — both withholding rails now arrive here. Host-organisation payouts
- * write a `TDSRecord` at completion exactly as consultant payouts do, so a
- * deductee is identified by a (type, id) pair rather than by a consultant id.
+ * write a `TDSRecord` at completion exactly as expert payouts do, so a
+ * deductee is identified by a (type, id) pair rather than by an expert id.
  * The draft that used to carry a standing warning about org withholding having
  * no return artifact no longer needs one, because the artifact exists.
  *
@@ -189,7 +189,7 @@ export function buildTdsReturnDraft(
     totalAmountCreditedPaise += credited;
     totalTdsDeductedNetPaise += tds;
 
-    // #1354 — the type is part of the key, not decoration: a consultant id and
+    // #1354 — the type is part of the key, not decoration: an expert id and
     // an organisation id are drawn from different spaces and a collision would
     // merge two unrelated deductees onto one return line.
     const key = `${row.deducteeType}:${row.deducteeId}:${row.tdsSection ?? "UNKNOWN"}`;

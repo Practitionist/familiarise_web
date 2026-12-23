@@ -1,16 +1,16 @@
 /**
- * `ConsultantProfile.learnersHelpedCount` — the number a consultant's public
+ * `ConsultantProfile.learnersHelpedCount` — the number an expert's public
  * profile shows as the trust stat beside their rating and their review count.
  *
  * It had exactly one writer in the whole repo: `prisma/seedFiles/1a-create-users.ts`,
  * which filled it with `experience * faker.number.int({min:5,max:20})`. Every
- * consultant's public "mentees helped" was therefore a random integer frozen at
+ * expert's public "mentees helped" was therefore a random integer frozen at
  * seed time and never moved. This module is the writer that makes it mean
  * something.
  *
  * ## What is counted, and why that reading
  *
- * **Distinct PEOPLE the consultant has actually delivered a session to** — not
+ * **Distinct PEOPLE the expert has actually delivered a session to** — not
  * sessions, not bookings, not requests.
  *
  * The name says people: a mentee is a person. The design brief that specifies
@@ -18,21 +18,21 @@
  * "Key stats row") puts it next to the rating and the review count, and the
  * review count is a count of REVIEWS — a per-engagement artifact. So a
  * sessions-based reading would put a quantity of a different kind next to its
- * neighbours: one learner in an eight-session subscription would read as eight,
- * which is a claim the consultant never made and which a competitor's
+ * neighbours: one learner in an eight-session mentorship would read as eight,
+ * which is a claim the expert never made and which a competitor's
  * single-session consultations would never match.
  *
  * "Helped" also rules out the three weaker readings:
  *
- * - **Not every booking.** A consultant holding forty unpaid PENDING requests
+ * - **Not every booking.** An expert holding forty unpaid PENDING requests
  *   has helped nobody, and the stat sits on a page whose other two numbers
  *   (rating, review count) are both earned by delivery.
  * - **Not every session.** Same reasoning as above; also it would let a
  *   reschedule storm inflate the number.
  * - **Not every attendee.** An ACCEPTED collaborator on your own webinar is a
  *   consultant-side party and is already excluded from rating the host as a
- *   consultee of their own event (#1580 C-P0-2). The same exclusion applies
- *   here, or a consultant could raise their own public count by adding
+ *   learner of their own event (#1580 C-P0-2). The same exclusion applies
+ *   here, or an expert could raise their own public count by adding
  *   collaborators to their roster.
  *
  * A trial counts. A group-event seat counts. A person who books twice counts
@@ -64,15 +64,15 @@ import { liveParticipant } from "@/lib/booking/participants";
 
 /** The people each arm contributed, keyed by the arm that found them. */
 export interface MenteesByArm {
-  /** Users who completed a delivered consultation with this consultant. */
+  /** Users who completed a delivered consultation with this expert. */
   oneToOne: Iterable<string>;
-  /** Users who completed a delivered subscription session. */
+  /** Users who completed a delivered mentorship session. */
   subscription: Iterable<string>;
   /** Users whose trial reached a delivered session. */
   trial: Iterable<string>;
-  /** Users holding a live seat on a webinar this consultant hosts. */
+  /** Users holding a live seat on a webinar this expert hosts. */
   webinar: Iterable<string>;
-  /** Users holding a live seat on a class this consultant hosts. */
+  /** Users holding a live seat on a class this expert hosts. */
   class: Iterable<string>;
 }
 
@@ -120,7 +120,7 @@ function deliveredOccurrence(now: Date): {
 /**
  * A live learner seat held by somebody who was actually served. The host's own
  * row and a collaborator's are never one; `hostSideUserIds` also drops the
- * consultant and their accepted collaborators should they hold a learner seat,
+ * expert and their accepted collaborators should they hold a learner seat,
  * so nobody raises their own public figure.
  *
  * The return type is declared rather than inferred: Prisma's `Exact<>` around
@@ -157,7 +157,7 @@ type MenteesDb = Pick<
  *
  * Idempotent and safe to call from a transaction or standalone; it writes only
  * when the value would change, so a cron that recomputes every hour does not
- * write `updatedAt` on every consultant profile once an hour.
+ * write `updatedAt` on every expert profile once an hour.
  */
 export async function recomputeMenteesHelped(
   db: MenteesDb,
@@ -231,7 +231,7 @@ export async function recomputeMenteesHelped(
       // Group events: a live SEAT on an event that actually delivered a session.
       // Both halves are needed. The seat is the person; the delivered occurrence
       // is the event having happened — without it, an event cancelled the day
-      // before would add every registrant to the consultant's public count, and
+      // before would add every registrant to the expert's public count, and
       // the 1:1 arms above would not be counting that shape.
       db.appointment.findMany({
         where: {

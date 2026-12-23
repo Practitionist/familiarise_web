@@ -97,7 +97,7 @@ export function seatRemovalRefundReason(
 }
 
 export function rejectionRefundReason(kind: string, refundPct: number): string {
-  return `${kind} request rejected by consultant (${refundPct}%)`;
+  return `${kind} request rejected by expert (${refundPct}%)`;
 }
 
 /** The refund reasons of the staff doors that end bookings: moderation and a maintenance freeze. */

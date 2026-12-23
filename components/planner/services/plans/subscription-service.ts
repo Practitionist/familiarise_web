@@ -1,5 +1,5 @@
 /**
- * Service for managing subscription plans
+ * Service for managing mentorship plans
  */
 
 import { z } from "zod";
@@ -28,7 +28,7 @@ const SavedPlanSchema = z.object({
 
 export class SubscriptionService {
   /**
-   * Check if a subscription plan title already exists for a consultant
+   * Check if a mentorship plan title already exists for an expert
    */
   static async checkDuplicateTitle(
     title: string,
@@ -51,7 +51,7 @@ export class SubscriptionService {
         const errorData = await response.json();
         throw new Error(
           errorData.error ||
-            "Failed to check for duplicate subscription plan titles",
+            "Failed to check for duplicate mentorship plan titles",
         );
       }
 
@@ -64,7 +64,7 @@ export class SubscriptionService {
   }
 
   /**
-   * Fetch subscription plans for a consultant
+   * Fetch mentorship plans for an expert
    * API returns topics as string[] - no transformation needed
    */
   static async fetchSubscriptionPlans(
@@ -76,7 +76,7 @@ export class SubscriptionService {
       );
 
       if (!response.ok) {
-        throw new Error("Failed to fetch subscription plans");
+        throw new Error("Failed to fetch mentorship plans");
       }
 
       const { data } = await response.json();
@@ -97,7 +97,7 @@ export class SubscriptionService {
   }
 
   /**
-   * Save subscription plan data
+   * Save mentorship plan data
    */
   static async saveSubscriptionPlan(
     planData: Partial<SubscriptionPlanEvent>,
@@ -107,7 +107,7 @@ export class SubscriptionService {
   > {
     try {
       if (!planData.subscriptionPlan) {
-        throw new Error("Subscription plan data is required");
+        throw new Error("Mentorship plan data is required");
       }
 
       const isUpdate = !!planData.subscriptionPlan.id;
@@ -157,7 +157,7 @@ export class SubscriptionService {
       const saved = SavedPlanSchema.parse(
         await requireJsonResponse(
           response,
-          `Failed to ${isUpdate ? "update" : "create"} subscription plan`,
+          `Failed to ${isUpdate ? "update" : "create"} mentorship plan`,
         ),
       );
       const subscriptionPlan = saved.data;
@@ -176,7 +176,7 @@ export class SubscriptionService {
   }
 
   /**
-   * Delete a subscription plan
+   * Delete a mentorship plan
    */
   static async deleteSubscriptionPlan(planId: string): Promise<boolean> {
     try {
@@ -188,7 +188,7 @@ export class SubscriptionService {
       if (!response.ok) {
         const errorData = await response.json();
         throw new Error(
-          errorData.error || "Failed to delete subscription plan",
+          errorData.error || "Failed to delete mentorship plan",
         );
       }
 

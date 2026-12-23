@@ -47,7 +47,7 @@ it("the support inbox finds a case by text in its title and by its whole id", as
   expect(await find(`no-such-${word}`)).toEqual([]);
 });
 
-it("the consultant TDS view finds a deductee by text in the name and by the whole profile id", async () => {
+it("the expert TDS view finds a deductee by text in the name and by the whole profile id", async () => {
   const host = await seedHost();
   const name = `needle${randomUUID().slice(0, 8)}`;
   await prisma.user.update({ where: { id: host.userId }, data: { name } });

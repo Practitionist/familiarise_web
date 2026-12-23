@@ -186,8 +186,8 @@ export async function POST(req: NextRequest) {
 
   // Only PlatformRole.ORG_OPERATOR (or a platform ADMIN seeding fixtures) creates
   // organizations. A not-yet-onboarded account becomes ORG_OPERATOR only by
-  // sending `onboarding`, committed atomically below; consultants and
-  // consultees join orgs by invitation.
+  // sending `onboarding`, committed atomically below; experts and
+  // learners join orgs by invitation.
   const creatorRole = auth.session.user.role;
   const firstTimeOwner =
     onboarding !== undefined &&

@@ -3,7 +3,7 @@
  */
 
 /**
- * A subscription session released for a reschedule and never re-placed goes
+ * A mentorship session released for a reschedule and never re-placed goes
  * back to the plan after 30 days: the ghost hold is released by the CAS
  * helper with its reason, both parties are told in the same commit, and one
  * SystemEvent records it. The entitlement then offers the session again and

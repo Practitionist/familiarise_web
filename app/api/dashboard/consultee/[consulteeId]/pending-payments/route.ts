@@ -21,7 +21,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/dashboard/consultee/[consulteeId]/pending-payments
- * Fetch pending payments for this consultee from two sources:
+ * Fetch pending payments for this learner from two sources:
  * 1. Consultations/subscriptions with APPROVED_PENDING_PAYMENT status and trials awaiting payment
  * 2. Payment records with paymentStatus PENDING (checkout initiated, awaiting gateway confirmation),
  *    unless source 1 already lists their booking
@@ -46,7 +46,7 @@ export async function GET(
       return forbiddenResponse("You can only access your own pending payments");
     }
 
-    // Fetch consultee profile to get their userId
+    // Fetch learner profile to get their userId
     const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { id: true, userId: true },
@@ -54,14 +54,14 @@ export async function GET(
 
     if (!learnerProfile) {
       return NextResponse.json(
-        { error: "Consultee profile not found" },
+        { error: "Learner profile not found" },
         { status: 404 },
       );
     }
 
     // #1182 — what an unpaid item QUOTES is the amount frozen onto its
     // Payment row when the pay-link was minted, never the plan's live price
-    // (a consultant repricing after acceptance must not move the number the
+    // (an expert repricing after acceptance must not move the number the
     // gateway will charge). Newest live payment per appointment — a re-mint
     // (expired/failed order replaced, #1181 reuse semantics) freezes the
     // CURRENT quote onto a newer row, so the newest is the operative charge.
@@ -97,7 +97,7 @@ export async function GET(
     // (ADR 19; same personal filter as the payments route). Org-funded
     // checkouts settle on the org side and never owe the learner a payment.
     // Trials (source 4) stay unpinned: org tags on trials are attribution
-    // only, and a paid trial always charges the consultee.
+    // only, and a paid trial always charges the learner.
     //
     // #674 defect 13 — the pin is projected from the shared Scope vocabulary
     // rather than written out four times as a literal.
@@ -137,7 +137,7 @@ export async function GET(
         orderBy: { updatedAt: "desc" },
       }),
 
-      // Source 2: Subscriptions with APPROVED_PENDING_PAYMENT status
+      // Source 2: Mentorships with APPROVED_PENDING_PAYMENT status
       prisma.mentorship.findMany({
         relationLoadStrategy: "join",
         where: {
@@ -157,12 +157,12 @@ export async function GET(
             },
           },
           // Any one appointment id suffices — the cancel route resolves
-          // the parent subscription from it and transitions the whole row.
+          // the parent mentorship from it and transitions the whole row.
           // Ordered like the mint's pick (#1181) so take: 1 lands on the
           // appointment the pay-link anchored to, which carries the frozen
           // charge (#1182). The `where` above pins the wrapper to PERSONAL
           // (matching this surface's organizationId: null filter). #1554 —
-          // one wrapper per subscription.
+          // one wrapper per mentorship.
           appointment: {
             select: { id: true, payments: frozenPaymentSelect },
           },
@@ -222,7 +222,7 @@ export async function GET(
         orderBy: { createdAt: "desc" },
       }),
 
-      // Source 4: Paid trials the consultant accepted but the learner hasn't
+      // Source 4: Paid trials the expert accepted but the learner hasn't
       // paid for yet. Unlike the sources above these carry a real deadline
       // (paymentDueAt) rather than an assumed pay-link window.
       prisma.trial.findMany({
@@ -408,7 +408,7 @@ export async function GET(
         apt?.webinar?.webinarPlan?.expertProfile?.user?.name ??
         apt?.class?.classPlan?.expertProfile?.user?.name ??
         "Consultant";
-      // The wire label keeps "subscription" for a MENTORSHIP booking.
+      // The wire label keeps "mentorship" for a MENTORSHIP booking.
       const type =
         apt?.appointmentType === "MENTORSHIP"
           ? ("subscription" as const)

@@ -9,9 +9,9 @@ import { userIdQuerySchema } from "@/schemas/user";
 
 /**
  * GET /api/profiles/consultant
- * Get consultant profile by user ID
+ * Get expert profile by user ID
  * Query params:
- * - userId: The user ID to get the consultant profile for
+ * - userId: The user ID to get the expert profile for
  */
 export async function GET(request: NextRequest) {
   try {
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
 
     if (!expertProfile) {
       return NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       );
     }
@@ -64,11 +64,11 @@ export async function GET(request: NextRequest) {
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "auth" } },
     );
-    console.error("Error fetching consultant profile:", error);
+    console.error("Error fetching expert profile:", error);
     return NextResponse.json(
       {
         success: false,
-        error: "Failed to fetch consultant profile",
+        error: "Failed to fetch expert profile",
         message: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },

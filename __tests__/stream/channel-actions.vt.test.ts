@@ -377,7 +377,7 @@ describe("Channel Actions", () => {
       );
     });
 
-    it("should infer messaging type for subscription channels", async () => {
+    it("should infer messaging type for mentorship channels", async () => {
       const { addMemberToChannel } =
         await import("../../actions/stream/chat/member.action");
 

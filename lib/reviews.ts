@@ -383,7 +383,7 @@ export async function recomputeConsultantRating(
   await writePlanScores(tx, "class", scored);
 }
 
-/** One session a consultee is entitled to review. */
+/** One session a learner is entitled to review. */
 export interface ReviewableSession {
   appointmentId: string;
   expertProfileId: string;
@@ -400,7 +400,7 @@ export interface ReviewableSession {
   reviewed: boolean;
   /** Whether the expert's public profile is served, so the form promises only what is true. */
   profileIsPublic: boolean;
-  /** This consultee's own review of this session, if they have written one. */
+  /** This learner's own review of this session, if they have written one. */
   existingReview: {
     id: string;
     rating: number;
@@ -467,7 +467,7 @@ function loadReviewableAppointments(
         // the event's one wrapper (#1554). A paid seat is required as well, so
         // a cancelled or comped registration cannot buy a review.
         // #1580 C-P0-2 — an ACCEPTED collaborator on the plan is a consultant-
-        // side party and cannot review the host as a consultee of their own event.
+        // side party and cannot review the host as a learner of their own event.
         {
           webinarId: { not: null },
           ...(consultantProfileId
@@ -601,11 +601,11 @@ function loadReviewableAppointments(
 }
 
 /**
- * Derive the consultant and the rating unit for one appointment.
+ * Derive the expert and the rating unit for one appointment.
  *
  * The unit is NOT a session-type discriminator: a WEBINAR shares one
  * Appointment across every attendee, but a CLASS mints one per enrolment, so
- * grouping by type alone would collapse every class a consultant ever ran into
+ * grouping by type alone would collapse every class an expert ever ran into
  * a single data point — worse than the imbalance being fixed.
  */
 type ExistingReview = {
@@ -616,7 +616,7 @@ type ExistingReview = {
   isAnonymous: boolean;
 };
 
-/** The columns that key a review inside one (consultant, consultee) pair. */
+/** The columns that key a review inside one (expert, learner) pair. */
 type ReviewKey = { track: ReviewTrack; ratingUnitId: string | null };
 
 function ratingUnitForAppointment(row: {
@@ -639,7 +639,7 @@ function describe(
     row.webinar?.webinarPlan?.expertProfileId ??
     row.class?.classPlan?.expertProfileId ??
     null;
-  // Group plans may carry no consultant at all; there is nobody to review.
+  // Group plans may carry no expert at all; there is nobody to review.
   if (!consultantProfileId) return null;
 
   const profile =
@@ -682,7 +682,7 @@ function describe(
 }
 
 /**
- * Which of a consultee's reviews of one consultant is "their review" of this
+ * Which of a learner's reviews of one expert is "their review" of this
  * session: the row keyed exactly on (track, event). The POST route applies the
  * same rule, so the composer never shows a review the write would not update.
  */
@@ -695,7 +695,7 @@ export function pickExistingReview<
   );
 }
 
-/** This consultee's live reviews of each of the given consultants, all tracks and events. */
+/** This learner's live reviews of each of the given experts, all tracks and events. */
 async function reviewsByConsultant(
   learnerProfileId: string,
   consultantProfileIds: string[],
@@ -797,7 +797,7 @@ async function describeAll(
     .filter((s): s is ReviewableSession => s !== null);
 }
 
-/** Every session this consultee may review, newest first. */
+/** Every session this learner may review, newest first. */
 export async function listReviewableSessions(
   learnerProfileId: string,
   userId: string,

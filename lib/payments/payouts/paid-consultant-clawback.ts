@@ -39,7 +39,7 @@ export async function postConsultantPayoutClawback(
       idempotencyKey: consultantClawbackKey(input.refundId, consultantPayoutId),
       kind: "PAYOUT",
       payoutId: consultantPayoutId,
-      description: `Consultant payout clawback: ${amountPaise} paise from payout ${consultantPayoutId} (${input.reason})`,
+      description: `Expert payout clawback: ${amountPaise} paise from payout ${consultantPayoutId} (${input.reason})`,
       postings: [
         {
           account: {
@@ -62,12 +62,12 @@ export async function postConsultantPayoutClawback(
   } catch (err) {
     reportSentryError(err, { subsystem: "payments", level: "fatal" });
     console.error(
-      `[ledger] consultant payout clawback posting FAILED for payout ${consultantPayoutId} (refund tx rolls back): ${err instanceof Error ? err.message : String(err)}`,
+      `[ledger] expert payout clawback posting FAILED for payout ${consultantPayoutId} (refund tx rolls back): ${err instanceof Error ? err.message : String(err)}`,
     );
     void recordSystemErrorSafe({
       organizationId: null,
       category: "LEDGER",
-      summary: `Consultant payout clawback ledger posting failed for payout ${consultantPayoutId}`,
+      summary: `Expert payout clawback ledger posting failed for payout ${consultantPayoutId}`,
       err,
       context: {
         consultantPayoutId,
@@ -85,7 +85,7 @@ export async function postConsultantPayoutClawback(
 }
 
 /**
- * Accumulate the clawback owed by a consultant on an already-PAID earning row
+ * Accumulate the clawback owed by an expert on an already-PAID earning row
  * whose payout is COMPLETED: the share reversed less the tax given back on it,
  * so the two together return exactly the share whatever else the payout held.
  */

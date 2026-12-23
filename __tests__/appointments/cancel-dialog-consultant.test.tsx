@@ -24,7 +24,7 @@ function openAsConsultant(appointmentType = "Subscription") {
         isOpen
         onConfirm={jest.fn()}
         onCancel={jest.fn()}
-        title="Cancel subscription?"
+        title="Cancel mentorship?"
         consultant="Priya"
         appointmentType={appointmentType}
         appointmentId="apt-1"

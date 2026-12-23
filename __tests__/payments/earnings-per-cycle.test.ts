@@ -3,7 +3,7 @@
  */
 
 /**
- * #1766 — a subscription's earnings are delivery-enforced escrow: ONE PENDING
+ * #1766 — a mentorship's earnings are delivery-enforced escrow: ONE PENDING
  * tranche per cycle, `holdUntilAt` NULL until the cycle's last session
  * completes. The rows must sum to the fee and the pool exactly, with every
  * floored paisa on tranche 0, or EARNINGS_LEDGER_DRIFT fires against the

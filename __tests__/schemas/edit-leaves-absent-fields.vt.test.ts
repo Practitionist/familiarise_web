@@ -25,7 +25,7 @@ const EDITS: [string, z.ZodTypeAny, Record<string, unknown>][] = [
     { pricePaise: 5000 },
   ],
   [
-    "subscription plan",
+    "mentorship plan",
     patchOf(SubscriptionPlanBodySchema),
     { pricePaise: 5000 },
   ],

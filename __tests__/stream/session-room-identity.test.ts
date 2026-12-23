@@ -101,7 +101,7 @@ const db = prisma as unknown as {
 const mockedGetSession = getSession as unknown as jest.Mock;
 const mockedMaintenance = getMaintenanceState as unknown as jest.Mock;
 
-/** Who is calling the server actions. Defaults to the booking's consultee. */
+/** Who is calling the server actions. Defaults to the booking's learner. */
 interface Caller {
   id: string;
   expertProfileId?: string | null;
@@ -332,7 +332,7 @@ const startedAt = (payload: CallData) => payload.data?.starts_at?.toISOString();
 describe("room identity for a session longer than 30 minutes", () => {
   const rowA = () => slotRow("A", "10:00", "11:00");
 
-  it("puts the consultant and a later consultee in the same room", async () => {
+  it("puts the expert and a later learner in the same room", async () => {
     const a = rowA();
     seed([a]);
 
@@ -479,10 +479,10 @@ describe("the call describes the session it belongs to", () => {
 
     await join(a);
 
-    // #1270 — the consultant used to be stamped `host` and the consultee
+    // #1270 — the expert used to be stamped `host` and the learner
     // `user`. The live `default` call type has no `host` role at all, so that
-    // consultant held nothing; and once ensure-call-type-grants strips
-    // `join-call` from `user`, the consultee holds nothing either. Both sides
+    // expert held nothing; and once ensure-call-type-grants strips
+    // `join-call` from `user`, the learner holds nothing either. Both sides
     // get the one role the join route assigns and the grants script keeps
     // `join-call` on. Who hosts is carried in `custom`, which is what the UI
     // has always read.
@@ -494,15 +494,15 @@ describe("the call describes the session it belongs to", () => {
     expect(custom().consulteeUserId).toBe("user-consultee");
   });
 
-  it("makes the consultant the call's author, not whoever clicked Join", async () => {
+  it("makes the expert the call's author, not whoever clicked Join", async () => {
     const [a] = [slotRow("A", "10:00", "11:00")];
-    // The consultee is the one joining, as they are for half of all sessions.
+    // The learner is the one joining, as they are for half of all sessions.
     seed([a], consultationAppointment, { id: "user-consultee" });
 
     await join(a);
 
     expect(mockCallPayloads[0].data?.created_by_id).toBe("user-consultant");
-    // A consultee session may only sync itself unless the server vouches.
+    // A learner session may only sync itself unless the server vouches.
     expect(upsertUsersToStream).toHaveBeenCalledWith(["user-consultant"], {
       serverTrusted: Symbol.for("familiarise.stream.serverTrusted"),
     });
@@ -579,7 +579,7 @@ describe("the call describes the session it belongs to", () => {
 
   it("sends a duration cap that cannot cut the booked session short", async () => {
     // The cap counts from FIRST JOIN, not from `starts_at` (#1160 correcting
-    // #1144). A 30-minute booking whose consultant arrives 15 minutes early
+    // #1144). A 30-minute booking whose expert arrives 15 minutes early
     // must still have the full booked window left when the clock starts.
     seed([slotRow("A", "10:00", "11:00")]);
 
@@ -666,7 +666,7 @@ describe("only people involved in the booking may resolve it", () => {
     expect(sessions).toEqual([]);
   });
 
-  it("gives a participating consultee the anchor and the profile", async () => {
+  it("gives a participating learner the anchor and the profile", async () => {
     seed(twoRows(), consultationAppointment, { id: "user-consultee" });
 
     expect(await join(rows[0])).toBe("occurrence-A");
@@ -676,7 +676,7 @@ describe("only people involved in the booking may resolve it", () => {
     ]);
   });
 
-  it("gives the owning consultant the same, via plan ownership", async () => {
+  it("gives the owning expert the same, via plan ownership", async () => {
     // Not connected to any slot row, so participation cannot be what lets
     // this caller through — `resolvePlanOwnerIds` is.
     seed(
@@ -691,7 +691,7 @@ describe("only people involved in the booking may resolve it", () => {
     );
   });
 
-  it("does not let an unrelated consultant in on their profile id", async () => {
+  it("does not let an unrelated expert in on their profile id", async () => {
     seed(twoRows(), consultationAppointment, {
       id: "user-other-consultant",
       expertProfileId: "cp-999",

@@ -44,19 +44,19 @@ describe("apiError with a Refusal", () => {
       error: new Refusal({
         code: "NOT_OWNER",
         httpStatus: 403,
-        userMessage: "Only this consultant can see their appointment details.",
-        devMessage: "Forbidden: consultant c-1 is not owned by user u-1",
+        userMessage: "Only this expert can see their appointment details.",
+        devMessage: "Forbidden: expert c-1 is not owned by user u-1",
       }),
     });
     expect(res.status).toBe(403);
     await expect(res.json()).resolves.toEqual({
-      error: "Only this consultant can see their appointment details.",
+      error: "Only this expert can see their appointment details.",
       errorType: "NOT_OWNER",
       code: "NOT_OWNER",
     });
     expect(captureException).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("Forbidden: consultant c-1"),
+      expect.stringContaining("Forbidden: expert c-1"),
     );
   });
 

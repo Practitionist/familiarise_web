@@ -57,13 +57,13 @@ const ACHIEVEMENT_TEMPLATES: {
 ];
 
 /**
- * Create achievements for consultant profiles
- * Should be called after users and consultant profiles are created
+ * Create achievements for expert profiles
+ * Should be called after users and expert profiles are created
  */
 export async function createAchievements(
   consultants: UserWithProfiles[],
 ): Promise<void> {
-  console.log(`Creating achievements for ${consultants.length} consultants...`);
+  console.log(`Creating achievements for ${consultants.length} experts...`);
 
   for (const consultant of consultants) {
     if (!consultant.expertProfile) continue;
@@ -90,7 +90,7 @@ export async function createAchievements(
       }
     } catch (error) {
       console.error(
-        `Failed to create achievements for consultant ${consultant.id}:`,
+        `Failed to create achievements for expert ${consultant.id}:`,
         error,
       );
     }

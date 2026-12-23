@@ -45,6 +45,6 @@ export async function assertUnpaidApprovalVerified(
   await assertExpertStandsInTx(
     tx,
     consultantProfileId,
-    kind === "consultation" ? "This consultation" : "This subscription",
+    kind === "consultation" ? "This consultation" : "This mentorship",
   );
 }

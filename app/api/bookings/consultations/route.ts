@@ -146,7 +146,7 @@ export async function GET(request: NextRequest) {
     Object.assign(whereClause, orgFilter.where);
 
     const [consultations, total] = await Promise.all([
-      // #997 Phase 0 — narrow SELECT (see subscriptions route for rationale).
+      // #997 Phase 0 — narrow SELECT (see mentorships route for rationale).
       prisma.consultation.findMany({
         relationLoadStrategy: "join",
         where: whereClause,
@@ -155,8 +155,8 @@ export async function GET(request: NextRequest) {
           status: true,
           requestedAt: true,
           bookingSource: true,
-          // What the consultee actually said. The Requests table had a wide
-          // empty column and no way to see it, so the consultant allocated
+          // What the learner actually said. The Requests table had a wide
+          // empty column and no way to see it, so the expert allocated
           // times without ever reading the one thing explaining the request.
           requestNotes: true,
           consultationPlan: {
@@ -300,7 +300,7 @@ export async function PATCH(request: NextRequest) {
 
     // #1004 — a rejected request that was already paid has to give the money
     // back. Direct checkout captures BEFORE the request exists, so a
-    // consultant declining a paid booking is the buyer's only exit; the
+    // expert declining a paid booking is the buyer's only exit; the
     // transition's allowed-from guard makes this at-most-once. Never throws
     // (failures surface in Sentry + system events).
     const rejectionRefund =

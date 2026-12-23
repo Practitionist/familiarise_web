@@ -79,7 +79,7 @@ beforeEach(() => {
 });
 
 describe("reschedule answers on org-hosted plans", () => {
-  it("a host-org operator answers a consultee's proposal", async () => {
+  it("a host-org operator answers a learner's proposal", async () => {
     mockFindFirst.mockResolvedValue(open("LEARNER", "consultee-user"));
     mockHostActor.mockResolvedValue("host-org");
     session.current = { id: "operator-user", role: "LEARNER" };
@@ -97,7 +97,7 @@ describe("reschedule answers on org-hosted plans", () => {
     });
   });
 
-  it("the consultee answers a proposal a host-org operator made", async () => {
+  it("the learner answers a proposal a host-org operator made", async () => {
     mockFindFirst.mockResolvedValue(open("EXPERT", "operator-user"));
     session.current = { id: "consultee-user", role: "LEARNER" };
     expect((await decline()).status).toBe(200);
@@ -121,7 +121,7 @@ describe("reschedule answers on org-hosted plans", () => {
     expect(mockDecline).not.toHaveBeenCalled();
   });
 
-  it("a consultee cannot answer a consultee-side proposal on someone's behalf", async () => {
+  it("a learner cannot answer a consultee-side proposal on someone's behalf", async () => {
     mockFindFirst.mockResolvedValue(open("LEARNER", "payer-admin"));
     session.current = { id: "consultee-user", role: "LEARNER" };
     expect((await decline()).status).toBe(404);

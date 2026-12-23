@@ -141,7 +141,7 @@ const toFormValues = (
 
 /**
  * #1527 Q4 — the container speaks the webinar/class vocabulary (SCHEDULED or
- * DRAFT); 1:1 and subscription plans store PUBLISHED or DRAFT.
+ * DRAFT); 1:1 and mentorship plans store PUBLISHED or DRAFT.
  */
 /**
  * #1527 — webinar/class drafts live on the instance. A create takes the

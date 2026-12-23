@@ -41,7 +41,7 @@ export function buildUserUpdateData(data: OnboardingData) {
 // PROFILE DATA BUILDERS (shared between create & update)
 // ============================================================================
 
-/** Build the scalar (non-relational) data for a consultant profile upsert */
+/** Build the scalar (non-relational) data for an expert profile upsert */
 export function buildConsultantScalarData(data: ConsultantProfileCreateData) {
   return {
     description: data.description ?? "",
@@ -59,7 +59,7 @@ export function buildConsultantScalarData(data: ConsultantProfileCreateData) {
   };
 }
 
-/** Build the scalar data for a consultee profile upsert */
+/** Build the scalar data for a learner profile upsert */
 export function buildConsulteeScalarData(data: ConsulteeProfileCreateData) {
   // Defensive: goals is typed as string after Zod validation, but older clients
   // may send string[] — the Array.isArray guard handles that safely at runtime.
@@ -160,7 +160,7 @@ export function isPersistableVerificationDoc(doc: unknown): boolean {
 }
 
 /**
- * Decide whether a consultant submission carries everything the verification
+ * Decide whether an expert submission carries everything the verification
  * review needs. Both signals are required for an immediate review; anything
  * less defers to the dashboard's VerificationSection, which already owns the
  * post-onboarding submit/resubmit loop (#onboarding-ux).
@@ -196,7 +196,7 @@ export function resolveOnboardingEmailUpdate(args: {
 
 /**
  * Who may upload via `POST /api/verification/documents?onboarding=true`: a
- * consultant, a user still onboarding, or one eligible for add mode. Reads the
+ * expert, a user still onboarding, or one eligible for add mode. Reads the
  * live `User` row (never the draft); the upload quotas bound abuse.
  */
 export function canUploadVerificationDoc(args: {

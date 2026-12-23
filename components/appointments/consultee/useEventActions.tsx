@@ -102,8 +102,8 @@ function rescheduleOutcomeToast(outcome: {
     title: "Ready to reschedule",
     description:
       outcome.sessionsAffected === 1
-        ? "Your consultant will pick a new time for your session."
-        : `Your consultant will pick new times for your ${outcome.sessionsAffected} sessions.`,
+        ? "Your expert will pick a new time for your session."
+        : `Your expert will pick new times for your ${outcome.sessionsAffected} sessions.`,
   };
 }
 
@@ -199,7 +199,7 @@ export function useEventActions({
         queryKey: ["appointment-detail", appointmentId],
       });
     }
-    // Outside the consultee route the id may be absent; an undefined key
+    // Outside the learner route the id may be absent; an undefined key
     // segment would silently match nothing — bail instead.
     if (!consulteeId) return;
     void queryClient.invalidateQueries({
@@ -236,7 +236,7 @@ export function useEventActions({
     slotIds?: string[],
     proposedSlots?: { startsAt: string; endsAt: string }[],
     // #1065 — only meaningful alongside an absent proposedSlots: how to place
-    // the replacement when the consultee names no time.
+    // the replacement when the learner names no time.
     preference?: SlotPreference,
     /** The zone the picker showed, for naming taken times back. */
     displayZone?: string,
@@ -459,7 +459,7 @@ export function useEventActions({
         return false;
       }
       // 409 = the CAS transition guard matched zero rows: the booking already
-      // changed state (double-cancel, consultant approved a stale tab, …).
+      // changed state (double-cancel, expert approved a stale tab, …).
       // The list refresh IS the answer — not an error.
       if (error instanceof ApiResponseError && error.status === 409) {
         if (!cancelAlreadySettled(error.code)) {

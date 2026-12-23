@@ -1,5 +1,5 @@
 /**
- * The consultee's mobile picker: day chips over the next two weeks and the
+ * The learner's mobile picker: day chips over the next two weeks and the
  * whole-session starts each day offers, from the same grid endpoint as the
  * desktop heat map.
  */
@@ -179,7 +179,7 @@ describe("MobileDayListPicker", () => {
     expect(root).not.toHaveClass("min-h-0");
   });
 
-  it("reads the grid for the consultee in the display zone and lists 14 days", async () => {
+  it("reads the grid for the learner in the display zone and lists 14 days", async () => {
     await mount();
     const url = String(fetchMock.mock.calls[0][0]);
     expect(url).toContain("consulteeUserId=buyer-1");

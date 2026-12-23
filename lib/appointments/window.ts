@@ -1,5 +1,5 @@
 /**
- * The consultant Appointments list's read windows. Kept out of lib/data so
+ * The expert Appointments list's read windows. Kept out of lib/data so
  * the client page can import them without pulling prisma into the bundle.
  *
  * "recent" is every live row (a session still to end, or none placed yet),

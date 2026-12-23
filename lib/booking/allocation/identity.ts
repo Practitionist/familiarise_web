@@ -1,5 +1,5 @@
-// Resolves who an allocation is for: the owning consultant, the single
-// consultee, and the event-type enum and relation names.
+// Resolves who an allocation is for: the owning expert, the single
+// learner, and the event-type enum and relation names.
 
 import prisma from "@/lib/prisma";
 import { AppointmentsType } from "@prisma/client";
@@ -58,9 +58,9 @@ export async function getConsultantProfileId(
 }
 
 /**
- * #898 follow-up — resolve the single consultee's user id for the
+ * #898 follow-up — resolve the single learner's user id for the
  * consultee-booking lock key. Only CONSULTATION/MENTORSHIP have one booker;
- * WEBINAR/CLASS are group events (many attendees) with no single consultee to
+ * WEBINAR/CLASS are group events (many attendees) with no single learner to
  * serialize on, so they return null and skip the lock.
  */
 export async function getConsulteeUserId(

@@ -49,7 +49,7 @@ async function runTest() {
     Category: config.category,
     "Load Pattern": "3 waves of 4 concurrent users",
     "Wave Interval": "200ms between waves",
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `${config.expectedSuccesses} successes (1 per wave), ${config.expectedConflicts} conflicts`,
   });
 

@@ -49,7 +49,7 @@ export default function AppointmentsPageClient({
     <DashboardErrorBoundary>
       <PageHeader
         title="Appointments"
-        description={`${isOwner ? "Your" : "Their"} consultations, subscriptions, webinars, and classes`}
+        description={`${isOwner ? "Your" : "Their"} consultations, mentorships, webinars, and classes`}
       />
       <IncidentRemedyBanner consulteeId={consulteeId} zone={viewerZone.zone} />
       <div>

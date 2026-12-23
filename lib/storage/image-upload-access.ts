@@ -122,7 +122,7 @@ type Authorized =
 
 /**
  * One authoriser per target: the signed-in user for their own avatar, display
- * image and consultant cover, the plan's owner for its cover, `settings.manage`
+ * image and expert cover, the plan's owner for its cover, `settings.manage`
  * for branding.
  */
 export async function authorizeImageSubject(

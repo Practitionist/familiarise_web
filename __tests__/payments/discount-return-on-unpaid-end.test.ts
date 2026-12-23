@@ -120,7 +120,7 @@ describe("discount use on an unpaid end", () => {
     expect(discountUpdates).toEqual([]);
   });
 
-  it("returns the use when a consultant declines a request whose hold lapsed", async () => {
+  it("returns the use when an expert declines a request whose hold lapsed", async () => {
     const { tx, discountUpdates } = fakeTx({
       casWins: true,
       discountCodeId: "dc-1",
@@ -129,7 +129,7 @@ describe("discount use on an unpaid end", () => {
     expect(discountUpdates).toHaveLength(1);
     expect(reverseBookingUtilization).toHaveBeenCalledWith(tx, {
       paymentId: "pay-1",
-      reason: "Request declined by consultant",
+      reason: "Request declined by expert",
     });
   });
 

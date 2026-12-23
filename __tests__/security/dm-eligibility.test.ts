@@ -91,7 +91,7 @@ describe("canDirectMessage", () => {
     );
   });
 
-  it("permits a pair with a subscription", async () => {
+  it("permits a pair with a mentorship", async () => {
     bothUsersExist(CONSULTANT, LEARNER);
     mockPrisma.mentorship.findFirst.mockResolvedValue({ id: "s-1" });
 
@@ -101,7 +101,7 @@ describe("canDirectMessage", () => {
     );
   });
 
-  it("refuses a pair sharing ONLY an event slot (no consultee↔consultee DMs)", async () => {
+  it("refuses a pair sharing ONLY an event slot (no learner↔learner DMs)", async () => {
     // The group arm was removed from the gate: with `POST /api/stream/channels/open`
     // live, co-membership of one event slot WOULD be a user-reachable path to a
     // peer DM, which the moderation ADR forbids. Host↔attendee DMs are not
@@ -189,14 +189,14 @@ describe("the status set the gate queries", () => {
     expect(DM_ELIGIBLE_STATUSES).not.toContain("PENDING");
   });
 
-  it("does not bound subscriptions by their scheduling window", async () => {
+  it("does not bound mentorships by their scheduling window", async () => {
     bothUsersExist(CONSULTANT, LEARNER);
 
     const { canDirectMessage } = await load();
     await canDirectMessage("consultant-u", "consultee-u");
 
     const where = mockPrisma.mentorship.findFirst.mock.calls[0][0].where;
-    // A lapsed subscription is still a relationship that happened. The window
+    // A lapsed mentorship is still a relationship that happened. The window
     // filter used to make the thread unreachable at midnight on the renewal
     // date, mid-conversation and with no notice to either party.
     expect(where).not.toHaveProperty("schedulingPeriodEndsAt");
@@ -209,7 +209,7 @@ describe("both directions are checked", () => {
     noRelationships();
   });
 
-  it("finds the link when the caller is the consultee", async () => {
+  it("finds the link when the caller is the learner", async () => {
     bothUsersExist(LEARNER, CONSULTANT);
     mockPrisma.consultation.findFirst.mockResolvedValue({ id: "c-1" });
 
@@ -227,7 +227,7 @@ describe("both directions are checked", () => {
 
     const where = mockPrisma.consultation.findFirst.mock.calls[0][0].where;
     // Reading only one direction silently denied every pair where the
-    // "consultant" side happened to be listed second.
+    // "expert" side happened to be listed second.
     expect(where.OR).toHaveLength(2);
   });
 });
@@ -267,7 +267,7 @@ describe("buildDirections is shared, not duplicated", () => {
   // The two link checks used to carry byte-identical copies of the
   // direction-building. Asserting both produce the same OR shape is what stops
   // a fix landing in one and not the other.
-  it("consultation and subscription build the same directions", async () => {
+  it("consultation and mentorship build the same directions", async () => {
     bothUsersExist(DUAL, DUAL);
 
     const { canDirectMessage } = await load();

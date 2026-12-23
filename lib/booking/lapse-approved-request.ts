@@ -36,7 +36,7 @@ import {
 
 /**
  * #1775 — one approved-but-unpaid request lapsing, whoever asks for it: the
- * 7-day sweep (`PAYMENT_LAPSED`), the consultant's Withdraw
+ * 7-day sweep (`PAYMENT_LAPSED`), the expert's Withdraw
  * (`WITHDRAWN_BY_CONSULTANT`) or the learner's Request again
  * (`REQUESTED_AGAIN`). The request CAS carries the money predicate in
  * its WHERE, so a capture that already flipped the row through the single
@@ -46,10 +46,10 @@ import {
  * refund arm — and the tentative holds are released by status, never deleted.
  *
  * The two reasons SHARE this body but not their terminal word. A window that
- * ran out is EXPIRED. A consultant deliberately taking back a live, still-payable
+ * ran out is EXPIRED. An expert deliberately taking back a live, still-payable
  * approval is a party with standing ending a booking, which is CANCELLED —
  * reporting it as EXPIRED told the buyer "Expired" on a badge whose own reason
- * string said "The expert withdrew the approval". REJECTED is the consultant
+ * string said "The expert withdrew the approval". REJECTED is the expert
  * *declining*, which this is not, so CANCELLED is the only honest third option.
  */
 export type LapseReason =
@@ -206,7 +206,7 @@ export async function lapseApprovedRequest(
 }
 
 // ---------------------------------------------------------------------------
-// #1775 — the consultant's Withdraw: the lapse core on ONE row, on command.
+// #1775 — the expert's Withdraw: the lapse core on ONE row, on command.
 // ---------------------------------------------------------------------------
 
 export const WITHDRAWN_BY_CONSULTANT_REASON =
@@ -276,14 +276,14 @@ function isTypedHttpError(
 
 /**
  * Serialises on the appointment atom, runs the lapse core in one Serializable
- * transaction, and tells the consultee after the commit. Every refusal is a
+ * transaction, and tells the learner after the commit. Every refusal is a
  * typed `Refusal` the route hands to `apiError`: 404, 403, and 409
  * `REQUEST_CHANGED_ELSEWHERE` for a lost CAS (a capture that flipped the
  * request first through the single writer) — nothing was written then. Lock
  * outcomes keep their 423 / 503 codes. `next/server` and the Redis lock stay
  * out of this module so the sweeps that share the core still load under jsdom.
  *
- * Answers `{ status: "CANCELLED" }`: a consultant with standing ended a live
+ * Answers `{ status: "CANCELLED" }`: an expert with standing ended a live
  * booking, which is what the row now says too. It used to answer — and write —
  * `EXPIRED`, which is reserved for a window that ran out.
  */
@@ -307,7 +307,7 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
       code: "FORBIDDEN",
       httpStatus: 403,
       userMessage:
-        "Only the consultant who approved this request can withdraw it.",
+        "Only the expert who approved this request can withdraw it.",
     });
   return { row, plan };
 }
@@ -398,7 +398,7 @@ export const TOO_CLOSE_TO_PAY_REASON =
 
 /**
  * The mint's safety net: an approval whose pay window can no longer open is
- * lapsed (EXPIRED, holds released, open order expired) and the consultee told
+ * lapsed (EXPIRED, holds released, open order expired) and the learner told
  * once, instead of sitting awaiting a payment nobody can make.
  */
 export async function lapseTooCloseApproval(args: {

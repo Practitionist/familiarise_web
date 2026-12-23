@@ -110,7 +110,7 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   topics: true,
   classContents: true, // Omit to override with input schema
 }).extend({
-  expertProfileId: z.string().min(1, "Consultant profile ID is required"),
+  expertProfileId: z.string().min(1, "Expert profile ID is required"),
   // An organisation's catalog manager creates the plan for the organisation.
   organizationId: z.string().min(1).optional(),
   // Topics as names - API will find or create them
@@ -230,7 +230,7 @@ export async function POST(request: NextRequest) {
     if (read.error) return read.error;
     const body = read.body;
 
-    // Verification check - consultant must be verified to create classes
+    // Verification check - expert must be verified to create classes
     if (body.expertProfileId) {
       const verification = await checkConsultantVerification(
         body.expertProfileId,
@@ -487,7 +487,7 @@ export async function POST(request: NextRequest) {
               });
 
               // #1554 — the roster is AppointmentParticipant; the planner seats the
-              // consultant on the wrapper exactly as the allocator does, or the
+              // expert on the wrapper exactly as the allocator does, or the
               // reconcile sweep reads every planner-scheduled class as drift.
               if (classEvent.appointment) {
                 await recordParticipants(
@@ -1252,8 +1252,8 @@ export async function PATCH(request: NextRequest) {
                     // AE-2 (#784) / #2010 — mirrors the webinar PATCH's guard at its
                     // own time commit: when this PATCH moves the scheduling period,
                     // publishes a DRAFT class to SCHEDULED, or transfers the plan to a
-                    // new consultant, the sessions it leaves standing must be free for
-                    // every ACCEPTED co-host and for the target host consultant.
+                    // new expert, the sessions it leaves standing must be free for
+                    // every ACCEPTED co-host and for the target host expert.
                     if (
                       !draftTimes &&
                       (periodMoved || publishing || (ownerChanged && holdsTime))

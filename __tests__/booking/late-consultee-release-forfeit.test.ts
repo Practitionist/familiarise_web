@@ -3,15 +3,15 @@
  */
 
 /**
- * A consultee who gives up a subscription session inside 24 h of its start
- * forfeits it: no consultee door can hand it back to the plan, so plan-end
+ * A learner who gives up a mentorship session inside 24 h of its start
+ * forfeits it: no learner door can hand it back to the plan, so plan-end
  * settlement counts it as delivered and never refunds it.
  *  - A return to the plan needs 24 h of notice (`returnBlock`).
  *  - Inside 24 h a session moves only when the other side accepts proposed
  *    times (rescheduleCancel.test.ts pins the route); otherwise it stands.
- *  - The only single-session cancel is the class host's; a subscription is
+ *  - The only single-session cancel is the class host's; a mentorship is
  *    cancelled whole, on the notice ladder, and never reaches plan end.
- *  - A consultee who simply misses the session is LEARNER_ABSENT, which the
+ *  - A learner who simply misses the session is LEARNER_ABSENT, which the
  *    outcome sweep writes as COMPLETED: delivered in the entitlement and in the
  *    plan-end count.
  */
@@ -33,7 +33,7 @@ const NOW = new Date("2026-11-09T12:00:00Z");
 const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), "utf8");
 
-describe("no consultee door returns a session inside 24 h", () => {
+describe("no learner door returns a session inside 24 h", () => {
   it("refuses a return 23 h out and says the session counts as delivered", () => {
     const startsAt = new Date(NOW.getTime() + 23 * HOUR);
     expect(
@@ -55,7 +55,7 @@ describe("no consultee door returns a session inside 24 h", () => {
     ).toBeNull();
   });
 
-  it("offers no single-session cancel on a subscription", () => {
+  it("offers no single-session cancel on a mentorship", () => {
     const src = read(
       "app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/cancel/route.ts",
     );
@@ -68,7 +68,7 @@ describe("a missed session stays delivered at plan end", () => {
   it("counts a learner-absent COMPLETED session as delivered, leaving only unplaced sessions unused", () => {
     const sessions = [
       { startsAt: new Date(NOW.getTime() - 72 * HOUR), status: "COMPLETED" },
-      // The consultee did not join: the outcome sweep writes LEARNER_ABSENT as COMPLETED.
+      // The learner did not join: the outcome sweep writes LEARNER_ABSENT as COMPLETED.
       { startsAt: new Date(NOW.getTime() - 24 * HOUR), status: "COMPLETED" },
     ].map((s) => ({
       startsAt: s.startsAt,

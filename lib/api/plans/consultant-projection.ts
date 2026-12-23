@@ -1,5 +1,5 @@
 /**
- * The consultant a plan payload may carry.
+ * The expert a plan payload may carry.
  *
  * The plan list and detail routes used to `include: { consultantProfile: … }`
  * bare, which serialised the whole ConsultantProfile row — PAN, bank account,

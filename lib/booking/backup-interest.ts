@@ -204,7 +204,7 @@ export async function stageBackupInterestNotices(
       data: { status: BackupInterestStatus.NOTIFIED, notifiedAt: now },
     });
     if (claimed.count === 0) continue;
-    const consultantName = row.expertProfile.user.name ?? "your consultant";
+    const consultantName = row.expertProfile.user.name ?? "your expert";
     const href = backupBookHref({
       ...row,
       windowStart: row.windowStart.toISOString(),

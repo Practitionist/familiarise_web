@@ -392,7 +392,7 @@ function resolveRecordingNotificationMeta(
       appointmentType: "consultation",
       consultantName:
         appointment.consultation.consultationPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.mentorship) {
@@ -400,7 +400,7 @@ function resolveRecordingNotificationMeta(
       appointmentType: "MENTORSHIP",
       consultantName:
         appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.trial) {
@@ -408,7 +408,7 @@ function resolveRecordingNotificationMeta(
       appointmentType: "trial",
       consultantName:
         appointment.trial.mentorshipPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.webinar) {
@@ -416,7 +416,7 @@ function resolveRecordingNotificationMeta(
       appointmentType: "webinar",
       consultantName:
         appointment.webinar.webinarPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.class) {
@@ -424,12 +424,12 @@ function resolveRecordingNotificationMeta(
       appointmentType: "class",
       consultantName:
         appointment.class.classPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   return {
     appointmentType: "consultation",
-    consultantName: "Unknown Consultant",
+    consultantName: "Unknown Expert",
   };
 }
 
@@ -932,7 +932,7 @@ async function notifyRecordingFailedChunked(
 
 /**
  * Handle call.recording_failed event
- * Logs the error and optionally notifies the consultant
+ * Logs the error and optionally notifies the expert
  */
 export async function handleRecordingFailed(
   event: StreamRecordingFailedEvent,

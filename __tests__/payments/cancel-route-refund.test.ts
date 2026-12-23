@@ -67,7 +67,7 @@ const txStub = {
     findMany: jest.fn().mockResolvedValue([]),
     count: jest.fn().mockResolvedValue(0),
   },
-  // #1766 — a subscription cancel stamps the undelivered earnings tranches in
+  // #1766 — a mentorship cancel stamps the undelivered earnings tranches in
   // the same transaction.
   expertEarnings: {
     findMany: jest.fn().mockResolvedValue([]),
@@ -76,7 +76,7 @@ const txStub = {
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
   organizationEarnings: { findMany: jest.fn().mockResolvedValue([]) },
   bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
-  // No session of a subscription was refunded on its own.
+  // No session of a mentorship was refunded on its own.
   refund: { findMany: jest.fn().mockResolvedValue([]) },
   // An expert-side cancel of a paid booking writes a reliability strike.
   systemEvent: { create: jest.fn().mockResolvedValue({}) },
@@ -440,7 +440,7 @@ beforeEach(() => {
   );
 });
 
-describe("a consultee cancelling a paid consultation gets their money back", () => {
+describe("a learner cancelling a paid consultation gets their money back", () => {
   it("refunds the full amount five days out", async () => {
     mockGetSession.mockResolvedValue(sessionAs("consultee"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
@@ -529,7 +529,7 @@ describe("a consultee cancelling a paid consultation gets their money back", () 
   });
 });
 
-describe("a consultant cancelling always refunds in full", () => {
+describe("an expert cancelling always refunds in full", () => {
   it("ignores the clock", async () => {
     mockGetSession.mockResolvedValue(sessionAs("consultant"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
@@ -606,8 +606,8 @@ describe("an expert's cancel of a free confirmed booking", () => {
 });
 
 describe("a platform cancellation is not the buyer's choice", () => {
-  it("settles an admin cancellation at the consultant tier", async () => {
-    // Requiring the actor to BE the consultant meant an admin cancelling in
+  it("settles an admin cancellation at the expert tier", async () => {
+    // Requiring the actor to BE the expert meant an admin cancelling in
     // the final hours settled a buyer who never asked at 0%, while
     // cancel-user-engagements.ts settles the same platform act at 100%.
     mockGetSession.mockResolvedValue(sessionAs("admin"));
@@ -973,7 +973,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     // The org's money paid, which is the whole basis of the act-for-org right.
     mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
     // Inside the final two hours: the buyer's own tier pays nothing here, while
-    // the consultant tier would pay in full. The org admin must score as the
+    // the expert tier would pay in full. The org admin must score as the
     // buyer they act for.
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [1] }),
@@ -1366,7 +1366,7 @@ describe("the refund is bound to the click", () => {
  * #1322 A12 — the route wrote its four request statuses, its slots and its
  * open proposal with raw updateMany calls, so a successful cancel left no
  * BookingStatusHistory row at all and the cancelled slots kept
- * `deletedAt: null`, holding the consultant's calendar forever. The pin is on
+ * `deletedAt: null`, holding the expert's calendar forever. The pin is on
  * the audit trail rather than on the call shape, because that is what was
  * empty in production.
  */

@@ -17,10 +17,10 @@ import { readPayoutRequirements } from "@/lib/data/consultant-payout-setup";
 import type { PayoutRequirements } from "@/lib/payments/payouts/payout-requirements";
 
 /**
- * Cross-context "needs you" roll-up for a consultant.
+ * Cross-context "needs you" roll-up for an expert.
  *
  * ADR 19 splits the dashboards by the org-ness of the underlying work, and
- * accepts as a known cost that "a consultant who works through an organization
+ * accepts as a known cost that "an expert who works through an organization
  * now visits two dashboards". It also states the only sanctioned remedy: a
  * cross-context summary "would have to be built as a derived read rather than
  * by re-merging the views". This is that derived read.
@@ -35,7 +35,7 @@ export interface NeedsYouContext {
   /** Null for the personal B2C context. */
   organizationId: string | null;
   label: string;
-  /** Booking requests waiting for this consultant to allocate slots. */
+  /** Booking requests waiting for this expert to allocate slots. */
   pendingRequests: number;
   /** Where to send someone who clicks through. */
   href: string;
@@ -105,7 +105,7 @@ export function consultationRequestWhere(
   };
 }
 
-// #1638 made Subscription.appointment singular; the return is typed so the
+// #1638 made Mentorship.appointment singular; the return is typed so the
 // next relation rename fails tsc instead of the dashboard route (FAMILIARISE_WEB-3Y).
 export function pendingSubscriptionWhere(
   consultantProfileId: string,
@@ -156,7 +156,7 @@ export const BEING_MOVED = {
   ],
 } satisfies Prisma.AppointmentWhereInput;
 
-/** The consultant's own open proposal waits on the client, never on them. */
+/** The expert's own open proposal waits on the client, never on them. */
 const AWAITING_CLIENT_ANSWER = {
   appointment: {
     rescheduleRequests: {
@@ -171,7 +171,7 @@ const AWAITING_CLIENT_ANSWER = {
 
 /**
  * The one "requests to answer" number: PENDING consultations and live
- * subscriptions that are real requests (never an unpaid checkout in flight);
+ * mentorships that are real requests (never an unpaid checkout in flight);
  * a trial never waits on the expert. The nav badge, Home, NeedsYou and the request cap all
  * read it, so they cannot disagree. `db` lets a caller count inside its lock.
  */
@@ -319,7 +319,7 @@ export function payoutSetupNeeded(input: {
 }
 
 /** Sequential reads (PG_POOL_MAX=1), the earnings count first so a
- * consultant with nothing to pay costs one query. */
+ * expert with nothing to pay costs one query. */
 export async function readPayoutSetupNeeded(
   consultantProfileId: string,
 ): Promise<boolean> {
@@ -334,7 +334,7 @@ export async function readPayoutSetupNeeded(
 }
 
 /**
- * #1766 — an APPROVED subscription whose live cycle has finished: at least
+ * #1766 — an APPROVED mentorship whose live cycle has finished: at least
  * one delivered session and no live SCHEDULED one. Whether entitlement is
  * left (remaining > 0) is decided in JS through the entitlement helper — the
  * predicate cannot count, so the caller filters after the read.

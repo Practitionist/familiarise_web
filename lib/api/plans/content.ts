@@ -10,7 +10,7 @@
  * no FAQ if the second call failed.
  *
  * `order` is always re-derived from array position rather than trusted from the
- * client, so the sequence a consultant sees is the sequence a buyer gets.
+ * client, so the sequence an expert sees is the sequence a buyer gets.
  */
 
 type FaqInput = {

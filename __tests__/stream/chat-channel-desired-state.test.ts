@@ -217,7 +217,7 @@ describe("a direct message", () => {
     expect(purged.purgeAt).toEqual(NOW);
   });
 
-  it("keeps a paid subscription open until its plan ends, plus 30 days", async () => {
+  it("keeps a paid mentorship open until its plan ends, plus 30 days", async () => {
     db.mentorships = [
       {
         status: "APPROVED",

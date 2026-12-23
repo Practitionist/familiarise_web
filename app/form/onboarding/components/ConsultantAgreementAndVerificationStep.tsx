@@ -141,7 +141,7 @@ export default function ConsultantAgreementAndVerificationStep({
 
     // LinkedIn and documents are OPTIONAL at submission (#onboarding-ux):
     // verification itself is asynchronous anyway, so blocking onboarding on it
-    // only adds drop-off. A deferred consultant lands on the dashboard with
+    // only adds drop-off. A deferred expert lands on the dashboard with
     // PENDING_VERIFICATION and finishes from Settings → Verification; the
     // server enforces the same policy via shouldSubmitVerification().
     // Format validation above still guards whatever was entered.
@@ -177,7 +177,7 @@ export default function ConsultantAgreementAndVerificationStep({
             Profile Verification
           </AlertTitle>
           <AlertDescription className="text-muted-foreground">
-            We verify all consultant profiles before they appear in the
+            We verify all expert profiles before they appear in the
             directory. You can add your LinkedIn URL and documents now, or
             finish this later from your dashboard — your profile is saved either
             way.
@@ -303,7 +303,7 @@ export default function ConsultantAgreementAndVerificationStep({
             complete
           </li>
           <li>
-            Once verified, your profile will be visible in the consultant
+            Once verified, your profile will be visible in the expert
             directory
           </li>
         </ol>

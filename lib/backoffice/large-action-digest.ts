@@ -143,15 +143,15 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     pending: afterKey("committedPendingPaise"),
   },
   "payout.approve": {
-    label: "Consultant payout approved",
+    label: "Expert payout approved",
     amount: beforeKey("amountPaise"),
   },
   "payout.resolve-paid": {
-    label: "Parked consultant payout marked paid",
+    label: "Parked expert payout marked paid",
     amount: beforeKey("amountPaise"),
   },
   "payout.resolve-not-paid": {
-    label: "Parked consultant payout marked not paid",
+    label: "Parked expert payout marked not paid",
     amount: beforeKey("amountPaise"),
   },
   "payouts.dailyCapBypass": {
@@ -206,7 +206,7 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     amount: afterKey("deductedAmountPaise"),
   },
   "expertDebt.writeOff": {
-    label: "Consultant debt written off",
+    label: "Expert debt written off",
     amount: (row) =>
       difference(
         paiseAt(row.before, "owedPaise"),
@@ -214,7 +214,7 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
       ),
   },
   "expertDebt.repay": {
-    label: "Consultant debt repayment recorded",
+    label: "Expert debt repayment recorded",
     amount: (row) =>
       difference(
         paiseAt(row.before, "owedPaise"),

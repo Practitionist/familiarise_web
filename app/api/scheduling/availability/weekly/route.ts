@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     // #1846 — the grid read, as a span.
     //
     // This is the first query on the booking funnel and it runs on every
-    // consultant page view, so its latency decides whether the rest of the
+    // expert page view, so its latency decides whether the rest of the
     // funnel is reachable. It was previously invisible: there is no metrics
     // emission anywhere in the repo, so a regression here surfaced only as a
     // user complaint. `Sentry.startSpan` is the same idiom

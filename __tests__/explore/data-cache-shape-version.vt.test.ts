@@ -82,7 +82,7 @@ const cases: {
     reader: () => db.expertProfile.findMany,
   },
   {
-    name: "default consultants page",
+    name: "default experts page",
     oldKey: "default-consultants-page",
     args: ["rating", 12, null],
     read: () => getDefaultConsultantsPage("rating", 12, null),
@@ -168,7 +168,7 @@ describe("Data Cache keys after the single review score", () => {
       () => getTopExpertsInDomain("d1", 12),
     ],
     [
-      "default consultants page",
+      "default experts page",
       "default-consultants-page",
       "v3",
       ["rating", 12, null],

@@ -46,7 +46,7 @@ const BATCH_SIZE = config.batchSize;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Subscriptions are allocated this far ahead of their start, cycle by cycle. */
+/** Mentorships are allocated this far ahead of their start, cycle by cycle. */
 const SUBSCRIPTION_ALLOCATED_HORIZON_MS = 28 * DAY_MS;
 
 // Distribution helpers - uses configurable volumes
@@ -86,7 +86,7 @@ const getAppointmentStatus = (
 };
 
 /**
- * How the request reached the consultant. An expiry or a rejection answers a
+ * How the request reached the expert. An expiry or a rejection answers a
  * request nobody paid for; a checkout hold is PENDING and DIRECT_CHECKOUT.
  */
 const getBookingSource = (status: AppointmentStatus): BookingSource => {
@@ -153,7 +153,7 @@ const getNumSlots = (appointmentType: AppointmentsType): number => {
     case AppointmentsType.CONSULTATION:
       return 1;
     case AppointmentsType.MENTORSHIP: {
-      // Create realistic subscription slots based on plan types
+      // Create realistic mentorship slots based on plan types
       const planType = faker.helpers.arrayElement([
         "basic",
         "extended",
@@ -235,7 +235,7 @@ const createMeetingData = (
 
 /**
  * One session as checkout writes it (`buildOccurrence`: plan length on the
- * grid, the plan's consultant stamped), released when its booking no longer
+ * grid, the plan's expert stamped), released when its booking no longer
  * holds time.
  */
 const sessionRow = (args: {
@@ -491,8 +491,8 @@ const createSubscriptionAppointment = (
 };
 
 /**
- * The subscription's allocated sessions: up to `sessionsPerWeek` per rolling
- * week from the start, on the consultant's weekly days (any day when they keep
+ * The mentorship's allocated sessions: up to `sessionsPerWeek` per rolling
+ * week from the start, on the expert's weekly days (any day when they keep
  * none), inside the plan and the allocation horizon, never on a held time.
  */
 const subscriptionSessionStarts = (args: {
@@ -549,7 +549,7 @@ const createWebinarAppointment = (args: {
   consultee: UserWithProfiles;
   consultees: UserWithProfiles[];
   plan: PlanRead<WebinarPlan>;
-  /** The plan's consultant: the host whose time the session takes. */
+  /** The plan's expert: the host whose time the session takes. */
   hostId: string;
   status: BookedEventStatus;
   startsAt: Date;
@@ -566,7 +566,7 @@ const createWebinarAppointment = (args: {
       args.consultantUserId,
     ),
     occurrences: {
-      // #1639 item 3 — the plan's consultant is stamped, which is also what
+      // #1639 item 3 — the plan's expert is stamped, which is also what
       // puts a group-event row inside `occurrence_no_confirmed_overlap`.
       create: sessionRow({
         ordinal: 1,
@@ -826,7 +826,7 @@ async function createAppointmentBatch(
     const slotData = allSlots[i];
 
     if (!consultee.learnerProfile) {
-      console.warn(`Skipping consultee ${consultee.id} - no profile found`);
+      console.warn(`Skipping learner ${consultee.id} - no profile found`);
       continue;
     }
 
@@ -844,8 +844,8 @@ async function createAppointmentBatch(
       const numSlots = getNumSlots(appointmentType);
       const step = isPastAppointment ? -1 : 1;
 
-      // Extract the consultant ID from the slot to ensure data integrity
-      // This ensures appointments use the correct consultant's plans
+      // Extract the expert ID from the slot to ensure data integrity
+      // This ensures appointments use the correct expert's plans
       const slotConsultantId = slotData.slot.expertProfileId;
       const consultant = consultants[slotConsultantId];
       const consultantUserId = consultant?.userId;
@@ -1025,7 +1025,7 @@ async function createAppointmentBatch(
       successCount++;
     } catch (error) {
       console.error(
-        `Failed to create appointment ${i + 1} for consultee ${consultee.id}. Error details:`,
+        `Failed to create appointment ${i + 1} for learner ${consultee.id}. Error details:`,
         error instanceof Error ? error.message : String(error),
       );
     }
@@ -1052,10 +1052,10 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
   const classPlans = await prisma.classPlan.findMany();
 
   // Build a map of consultantProfileId -> consultantUserId so we can connect
-  // the consultant user to every AppointmentOccurrence. Without this, the
+  // the expert user to every AppointmentOccurrence. Without this, the
   // validateNoConflicts query (which filters by user.some.id = consultantUserId)
   // cannot detect conflicts against seed-generated appointments.
-  // The consultant's zone is what checkout stamps on a subscription.
+  // The expert's zone is what checkout stamps on a mentorship.
   const expertProfiles = await prisma.expertProfile.findMany({
     select: { id: true, userId: true, user: { select: { timezone: true } } },
   });

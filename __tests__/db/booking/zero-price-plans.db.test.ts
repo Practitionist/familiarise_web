@@ -58,7 +58,7 @@ afterAll(() => {
 });
 beforeEach(() => jest.clearAllMocks());
 
-/** A ₹0 subscription plan of the host's. */
+/** A ₹0 mentorship plan of the host's. */
 const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
   prisma.mentorshipPlan.create({
     data: {
@@ -72,7 +72,7 @@ const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
     },
   });
 
-/** A subscription checkout body starting the plan's window `days` out. */
+/** A mentorship checkout body starting the plan's window `days` out. */
 const subscriptionCheckout = (planId: string, days: number) => ({
   appointmentType: "MENTORSHIP" as const,
   planId,
@@ -116,12 +116,12 @@ async function expectFreeSettledPayment(userId: string) {
   return payment;
 }
 
-it("a ₹0 subscription is bought end to end through the checkout route", async () => {
+it("a ₹0 mentorship is bought end to end through the checkout route", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedFreeSubscriptionPlan(
     host.expertProfileId,
-    "Free subscription",
+    "Free mentorship",
   );
   const buyer = await seedBuyer();
   sessionUser.current = {

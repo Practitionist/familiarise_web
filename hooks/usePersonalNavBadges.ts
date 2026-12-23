@@ -25,7 +25,7 @@ async function fetchRequestsCount(
 /**
  * Nav badge counts for the personal shells (#1527), keyed by `NavItem.badgeKey`.
  * Messages: the personal-inbox unread count (both shells). Requests: rows
- * waiting on this consultant's answer, not the tab totals, under the
+ * waiting on this expert's answer, not the tab totals, under the
  * inbox's query-key prefix so the inbox's invalidations refresh the badge too.
  */
 export function usePersonalNavBadges(options: {

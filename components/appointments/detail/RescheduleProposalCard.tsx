@@ -33,7 +33,7 @@ import { useZoneClock } from "@/lib/time/use-zone-clock";
  *
  * Counterparty (session user ≠ initiator) gets Accept + Decline; the
  * initiator gets Withdraw. Decline confirms first, because its one surprise is
- * worth spelling out — and it is not "the times stay with the consultant": since
+ * worth spelling out — and it is not "the times stay with the expert": since
  * #1846 a decline RESTORES the released sessions to their original times in the
  * common case, and only parks the ones whose original time has since been
  * booked. The dialog therefore describes both outcomes, because which one
@@ -121,7 +121,7 @@ export function useRescheduleAnswer(
       setConfirmDecline(false);
       toast({
         title:
-          // A decline that could not restore every session leaves work for the consultant.
+          // A decline that could not restore every session leaves work for the expert.
           kind === "decline" && data.outcome === "RELEASED"
             ? "Sessions need new times"
             : ANSWER_TOAST_TITLE[kind],
@@ -165,7 +165,7 @@ export function useRescheduleAnswer(
               </p>
               <p className="text-sm text-muted-foreground">
                 {role === "consultee"
-                  ? "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your consultant places that session at a new time instead."
+                  ? "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your expert places that session at a new time instead."
                   : "The released sessions go back where they were. Any whose original time can no longer be restored stay in your allocate queue to place at new times."}
               </p>
             </div>
@@ -253,14 +253,14 @@ export function RescheduleProposalCard({
   } else if (proposal.initiatorRole === "EXPERT") {
     heading =
       role === "consultee"
-        ? "Your consultant proposed new times"
+        ? "Your expert proposed new times"
         : "New times were proposed for this booking";
   } else {
     // LEARNER-role proposals include org admins acting on the payer side
-    // (#1166), so a consultee counterparty must not be told "you asked".
+    // (#1166), so a learner counterparty must not be told "you asked".
     heading =
       role === "consultant"
-        ? "Your consultee asked for new times"
+        ? "Your learner asked for new times"
         : "New times were proposed for this booking";
   }
 
