@@ -10,6 +10,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/money/payouts",
   useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: vi.fn() }));
 
