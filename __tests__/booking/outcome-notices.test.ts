@@ -267,7 +267,10 @@ it("names each group seat's refund destination from its own funding: the organis
   findAppointment.mockResolvedValue({
     ...consultation,
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [seat("sponsored"), seat("carded")],
     payments: [sponsored, cardPayment("carded", 50_000)],
   } satisfies OutcomePartiesRow);
@@ -319,7 +322,10 @@ it("promises a session's refund only to a seat that held it, and tells a seat ta
   findAppointment.mockResolvedValue({
     ...consultation,
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [seat("early"), seat("late", late, null, [2, 3, 4])],
     payments: [cardPayment("early", 80_000), lateWallet],
   } satisfies OutcomePartiesRow);
@@ -366,7 +372,10 @@ it("promises nothing more to a seat already refunded for this session, and still
   findAppointment.mockResolvedValue({
     ...consultation,
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [seat("refunded"), seat("partial")],
     payments: [refunded, partial],
   } satisfies OutcomePartiesRow);
@@ -409,7 +418,10 @@ it("tells a seat whose refund for this session is still in progress that it is b
   findAppointment.mockResolvedValue({
     ...consultation,
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [seat("moving")],
     payments: [moving],
   } satisfies OutcomePartiesRow);
@@ -440,7 +452,10 @@ it("scopes each group seat's notice to that seat's own organisation, and the hos
     ...consultation,
     organizationId: "org-host",
     consultation: null,
-    class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
+    class: {
+      status: "SCHEDULED",
+      classPlan: { ...plan("Python cohort"), collaborators: [] },
+    },
     participants: [
       seat("sponsored", BOOKED, "org-sponsor"),
       seat("personal", BOOKED, null),
@@ -518,6 +533,7 @@ it("tells the hosts the session had: a co-host removed since still hears of it, 
     ...consultation,
     consultation: null,
     class: {
+      status: "SCHEDULED",
       classPlan: {
         ...plan("Python cohort"),
         collaborators: [
