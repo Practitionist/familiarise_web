@@ -39,6 +39,7 @@ vi.mock("../../lib/booking/allocation/event-data", async () => ({
   }),
 }));
 vi.mock("../../utils/appointmentlock", async () => ({
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
   ...(
     await vi.importActual<typeof import("../fixtures/lock-mocks.vt")>(
       "../fixtures/lock-mocks.vt",

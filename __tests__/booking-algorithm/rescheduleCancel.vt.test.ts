@@ -114,6 +114,7 @@ vi.mock("../../lib/prisma", () => ({
 
 // The sweep's lease is covered by the with-cron-lock suite; run the core unlocked here.
 vi.mock("../../lib/cron/with-cron-lock", () => ({
+  LONG_JOB_TTL_MS: undefined,
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
