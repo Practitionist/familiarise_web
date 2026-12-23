@@ -156,7 +156,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Expect:**
 
-- UI: the Sessions description reads "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away." Publishing without a time is blocked with "Add a session time before publishing."
+- UI: the Sessions description reads "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away." Publishing without a time is blocked with "Add a session time before publishing."
 - DB: two webinars; each occurrence on :00/:30 UTC (18:00 IST = 12:30Z) and `endsAt − startsAt` = 90 and 60 min respectively. R-05 for H2: zero rows.
 
 **Probe further:** none here; 05 owns the picker.

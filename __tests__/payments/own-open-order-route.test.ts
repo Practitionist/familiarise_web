@@ -17,6 +17,7 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
 const mockHolds = jest.fn(async (..._args: unknown[]) => ({
+  paymentId: "pay_own",
   creditsPaise: 20_000,
   discountCodeIds: [],
 }));
@@ -50,10 +51,13 @@ const ask = (over: object) =>
 
 beforeEach(() => jest.clearAllMocks());
 
-it("answers the credit an item's open order holds", async () => {
+it("names the item's own open order and the credit it holds", async () => {
   const res = await ask({});
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ heldCreditsPaise: 20_000 });
+  expect(await res.json()).toEqual({
+    paymentId: "pay_own",
+    heldCreditsPaise: 20_000,
+  });
 });
 
 it.each([

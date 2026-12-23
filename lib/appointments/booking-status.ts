@@ -534,10 +534,14 @@ function endedReason(
         : `${cap(consultant)} withdrew the approval before it was paid.`;
     default: {
       const status = upper(f.status);
-      if (RELEASED_SEAT.has(upper(f.seatStatus))) {
-        return "This event was cancelled by the host.";
-      }
       const edge = edgeInto(f, status);
+      if (RELEASED_SEAT.has(upper(f.seatStatus))) {
+        let canceller = "";
+        if (edge?.by === "CONSULTANT") canceller = " by the host";
+        // As the cancel notice says it, for staff and an organisation alike.
+        else if (edge?.by === "OTHER") canceller = " by the platform";
+        return `This event was cancelled${canceller}.`;
+      }
       const at = asDate(edge?.createdAt ?? f.cancelledAt);
       const by = edge?.by;
       const mine =

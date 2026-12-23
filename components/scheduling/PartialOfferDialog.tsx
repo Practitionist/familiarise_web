@@ -55,17 +55,20 @@ export function PartialOfferDialog({
             Only {fits} of {required} sessions fit
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {offer?.mode === "manual"
-              ? "You picked times for "
-              : "Your published availability in this period can hold "}
             {eventType === "class" ? (
               <>
-                {fits} of the {required} sessions still to schedule. Schedule{" "}
-                {fits} now and add the other {shortfall} later with Set times.
-                The class cannot be sold until every session is scheduled.
+                {offer?.mode === "manual"
+                  ? `You picked times for ${fits} of the ${required} sessions still to schedule.`
+                  : offer?.reason}{" "}
+                Schedule {fits} now and add the other {shortfall} later with Set
+                times. The class cannot be sold until every session is
+                scheduled.
               </>
             ) : (
               <>
+                {offer?.mode === "manual"
+                  ? "You picked times for "
+                  : "Your published availability in this period can hold "}
                 {fits} session
                 {fits === 1 ? "" : "s"}. Schedule those now and leave the
                 remaining {shortfall} pending? The client is told how many are

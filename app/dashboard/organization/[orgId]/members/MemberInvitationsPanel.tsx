@@ -17,6 +17,8 @@ import {
   type InvitationRow,
   type SendUnsentInvitationsResponse,
 } from "@/schemas/organizations";
+import { formatDateLabel } from "@/lib/time/display";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { parseJsonResponse, errorMessageFromBody } from "@/lib/fetch-helpers";
 import type { Tone } from "@/lib/ui/tone";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
@@ -205,8 +207,9 @@ const hasExpired = (inv: InvitationRow) =>
 function linkOutcome(
   email: string,
   { newLink, invitation }: z.infer<typeof ResendInvitationResponseSchema>,
+  zone: string,
 ): string {
-  const until = new Date(invitation.expiresAt).toLocaleDateString();
+  const until = formatDateLabel(new Date(invitation.expiresAt), { zone });
   if (newLink === null) return `${email}: the list shows the new expiry soon.`;
   return newLink
     ? `The invitation had expired, so ${email} gets a new link, valid until ${until}. The old link no longer works.`
@@ -243,6 +246,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
   });
   const { canSponsor, canHost } = useOrgRole(orgId);
   const queryClient = useQueryClient();
+  const { zone } = useViewerZone();
 
   const invitations = useQuery({
     queryKey: ["org-invitations", orgId],
@@ -275,7 +279,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
           res.delivery === "sent"
             ? "Invitation sent again"
             : "Invitation renewed; email not sent",
-        description: linkOutcome(inv.email, res),
+        description: linkOutcome(inv.email, res, zone),
       });
     },
     onError: (err: Error) =>
@@ -363,7 +367,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
       key: "expires",
       header: "Expires",
       className: "text-xs text-muted-foreground",
-      cell: (inv) => new Date(inv.expiresAt).toLocaleDateString(),
+      cell: (inv) => formatDateLabel(new Date(inv.expiresAt), { zone }),
     },
   ];
 

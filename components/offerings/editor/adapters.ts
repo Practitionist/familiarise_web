@@ -17,6 +17,7 @@ import {
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import { DigitalProductCategory, PlanLevel } from "@prisma/client";
+import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/digital-products/constants";
 import { DIGITAL_PRODUCT_PRICE_RULE } from "@/schemas/digital-products";
@@ -46,6 +47,17 @@ const sharedDefaults = {
   faqs: [] as { question: string; answer: string; order?: number }[],
 };
 
+/** A class start as an ISO string, rounded up to the half-hour grid every session is stored on. */
+const toGridIsoDate = (value: unknown): string | undefined => {
+  const ms =
+    value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return Number.isNaN(ms)
+    ? undefined
+    : new Date(
+        Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS,
+      ).toISOString();
+};
+
 /** Which group-event instance a save addresses, and its current status. */
 export interface OfferingSaveContext {
   instanceId?: string;
@@ -54,6 +66,8 @@ export interface OfferingSaveContext {
   soldAppointmentId?: string | null;
   /** False when the capacity equals what the editor loaded; the update then omits it. */
   capacityEdited?: boolean;
+  /** Set when an organisation, not the expert, will own the new offering. */
+  organizationId?: string;
 }
 
 export interface OfferingAdapter {
@@ -291,6 +305,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         } as never,
         (values.scheduledAt as string | Date | null) ?? null,
         consultantId,
+        ctx?.organizationId,
       ),
   },
 
@@ -320,7 +335,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       if (!wrapper?.classPlan) return undefined;
       return toFormValues(wrapper.classPlan);
     },
-    save: (values, consultantId, ctx) =>
+    save: ({ schedulingStartDate, ...values }, consultantId, ctx) =>
       ClassService.saveClass(
         {
           id: ctx?.instanceId,
@@ -328,7 +343,10 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           classPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
         consultantId,
-        // No date: a save leaves the sessions Manage timings set alone.
+        // The expert sets the times on Manage timings; an organisation has no
+        // such page, so its form names the first session.
+        ctx?.organizationId ? toGridIsoDate(schedulingStartDate) : undefined,
+        ctx?.organizationId,
       ),
   },
 };

@@ -88,7 +88,7 @@ export const NEXT_CYCLE_BADGE = bookingStatusBadge(
   ),
 );
 
-/** "Set times for the next 2 · 4 of 24 booked" — sessions, never slots (#1639). */
+/** "Set times for the next 2 · 4 of 24 booked" — sessions, never slots. */
 export function nextCycleLine(entitlement: SubscriptionEntitlement): string {
   return `Set times for the next ${entitlement.cycle.nextBatch} · ${entitlement.held} of ${entitlement.total} booked`;
 }
