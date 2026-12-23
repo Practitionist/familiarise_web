@@ -107,14 +107,12 @@ function requires(file: string, input: string, report: Report) {
         ? `<typeof import(${spec})>`
         : "";
     // jest.requireActual is renamed inside the replacement, so the next pass skips it.
-    const replacement =
-      kind === "requireActual"
-        ? `(await vi.importActual${generic}(${spec}))`
-        : typed
-          ? `((await import(${spec})) as unknown as ${typed})`
-          : ts.isAsExpression(call.parent)
-            ? `((await import(${spec})) as unknown)`
-            : `(await import(${spec}))`;
+    let replacement = `(await import(${spec}))`;
+    if (kind === "requireActual")
+      replacement = `(await vi.importActual${generic}(${spec}))`;
+    else if (typed) replacement = `(${replacement} as unknown as ${typed})`;
+    else if (ts.isAsExpression(call.parent))
+      replacement = `(${replacement} as unknown)`;
     const edits: Edit[] = [
       { start: call.getStart(source), end: call.end, text: replacement },
     ];

@@ -218,11 +218,13 @@ function readStates(programme: string) {
     if (parsed)
       attempts.set(branch, { ...parsed, branch, ageHours: 0, pr: null });
   }
-  for (const pull of pullsSince("all", since)) {
+  // Only this repository's own pull request into dev says anything about a lane.
+  const pulls = pullsSince("all", since).filter(
+    ({ base, head }) => base.ref === "dev" && head.repo?.fork === false,
+  );
+  for (const pull of pulls) {
     const parsed = parseBranch(pull.head.ref);
-    // Only this repository's own pull request into dev says anything about a lane.
     if (parsed?.programme !== programme) continue;
-    if (pull.base.ref !== "dev" || pull.head.repo?.fork !== false) continue;
     const known = attempts.get(pull.head.ref);
     // Newest first, so an earlier pull request of the same branch does not replace it.
     if (known?.pr) continue;
@@ -262,6 +264,25 @@ const dockerRuns = () =>
   spawnSync(DOCKER, ["info"], { stdio: "ignore", timeout: 10_000 }).status ===
     0;
 
+/** Claims one lane and switches to its branch; false when another machine holds it. */
+function take(programme: string, { lane, state, last }: LaneState) {
+  const branch = branchName(programme, lane.id, (last?.attempt ?? 0) + 1);
+  const resumed = state === "stale" && last?.ageHours != null ? last : null;
+  // Read again just before the claim: its worker may have come back.
+  if (resumed && fetchAgeHours(resumed.branch) < STALE_HOURS) return false;
+  const parent = resumed ? git("rev-parse", "FETCH_HEAD") : "origin/dev";
+  if (!claim(branch, parent)) return false;
+  git("fetch", "-q", "origin", `${branch}:refs/remotes/origin/${branch}`);
+  git("switch", "-q", "-c", branch, "--track", `origin/${branch}`);
+  console.log(
+    resumed ? `CLAIMED, and it continues ${resumed.branch}` : "CLAIMED",
+  );
+  console.log(describe({ lane, state: "claimed", last: null }));
+  console.log(`branch\t${branch}\nworker\t${lane.worker}`);
+  if (lane.notes) console.log(`notes\t${lane.notes}`);
+  return true;
+}
+
 function next(programme: string, only?: string) {
   const states = readStates(programme);
   const here = parseBranch(git("branch", "--show-current"));
@@ -283,30 +304,8 @@ function next(programme: string, only?: string) {
   const options = claimable(states, hasDocker).filter(
     (s) => !only || s.lane.id === only,
   );
-  for (const option of options) {
-    const { lane, state, last } = option;
-    const branch = branchName(programme, lane.id, (last?.attempt ?? 0) + 1);
-    let parent = "origin/dev";
-    if (state === "stale" && last && last.ageHours !== null) {
-      // Read again just before the claim: its worker may have come back.
-      if (fetchAgeHours(last.branch) < STALE_HOURS) continue;
-      parent = git("rev-parse", "FETCH_HEAD");
-    }
-    if (!claim(branch, parent)) continue;
-    git("fetch", "-q", "origin", `${branch}:refs/remotes/origin/${branch}`);
-    git("switch", "-q", "-c", branch, "--track", `origin/${branch}`);
-    console.log(
-      state === "stale"
-        ? `CLAIMED, and it continues ${last?.branch}`
-        : "CLAIMED",
-    );
-    console.log(
-      describe({ ...option, state: "claimed", last: null }) +
-        `\nbranch\t${branch}\nworker\t${lane.worker}` +
-        (lane.notes ? `\nnotes\t${lane.notes}` : ""),
-    );
-    return;
-  }
+  const taken = options.find((option) => take(programme, option));
+  if (taken) return;
   const skipped = hasDocker
     ? ""
     : " Docker is not running here, so lanes that need it were left out.";
