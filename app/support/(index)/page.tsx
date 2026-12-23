@@ -4,18 +4,18 @@ import { Suspense } from "react";
 import { FileText } from "lucide-react";
 
 import { ANTI_SCAM_NOTICE } from "@/app/(pages)/constants";
-import { CategoryGrid } from "./_components/CategoryGrid";
-import { StillStuckCard } from "./_components/StillStuckCard";
-import { SupportSearch } from "./_components/SupportSearch";
+import { CategoryGrid } from "../_components/CategoryGrid";
+import { StillStuckCard } from "../_components/StillStuckCard";
+import { SupportSearch } from "../_components/SupportSearch";
 import {
   SupportSidebar,
   SupportSidebarMobile,
-} from "./_components/SupportSidebar";
+} from "../_components/SupportSidebar";
 import {
   articleUrl,
   getArticle,
   supportArticles,
-} from "./_data/support-content";
+} from "../_data/support-content";
 
 export const revalidate = 3600;
 

@@ -3,6 +3,7 @@ import path from "node:path";
 
 import type { createProcessor } from "@mdx-js/mdx";
 import { format, resolveConfig } from "prettier";
+import { isPair, isScalar, parseDocument, visit } from "yaml";
 import { z } from "zod";
 
 import { INQUIRY_CATEGORIES } from "../../app/(pages)/constants";
@@ -38,10 +39,41 @@ const headerSchema = z.strictObject({
   order: z.number().int().positive(),
 });
 
+/** YAML reads a `#` after a space as a comment, which silently cuts an unquoted value. */
+function refuseCutValues(file: string, header: string): void {
+  visit(parseDocument(header), {
+    Scalar(key, node, path) {
+      if (key === "key" || node.type !== "PLAIN" || !node.range) return;
+      const rest = header.slice(node.range[1]).split("\n", 1)[0];
+      if (!/^[ \t]*#/.test(rest)) return;
+      const pair = path.findLast((part) => isPair(part));
+      const field =
+        pair && isScalar(pair.key) ? String(pair.key.value) : "header";
+      throw new Error(
+        `${file}: ${field}: YAML drops everything from "#"; put the value in quotes`,
+      );
+    },
+  });
+}
+
+/** GFM links a bare email or web address by itself, so its text is its address. */
+function isBareAddress(node: MarkdownNode): boolean {
+  const [first, ...rest] = node.children ?? [];
+  if (node.type !== "link" || first?.type !== "text" || rest.length) {
+    return false;
+  }
+  // A written link, [text](address) or <address>, has a character before its text.
+  if (first.position?.start.offset !== node.position?.start.offset)
+    return false;
+  const text = first.value ?? "";
+  return [text, `mailto:${text}`, `http://${text}`].includes(node.url ?? "");
+}
+
 /** Plain text only: the article model has no links, emphasis, code or HTML. */
 function plainText(file: string, node: MarkdownNode): string {
   return (node.children ?? [])
     .map((child) => {
+      if (isBareAddress(child)) return child.children?.[0]?.value ?? "";
       if (child.type !== "text") {
         throw new Error(
           `${file}: "${child.type}" is not supported; plain text`,
@@ -106,6 +138,7 @@ function article(
   if (source.format !== "md") {
     throw new Error(`${file}: help articles are .md`);
   }
+  refuseCutValues(file, source.headerText);
   const parsed = headerSchema.safeParse(source.header);
   if (!parsed.success) {
     const issues = parsed.error.issues.map(

@@ -11,7 +11,7 @@ order: 2
 
 ## Do not pay again yet
 
-Confirmation arrives via the payment gateway's secure callback, which can lag a failed-looking checkout page. Wait a few minutes, then check My Bookings and your email for confirmation before retrying.
+Confirmation arrives via the payment gateway's secure callback, which can lag a failed-looking checkout page. Wait a few minutes, then check Appointments and your email for confirmation before retrying.
 
 ## Recover step by step
 

@@ -13,8 +13,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   channelHasSupportMember,
+  DELETED_MESSAGE_TEXT,
   formatRowTime,
   getChannelDisplayInfo,
+  isDeletedMessage,
   lastVisibleMessage,
 } from "./utils/channelUtils";
 
@@ -34,8 +36,15 @@ const ROW_CHANNEL_EVENTS = [
 ] as const;
 
 /** The one-line preview a row shows for its last message. */
-function previewText(message: { text?: string } | null): string | null {
+function previewText(
+  message: {
+    text?: string;
+    type?: string;
+    deleted_at?: Date | string | null;
+  } | null,
+): string | null {
   if (!message) return null;
+  if (isDeletedMessage(message)) return DELETED_MESSAGE_TEXT;
   if (!message.text) return "Sent an attachment";
   return message.text.length > 30
     ? `${message.text.substring(0, 30)}...`

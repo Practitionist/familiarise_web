@@ -1,6 +1,6 @@
 ---
 title: How do I reschedule a session?
-excerpt: The one free reschedule, expert proposals, auto-confirmation, and withdrawing requests.
+excerpt: How often you can move a session, expert proposals, auto-confirmation, and withdrawing requests.
 updated: September 2026
 contactCategory: booking
 related:
@@ -11,7 +11,7 @@ order: 4
 
 ## Requesting a reschedule
 
-Open the appointment from My Bookings and choose Reschedule. Your first reschedule requested more than 24 hours before the session is free. Proposals need at least a 24-hour margin, and in some cases the expert's acceptance auto-confirms the new time.
+Open the booking from Appointments and choose Reschedule. You can move each one-to-one session up to 2 times, at no charge. If it starts within 24 hours, it moves only when the other person accepts a time you propose, and a trial cannot be moved that late. In some cases the expert's acceptance auto-confirms the new time.
 
 ## Proposals and withdrawals
 
