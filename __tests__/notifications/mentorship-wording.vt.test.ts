@@ -20,9 +20,9 @@ import { NOVU_WORKFLOW_TEMPLATES, allFamilyDtos } from "@/lib/novu/templates";
 
 const RETIRED_WORD = /subscri/i;
 
-/** Liquid tags and variables are code; what is left is what the reader reads. */
+/** Liquid and backticked field names are code; what is left is what a person reads. */
 const read = (text: unknown) =>
-  String(text ?? "").replace(/\{%.*?%\}|\{\{.*?\}\}/g, " ");
+  String(text ?? "").replace(/\{%.*?%\}|\{\{.*?\}\}|`[^`]*`/g, " ");
 
 it("no Novu workflow or template says it", () => {
   const texts = allFamilyDtos().flatMap((dto) => {

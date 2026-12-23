@@ -55,8 +55,8 @@ export default function AppointmentBookedEmail({
         >{`New mentorship: ${otherPartyName} for ${planTitle}`}</Text>
         <Text style={paragraph}>Hi {recipientName},</Text>
         <Text style={paragraph}>
-          {otherPartyName} booked your mentorship <strong>{planTitle}</strong> — schedule
-          their sessions.
+          {otherPartyName} booked your mentorship <strong>{planTitle}</strong> —
+          schedule their sessions.
         </Text>
         <Text style={paragraph}>
           The sessions appear on your dashboard and theirs once you schedule

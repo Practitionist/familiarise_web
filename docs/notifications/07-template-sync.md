@@ -29,17 +29,48 @@ One run per Novu environment is active at a time. While one waits, only the newe
 2. Click **Review deployments**, tick `novu-production`, then **Approve and deploy**. To write nothing, click **Reject** instead; the run turns red and Novu is unchanged.
 3. Read the plan in the summary when the job ends. The lines above it are the ones to act on:
 
-| Line        | Meaning                                                                                         | Does the run stop?           |
-| ----------- | ----------------------------------------------------------------------------------------------- | ---------------------------- |
-| `retire`    | A live workflow is deleted with its history                                                     | Yes, unless the run named it |
-| `overwrite` | The sync replaces something the code did not change, usually an edit made in the Novu dashboard | No                           |
-| `foreign`   | A workflow in Novu that the code does not know; it is left alone                                | No                           |
+| Line        | Meaning                                                                                                   | Does the run stop?           |
+| ----------- | --------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `retire`    | A live workflow is deleted with its history; a `create` of the same id follows when the code still has it | Yes, unless the run named it |
+| `overwrite` | The sync replaces something the code did not change, usually an edit made in the Novu dashboard           | No                           |
+| `foreign`   | A workflow in Novu that the code does not know; it is left alone unless the run names it                  | No                           |
 
 The `overwrite` line cannot see a dashboard edit to a field that the code changed too, and there is none on the first run.
 
 ## A run that stopped before a retirement
 
 A retirement cannot be undone and the preview cannot show it, so the run writes nothing and ends red. Read which ids it named. To retire them, start a run by hand and put exactly those ids, comma-separated, in **retire**: **Actions → Novu Sync → Run workflow**, choose the branch, fill the field, **Run workflow**. Or `gh workflow run novu-sync.yml --ref prod -f retire=<id>,<id>`. A Production run still asks for its approval. To keep one of them, do not name it; change the code instead. Development follows the same rule.
+
+## Starting clean
+
+Use this when an environment must hold only what the code holds: every workflow is deleted, then written again. `subscription` is the former id of the `mentorship` family: while it is live, every push run stops before retiring it and ends red.
+
+**retire** names what a run may delete. A named id that the code still has is deleted and created again in the same run; a named id that the code no longer has stays deleted; nothing else is deleted, and a named id that is not live is ignored. Novu frees an identifier when its workflow is deleted ([Novu's note on moving a workflow](https://docs.novu.co/framework/deployment/syncing)), and the run keeps to the 20-workflow cap at every step.
+
+The list is every family id plus `subscription`. It is the same for both environments:
+
+```text
+appointment,session-media,payment,refund,payout,referral,subscription,mentorship,trial,support-ticket,feedback,account,collaborator,platform,org-billing,org-membership,org-program
+```
+
+**Development** (`dev`):
+
+1. **Actions → Novu Sync → Run workflow**, branch `dev`, leave **retire** empty. The run for the push that brought the change does the same. It writes nothing and ends red while `subscription` is live.
+2. Read the plan in its summary. Add to the end of the list every other id on a `retire` or `foreign` line (an old per-event workflow, or one made in the Novu dashboard such as the onboarding demo).
+3. Run the workflow again on `dev` with that list in **retire**. The plan shows a `retire` and a `create` for each family. From a terminal: `gh workflow run novu-sync.yml --ref dev -f retire=<the list>`.
+4. The run is done when it ends green: it has checked Novu twice.
+
+**Production** (`prod`), only once the release has brought the change to `prod`:
+
+1. The release push starts a run that waits for approval. Approve it: it prints the Production plan, writes nothing and ends red. While it waits, a run started by hand queues behind it.
+2. Add the other `retire` and `foreign` ids to the list, as in Development.
+3. **Actions → Novu Sync → Run workflow**, branch `prod`, paste the list into **retire**, then **Review deployments** and **Approve and deploy**.
+
+What to expect:
+
+- A deleted workflow loses its history in Novu. Preferences are in Postgres, so nobody's choice is lost.
+- Between a delete and its create, and for `mentorship` until it is first created, Novu answers "workflow not found". Those bells wait on the retry ladder (below), so run step 3 straight after DB Migrate.
+- **A run that died part way** is safe to start again with the same list: an id already deleted is created, and an id already created is deleted and created again. Wait five minutes first, because Novu serves stale reads for about three minutes after a write; a create that answers "already exists" was hidden by one.
 
 ## The order at a release
 
@@ -67,9 +98,9 @@ After any failure, **start a new run by hand**. Do not click "Re-run" on the old
 
 ## Running it by hand
 
-On GitHub: **Actions → Novu Sync → Run workflow**, choose `dev` or `prod`, leave **retire** empty unless a run asked for ids, **Run workflow**. A hand-started run always reads Novu, so it also undoes an edit made in the Novu dashboard. From a terminal: `gh workflow run novu-sync.yml --ref dev`.
+On GitHub: **Actions → Novu Sync → Run workflow**, choose `dev` or `prod`, leave **retire** empty unless a run asked for ids or you are [starting clean](#starting-clean), **Run workflow**. A hand-started run always reads Novu, so it also undoes an edit made in the Novu dashboard. From a terminal: `gh workflow run novu-sync.yml --ref dev`.
 
-From a laptop, `npm run novu:sync -- --dry-run`, `npm run novu:sync` and `npm run novu:check` still work against Development. Use `--env production` from a laptop only if GitHub Actions cannot run.
+From a laptop, `npm run novu:sync -- --dry-run`, `npm run novu:sync` and `npm run novu:check` still work against Development, and a delete needs `--retire` there too. Use `--env production` from a laptop only if GitHub Actions cannot run.
 
 ## What the owner sets up once
 
@@ -95,3 +126,4 @@ GitHub creates a missing environment with no protection the first time a run nam
 
 - **A person runs the sync.** After a merge and at each release somebody ran `npm run novu:sync`, with the Production key on a laptop. The workflow replaced it.
 - **"Never from CI".** The script once banned CI runs. It now runs from CI, and Production waits for an approval.
+- **A laptop run retired what its plan said.** Without `--retire` the script deleted every planned retirement. Every delete is now named, wherever the script runs.

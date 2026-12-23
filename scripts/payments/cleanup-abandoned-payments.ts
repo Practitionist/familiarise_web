@@ -250,8 +250,7 @@ function lapsedLinkNotice(
     consulteeName: consultee.name ?? "Consultee",
     consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
-      plan?.title ??
-      (kind === "consultation" ? "Consultation" : "Mentorship"),
+      plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
     appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: appointment.occurrences[0]?.startsAt ?? null,
     reason: PAY_LINK_LAPSED_REASON,

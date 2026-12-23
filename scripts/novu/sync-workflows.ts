@@ -142,7 +142,9 @@ async function planOthers(novu: Novu, named: Set<string>): Promise<Plan[]> {
     .filter((w) => !familyIds.has(w.workflowId))
     .map((w) => {
       const id = w.workflowId;
-      let reason: string | null = named.has(id) ? "named, not in the code" : null;
+      let reason: string | null = named.has(id)
+        ? "named, not in the code"
+        : null;
       if (RETIRED_FAMILY_IDS.includes(id)) {
         reason = "a family the code no longer has";
       }

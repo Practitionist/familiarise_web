@@ -933,6 +933,15 @@ A client that reads nothing but the status code, `refund` and the refusals needs
 | ----------------------------------- | --- | --------------------------- | --------------------------------------------- |
 | `DELETE /api/trials/[trialId]`, 200 | res | `data`: the whole trial row | `data`: `id` and `status`; `refund` as before |
 
+### 6.25 "Mentorship" in notices: the Novu workflow id and the type label (`claude/novu-mentorship-names`)
+
+The event ids (`subscription-started` and the other three), the payload keys and the category tag `mentorships` are unchanged.
+
+| Route or reader                                          | Dir | Old                                    | New                                |
+| -------------------------------------------------------- | --- | -------------------------------------- | ---------------------------------- |
+| Novu inbox, the workflow id of the four mentorship bells | res | `subscription`                         | `mentorship`                       |
+| Novu bell payloads, `appointmentType`                    | res | `subscription`, `subscription session` | `mentorship`, `mentorship session` |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
