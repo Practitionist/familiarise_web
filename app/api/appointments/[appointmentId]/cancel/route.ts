@@ -969,11 +969,13 @@ export async function POST(
     const eventId = appointment.class?.id ?? appointment.webinar?.id ?? null;
     // Platform staff who are not a party cancel for the platform, not for a side.
     const staffCancel = isPrivilegedUser && !isParticipant;
-    const cancelSide: CancelSide = staffCancel
-      ? "staff"
-      : isConsultantInitiated
-        ? "consultant"
-        : "consultee";
+    const hostSide: CancelSide = actor.forOrganisation
+      ? "organisation"
+      : "consultant";
+    const partySide: CancelSide = isConsultantInitiated
+      ? hostSide
+      : "consultee";
+    const cancelSide: CancelSide = staffCancel ? "staff" : partySide;
     const eventRefundReason = wholeEventCancelRefundReason(
       eventKind ?? "event",
       validatedData.reason ?? "cancelled",

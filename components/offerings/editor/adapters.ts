@@ -99,6 +99,8 @@ export interface OfferingSaveContext {
   capacityEdited?: boolean;
   /** False when the class start equals what the editor loaded. */
   startEdited?: boolean;
+  /** Set when an organisation, not the expert, will own the new offering. */
+  organizationId?: string;
 }
 
 export interface OfferingAdapter {
@@ -342,6 +344,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         } as never,
         (values.scheduledAt as string | Date | null) ?? null,
         consultantId,
+        ctx?.organizationId,
       ),
   },
 
@@ -392,6 +395,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         } as never,
         consultantId,
         classStartForSave(values.schedulingStartDate, ctx),
+        ctx?.organizationId,
       ),
   },
 };

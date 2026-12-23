@@ -73,8 +73,7 @@ export function RecoveryPanel({
       <p>Staff: ask an administrator to reset your two-factor.</p>
       <Button
         type="button"
-        variant="outline"
-        className="w-full"
+        className="w-full bg-white text-black hover:bg-white/90"
         disabled={busy}
         onClick={() => void request()}
       >

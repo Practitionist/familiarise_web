@@ -15,6 +15,10 @@ jest.mock(
   }),
 );
 
+jest.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: { user: { timezone: "UTC" } } }),
+}));
+
 const mockToast = jest.fn();
 jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),

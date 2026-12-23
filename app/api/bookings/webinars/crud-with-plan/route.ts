@@ -35,6 +35,10 @@ import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { refuseForeignProfileReassignment } from "@/lib/api/plans/profile-reassignment";
 import { faqCreateNested, faqReplaceNested } from "@/lib/api/plans/content";
+import {
+  recordOrgOfferingInTx,
+  resolveOfferingOwner,
+} from "@/lib/api/plans/offering-owner";
 import { NextRequest, NextResponse } from "next/server";
 import { eventEndOf, eventTimeRefusal } from "@/lib/booking/event-time-rules";
 import { z } from "zod";
@@ -117,6 +121,8 @@ const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
   scheduledAt: true,
 }).extend({
   expertProfileId: z.string().min(1, "Consultant profile ID is required"),
+  // An organisation's catalog manager creates the plan for the organisation.
+  organizationId: z.string().min(1).optional(),
   // #1780 row 2 — the plan's free-cancellation window (24–168 h).
   refundWindowHours: refundWindowHoursSchema,
   // Topics as names - API will find or create them
@@ -136,7 +142,7 @@ const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
 
 // Schema for PATCH request body
 const PatchWebinarWithPlanBodySchema = patchOf(
-  PostWebinarWithPlanBodySchema.omit({ topics: true }),
+  PostWebinarWithPlanBodySchema.omit({ topics: true, organizationId: true }),
 ).extend({
   id: z.string().min(1, "Webinar Plan ID is required for update"),
   webinarId: z.string().optional().nullable(),
@@ -211,6 +217,7 @@ export async function POST(request: NextRequest) {
       whatsIncluded,
       faqs,
       expertProfileId: consultantProfileId,
+      organizationId,
       topics: topicNames,
       scheduledAt,
       status,
@@ -221,23 +228,14 @@ export async function POST(request: NextRequest) {
       shareRecordingsWithAllAttendees,
     } = validatedData;
 
-    // Verify ownership - user must own this consultant profile
-    const expertProfile = await prisma.expertProfile.findFirst({
-      where: {
-        id: consultantProfileId,
-        userId: session.user.id,
-      },
+    const resolved = await resolveOfferingOwner({
+      noun: "webinars",
+      expertProfileId: consultantProfileId,
+      organizationId,
+      sessionUserId: session.user.id,
     });
-
-    if (!expertProfile) {
-      return NextResponse.json(
-        {
-          error:
-            "You do not have permission to create webinars for this consultant profile",
-        },
-        { status: 403 },
-      );
-    }
+    if (resolved.error) return resolved.error;
+    const { owner } = resolved;
 
     // Find or create topics by name
     const topicIds = await findOrCreateTopics(topicNames);
@@ -351,6 +349,7 @@ export async function POST(request: NextRequest) {
                   recordingEnabled,
                   shareRecordingsWithAllAttendees,
                   expertProfile: { connect: { id: consultantProfileId } },
+                  ...owner.planOwnership,
                   topics:
                     topicIds.length > 0
                       ? { connect: topicIds.map((id: string) => ({ id })) }
@@ -362,6 +361,15 @@ export async function POST(request: NextRequest) {
                   faqs: { orderBy: { order: "asc" } },
                 },
               });
+
+              await recordOrgOfferingInTx(
+                tx,
+                owner,
+                "WEBINAR",
+                webinarPlan,
+                consultantProfileId,
+                hostWindows,
+              );
 
               console.log("Created webinar plan:", {
                 id: webinarPlan.id,
@@ -384,7 +392,7 @@ export async function POST(request: NextRequest) {
                 planId: webinarPlan.id,
                 host: {
                   profileId: consultantProfileId,
-                  userId: session.user.id,
+                  userId: owner.hostUserId,
                 },
                 windows: hostWindows,
               });
@@ -437,7 +445,7 @@ export async function POST(request: NextRequest) {
                 await recordParticipants(
                   tx,
                   webinar.appointment.id,
-                  [{ userId: session.user.id, role: "EXPERT" }],
+                  [{ userId: owner.hostUserId, role: "EXPERT" }],
                   { status: "CONFIRMED" },
                 );
               }
