@@ -108,6 +108,7 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import { useClassSessionMoves } from "./ClassSessionMove";
 import {
   storedSessionNumbers,
   makeUpOf,
@@ -430,6 +431,16 @@ export function AppointmentDetailClient({
     // A seat's unit depends on when it was bought; the copy says "one
     // session" rather than guess a list price.
     unitLabel: null,
+    onChanged: refreshDetail,
+  });
+  const moveActions = useClassSessionMoves({
+    appointmentId,
+    classId: detail?.appointment.classId ?? null,
+    expertProfileId: mapped?.vm.expertProfileId ?? null,
+    sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
+    role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
+    schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
     onChanged: refreshDetail,
   });
   // A class names each session by its stored number; other kinds are numbered by date.
@@ -1025,7 +1036,10 @@ export function AppointmentDetailClient({
           heldRowLabel={presentation.sessionRowLabel}
           rowActions={(session): SessionRowAction[] => [
             ...(classControls
-              ? classActions.rowActions(session.occurrenceId)
+              ? [
+                  ...moveActions.rowActions(session.occurrenceId),
+                  ...classActions.rowActions(session.occurrenceId),
+                ]
               : []),
             ...returnActions.rowActions(session.occurrenceId),
             ...dropActions.rowActions(session.occurrenceId),
@@ -1034,6 +1048,7 @@ export function AppointmentDetailClient({
           sessionsPerWeek={sessionsPerWeek}
           footnote={returnActions.footnote ?? dropActions.footnote}
           cancelledNote={classCancelledNote}
+          sessionNote={(session) => moveActions.rowNote(session.occurrenceId)}
           storedNumbers={storedNumbers}
           renderSessionFiles={
             isGroup && !resourcesWithheld
@@ -1691,6 +1706,7 @@ export function AppointmentDetailClient({
       {adapter.renderDialogs()}
       {moveControl.dialog}
       {classActions.dialog}
+      {moveActions.dialog}
       {returnActions.dialog}
       {dropActions.dialog}
       <LazyAppointmentChatSheet target={chatTarget} onClose={closeChat} />

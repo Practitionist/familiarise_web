@@ -35,6 +35,8 @@
  * a select allow-list that stops at id and name (#946 — no email, ever).
  */
 
+import { movedFromReason } from "@/lib/booking/session-move-record";
+import { formatForViewer, UTC_ZONE } from "@/lib/time/viewer-zone";
 import { scheduleReasonWords } from "@/lib/booking/allocation/schedule-choice";
 import type {
   BookingHistoryEntity,
@@ -368,6 +370,10 @@ const isOutcome = (value: string): value is OccurrenceOutcome =>
 function scheduleReasonCopy(reason: string | null): string | null {
   const words = scheduleReasonWords(reason);
   if (words) return words;
+  const movedFrom = movedFromReason(reason);
+  if (movedFrom) {
+    return `Host moved this session from ${formatForViewer(movedFrom, { zone: UTC_ZONE, own: false }, "d MMM yyyy, h:mm a")}`;
+  }
   for (const [prefix, words] of OUTCOME_REASONS) {
     const outcome = reason?.startsWith(prefix) && reason.slice(prefix.length);
     if (outcome && isOutcome(outcome)) {

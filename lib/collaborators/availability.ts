@@ -152,48 +152,61 @@ function acceptedCohosts(
   });
 }
 
+type HoursDb = Pick<
+  Tx,
+  "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
+>;
+
+/** The first of `windows` this expert's published hours do not cover whole, or null; the hours are read once. */
+export async function findWindowOutsideHours(
+  db: HoursDb,
+  expertProfileId: string,
+  unordered: readonly CollaboratorWindow[],
+): Promise<CollaboratorWindow | null> {
+  const windows = [...unordered].sort(
+    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+  );
+  if (windows.length === 0) return null;
+  const { weeklyRows, customRows } = await loadPublishedCoverage(
+    db,
+    expertProfileId,
+    windows[0].startsAt,
+    new Date(Math.max(...windows.map((w) => w.endsAt.getTime()))),
+  );
+  const weekly = createWeeklyCoverage(weeklyRows);
+  return (
+    windows.find((w) =>
+      findUncoveredAtomIn(
+        windowAtoms(w.startsAt, w.endsAt),
+        weekly,
+        customRows,
+      ),
+    ) ?? null
+  );
+}
+
 /**
  * The first of `windows` an ACCEPTED co-host's published hours do not cover
  * whole, with their name, or null. Each co-host's hours are read once.
  */
 export async function findWindowOutsideCohostHours(
-  db: Pick<
-    Tx,
-    | "collaborator"
-    | "expertProfile"
-    | "availabilityWindowWeekly"
-    | "availabilityWindowCustom"
-  >,
+  db: HoursDb & Pick<Tx, "collaborator">,
   params: {
     planType: "WEBINAR" | "CLASS";
     planId: string;
     windows: readonly CollaboratorWindow[];
   },
 ): Promise<{ name: string; window: CollaboratorWindow } | null> {
-  const windows = [...params.windows].sort(
-    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
-  );
-  if (windows.length === 0) return null;
-  const from = windows[0].startsAt;
-  const to = new Date(Math.max(...windows.map((w) => w.endsAt.getTime())));
+  if (params.windows.length === 0) return null;
   for (const cohost of await acceptedCohosts(
     db,
     params.planType,
     params.planId,
   )) {
-    const { weeklyRows, customRows } = await loadPublishedCoverage(
+    const window = await findWindowOutsideHours(
       db,
       cohost.expertProfileId,
-      from,
-      to,
-    );
-    const weekly = createWeeklyCoverage(weeklyRows);
-    const window = windows.find((w) =>
-      findUncoveredAtomIn(
-        windowAtoms(w.startsAt, w.endsAt),
-        weekly,
-        customRows,
-      ),
+      params.windows,
     );
     if (window) {
       return { name: cohost.expertProfile.user.name ?? "A co-host", window };

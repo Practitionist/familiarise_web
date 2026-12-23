@@ -54,7 +54,7 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { seatLedger } from "@/lib/booking/class-series";
-import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
+import { queueCreditSessionTx } from "@/lib/booking/credit-session-item";
 import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
 import {
   PAID_SEAT_PAYMENT_WHERE,
@@ -459,7 +459,16 @@ async function settleSeat(
     return null;
   }
   if (claim === "credit") {
-    await queueCreditSeatSession(session, payment, { ...seat, joinedAt });
+    await prisma.$transaction((tx) =>
+      queueCreditSessionTx(tx, {
+        appointmentId: session.appointmentId,
+        occurrenceId: session.id,
+        ordinal: session.ordinal,
+        payment,
+        seat: { joinedAt, sessionsSold: seat.sessionsSold },
+        cause: `session ${session.ordinal} missed and not made up`,
+      }),
+    );
     return false;
   }
   if (claim === "human") {
@@ -476,47 +485,6 @@ async function settleSeat(
     return false;
   }
   return refundSeatForSession(session, payment, joinedAt, seat.sessionsSold);
-}
-
-/** The credit seat's review item for this session number, written once per seat whichever occurrence carried it. */
-async function queueCreditSeatSession(
-  session: CancelledSession,
-  payment: SweptPayment,
-  seat: { joinedAt: Date; sessionsSold: number[] },
-): Promise<void> {
-  const correlationId = `partial-credit:${payment.id}`;
-  await prisma.$transaction(async (tx) => {
-    const carriers = await tx.appointmentOccurrence.findMany({
-      where: { appointmentId: session.appointmentId, ordinal: session.ordinal },
-      select: { id: true },
-    });
-    const seen = await tx.systemEvent.findFirst({
-      where: {
-        correlationId,
-        OR: carriers.map((c) => ({
-          context: { path: ["occurrenceId"], equals: c.id },
-        })),
-      },
-      select: { id: true },
-    });
-    if (seen) return;
-    const ledger = await seatLedger(
-      tx,
-      {
-        appointmentId: session.appointmentId,
-        createdAt: seat.joinedAt,
-        sessionsSold: seat.sessionsSold,
-      },
-      payment.amountPaise,
-    );
-    await recordPartialCreditTx(tx, {
-      paymentId: payment.id,
-      appointmentId: session.appointmentId,
-      delivered: ledger.deliveredHeld,
-      cause: `session ${session.ordinal} missed and not made up`,
-      occurrenceId: session.id,
-    });
-  });
 }
 
 /** A keyed refund that already moved (or is moving) money for this seat. */

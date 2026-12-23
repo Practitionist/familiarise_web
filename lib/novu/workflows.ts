@@ -293,6 +293,10 @@ export type RescheduleOutcomeFields =
       leaveBy?: string;
       /** The attendee already holds another session at the new time. */
       clash?: boolean;
+      /** A class: only the listed sessions moved, the others keep their times. */
+      onlySessions?: true;
+      /** The attendee may take a moved session's own share back until it starts. */
+      shareBack?: true;
     }
   | {
       outcome: "RELEASED";
@@ -300,6 +304,8 @@ export type RescheduleOutcomeFields =
       newDateTime?: never;
       leaveBy?: never;
       clash?: never;
+      onlySessions?: never;
+      shareBack?: never;
     }
   | {
       outcome: "DECLINED" | "WITHDRAWN" | "EXPIRED";
@@ -307,6 +313,8 @@ export type RescheduleOutcomeFields =
       newDateTime?: never;
       leaveBy?: never;
       clash?: never;
+      onlySessions?: never;
+      shareBack?: never;
     };
 
 export type AppointmentRescheduledInput = AppointmentPayloadInput &
@@ -326,6 +334,8 @@ export type AppointmentRescheduledPayload = AppointmentPayload & {
   leaveBy?: string;
   leaveByIso?: string;
   clash?: boolean;
+  onlySessions?: true;
+  shareBack?: true;
   respondBy?: string;
   respondByIso?: string;
   /** "old → new" per moved session, at most ten, then "and N more". */

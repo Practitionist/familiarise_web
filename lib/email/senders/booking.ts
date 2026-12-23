@@ -329,6 +329,10 @@ export interface AppointmentRescheduledEmailArgs {
   leaveBy?: Date | null;
   /** MOVED: these recipients already hold another session at the new time. */
   clash?: boolean;
+  /** MOVED: only the listed class sessions moved, the others keep their times. */
+  onlySessions?: true;
+  /** MOVED: a moved session's own share may be taken back until it starts. */
+  shareBack?: true;
   /** A series move: every moved session, old time and new. */
   moves?: readonly SessionMove[];
   /** Recipients the other party's change makes this a required notice for. */
@@ -343,7 +347,9 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
   const type = humanType(args.appointmentType);
   const subjects: Record<RescheduleEmailOutcome, string> = {
     PROPOSED: `New time proposed for your ${type}`,
-    MOVED: `Your ${type} has moved`,
+    MOVED: args.onlySessions
+      ? `A session of your ${type} has moved`
+      : `Your ${type} has moved`,
     RELEASED: `Your ${type} time was released`,
     DECLINED: `Proposed time declined for your ${type}`,
     WITHDRAWN: `Reschedule request withdrawn for your ${type}`,
@@ -379,6 +385,8 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
               ? whenText(args.leaveBy, r.zone)
               : undefined,
           clash: args.outcome === "MOVED" && args.clash === true,
+          onlySessions: args.onlySessions,
+          shareBack: args.shareBack,
           ...movesProps(args, r.zone),
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
