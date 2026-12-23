@@ -12,6 +12,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 let mockRole: "STAFF" | "ADMIN" = vi.hoisted(() => "STAFF");
 /** When the operator last signed in; the step-up window is 15 minutes. */
@@ -23,7 +24,7 @@ vi.mock("../../lib/auth-helpers", async () => {
     typeof import("../../lib/auth/backoffice-permissions")
   >("../../lib/auth/backoffice-permissions");
   return {
-    requireBackofficeSurface: async (surface: string) =>
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(mockRole, surface)
         ? {
             session: {

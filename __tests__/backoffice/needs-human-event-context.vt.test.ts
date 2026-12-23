@@ -33,14 +33,17 @@ describe("needsHumanEventFields", () => {
     });
   });
 
-  it.each([null, [1, 2], "context", { paymentId: 7 }])(
-    "reads %j as carrying nothing",
-    (context) => {
-      expect(needsHumanEventFields(context)).toEqual({
-        paymentId: null,
-        occurrenceId: null,
-        unitPaise: null,
-      });
-    },
-  );
+  // Each row carries its printed form, so an array row reaches the test whole.
+  it.each([
+    ["null", null],
+    ["[1, 2]", [1, 2]],
+    ['"context"', "context"],
+    ['{"paymentId": 7}', { paymentId: 7 }],
+  ])("reads %s as carrying nothing", (_printed, context) => {
+    expect(needsHumanEventFields(context)).toEqual({
+      paymentId: null,
+      occurrenceId: null,
+      unitPaise: null,
+    });
+  });
 });

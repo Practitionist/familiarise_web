@@ -8,6 +8,7 @@
  * once per admin and day: every admin's outbox row is staged before any send.
  */
 import { beforeEach, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -71,7 +72,7 @@ vi.mock("../../lib/email/preferences", () => ({
     })),
 }));
 vi.mock("../../lib/email/render", () => ({
-  renderEmail: async (element: unknown) => {
+  renderEmail: async (element: ReactNode) => {
     const { renderToStaticMarkup } =
       await vi.importActual<typeof import("react-dom/server")>(
         "react-dom/server",

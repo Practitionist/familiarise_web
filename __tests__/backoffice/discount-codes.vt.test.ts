@@ -323,7 +323,7 @@ describe("exact conversions", () => {
     ["0.07", 7],
     ["12.555", null],
     ["1e1", null],
-  ])("reads %j%% as %j basis points", (text, bps) => {
+  ])('reads "$0"% as $1 basis points', (text, bps) => {
     expect(percentToBps(text)).toBe(bps);
   });
 
