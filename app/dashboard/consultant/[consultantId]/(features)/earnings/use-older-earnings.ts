@@ -34,6 +34,7 @@ export function useOlderEarnings({
   const start: Cursor | null = after
     ? { createdAt: new Date(after.createdAt).toISOString(), id: after.id }
     : null;
+  const needed = enabled && start !== null && wanted > 0;
   const query = useInfiniteQuery({
     queryKey: ["consultant-earnings", consultantId, "older", bucket, start],
     initialPageParam: start,
@@ -47,16 +48,17 @@ export function useOlderEarnings({
     },
     getNextPageParam: (last) => last.nextCursor,
     staleTime: 30_000,
-    enabled: enabled && start !== null && wanted > 0,
+    enabled: needed,
   });
   const { data, hasNextPage, isFetching, isError, fetchNextPage, refetch } =
     query;
+  // A query that is not needed is not refreshed either, so its cached rows may have left the bucket.
   const rows = useMemo(
-    () => data?.pages.flatMap((page) => page.rows) ?? [],
-    [data],
+    () => (needed ? (data?.pages.flatMap((page) => page.rows) ?? []) : []),
+    [needed, data],
   );
   /** Every older row is here, so the loaded rows, not the earlier count, are the total. */
-  const complete = data !== undefined && !hasNextPage;
+  const complete = needed && data !== undefined && !hasNextPage;
   const missing = enabled && !complete && rows.length < wanted;
 
   useEffect(() => {

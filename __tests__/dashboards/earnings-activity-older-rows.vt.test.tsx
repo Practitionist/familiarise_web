@@ -155,6 +155,47 @@ it("a bucket with no row in the seed still lists its older rows", async () => {
   expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
 });
 
+it("older rows that left the bucket go when the earnings read refreshes", async () => {
+  // Every Available row is past the seed; a payout then takes them all.
+  const pending = Array.from({ length: 20 }, (_, i) =>
+    earning(uuid(100 - i), "PENDING", {
+      title: `Row ${i + 1}`,
+      createdAt: new Date(Date.UTC(2026, 8, 18) - i * 60_000).toISOString(),
+    }),
+  );
+  const older = (status: Row["status"]) =>
+    Array.from({ length: 5 }, (_, i) =>
+      earning(uuid(50 - i), status, {
+        title: `Row ${i + 21}`,
+        createdAt: new Date(Date.UTC(2026, 8, 17) - i * 60_000).toISOString(),
+      }),
+    );
+  const before = [...pending, ...older("READY")];
+  historyRoute(before);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const list = (rows: Row[]) => (
+    <QueryClientProvider client={client}>
+      <EarningsActivity
+        consultantId="cp_1"
+        data={payload(rows, 20)}
+        isOwnDashboard
+        now={new Date("2026-09-20T09:12:00Z")}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(list(before));
+  await waitFor(() => expect(titles()).toHaveLength(5));
+
+  rerender(list([...pending, ...older("PAID")]));
+
+  expect(titles()).toEqual([]);
+  expect(screen.getByRole("button", { name: /^Available/ })).toHaveTextContent(
+    "Available0",
+  );
+});
+
 it("a failed fetch says so and Try again loads the page", async () => {
   const rows = account(230, 0);
   const fetchMock = historyRoute(rows, 1);
