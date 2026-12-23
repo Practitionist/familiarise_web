@@ -288,7 +288,7 @@ describe("Turnstile on POST /api/contact", () => {
   it("refuses on a deployed build when either key is unset, whatever its environment label", async () => {
     delete process.env.TURNSTILE_SECRET_KEY;
     delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
-    const nodeEnv = jest.replaceProperty(process.env, "NODE_ENV", "production");
+    vi.stubEnv("NODE_ENV", "production");
     try {
       const res = await post(grievance);
       expect(res.status).toBe(503);
@@ -297,7 +297,7 @@ describe("Turnstile on POST /api/contact", () => {
       });
       expectNothingWritten();
     } finally {
-      nodeEnv.restore();
+      vi.unstubAllEnvs();
     }
   });
 

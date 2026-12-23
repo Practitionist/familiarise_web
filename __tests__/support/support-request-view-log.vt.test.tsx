@@ -201,7 +201,7 @@ describe("a resolved request", () => {
     const call = (global.fetch as Mock).mock.calls.find(
       ([url]) => url === "/api/support/cases/case-1/messages",
     );
-    expect(JSON.parse(call[1].body)).toMatchObject({
+    expect(JSON.parse(call?.[1].body)).toMatchObject({
       body: "This didn't fix my problem.",
       reopen: true,
     });

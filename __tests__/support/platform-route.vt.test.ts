@@ -13,6 +13,7 @@
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   __esModule: true,
   captureException: vi.fn(),
   captureMessage: vi.fn(),

@@ -36,7 +36,6 @@ vi.mock("../../lib/prisma", () => {
 });
 
 import { NextRequest } from "next/server";
-import prisma from "../../lib/prisma";
 import { evidenceRecipients } from "../../lib/support/case-actions";
 import { GET } from "../../app/api/support/evidence/[requestId]/route";
 

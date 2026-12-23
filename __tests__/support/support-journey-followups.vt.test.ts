@@ -1,6 +1,7 @@
 /** @vitest-environment node */
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   captureException: vi.fn(),
   captureMessage: vi.fn(),
 }));

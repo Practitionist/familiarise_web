@@ -26,7 +26,6 @@ vi.mock("../../lib/prisma", () => {
 });
 
 import { Prisma } from "@prisma/client";
-import prisma from "../../lib/prisma";
 import { purgeExpiredSupportEvidence } from "../../lib/support/evidence-retention";
 
 const db = await vi.hoisted(async () => {

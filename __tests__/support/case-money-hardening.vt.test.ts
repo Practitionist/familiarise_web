@@ -157,7 +157,6 @@ vi.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
-import prisma from "../../lib/prisma";
 import { refundBookingPayment } from "../../lib/payments/operations/booking-refund";
 import {
   executePatchLifecycleTx,

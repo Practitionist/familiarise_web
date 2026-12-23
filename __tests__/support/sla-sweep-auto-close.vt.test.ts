@@ -403,9 +403,9 @@ describe("the auto-close scan", () => {
     expect(result.errors).toEqual([]);
     expect(result.autoCloseHeldOpen).toBe(1);
     expect(
-      db.tx.supportCase.updateMany.mock.calls.map(
-        ([args]: [{ where: { id: string } }]) => args.where.id,
-      ),
+      (
+        db.tx.supportCase.updateMany.mock.calls as [{ where: { id: string } }][]
+      ).map(([args]) => args.where.id),
     ).toEqual(["b", "c"]);
   });
 
@@ -421,9 +421,9 @@ describe("the auto-close scan", () => {
 
     expect(result.autoClosedCount).toBe(2);
     expect(
-      db.tx.supportCase.updateMany.mock.calls.map(
-        ([args]: [{ where: { id: string } }]) => args.where.id,
-      ),
+      (
+        db.tx.supportCase.updateMany.mock.calls as [{ where: { id: string } }][]
+      ).map(([args]) => args.where.id),
     ).toEqual(["a", "b"]);
   });
 });

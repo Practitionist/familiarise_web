@@ -50,6 +50,7 @@ vi.mock("../../lib/support/case-holds", () => ({
   releaseAllCaseHolds: (...args: unknown[]) => mockReleaseHolds(...args),
 }));
 vi.mock("../../lib/support/case-service", () => ({
+  NOT_UNDECIDED_APPEAL: undefined,
   stageCaseResolutionCsatPromptTx: (...args: unknown[]) => mockCsat(...args),
   openRecommendationTx: (...args: unknown[]) => mockOpenRecommendation(...args),
   moneyDoorsRefusal: async () => null,
@@ -86,7 +87,6 @@ vi.mock("../../lib/prisma", () => {
   };
 });
 
-import prisma from "../../lib/prisma";
 import { cascadeResolvedProblems } from "../../lib/support/problem-cascade";
 
 const db = await vi.hoisted(async () => {

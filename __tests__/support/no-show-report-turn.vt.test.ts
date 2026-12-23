@@ -14,11 +14,13 @@ vi.mock("../../lib/prisma", async () => {
     appointment: { findUnique: vi.fn() },
     supportCase: {
       ...supportCase,
-      findUniqueOrThrow: vi.fn(async (args: unknown) => {
-        const hit = await supportCase.findUnique(args);
-        if (!hit) throw new Error("No SupportCase found");
-        return hit;
-      }),
+      findUniqueOrThrow: vi.fn(
+        async (args: Parameters<typeof supportCase.findUnique>[0]) => {
+          const hit = await supportCase.findUnique(args);
+          if (!hit) throw new Error("No SupportCase found");
+          return hit;
+        },
+      ),
     },
     supportCaseMessage: memTable([], "msg"),
     supportCaseEvent: memTable([], "evt"),
@@ -52,7 +54,6 @@ vi.mock("../../lib/support/deflection", () => ({
   recordFlowOutcome: vi.fn(async () => "outcome"),
 }));
 
-import prisma from "../../lib/prisma";
 import { buildSupportContext } from "../../lib/support/context";
 import { createOrReuseSupportCase } from "../../lib/support/case-service";
 import { runSupportTurn } from "../../lib/support/service";

@@ -67,7 +67,6 @@ vi.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
-import prisma from "../../lib/prisma";
 import { stageBell } from "../../lib/novu/stage-bell";
 import {
   executePatchLifecycleTx,

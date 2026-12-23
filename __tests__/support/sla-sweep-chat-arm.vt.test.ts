@@ -223,7 +223,9 @@ it("only notices resolved or closed cases with no live grant left", async () => 
   await sweep();
   const prisma = (await import("../../lib/prisma")).default;
   const noticeScan = (
-    prisma.supportCaseChatAccess.findMany.mock.calls as [{ where: Row }][]
+    (prisma.supportCaseChatAccess.findMany as Mock).mock.calls as [
+      { where: Row },
+    ][]
   ).find(([args]) => "reviewNoticeAt" in args.where);
   expect(noticeScan?.[0].where).toMatchObject({
     endedAt: { not: null },
@@ -271,7 +273,7 @@ describe("channel lock backstop", () => {
     expect(result.boundaries).toBe(1);
     const prisma = (await import("../../lib/prisma")).default;
     const scan = (
-      prisma.supportCaseChatAccess.findMany.mock.calls as [
+      (prisma.supportCaseChatAccess.findMany as Mock).mock.calls as [
         { where: Row; take: number },
       ][]
     ).find(([args]) => scanKey(args.where) === "boundary");

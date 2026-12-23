@@ -64,7 +64,6 @@ vi.mock("../../lib/prisma", () => {
   };
 });
 
-import prisma from "../../lib/prisma";
 import {
   appendSupportCaseTurn,
   createOrReuseSupportCase,

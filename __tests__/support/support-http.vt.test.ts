@@ -27,6 +27,7 @@ import {
 } from "vitest";
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   __esModule: true,
   captureException: vi.fn(),
   captureMessage: vi.fn(),
