@@ -128,10 +128,10 @@ export async function GET(request: NextRequest) {
 
     // Personal-vs-org scope filter (same mechanism as /api/scheduling/appointments:
     // the denormalized Appointment.organizationId, here through the
-    // subscription's wrapper, #1554). #org-appts — an ABSENT param now
+    // mentorship's wrapper, #1554). #org-appts — an ABSENT param now
     // means PERSONAL/B2C (matching resolveOrgScope's default), NOT the old
     // union: the personal dashboards dropped the org switcher and must stay B2C.
-    // A subscription whose wrapper carries no org stamp — including one with
+    // A mentorship whose wrapper carries no org stamp — including one with
     // no wrapper yet — is personal.
     const orgFilter = await bookingListOrgFilter({
       rawOrgScope: searchParams.get("orgScope"),

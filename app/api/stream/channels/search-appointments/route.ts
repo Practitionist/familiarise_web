@@ -437,7 +437,7 @@ export async function GET(request: NextRequest) {
           },
         },
         requestedBy: { select: { user: PARTY_USER_SELECT } },
-        // One wrapper per subscription carries the org tag and every session.
+        // One wrapper per mentorship carries the org tag and every session.
         appointment: { select: { organizationId: true, occurrences } },
       },
       orderBy: newestFirst,

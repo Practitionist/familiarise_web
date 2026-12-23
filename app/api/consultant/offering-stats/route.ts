@@ -1,7 +1,7 @@
 /**
  * GET /api/consultant/offering-stats — per-offering Bookings and Earnings for
- * the owner's Offerings cards and the Earnings "By offering" table (#1527,
- * #1827). Session-derived: an expert only ever reads their own plans.
+ * the owner's Offerings cards and the Earnings "By offering" table.
+ * Session-derived: an expert only ever reads their own plans.
  */
 
 import { NextResponse } from "next/server";

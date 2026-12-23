@@ -624,16 +624,16 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           <p className="text-muted-foreground">
             {selectedPath === "EXPERT" && (
               <>
-                As a <strong>Expert</strong>, you'll be able to create
+                As an <strong>Expert</strong>, you'll be able to create
                 consultation plans, set your availability, and connect with
                 learners who need your expertise.
               </>
             )}
             {selectedPath === "LEARNER" && (
               <>
-                As a <strong>Learner</strong>, you'll be able to browse
-                experts, book sessions, and get personalized guidance from
-                experts in your field.
+                As a <strong>Learner</strong>, you'll be able to browse experts,
+                book sessions, and get personalized guidance from experts in
+                your field.
               </>
             )}
             {selectedPath === "ORGANISATION" && (

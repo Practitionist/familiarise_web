@@ -3,7 +3,7 @@
  *
  * Allows an authorized organization governance actor (`OWNER` or `MAINTAINER`,
  * holding `appointments.allocate.calendarRead`) to allocate calendar slots on
- * behalf of the organization for an org-funded 1:1 consultation or subscription
+ * behalf of the organization for an org-funded 1:1 consultation or mentorship
  * booking that is awaiting scheduling.
  *
  * Security & Integrity Guarantees:

@@ -322,7 +322,7 @@ const extrasSection = (recordingFields: FieldSpec[] = []): SectionSpec => ({
 });
 
 /**
- * #1527 §7.2 — the mentorship trial the API has always accepted
+ * The mentorship trial the API has always accepted
  * (schemas/plans.ts) but no form could set. The price is edited in whole
  * rupees like `price`; the service converts it to paise.
  */

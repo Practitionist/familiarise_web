@@ -154,7 +154,7 @@ export async function GET(request: NextRequest) {
     });
     if (!scopeResolution.ok) return scopeResolution.response;
 
-    // The delivering side splits on the subscription plan's host org, like
+    // The delivering side splits on the mentorship plan's host org, like
     // every request; the learner side on the trial's own org tag.
     const scope = scopeResolution.scope;
     const delivered = (cp: string): Prisma.TrialWhereInput => ({

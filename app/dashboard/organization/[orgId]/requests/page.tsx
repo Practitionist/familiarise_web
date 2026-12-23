@@ -15,7 +15,7 @@ import { RequestsClient } from "./RequestsClient";
  * This page exists because its absence had a cost. Allocation lived only in the
  * expert tree, which fetches the bookings endpoints without an `orgScope`,
  * and those endpoints drop org-funded rows when the param is missing. So an
- * org-sponsored subscription could be paid for and never scheduled: the request
+ * org-sponsored mentorship could be paid for and never scheduled: the request
  * existed and no surface in the product would show it.
  *
  * The ALLOCATION surface is gated on the member holding an expert profile

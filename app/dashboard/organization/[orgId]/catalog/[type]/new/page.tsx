@@ -6,7 +6,7 @@ import { NewOrgOfferingClient } from "./NewOrgOfferingClient";
 
 /**
  * ORG-01 (#1527): the same gate as the Catalog page, and only the kinds the
- * org catalog API accepts. Consultation and subscription plans need a
+ * org catalog API accepts. Consultation and mentorship plans need an
  * expert owner, so `POST …/catalog` refuses them.
  */
 const ORG_OFFERING_TYPES = ["webinar", "class"] as const;

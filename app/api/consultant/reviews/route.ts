@@ -1,6 +1,6 @@
 /**
- * GET /api/consultant/reviews — the signed-in expert's own reviews (#1527
- * Q5, #1300). Session-derived: there is no id to swap, so nobody reads another
+ * GET /api/consultant/reviews — the signed-in expert's own reviews.
+ * Session-derived: there is no id to swap, so nobody reads another
  * expert's inbox. `?cursor=` pages, `?rating=1..5` and `?needsReply=1`
  * filter. Replies go through the existing `/api/user/reviews/[id]/reply`.
  */

@@ -283,7 +283,7 @@ export function chatAffordancesForVm(options: {
  * Scans the anchor AND the group children: a mentorship row anchors on its
  * next actionable child while the proposal may sit on another. The cast is the
  * `sourceId` idiom — `TAppointment` predates the `rescheduleRequests` include
- * the learner reads now carry. #1163
+ * the learner reads now carry.
  */
 function rowProposalTarget(
   vm: AppointmentVM,

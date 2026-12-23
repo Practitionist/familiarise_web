@@ -439,7 +439,7 @@ export async function PUT(
 
 /**
  * Sole-owner archive/restore — an expert stops selling a
- * subscription offering without the org-catalog bulk-archive path.
+ * mentorship offering without the org-catalog bulk-archive path.
  */
 export async function PATCH(
   request: NextRequest,
