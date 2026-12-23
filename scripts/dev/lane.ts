@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { z } from "zod";
 
-import { gitBin } from "../ci/git-bin";
+import { ghBin, gitBin } from "../ci/git-bin";
 
 const LANES_FILE: Record<string, string> = {
   vitest: ".claude/skills/vitest-migration/lanes.json",
@@ -113,7 +113,7 @@ const git = (...args: string[]) =>
   }).trim();
 
 const gh = (...args: string[]) =>
-  execFileSync("gh", ["api", ...args], {
+  execFileSync(ghBin(), ["api", ...args], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -241,9 +241,15 @@ const describe = ({ lane, state, last }: LaneState) =>
     lane.title,
   ].join("\t");
 
+const DOCKER = [
+  "/usr/bin/docker",
+  "/usr/local/bin/docker",
+  "/opt/homebrew/bin/docker",
+].find((p) => existsSync(p));
 const dockerRuns = () =>
-  spawnSync("docker", ["info"], { stdio: "ignore", timeout: 10_000 }).status ===
-  0;
+  DOCKER !== undefined &&
+  spawnSync(DOCKER, ["info"], { stdio: "ignore", timeout: 10_000 }).status ===
+    0;
 
 function next(programme: string, only?: string) {
   const states = readStates(programme);
@@ -314,46 +320,45 @@ function check() {
   console.log(`OK: ${branch} holds ${here.lane}.`);
 }
 
+function filesOfPull(number: number) {
+  const names: string[] = [];
+  for (let page = 1; ; page++) {
+    const batch = z
+      .array(z.object({ filename: z.string() }))
+      .parse(
+        JSON.parse(
+          gh(
+            `repos/{owner}/{repo}/pulls/${number}/files?per_page=100&page=${page}`,
+          ),
+        ),
+      );
+    names.push(...batch.map((f) => f.filename));
+    if (batch.length < 100) return names;
+  }
+}
+
 /** The lane's files on dev, without those another open pull request changes. */
 function files(programme: string, id: string) {
   const lane = readProgramme(programme).lanes.find((l) => l.id === id);
   if (!lane) throw new Error(`No lane ${id}.`);
-  const busy = new Set<string>();
-  for (const pull of pullsSince("open", "")) {
-    // A release into prod names every file, and the lane's own pull request names its own.
-    if (
-      pull.base.ref === "prod" ||
-      pull.head.ref.startsWith(`claude/${programme}-${id}-try`)
-    )
-      continue;
-    for (let page = 1; ; page++) {
-      const names = z
-        .array(z.object({ filename: z.string() }))
-        .parse(
-          JSON.parse(
-            gh(
-              `repos/{owner}/{repo}/pulls/${pull.number}/files?per_page=100&page=${page}`,
-            ),
-          ),
-        );
-      for (const { filename } of names) busy.add(filename);
-      if (names.length < 100) break;
-    }
-  }
+  // A release into prod names every file, and the lane's own pull request names its own.
+  const others = pullsSince("open", "").filter(
+    ({ base, head }) =>
+      base.ref !== "prod" &&
+      !head.ref.startsWith(`claude/${programme}-${id}-try`),
+  );
+  const busy = new Set(others.flatMap((pull) => filesOfPull(pull.number)));
   // Read from dev, so that a lane that is half done still lists the files it started with.
-  const onDev = new Set(
-    git("ls-tree", "-r", "--name-only", "origin/dev").split("\n"),
-  );
+  const onDev = git("ls-tree", "-r", "--name-only", "origin/dev").split("\n");
   const present = [...lane.files, ...lane.decisions].flatMap((f) =>
-    f.endsWith("/")
-      ? [...onDev].filter((file) => file.startsWith(f))
-      : onDev.has(f)
-        ? [f]
-        : [],
+    onDev.filter(
+      (file) => file === f || (f.endsWith("/") && file.startsWith(f)),
+    ),
   );
-  for (const file of present) if (!busy.has(file)) console.log(file);
-  for (const file of present)
+  for (const file of present) {
     if (busy.has(file)) console.error(`left out, an open PR has it: ${file}`);
+    else console.log(file);
+  }
 }
 
 export function boardTable(states: LaneState[]) {
@@ -364,10 +369,10 @@ export function boardTable(states: LaneState[]) {
     "",
     "| Priority | Lane | Work | State | Pull request |",
     "| --- | --- | --- | --- | --- |",
-    ...states.map(
-      ({ lane, state, last }) =>
-        `| ${lane.priority} | \`${lane.id}\` | ${lane.title} | ${state} | ${last?.pr ? `#${last.pr.number}` : ""} |`,
-    ),
+    ...states.map(({ lane, state, last }) => {
+      const pull = last?.pr ? `#${last.pr.number}` : "";
+      return `| ${lane.priority} | \`${lane.id}\` | ${lane.title} | ${state} | ${pull} |`;
+    }),
     BOARD_END,
   ].join("\n");
 }
@@ -386,7 +391,7 @@ function board(programme: string) {
       ? text.slice(0, start) + table + text.slice(end + BOARD_END.length)
       : `${text.trimEnd()}\n\n## Board\n\n${table}\n`;
   execFileSync(
-    "gh",
+    ghBin(),
     [
       "api",
       "-X",
