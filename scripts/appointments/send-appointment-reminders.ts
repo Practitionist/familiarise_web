@@ -14,6 +14,7 @@
  * Schedule: Every 15 minutes
  */
 
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
 import { paidParticipant } from "@/lib/booking/participants";
@@ -179,6 +180,7 @@ function reminderWindowWhere(windowStart: Date, windowEnd: Date) {
     startsAt: { gte: windowStart, lte: windowEnd },
     isTentative: false,
     completionStatus: "SCHEDULED" as const,
+    appointment: NOT_DRAFT_EVENT,
   };
 }
 

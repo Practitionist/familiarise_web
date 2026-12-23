@@ -1,3 +1,4 @@
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import { NextResponse } from "next/server";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
@@ -34,6 +35,7 @@ export async function GET() {
         // A cancelled session is tombstoned, not deleted, so an unfiltered
         // count warns the operator about sessions that will never happen.
         deletedAt: null,
+        appointment: NOT_DRAFT_EVENT,
       },
     }),
     prisma.expertPayout.count({ where: { status: "PENDING" } }),

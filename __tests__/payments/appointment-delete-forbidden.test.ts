@@ -14,7 +14,7 @@
  *
  * The slot rule is repo-wide rather than sweep-only: four more tentative-hold
  * deletes survived outside `scripts/` until they were converted, so the last
- * case below scans every source tree against a two-entry allowlist.
+ * case below scans every source tree against a short allowlist.
  */
 
 import fs from "fs";
@@ -42,16 +42,21 @@ const FORBIDDEN = [
   /\bappointmentOccurrence\.deleteMany\(/,
 ];
 
-// The global slot rule below scans these trees; `lib/` holds the one sanctioned
-// exception, so the allowlist stays honest instead of being decorative.
+// The global slot rule below scans these trees; `lib/` holds the two sanctioned
+// exceptions, so the allowlist stays honest instead of being decorative.
 const SLOT_SCAN_ROOTS = ["scripts", "jobs", "lib", "app", "utils"];
 
 /**
  * The allocator's re-planning delete is the deliberate exception: it deletes
- * the sessions it replaces and never the appointment. Seed and reset scripts wipe a disposable database and are not booking writes.
+ * the sessions it replaces and never the appointment. The editor's release of
+ * a draft is the second: nobody ever booked those sessions (it refuses once
+ * anyone has), and a kept row would push the next plan's session numbers past
+ * it, because `nextOrdinal` counts every row. Seed and reset scripts wipe a
+ * disposable database and are not booking writes.
  */
 const SLOT_DELETE_ALLOWLIST = [
   "lib/booking/allocation/commit/release-tentative.ts",
+  "lib/booking/editor-event-times.ts",
   "prisma/",
   "scripts/db/",
 ];
