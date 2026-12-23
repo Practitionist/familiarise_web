@@ -6,8 +6,11 @@ import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 
 import {
   APPROVED_PLAN,
+  CLASS_HOST,
+  CLASS_LEARNER,
   DECLINED_PLAN,
   EXPERT,
+  FREE_CLASS,
   FREE_PLAN,
   HOURS_EXPERT,
   HOURS_PLAN,
@@ -84,7 +87,7 @@ async function verifiedExpert(
   }: { windows?: typeof EVERY_DAY; bookingMode?: BookingMode } = {},
 ) {
   const user = await person(db, who, passwordHash);
-  await db.expertProfile.create({
+  return db.expertProfile.create({
     data: {
       userId: user.id,
       domainId,
@@ -102,13 +105,56 @@ async function verifiedExpert(
   });
 }
 
+/** A published class with every session placed, a week apart from next week at 18:00 in India. */
+async function freeClass(
+  db: PrismaClient,
+  host: { id: string; userId: string },
+) {
+  const first = new Date();
+  first.setUTCHours(12, 30, 0, 0);
+  const hourMs = 60 * 60 * 1000;
+  const sessions = Array.from({ length: FREE_CLASS.totalSessions }, (_, i) => {
+    const startsAt = new Date(first.getTime() + (i + 1) * 7 * 24 * hourMs);
+    return {
+      ordinal: i + 1,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + hourMs),
+      expertProfileId: host.id,
+    };
+  });
+  const plan = await db.classPlan.create({
+    data: {
+      ...FREE_CLASS,
+      description: "Practise speaking to a room, a little every week.",
+      expertProfileId: host.id,
+    },
+  });
+  await db.appointment.create({
+    data: {
+      appointmentType: "CLASS",
+      class: {
+        create: {
+          classPlanId: plan.id,
+          schedulingPeriodStartsAt: sessions[0].startsAt,
+          schedulingPeriodEndsAt: sessions[sessions.length - 1].endsAt,
+        },
+      },
+      occurrences: { create: sessions },
+      participants: {
+        create: { userId: host.userId, role: "EXPERT", status: "CONFIRMED" },
+      },
+    },
+  });
+}
+
 export async function seed(db: PrismaClient): Promise<void> {
   if (!PASSWORD) {
     throw new Error("E2E_PASSWORD is unset: use scripts/dev/e2e-local.sh.");
   }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
 
-  for (const who of [LEARNER, MOVING_LEARNER, REQUESTING_LEARNER]) {
+  const learners = [LEARNER, MOVING_LEARNER, REQUESTING_LEARNER, CLASS_LEARNER];
+  for (const who of learners) {
     const learner = await person(db, who, passwordHash);
     await db.learnerProfile.create({ data: { userId: learner.id } });
   }
@@ -136,5 +182,9 @@ export async function seed(db: PrismaClient): Promise<void> {
     domain.id,
     [APPROVED_PLAN, DECLINED_PLAN],
     { bookingMode: "REQUEST" },
+  );
+  await freeClass(
+    db,
+    await verifiedExpert(db, CLASS_HOST, passwordHash, domain.id, []),
   );
 }

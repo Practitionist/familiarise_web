@@ -76,3 +76,20 @@ export const DECLINED_PLAN = {
   pricePaise: 0,
   durationInHours: 0.5,
 };
+
+export const CLASS_LEARNER = {
+  name: "Cyrus Classmate",
+  email: "cyrus.classmate@e2e.example.invalid",
+};
+
+/** Hosts the free class, and nothing else. */
+export const CLASS_HOST = {
+  name: "Hema Host",
+  email: "hema.host@e2e.example.invalid",
+};
+
+export const FREE_CLASS = {
+  title: "Public speaking circle",
+  pricePaise: 0,
+  totalSessions: 4,
+};
