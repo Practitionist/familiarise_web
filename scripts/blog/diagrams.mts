@@ -18,9 +18,8 @@ import {
   diagramHash,
   diagramTitle,
   mermaidFences,
-  parseBody,
-  readSources,
 } from "../../lib/blog/source";
+import { parseBody, readSources } from "../../lib/content/markdown";
 
 const MERMAID_CLI = "@mermaid-js/mermaid-cli@12.2.0";
 const SYSTEM_CHROMIUM = "/opt/pw-browsers/chromium";
