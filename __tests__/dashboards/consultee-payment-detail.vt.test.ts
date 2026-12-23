@@ -42,9 +42,7 @@ it("binds the charge to the payer and answers null for anyone else's", async () 
     viewerZone: "UTC",
   });
   expect(detail).toBeNull();
-  expect(
-    (prisma.payment.findFirst as Mock).mock.calls[0][0].where,
-  ).toEqual({
+  expect((prisma.payment.findFirst as Mock).mock.calls[0][0].where).toEqual({
     id: "pay-1",
     userId: "user-1",
     user: { learnerProfile: { id: "ce-1" } },

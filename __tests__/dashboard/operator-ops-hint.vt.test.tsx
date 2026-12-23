@@ -64,7 +64,9 @@ vi.mock("../../lib/auth-server", () => ({
 }));
 const mockReadDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/data/appointment-detail", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/data/appointment-detail")>("../../lib/data/appointment-detail")),
+  ...(await vi.importActual<typeof import("../../lib/data/appointment-detail")>(
+    "../../lib/data/appointment-detail",
+  )),
   readAppointmentDetail: (...a: unknown[]) => mockReadDetail(...a),
 }));
 vi.mock("../../lib/prisma", () => ({

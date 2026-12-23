@@ -23,7 +23,11 @@ import {
 
 type Row = Record<string, unknown>;
 vi.mock("@/lib/prisma", async () =>
-  (await vi.importActual<typeof import("../fixtures/detail-page-modules.vt")>("../fixtures/detail-page-modules.vt")).detailPrismaModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/detail-page-modules.vt")>(
+      "../fixtures/detail-page-modules.vt",
+    )
+  ).detailPrismaModule(),
 );
 vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: () => null,
@@ -66,23 +70,25 @@ import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 const DAY = vi.hoisted(() => 86_400_000);
 const HOUR = vi.hoisted(() => 3_600_000);
 
-const session = vi.hoisted(() => (id: string, ordinal: number, startsAt: Date, over: Row) => ({
-  id,
-  appointmentId: "appt-1",
-  ordinal,
-  startsAt,
-  endsAt: new Date(startsAt.getTime() + HOUR),
-  isTentative: false,
-  completionStatus: "SCHEDULED",
-  outcome: null,
-  outcomeConfirmedAt: null,
-  hostCancelledAt: null,
-  voidedAt: null,
-  seatsSettledAt: null,
-  deletedAt: null,
-  meeting: null,
-  ...over,
-}));
+const session = vi.hoisted(
+  () => (id: string, ordinal: number, startsAt: Date, over: Row) => ({
+    id,
+    appointmentId: "appt-1",
+    ordinal,
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + HOUR),
+    isTentative: false,
+    completionStatus: "SCHEDULED",
+    outcome: null,
+    outcomeConfirmedAt: null,
+    hostCancelledAt: null,
+    voidedAt: null,
+    seatsSettledAt: null,
+    deletedAt: null,
+    meeting: null,
+    ...over,
+  }),
+);
 
 const delivered = session("occ-held", 1, later(-7 * DAY), {
   completionStatus: "COMPLETED",
@@ -93,7 +99,10 @@ const owed = session("occ-owed", 2, later(2 * DAY), {
   hostCancelledAt: later(-DAY),
 });
 const ahead = session("occ-ahead", 3, later(9 * DAY), {});
-const makeUp = await vi.hoisted(async () => { const { later } = await import("../fixtures/stored-bookings"); return session("occ-make-up", 2, later(5 * DAY), {}); });
+const makeUp = await vi.hoisted(async () => {
+  const { later } = await import("../fixtures/stored-bookings");
+  return session("occ-make-up", 2, later(5 * DAY), {});
+});
 
 function stored(
   occurrences: Row[],

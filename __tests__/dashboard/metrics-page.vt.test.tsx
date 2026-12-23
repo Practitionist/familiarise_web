@@ -112,11 +112,13 @@ const requested = () => mockFetch.mock.calls.map(([url]) => String(url));
 
 function renderPage(body: unknown, search = "") {
   window.history.replaceState(null, "", `/dashboard/admin/metrics${search}`);
-  mockFetch.mockImplementation(async function () { return {
-    ok: true,
-    status: 200,
-    json: async () => body,
-  }; });
+  mockFetch.mockImplementation(async function () {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => body,
+    };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
   render(
     <QueryClientProvider
@@ -313,7 +315,9 @@ it("has none of the removed tiles", async () => {
 
 it("offers a retry when the figures fail to load", async () => {
   window.history.replaceState(null, "", "/dashboard/admin/metrics");
-  mockFetch.mockImplementation(async function () { return { ok: false, status: 500 }; });
+  mockFetch.mockImplementation(async function () {
+    return { ok: false, status: 500 };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
   render(
     <QueryClientProvider

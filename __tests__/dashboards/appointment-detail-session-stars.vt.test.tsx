@@ -52,7 +52,7 @@ vi.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
 }));
 // Every session's extra, as the page supplies it; the real list folds past rows away.
 vi.mock("../../components/appointments/detail/SessionSchedule", async () => {
-  const ReactInMock = (await vi.importActual<typeof import("react")>("react"));
+  const ReactInMock = await vi.importActual<typeof import("react")>("react");
   return {
     SessionSchedule: (props: {
       occurrences: { occurrenceId: string }[];
@@ -72,7 +72,7 @@ vi.mock("../../components/appointments/detail/SessionSchedule", async () => {
   };
 });
 vi.mock("../../components/reviews/SessionRatingRow", async () => {
-  const ReactInMock = (await vi.importActual<typeof import("react")>("react"));
+  const ReactInMock = await vi.importActual<typeof import("react")>("react");
   return {
     SessionRatingRow: (props: { occurrenceId: string }) =>
       ReactInMock.createElement("i", { "data-stars": props.occurrenceId }),

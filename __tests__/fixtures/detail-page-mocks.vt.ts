@@ -10,20 +10,32 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("@tanstack/react-query", async () =>
-  (await vi.importActual<typeof import("./detail-page-modules.vt")>("./detail-page-modules.vt")).detailQueryModule(),
+  (
+    await vi.importActual<typeof import("./detail-page-modules.vt")>(
+      "./detail-page-modules.vt",
+    )
+  ).detailQueryModule(),
 );
 vi.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
   ResourceSnapshot: () => null,
   SessionFiles: () => null,
 }));
 vi.mock("../../lib/auth-client", async () =>
-  (await vi.importActual<typeof import("./detail-page-modules.vt")>("./detail-page-modules.vt")).detailSessionModule(),
+  (
+    await vi.importActual<typeof import("./detail-page-modules.vt")>(
+      "./detail-page-modules.vt",
+    )
+  ).detailSessionModule(),
 );
 vi.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
 vi.mock("../../hooks/useSessionFeedback", async () =>
-  (await vi.importActual<typeof import("./detail-page-modules.vt")>("./detail-page-modules.vt")).noSessionFeedbackModule(),
+  (
+    await vi.importActual<typeof import("./detail-page-modules.vt")>(
+      "./detail-page-modules.vt",
+    )
+  ).noSessionFeedbackModule(),
 );
 vi.mock("../../components/support/AppointmentSupportStatusCard", () => ({
   AppointmentSupportStatusCard: () => null,

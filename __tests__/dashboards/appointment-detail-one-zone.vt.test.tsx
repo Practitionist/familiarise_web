@@ -11,7 +11,11 @@ import { detailWorld } from "../fixtures/detail-page-modules.vt";
 import { expert, learner, plan, wrapper } from "../fixtures/stored-bookings";
 
 vi.mock("@/lib/prisma", async () =>
-  (await vi.importActual<typeof import("../fixtures/detail-page-modules.vt")>("../fixtures/detail-page-modules.vt")).detailPrismaModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/detail-page-modules.vt")>(
+      "../fixtures/detail-page-modules.vt",
+    )
+  ).detailPrismaModule(),
 );
 vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: () => null,
@@ -128,11 +132,11 @@ const rows = () =>
 beforeEach(() => {
   // The browser's zone is pinned before the fake timers wrap Intl.
   const real = Intl.DateTimeFormat.prototype.resolvedOptions;
-  vi
-    .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
-    .mockImplementation(function (this: Intl.DateTimeFormat) {
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(
+    function (this: Intl.DateTimeFormat) {
       return { ...real.call(this), timeZone: "Asia/Kolkata" };
-    });
+    },
+  );
   vi.useFakeTimers({ now: NOW });
 });
 afterEach(() => {

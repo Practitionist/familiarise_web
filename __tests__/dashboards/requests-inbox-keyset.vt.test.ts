@@ -7,7 +7,15 @@
 // separate counts, and ranked windows (every multi-source view) say when
 // they show only part of the view.
 
-import { afterAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

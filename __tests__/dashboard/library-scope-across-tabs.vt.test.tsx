@@ -13,7 +13,8 @@ vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
 vi.mock("next/navigation", async () => {
-  const { useSyncExternalStore } = (await vi.importActual<typeof import("react")>("react"));
+  const { useSyncExternalStore } =
+    await vi.importActual<typeof import("react")>("react");
   return {
     usePathname: () => globalThis.location.pathname,
     useSearchParams: () => {

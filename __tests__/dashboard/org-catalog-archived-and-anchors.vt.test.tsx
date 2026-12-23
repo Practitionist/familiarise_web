@@ -163,10 +163,12 @@ describe("CatalogClient under ?status=archived", () => {
     screen.getByRole("tab", { selected: true }).textContent;
 
   beforeEach(() => {
-    globalThis.fetch = vi.fn(async function () { return {
-      ok: true,
-      json: async () => body,
-    }; }) as unknown as typeof fetch;
+    globalThis.fetch = vi.fn(async function () {
+      return {
+        ok: true,
+        json: async () => body,
+      };
+    }) as unknown as typeof fetch;
   });
 
   it("opens the Classes tab when only classes are archived", async () => {
@@ -185,15 +187,17 @@ describe("CatalogClient under ?status=archived", () => {
 
   it("lists the organisation's own 1:1 plans and restores one by its kind", async () => {
     const plan = { ...row("old-plan", "2026-10-01"), title: "Archived 1:1" };
-    const fetchMock = vi.fn(async function () { return {
-      ok: true,
-      json: async () => ({
-        consultations: [plan],
-        mentorships: [],
-        webinars: [],
-        classes: [],
-      }),
-    }; });
+    const fetchMock = vi.fn(async function () {
+      return {
+        ok: true,
+        json: async () => ({
+          consultations: [plan],
+          mentorships: [],
+          webinars: [],
+          classes: [],
+        }),
+      };
+    });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     mockSearch = new URLSearchParams("status=archived");
     render(

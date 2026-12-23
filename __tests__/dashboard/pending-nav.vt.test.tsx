@@ -13,7 +13,13 @@ vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("next/link", async () => (await vi.importActual<typeof import("../fixtures/still-next-link.vt")>("../fixtures/still-next-link.vt")));
+vi.mock(
+  "next/link",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/still-next-link.vt")>(
+      "../fixtures/still-next-link.vt",
+    ),
+);
 
 import { PendingSwap, usePendingNav } from "@/components/dashboard/PendingNav";
 import { SettingsLayout } from "@/components/dashboard/SettingsLayout";

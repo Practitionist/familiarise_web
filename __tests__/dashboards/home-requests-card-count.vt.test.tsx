@@ -9,20 +9,34 @@
 // The reads reach payout setup, whose clawback notices load the email stack (unloadable in jsdom).
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("@/lib/payments/payouts/clawback-notifications", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt"))
-    .clawbackNoticesModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).clawbackNoticesModule(),
 );
 vi.mock("../../lib/prisma", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt")).inboxPrismaModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).inboxPrismaModule(),
 );
 vi.mock("next/navigation", async () => ({
-  ...(await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt"))
-    .inboxNavigationModule(),
+  ...(
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).inboxNavigationModule(),
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({}),
 }));
 vi.mock("../../lib/auth-client", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt")).signedOutAuthModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).signedOutAuthModule(),
 );
 vi.mock("../../lib/auth/personal-dashboard-access", () => ({
   requirePersonalProfileAccess: async () => ({}),
@@ -119,7 +133,9 @@ beforeEach(() => {
   serveRows([], [paidUnallocatedSubscription]);
   db.orgMembership.findMany.mockResolvedValue([]);
   db.expertProfile = {
-    findUnique: vi.fn(async function () { return { isAcceptingRequests: true }; }),
+    findUnique: vi.fn(async function () {
+      return { isAcceptingRequests: true };
+    }),
   };
   serveRoute();
 });

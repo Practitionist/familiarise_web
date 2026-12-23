@@ -16,7 +16,15 @@
  * helpers over the result, which is what the component does.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import { matchesWhere, type Where } from "../fixtures/mem-db.vt";
 import { GET } from "../../app/api/dashboard/consultant/[consultantId]/planner/route";
 import prisma from "@/lib/prisma";

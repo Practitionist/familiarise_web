@@ -89,13 +89,18 @@ beforeEach(() => {
   mockSurfaces.clear();
   mockSurfaces.add("classSeries.support").add("classSeries.money");
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async function (_input: string, init?: RequestInit) { return {
-    ok: true,
-    json: async () =>
-      init?.method
-        ? { result: { scanned: 1, stamped: 1, refunded: 4 } }
-        : series,
-  }; });
+  fetchMock.mockImplementation(async function (
+    _input: string,
+    init?: RequestInit,
+  ) {
+    return {
+      ok: true,
+      json: async () =>
+        init?.method
+          ? { result: { scanned: 1, stamped: 1, refunded: 4 } }
+          : series,
+    };
+  });
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 

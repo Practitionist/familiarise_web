@@ -3,7 +3,15 @@
  * writes `?chip=`, All clears it, and hovering an option prefetches its list.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import "../fixtures/requests-inbox-render-world.vt";
 import { act, fireEvent, screen } from "@testing-library/react";
 
@@ -26,11 +34,13 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async function () { return {
-    ok: true,
-    status: 200,
-    json: async () => payload,
-  }; });
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => payload,
+    };
+  });
   globalThis.fetch = fetchMock;
   window.history.replaceState(null, "", "/?type=consultation");
 });

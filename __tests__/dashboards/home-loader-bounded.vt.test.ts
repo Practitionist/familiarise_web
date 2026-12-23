@@ -6,7 +6,15 @@
 // most poolLimit() reads in flight (1 on a one-connection pool), and draws
 // "this month" on the consultant's own clock.
 
-import { afterAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -177,8 +185,7 @@ describe("consultant Home loader", () => {
   it("counts this month's sessions from the 1st in the consultant's zone", async () => {
     const payload = await getConsultantDashboard("cp-1", NOW);
     const monthCall = m.appointmentOccurrence.count.mock.calls.find(
-      ([args]: [{ where: { startsAt?: { gte: Date } } }]) =>
-        args.where.startsAt,
+      ([args]) => args.where.startsAt,
     );
     expect(monthCall?.[0].where.startsAt.gte).toEqual(
       new Date("2026-10-31T18:30:00Z"),

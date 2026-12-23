@@ -5,23 +5,44 @@
  */
 import { vi } from "vitest";
 vi.mock("@/lib/payments/payouts/clawback-notifications", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt"))
-    .clawbackNoticesModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).clawbackNoticesModule(),
 );
 vi.mock("../../lib/prisma", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt")).inboxPrismaModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).inboxPrismaModule(),
 );
 vi.mock("next/navigation", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt"))
-    .inboxNavigationModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).inboxNavigationModule(),
 );
 vi.mock("../../lib/auth-client", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt")).signedOutAuthModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).signedOutAuthModule(),
 );
 vi.mock("../../lib/time/use-viewer-zone", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt"))
-    .kolkataViewerZoneModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).kolkataViewerZoneModule(),
 );
 vi.mock("../../components/ui/use-toast", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt")).toastModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).toastModule(),
 );

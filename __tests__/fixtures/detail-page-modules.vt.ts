@@ -1,6 +1,6 @@
 /**
  * Module stand-ins for rendering the appointment detail page from a stored
- * row, each used as a `jest.mock` factory through `jest.requireActual`. The
+ * row, each used as a `vi.mock` factory through `vi.importActual`. The
  * test sets {@link detailWorld} before it reads and renders.
  */
 
@@ -15,8 +15,10 @@ export const detailWorld: { stored: Row; detail: unknown; viewerId: string } = {
 };
 
 /** `lib/prisma`: the detail query's one read, projected through its select. */
-async export function detailPrismaModule(): object {
-  const { projectRow } = (await vi.importActual<typeof import("./prisma-projection")>("./prisma-projection")) as {
+export async function detailPrismaModule(): Promise<object> {
+  const { projectRow } = (await vi.importActual<
+    typeof import("./prisma-projection")
+  >("./prisma-projection")) as {
     projectRow: (row: Row, args: Row) => unknown;
   };
   const findUnique = (args: Row) =>

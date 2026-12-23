@@ -12,7 +12,13 @@ const mockPrefetch = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ prefetch: mockPrefetch }),
 }));
-vi.mock("next/link", async () => (await vi.importActual<typeof import("../fixtures/still-next-link.vt")>("../fixtures/still-next-link.vt")));
+vi.mock(
+  "next/link",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/still-next-link.vt")>(
+      "../fixtures/still-next-link.vt",
+    ),
+);
 vi.mock("@/components/dashboard/DashboardShellParts", () => ({
   HELP_CENTER_HREF: "/help",
   HeaderCta: () => null,

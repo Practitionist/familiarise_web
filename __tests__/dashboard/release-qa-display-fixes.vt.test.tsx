@@ -171,7 +171,11 @@ describe("organisation catalog experts", () => {
 
 describe("Delivered by picker", () => {
   it("labels an unverified expert and will not let it be picked", async () => {
-    const { CatalogClient } = (await vi.importActual<typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")>("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
+    const { CatalogClient } = (await vi.importActual<
+      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
+    >(
+      "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
+    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
     window.HTMLElement.prototype.hasPointerCapture = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
     mockFetch("VERIFIED");
@@ -200,7 +204,11 @@ describe("Delivered by picker", () => {
   });
 
   it("drops the creation links when the picked expert is no longer verified", async () => {
-    const { CatalogClient } = (await vi.importActual<typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")>("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
+    const { CatalogClient } = (await vi.importActual<
+      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
+    >(
+      "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
+    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
     mockFetch("VERIFIED");
     const page = (isVerified: boolean) => (
       <QueryClientProvider client={client()}>
@@ -224,7 +232,11 @@ describe("Delivered by picker", () => {
   });
 
   it("does not preselect a lone unverified expert", async () => {
-    const { CatalogClient } = (await vi.importActual<typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")>("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
+    const { CatalogClient } = (await vi.importActual<
+      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
+    >(
+      "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
+    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
     mockFetch("VERIFIED");
     render(
       <QueryClientProvider client={client()}>

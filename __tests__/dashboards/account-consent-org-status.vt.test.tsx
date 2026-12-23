@@ -8,7 +8,15 @@
  * a deactivated one (the consent route answers 403) is named in one line.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 vi.mock("../../hooks/use-toast", () => {
   const toast = vi.fn();
   return { __esModule: true, useToast: () => ({ toast }) };

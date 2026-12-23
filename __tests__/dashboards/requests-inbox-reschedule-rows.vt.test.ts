@@ -8,12 +8,19 @@
 // The inbox reaches payout setup, whose clawback notices load the email stack (unloadable in jsdom).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/payments/payouts/clawback-notifications", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt"))
-    .clawbackNoticesModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).clawbackNoticesModule(),
 );
 
 vi.mock("../../lib/prisma", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt")).inboxPrismaModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).inboxPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";

@@ -13,8 +13,16 @@
  * blanking the section.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-vi.mock("@sentry/core", async () => (await import("@sentry/nextjs")));
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 vi.mock("@sentry/nextjs", () => ({
   captureException: vi.fn(),
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -130,11 +138,13 @@ import {
 const captureException = Sentry.captureException as Mock;
 
 // The stable toast fn from the mock (no hook call — rules-of-hooks).
-const { toast } = await vi.hoisted(async () => (
-  (await import("../../hooks/use-toast")) as {
-    useToast: () => { toast: Mock };
-  }
-).useToast());
+const { toast } = await vi.hoisted(async () =>
+  (
+    (await import("../../hooks/use-toast")) as unknown as {
+      useToast: () => { toast: Mock };
+    }
+  ).useToast(),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -293,9 +303,7 @@ describe("SessionsSection load states (#1856)", () => {
     expect(text()).toContain("We couldn't load your sessions.");
     expect(text()).toContain("Retry");
 
-    (global.fetch as Mock).mockResolvedValue(
-      okList([session("s1", true)]),
-    );
+    (global.fetch as Mock).mockResolvedValue(okList([session("s1", true)]));
     const retry = Array.from(container.querySelectorAll("button")).find(
       (b) => b.textContent === "Retry",
     );
@@ -354,7 +362,10 @@ describe("SessionsSection load states (#1856)", () => {
     });
     await flush();
 
-    const { signOutEverywhere } = (await import("../../lib/auth/sign-out")) as unknown as { signOutEverywhere: Mock };
+    const { signOutEverywhere } =
+      (await import("../../lib/auth/sign-out")) as unknown as {
+        signOutEverywhere: Mock;
+      };
     expect(signOutEverywhere).toHaveBeenCalledWith(
       "/auth/signin?callbackUrl=%2Fdashboard%2Faccount",
     );
@@ -393,9 +404,10 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("password change revokes other sessions in the same request", async () => {
-    const { authClient } = (await import("../../lib/auth-client")) as unknown as {
-      authClient: { changePassword: Mock };
-    };
+    const { authClient } =
+      (await import("../../lib/auth-client")) as unknown as {
+        authClient: { changePassword: Mock };
+      };
     authClient.changePassword.mockResolvedValue({});
 
     async function submitPasswordForm(): Promise<void> {
@@ -538,7 +550,10 @@ describe("SessionsSection load states (#1856)", () => {
     });
     await flush();
     expect(revokeCalls()).toHaveLength(1);
-    const { signOutEverywhere } = (await import("../../lib/auth/sign-out")) as unknown as { signOutEverywhere: Mock };
+    const { signOutEverywhere } =
+      (await import("../../lib/auth/sign-out")) as unknown as {
+        signOutEverywhere: Mock;
+      };
     expect(signOutEverywhere).not.toHaveBeenCalled();
   });
 });

@@ -8,7 +8,11 @@
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/prisma", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt")).inboxPrismaModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).inboxPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";

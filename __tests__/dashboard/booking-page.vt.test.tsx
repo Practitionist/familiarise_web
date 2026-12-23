@@ -43,12 +43,9 @@ vi.mock(
     }),
   }),
 );
-vi.mock(
-  "@/components/dashboard/backoffice/money/BookingDocumentsOps",
-  () => ({
-    BookingDocumentsOps: () => <div>booking documents</div>,
-  }),
-);
+vi.mock("@/components/dashboard/backoffice/money/BookingDocumentsOps", () => ({
+  BookingDocumentsOps: () => <div>booking documents</div>,
+}));
 
 import { BookingPage } from "@/components/dashboard/backoffice/appointments/BookingPage";
 import {
@@ -396,15 +393,17 @@ it("words the two settlement answers from the route's own figures", () => {
 });
 
 it("a class booking links to its series page and keeps the series actions off this page", async () => {
-  fetchMock.mockImplementation(async function () { return {
-    ok: true,
-    json: async () => ({
-      ...opsView,
-      type: "CLASS",
-      classId: "class-9",
-      mentorshipId: null,
-    }),
-  }; });
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      json: async () => ({
+        ...opsView,
+        type: "CLASS",
+        classId: "class-9",
+        mentorshipId: null,
+      }),
+    };
+  });
   renderPage({ ...booking, type: "class", seriesId: "class-9" });
   await screen.findByText(/#1 ·/);
   expect(

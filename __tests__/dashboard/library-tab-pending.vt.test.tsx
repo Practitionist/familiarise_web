@@ -10,7 +10,13 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("next/link", async () => (await vi.importActual<typeof import("../fixtures/still-next-link.vt")>("../fixtures/still-next-link.vt")));
+vi.mock(
+  "next/link",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/still-next-link.vt")>(
+      "../fixtures/still-next-link.vt",
+    ),
+);
 
 import { LibraryTabNav } from "@/components/dashboard/library/LibraryTabNav";
 

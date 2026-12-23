@@ -386,11 +386,13 @@ it("hides the decision queue from a viewer who may not read it", async () => {
 });
 
 it("a failed read shows a retry in the table and no toast", async () => {
-  fetchMock.mockImplementation(async function () { return {
-    ok: false,
-    status: 500,
-    json: async () => ({ error: "Failed to fetch appointments" }),
-  }; });
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: false,
+      status: 500,
+      json: async () => ({ error: "Failed to fetch appointments" }),
+    };
+  });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   renderPage("/dashboard/staff/appointments?tab=all");
   expect(

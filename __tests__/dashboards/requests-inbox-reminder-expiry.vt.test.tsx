@@ -5,7 +5,10 @@
  */
 
 import { afterEach, expect, it, vi } from "vitest";
-const mockConsultation = vi.hoisted(() => ({ findMany: vi.fn(), count: vi.fn() }));
+const mockConsultation = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  count: vi.fn(),
+}));
 // The inbox reaches payout setup, whose clawback notices load the email stack (unloadable in jsdom).
 vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
   stageClawbackNotice: vi.fn(),

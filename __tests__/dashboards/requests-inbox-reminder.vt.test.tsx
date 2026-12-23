@@ -1,8 +1,14 @@
 /** @vitest-environment node */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mockConsultation = vi.hoisted(() => ({ findMany: vi.fn(), count: vi.fn() }));
-const mockSubscription = vi.hoisted(() => ({ findMany: vi.fn(), count: vi.fn() }));
+const mockConsultation = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  count: vi.fn(),
+}));
+const mockSubscription = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  count: vi.fn(),
+}));
 const mockTrial = vi.hoisted(() => ({ findMany: vi.fn(), count: vi.fn() }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,

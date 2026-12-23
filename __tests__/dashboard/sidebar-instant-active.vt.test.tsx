@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("next/link", async () => {
-  const ReactActual = (await vi.importActual<typeof import("react")>("react"));
+  const ReactActual = await vi.importActual<typeof import("react")>("react");
   const PendingContext = ReactActual.createContext(false);
   const Link = ({
     href,

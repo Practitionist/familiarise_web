@@ -11,7 +11,11 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", async () =>
-  (await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>("../fixtures/requests-inbox-mocks.vt")).inboxPrismaModule(),
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks.vt")>(
+      "../fixtures/requests-inbox-mocks.vt",
+    )
+  ).inboxPrismaModule(),
 );
 
 import * as React from "react";

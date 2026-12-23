@@ -94,13 +94,15 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   // The Activity tab also reads its "When you get paid" schedule.
-  global.fetch = vi.fn(async function (url: string) { return {
-    ok: true,
-    json: async () =>
-      url.startsWith("/api/consultant/earnings/schedule")
-        ? { rows: [], livePayoutsEnabled: false }
-        : response,
-  }; }) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function (url: string) {
+    return {
+      ok: true,
+      json: async () =>
+        url.startsWith("/api/consultant/earnings/schedule")
+          ? { rows: [], livePayoutsEnabled: false }
+          : response,
+    };
+  }) as unknown as typeof fetch;
 });
 
 afterEach(() => {

@@ -14,7 +14,9 @@ import type { UserProfileIds } from "@/types/user";
 import type { publicProfileUserSelect } from "../../lib/data/consultant-public";
 import type { TConsulteeProfile } from "../../types/consultee";
 
-const mockHomeTab = vi.hoisted(() => vi.fn((_props: Record<string, unknown>) => null));
+const mockHomeTab = vi.hoisted(() =>
+  vi.fn((_props: Record<string, unknown>) => null),
+);
 vi.mock(
   "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab",
   () => ({
@@ -22,7 +24,9 @@ vi.mock(
     default: (props: Record<string, unknown>) => mockHomeTab(props),
   }),
 );
-let mockPathname = vi.hoisted(() => "/dashboard/consultee/cp_learner/settings/profile");
+let mockPathname = vi.hoisted(
+  () => "/dashboard/consultee/cp_learner/settings/profile",
+);
 const mockSessionUser = vi.hoisted(() => ({
   id: "u_operator",
   name: "Natalie Brown",

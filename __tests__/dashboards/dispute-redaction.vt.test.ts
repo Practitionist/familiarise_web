@@ -22,9 +22,11 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     dispute: {
       findMany: vi.fn(async () => []),
-      findUnique: vi.fn(async function () { return {
-        id: "0193a8b2-0000-7000-8000-0000000000d1",
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "0193a8b2-0000-7000-8000-0000000000d1",
+        };
+      }),
       count: vi.fn(async () => 0),
     },
   },
@@ -74,8 +76,7 @@ describe("dispute views by role", () => {
         }),
       },
     );
-    const { select } = (prisma.dispute.findUnique as Mock).mock
-      .calls[0][0];
+    const { select } = (prisma.dispute.findUnique as Mock).mock.calls[0][0];
     expect(select).not.toHaveProperty("evidence");
     expect(select).not.toHaveProperty("internalNotes");
     expect(select.evidenceSubmittedAt).toBe(true);
@@ -92,8 +93,7 @@ describe("dispute views by role", () => {
         }),
       },
     );
-    const { select } = (prisma.dispute.findUnique as Mock).mock
-      .calls[0][0];
+    const { select } = (prisma.dispute.findUnique as Mock).mock.calls[0][0];
     expect(select.evidence).toBe(true);
     expect(select).not.toHaveProperty("internalNotes");
     expect(select.payment.select.user.select.email).toBe(true);

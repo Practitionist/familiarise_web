@@ -5,7 +5,16 @@
  * moved on (allocated elsewhere, no longer pending) closes and refreshes.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/requests-inbox-render-world.vt";
 
 vi.mock("../../lib/scheduling/allocationService", () => ({
@@ -44,19 +53,27 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
   vi.clearAllMocks();
-  globalThis.fetch = vi.fn(async function () { return {
-    ok: true,
-    status: 200,
-    json: async () => payload,
-  }; }) as unknown as typeof fetch;
-  validateSlots.mockImplementation(async function (_type, _id, slots: unknown[]) { return {
-    success: true,
-    data: {
-      conflicts: [],
-      outsideAvailability: [],
-      validSlots: slots,
-    },
-  }; });
+  globalThis.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => payload,
+    };
+  }) as unknown as typeof fetch;
+  validateSlots.mockImplementation(async function (
+    _type,
+    _id,
+    slots: unknown[],
+  ) {
+    return {
+      success: true,
+      data: {
+        conflicts: [],
+        outsideAvailability: [],
+        validSlots: slots,
+      },
+    };
+  });
 });
 
 afterEach(() => {

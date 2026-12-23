@@ -409,12 +409,16 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
       user: { name: "Asha", email: "a@x.in" },
       payoutAccounts: [],
     });
-    (prisma.payoutAccount.create as Mock).mockImplementation(
-      async function ({ data }: { data: Record<string, unknown> }) { return {
+    (prisma.payoutAccount.create as Mock).mockImplementation(async function ({
+      data,
+    }: {
+      data: Record<string, unknown>;
+    }) {
+      return {
         id: "pa-new",
         ...data,
-      }; },
-    );
+      };
+    });
 
     const outcome = await settleReversePennyDrop(CP, "fav_1");
     expect(outcome.status).toBe("verified");
