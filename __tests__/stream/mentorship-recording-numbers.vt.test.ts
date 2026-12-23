@@ -115,7 +115,12 @@ const viewOf = (kind: "mentorship" | "class") => {
 it("numbers a mentorship's recordings as its schedule does, and keeps the stored number for links", () => {
   const { slots } = viewOf("mentorship");
   const schedule = buildScheduleModel(
-    SESSIONS.filter((s) => s.completionStatus !== "CANCELLED"),
+    SESSIONS.filter((s) => s.completionStatus !== "CANCELLED").map((s) => ({
+      key: s.id,
+      startsAt: s.startsAt,
+      endsAt: s.endsAt,
+      ordinal: s.ordinal,
+    })),
     "UTC",
   ).sessions;
   for (const { session: s, number } of schedule) {
