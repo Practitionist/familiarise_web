@@ -4,6 +4,7 @@
  * the rate limit are doubles, and the exports are what a suite asserts on.
  */
 import { vi, type Mock } from "vitest";
+import { NextResponse } from "next/server";
 const mockSession: {
   user: {
     id: string;
@@ -78,10 +79,8 @@ vi.mock("../../lib/booking/expiry-notices", () => ({
 vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: mockSession }),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
-  forbiddenResponse: async (message: string) =>
-    new (
-      await vi.importActual<typeof import("next/server")>("next/server")
-    ).NextResponse(JSON.stringify({ error: message }), { status: 403 }),
+  forbiddenResponse: (message: string) =>
+    new NextResponse(JSON.stringify({ error: message }), { status: 403 }),
 }));
 vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
