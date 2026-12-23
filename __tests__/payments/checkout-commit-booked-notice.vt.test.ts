@@ -33,6 +33,7 @@ vi.mock("../../lib/novu", () => ({
   notifyAppointmentBooked: (...a: unknown[]) => mockRing(...a),
 }));
 vi.mock("../../lib/email/preferences", () => ({
+  EMAIL_PREFERENCE_SELECT: undefined,
   loadEmailRecipients: async (userIds: string[]) =>
     userIds.map((userId) => ({
       userId,

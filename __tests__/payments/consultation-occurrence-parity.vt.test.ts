@@ -128,6 +128,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   reverseEarningsForPayment: vi.fn(),
 }));
 vi.mock("../../lib/email", () => ({
+  renderPaymentSuccessEmail: undefined,
   __esModule: true,
   sendPaymentSuccessEmail: vi.fn(),
   sendPaymentFailedEmail: vi.fn(),

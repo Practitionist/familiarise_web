@@ -198,6 +198,7 @@ vi.mock("../../lib/events/capacity", () => ({
   }),
 }));
 vi.mock("../../lib/payments/tax/tax-engine", () => ({
+  CONSUMER_TAX_COUNTRY: undefined,
   __esModule: true,
   determineTax: vi.fn(function () {
     return { taxAmount: 0 };
@@ -277,6 +278,8 @@ vi.mock("../../lib/compliance/dpdp", () => ({
   checkConsent: vi.fn(async () => true),
 }));
 vi.mock("../../lib/feature-flags", () => ({
+  ENABLE_SAVED_CARDS: undefined,
+  ENABLE_HOST_ORGS: undefined,
   __esModule: true,
   ENABLE_DUNNING_SUSPEND: false,
 }));

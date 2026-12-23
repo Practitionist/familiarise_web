@@ -11,6 +11,8 @@
 
 import { beforeEach, expect, it, vi, type Mock } from "vitest";
 vi.mock("@sentry/nextjs", () => ({
+  logger: undefined,
+  metrics: undefined,
   __esModule: true,
   captureException: vi.fn(),
   captureMessage: vi.fn(),
@@ -49,6 +51,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 vi.mock("../../lib/payments/payouts", () => ({
+  planEarningsForPayment: undefined,
   createEarningsFromPayment: vi.fn(),
 }));
 vi.mock("../../lib/payments/operations/refund", () => ({

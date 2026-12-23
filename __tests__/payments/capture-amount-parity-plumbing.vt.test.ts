@@ -136,6 +136,7 @@ vi.mock("../../lib/payments/webhooks/capture-rail", async () => ({
 }));
 
 vi.mock("../../lib/payments/payouts", () => ({
+  planEarningsForPayment: undefined,
   createEarningsFromPayment: (...a: unknown[]) =>
     mockParityState.createEarningsFromPayment(...a),
 }));
