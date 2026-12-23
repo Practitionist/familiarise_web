@@ -3,16 +3,6 @@
 import { isBeyondBookingHorizon, leadLabel } from "@/lib/booking/lead-time";
 import type { GridLead } from "@/lib/scheduling/allocationService";
 import { captureClientException } from "@/lib/observability/client-capture";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -171,6 +161,7 @@ import {
   SchedulingContextBar,
   type ContextChip,
 } from "@/components/scheduling/SchedulingContextBar";
+import { PartialOfferDialog } from "./PartialOfferDialog";
 import {
   SessionTray,
   type TrayAttention,
@@ -521,6 +512,8 @@ export interface UnifiedCalendarProps {
   /** The client's requested times, outlined on the allocate grid. */
   requestedSlots?: { startsAt: Date | string; endsAt?: Date | string | null }[];
   className?: string;
+  /** The page scrolls, not the grid: the rows run at full height under a pinned header. */
+  pageScroll?: boolean;
   /** Selectable window; cells outside paint "Outside this booking's dates". */
   allowedStart?: Date;
   allowedEnd?: Date;
@@ -652,6 +645,7 @@ export function UnifiedCalendar({
   lead,
   requestedSlots,
   className = "",
+  pageScroll = false,
   allowedStart,
   allowedEnd,
   totalSessions,
@@ -959,16 +953,6 @@ export function UnifiedCalendar({
     slotLimits,
     canAddSlot,
   } = useEventSlotAllocation(allocationOptions);
-
-  // The dialog animates out after `partialOffer` clears; keep the last one
-  // for its text without writing a ref during render.
-  const [shownOffer, setShownOffer] = useState(partialOffer);
-  useEffect(() => {
-    if (partialOffer) setShownOffer(partialOffer);
-  }, [partialOffer]);
-  const offer = partialOffer ?? shownOffer;
-  const offerShortfall =
-    (offer?.requiredSessions ?? 0) - (offer?.placeableSessions ?? 0);
 
   const eventStarts = useMemo(() => startsOf(eventSlots), [eventSlots]);
   const holdStarts = useMemo(
@@ -1379,11 +1363,15 @@ export function UnifiedCalendar({
     const row = cell?.closest("[data-row]");
     if (!(row instanceof HTMLElement)) return;
     pendingSelectionScrollRef.current = null;
+    if (pageScroll) {
+      row.scrollIntoView({ block: "center" });
+      return;
+    }
     weekGridEl.scrollTop +=
       row.getBoundingClientRect().top -
       weekGridEl.getBoundingClientRect().top -
       row.getBoundingClientRect().height * FOCUS_LEAD_ROWS;
-  }, [weekGridEl, weekDates, tracks, selectedSlots]);
+  }, [weekGridEl, weekDates, tracks, selectedSlots, pageScroll]);
 
   // A jump from the tray: the session's row goes under the header and its cell
   // takes focus, once the week grid is drawn.
@@ -1396,6 +1384,11 @@ export function UnifiedCalendar({
     );
     const row = cell?.closest("[data-row]");
     if (!cell || !(row instanceof HTMLElement)) return;
+    if (pageScroll) {
+      row.scrollIntoView({ block: "center" });
+      cell.focus({ preventScroll: true });
+      return;
+    }
     const header = weekGridEl.querySelector("[role='row']");
     const headerPx =
       header instanceof HTMLElement ? header.getBoundingClientRect().height : 0;
@@ -1406,11 +1399,12 @@ export function UnifiedCalendar({
       headerPx -
       rowBox.height;
     cell.focus({ preventScroll: true });
-  }, [jumpTo, view, weekGridEl]);
+  }, [jumpTo, view, weekGridEl, pageScroll]);
 
   // Where to look on open, once; a user who already scrolled keeps their place.
+  // A page that scrolls as one opens at its top, on the first step.
   useEffect(() => {
-    if (!focus || focusAppliedRef.current || !weekGridEl) return;
+    if (pageScroll || !focus || focusAppliedRef.current || !weekGridEl) return;
     if (!weekGridEl.querySelector("[data-row]")) return;
     if (weekGridEl.scrollTop > 0) {
       focusAppliedRef.current = true;
@@ -1432,7 +1426,15 @@ export function UnifiedCalendar({
     focusAppliedRef.current = true;
     weekGridEl.scrollTop +=
       row.getBoundingClientRect().top - weekGridEl.getBoundingClientRect().top;
-  }, [focus, weekGridEl, availableSlots, tracks, gridZone, rowModel]);
+  }, [
+    pageScroll,
+    focus,
+    weekGridEl,
+    availableSlots,
+    tracks,
+    gridZone,
+    rowModel,
+  ]);
 
   /**
    * A free atom, or one of this booking's own upcoming ones: a session may
@@ -2446,6 +2448,7 @@ export function UnifiedCalendar({
                 onFocusChange={setGridFocus}
                 onPageWeek={pageWeek}
                 gridRef={setWeekGridEl}
+                pageScroll={pageScroll}
                 label="Available half-hour times"
               />
             </div>
@@ -2462,6 +2465,7 @@ export function UnifiedCalendar({
 
         {showTray && (
           <SessionTray
+            pageScroll={pageScroll}
             heading={
               selectedSlots.length === 0 ? (
                 footerText
@@ -2590,62 +2594,19 @@ export function UnifiedCalendar({
         )}
       </div>
 
-      <AlertDialog
-        open={!!partialOffer}
-        onOpenChange={(open) => {
-          if (!open) dismissPartialOffer();
+      <PartialOfferDialog
+        offer={partialOffer}
+        eventType={eventType}
+        busy={isAllocating}
+        onDismiss={dismissPartialOffer}
+        onConfirm={(offer) => {
+          if (offer.mode === "manual") {
+            void manualAllocate({ allowPartial: true });
+          } else {
+            void autoAllocate(availableSlots, { allowPartial: true });
+          }
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Only {offer?.placeableSessions} of {offer?.requiredSessions}{" "}
-              sessions fit
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {offer?.mode === "manual"
-                ? "You picked times for "
-                : "Your published availability in this period can hold "}
-              {eventType === "class" ? (
-                <>
-                  {offer?.placeableSessions} of the {offer?.requiredSessions}{" "}
-                  sessions still to schedule. Schedule{" "}
-                  {offer?.placeableSessions} now and add the other{" "}
-                  {offerShortfall} later from Timings. The class cannot be sold
-                  until every session is scheduled.
-                </>
-              ) : (
-                <>
-                  {offer?.placeableSessions} session
-                  {offer?.placeableSessions === 1 ? "" : "s"}. Schedule those
-                  now and leave the remaining {offerShortfall} pending? The
-                  client is told how many are booked, and you can schedule the
-                  rest later.
-                </>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isAllocating}>
-              Not now
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isAllocating}
-              onClick={(event) => {
-                // Stays under the hook's control so the retry reports into it.
-                event.preventDefault();
-                if (offer?.mode === "manual") {
-                  void manualAllocate({ allowPartial: true });
-                } else {
-                  void autoAllocate(availableSlots, { allowPartial: true });
-                }
-              }}
-            >
-              Schedule {offer?.placeableSessions} now
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </div>
   );
 }
