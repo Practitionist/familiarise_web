@@ -4,8 +4,6 @@ import Link from "next/link";
 import { ArticleMeta } from "@/components/blog/ArticleMeta";
 import { visibleArticles } from "@/lib/blog/loader";
 
-export const dynamic = "force-static";
-
 export const metadata: Metadata = {
   title: "Blog | Familiarise",
   description:

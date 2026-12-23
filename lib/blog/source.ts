@@ -29,5 +29,5 @@ export function diagramHash(source: string): string {
 }
 
 export function diagramTitle(source: string): string | null {
-  return /^\s*accTitle\s*:\s*(.+?)\s*$/m.exec(source)?.[1] ?? null;
+  return /^[ \t]*accTitle[ \t]*:(.*)$/m.exec(source)?.[1].trim() || null;
 }

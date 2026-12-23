@@ -62,7 +62,7 @@ function checkMdxNode(file: string, node: MarkdownNode) {
   if (/^mdx(Flow|Text)Expression$/.test(node.type) && !isComment) {
     throw new Error(`${file}: {expressions} are not allowed`);
   }
-  if (/^mdxJsx/.test(node.type) && node.name !== "Callout") {
+  if (node.type.startsWith("mdxJsx") && node.name !== "Callout") {
     throw new Error(
       `${file}: <${node.name ?? ""}> is not allowed; only <Callout> is`,
     );
