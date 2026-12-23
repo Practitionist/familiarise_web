@@ -885,6 +885,8 @@ export interface EventSeatOpenedEmailArgs {
   kind: "WEBINAR" | "CLASS";
   startsAt: Date | null;
   checkoutUrl: string;
+  /** The class was published without times and now has them all. */
+  datesSet?: true;
 }
 
 /** Renders outside any transaction and stages once per recipient under `claim`; never call it inside `tx`. */
@@ -898,7 +900,10 @@ export function stageEventSeatOpenedEmails(
       emailType: EVENT_SEAT_OPENED_EMAIL_TYPE,
       category: "APPOINTMENTS",
       entityRef: `appointment:${args.appointmentId}`,
-      subject: () => `A seat just opened in ${args.planTitle}`,
+      subject: () =>
+        args.datesSet
+          ? `The dates are set for ${args.planTitle}`
+          : `A seat just opened in ${args.planTitle}`,
       render: (r) =>
         React.createElement(EventSeatOpenedEmail, {
           recipientName: greet(r),
@@ -906,6 +911,7 @@ export function stageEventSeatOpenedEmails(
           eventLabel: args.kind === "CLASS" ? "class" : "webinar",
           startsText: startsAt ? whenText(startsAt, r.zone) : null,
           checkoutUrl: absolute(args.checkoutUrl),
+          datesSet: args.datesSet,
           unsubscribeUrl: r.unsubscribeUrl,
         }),
     },

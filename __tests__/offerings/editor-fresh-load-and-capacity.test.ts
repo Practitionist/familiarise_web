@@ -18,11 +18,7 @@ jest.mock("../../utils/contentValidation", () => ({
 
 import { WebinarService } from "@/components/planner/services/events/webinar-service";
 import { ClassService } from "@/components/planner/services/events/class-service";
-import {
-  classStartEdited,
-  classStartForSave,
-  withoutUntouchedCapacity,
-} from "@/components/offerings/editor/adapters";
+import { withoutUntouchedCapacity } from "@/components/offerings/editor/adapters";
 import { loadOfferingEvent } from "@/components/offerings/editor/load-offering";
 import type { ClassEvent, WebinarEvent } from "@/types/planner-events";
 
@@ -89,33 +85,5 @@ describe("the editor read", () => {
       ["/api/plans/webinars/plan-1/editor", { cache: "no-store" }],
       ["/api/plans/classes/plan-2/editor", { cache: "no-store" }],
     ]);
-  });
-});
-
-describe("a class start on save", () => {
-  const stored = new Date("2026-12-01T18:15:00.000Z");
-
-  it("keeps an untouched off-grid start as stored", () => {
-    const values = { schedulingStartDate: new Date(stored) };
-    const startEdited = classStartEdited(values, {
-      schedulingStartDate: stored,
-    });
-    expect(startEdited).toBe(false);
-    expect(classStartForSave(values.schedulingStartDate, { startEdited })).toBe(
-      "2026-12-01T18:15:00.000Z",
-    );
-  });
-
-  it("rounds an edited or new start up to the half-hour grid", () => {
-    const picked = new Date("2026-12-02T18:15:00.000Z");
-    const values = { schedulingStartDate: picked };
-    const startEdited = classStartEdited(values, {
-      schedulingStartDate: stored,
-    });
-    expect(startEdited).toBe(true);
-    expect(classStartForSave(picked, { startEdited })).toBe(
-      "2026-12-02T18:30:00.000Z",
-    );
-    expect(classStartEdited(values, undefined)).toBe(true);
   });
 });

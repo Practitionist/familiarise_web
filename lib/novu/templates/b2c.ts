@@ -157,12 +157,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.EVENT_SEAT_OPENED,
     name: "Event seat opened",
     description:
-      "Learners waiting on a sold-out webinar or class, when a seat frees; with `rejoinText`, a removed learner whose block was lifted.",
+      "Learners waiting on a sold-out webinar or class, when a seat frees; with `datesSet`, on a class whose sessions all got times; with `rejoinText`, a removed learner whose block was lifted.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
-        "{% if payload.rejoinText %}You can come back{% else %}A seat just opened{% endif %}",
-      body: "{% if payload.rejoinText %}{{payload.rejoinText}}{% else %}A seat opened in {{payload.planTitle}}. It may already be gone; first come, first served.{% endif %}",
+        "{% if payload.rejoinText %}You can come back{% elsif payload.datesSet %}The dates are set{% else %}A seat just opened{% endif %}",
+      body: "{% if payload.rejoinText %}{{payload.rejoinText}}{% elsif payload.datesSet %}{{payload.planTitle}} now has its dates and is open for enrolment. Nothing is held for you; first come, first served.{% else %}A seat opened in {{payload.planTitle}}. It may already be gone; first come, first served.{% endif %}",
       redirect: "checkoutUrl",
     },
   },

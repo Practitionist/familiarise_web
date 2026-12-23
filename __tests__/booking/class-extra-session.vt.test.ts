@@ -322,6 +322,31 @@ describe("cancelling an extra session", () => {
     });
   });
 
+  it("by staff, says staff did it and does not say the class goes on", async () => {
+    world([paidSeat("asha")]);
+    await add();
+    await cancelClassExtraSession({
+      hosted,
+      extraId: "extra-1",
+      actorUserId: "admin",
+      byStaff: true,
+    });
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      ["asha"],
+      expect.objectContaining({ cancelledBy: "system", reason: "MODERATION" }),
+      expect.objectContaining({
+        required: { kind: "CANCELLED_BY_STAFF", recipients: ["asha"] },
+      }),
+    );
+    expect(stageAppointmentCancelledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        cancelledBy: "Familiarise",
+        reason: "Account moderation",
+      }),
+    );
+  });
+
   it("answers a repeat the same way and tells nobody again", async () => {
     world();
     await add();

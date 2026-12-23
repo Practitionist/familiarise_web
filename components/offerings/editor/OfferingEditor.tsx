@@ -64,6 +64,8 @@ export interface OfferingEditorProps<T extends FieldValues = FieldValues> {
   canSaveDraft?: boolean;
   /** The buyer-facing page; the owner's preview renders drafts too (Q4). */
   previewHref?: string;
+  /** A line above a section's fields, by section id. */
+  sectionNotes?: Readonly<Record<string, React.ReactNode>>;
   /** Extra controls in the title band, e.g. deleting a never-sold product. */
   headerActions?: React.ReactNode;
   onSaveDraft: (values: T) => void | Promise<void>;
@@ -84,6 +86,7 @@ export function OfferingEditor<T extends FieldValues = FieldValues>({
   draftLabel = "Save draft",
   canSaveDraft = true,
   previewHref,
+  sectionNotes,
   headerActions,
   onSaveDraft,
   onPublish,
@@ -221,6 +224,7 @@ export function OfferingEditor<T extends FieldValues = FieldValues>({
                   description={section.description}
                   icon={section.icon}
                 >
+                  {sectionNotes?.[section.id]}
                   {section.slot ? (
                     (slots?.[section.slot] ?? (
                       <p className="text-sm text-muted-foreground">
