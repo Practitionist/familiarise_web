@@ -17,6 +17,14 @@ export function appointmentsScreen(page: Page) {
     booking: (title: string) =>
       panel.getByRole("button", { name: title, exact: true }),
     listed: (text: string) => panel.getByText(text).first(),
+    async reschedule(title: string) {
+      await page
+        .getByRole("button", { name: `More actions for ${title}` })
+        .click();
+      await page
+        .getByRole("menuitem", { name: "Reschedule", exact: true })
+        .click();
+    },
     async cancelBooking(title: string) {
       await page
         .getByRole("button", { name: `More actions for ${title}` })
