@@ -98,7 +98,7 @@ async function capture(request: Awaited<ReturnType<typeof lapsedApproval>>) {
 }
 
 describe("the money line matches what a late capture does", () => {
-  beforeEach(() => refundDoor.refundBookingPayment.mockClear());
+  beforeEach(() => void refundDoor.refundBookingPayment.mockClear());
 
   it("a PENDING order past its window promises no refund, and its capture confirms the booking", async () => {
     const request = await lapsedApproval();

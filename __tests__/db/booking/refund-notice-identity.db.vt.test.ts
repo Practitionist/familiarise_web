@@ -71,7 +71,7 @@ async function noticesOf(userId: string, paymentId: string) {
   return { bells, emails };
 }
 
-beforeEach(() => mockCreateRefund.mockReset());
+beforeEach(() => void mockCreateRefund.mockReset());
 
 it("announces two refunds of one amount separately and a resent one once", async () => {
   const { buyer, payment } = await paidSeat();

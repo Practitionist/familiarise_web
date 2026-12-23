@@ -227,7 +227,7 @@ const seatDecisions = async (s: Seeded) =>
     })
   ).map((r) => r.endsSeat);
 
-beforeEach(() => mockRevokeSeat.mockClear());
+beforeEach(() => void mockRevokeSeat.mockClear());
 
 it("two sessions of four keep the seat; the next two, the last credit, end it as a whole restoration, once", async () => {
   const s = await seedCreditSeat();

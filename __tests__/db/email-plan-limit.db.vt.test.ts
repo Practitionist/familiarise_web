@@ -184,7 +184,7 @@ describe("the limit in force at the gate", () => {
 });
 
 describe("the plan-limit door", () => {
-  beforeEach(() => mockAuth.mockResolvedValue({ session: session() }));
+  beforeEach(() => void mockAuth.mockResolvedValue({ session: session() }));
 
   it("sets the limits for an admin with a fresh session and leaves one audit row with before and after", async () => {
     const res = await post({

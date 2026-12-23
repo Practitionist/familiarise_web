@@ -156,7 +156,7 @@ async function poll(orderId: string) {
 }
 
 describe("the status poll after a payment lands past its hold", () => {
-  beforeEach(() => refundDoor.refundBookingPayment.mockReset());
+  beforeEach(() => void refundDoor.refundBookingPayment.mockReset());
 
   it("answers the expired row as not completed while the capture has not landed", async () => {
     const request = await lapsedRequest();

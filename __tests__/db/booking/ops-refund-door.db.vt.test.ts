@@ -77,7 +77,7 @@ import { findDedupedRefund } from "../../../lib/payments/operations/refund";
 beforeAll(async () => {
   opsAdmin.id = (await seedUser("ADMIN")).userId;
 });
-beforeEach(() => refundDoor.refundBookingPayment.mockClear());
+beforeEach(() => void refundDoor.refundBookingPayment.mockClear());
 
 /** What the panel's link opens: a full refund through the issue door. */
 const issue = (paymentId: string, idempotencyKey: string = randomUUID()) =>

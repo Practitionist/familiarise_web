@@ -86,7 +86,7 @@ async function mismatchedTopUp() {
   return { gatewaySays, state };
 }
 
-beforeEach(() => readCapture.mockReset());
+beforeEach(() => void readCapture.mockReset());
 
 it("stays open while captured, closes once refunded in full, and is not read again", async () => {
   const { gatewaySays, state } = await mismatchedTopUp();
