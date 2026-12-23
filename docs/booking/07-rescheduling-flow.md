@@ -714,6 +714,8 @@ A re-plan frees an event's replaceable sessions and writes the new ones on the s
 
 A row that keeps nothing of the replaced plan (no payment, no held session, no history row) drops that plan's `allocationIdempotencyKey`, so the re-plan's batch stamps its own key and a double submit of it replays instead of running twice.
 
+A reschedule keeps the row the same way, paid or free. When the move released its only session, the new time is written on the same booking, so links from before the move still open it and its `RescheduleRequest` history stays.
+
 The reschedule branch is narrower: it deletes a row only when the release emptied it and no `Payment` points at it, with the payment guard in the delete's own WHERE.
 
 ### Per-Day Session Cap
@@ -1220,3 +1222,4 @@ Example: on a 24-session plan an expert who moved sessions 3 and 7 can still mov
 13. **Deleting the booking row on a re-plan when nothing protected it.** An unpaid request answered with different times, a draft class and an unsold webinar came back under a new id, and every link to the old one answered "not found". The row is now kept and only its replaceable sessions are freed.
 14. **A free request approved from the learner's own times kept its seats `HELD`.** No capture ever confirmed them, so the learner got no "host is live" bell and the seat never became `ATTENDED`. Every approval with nothing left to pay now confirms the held seats.
 15. **A 1:1 or mentorship expert side judged by the plan alone.** The reschedule, respond and withdraw routes took the expert named on an organisation's consultation or mentorship plan without reading their membership, so a removed or suspended expert could still move the booking. Each now applies the active-expert rule.
+16. **Deleting an unpaid booking a move had emptied.** The free 1:1 came back under a new id, so older links answered Not found and its move history started empty. The row is now kept and reused.
