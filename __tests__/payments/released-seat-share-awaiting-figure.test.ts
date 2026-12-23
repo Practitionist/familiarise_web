@@ -72,19 +72,18 @@ jest.mock("@/lib/enterprise/system-events", () => ({
 }));
 jest.mock("@/lib/payments/payouts/earnings-holds", () => ({
   ...jest.requireActual("@/lib/payments/payouts/earnings-holds"),
-  placeEarningsHolds: async (
+  placeHoldPerEarning: async (
     _tx: unknown,
     _side: string,
-    ids: string[],
-    hold: { sourceRef: string },
+    holds: ReadonlyMap<string, { sourceRef: string }>,
   ) => {
-    const standing = world.holds.some(
-      (h) => h.sourceRef === hold.sourceRef && h.releasedAt === null,
-    );
-    if (ids.length > 0 && !standing) {
-      world.holds.push({ sourceRef: hold.sourceRef, releasedAt: null });
+    for (const { sourceRef } of holds.values()) {
+      const standing = world.holds.some(
+        (h) => h.sourceRef === sourceRef && h.releasedAt === null,
+      );
+      if (!standing) world.holds.push({ sourceRef, releasedAt: null });
     }
-    return ids;
+    return [...holds.keys()];
   },
   releaseEarningsHolds: async (
     _tx: unknown,
@@ -271,7 +270,9 @@ const mockDb = {
   // The session-number check reads the session a key names; none is stored here.
   appointmentOccurrence: { findUnique: async () => null },
   $queryRaw: async () => [],
-  expertEarnings: { findMany: async () => [{ id: "ce-1" }] },
+  expertEarnings: {
+    findMany: async () => [{ id: "ce-1", paymentId: "pay-1" }],
+  },
   organizationEarnings: { findMany: async () => [] },
 };
 jest.mock("@/lib/prisma", () => ({
@@ -320,11 +321,16 @@ async function seatRemovedDuringTheWait() {
     reason: "the session was voided",
   });
   world.now = at("10:02");
-  await settleTopUpsIntoSeatSharesTx(
-    tx,
-    [{ paymentId: "pay-1", cause: "moderation" }],
-    (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
-  );
+  await settleTopUpsIntoSeatSharesTx(tx, [
+    {
+      paymentId: "pay-1",
+      cause: "moderation",
+      includes: (held) =>
+        held.map((t) =>
+          returnsUndeliveredSessionsOf(t.doorKey, "pay-1") ? t.unpaidPaise : 0,
+        ),
+    },
+  ]);
   await stampOwedOrHeld(tx, {
     paymentId: "pay-1",
     amountPaise: 600_000,

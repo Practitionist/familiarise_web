@@ -39,6 +39,8 @@ export function creditRailTxBase() {
     appointment: { findUnique: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },
     refund,
+    // No credit return of the payment waits for a person.
+    systemEvent: { findMany: jest.fn().mockResolvedValue([]) },
     // The reversal writer's row for each earning it reverses.
     expertEarningsReversal: {
       create: jest.fn(async (..._a: unknown[]) => ({})),

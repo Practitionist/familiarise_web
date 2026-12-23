@@ -1,8 +1,4 @@
 /** A person's answer to a refund left to them: a refund under the row's own key, or "nothing owed"; either closes the row, which is kept. */
-import {
-  CLASS_END_REFUND_KEY_PREFIX,
-  SEAT_SHARE_REFUND_KEY_PREFIX,
-} from "@/lib/booking/class-series";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
@@ -10,11 +6,14 @@ import {
   SEAT_SHARE_UNRECORDED_PREFIX,
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
+import { releasePaymentHolds } from "@/lib/payments/payouts/payment-hold";
 import {
+  classEndHandRefundKey,
   classEndRowMessage,
   classEndRowSchema,
   PAYMENT_MONEY_SELECT,
   paymentMoney,
+  seatShareRefundKey,
   seatShareRowMessage,
   seatShareRowSchema,
 } from "@/lib/payments/operations/seat-share-row";
@@ -27,6 +26,8 @@ const LIVE_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
 export type UnrecordedShareRow = {
   id: string;
   paymentId: string;
+  /** The key of the row's hold on the payment's earnings. */
+  holdRef: string;
   /** The row's own figure: the undelivered share, what a late refund's row held, or the class end's unplaced sessions. */
   sharePaise: number;
   refundKey: string;
@@ -61,8 +62,9 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
     return {
       id: e.id,
       paymentId: row.data.paymentId,
+      holdRef: e.correlationId,
       sharePaise: row.data.undeliveredPaise ?? row.data.late?.heldPaise ?? 0,
-      refundKey: `${SEAT_SHARE_REFUND_KEY_PREFIX}${e.id}:pay:${row.data.paymentId}`,
+      refundKey: seatShareRefundKey(e.id, row.data.paymentId),
       knownRefundIds: row.data.refundIds,
       messageOf: (money) => seatShareRowMessage(row.data, money),
     };
@@ -73,9 +75,9 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
     return {
       id: e.id,
       paymentId: row.data.paymentId,
+      holdRef: e.correlationId,
       sharePaise: row.data.unplacedPaise,
-      // A class-end key the class's own door and every later reader count; never the automatic marker's `class-end:<class>:pay:<payment>`.
-      refundKey: `${CLASS_END_REFUND_KEY_PREFIX}${row.data.classId}:hand:pay:${row.data.paymentId}`,
+      refundKey: classEndHandRefundKey(row.data.classId, row.data.paymentId),
       knownRefundIds: row.data.refundIds,
       messageOf: (money) => classEndRowMessage(row.data, money),
     };
@@ -259,7 +261,7 @@ export async function liveUnrecordedShares(
   );
 }
 
-/** "Nothing owed": closes the row with the operator's reason and sends nothing; refused once a refund under the row's key is reserved. */
+/** "Nothing owed": closes the row with the operator's reason, ends its hold on the earnings and sends nothing; refused once a refund under the row's key is reserved. */
 export async function closeUnrecordedShareNothingOwed(
   tx: Tx,
   input: {
@@ -300,6 +302,12 @@ export async function closeUnrecordedShareNothingOwed(
     },
     correlationId: unrecordedShareClosedKey(row.id),
   });
+  await releasePaymentHolds(
+    tx,
+    [row.paymentId],
+    [row.holdRef],
+    input.initiatedByUserId,
+  );
   return { paymentId: row.paymentId, alreadyClosed: false };
 }
 

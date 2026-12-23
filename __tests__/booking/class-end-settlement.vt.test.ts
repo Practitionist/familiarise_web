@@ -325,6 +325,7 @@ function fakeTx(opts: {
       findMany: vi.fn(async () => [
         { paymentId: "pay-c", amountPaise: 10_000 },
       ]),
+      aggregate: vi.fn(async () => ({ _sum: { amountPaise: 10_000 } })),
     },
     systemEvent: { create: systemEvent, findFirst: vi.fn(async () => null) },
     $executeRaw: executeRaw,

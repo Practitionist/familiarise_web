@@ -4,8 +4,8 @@
  * ₹1,000 sessions, two delivered, owes ₹6,000 in all. Session 3's ₹1,000 is
  * sent, session 4's ₹1,000 waits as a held top-up, then ₹300 goes by hand with
  * no record, which the queue books to the top-up: its row offers ₹700. A ban
- * then parks the seat. Whichever row the operator acts on first, the seat gets
- * ₹6,000 in all.
+ * then parks the seat, whose figure takes the top-up in. Whichever preset the
+ * operator acts on, the seat gets ₹6,000 in all.
  */
 import "./harness-guard-mocks";
 import { banLearner } from "./harness-ban";
@@ -40,25 +40,20 @@ async function heldTopUpAndUnrecordedRefund() {
 }
 
 describe("a released seat parked for a person while a held top-up of its own sessions is open", () => {
-  it("after the ban the held row offers no preset and points to the seat's row, which leaves ₹4,700 after the ₹1,300 refunded: ₹6,000 in all", async () => {
+  it("after the ban the held row is gone and the seat's row leaves ₹4,700 after the ₹1,300 refunded: ₹6,000 in all", async () => {
     const { userId, paymentId } = await heldTopUpAndUnrecordedRefund();
 
     expect((await banLearner(userId)).failures).toEqual([]);
     await sweepNow(paymentId);
-    const [held] = await heldRows(paymentId);
+    const held = await heldRows(paymentId);
     const sent = await sizeParkedSeat(paymentId);
 
     expect({
-      held: { amountPaise: held.amountPaise, message: held.message },
+      held,
       sent,
       refundedInAllPaise: await refundedPaise(paymentId),
     }).toEqual({
-      held: {
-        amountPaise: null,
-        message: expect.stringContaining(
-          "This session is inside the seat's refund left to a person; size it there.",
-        ),
-      },
+      held: [],
       sent: 470_000,
       refundedInAllPaise: UNDELIVERED,
     });

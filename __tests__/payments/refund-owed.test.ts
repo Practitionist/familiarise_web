@@ -230,7 +230,10 @@ const mockDb = {
     findMany: jest.fn(async () => []),
     updateMany: jest.fn(async () => ({ count: 0 })),
   },
-  referralCreditUsage: { findMany: jest.fn(async () => []) },
+  referralCreditUsage: {
+    findMany: jest.fn(async () => []),
+    aggregate: jest.fn(async () => ({ _sum: { amountPaise: null } })),
+  },
   // Every seated payment still holds a live seat.
   appointmentParticipant: {
     findMany: jest.fn(async () =>

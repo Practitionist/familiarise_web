@@ -134,6 +134,7 @@ import {
   type HandSettledOwed,
 } from "@/schemas/refund-metadata";
 import { paysTopUpsTx } from "./top-up-attribution";
+import { releaseCreditReturnHoldTx } from "./partial-credit";
 
 import {
   applyCappedEarningReversal,
@@ -600,6 +601,11 @@ async function refundFreeCreditPayment(
           initiatedByUserId: input.initiatedByUserId ?? null,
           reason: input.reason,
         });
+        await releaseCreditReturnHoldTx(
+          tx,
+          payment.id,
+          input.initiatedByUserId ?? null,
+        );
 
         await transitionParticipant(
           tx,
@@ -832,6 +838,11 @@ export async function restoreSessionCredits(input: {
             },
             completes,
           });
+          await releaseCreditReturnHoldTx(
+            tx,
+            payment.id,
+            input.initiatedByUserId,
+          );
           if (completes) {
             await transitionParticipant(
               tx,

@@ -17,7 +17,10 @@ jest.mock("../../../lib/payments/payouts/earnings-holds", () => {
   const actual = jest.requireActual(
     "../../../lib/payments/payouts/earnings-holds",
   );
-  return { ...actual, placeEarningsHolds: jest.fn(actual.placeEarningsHolds) };
+  return {
+    ...actual,
+    placeHoldPerEarning: jest.fn(actual.placeHoldPerEarning),
+  };
 });
 
 import {
@@ -406,16 +409,20 @@ describe("a door whose refund another door's owed refund holds", () => {
     const s = await seedHeldPayment("PENDING");
     const place = jest.requireMock(
       "../../../lib/payments/payouts/earnings-holds",
-    ).placeEarningsHolds as jest.Mock;
+    ).placeHoldPerEarning as jest.Mock;
     const actual = jest.requireActual(
       "../../../lib/payments/payouts/earnings-holds",
     ) as typeof import("../../../lib/payments/payouts/earnings-holds");
     // The consultant rail holds its row; the org rail's row keeps moving.
     place
-      .mockImplementationOnce(actual.placeEarningsHolds)
+      .mockImplementationOnce(actual.placeHoldPerEarning)
       .mockImplementationOnce(
-        async (_db: unknown, side: "org", ids: string[]) => {
-          throw new actual.EarningsHoldRaceError(side, ids);
+        async (
+          _db: unknown,
+          side: "org",
+          holds: ReadonlyMap<string, unknown>,
+        ) => {
+          throw new actual.EarningsHoldRaceError(side, [...holds.keys()]);
         },
       );
 

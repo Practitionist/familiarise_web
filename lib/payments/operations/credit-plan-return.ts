@@ -1,8 +1,8 @@
 /**
- * A subscription paid wholly in referral credit that ended after some
- * sessions were delivered: the credits rail restores whole or not at all, so
- * ops answers its undelivered share by hand, and its tranches wait unheld
- * until they do.
+ * A subscription or class seat paid wholly in referral credit that ended after
+ * some sessions were delivered: the credits rail restores whole or not at all,
+ * so ops answers its undelivered share by hand. Until they do, a plan's
+ * tranches wait unheld and a seat's earnings wait under the item's hold.
  */
 import { PaymentStatus } from "@prisma/client";
 
@@ -10,7 +10,12 @@ import type { Tx } from "@/lib/prisma";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import { releasePaymentHolds } from "@/lib/payments/payouts/payment-hold";
 import { RefundValidationError } from "./refund";
+import {
+  PARTIAL_CREDIT_CLOSED_PREFIX,
+  PARTIAL_CREDIT_PREFIX,
+} from "./refund-purpose";
 
 /**
  * Referral credit the payment still holds consumed: zero when no credit backs
@@ -27,15 +32,13 @@ export async function creditStillUsedPaise(
   return Number(sum._sum.amountPaise ?? 0);
 }
 
-/** The ops answer that a credit plan's queued partial return owes nothing. */
-export const PARTIAL_CREDIT_CLOSED_PREFIX = "partial-credit-closed:";
-
 const ENDED_PLAN_STATUSES = new Set<string>(["CANCELLED", "COMPLETED"]);
 
 /**
- * An operator decides a credit plan's queued partial return owes nothing: the
- * tranches it left unheld start their hold, and the queue row retires, in the
- * caller's commit. Only a plan that has ended (cancelled or run out).
+ * An operator decides a queued partial credit return owes nothing: a plan's
+ * unheld tranches start their hold, a seat's earnings leave the item's, and
+ * the queue rows retire, in the caller's commit. A plan must have ended
+ * (cancelled or run out).
  */
 export async function closeCreditReturnWithoutCredit(
   tx: Tx,
@@ -52,14 +55,19 @@ export async function closeCreditReturnWithoutCredit(
       paymentIntent: true,
       paymentStatus: true,
       appointment: {
-        select: { mentorship: { select: { id: true, status: true } } },
+        select: {
+          classId: true,
+          webinarId: true,
+          mentorship: { select: { id: true, status: true } },
+        },
       },
     },
   });
-  const plan = payment?.appointment?.mentorship;
-  if (!payment || !plan) {
+  const booking = payment?.appointment;
+  const plan = booking?.mentorship;
+  if (!payment || !(plan || booking?.classId || booking?.webinarId)) {
     throw new RefundValidationError(
-      "This payment is not for a subscription.",
+      "This payment is not for a subscription or an event seat.",
       "NOT_SESSION_CREDIT",
       { paymentId: input.paymentId },
     );
@@ -78,30 +86,40 @@ export async function closeCreditReturnWithoutCredit(
       { paymentId: input.paymentId, paymentStatus: payment.paymentStatus },
     );
   }
-  if (!ENDED_PLAN_STATUSES.has(plan.status)) {
+  if (plan && !ENDED_PLAN_STATUSES.has(plan.status)) {
     throw new RefundValidationError(
       "This plan is still running; its earnings are released as its sessions are delivered.",
       "PLAN_STILL_LIVE",
     );
   }
-  const stamped = await stampTranchesOnCancel(tx, {
-    paymentId: input.paymentId,
-    now: input.now ?? new Date(),
-  });
+  const stamped = plan
+    ? await stampTranchesOnCancel(tx, {
+        paymentId: input.paymentId,
+        now: input.now ?? new Date(),
+      })
+    : 0;
   await recordSystemEvent({
     db: tx,
     strict: true,
     category: "BOOKING",
     severity: "INFO",
-    message: `Credit plan payment ${input.paymentId}: no credit owed; earnings released`,
+    message: `Credit payment ${input.paymentId}: no credit owed; earnings released`,
     context: {
       paymentId: input.paymentId,
-      mentorshipId: plan.id,
+      ...(plan ? { mentorshipId: plan.id } : {}),
       initiatedByUserId: input.initiatedByUserId,
       reason: input.reason,
       stamped,
     },
     correlationId: `${PARTIAL_CREDIT_CLOSED_PREFIX}${input.paymentId}`,
   });
+  if (!plan) {
+    await releasePaymentHolds(
+      tx,
+      [input.paymentId],
+      [`${PARTIAL_CREDIT_PREFIX}${input.paymentId}`],
+      input.initiatedByUserId,
+    );
+  }
   return { stamped };
 }

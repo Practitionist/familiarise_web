@@ -11,6 +11,7 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import { rupees } from "@/lib/payments/operations/owed-refund-failure";
+import { holdForCreditReturnTx } from "@/lib/payments/operations/partial-credit";
 import {
   heldInsteadOf,
   stampRefundsOwed,
@@ -279,6 +280,7 @@ export async function releasedSeatsOwed(
         occurrenceId: occ.id,
         sessionsTotal: sold.length,
       });
+      await holdForCreditReturnTx(tx, payment.id);
     }
   }
   return owed;

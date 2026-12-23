@@ -15,9 +15,18 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
 import { formatDateLabel } from "@/lib/time/display";
-import { refundPaidForPaise } from "@/lib/booking/class-series";
+import {
+  CLASS_END_REFUND_KEY_PREFIX,
+  refundPaidForPaise,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
+} from "@/lib/booking/class-series";
+import {
+  holdForPersonsAnswer,
+  releasePaymentHolds,
+} from "@/lib/payments/payouts/payment-hold";
 import { rupees } from "./owed-refund-failure";
 import {
+  CLASS_END_UNRECORDED_PREFIX,
   namesSeatRelease,
   SEAT_SHARE_UNRECORDED_PREFIX,
   type PaymentRefund,
@@ -202,10 +211,59 @@ const firstParkSchema = z.object({
 export const seatShareRowKey = (paymentId: string) =>
   `${SEAT_SHARE_UNRECORDED_PREFIX}${paymentId}`;
 
+export const classEndRowKey = (classId: string, paymentId: string) =>
+  `${CLASS_END_UNRECORDED_PREFIX}${classId}:pay:${paymentId}`;
+
+/** The note on the hold a row left to a person keeps on its payment's earnings. */
+export const PERSON_SIZES_NOTE =
+  "A refund on this payment is left to a person. Answer its row in Refunds → Needs human; the hold ends with the answer.";
+
+/** The refund key of a seat's row; the row's event id keeps a later row's refund apart. */
+export const seatShareRefundKey = (rowId: string, paymentId: string) =>
+  `${SEAT_SHARE_REFUND_KEY_PREFIX}${rowId}:pay:${paymentId}`;
+
+/** The refund key of a class end's row: a class-end key the class's own door and every later reader count, never the automatic marker's. */
+export const classEndHandRefundKey = (classId: string, paymentId: string) =>
+  `${CLASS_END_REFUND_KEY_PREFIX}${classId}:hand:pay:${paymentId}`;
+
 /**
- * Writes one row per payment, each with the refunds it was decided on. A row
- * that replaces an earlier one for its payment keeps the first door's cause and
- * time; nothing is preset.
+ * In the transaction that settles a refund: a refund under a row's own key
+ * answers the row, so the row's hold on the earnings ends. A seat's row
+ * written after the one the refund answers keeps the hold.
+ */
+export async function releaseHoldAnsweredByRefundTx(
+  tx: Tx,
+  paymentId: string,
+  refundKey: string | null,
+): Promise<void> {
+  if (refundKey?.startsWith(SEAT_SHARE_REFUND_KEY_PREFIX)) {
+    const rowKey = seatShareRowKey(paymentId);
+    const row = await tx.systemEvent.findFirst({
+      where: { correlationId: rowKey },
+      select: { id: true },
+    });
+    if (row && refundKey !== seatShareRefundKey(row.id, paymentId)) return;
+    await releasePaymentHolds(tx, [paymentId], [rowKey], null);
+    return;
+  }
+  const classId =
+    refundKey?.startsWith(CLASS_END_REFUND_KEY_PREFIX) &&
+    refundKey.slice(CLASS_END_REFUND_KEY_PREFIX.length).split(":")[0];
+  if (classId && refundKey === classEndHandRefundKey(classId, paymentId)) {
+    await releasePaymentHolds(
+      tx,
+      [paymentId],
+      [classEndRowKey(classId, paymentId)],
+      null,
+    );
+  }
+}
+
+/**
+ * Writes one row per payment, each with the refunds it was decided on, and
+ * holds the payment's earnings until the row is answered. A row that replaces
+ * an earlier one for its payment keeps the first door's cause and time;
+ * nothing is preset.
  */
 export async function recordSeatShareRowsTx(
   tx: Tx,
@@ -255,6 +313,14 @@ export async function recordSeatShareRowsTx(
     });
   }
   await recordSystemEventsTx(tx, events);
+  await holdForPersonsAnswer(
+    tx,
+    events.map((e) => ({
+      paymentId: e.context.paymentId,
+      sourceRef: e.correlationId,
+      note: PERSON_SIZES_NOTE,
+    })),
+  );
 }
 
 /** A payment's live refunds, the bank's recorded figure and its refundable balance, from one read of it. */

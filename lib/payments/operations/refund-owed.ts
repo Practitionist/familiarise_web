@@ -1,6 +1,4 @@
 import {
-  EarningStatus,
-  EarningsHoldReason,
   PaymentStatus,
   Prisma,
   type RefundPurpose,
@@ -25,18 +23,13 @@ import {
   owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import {
-  EarningsHoldRaceError,
-  HOLDABLE_EARNING_STATUSES,
-  placeEarningsHolds,
-} from "@/lib/payments/payouts/earnings-holds";
+import { holdPaymentEarnings } from "@/lib/payments/payouts/payment-hold";
 import { namesKnownObligation } from "./refund-purpose";
 import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
 import {
   cancelOpenPayoutsForPayment,
   cancelOpenPayoutsForPayments,
 } from "@/lib/payments/payouts/cancel-open-payouts";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
@@ -857,62 +850,6 @@ export function handTopUpCopy(owedPaise: number, held: boolean): string {
     : `Another refund is still owed on this payment; refund ${remaining} by hand.`;
 }
 
-/** The earnings a hand top-up hold freezes: unpaid, or already held by another owner. */
-const TOP_UP_HOLDABLE: EarningStatus[] = [
-  ...HOLDABLE_EARNING_STATUSES,
-  EarningStatus.HELD,
-];
-
-/**
- * Freezes the payment's unpaid earnings under an OPERATOR hold keyed on the
- * door's event, so they wait for the hand top-up; a replay finds its own hold.
- * A row that keeps moving refuses with a retryable 409 and rolls the door back:
- * no earning is ever left HELD without an active hold.
- */
-async function holdForHandTopUp(
-  tx: Tx,
-  paymentId: string,
-  sourceRef: string,
-  owedPaise: number,
-): Promise<void> {
-  const where = { paymentId, status: { in: TOP_UP_HOLDABLE } };
-  const consultant = await tx.expertEarnings.findMany({
-    where,
-    select: { id: true },
-  });
-  const org = await tx.organizationEarnings.findMany({
-    where,
-    select: { id: true },
-  });
-  const hold = {
-    reason: EarningsHoldReason.OPERATOR,
-    sourceRef,
-    note: handTopUpCopy(owedPaise, true),
-  };
-  try {
-    await placeEarningsHolds(
-      tx,
-      "consultant",
-      consultant.map((r) => r.id),
-      hold,
-    );
-    await placeEarningsHolds(
-      tx,
-      "org",
-      org.map((r) => r.id),
-      hold,
-    );
-  } catch (err) {
-    if (err instanceof EarningsHoldRaceError) {
-      throw new BookingRuleError(
-        "PAYMENT_BUSY",
-        "Another update is in progress on this payment — try again.",
-      );
-    }
-    throw err;
-  }
-}
-
 /**
  * What the losing door still adds on top of the holding marker: its own amount
  * (a full-balance door: everything left), capped at the balance the holding
@@ -982,7 +919,13 @@ async function reportHeld(
       strict: true,
     });
   }
-  await holdForHandTopUp(tx, marker.paymentId, correlationId, owedPaise);
+  await holdPaymentEarnings(tx, [
+    {
+      paymentId: marker.paymentId,
+      sourceRef: correlationId,
+      note: handTopUpCopy(owedPaise, true),
+    },
+  ]);
   return held;
 }
 

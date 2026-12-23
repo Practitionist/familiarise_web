@@ -1,0 +1,133 @@
+/**
+ * OPERATOR holds over every unpaid earning of one payment, consultant and
+ * organisation, keyed on the ops item a person answers: they end only when
+ * that item is answered, never through the plain release door.
+ */
+import { EarningsHoldReason, EarningStatus } from "@prisma/client";
+
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import type { Tx } from "@/lib/prisma";
+import { cancelOpenPayoutsForPayments } from "./cancel-open-payouts";
+import {
+  EarningsHoldRaceError,
+  HOLDABLE_EARNING_STATUSES,
+  placeHoldPerEarning,
+  releaseEarningsHolds,
+} from "./earnings-holds";
+
+/** One payment's earnings and the ops item that holds them. */
+export type PaymentHold = {
+  paymentId: string;
+  sourceRef: string;
+  note: string;
+};
+
+/** The payments' earnings in these statuses, by side; one statement at a time, as a transaction runs. */
+async function earningsOf(
+  tx: Tx,
+  paymentIds: readonly string[],
+  statuses: EarningStatus[],
+) {
+  const args = {
+    where: {
+      paymentId: { in: [...new Set(paymentIds)] },
+      status: { in: statuses },
+    },
+    select: { id: true, paymentId: true },
+  };
+  return {
+    consultant: await tx.expertEarnings.findMany(args),
+    org: await tx.organizationEarnings.findMany(args),
+  };
+}
+
+/**
+ * Freezes each payment's unpaid earnings under its item's key, one hold a
+ * payment, in a fixed number of statements whatever their count; a replay
+ * finds its own hold. A row that keeps moving refuses with a retryable 409 and
+ * rolls the door back: no earning is ever left HELD without an active hold.
+ */
+export async function holdPaymentEarnings(
+  tx: Tx,
+  holds: readonly PaymentHold[],
+): Promise<void> {
+  const byPayment = new Map(holds.map((h) => [h.paymentId, h]));
+  const earnings = await earningsOf(
+    tx,
+    [...byPayment.keys()],
+    [...HOLDABLE_EARNING_STATUSES, EarningStatus.HELD],
+  );
+  const keyed = (rows: readonly { id: string; paymentId: string }[]) =>
+    new Map(
+      rows.flatMap(({ id, paymentId }) => {
+        const hold = byPayment.get(paymentId);
+        return hold
+          ? [[id, { sourceRef: hold.sourceRef, note: hold.note }] as const]
+          : [];
+      }),
+    );
+  const { OPERATOR } = EarningsHoldReason;
+  try {
+    await placeHoldPerEarning(
+      tx,
+      "consultant",
+      keyed(earnings.consultant),
+      OPERATOR,
+    );
+    await placeHoldPerEarning(tx, "org", keyed(earnings.org), OPERATOR);
+  } catch (err) {
+    if (err instanceof EarningsHoldRaceError) {
+      throw new BookingRuleError(
+        "PAYMENT_BUSY",
+        "Another update is in progress on this payment — try again.",
+      );
+    }
+    throw err;
+  }
+}
+
+/**
+ * Holds the earnings of payments whose refund a person sizes, in the commit
+ * that writes the item. An earning in a payout not yet sent leaves it first,
+ * as an owed refund's stamp takes it out.
+ */
+export async function holdForPersonsAnswer(
+  tx: Tx,
+  holds: readonly PaymentHold[],
+): Promise<void> {
+  if (holds.length === 0) return;
+  await cancelOpenPayoutsForPayments(
+    tx,
+    holds.map((h) => h.paymentId),
+    "Cancelled: a refund on a linked payment waits for a person",
+  );
+  await holdPaymentEarnings(tx, holds);
+}
+
+/** Ends the holds under these keys on the payments' earnings, and no other hold; answers the earnings released. */
+export async function releasePaymentHolds(
+  tx: Tx,
+  paymentIds: readonly string[],
+  sourceRefs: readonly string[],
+  releasedById: string | null,
+): Promise<string[]> {
+  if (sourceRefs.length === 0) return [];
+  const held = await earningsOf(tx, paymentIds, [EarningStatus.HELD]);
+  const match = { reasons: [EarningsHoldReason.OPERATOR], sourceRefs };
+  const opts = { releasedById };
+  const consultant = await releaseEarningsHolds(
+    tx,
+    "consultant",
+    held.consultant.map((r) => r.id),
+    match,
+    opts,
+  );
+  const org = await releaseEarningsHolds(
+    tx,
+    "org",
+    held.org.map((r) => r.id),
+    match,
+    opts,
+  );
+  return [...consultant.released, ...org.released];
+}
