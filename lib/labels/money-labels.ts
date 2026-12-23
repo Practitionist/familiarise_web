@@ -107,7 +107,7 @@ const DISPUTE_REASON_LABEL: Record<string, string> = {
   fraudulent: "Fraudulent payment claim",
   product_not_received: "Goods never arrived",
   product_unacceptable: "Goods not as described",
-  subscription_canceled: "Cancelled mentorship",
+  subscription_canceled: "Cancelled subscription",
   credit_not_processed: "Credit never processed",
   unrecognized: "Charge not recognised",
   duplicate: "Duplicate charge",
