@@ -45,7 +45,11 @@ A retirement cannot be undone and the preview cannot show it, so the run writes 
 
 Use this when an environment must hold only what the code holds: every workflow is deleted, then written again. `subscription` is the former id of the `mentorship` family: while it is live, every push run stops before retiring it and ends red.
 
-**retire** names what a run may delete. A named id that the code still has is deleted and created again in the same run; a named id that the code no longer has stays deleted; nothing else is deleted, and a named id that is not live is ignored. Novu frees an identifier when its workflow is deleted ([Novu's note on moving a workflow](https://docs.novu.co/framework/deployment/syncing)), and the run keeps to the 20-workflow cap at every step.
+**Check the plan first.** In the Novu dashboard open **Settings → Billing** and read how many workflows the plan allows. That number can change with the plan, and an account over it keeps its workflows but cannot create one. It must be at least the number of families, or some are never created. It must also be above the number of workflows live now, or the run stops before it deletes anything.
+
+**retire** names what a run may delete. A named id that the code still has is deleted and created again in the same run; a named id that the code no longer has stays deleted; nothing else is deleted, and a named id that is not live is ignored. Novu frees an identifier when its workflow is deleted ([Novu's note on moving a workflow](https://docs.novu.co/framework/deployment/syncing)).
+
+A run that creates anything deletes nothing until Novu has accepted a create. It creates one id that is not live first; when there is none, it creates a throwaway workflow, `sync-plan-probe`, and deletes it again. Only then does it delete what the code no longer has, and then delete and create each named family in turn. A `foreign` line for `sync-plan-probe` means a run died before deleting it; the next run that needs a throwaway removes it first.
 
 The list is every family id plus `subscription`. It is the same for both environments:
 
@@ -70,7 +74,7 @@ What to expect:
 
 - A deleted workflow loses its history in Novu. Preferences are in Postgres, so nobody's choice is lost.
 - Between a delete and its create, and for `mentorship` until it is first created, Novu answers "workflow not found". Those bells wait on the retry ladder (below), so run step 3 straight after DB Migrate.
-- **A run that died part way** is safe to start again with the same list: an id already deleted is created, and an id already created is deleted and created again. Wait five minutes first, because Novu serves stale reads for about three minutes after a write; a create that answers "already exists" was hidden by one.
+- **A run that died part way** is safe to start again with the same list: an id already deleted is created before anything else is deleted, and an id already created is deleted and created again. Wait five minutes first, because Novu serves stale reads for about three minutes after a write; a create that answers "already exists" was hidden by one.
 
 ## The order at a release
 
@@ -91,6 +95,8 @@ If a change cannot follow the first rule, ship the tolerant template in one rele
 It is never retried by itself, and a failure is reported like a DB Migrate failure (`scripts/ci/notify-ops-failure.sh`).
 
 - **`NOVU_..._KEY is not set`:** the secret is missing from that environment (below).
+- **`Stopped: the plan allows N workflows, M are live, …`:** Novu answered `402 Payment Required` to a create. The end of the line says what the run had deleted, usually `nothing was deleted`. Check **Settings → Billing** in Novu. If the plan is the one you expect and M equals N, the environment is full: delete in the dashboard a workflow that the code does not have. Then start a new run by hand. A family that is missing is created first.
+- **`<id> was deleted and its create failed`:** that one workflow is missing from Novu and its bells wait on the retry ladder. Fix the reason at the end of the line and start a new run at once; it creates the missing family first.
 - **The write failed part way:** read the log to see which workflows were done. The sync is safe to repeat.
 - **`--check` found drift:** wait ten minutes and start a run by hand. If the plan is then empty, it was a stale read.
 
@@ -126,4 +132,5 @@ GitHub creates a missing environment with no protection the first time a run nam
 
 - **A person runs the sync.** After a merge and at each release somebody ran `npm run novu:sync`, with the Production key on a laptop. The workflow replaced it.
 - **"Never from CI".** The script once banned CI runs. It now runs from CI, and Production waits for an approval.
+- **A fixed limit of 20 workflows in the script.** It deleted retired workflows to stay under 20. The plan in force can allow fewer, so the script now has Novu accept a create before it deletes.
 - **A laptop run retired what its plan said.** Without `--retire` the script deleted every planned retirement. Every delete is now named, wherever the script runs.
