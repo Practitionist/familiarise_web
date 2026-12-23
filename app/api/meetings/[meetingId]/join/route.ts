@@ -98,7 +98,9 @@ export async function POST(
     const appointmentType = roomAppointmentType(access.appointment);
 
     await upsertUsersToStream([userId]);
-    const appointmentId = access.appointment?.id;
+    // An extra session is fenced on the seat of its class or mentorship.
+    const appointmentId = (access.appointment?.extraOf ?? access.appointment)
+      ?.id;
     const grant = withStreamCircuitBreaker(async () => {
       const call = getStreamVideoClient().video.call(
         STREAM_CALL_TYPE,

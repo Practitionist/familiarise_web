@@ -66,6 +66,11 @@ import { resetThrottledCaptureForTesting } from "../../lib/observability/throttl
 const revocation = () => import("../../lib/stream/access-revocation");
 
 const ref = { planType: "webinar", planId: "plan-1" } as const;
+const liveRoom = (appointmentId: string, streamCallId: string) => ({
+  appointmentId,
+  appointment: { extraOfAppointmentId: null },
+  meeting: { streamCallId },
+});
 const collabIntent = {
   kind: "COLLAB_REVOKE",
   userId: "u-1",
@@ -132,7 +137,7 @@ describe("a collaborator's revocation intent", () => {
 
   it("settles only the generation it owns, so a row re-armed during the drive stays owed", async () => {
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
+      liveRoom("a-1", "occurrence-1"),
     ]);
     mockCallUpdate.mockImplementationOnce(async () => {
       if (intent) intent.nextRetryAt = new Date(Date.now() + 10 * 60_000);
@@ -169,8 +174,8 @@ describe("a collaboration accepted again", () => {
 describe("the drive", () => {
   it("keeps a paid learner seat's room without publish, leaves the rest, and leaves chat to the reconciler", async () => {
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
-      { appointmentId: "a-2", meeting: { streamCallId: "occurrence-2" } },
+      liveRoom("a-1", "occurrence-1"),
+      liveRoom("a-2", "occurrence-2"),
     ]);
     mockDb.appointmentParticipant.findMany.mockResolvedValue([
       { appointmentId: "a-2" },
@@ -209,8 +214,8 @@ describe("the drive's time budget", () => {
     now = 1_000;
     clock = jest.spyOn(Date, "now").mockImplementation(() => now);
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
-      { appointmentId: "a-1", meeting: { streamCallId: "occurrence-1" } },
-      { appointmentId: "a-2", meeting: { streamCallId: "occurrence-2" } },
+      liveRoom("a-1", "occurrence-1"),
+      liveRoom("a-2", "occurrence-2"),
     ]);
   });
   afterEach(() => clock.mockRestore());
