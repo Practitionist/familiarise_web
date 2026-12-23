@@ -17,6 +17,7 @@ import {
   extraSessionVerdict,
   SOLD_SESSIONS_HELD_WHERE,
 } from "@/lib/booking/extra-sessions";
+import { extractOverlapTitleAndParticipant } from "@/lib/booking/overlap-meta";
 import { overlapsIncident } from "@/lib/booking/platform-incidents";
 import { oneToOneAppointmentOf } from "@/lib/compliance/erasure/one-to-one-bookings";
 import { bookingTitleOf } from "@/lib/data/booking-title";
@@ -245,6 +246,16 @@ describe("erasing one side of a mentorship", () => {
 });
 
 describe("the name of an extra session", () => {
+  it("is words, never the stored kind, where it blocks a time on the calendar", () => {
+    expect(
+      extractOverlapTitleAndParticipant({
+        id: "x",
+        appointmentType: "EXTRA_SESSION",
+        occurrences: [],
+      }),
+    ).toEqual({ title: "Extra session" });
+  });
+
   it("is its class's title, and says what it was once that is gone", () => {
     const row = { id: "x", ...NO_KIND, appointmentType: "EXTRA_SESSION" };
     const extraOf = {
