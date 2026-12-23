@@ -1,9 +1,11 @@
 /** @vitest-environment node */
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const mockStageBell = vi.hoisted(() =>
-  vi.fn<Promise<null>, unknown[]>(async () => null),
+  vi.fn<(...args: unknown[]) => Promise<null>>(async () => null),
 );
-const mockReportSentryMessage = vi.hoisted(() => vi.fn<void, unknown[]>());
+const mockReportSentryMessage = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => void>(),
+);
 const mockReportStandingFinding = vi.hoisted(() =>
   vi.fn(async (_args: unknown, report?: () => void) => {
     report?.();
@@ -105,7 +107,9 @@ interface MockPrismaClient {
   };
   $transaction: Mock;
 }
-const mockPrisma = (await import("../../lib/prisma")).default;
+const mockPrisma = (
+  (await import("../../lib/prisma")) as unknown as { default: MockPrismaClient }
+).default;
 const mockTx = mockPrisma;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -257,7 +261,9 @@ describe("alert emails with every bell off", () => {
 
   beforeEach(async () => {
     sent.length = 0;
-    const { deliver } = await import("../../lib/email");
+    const { deliver } = (await import("../../lib/email")) as unknown as {
+      deliver: Mock;
+    };
     deliver.mockImplementation(
       async (
         msg: { to: string },

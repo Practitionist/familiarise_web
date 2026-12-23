@@ -1,5 +1,5 @@
 /** @vitest-environment node */
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -25,7 +25,15 @@ import { readOwnSupportCase } from "../../lib/support/own-case-read";
 import { canCorrespondOnCase } from "../../lib/support/case-access";
 import { readPayment } from "../../lib/support/case-workspace";
 
-const db = (await import("../../lib/prisma")).default;
+const db = (
+  (await import("../../lib/prisma")) as unknown as {
+    default: {
+      supportCase: { findFirst: Mock };
+      supportCaseMessage: { findMany: Mock };
+      supportFinancialRecommendation: { findMany: Mock };
+    };
+  }
+).default;
 const cases = db.supportCase.findFirst;
 const messages = db.supportCaseMessage.findMany;
 const access = vi.mocked(canCorrespondOnCase, { deep: true });

@@ -1,5 +1,5 @@
 /** @vitest-environment node */
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/prisma", () => {
   const db = {
     appointment: { findUnique: vi.fn() },
@@ -53,7 +53,26 @@ import { buildSupportContext } from "../../lib/support/context";
 import { appendSupportCaseTurn } from "../../lib/support/case-service";
 import { runSupportTurn } from "../../lib/support/service";
 const db = await vi.hoisted(
-  async () => (await import("../../lib/prisma")).default,
+  async () =>
+    (
+      (await import("../../lib/prisma")) as unknown as {
+        default: {
+          appointment: { findUnique: Mock };
+          supportCase: {
+            findFirst: Mock;
+            findUniqueOrThrow: Mock;
+            update: Mock;
+            updateMany: Mock;
+          };
+          supportCaseMessage: {
+            create: Mock;
+            findMany: Mock;
+            findUnique: Mock;
+          };
+          supportCaseEvent: { create: Mock };
+        };
+      }
+    ).default,
 );
 const now = new Date("2026-10-19T10:00:00Z");
 const fixture = (overrides: Record<string, unknown> = {}) => ({

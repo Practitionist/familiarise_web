@@ -6,7 +6,9 @@
 // out DEGRADED, OFFLINE and an unreadable phase; every other decision does not.
 
 import { beforeEach, expect, it, vi } from "vitest";
-const mockPhase = vi.hoisted(() => vi.fn<Promise<string | null>, unknown[]>());
+const mockPhase = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<string | null>>(),
+);
 vi.mock("../../lib/maintenance-cron", () => ({
   readMaintenancePhase: (...args: unknown[]) => mockPhase(...args),
 }));

@@ -143,7 +143,9 @@ type MockDb = {
   };
 };
 const db = await vi.hoisted(
-  async () => (await import("../../lib/prisma")).default,
+  async () =>
+    ((await import("../../lib/prisma")) as unknown as { default: MockDb })
+      .default,
 );
 const now = new Date("2026-10-22T00:00:00Z");
 const holdApplied = {
