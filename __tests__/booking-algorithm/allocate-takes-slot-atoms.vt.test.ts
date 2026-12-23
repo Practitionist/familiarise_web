@@ -113,6 +113,7 @@ vi.mock("../../lib/booking/allocation/commit/create-appointments", () => ({
 }));
 vi.mock("../../lib/booking/allocation/notify", () => ({
   stageAllocationNotices: vi.fn().mockResolvedValue([]),
+  stageDatesSet: async () => undefined,
 }));
 vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
   ScheduleValidationService: vi.fn().mockImplementation(function () {

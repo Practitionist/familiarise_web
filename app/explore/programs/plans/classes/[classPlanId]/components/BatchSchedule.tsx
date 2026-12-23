@@ -44,7 +44,9 @@ function enrolmentLine(
     ? ` · next batch starts ${when(card.nextBatchStartsAt)}`
     : "";
   if (card.phase === "completed") return "This batch has finished.";
-  if (card.phase === "unscheduled") return "Dates to be announced.";
+  if (card.phase === "unscheduled") {
+    return "Enrolment opens once the dates are set.";
+  }
   if (card.isFull) return `Sold out${next}`;
   if (card.enrolment.state === "unscheduled") {
     return "Enrolment opens once every session is scheduled.";
@@ -140,11 +142,8 @@ function BatchSessions({
   zone,
 }: Readonly<{ batch: Batch; sessionsPerWeek: number; zone: string }>) {
   const sessions = buildSessionsFromAppointment(batch.appointment);
-  if (sessions.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">Schedule to be announced</p>
-    );
-  }
+  // The panel's own title already says the dates are to come.
+  if (sessions.length === 0) return null;
   const model = buildScheduleModel(
     sessions.map((info) => ({
       key: info.sessionStart.toISOString(),
@@ -226,10 +225,11 @@ function BatchPanel({
     !enrolled &&
     !!batch.appointment &&
     (waiting ||
-      (card.isFull &&
+      card.awaitsDates ||
+      (plan.waitlistEnabled &&
+        card.isFull &&
         card.enrolment.state === "open" &&
-        card.phase !== "completed" &&
-        plan.waitlistEnabled));
+        card.phase !== "completed"));
   const href = userId
     ? checkoutUrl
     : `/auth/signin?callbackUrl=${encodeURIComponent(checkoutUrl)}`;
@@ -277,6 +277,7 @@ function BatchPanel({
             kind="CLASS"
             eventId={card.classId}
             waiting={waiting}
+            until={card.awaitsDates ? "dates" : "seat"}
             signedIn={!!userId}
             compact
           />
@@ -349,9 +350,7 @@ export function BatchSchedule({
   const current = cards.filter((c) => c.phase !== "completed");
   const past = cards.filter((c) => c.phase === "completed");
   if (cards.length === 0) {
-    return (
-      <p className="text-muted-foreground">Class schedule to be announced.</p>
-    );
+    return <p className="text-muted-foreground">Dates to be announced.</p>;
   }
   return (
     <div className="space-y-6">

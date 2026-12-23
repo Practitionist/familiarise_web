@@ -178,20 +178,20 @@ describe("the host", () => {
     });
   });
 
-  it("asks the picker for the host's own hours only, with the class's other sessions as booked", async () => {
+  it("lets the picker show times outside the host's own hours, with the class's other sessions as booked", async () => {
     show();
     await ready("s2");
     fireEvent.click(action("s2") as HTMLElement);
     await screen.findByRole("dialog");
     expect(mockPicker.props).toMatchObject({
       purpose: "retime",
-      ownHoursOnly: true,
       event: { classId: "class-1", moving: true },
       staying: [1, 3].map((n) => {
         const startMs = Date.parse(String(SESSIONS[n - 1].startsAt));
         return { startMs, endMs: startMs + 3_600_000 };
       }),
     });
+    expect(mockPicker.props).not.toHaveProperty("ownHoursOnly");
   });
 
   it("is told why a session cannot move", async () => {

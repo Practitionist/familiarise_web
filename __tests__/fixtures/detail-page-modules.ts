@@ -25,8 +25,13 @@ export function detailPrismaModule(): object {
 
 /** `@tanstack/react-query`: the page's query already answered, every other read empty, no mutation running. */
 export function detailQueryModule(): object {
+  const answers: Record<string, () => unknown> = {
+    "appointment-detail": () => detailWorld.detail,
+    // Not read yet, so the page shows no extra sessions.
+    "class-extra-sessions": () => undefined,
+  };
   const answered = ({ queryKey }: { queryKey: readonly unknown[] }) => ({
-    data: queryKey[0] === "appointment-detail" ? detailWorld.detail : [],
+    data: (answers[String(queryKey[0])] ?? (() => []))(),
     isLoading: false,
     error: null,
     refetch: jest.fn(),

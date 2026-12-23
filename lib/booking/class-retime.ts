@@ -22,7 +22,11 @@ import {
   type MovableSession,
 } from "./class-move";
 import type { HostedClass } from "./class-sessions";
-import { RETIMED_REASON } from "./event-retime";
+import {
+  claimEventMove,
+  eventMovesLeft,
+  RETIMED_REASON,
+} from "./event-move-limit";
 import { eventTimeRefusal } from "./event-time-rules";
 import { RESCHEDULE_LEAD_TIME_MS } from "./lead-time";
 import { extendRetimeLeave, retimeLeaveUntil } from "./retime-leave";
@@ -126,15 +130,32 @@ export async function retimeClassSeries(args: {
   const windows = windowsOf(
     movable.map((session, index) => ({ session, startsAt: starts[index] })),
   );
+  if (
+    windows.every((w) => w.startsAt.getTime() === w.session.startsAt.getTime())
+  ) {
+    throw moveRefusal(
+      "The sessions are already at these times. Pick a new pattern.",
+    );
+  }
+  let reason = RETIMED_REASON;
   const { attendeesWithClash, outcome } = await commitClassMove({
     hosted,
     windows,
     actorUserId,
     viewer,
     now,
-    assertMovable: (tx) =>
-      assertSnapshotCurrent(tx, hosted.cls.id, appointmentId, movable, now),
-    reasonOf: () => RETIMED_REASON,
+    assertMovable: async (tx) => {
+      const current = await assertSnapshotCurrent(
+        tx,
+        hosted.cls.id,
+        appointmentId,
+        movable,
+        now,
+      );
+      reason = await claimEventMove(tx, "class", appointmentId);
+      return current;
+    },
+    reasonOf: () => reason,
     stampMovedAt: true,
     capAdvice: "Spread the sessions across more days.",
     offer: async (tx, _now, seatUserIds) => {
@@ -166,7 +187,10 @@ export async function movableClassSessions(
   count: number;
   sessionMinutes: number;
   firstStartsAt: Date | null;
+  /** How many more times the whole series may move. */
+  movesLeft: number;
 }> {
+  const movesLeft = await eventMovesLeft(prisma, appointmentId);
   const rows = await prisma.appointmentOccurrence.findMany({
     where: {
       appointmentId,
@@ -183,5 +207,6 @@ export async function movableClassSessions(
       ? Math.round((first.endsAt.getTime() - first.startsAt.getTime()) / 60_000)
       : 60,
     firstStartsAt: first?.startsAt ?? null,
+    movesLeft,
   };
 }

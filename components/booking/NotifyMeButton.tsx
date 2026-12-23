@@ -13,19 +13,33 @@ export interface NotifyMeButtonProps {
   /** The server read the viewer's open row on this event's list. */
   waiting: boolean;
   signedIn: boolean;
+  /** What the learner waits for: a seat (the default), or a class's dates. */
+  until?: "seat" | "dates";
   /** A small inline button for a batch card instead of a full-width one. */
   compact?: boolean;
 }
 
+function signInLabel(
+  kind: NotifyMeButtonProps["kind"],
+  until: "seat" | "dates",
+): string {
+  if (until === "dates") return "Sign in to be told the dates";
+  return kind === "CLASS"
+    ? "Sign in to join this batch's waitlist"
+    : "Sign in to join the waitlist";
+}
+
 /**
- * "Notify me" on a sold-out webinar or class. Notify-only: nothing is held, so
- * the copy says the first to pay gets the seat.
+ * "Notify me" on a sold-out webinar or class, or on a class whose dates are
+ * not set. Notify-only: nothing is held, so the copy says the first to pay gets
+ * the seat.
  */
 export function NotifyMeButton({
   kind,
   eventId,
   waiting,
   signedIn,
+  until = "seat",
   compact = false,
 }: Readonly<NotifyMeButtonProps>) {
   const router = useRouter();
@@ -36,16 +50,19 @@ export function NotifyMeButton({
       active={waiting}
       compact={compact}
       labels={{
-        join: "Notify me when a seat opens",
+        join:
+          until === "dates"
+            ? "Notify me when dates are set"
+            : "Notify me when a seat opens",
         leave: "You're on the list · Leave",
-        signIn:
-          kind === "CLASS"
-            ? "Sign in to join this batch's waitlist"
-            : "Sign in to join the waitlist",
+        signIn: signInLabel(kind, until),
       }}
       eventId={eventId}
       joinToast={{
-        title: "We'll tell you the moment a seat opens",
+        title:
+          until === "dates"
+            ? "We'll tell you when the dates are set"
+            : "We'll tell you the moment a seat opens",
         description:
           "Nothing is held for you. We tell everyone waiting at once, at any hour, and the first to pay gets the seat.",
       }}

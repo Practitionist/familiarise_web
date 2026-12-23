@@ -79,7 +79,7 @@ async function publish(
   return adapter.save(
     { ...parsed, status: "SCHEDULED" },
     org.host.expertProfileId,
-    { organizationId: org.orgId, startEdited: true },
+    { organizationId: org.orgId },
   );
 }
 

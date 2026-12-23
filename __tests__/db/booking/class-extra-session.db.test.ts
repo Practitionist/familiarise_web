@@ -6,7 +6,12 @@
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS } from "./harness";
-import { hostCancels, seatClassBuyer } from "./harness-class-series";
+import {
+  acceptedCoInstructor,
+  hostCancels,
+  seatClassBuyer,
+} from "./harness-class-series";
+import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import {
   EIGHT_SESSIONS_TWO_HELD,
@@ -123,4 +128,29 @@ it("cancelling the class cancels the extra still ahead and refunds only the six 
     hostCancelledAt: null,
   });
   expect(await refundedPaise(seat.paymentId)).toBe(6 * UNIT);
+});
+
+it("a ban of the host cancels the extra of a class that is over; a co-host's ban does not", async () => {
+  const { host, cls, add } = await openClass();
+  const { extra } = await add();
+  const cohost = await acceptedCoInstructor(cls.classId);
+  await prisma.appointmentOccurrence.updateMany({
+    where: { appointmentId: cls.appointmentId },
+    data: { completionStatus: "COMPLETED" },
+  });
+  await prisma.class.update({
+    where: { id: cls.classId },
+    data: { status: "COMPLETED" },
+  });
+  const ban = (userId: string) =>
+    cancelFutureEngagementsForUser(userId, { initiatedByUserId: host.userId });
+
+  await ban(cohost.userId);
+  await expect(sessionOf(extra.id)).resolves.toMatchObject({
+    completionStatus: "SCHEDULED",
+  });
+  await ban(host.userId);
+  await expect(sessionOf(extra.id)).resolves.toMatchObject({
+    completionStatus: "CANCELLED",
+  });
 });
