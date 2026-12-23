@@ -49,6 +49,7 @@ vi.mock("../../lib/rate-limit", () => ({
   digitalProductUploadLimiter: {},
 }));
 vi.mock("../../lib/storage/r2-client", () => ({
+  listR2Keys: undefined,
   createR2PresignedGetUrl: () => "https://r2/signed",
 }));
 const mockAccess = vi.hoisted(() => ({
