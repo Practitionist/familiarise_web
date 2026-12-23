@@ -225,7 +225,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "booking",
     title: "How do I reschedule a session?",
     excerpt:
-      "The one free reschedule, expert proposals, auto-confirmation, and withdrawing requests.",
+      "How often you can move a session, expert proposals, auto-confirmation, and withdrawing requests.",
     updated: "September 2026",
     contactCategory: "booking",
     related: ["booking/cancel-and-no-show", "booking/picking-slots"],
@@ -233,7 +233,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Requesting a reschedule",
         paragraphs: [
-          "Open the appointment from My Bookings and choose Reschedule. Your first reschedule requested more than 24 hours before the session is free. Proposals need at least a 24-hour margin, and in some cases the expert's acceptance auto-confirms the new time.",
+          "Open the booking from Appointments and choose Reschedule. You can move each one-to-one session up to 2 times, at no charge. If it starts within 24 hours, it moves only when the other person accepts a time you propose, and a trial cannot be moved that late. In some cases the expert's acceptance auto-confirms the new time.",
         ],
       },
       {
@@ -294,7 +294,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "If your payment fails",
         paragraphs: [
-          "The failure page explains the reason in most cases. Common fixes: retry with a different method, confirm UPI and card limits with your bank, and avoid closing the window while the gateway confirms. Do not pay twice for the same booking — check My Bookings first, then contact support with the payment reference if money left your account.",
+          "The failure page explains the reason in most cases. Common fixes: retry with a different method, confirm UPI and card limits with your bank, and avoid closing the window while the gateway confirms. Do not pay twice for the same booking — check Appointments first, then contact support with the payment reference if money left your account.",
         ],
       },
     ],
@@ -315,7 +315,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Do not pay again yet",
         paragraphs: [
-          "Confirmation arrives via the payment gateway's secure callback, which can lag a failed-looking checkout page. Wait a few minutes, then check My Bookings and your email for confirmation before retrying.",
+          "Confirmation arrives via the payment gateway's secure callback, which can lag a failed-looking checkout page. Wait a few minutes, then check Appointments and your email for confirmation before retrying.",
         ],
       },
       {
@@ -446,7 +446,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Join from your booking",
         paragraphs: [
-          "Open the appointment in My Bookings shortly before start time and choose Join. The lobby lets you preview your camera and microphone, pick speaker and camera devices, and confirm permissions before entering.",
+          "Open the booking in Appointments shortly before start time and choose Join. The lobby lets you preview your camera and microphone, pick speaker and camera devices, and confirm permissions before entering.",
         ],
       },
       {
@@ -474,7 +474,7 @@ export const generatedHelpArticles: SupportArticle[] = [
         ],
         list: [
           "Need to log in: sign in with the account that made the booking, then rejoin.",
-          "Doesn't exist or ended: the session window closed or was cancelled — check My Bookings for the current status.",
+          "Doesn't exist or ended: the session window closed or was cancelled — check Appointments for the current status.",
           "Not authorized: you are signed in as a different user, or the booking belongs to another account or organisation seat.",
           "Failed to join: usually network or permissions — refresh, allow camera/mic, and try a supported browser.",
         ],
@@ -500,7 +500,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "If you cannot get back in",
         paragraphs: [
-          "Refresh the meeting page once, then rejoin from My Bookings. If the session ended while you were away, attendance records still show your partial presence, which support can verify for refund or reschedule decisions.",
+          "Refresh the meeting page once, then rejoin from Appointments. If the session ended while you were away, attendance records still show your partial presence, which support can verify for refund or reschedule decisions.",
         ],
       },
     ],

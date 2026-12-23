@@ -14,6 +14,6 @@ order: 2
 Each error points at a different cause, so match yours before retrying.
 
 - Need to log in: sign in with the account that made the booking, then rejoin.
-- Doesn't exist or ended: the session window closed or was cancelled — check My Bookings for the current status.
+- Doesn't exist or ended: the session window closed or was cancelled — check Appointments for the current status.
 - Not authorized: you are signed in as a different user, or the booking belongs to another account or organisation seat.
 - Failed to join: usually network or permissions — refresh, allow camera/mic, and try a supported browser.
