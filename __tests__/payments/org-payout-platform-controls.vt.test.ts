@@ -114,18 +114,14 @@ const createPayout = vi.hoisted(() =>
 );
 let onProxyAgent: () => void = vi.hoisted(() => () => {});
 const egressFetch = vi.hoisted(() => vi.fn());
-vi.mock(
-  "undici",
-  () => ({
-    ProxyAgent: class {
-      constructor() {
-        onProxyAgent();
-      }
-    },
-    fetch: (...a: unknown[]) => egressFetch(...a),
-  }),
-  { virtual: true },
-);
+vi.mock("undici", () => ({
+  ProxyAgent: class {
+    constructor() {
+      onProxyAgent();
+    }
+  },
+  fetch: (...a: unknown[]) => egressFetch(...a),
+}));
 vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/payments/payouts/razorpay-payouts")

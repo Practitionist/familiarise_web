@@ -42,11 +42,9 @@ vi.mock("../../lib/email/senders/collaborators", () => ({
   sendCollaboratorRemovedEmail: vi.fn(),
   sendCollaboratorWithdrawnEmail: vi.fn(),
 }));
-vi.mock(
-  "../../utils/organization-roles",
-  () => ({ hasOrgPermission: vi.fn(() => false) }),
-  { virtual: true },
-);
+vi.mock("../../utils/organization-roles", () => ({
+  hasOrgPermission: vi.fn(() => false),
+}));
 
 const mockPostLedgerTxn = vi.hoisted(() =>
   vi.fn(async function (_tx: unknown, _input: unknown) {

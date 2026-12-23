@@ -596,7 +596,9 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     });
     // One confirm flip: the loser threw before its seat could be confirmed,
     // and its transaction rolls back with it.
-    const confirmFlips = participantUpdateMany.mock.calls.filter(
+    const confirmFlips = (
+      participantUpdateMany.mock.calls as [{ data?: { status?: string } }][]
+    ).filter(
       ([arg]: [{ data?: { status?: string } }]) =>
         arg.data?.status === "CONFIRMED",
     );

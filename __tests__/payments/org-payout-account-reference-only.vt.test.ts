@@ -2,7 +2,7 @@
  * @vitest-environment node
  */
 
-// #1771 row 7 — the org PUT forwards the account number to RazorpayX and
+// The org PUT forwards the account number to RazorpayX and
 // never stores it; only the last four digits reach the row.
 import { expect, it, vi } from "vitest";
 const upsert = vi.hoisted(() =>

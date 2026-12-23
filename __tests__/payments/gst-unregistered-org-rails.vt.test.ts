@@ -131,7 +131,8 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import prisma, { type Tx } from "@/lib/prisma";
 
 const mockWrite: Mock = await vi.hoisted(
-  async () => (await import("@/lib/prisma")).write,
+  async () =>
+    ((await import("@/lib/prisma")) as unknown as { write: Mock }).write,
 );
 
 const refusal = { code: "GST_REGISTRATION_REQUIRED", httpStatus: 403 };

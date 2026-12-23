@@ -293,7 +293,7 @@ function invoiceWorld(init: {
     ledgerTransaction: {
       findUnique: vi.fn(async function (_args: {
         where: { idempotencyKey: string };
-      }) {
+      }): Promise<{ id: string } | null> {
         return { id: "issued" };
       }),
     },

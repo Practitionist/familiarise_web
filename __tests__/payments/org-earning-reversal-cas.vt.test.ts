@@ -695,9 +695,10 @@ function lastPosting(): PostingArg[] {
 }
 
 function clawbackPosts() {
-  return mockPostLedgerTxn.mock.calls.filter(
-    ([, arg]: [unknown, { idempotencyKey: string }]) =>
-      String(arg?.idempotencyKey).startsWith("clawback:"),
+  return (
+    mockPostLedgerTxn.mock.calls as [unknown, { idempotencyKey: string }][]
+  ).filter(([, arg]: [unknown, { idempotencyKey: string }]) =>
+    String(arg?.idempotencyKey).startsWith("clawback:"),
   );
 }
 
@@ -758,7 +759,11 @@ describe("free_ credits rail — the org clawback reads the APPLIED amount", () 
       status: EarningStatus.REFUNDED,
     });
     // The payout counter took the APPLIED figure.
-    const clawback = tx.organizationPayout.update.mock.calls.find(
+    const clawback = (
+      tx.organizationPayout.update.mock.calls as [
+        { data?: { clawbackAmountPaise?: number } },
+      ][]
+    ).find(
       ([arg]: [{ data?: { clawbackAmountPaise?: number } }]) =>
         !!arg?.data?.clawbackAmountPaise,
     );

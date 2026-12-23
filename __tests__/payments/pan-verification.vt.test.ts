@@ -8,9 +8,10 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlatformRole } from "@prisma/client";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const role = vi.hoisted(() => ({ current: "ADMIN" }));
+const role = vi.hoisted(() => ({ current: "ADMIN" as PlatformRole }));
 vi.mock("../../lib/auth-helpers", async () => {
   const { hasBackofficePermission } = await vi.importActual<
     typeof import("../../lib/auth/backoffice-permissions")

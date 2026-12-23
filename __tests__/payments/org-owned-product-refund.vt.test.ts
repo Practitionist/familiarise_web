@@ -120,9 +120,11 @@ describe("a full refund of an organisation's product sale", () => {
       }),
     );
     // The organisation's owner earning is reversed in full by CAS.
-    const orgReversal = tx.organizationEarnings.updateMany.mock.calls.find(
-      ([args]: [{ where: { id?: string } }]) => args.where.id === "oe-1",
-    );
+    const orgReversal = (
+      tx.organizationEarnings.updateMany.mock.calls as [
+        { where: { id?: string } },
+      ][]
+    ).find(([args]: [{ where: { id?: string } }]) => args.where.id === "oe-1");
     expect(orgReversal?.[0]).toMatchObject({
       where: { id: "oe-1" },
       data: expect.objectContaining({ refundedAmountPaise: ORG_SHARE }),

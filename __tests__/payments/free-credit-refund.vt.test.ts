@@ -698,7 +698,11 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       status: "PAID",
     });
     // Clawback recorded on the COMPLETED payout — exactly once stamped.
-    const clawback = tx.organizationPayout.update.mock.calls.find(
+    const clawback = (
+      tx.organizationPayout.update.mock.calls as [
+        { data?: { clawbackAmountPaise?: unknown } },
+      ][]
+    ).find(
       ([arg]: [{ data?: { clawbackAmountPaise?: unknown } }]) =>
         !!arg.data?.clawbackAmountPaise,
     );
@@ -723,9 +727,10 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
     expect(sum(postings, "DEBIT")).toBe(sum(postings, "CREDIT"));
     // #1582 C-P1-02c — the counter and the clawback journal are one write:
     // exactly one balanced `clawback:<refund>:<payout>:<share>` posting in the tx.
-    const clawbackPosts = mockPostLedgerTxn.mock.calls.filter(
-      ([, arg]: [unknown, { idempotencyKey: string }]) =>
-        arg.idempotencyKey.startsWith("clawback:"),
+    const clawbackPosts = (
+      mockPostLedgerTxn.mock.calls as [unknown, { idempotencyKey: string }][]
+    ).filter(([, arg]: [unknown, { idempotencyKey: string }]) =>
+      arg.idempotencyKey.startsWith("clawback:"),
     );
     expect(clawbackPosts).toHaveLength(1);
     expect(clawbackPosts[0][1].idempotencyKey).toBe(
