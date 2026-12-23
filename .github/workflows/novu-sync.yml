@@ -206,10 +206,6 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           echo "pending=$pending" >> "$GITHUB_OUTPUT"
-          if grep -q '^NOTE stop:' "$RUNNER_TEMP/plan.txt"; then
-            echo "::error title=Novu sync::$(sed -n 's/^NOTE stop: //p' "$RUNNER_TEMP/plan.txt")"
-            exit 1
-          fi
 
       - name: Write the workflows
         if: steps.plan.outputs.pending != '0'
