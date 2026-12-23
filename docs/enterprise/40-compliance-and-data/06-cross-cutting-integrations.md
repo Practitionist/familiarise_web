@@ -318,7 +318,7 @@ Each section also lists:
 ### E.1 Stream consultation/webinar/class channels — ✅ Wired
 
 - **Schema:** No Prisma fields — Stream stores channels externally. Org tagging is `custom.organization_id` on the Stream channel.
-- **Code paths:** [`actions/stream/chat/channel.action.ts`](../../../actions/stream/chat/channel.action.ts) — `createConsultationChannel`, `createSubscriptionChannel`, `createWebinarChannel`, `createClassChannel`. Each accepts an optional `organizationId` override; otherwise falls back through `plan.organizationId` → `appointment.organizationId` (C.3) → null.
+- **Code paths:** [`actions/stream/chat/channel.action.ts`](../../../actions/stream/chat/channel.action.ts) — `createConsultationChannel`, `createMentorshipChannel`, `createWebinarChannel`, `createClassChannel`. Each accepts an optional `organizationId` override; otherwise falls back through `plan.organizationId` → `appointment.organizationId` (C.3) → null.
 - **Why:** Plan-level org covers org-hosted plans; appointment-level org covers org-funded bookings on platform plans. Combined, the chain catches the 2 customer-relevant cases without false positives on personal bookings.
 - **Future work:** none open.
 

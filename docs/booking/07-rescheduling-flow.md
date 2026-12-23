@@ -4,11 +4,11 @@
 
 - [Overview](#overview)
 - [Design Philosophy: Why Rescheduling Works This Way](#design-philosophy-why-rescheduling-works-this-way)
-- [The Learner Journey (Frontend)](#the-consultee-journey-frontend)
-- [The Expert Journey](#the-consultant-journey)
+- [The Learner Journey (Frontend)](#the-learner-journey-frontend)
+- [The Expert Journey](#the-expert-journey)
 - [End-to-End Sequence: The Full Picture](#end-to-end-sequence-the-full-picture)
 - [Reschedule Types](#reschedule-types)
-- [Multi-Appointment Complexity (Mentorships)](#multi-appointment-complexity-subscriptions)
+- [Multi-Appointment Complexity (Mentorships)](#multi-appointment-complexity-mentorships)
 - [Reschedule Detection in Auto-Allocation](#reschedule-detection-in-auto-allocation)
 - [API Reference](#api-reference)
 - [Event-Type-Specific Behavior](#event-type-specific-behavior)
@@ -131,11 +131,11 @@ flowchart TD
 
 For multi-session mentorships, a dialog (`showRescheduleDialog`) presents three options:
 
-| Option                  | What it does                           | When to use                                   |
-| ----------------------- | -------------------------------------- | --------------------------------------------- |
-| **Individual Session**  | Reschedule exactly 1 session           | "My Tuesday 3pm this week doesn't work"       |
-| **Multiple Sessions**   | Reschedule 2 or more specific sessions | "I'm traveling next week, move both sessions" |
-| **Entire Mentorship** | Reschedule every remaining session     | "I need to change my entire schedule"         |
+| Option                 | What it does                           | When to use                                   |
+| ---------------------- | -------------------------------------- | --------------------------------------------- |
+| **Individual Session** | Reschedule exactly 1 session           | "My Tuesday 3pm this week doesn't work"       |
+| **Multiple Sessions**  | Reschedule 2 or more specific sessions | "I'm traveling next week, move both sessions" |
+| **Entire Mentorship**  | Reschedule every remaining session     | "I need to change my entire schedule"         |
 
 When "Individual Session" or "Multiple Sessions" is selected, the dialog shows a list of all sessions in the mentorship with checkboxes. Each session shows its date, time, and status. Sessions that start within 24 hours have their checkboxes **disabled** with a visual indicator explaining why (the 24-hour restriction).
 
@@ -256,10 +256,10 @@ This makes it immediately clear which sessions are affected by the reschedule.
 
 The expert has two buttons for handling any pending request:
 
-| Button                  | Action                                                     | When to use                                                                   |
-| ----------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| **Use Requested Times** | Accept the times the learner proposed on a FIRST request | Learner submitted preferred times and they work                             |
-| **Allocate Slots**      | Run the auto-allocation algorithm to find new times        | Need the system to find optimal times, and the only option after a reschedule |
+| Button                  | Action                                                   | When to use                                                                   |
+| ----------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Use Requested Times** | Accept the times the learner proposed on a FIRST request | Learner submitted preferred times and they work                               |
+| **Allocate Slots**      | Run the auto-allocation algorithm to find new times      | Need the system to find optimal times, and the only option after a reschedule |
 
 #### Option A: "Use Requested Times" (useRequestedSlots)
 
@@ -427,11 +427,11 @@ sequenceDiagram
 
 Reschedules are categorized into three types based on how many slots are affected:
 
-| Type               | `rescheduleType` value | When used                                       | Example                                                                              |
-| ------------------ | ---------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Type               | `rescheduleType` value | When used                                     | Example                                                                            |
+| ------------------ | ---------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------- |
 | Entire booking     | `entire_booking`       | No `slotIds` provided, or non-mentorship type | User reschedules a consultation (always entire) or an entire 18-session mentorship |
-| Individual session | `individual_session`   | `slotIds` contains exactly 1 slot               | User picks 1 session out of 18 to move to a different day                            |
-| Multiple sessions  | `multiple_sessions`    | `slotIds` contains 2+ slots                     | User picks 5 sessions out of 18 to reschedule                                        |
+| Individual session | `individual_session`   | `slotIds` contains exactly 1 slot             | User picks 1 session out of 18 to move to a different day                          |
+| Multiple sessions  | `multiple_sessions`    | `slotIds` contains 2+ slots                   | User picks 5 sessions out of 18 to reschedule                                      |
 
 The type is determined by the API based on the `slotIds` array length:
 
@@ -790,7 +790,7 @@ The route runs inside `withIdempotency` (`lib/api/idempotency.ts`), scoped to `b
 | 409    | Trial, operator or started session inside 24 hours                         | `ReschedulePolicyError`    | `RESCHEDULE_WINDOW`                                                                          |
 | 400    | A proposed time sooner than 15 minutes (24 hours for a trial or operator)  | --                         | `PROPOSAL_TOO_SOON`                                                                          |
 | 404    | Appointment not found                                                      | `AppointmentNotFoundError` | `appointment not found: apt_123`                                                             |
-| 404    | Slot ID not found in mentorship                                          | `AppointmentNotFoundError` | `slot not found: slot_xyz, slot_abc`                                                         |
+| 404    | Slot ID not found in mentorship                                            | `AppointmentNotFoundError` | `slot not found: slot_xyz, slot_abc`                                                         |
 | 423    | The appointment lock is held, or the release ran out of its request budget | --                         | `APPOINTMENT_BUSY`: nothing was changed                                                      |
 | 500    | Transaction failure or unexpected error                                    | --                         | `Failed to request reschedule`                                                               |
 
@@ -811,7 +811,7 @@ The release runs inside one transaction (`bookingTransaction`) whose limits are 
 | Event Type       | Partial reschedule? | Status field updated              | New status value | Notes                                                                                                                                                                                                                                                                                           |
 | ---------------- | ------------------- | --------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Consultation** | No (always entire)  | `status`                          | `PENDING`        | Single session, single appointment. All slots marked tentative.                                                                                                                                                                                                                                 |
-| **Mentorship** | Yes (via `slotIds`) | `status` (entire reschedule only) | `PENDING`        | Supports all three reschedule types. Only an entire reschedule (no `slotIds`) reverts `status` to `PENDING`; a partial reschedule of specific sessions leaves the mentorship status unchanged and re-tentatives only the selected slots.                                                      |
+| **Mentorship**   | Yes (via `slotIds`) | `status` (entire reschedule only) | `PENDING`        | Supports all three reschedule types. Only an entire reschedule (no `slotIds`) reverts `status` to `PENDING`; a partial reschedule of specific sessions leaves the mentorship status unchanged and re-tentatives only the selected slots.                                                        |
 | **Webinar**      | Never rescheduled   | —                                 | —                | The reschedule route refuses it. The host re-times it (`retimeWebinar`, 24 h out, free leave until `retimeDeadlineAt`; the button is "Move to a new date"). The moved session gets one `BookingStatusHistory` row (`SCHEDULED` to `SCHEDULED`, reason "Moved to a new time", with the actor).   |
 | **Class**        | Never rescheduled   | —                                 | —                | The reschedule route refuses it. The host moves every session 24 h or more away as a series (`retimeClassSeries`), moves chosen sessions once each (`moveClassSessions`), or cancels one session and schedules a make-up. A series move writes one history row per moved session, the same way. |
 
@@ -895,12 +895,12 @@ stateDiagram-v2
 
 ### State Transition Table
 
-| From State            | To State                 | Trigger                          | Database Change                                      |
-| --------------------- | ------------------------ | -------------------------------- | ---------------------------------------------------- |
+| From State            | To State                 | Trigger                        | Database Change                                      |
+| --------------------- | ------------------------ | ------------------------------ | ---------------------------------------------------- |
 | Allocated (confirmed) | Tentative                | Learner calls POST /reschedule | `isTentative` = `true`                               |
-| Tentative             | Re-allocated (confirmed) | Expert approves/allocates    | `isTentative` = `false`, `startsAt`/`endsAt` updated |
-| Tentative             | Abandoned                | No action for 24+ hours          | No change (still `isTentative` = `true`)             |
-| Abandoned             | Cleaned up               | Cron job fires                   | Slot record deleted                                  |
+| Tentative             | Re-allocated (confirmed) | Expert approves/allocates      | `isTentative` = `false`, `startsAt`/`endsAt` updated |
+| Tentative             | Abandoned                | No action for 24+ hours        | No change (still `isTentative` = `true`)             |
+| Abandoned             | Cleaned up               | Cron job fires                 | Slot record deleted                                  |
 | Re-allocated          | Tentative                | Learner reschedules again      | `isTentative` = `true`                               |
 
 ### What "Tentative" Means in Practice
@@ -923,17 +923,17 @@ Understanding the difference between rescheduling and cancellation is important 
 
 ### Side-by-Side Comparison
 
-| Aspect                       | Reschedule                                            | Cancellation                                                |
-| ---------------------------- | ----------------------------------------------------- | ----------------------------------------------------------- |
-| **Intent**                   | Change the time, keep the booking                     | End the booking entirely                                    |
-| **Payment**                  | No payment operation. Original payment reused.        | Refund may be issued (full or partial depending on policy). |
-| **Slots**                    | Marked `isTentative: true`, awaiting new times        | Deleted or marked cancelled                                 |
-| **Event status**             | Reverts to `PENDING` / `SCHEDULED`                    | Changes to `CANCELLED`                                      |
-| **Expert action needed** | Yes -- must re-allocate slots                         | No -- booking is done                                       |
-| **Learner can undo**       | No (but can reschedule again after re-allocation)     | No (must rebook and pay again)                              |
-| **Earnings impact**          | None. Expert earnings unchanged.                  | Earnings may be clawed back or adjusted.                    |
-| **Time restriction**         | 24 hours before any affected slot                     | Varies by cancellation policy                               |
-| **Partial support**          | Yes (for mentorships: individual/multiple sessions) | Depends on implementation                                   |
+| Aspect                   | Reschedule                                          | Cancellation                                                |
+| ------------------------ | --------------------------------------------------- | ----------------------------------------------------------- |
+| **Intent**               | Change the time, keep the booking                   | End the booking entirely                                    |
+| **Payment**              | No payment operation. Original payment reused.      | Refund may be issued (full or partial depending on policy). |
+| **Slots**                | Marked `isTentative: true`, awaiting new times      | Deleted or marked cancelled                                 |
+| **Event status**         | Reverts to `PENDING` / `SCHEDULED`                  | Changes to `CANCELLED`                                      |
+| **Expert action needed** | Yes -- must re-allocate slots                       | No -- booking is done                                       |
+| **Learner can undo**     | No (but can reschedule again after re-allocation)   | No (must rebook and pay again)                              |
+| **Earnings impact**      | None. Expert earnings unchanged.                    | Earnings may be clawed back or adjusted.                    |
+| **Time restriction**     | 24 hours before any affected slot                   | Varies by cancellation policy                               |
+| **Partial support**      | Yes (for mentorships: individual/multiple sessions) | Depends on implementation                                   |
 
 ### Flow Comparison Diagram
 
@@ -961,12 +961,12 @@ flowchart LR
 
 ### When Should a User Reschedule vs Cancel?
 
-| Situation                                 | Recommended Action             | Why                                                                 |
-| ----------------------------------------- | ------------------------------ | ------------------------------------------------------------------- |
-| "I can't make Tuesday but Thursday works" | Reschedule                     | Same service, different time. No payment friction.                  |
-| "I no longer need this service"           | Cancel                         | The booking serves no purpose.                                      |
-| "The expert isn't a good fit"         | Cancel                         | Rescheduling won't fix a fit problem.                               |
-| "I'm traveling for 2 weeks"               | Reschedule (specific sessions) | Only move the affected sessions, keep the rest.                     |
+| Situation                                 | Recommended Action             | Why                                                               |
+| ----------------------------------------- | ------------------------------ | ----------------------------------------------------------------- |
+| "I can't make Tuesday but Thursday works" | Reschedule                     | Same service, different time. No payment friction.                |
+| "I no longer need this service"           | Cancel                         | The booking serves no purpose.                                    |
+| "The expert isn't a good fit"             | Cancel                         | Rescheduling won't fix a fit problem.                             |
+| "I'm traveling for 2 weeks"               | Reschedule (specific sessions) | Only move the affected sessions, keep the rest.                   |
 | "I want to pause for 3 months"            | Depends on policy              | May need cancellation + rebooking, or a mentorship pause feature. |
 
 ---
@@ -975,14 +975,14 @@ flowchart LR
 
 Rescheduling does **not** trigger any payment operations:
 
-| Concern             | Behavior                                                |
-| ------------------- | ------------------------------------------------------- |
-| New charge          | None. No new payment is created.                        |
-| Refund              | None. No refund is issued.                              |
-| Payment record      | Stays `SUCCEEDED`, unmodified.                          |
+| Concern         | Behavior                                                |
+| --------------- | ------------------------------------------------------- |
+| New charge      | None. No new payment is created.                        |
+| Refund          | None. No refund is issued.                              |
+| Payment record  | Stays `SUCCEEDED`, unmodified.                          |
 | Expert earnings | Status unchanged (`PENDING` / `READY` / `PAID`).        |
-| Hold period         | Not reset -- continues from original payment timestamp. |
-| Invoice             | Unchanged. Original invoice remains valid.              |
+| Hold period     | Not reset -- continues from original payment timestamp. |
+| Invoice         | Unchanged. Original invoice remains valid.              |
 
 The original payment covers the new slots once the expert re-allocates. From the payment system's perspective, a reschedule is invisible -- it only affects appointment slots and event statuses, not financial records.
 

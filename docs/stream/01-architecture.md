@@ -263,7 +263,7 @@ To prevent pulling Stream's heavy WebRTC and Chat bundles into initial server-re
 | Capability / Pattern                                         | Current Architectural Rule & Guardrail                                                                                                                                    |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Guest or Magic-Link Call Entry**                           | `guest_user_creation_disabled: true` enforced; every attendee must hold an authenticated session and grant DPDP `STREAM_DATA_PROCESSING` consent.                         |
-| **Learner-to-Learner Peer DMs**                          | `canDirectMessage` (`lib/stream/dm-eligibility.ts`) enforces strict expert ↔ learner eligibility (`APPROVED`, `SCHEDULED`, `COMPLETED`).                            |
+| **Learner-to-Learner Peer DMs**                              | `canDirectMessage` (`lib/stream/dm-eligibility.ts`) enforces strict expert ↔ learner eligibility (`APPROVED`, `SCHEDULED`, `COMPLETED`).                                  |
 | **Per-Call Scoped JWTs on `StreamVideoClient`**              | Video tokens are user-scoped (`generateUserToken` with `iat` + `exp`) for the tab-wide singleton client; admission is gated server-side by `/join` + `call_member` role.  |
 | **`livestream` Call Type + HLS Egress for Webinars/Classes** | All sessions up to ~100 seats run on `default` with Backstage + muted defaults; Stream Dynascale bills view-only WebRTC peers at viewer rates without 10–15s HLS latency. |
 

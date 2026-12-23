@@ -46,7 +46,7 @@ The #1500 credit rule rides on the same quote. A booking funded entirely by free
 
 ## Alternatives considered
 
-**Keep the Json column and put organisation tiers inside it.** This is the smallest change and it was rejected on integrity. A Json blob cannot be pointed at, so there is no way to ask which bookings a given set of terms governs, no referential guarantee that the terms cited by a booking still exist in a coherent form, and no place to hang an audit row saying who published them. It also keeps the runtime-validation tax at all six readers, and it does nothing about the missing write on the subscription placeholder.
+**Keep the Json column and put organisation tiers inside it.** This is the smallest change and it was rejected on integrity. A Json blob cannot be pointed at, so there is no way to ask which bookings a given set of terms governs, no referential guarantee that the terms cited by a booking still exist in a coherent form, and no place to hang an audit row saying who published them. It also keeps the runtime-validation tax at all six readers, and it does nothing about the missing write on the mentorship placeholder.
 
 **Mutable per-organisation policy rows, with a snapshot copied at checkout.** This gives per-organisation tiers with a simpler editor: one row per organisation, edited in place, and the terms copied onto the booking at sale. It was rejected because it reintroduces the copy that the FK exists to remove. Two representations of the same terms drift, and the copy is the one that decides money while the row is the one humans read and edit. Versioning gets the freeze and a single representation at the same time.
 

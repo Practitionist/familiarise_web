@@ -1,6 +1,6 @@
 # The appointment detail page
 
-This page explains how the appointment detail page is laid out and why. The page is the same component for every booking kind (consultation, subscription, webinar, class, trial) and every viewer (expert, learner, organisation): `AppointmentDetailClient` in `components/appointments/detail/`, mounted by the `appointments/[appointmentId]/page.tsx` route of each dashboard tree.
+This page explains how the appointment detail page is laid out and why. The page is the same component for every booking kind (consultation, mentorship, webinar, class, trial) and every viewer (expert, learner, organisation): `AppointmentDetailClient` in `components/appointments/detail/`, mounted by the `appointments/[appointmentId]/page.tsx` route of each dashboard tree.
 
 ## The layout
 

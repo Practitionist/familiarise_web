@@ -556,7 +556,7 @@ discard that Stream refuses throws, so the webhook is retried.
 - **Pre-expiry Stream refresh (`expireLapsedCopies`):** `READY` `STREAM_S3` rows whose `streamUrlExpiresAt` has passed and that were recorded within 15 days are re-listed, 200 a run and 10 at a time. `getCallRecordingsFromStream` answers `listed`, `call-not-found` (a 404 or code 16) or `unavailable` (any other failure, including a 429 and an open breaker). A listing that holds the row's filename refreshes `recordingUrl` and `streamUrlExpiresAt`; `call-not-found` or a listing without the filename expires the row as `COPY_LAPSED`; `unavailable` leaves it `READY` and counts as a failure. Rows recorded more than 15 days ago, and rows with no call id, expire without a lookup.
 - **Stream-copy deletion (`deleteTransferredStreamCopies`):** an `AVAILABLE` row whose size-verified R2 copy is at least a day old has Stream's copy deleted through `deleteStreamRecordingCopy`, which treats an unknown call as already gone. Success clears `recordingUrl`, which marks the row done. See [19](./19-recordings-lifecycle-and-access.md#deleting-streams-copy-after-the-r2-copy).
 - **One Sentry report per run.** Lookups and vendor deletes return their failures instead of reporting them; the run sends one `expire-recordings` warning listing up to 100 failed rows.
-- **Retention schedule:** 1:1 consultations retain for 90 days after session end, subscriptions/trials for 90 days after subscription end, webinars for 365 days, and classes for 365 days after the final occurrence. No recording is exempt. Organization caps (`streamRecordingRetentionDays`) shorten org-scoped retention only. Expiry deletes R2 + preview objects and records a `STREAM_RECORDING_DELETED` audit event.
+- **Retention schedule:** 1:1 consultations retain for 90 days after session end, mentorships/trials for 90 days after mentorship end, webinars for 365 days, and classes for 365 days after the final occurrence. No recording is exempt. Organization caps (`streamRecordingRetentionDays`) shorten org-scoped retention only. Expiry deletes R2 + preview objects and records a `STREAM_RECORDING_DELETED` audit event.
 
 ---
 
@@ -839,12 +839,12 @@ Receives webhook events from Stream. The route verifies, writes the receipt, ack
 
 ### Recording Operations
 
-| Role           | Start | Stop | View Own | Metadata (any) | Play (any) | Delete |
-| -------------- | ----- | ---- | -------- | -------------- | ---------- | ------ |
-| **Expert** | Yes   | Yes  | Yes      | No             | No         | No     |
-| **Learner**  | No    | No   | Yes\*    | No             | No         | No     |
-| **Staff**      | No    | No   | Yes      | Yes            | **No**     | No     |
-| **Admin**      | No    | No   | Yes      | Yes            | Yes        | No     |
+| Role        | Start | Stop | View Own | Metadata (any) | Play (any) | Delete |
+| ----------- | ----- | ---- | -------- | -------------- | ---------- | ------ |
+| **Expert**  | Yes   | Yes  | Yes      | No             | No         | No     |
+| **Learner** | No    | No   | Yes\*    | No             | No         | No     |
+| **Staff**   | No    | No   | Yes      | Yes            | **No**     | No     |
+| **Admin**   | No    | No   | Yes      | Yes            | Yes        | No     |
 
 \*Learners can play recordings of 1:1, mentorship and trial appointments they took part in, and of webinar and class sessions they hold a live seat or entitled payment for (see [Recording Visibility Rules](#recording-visibility-rules)). Entitlement nets refunds: a fully refunded buyer loses access, a partially refunded buyer keeps it.
 
@@ -894,11 +894,11 @@ const hasPaidEnrollment = payment != null && isPaymentEntitled(payment); // lib/
 
 Recordings are private by default. The playback route evaluates these rules ([ADR](../decisions/2026-10-09-recording-storage-retention-visibility.md)):
 
-| Session type                          | Who may play                                                                                                                 |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 1:1 consultation, mentorship, trial | Only that appointment's participants (expert, payer, participants, requester). Never plan-wide, never sellable.          |
-| Webinar                               | Attendees the room admits to that run. `WebinarPlan.shareRecordingsWithAllAttendees` extends this to attendees of every run. |
-| Class                                 | Enrolled members. `ClassPlan.lateJoinersGetPastRecordings` shares earlier sessions with late joiners.                        |
+| Session type                        | Who may play                                                                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1:1 consultation, mentorship, trial | Only that appointment's participants (expert, payer, participants, requester). Never plan-wide, never sellable.              |
+| Webinar                             | Attendees the room admits to that run. `WebinarPlan.shareRecordingsWithAllAttendees` extends this to attendees of every run. |
+| Class                               | Enrolled members. `ClassPlan.lateJoinersGetPastRecordings` shares earlier sessions with late joiners.                        |
 
 The owner and accepted co-presenters always have access, a platform `ADMIN` has full access, and `STAFF` and organization roles see metadata only.
 

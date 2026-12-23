@@ -103,7 +103,7 @@ Cancellation is authorized at the API layer, not merely hidden in the UI. Here i
 | Check                                    | Performed? | Details                                                                                                                                                       |
 | ---------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Is the user authenticated?               | Yes        | `getSession()` must return a valid session, or the route answers 401                                                                                          |
-| Is the user a participant?               | Yes        | The plan's expert (on an organisation's plan, only while its active expert) or the learner who requested it, or the route answers 403                   |
+| Is the user a participant?               | Yes        | The plan's expert (on an organisation's plan, only while its active expert) or the learner who requested it, or the route answers 403                         |
 | Is the user a non-party operator?        | Yes        | STAFF or ADMIN who is not a party answers 403 `PLATFORM_CANCEL_DOOR_REQUIRED` (`platformCancelDoorRefusal`) unless the request carries the staff door's grant |
 | Is the user an admin of the funding org? | Yes        | `isOrgAdminOfAppointment()` admits an admin of the organization funding the booking (#1166)                                                                   |
 | Who may cancel a group event?            | Organiser  | The expert named on the plan (on an organisation's plan, only while its active expert) or a host-organisation operator; attendees cannot cancel the event     |
@@ -124,12 +124,12 @@ Cancellation is authorized at the API layer, not merely hidden in the UI. Here i
 
 A decline refunds a paid request in full, and a trial cancel refunds the learner, so these routes apply the same rule as the cancel route through the same helper, `platformCancelDoorRefusal` in `lib/booking/platform-cancel.ts`: a STAFF or ADMIN caller who is not the learner or the expert (or, for a trial's cancel, a catalog manager of the plan's organisation) is refused with 403 `PLATFORM_CANCEL_DOOR_REQUIRED` before anything is written, whatever status the request names. Party identity is checked first, so an expert or a learner whose account is STAFF or ADMIN keeps that party's rights.
 
-| Route                                                                                                         | What is refused to a non-party operator                     |
-| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Route                                                                                                     | What is refused to a non-party operator                     |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `PATCH /api/bookings/consultations/[consultationId]` and `PATCH /api/bookings/mentorships/[mentorshipId]` | Every status, approval and decline alike                    |
-| `PATCH /api/bookings/consultations` and `PATCH /api/bookings/mentorships` (the list routes)                 | `status: "REJECTED"`, the only status they accept           |
-| `PATCH /api/trials/[trialId]`                                                                                 | Every status (decline, cancel, schedule, complete, convert) |
-| `DELETE /api/trials/[trialId]`                                                                                | Every cancel                                                |
+| `PATCH /api/bookings/consultations` and `PATCH /api/bookings/mentorships` (the list routes)               | `status: "REJECTED"`, the only status they accept           |
+| `PATCH /api/trials/[trialId]`                                                                             | Every status (decline, cancel, schedule, complete, convert) |
+| `DELETE /api/trials/[trialId]`                                                                            | Every cancel                                                |
 
 A paid pending 1:1 or plan request always has a tentative appointment, created with the capture, so the back-office platform cancel door ends it: its allowed-from set includes `PENDING`, and an operator's cancel is priced at the expert-side tier of the frozen policy. There is no staff door for a trial, so a platform operator cannot end a paid trial until one is built; only the learner, the expert or a `catalog.manage` holder of the organisation that owns the plan can ([trials](./09-trials.md#cancellation-behaviour)).
 
@@ -171,18 +171,18 @@ The enum values are organized by who initiates the cancellation. This categoriza
 
 Defined in `schemas/enums.ts`:
 
-| Category             | Value                | Typical Use Case                                 |
-| -------------------- | -------------------- | ------------------------------------------------ |
-| User-initiated       | `SCHEDULE_CONFLICT`  | The learner has a conflicting commitment       |
-| User-initiated       | `FOUND_ALTERNATIVE`  | The learner found another expert           |
-| User-initiated       | `FINANCIAL_REASONS`  | The learner can no longer afford the session   |
-| User-initiated       | `PERSONAL_EMERGENCY` | Unforeseen personal circumstances                |
-| User-initiated       | `NO_LONGER_NEEDED`   | The learner's problem was resolved             |
-| Expert-initiated | `EXPERT_UNAVAILABLE` | The expert cannot make the scheduled time    |
-| Expert-initiated | `EXPERT_EMERGENCY`   | The expert has an emergency                  |
-| System-initiated     | `PAYMENT_FAILED`     | An automated cancellation due to payment failure |
-| System-initiated     | `EXPIRED`            | An automated cancellation due to expiration      |
-| Other                | `OTHER`              | None of the above; use `notes` for details       |
+| Category         | Value                | Typical Use Case                                 |
+| ---------------- | -------------------- | ------------------------------------------------ |
+| User-initiated   | `SCHEDULE_CONFLICT`  | The learner has a conflicting commitment         |
+| User-initiated   | `FOUND_ALTERNATIVE`  | The learner found another expert                 |
+| User-initiated   | `FINANCIAL_REASONS`  | The learner can no longer afford the session     |
+| User-initiated   | `PERSONAL_EMERGENCY` | Unforeseen personal circumstances                |
+| User-initiated   | `NO_LONGER_NEEDED`   | The learner's problem was resolved               |
+| Expert-initiated | `EXPERT_UNAVAILABLE` | The expert cannot make the scheduled time        |
+| Expert-initiated | `EXPERT_EMERGENCY`   | The expert has an emergency                      |
+| System-initiated | `PAYMENT_FAILED`     | An automated cancellation due to payment failure |
+| System-initiated | `EXPIRED`            | An automated cancellation due to expiration      |
+| Other            | `OTHER`              | None of the above; use `notes` for details       |
 
 ### Body Parsing Logic
 
@@ -493,15 +493,15 @@ This query joins across 7 tables. It returns the full appointment tree.
 
 Before the transaction opens, we extract everything the later phases need for notifications:
 
-| Variable           | Extracted Value              | Source Path                                                             |
-| ------------------ | ---------------------------- | ----------------------------------------------------------------------- |
-| `expertUserId` | `"user_bob"`                 | `appointment.consultation.consultationPlan.expertProfile.user.id`   |
-| `learnerUserId`  | `"user_alice"`               | `appointment.consultation.requestedBy.user.id`                          |
-| `expertName`   | `"Bob Smith"`                | `appointment.consultation.consultationPlan.expertProfile.user.name` |
-| `learnerName`    | `"Alice Johnson"`            | `appointment.consultation.requestedBy.user.name`                        |
-| `planTitle`        | `"Career Strategy Session"`  | `appointment.consultation.consultationPlan.title`                       |
-| `appointmentType`  | `"CONSULTATION"`             | `appointment.appointmentType`                                           |
-| `dateTime`         | `"2025-06-17T10:00:00.000Z"` | `appointment.appointmentOccurrences[0].startsAt`                        |
+| Variable          | Extracted Value              | Source Path                                                         |
+| ----------------- | ---------------------------- | ------------------------------------------------------------------- |
+| `expertUserId`    | `"user_bob"`                 | `appointment.consultation.consultationPlan.expertProfile.user.id`   |
+| `learnerUserId`   | `"user_alice"`               | `appointment.consultation.requestedBy.user.id`                      |
+| `expertName`      | `"Bob Smith"`                | `appointment.consultation.consultationPlan.expertProfile.user.name` |
+| `learnerName`     | `"Alice Johnson"`            | `appointment.consultation.requestedBy.user.name`                    |
+| `planTitle`       | `"Career Strategy Session"`  | `appointment.consultation.consultationPlan.title`                   |
+| `appointmentType` | `"CONSULTATION"`             | `appointment.appointmentType`                                       |
+| `dateTime`        | `"2025-06-17T10:00:00.000Z"` | `appointment.appointmentOccurrences[0].startsAt`                    |
 
 **Why this matters**: the records survive the cancellation, so these values could in principle be re-read afterwards — but doing so would mean a second heavy join for data we already hold. The genuinely order-dependent read is the refund context that follows, which must run now because the transaction is about to terminalise the very slots it measures.
 
@@ -756,9 +756,9 @@ flowchart TD
 
 ### Comparison Table: All Four Event Types
 
-| Aspect                           | Consultation             | Mentorship                             | Webinar                      | Class                                              |
+| Aspect                           | Consultation             | Mentorship                               | Webinar                      | Class                                              |
 | -------------------------------- | ------------------------ | ---------------------------------------- | ---------------------------- | -------------------------------------------------- |
-| **Model updated**                | `Consultation`           | `Mentorship`                           | `Webinar`                    | `Class`                                            |
+| **Model updated**                | `Consultation`           | `Mentorship`                             | `Webinar`                    | `Class`                                            |
 | **Status field**                 | `status`                 | `status`                                 | `status`                     | `status`                                           |
 | **Audit fields stored**          | Yes (5 fields)           | Yes (5 fields)                           | No                           | No                                                 |
 | **Cancellation reason on model** | Yes                      | Yes                                      | No                           | No                                                 |
@@ -766,7 +766,7 @@ flowchart TD
 | **Notification sent**            | Yes                      | Yes                                      | Yes                          | Yes                                                |
 | **Slots deleted**                | No — marked `CANCELLED`  | No — marked `CANCELLED`                  | No — marked `CANCELLED`      | No — marked `CANCELLED`                            |
 | **Appointment deleted**          | No — preserved           | No — preserved                           | No — preserved               | No — preserved                                     |
-| **Slot scope of the update**     | This appointment         | Whole `mentorshipId`                   | This appointment             | Whole `classId`                                    |
+| **Slot scope of the update**     | This appointment         | Whole `mentorshipId`                     | This appointment             | Whole `classId`                                    |
 | **Refund rail**                  | Policy tier on the gross | Each undelivered session at its own tier | Whole-event fan-out, in full | Whole-event fan-out, each seat's undelivered share |
 
 ### Consultation Cancellation (Detailed)
@@ -799,7 +799,7 @@ const moved = (
 
 ### Mentorship Cancellation (Detailed)
 
-Subscriptions are recurring consultation sessions (e.g., "4 sessions per month with Bob"). They behave identically to consultations for cancellation purposes.
+Mentorships are recurring consultation sessions (e.g., "4 sessions per month with Bob"). They behave identically to consultations for cancellation purposes.
 
 **What gets written to the database**: Exactly the same five fields as a consultation. The `Mentorship` model has the same audit columns.
 
@@ -882,7 +882,7 @@ A class seat has no window ([rule 9 of the plans and classes record](../decision
 
 ### State Transition Diagram
 
-A webinar or class is `DRAFT` until its host publishes it, and publishing sets `SCHEDULED`; there is no `PUBLISHED` status. `CANCELLED_WC` below is only this diagram's name for the `CANCELLED` state inside the webinar and class group, because a state name must be unique in the whole diagram and the consultation group already uses `CANCELLED`. The edges follow `EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`, where `CANCELLED` is allowed from `DRAFT` and `SCHEDULED`. The full consultation machine, including the reschedule and incident-rebook edges, is in [the booking lifecycle](./06-booking-lifecycle.md#8a-appointmentstatus-consultations-and-subscriptions).
+A webinar or class is `DRAFT` until its host publishes it, and publishing sets `SCHEDULED`; there is no `PUBLISHED` status. `CANCELLED_WC` below is only this diagram's name for the `CANCELLED` state inside the webinar and class group, because a state name must be unique in the whole diagram and the consultation group already uses `CANCELLED`. The edges follow `EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`, where `CANCELLED` is allowed from `DRAFT` and `SCHEDULED`. The full consultation machine, including the reschedule and incident-rebook edges, is in [the booking lifecycle](./06-booking-lifecycle.md#8a-appointmentstatus-consultations-and-mentorships).
 
 ```mermaid
 stateDiagram-v2
@@ -972,7 +972,7 @@ Green marks a row that comes through untouched, amber a row whose status column 
 | `AppointmentOccurrence` (terminal) | Already `COMPLETED`/`CANCELLED`/`UNVERIFIED`       | Untouched                                             | A delivered session is history, and the proration denominator counts it; an `UNVERIFIED` session stays in the ops review queue for its verdict |
 | `RescheduleRequest` (open)         | `PENDING_REVIEW` or similar                        | `status = "DECLINED"`, `openForAppointmentId` cleared | An open proposal would reserve the appointment forever and feed the expiry cron                                                                |
 | `Consultation` (if applicable)     | `status = "APPROVED"`                              | `status = "CANCELLED"` + audit fields                 | Preserved for refund decisions and analytics                                                                                                   |
-| `Mentorship` (if applicable)     | `status = "APPROVED"`                              | `status = "CANCELLED"` + audit fields                 | Same reasoning as consultation                                                                                                                 |
+| `Mentorship` (if applicable)       | `status = "APPROVED"`                              | `status = "CANCELLED"` + audit fields                 | Same reasoning as consultation                                                                                                                 |
 | `Webinar` (if applicable)          | `status = "SCHEDULED"`                             | `status = "CANCELLED"`                                | Preserved but with minimal state change                                                                                                        |
 | `Class` (if applicable)            | `status = "SCHEDULED"`                             | `status = "CANCELLED"`                                | Same reasoning as webinar                                                                                                                      |
 | `Payment` / `PaymentOrder`         | Various statuses                                   | Preserved; a `Refund` row is added when due           | The policy frozen at checkout decides the amount, not an admin                                                                                 |
@@ -1106,13 +1106,13 @@ For webinars and classes the organiser is read off the plan and every paid atten
 | Field             | Value                                                       | Source                                                                                                                                                                                                                        |
 | ----------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `appointmentType` | `"CONSULTATION"`, `"MENTORSHIP"`, `"WEBINAR"`, or `"CLASS"` | `appointment.appointmentType`                                                                                                                                                                                                 |
-| `expertName`  | e.g., `"Bob Smith"` or `"Expert"` (fallback)            | Extracted in Phase 1, with fallback                                                                                                                                                                                           |
-| `learnerName`   | e.g., `"Alice Johnson"` or `"Learner"` (fallback)         | Extracted in Phase 1, with fallback                                                                                                                                                                                           |
-| `planTitle`       | e.g., `"Career Strategy Session"` or `"N/A"` (fallback)     | From consultation/mentorship plan                                                                                                                                                                                           |
+| `expertName`      | e.g., `"Bob Smith"` or `"Expert"` (fallback)                | Extracted in Phase 1, with fallback                                                                                                                                                                                           |
+| `learnerName`     | e.g., `"Alice Johnson"` or `"Learner"` (fallback)           | Extracted in Phase 1, with fallback                                                                                                                                                                                           |
+| `planTitle`       | e.g., `"Career Strategy Session"` or `"N/A"` (fallback)     | From consultation/mentorship plan                                                                                                                                                                                             |
 | `dateTime`        | ISO 8601 string or `undefined`                              | `appointmentOccurrences[0].startsAt`                                                                                                                                                                                          |
 | `dashboardUrl`    | The appointments list href; the bell opens the booking      | `notificationHref(appointment.organizationId, "appointments")`; `toWire` replaces the bell's link with `appointmentItemHref(appointmentId)`, which the parties' email carries too (an event's ended seats keep the list link) |
 | `reason`          | e.g., `"SCHEDULE_CONFLICT"` or `undefined`                  | From validated body                                                                                                                                                                                                           |
-| `cancelledBy`     | `"expert"`, `"learner"`, or `"system"`                | Three-way: the expert's user ID, then the learner's, then `system` for a platform or org actor and for group events, which have no learner                                                                            |
+| `cancelledBy`     | `"expert"`, `"learner"`, or `"system"`                      | Three-way: the expert's user ID, then the learner's, then `system` for a platform or org actor and for group events, which have no learner                                                                                    |
 
 **Why fire-and-forget**: The notification is a courtesy, not a critical operation. If Novu is down for 5 minutes, the cancellation should still succeed. The user can always check their dashboard. Making the notification blocking would mean a Novu outage causes cancellation failures, which would be unacceptable.
 
@@ -1120,7 +1120,7 @@ For webinars and classes the organiser is read off the plan and every paid atten
 
 **Refunds are automatic.** The judgement that used to be left to an admin is now encoded in the cancellation policy the booking was sold under, so an organisation or the platform editing its terms later never changes a buyer's deal retroactively. Since #1499 those terms are a typed, versioned row rather than a Json snapshot: the booking points at the exact `CancellationPolicy` version that governed the sale, and publishing an edit creates a new version instead of rewriting the one that bookings already cite.
 
-When a paid consultation or subscription is cancelled, `resolveBookingRefundContext()` (`lib/booking/cancellation-scope.ts`) resolves the refund facts for the **whole booking** rather than for the single appointment the route was handed, because a subscription is one slot-less placeholder that carries the money plus one appointment per allocated session. It answers six questions: which payment funds the booking, which policy version governs the row the buyer paid for, how many hours remain until the earliest undelivered session, how many sessions have already been delivered, how many are still owed, and how many slots the booking holds in total regardless of status. The policy question is answered as terms rather than as a nullable row: a booking that points at no version is governed by the platform ladder, so `resolveBookingRefundContext` resolves that fallback once and no caller downstream has to remember it.
+When a paid consultation or mentorship is cancelled, `resolveBookingRefundContext()` (`lib/booking/cancellation-scope.ts`) resolves the refund facts for the **whole booking** rather than for the single appointment the route was handed, because a mentorship is one slot-less placeholder that carries the money plus one appointment per allocated session. It answers six questions: which payment funds the booking, which policy version governs the row the buyer paid for, how many hours remain until the earliest undelivered session, how many sessions have already been delivered, how many are still owed, and how many slots the booking holds in total regardless of status. The policy question is answered as terms rather than as a nullable row: a booking that points at no version is governed by the platform ladder, so `resolveBookingRefundContext` resolves that fallback once and no caller downstream has to remember it.
 
 The last three exist because of the proration described below; of them the cancel route reads `sessionsRemaining` and `slotsTotal`, while `sessionsCompleted` is exposed for other callers and for diagnostics. `slotsTotal` is deliberately a count of slots of **any** status rather than of the completed and live ones summed. Summing those two would drop every terminal-but-not-completed session out of the plan and measure the undelivered share against a plan that had shrunk: a mentorship with three `UNVERIFIED` past sessions and seven live ones would score seven-sevenths and refund the whole price for a plan that was already thirty per cent consumed.
 
@@ -1141,7 +1141,7 @@ The platform default remains one hundred per cent a day out, fifty per cent insi
 
 A published version is immutable. Editing an organisation's ladder does not update the row; it archives the current `ACTIVE` version and inserts a new one at the next version number, inside a Serializable transaction so two concurrent publishes cannot both claim the same number. That is what makes the guarantee in the paragraph above structural rather than conventional: `Appointment.cancellationPolicyId` points at the exact row that governed the sale, and nothing in the product can rewrite that row afterwards. There is deliberately no endpoint to edit or delete a version, and "stop using our own policy" means publishing the platform ladder as your own.
 
-Checkout resolves the version once, inside the booking transaction, and stamps it on the appointment. An organisation's ladder governs the bookings that **organisation funds**, because on a refund it is the organisation's money that moves; a personal booking that merely carries an organisation tag keeps the platform ladder. Sessions that an expert allocates later against a subscription inherit the version from the row checkout created, rather than resolving a fresh one, since resolving again would hand the buyer whatever ladder was published since they paid.
+Checkout resolves the version once, inside the booking transaction, and stamps it on the appointment. An organisation's ladder governs the bookings that **organisation funds**, because on a refund it is the organisation's money that moves; a personal booking that merely carries an organisation tag keeps the platform ladder. Sessions that an expert allocates later against a mentorship inherit the version from the row checkout created, rather than resolving a fresh one, since resolving again would hand the buyer whatever ladder was published since they paid.
 
 Webinar and class seats are the documented exception. One shared `Appointment` row serves every registrant of an event, so it cannot carry one buyer's terms; its policy pointer stays null and the platform ladder applies, which is what whole-event refunds already assumed. Organisation tiers therefore do not reach event seats. If they ever need to, the seat rather than the event has to become the row that carries the terms.
 
@@ -1318,7 +1318,7 @@ Developers frequently ask: "What is the difference between cancelling and resche
 | **Payment**                      | Preserved; refunded per policy     | Untouched (no additional charge)                                         |
 | **Refund triggered**             | Yes, automatically per policy      | No                                                                       |
 | **Notifications**                | "Your appointment was cancelled"   | "Your appointment was rescheduled"                                       |
-| **Audit fields written**         | Yes (consultation/mentorship)    | Different fields (rescheduled timestamp)                                 |
+| **Audit fields written**         | Yes (consultation/mentorship)      | Different fields (rescheduled timestamp)                                 |
 | **Can happen after event start** | Allowed; the tier simply pays zero | Refused — the deadline is `min(now + 72h, earliest session − 24h)`       |
 | **Reversible**                   | No (must rebook from scratch)      | Yes (can reschedule again)                                               |
 
@@ -1453,7 +1453,7 @@ The route's own observability is deliberately thin, because the interesting fail
 
 ### Activity Logging
 
-Consultation and subscription cancellations write an expert-dashboard activity row (`logConsultationCancelled` / `logSubscriptionCancelled`). Unlike the notification, this write is **awaited**: it is a database write, and a floating promise in a serverless function can be killed when the response returns. The actor label is the same three-way expert/learner/system distinction the notification uses, so a platform or organization actor is never recorded as the learner.
+Consultation and mentorship cancellations write an expert-dashboard activity row (`logConsultationCancelled` / `logMentorshipCancelled`). Unlike the notification, this write is **awaited**: it is a database write, and a floating promise in a serverless function can be killed when the response returns. The actor label is the same three-way expert/learner/system distinction the notification uses, so a platform or organization actor is never recorded as the learner.
 
 ## Refund Quote Binding and Durability
 

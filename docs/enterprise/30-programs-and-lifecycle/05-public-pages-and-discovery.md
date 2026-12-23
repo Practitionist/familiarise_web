@@ -14,7 +14,7 @@ The enterprise layer's public-facing footprint is just two things. The first is 
 
 A hosting org can also own and sell digital products (`DigitalProduct.organizationId`, always `PUBLIC`). They are discoverable through `digitalProductDiscoverableWhere()` only while `ENABLE_HOST_ORGS` is on and the org is `ACTIVE` and `canHost`, are listed in the org page's main column and on `/explore/products` with the org named as the seller, and are never listed on an expert's page. See [Digital products](../../digital-products/01-architecture.md), "Ownership".
 
-The standalone `OrganizationPlan` model and the `/catalog` route set were both removed in the #778 elegance pass, because a separate "org catalog" table duplicated the bookable shape of the four per-type plans. The catalog an org exposes is now exactly its `ConsultationPlan`, `SubscriptionPlan`, `WebinarPlan`, and `ClassPlan` rows (those with `organizationId` set) whose `visibility` is public. Do not reintroduce `OrganizationPlan`.
+The standalone `OrganizationPlan` model and the `/catalog` route set were both removed in the #778 elegance pass, because a separate "org catalog" table duplicated the bookable shape of the four per-type plans. The catalog an org exposes is now exactly its `ConsultationPlan`, `MentorshipPlan`, `WebinarPlan`, and `ClassPlan` rows (those with `organizationId` set) whose `visibility` is public. Do not reintroduce `OrganizationPlan`.
 
 ## Plan visibility (`OrgPlanVisibility`)
 
@@ -112,7 +112,7 @@ flowchart TD
   G1 -- no --> HIDE["not on /explore/enterprise/organisations<br/>(SPONSOR-only B2B clients never listed)"]
   G1 -- yes --> LIST["listed + /[orgSlug] detail page<br/>(revalidate 60)"]
 
-  PLAN["per-type org plan<br/>(Consultation/Subscription/Webinar/Class)"] --> G2{"visibility ∈<br/>MARKETPLACE_VISIBILITY?<br/>{PUBLIC, ORG_AND_PUBLIC}"}
+  PLAN["per-type org plan<br/>(Consultation/Mentorship/Webinar/Class)"] --> G2{"visibility ∈<br/>MARKETPLACE_VISIBILITY?<br/>{PUBLIC, ORG_AND_PUBLIC}"}
   G2 -- "ORG_ONLY" --> PHIDE["filtered out of /explore/**<br/>+ public plan-list APIs<br/>(still visible to members on my-program)"]
   G2 -- yes --> PSHOW["surfaced on marketplace<br/>+ rendered on org detail (≤6/type)"]
 

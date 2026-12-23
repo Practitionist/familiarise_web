@@ -208,7 +208,7 @@ supply/host organization whose expert delivered it. On the host side,
 `OrganizationEarnings` carries the composite unique constraint
 `@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])` so
 multi-collaborator group sessions (`role`: `OWNER | COLLABORATOR`) where multiple
-collaborators belong to the same host org — as well as recurring subscription cycles
+collaborators belong to the same host org — as well as recurring mentorship cycles
 (`cycleOrdinal`) — each get their own distinct `OrganizationEarnings` row.
 
 On the domain-identity side, `OrgDomainClaim` enforces `@@unique([organizationId, domain])`

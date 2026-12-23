@@ -42,7 +42,7 @@ Today there are two entry points to EXPERT membership:
 1. **Invitation** — an OWNER/MAINTAINER sends an EXPERT invite; on
    acceptance (`app/api/organizations/invitations/accept/route.ts`) the
    server requires a pre-existing `ExpertProfile` and rejects with
-   `NOT_A_EXPERT` (400, humanized on the invite page) otherwise —
+   `NOT_AN_EXPERT` (400, humanized on the invite page) otherwise —
    an expert identity carries domain/rates/verification/payout
    prerequisites that no invite click can substitute for (who-is-acting
    rule, #819). The invitee finishes expert onboarding first; the
@@ -71,7 +71,7 @@ plus the settlement fork that decides whose books an earning lands on:
 stateDiagram-v2
   [*] --> Invited: OWNER/MAINTAINER sends EXPERT invite
   [*] --> AdminAdded: MAINTAINER POST members role=EXPERT (profile must pre-exist)
-  Invited --> Active: accept → OrgMembership ACTIVE\n(profile must pre-exist: NOT_A_EXPERT otherwise)
+  Invited --> Active: accept → OrgMembership ACTIVE\n(profile must pre-exist: NOT_AN_EXPERT otherwise)
   AdminAdded --> Active: OrgMembership ACTIVE (existing profile)
 
   state Active {
@@ -222,7 +222,7 @@ at the API (`409 ROLE_TRANSITION_BLOCKED`, see
 3. The user accepts the invite. A fresh OrgMembership lands with the
    right profile FKs — `LearnerProfile` for LEARNER (lazy-created on
    accept) or the user's existing `ExpertProfile` for EXPERT
-   (`NOT_A_EXPERT` if they have none yet — they onboard as a
+   (`NOT_AN_EXPERT` if they have none yet — they onboard as a
    expert first). Audit rows show the
    removal and the new member cleanly, rather than a single
    `ROLE_CHANGE` hiding the profile-swap.

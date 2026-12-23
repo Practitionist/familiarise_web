@@ -46,7 +46,7 @@ The sections explain each component's responsibility, durable data, input and ou
 | Contract, billing subscription, lock and supersession               | [02](#2-identity-governance-and-lifecycle)           | [Program economics and cycles](#3-commercial-axes-and-programs).                  |
 | Licensed seats, credit pools, assignments and cycle rollover        | [03](#3-commercial-axes-and-programs)                | [Usage and allocation](#4-checkout-and-overage).                                  |
 | Program eligibility, curated panel and price caps                   | [03](#3-commercial-axes-and-programs)                | [Checkout validation](#4-checkout-and-overage).                                   |
-| Usage ledger, booking utilization and mentorship batches          | [04](#4-checkout-and-overage)                        | [Program allowance](#3-commercial-axes-and-programs).                             |
+| Usage ledger, booking utilization and mentorship batches            | [04](#4-checkout-and-overage)                        | [Program allowance](#3-commercial-axes-and-programs).                             |
 | BLOCK, CHARGE_ORG and CHARGE_MEMBER                                 | [04](#4-checkout-and-overage)                        | [Collection risk recommendations](#9-design-decisions-and-recommendations).       |
 | Surcharge, GST, marginal split and cycle breaker                    | [04](#4-checkout-and-overage)                        | [Invoice and credit-note accounting](#5-ledger-billing-and-settlement).           |
 | Wallet top-up, sufficient-funds debit and NULL cache                | [05](#5-ledger-billing-and-settlement)               | [Low-balance alerts and recovery](#8-operations-and-integrations).                |
@@ -191,7 +191,7 @@ The diagram omits optional satellites and operational relations for readability.
 | `Organization`, tax, MSME, KYB and branding satellites              | Tenant identity, capabilities, procurement identity, and public presentation. | Branding edits and sensitive tax records have different access and lifecycle needs.          |
 | `OrgWorkspaceProfile`                                               | The user's organization-workspace preferences.                                | A workspace spanning memberships is not itself a company or a company billing account.       |
 | `BillingAccount`, `WalletTopUp`                                     | The organization's funding rail and prepaid funding lifecycle.                | Funding policy is independent of whether a program meters rupees or engagement counts.       |
-| `Contract`, `BillingSubscription`                                   | Negotiated terms and recurring commercial billing.                            | Contract renewal and a learner's booking subscription are different lifecycles.              |
+| `Contract`, `BillingSubscription`                                   | Negotiated terms and recurring commercial billing.                            | Contract renewal and a learner's booking mentorship are different lifecycles.                |
 | `Program`, its configuration, `ProgramAssignment`                   | What a member may consume during an assigned period.                          | A new cycle can have a successor assignment while retaining prior-cycle evidence.            |
 | `BookingUtilization`, `UsageLedgerEntry`, `OverageEvent`            | Consumption, incremental usage, and excess-charge evidence.                   | A booking, a batch of allocated sessions, and a financial charge need different identities.  |
 | `Appointment`, participants and occurrences                         | Who attends or delivers, when, and with what outcome.                         | Buying a service, attending it, and allocating its time are independent operations.          |
@@ -935,17 +935,17 @@ These examples use a single assignment. If members each have a distinct ProgramA
 
 ### 3.11. Configuration validation matrix
 
-| Setting                    | Accepted shape                                                       | Refusal or implication                          |
-| -------------------------- | -------------------------------------------------------------------- | ----------------------------------------------- |
-| ProgramType                | LICENSED_SEAT or CREDIT_POOL                                         | No PROJECT or RETAINER subtype in schema        |
-| FundingSource              | PERSONAL, WALLET, INVOICE, LICENSE                                   | HOST capability cannot select a buyer program   |
-| coveredEngagementsPerCycle | Null or nonnegative seat count                                       | Null makes LICENSED_SEAT unmetered              |
-| creditBudgetPaise          | Positive BigInt paise                                                | Same unit as stored consumption                 |
-| priceCapPerEngagementPaise | Optional positive paise amount                                       | Caps eligible price slice                       |
-| overageSurchargeBps        | Null or integer from 0 through 10000                                 | Surcharge under BLOCK is dead and refused       |
-| maxOveragePerCyclePaise    | Optional BigInt; required positive for charge behavior               | Cycle-wide tax-exclusive circuit breaker        |
+| Setting                    | Accepted shape                                                     | Refusal or implication                          |
+| -------------------------- | ------------------------------------------------------------------ | ----------------------------------------------- |
+| ProgramType                | LICENSED_SEAT or CREDIT_POOL                                       | No PROJECT or RETAINER subtype in schema        |
+| FundingSource              | PERSONAL, WALLET, INVOICE, LICENSE                                 | HOST capability cannot select a buyer program   |
+| coveredEngagementsPerCycle | Null or nonnegative seat count                                     | Null makes LICENSED_SEAT unmetered              |
+| creditBudgetPaise          | Positive BigInt paise                                              | Same unit as stored consumption                 |
+| priceCapPerEngagementPaise | Optional positive paise amount                                     | Caps eligible price slice                       |
+| overageSurchargeBps        | Null or integer from 0 through 10000                               | Surcharge under BLOCK is dead and refused       |
+| maxOveragePerCyclePaise    | Optional BigInt; required positive for charge behavior             | Cycle-wide tax-exclusive circuit breaker        |
 | CoveredPlanType            | One or more supported consultation/class/webinar/mentorship values | Assignment path is checked against booking type |
-| payoutRecipient            | SELF or ORGANIZATION on membership                                   | Changes expert payee, not buyer funding         |
+| payoutRecipient            | SELF or ORGANIZATION on membership                                 | Changes expert payee, not buyer funding         |
 
 The API validates a merged configuration on PATCH. It compares current fields with request fields so partial updates preserve unspecified settings, then checks the complete effective shape. Supersede routes similarly merge old config and replacement values before accepting a successor.
 
@@ -1099,7 +1099,7 @@ PERSONAL still means the member's card bears the standard booking price. An orga
 
 recordBookingUtilization() is shared by checkout and lazy appointment allocation. For each effective new appointment ID, it writes a BookingUtilization aggregate and an append-only UsageLedgerEntry. A replay that presents an already metered appointment ID has zero delta and does not spend the entitlement again.
 
-LICENSED_SEAT counts engagements. A consultation or webinar uses one occurrence; a class enrollment uses its actual number of preallocated sessions; subscriptions are metered as appointments are lazily allocated rather than all at checkout.
+LICENSED_SEAT counts engagements. A consultation or webinar uses one occurrence; a class enrollment uses its actual number of preallocated sessions; mentorships are metered as appointments are lazily allocated rather than all at checkout.
 
 CREDIT_POOL meters the booking's price at booking, in paise. For a budget of 10,000 credits/month, the comparison limit is 1,000,000 paise or ₹10,000. It still records engagement count, but that is not its money budget.
 
@@ -1312,7 +1312,7 @@ For member payment semantics, describe a parent-linked deferred side-payment and
 ### 4.13. Source map
 
 - Checkout: `lib/payments/checkout/org-funding.ts`, `lib/payments/checkout/orchestrate.ts`, `lib/payments/checkout/revalidate.ts`, `lib/payments/checkout/commit/payment-row.ts`, `lib/payments/checkout/commit/org-utilization.ts`, `lib/payments/checkout/commit/ledger.ts`.
-- Meter and reversal: `lib/api/organizations/program-helpers.ts`, `lib/booking/allocation/commit/subscription-cap.ts`.
+- Meter and reversal: `lib/api/organizations/program-helpers.ts`, `lib/booking/allocation/commit/mentorship-cap.ts`.
 - Overage math and settlement: `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-preview.ts`, `lib/payments/billing/overage-settlement.ts`, `lib/payments/billing/overage-base-carve.ts`, `lib/payments/billing/overage-transitions.ts`, `lib/payments/billing/overage-accrual-void.ts`.
 - Refund owed: `lib/payments/operations/refund-owed.ts`, `scripts/payments/retry-auto-refunds.ts`.
 - Pay-link and webhook: app/dashboard/overage, `lib/payments/webhooks/overage-handlers.ts`.
@@ -1478,7 +1478,7 @@ Assume a ₹10,000 taxable booking with a host split of platform 10%, host organ
 | ------------------------ | ------: | ------: |
 | Platform fee at 10%      |  100000 |  ₹1,000 |
 | Host organization at 10% |  100000 |  ₹1,000 |
-| Expert at 80%        |  800000 |  ₹8,000 |
+| Expert at 80%            |  800000 |  ₹8,000 |
 | Base allocation total    | 1000000 | ₹10,000 |
 
 For 18% GST, the journal has an additional ₹1,800 liability credit and the receivable side includes the tax-inclusive buyer charge. Actual tax head and price fields are determined by the checkout pricing path. Wipro's tag does not direct the expert payout to Wipro.
@@ -1491,7 +1491,7 @@ OrganizationEarnings is uniquely keyed by paymentId, organizationId, expertProfi
 
 A mentorship is paid up front but releases expert earnings by delivered cycle. The payment is partitioned into ExpertEarnings tranches with cycleOrdinal 0..n-1; per-tranche integer floors are reconciled by assigning residual paise to tranche zero. Tranches start with holdUntilAt null. Completion of the cycle's final delivered occurrence stamps the hold based on the last occurrence end plus the mentorship hold window.
 
-OrganizationEarnings can also carry cycleOrdinal and holdUntilAt. Organization slices are held until the appropriate subscription delivery milestone, preserving parity between host-org earnings and individual expert earnings.
+OrganizationEarnings can also carry cycleOrdinal and holdUntilAt. Organization slices are held until the appropriate mentorship delivery milestone, preserving parity between host-org earnings and individual expert earnings.
 
 Refund clawback is not uniformly spread over already-paid and not-yet-delivered cycles. allocateCycleClawback() in `lib/payments/payouts/earnings-reversal.ts` consumes value from newest undelivered tranche first, then in-flight/released rows, then BATCHED, then PAID. Each row absorbs no more than expert share minus already-refunded share. Refund service applies cumulative refund caps before allocation.
 
@@ -1570,7 +1570,7 @@ The compliance reference says that statutory forms and section codes were renumb
 | Payment leg sum and refund reversal pair       | Deferred SQL constraint triggers on PaymentLeg and Payment.amountPaise | Write the correct legs in one transaction; don't add a duplicate sweep |
 | Ledger rows immutable                          | BEFORE UPDATE/DELETE triggers in `prisma/sql/ledger-triggers.sql`      | Reverse with a balancing journal                                       |
 | RateCard bps sum = 10000                       | SQL CHECK                                                              | Validate at configuration entry; never silently redistribute           |
-| OrganizationEarnings split uniqueness          | NULLS NOT DISTINCT unique sidecar index                                | Include expert, role and cycleOrdinal identity                     |
+| OrganizationEarnings split uniqueness          | NULLS NOT DISTINCT unique sidecar index                                | Include expert, role and cycleOrdinal identity                         |
 | TDS deductee XOR / payout rail                 | SQL CHECK                                                              | Create a row for exactly one payee rail                                |
 | Wallet cache nonnegative                       | SQL CHECK plus conditional debit                                       | Seed NULL first and update cache in the same tx as journal             |
 | PO remaining range                             | SQL CHECK plus CAS draw                                                | Use draw helper and restore only on valid invoice void                 |
@@ -1610,7 +1610,7 @@ The operational sweeps only reconcile across external gateway or cache boundarie
 - Earnings split and booking journal: `lib/payments/payouts/earnings-service.ts`, `lib/payments/checkout/commit/ledger.ts`, `lib/payments/ledger/post.ts`.
 - Wallet: `lib/api/organizations/wallet.ts`; `lib/payments/billing/overage-settlement.ts`; `jobs/billing/wallet-low-balance.ts`.
 - Invoice rollup and PO: `lib/payments/billing/invoice-rollup.ts`, `lib/payments/billing/create-org-invoice.ts`, `lib/payments/billing/purchase-order-draw.ts`, app/api/organizations/[orgId]/billing-account/invoices.
-- Subscriptions and refunds: `lib/booking/subscription-cycle.ts`, `lib/payments/payouts/earnings-reversal.ts`, `lib/payments/operations/refund.ts`, `lib/payments/operations/refund-owed.ts`, `lib/payments/billing/overage-accrual-void.ts`, `scripts/payments/retry-auto-refunds.ts`.
+- Mentorships and refunds: `lib/booking/mentorship-cycle.ts`, `lib/payments/payouts/earnings-reversal.ts`, `lib/payments/operations/refund.ts`, `lib/payments/operations/refund-owed.ts`, `lib/payments/billing/overage-accrual-void.ts`, `scripts/payments/retry-auto-refunds.ts`.
 - Payout and TDS: `lib/payments/payouts/org-payout-service.ts`, `lib/compliance/tds.ts`, app/api/organizations/[orgId]/payouts.
 - Webhooks: `lib/payments/webhooks/handlers.ts`, `lib/payments/webhooks/overage-handlers.ts`, app/api/webhooks/razorpay.
 - Sidecars: `prisma/sql/check-constraints.sql`, `prisma/sql/ledger-triggers.sql`, `prisma/sql/payment-legs-triggers.sql`.
@@ -1685,8 +1685,8 @@ must apply the corresponding permission key and resource ownership check.
 | **Appointments** `/appointments`                                    | `GET /api/organizations/[orgId]/appointments`; `?scope=mine` returns the caller's org sessions. `?scope=everyone` is an operations feed. | `operations.read` opens Everyone and operations. Without it, hand-edited Everyone scope narrows to own rows. Act-for-org reschedule/cancel and allocate use separate action permissions.                          |
 | **Messages** `/messages`                                            | Org-tagged Stream channels for the signed-in user; org roster does not grant access to every private channel.                            | Channel membership and messaging rules remain server enforced.                                                                                                                                                    |
 | **Session documents** `/documents` and **Recordings** `/recordings` | Org appointment artifact APIs, defaulting to the member's own sessions.                                                                  | Every ACTIVE or SUSPENDED member can see their own authorized files; `operations.read` allows the org-level metadata view where implemented. A role does not imply permission to delete another person's content. |
-| **Requests** `/requests`                                            | Pending consultation and subscription requests for experts delivering into this org.                                                     | Requires an expert profile plus host capability; allocation/response writes use host-actor checks and scoped booking routes.                                                                                   |
-| **Collaborations** `/collaborations`                                | Collaborators on this org's hosted webinars/classes. One route, two views chosen on the server.                                          | Operators (`catalog.manage`) see every hosted plan from Host; an EXPERT or any member who delivers sees their own from My work. `canHost` required. B2C-owned offerings stay on personal expert surfaces.     |
+| **Requests** `/requests`                                            | Pending consultation and mentorship requests for experts delivering into this org.                                                       | Requires an expert profile plus host capability; allocation/response writes use host-actor checks and scoped booking routes.                                                                                      |
+| **Collaborations** `/collaborations`                                | Collaborators on this org's hosted webinars/classes. One route, two views chosen on the server.                                          | Operators (`catalog.manage`) see every hosted plan from Host; an EXPERT or any member who delivers sees their own from My work. `canHost` required. B2C-owned offerings stay on personal expert surfaces.         |
 | **My Program** `/my-program`                                        | LEARNER's assignments, cycle/coverage progress, usage history and org-only plan panel.                                                   | Read-only member view, `myProgram.read`, `canSponsor`; member can leave the org through the dedicated leave route, but cannot assign self to a program.                                                           |
 | **Compensation** `/compensation`                                    | EXPERT's own org-tagged earnings, payout recipient and effective split only.                                                             | `myArrangement.read` and host capability. It does not expose the org's other members' payout routing.                                                                                                             |
 
@@ -1855,7 +1855,7 @@ mutation is audited within the same transaction where required.
 
 ### 6.7. Public enterprise entry and the sales pipeline
 
-The public entry pages are `app/enterprise/page.tsx`, `app/enterprise/team-training/page.tsx`, and `app/enterprise/corporate-mentorship/page.tsx`. They present sponsor use cases and send the primary “Talk to sales” action to `/contactus`. They do not create a contract, assign seats, collect an enterprise subscription, or enable hosting. Team training emphasizes licensed seats; mentorship emphasizes credits and choice of experts. Those are product recipes over the same funding/program model, not additional program enums.
+The public entry pages are `app/enterprise/page.tsx`, `app/enterprise/team-training/page.tsx`, and `app/enterprise/corporate-mentorship/page.tsx`. They present sponsor use cases and send the primary “Talk to sales” action to `/contactus`. They do not create a contract, assign seats, collect an enterprise mentorship, or enable hosting. Team training emphasizes licensed seats; mentorship emphasizes credits and choice of experts. Those are product recipes over the same funding/program model, not additional program enums.
 
 The pages supply metadata, FAQ data and typed content to `app/enterprise/_components/EnterprisePageLayout.tsx` and `app/enterprise/_components/EnterpriseSections.tsx`. The server-page boundary owns route metadata and content; the client sections own presentation and motion. Their calls to action separate the sponsor sales conversation from the public organization directory. No public marketing claim should be treated as evidence that a gated settlement path is enabled.
 

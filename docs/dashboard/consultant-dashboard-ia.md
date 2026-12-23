@@ -13,7 +13,7 @@ The expert dashboard now shares one `DashboardShell` with every other dashboard 
 | (none)          | Home                                                                    |
 | Inbox           | Booking requests (count badge), Messages (unread badge), Collaborations |
 | Calendar        | Appointments, Availability                                              |
-| Sell            | 1:1 & mentorships, Group programs                                     |
+| Sell            | 1:1 & mentorships, Group programs                                       |
 | Studio          | Recordings, Session documents, Products                                 |
 | Money           | Earnings & payouts, Invite & earn                                       |
 | Reputation      | Reviews                                                                 |
@@ -32,13 +32,13 @@ The mobile tab strip carries four tabs plus **Menu**: Home, Requests, Appointmen
 
 Home (`HomeTab.tsx`) renders two things above the stats. The first is the "Get started" checklist (`SetupChecklist`, the same component the organization Home uses). It shows while any of five steps is open and disappears when all five are done; there is no dismiss control and nothing is stored, so a step that regresses reappears by itself. `deriveExpertChecklist()` in `lib/dashboard/consultant-checklist.ts` decides each step:
 
-| Step                        | Done when                                                                                                         | Links to                |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| Get your profile verified   | `verificationStatus` is `VERIFIED`                                                                                | `settings/verification` |
-| Complete your profile       | Every profile field scores: description, headline, experience, domain detail, work history and an image           | `settings/profile`      |
-| Set your weekly hours       | Weekly rows, or custom dates that have not ended, exist for the schedule type the expert runs                     | `availability`          |
+| Step                        | Done when                                                                                                       | Links to                |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Get your profile verified   | `verificationStatus` is `VERIFIED`                                                                              | `settings/verification` |
+| Complete your profile       | Every profile field scores: description, headline, experience, domain detail, work history and an image         | `settings/profile`      |
+| Set your weekly hours       | Weekly rows, or custom dates that have not ended, exist for the schedule type the expert runs                   | `availability`          |
 | Publish your first offering | A discoverable 1:1, mentorship, webinar or class plan, or a `PUBLISHED` digital product; a draft does not count | `sell/sessions`         |
-| Finish payout setup         | `payoutRequirements()` is not blocked and asks for nothing except a GSTIN, which is only ever due later           | `settings/get-paid`     |
+| Finish payout setup         | `payoutRequirements()` is not blocked and asks for nothing except a GSTIN, which is only ever due later         | `settings/get-paid`     |
 
 `getExpertDashboard()` computes the steps from the inputs of its own profile read (`firstRunProfileSelect(now)` in `lib/data/consultant-first-run.ts`), so a fully set-up expert pays no extra query, and `readFirstRunSteps()` returns `null` once every step is done. The profile step reuses the weights in `lib/profiles/profile-completion.ts` minus the availability, plan and verification weights, which are their own steps; see [the onboarding reference](../onboarding/01-system-reference.md).
 
@@ -46,13 +46,13 @@ The second is the Needs-you panel (`ActionRequiredPanel`), whose rows come from 
 
 ## Documents and Recordings pages
 
-My library (`library`) is the expert's buyer Library: the shared `LibraryPage` with the Purchases tab (`readDigitalProductLibrary()` keyed by the user), plus Session recordings and Session documents from their learner profile when they have one (see [Dashboard information architecture](information-architecture.md#library)); the old `purchases` URL is gone and answers 404. The Studio group's Recordings and Session documents entries are cross-session indexes, grouped by appointment (`LibraryBrowser`, ten sessions per page), with filters for the learner, kind (All, Consultation, Subscription, Trial and the group kinds), date and search, and for documents "Started by anyone / you / the learner" (plus "Plan materials only") and the status filters "Your turn", a waiting status, "Done" and "Shared" (one rule, `libraryBucket` in `lib/documents/thread-copy.ts`, places a thread under a filter and `libraryChip` gives its row the same words for the viewer's side: "Waiting for review" for a learner, "Waiting for learner" for an expert, both words in mixed or organisation views). Subscription headers read "Started <date> · <n> sessions" and class headers "Your batch <start> – <end> · <n> sessions" ("Batch …" for a host), with cards ordered by latest session and every date in the booking pages' display zone. Documents list one expandable row per document thread (title, "Latest: <name>", a "vN · N versions" chip, Started by, status, Updated and Open latest), sorted needs-you first; expanding it lists the versions newest first, and plan materials sit in their own table. Recordings render one session timeline per booking: a header with the plan, expert, "Open booking" and one retention line, then one row per session (Session, Recording with a state badge, Length, Play) that expands into its parts. The per-row Manage is a link to the booking's Recordings page and appears only on a session that still has a part. When different people removed parts of one session, the line names each of them, for example "Removed by LearnPro Academy and Angela Anderson", without a date. Rows link out; the work happens on two dedicated per-appointment pages reached from the appointment details page, which acts as a hub with snapshot cards for Documents, Materials and Recordings; the Materials card ("Files included with this offering.") lists every file with Open and Download and has no page of its own.
+My library (`library`) is the expert's buyer Library: the shared `LibraryPage` with the Purchases tab (`readDigitalProductLibrary()` keyed by the user), plus Session recordings and Session documents from their learner profile when they have one (see [Dashboard information architecture](information-architecture.md#library)); the old `purchases` URL is gone and answers 404. The Studio group's Recordings and Session documents entries are cross-session indexes, grouped by appointment (`LibraryBrowser`, ten sessions per page), with filters for the learner, kind (All, Consultation, Mentorship, Trial and the group kinds), date and search, and for documents "Started by anyone / you / the learner" (plus "Plan materials only") and the status filters "Your turn", a waiting status, "Done" and "Shared" (one rule, `libraryBucket` in `lib/documents/thread-copy.ts`, places a thread under a filter and `libraryChip` gives its row the same words for the viewer's side: "Waiting for review" for a learner, "Waiting for learner" for an expert, both words in mixed or organisation views). Mentorship headers read "Started <date> · <n> sessions" and class headers "Your batch <start> – <end> · <n> sessions" ("Batch …" for a host), with cards ordered by latest session and every date in the booking pages' display zone. Documents list one expandable row per document thread (title, "Latest: <name>", a "vN · N versions" chip, Started by, status, Updated and Open latest), sorted needs-you first; expanding it lists the versions newest first, and plan materials sit in their own table. Recordings render one session timeline per booking: a header with the plan, expert, "Open booking" and one retention line, then one row per session (Session, Recording with a state badge, Length, Play) that expands into its parts. The per-row Manage is a link to the booking's Recordings page and appears only on a session that still has a part. When different people removed parts of one session, the line names each of them, for example "Removed by LearnPro Academy and Angela Anderson", without a date. Rows link out; the work happens on two dedicated per-appointment pages reached from the appointment details page, which acts as a hub with snapshot cards for Documents, Materials and Recordings; the Materials card ("Files included with this offering.") lists every file with Open and Download and has no page of its own.
 
-| Page                  | Route                                                                          | Purpose                                                     |
-| --------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Page                  | Route                                                                  | Purpose                                                     |
+| --------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------- |
 | Documents workspace   | `/dashboard/expert/[expertId]/appointments/[appointmentId]/documents`  | Review queue, reply, share a file, status banner per thread |
 | Recording details     | `/dashboard/expert/[expertId]/appointments/[appointmentId]/recordings` | Sessions, parts, player, manage sheet                       |
-| File viewer (new tab) | `/files/documents/[documentId]`, `/files/materials/[materialId]`               | Same-origin viewer that signs on every load                 |
+| File viewer (new tab) | `/files/documents/[documentId]`, `/files/materials/[materialId]`       | Same-origin viewer that signs on every load                 |
 
 Collaborators and co-hosts see only appointments they are a party to. See [session documents](../documents/README.md#pages-and-routes-per-role) and [recordings](../stream/19-recordings-lifecycle-and-access.md#the-recording-details-page).
 
@@ -82,21 +82,21 @@ The learner (Learner) Settings hub also uses `SettingsLayout`: its sections are 
 
 ## Where things are
 
-| Concern                                   | File                                                                                                                |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Home checklist and Needs-you rows         | `lib/dashboard/consultant-checklist.ts`, `lib/data/consultant-first-run.ts`, `lib/dashboard/action-items.ts`        |
-| Sidebar groups, mobile tabs, crumb labels | `lib/dashboard/nav/expert.ts`, `app/dashboard/expert/[expertId]/ExpertDashboardLayout.tsx`          |
-| Shared shell, switcher, header menus      | `components/dashboard/DashboardShell.tsx`, `components/dashboard/ContextSwitcher.tsx`                               |
-| Availability page                         | `app/dashboard/expert/[expertId]/(features)/availability/page.tsx`                                          |
-| Sell pages, share attribution & editor    | `components/offerings/list/SellPageShell.tsx`, `lib/dashboard/sell-pages.ts`, `components/offerings/**`             |
-| Studio Products and Collaborations        | `app/dashboard/expert/[expertId]/(features)/{products,collaborations}/page.tsx`                             |
-| Earnings, fee waivers, TDS & analytics    | `app/dashboard/expert/[expertId]/(features)/earnings/{EarningsBuckets,AnalyticsPanel}.tsx`                  |
-| Reviews inbox, filters & share modal      | `app/dashboard/expert/[expertId]/(features)/reviews/ReviewsInbox.tsx`                                       |
-| Settings section registry                 | `app/dashboard/expert/[expertId]/(features)/settings/settings.ts`                                           |
-| Get paid client & section page            | `app/dashboard/expert/[expertId]/(features)/settings/get-paid/{page,GetPaidClient}.tsx`                     |
-| Hub nav                                   | `components/dashboard/SettingsLayout.tsx`, `app/dashboard/expert/[expertId]/(features)/settings/layout.tsx` |
-| Shared form state and the combined PUT    | `app/dashboard/expert/[expertId]/(features)/settings/use-consultant-settings-form.ts`                       |
-| Pins                                      | `__tests__/dashboards/settings-hub.test.tsx`, `__tests__/dashboard/nav-targets-resolve.test.ts`                     |
+| Concern                                   | File                                                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Home checklist and Needs-you rows         | `lib/dashboard/consultant-checklist.ts`, `lib/data/consultant-first-run.ts`, `lib/dashboard/action-items.ts` |
+| Sidebar groups, mobile tabs, crumb labels | `lib/dashboard/nav/expert.ts`, `app/dashboard/expert/[expertId]/ExpertDashboardLayout.tsx`                   |
+| Shared shell, switcher, header menus      | `components/dashboard/DashboardShell.tsx`, `components/dashboard/ContextSwitcher.tsx`                        |
+| Availability page                         | `app/dashboard/expert/[expertId]/(features)/availability/page.tsx`                                           |
+| Sell pages, share attribution & editor    | `components/offerings/list/SellPageShell.tsx`, `lib/dashboard/sell-pages.ts`, `components/offerings/**`      |
+| Studio Products and Collaborations        | `app/dashboard/expert/[expertId]/(features)/{products,collaborations}/page.tsx`                              |
+| Earnings, fee waivers, TDS & analytics    | `app/dashboard/expert/[expertId]/(features)/earnings/{EarningsBuckets,AnalyticsPanel}.tsx`                   |
+| Reviews inbox, filters & share modal      | `app/dashboard/expert/[expertId]/(features)/reviews/ReviewsInbox.tsx`                                        |
+| Settings section registry                 | `app/dashboard/expert/[expertId]/(features)/settings/settings.ts`                                            |
+| Get paid client & section page            | `app/dashboard/expert/[expertId]/(features)/settings/get-paid/{page,GetPaidClient}.tsx`                      |
+| Hub nav                                   | `components/dashboard/SettingsLayout.tsx`, `app/dashboard/expert/[expertId]/(features)/settings/layout.tsx`  |
+| Shared form state and the combined PUT    | `app/dashboard/expert/[expertId]/(features)/settings/use-consultant-settings-form.ts`                        |
+| Pins                                      | `__tests__/dashboards/settings-hub.test.tsx`, `__tests__/dashboard/nav-targets-resolve.test.ts`              |
 
 ## Deprecated & Superseded Approaches
 

@@ -65,10 +65,10 @@ Whether a person may open the video room for a booking is decided by three indep
 
 `getSessionJoinState(run)` answers this over the whole run, never over a single row. It returns one of four values. A `countdown` session has not opened yet, a `joinable` one is open now, an `ended` one is over, and a `disabled` one is a tentative placeholder or a dead row that can never be joined at all. The window itself is a role-dependent lead time before the session starts, and there are exactly two of them.
 
-| Constant                    | Value      | Who it applies to                                                         |
-| --------------------------- | ---------- | ------------------------------------------------------------------------- |
-| `LEARNER_JOIN_WINDOW_MS`  | 10 minutes | Learners, on every learner and organization-member surface.             |
-| `EXPERT_JOIN_WINDOW_MS` | 15 minutes | Hosts, so that they can be in the room before the first attendee arrives. |
+| Constant                 | Value      | Who it applies to                                                         |
+| ------------------------ | ---------- | ------------------------------------------------------------------------- |
+| `LEARNER_JOIN_WINDOW_MS` | 10 minutes | Learners, on every learner and organization-member surface.               |
+| `EXPERT_JOIN_WINDOW_MS`  | 15 minutes | Hosts, so that they can be in the room before the first attendee arrives. |
 
 Both constants are exported from `lib/appointments/occurrences.ts` and every caller imports one of them. Declaring the value locally is what #1270 removed: six surfaces had each written their own, landing on four different answers, so the same booking opened at four different times depending on which page the user happened to be looking at. The planner in particular gave a host a ten-minute window while the appointments list beside it gave the same host fifteen.
 
@@ -159,7 +159,7 @@ Always use `ScheduleCalculationService.countWeeks()`.
 | ------------ | ----------------------------------------------------------------------------- | --------------------------------------------------- |
 | Consultation | `Math.ceil(durationInHours / 0.5)`                                            | 1.5h = 3 slots                                      |
 | Webinar      | `Math.ceil(durationInHours / 0.5)`                                            | 2h = 4 slots                                        |
-| Mentorship | `countWeeks(start, end) * sessionsPerWeek * Math.ceil(sessionDuration / 0.5)` | 5 weeks, 2/week, 1h sessions = 5 × 2 × 2 = 20 slots |
+| Mentorship   | `countWeeks(start, end) * sessionsPerWeek * Math.ceil(sessionDuration / 0.5)` | 5 weeks, 2/week, 1h sessions = 5 × 2 × 2 = 20 slots |
 | Class        | `countWeeks(start, end) * sessionsPerWeek * Math.ceil(sessionDuration / 0.5)` | Same formula                                        |
 
 ## Consecutive Slot Validation
@@ -218,7 +218,7 @@ For one-time events (consultation, webinar):
 - `scheduled = selectedSlots.length >= slotsPerCall ? 1 : 0`
 - `required = 1`
 
-For recurring events (subscription, class):
+For recurring events (mentorship, class):
 
 - `scheduled = countCompletedCalls(selectedSlots, slotsPerCall)`
 - `required = countWeeks(start, end) * sessionsPerWeek`
@@ -282,7 +282,7 @@ A custom availability row is not a rule but an absolute instant range, `startsAt
 
 `customRowDaySlices` (`lib/booking/allocation/search/recurrence.ts`) answers that by cutting a row into one slice per calendar day of the plan's `schedulingTimezone` (the zone its daily and weekly caps are counted in, `Asia/Kolkata` when the plan has none). Each slice runs from that day's first instant to the next day's first instant (`dayStartInstant`, the exclusive bounds `dayRangeBounds` in `lib/time/grid-zone.ts` returns), clipped to the row's own start and end. A row inside one zone day is returned whole without the cut search. The cuts are rounded up to the UTC half-hour lattice, so an atom belongs to the day its start falls on: in Kathmandu (+05:45) Sunday begins at 18:15Z on Saturday, and the 18:00Z–18:30Z atom, which starts at 23:45 on Saturday, stays in Saturday's slice instead of falling between two. A London fall-back Sunday is a single 25-hour slice (≤ 25 h holds in every inhabited zone), which is why the per-row ceiling `MAX_CANDIDATE_STARTS_PER_ROW` is 50.
 
-`customSpansInStartOrder` clips every row to the walk's window, then yields the slices in start order. The recurring sweep in `findAvailableSlots` uses the scheduling period as the window, so a row begun before the period still offers its in-period tail; it slices every row in the period up front and files each slice under the UTC day it starts on, the same filing the weekly occurrences use, so its cost is bounded by the period rather than by the first fit. The single-session walk for consultations and webinars (`bestBlockForSingleSession`) uses the weekly arm's horizon (8 weeks for a consultation, 4 for a webinar), so a long coalesced row cannot place a consultation further out than a weekly row could, and consumes the slices lazily, so a row is cut only once that walk reaches it and a first fit stops the slicing. Those events carry no `schedulingTimezone` and slice in the default `Asia/Kolkata`; the zone only sets the walk's granularity, not which blocks are found, because a block is checked against the merged availability index and may span a slice cut by design. A Friday 18:00 to Monday 10:00 row in Asia/Kolkata therefore offers Friday evening, the whole of Saturday and Sunday, and Monday morning, and a subscription that wants three sessions a week still keeps a free day where it can (Friday and Sunday) before it packs (Saturday). The lead time, the daily cap and the spacing preference are applied per candidate exactly as for a weekly row. `__tests__/booking-algorithm/custom-row-day-slices.test.ts` pins the Kolkata, Kathmandu and London cases.
+`customSpansInStartOrder` clips every row to the walk's window, then yields the slices in start order. The recurring sweep in `findAvailableSlots` uses the scheduling period as the window, so a row begun before the period still offers its in-period tail; it slices every row in the period up front and files each slice under the UTC day it starts on, the same filing the weekly occurrences use, so its cost is bounded by the period rather than by the first fit. The single-session walk for consultations and webinars (`bestBlockForSingleSession`) uses the weekly arm's horizon (8 weeks for a consultation, 4 for a webinar), so a long coalesced row cannot place a consultation further out than a weekly row could, and consumes the slices lazily, so a row is cut only once that walk reaches it and a first fit stops the slicing. Those events carry no `schedulingTimezone` and slice in the default `Asia/Kolkata`; the zone only sets the walk's granularity, not which blocks are found, because a block is checked against the merged availability index and may span a slice cut by design. A Friday 18:00 to Monday 10:00 row in Asia/Kolkata therefore offers Friday evening, the whole of Saturday and Sunday, and Monday morning, and a mentorship that wants three sessions a week still keeps a free day where it can (Friday and Sunday) before it packs (Saturday). The lead time, the daily cap and the spacing preference are applied per candidate exactly as for a weekly row. `__tests__/booking-algorithm/custom-row-day-slices.test.ts` pins the Kolkata, Kathmandu and London cases.
 
 ## Deprecated & Superseded Approaches
 

@@ -1,21 +1,21 @@
-# Recurring Events Journey: Subscriptions & Classes
+# Recurring Events Journey: Mentorships & Classes
 
-> Complete end-to-end lifecycle of recurring appointments from plan creation through final payout. Read this if you need to understand how subscriptions and classes differ from one-time events (consultations/webinars), how slot allocation works for multi-session programs, and how the payout system interacts with session delivery.
+> Complete end-to-end lifecycle of recurring appointments from plan creation through final payout. Read this if you need to understand how mentorships and classes differ from one-time events (consultations/webinars), how slot allocation works for multi-session programs, and how the payout system interacts with session delivery.
 
 ---
 
 ## Table of Contents
 
 1. [Overview](#1-overview)
-2. [Expert Creates a Plan](#2-consultant-creates-a-plan)
-3. [Learner Discovers & Purchases](#3-consultee-discovers--purchases)
+2. [Expert Creates a Plan](#2-expert-creates-a-plan)
+3. [Learner Discovers & Purchases](#3-learner-discovers--purchases)
 4. [Slot Allocation](#4-slot-allocation)
 5. [Sessions & Meetings](#5-sessions--meetings)
 6. [Payout Lifecycle](#6-payout-lifecycle)
 7. [Collaborators](#7-collaborators)
 8. [Cancellation & Refunds](#8-cancellation--refunds)
 9. [Cron Jobs & Automation](#9-cron-jobs--automation)
-10. [Key Differences: Mentorship vs Class](#10-key-differences-subscription-vs-class)
+10. [Key Differences: Mentorship vs Class](#10-key-differences-mentorship-vs-class)
 11. [Cross-References](#11-cross-references)
 
 ---
@@ -24,18 +24,18 @@
 
 Recurring events are multi-session programs that span days, weeks, or months. The platform supports two recurring event types:
 
-| Aspect           | **Mentorship**                    | **Class**                                                |
-| ---------------- | ----------------------------------- | -------------------------------------------------------- |
-| Relationship     | 1:1 (one expert, one learner) | 1:many (one expert + collaborators, many learners) |
-| Duration         | `durationInMonths` (1-24)           | `durationInMonths` (1+)                                  |
-| Sessions/week    | `sessionsPerWeek` (0-7)             | `sessionsPerWeek` (1+)                                   |
-| Session duration | `sessionDurationInHours` (0.5-4)    | `sessionDurationInHours` (0.5-4)                         |
-| Total sessions   | `sessionsPerWeek x weeks x months`  | `sessionsPerWeek x weeks x months`                       |
-| Capacity         | Always 1 learner                  | `maxParticipants` (configurable)                         |
-| Trial            | Yes (30 or 60 min)                  | No                                                       |
-| Collaborators    | No                                  | Yes (co-instructors, TAs, guest lecturers)               |
-| Certificates     | No                                  | Not offered (none is issued)                             |
-| Recording        | No                                  | Optional (Stream S3 or Supabase permanent)               |
+| Aspect           | **Mentorship**                     | **Class**                                          |
+| ---------------- | ---------------------------------- | -------------------------------------------------- |
+| Relationship     | 1:1 (one expert, one learner)      | 1:many (one expert + collaborators, many learners) |
+| Duration         | `durationInMonths` (1-24)          | `durationInMonths` (1+)                            |
+| Sessions/week    | `sessionsPerWeek` (0-7)            | `sessionsPerWeek` (1+)                             |
+| Session duration | `sessionDurationInHours` (0.5-4)   | `sessionDurationInHours` (0.5-4)                   |
+| Total sessions   | `sessionsPerWeek x weeks x months` | `sessionsPerWeek x weeks x months`                 |
+| Capacity         | Always 1 learner                   | `maxParticipants` (configurable)                   |
+| Trial            | Yes (30 or 60 min)                 | No                                                 |
+| Collaborators    | No                                 | Yes (co-instructors, TAs, guest lecturers)         |
+| Certificates     | No                                 | Not offered (none is issued)                       |
+| Recording        | No                                 | Optional (Stream S3 or Supabase permanent)         |
 
 Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Allocation -> Sessions -> Payout**.
 
@@ -56,8 +56,8 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | -------------------------------------------------------- | ------------- | ------------------------------------------------------------------- |
 | `title`                                                  | String        | Plan name (uniqueness checked via `checkDuplicateTitle()`)          |
 | `description`                                            | Text          | Plan description                                                    |
-| `pricePaise`                                             | Int (paise)   | Total mentorship price (e.g., 50000 = Rs 500)                     |
-| `durationInMonths`                                       | Int (1-24)    | How many months the mentorship runs                               |
+| `pricePaise`                                             | Int (paise)   | Total mentorship price (e.g., 50000 = Rs 500)                       |
+| `durationInMonths`                                       | Int (1-24)    | How many months the mentorship runs                                 |
 | `sessionsPerWeek`                                        | Int (0-7)     | How many sessions per week                                          |
 | `sessionDurationInHours`                                 | Float (0.5-4) | Duration of each individual session                                 |
 | `trialEnabled`                                           | Boolean       | Whether to offer a trial first                                      |
@@ -65,7 +65,7 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | `trialPricePaise`                                        | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
 | `mentorshipContents[]`                                   | Array         | Session-by-session curriculum (title, description, order)           |
 | `topics[]`                                               | Array         | Topic tags for discoverability                                      |
-| `learningOutcomes[]`                                     | Array         | What the learner will learn                                       |
+| `learningOutcomes[]`                                     | Array         | What the learner will learn                                         |
 | `language`, `level`, `prerequisites`, `materialProvided` | Strings       | Metadata                                                            |
 
 **What happens server-side:**
@@ -228,11 +228,11 @@ Database: Appointment + AppointmentOccurrence records created
 
 ### 4b. The Three Allocation Modes
 
-| Mode                                      | Trigger                                       | How It Works                                                                                                                                                                                                                    |
-| ----------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mode                                      | Trigger                                   | How It Works                                                                                                                                                                                                                |
+| ----------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Auto** (`isAuto: true`)                 | Expert clicks "Auto-allocate"             | System searches expert's `AvailabilityWindowWeekly` for first-fit consecutive blocks. Uses Redis distributed lock (`lockAutoAllocate`) to prevent concurrent allocations. Searches forward from `schedulingPeriodStartsAt`. |
 | **Manual** (`slots: string[]`)            | Expert selects specific times on calendar | Expert provides exact ISO datetime strings for each slot. Must pass all validation checks (no conflicts, within availability, within scheduling period).                                                                    |
-| **Requested** (`useRequestedSlots: true`) | Learner proposed times during checkout      | Uses slots pre-proposed by learner in the booking request. Expert approves by triggering allocation with this flag.                                                                                                       |
+| **Requested** (`useRequestedSlots: true`) | Learner proposed times during checkout    | Uses slots pre-proposed by learner in the booking request. Expert approves by triggering allocation with this flag.                                                                                                         |
 
 ### 4c. How each recurring kind gets its times
 
@@ -383,7 +383,7 @@ For a class, the same appointment structure is created during allocation (1 appo
 | ------------ | ------------------ | ------------------------------- |
 | Consultation | 24 hours           | One-time, quick dispute window  |
 | Webinar      | 48 hours           | Group event, more complexity    |
-| Subscription | 168 hours (7 days) | Recurring, higher scam risk     |
+| Mentorship   | 168 hours (7 days) | Recurring, higher scam risk     |
 | Class        | 24 hours           | Group recurring, faster release |
 
 **Earnings lifecycle:**
@@ -396,11 +396,11 @@ PENDING (in hold) -> READY (hold expired) -> PAID (in payout batch)
 
 **Automated cron jobs:**
 
-| Job                   | Schedule                             | What It Does                                                |
-| --------------------- | ------------------------------------ | ----------------------------------------------------------- |
-| `release-earnings`    | Every 15 minutes                     | PENDING -> READY when `holdUntilAt <= now()`                |
+| Job                   | Schedule                             | What It Does                                            |
+| --------------------- | ------------------------------------ | ------------------------------------------------------- |
+| `release-earnings`    | Every 15 minutes                     | PENDING -> READY when `holdUntilAt <= now()`            |
 | `create-payout-batch` | Monday 20:00 UTC (Tuesday 01:30 IST) | Groups READY earnings by expert, creates Payout records |
-| `process-payouts`     | Hourly                               | Sends APPROVED payouts to RazorpayX                         |
+| `process-payouts`     | Hourly                               | Sends APPROVED payouts to RazorpayX                     |
 
 **Batch creation logic:**
 
@@ -536,20 +536,20 @@ The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recor
 ## 10. Key Differences: Mentorship vs Class
 
 | Aspect                | Mentorship                                             | Class                                                                                                     |
-| --------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| **Prisma models**     | `MentorshipPlan` -> `Mentorship` -> `Appointment[]`  | `ClassPlan` -> `Class` -> `Appointment[]`                                                                 |
-| **Participant count** | Always 1:1                                               | 1:many (up to `maxParticipants`)                                                                          |
-| **Appointments**      | 1 Appointment per session, each has N slots              | 1 Appointment per session (shared by all participants via M2M user relation on slots)                     |
-| **Slot sharing**      | Slots connected to expert + 1 learner              | New enrollees are linked to ALL existing slots of ALL appointments (`handleClassCheckout` line 1510-1524) |
-| **Collaborators**     | Not supported                                            | `Collaborator[]` (`collaboratorType: CLASS`) with `revenueShareBps` shares                                |
-| **Trial**             | Yes (`Trial` model)                                      | No                                                                                                        |
-| **Recording**         | No                                                       | Optional                                                                                                  |
-| **Certificate**       | No                                                       | Not offered (none is issued)                                                                              |
-| **Capacity**          | No (1:1)                                                 | Yes (per-instance `maxParticipants`; full means sold out)                                                 |
+| --------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| **Prisma models**     | `MentorshipPlan` -> `Mentorship` -> `Appointment[]`    | `ClassPlan` -> `Class` -> `Appointment[]`                                                                 |
+| **Participant count** | Always 1:1                                             | 1:many (up to `maxParticipants`)                                                                          |
+| **Appointments**      | 1 Appointment per session, each has N slots            | 1 Appointment per session (shared by all participants via M2M user relation on slots)                     |
+| **Slot sharing**      | Slots connected to expert + 1 learner                  | New enrollees are linked to ALL existing slots of ALL appointments (`handleClassCheckout` line 1510-1524) |
+| **Collaborators**     | Not supported                                          | `Collaborator[]` (`collaboratorType: CLASS`) with `revenueShareBps` shares                                |
+| **Trial**             | Yes (`Trial` model)                                    | No                                                                                                        |
+| **Recording**         | No                                                     | Optional                                                                                                  |
+| **Certificate**       | No                                                     | Not offered (none is issued)                                                                              |
+| **Capacity**          | No (1:1)                                               | Yes (per-instance `maxParticipants`; full means sold out)                                                 |
 | **Curriculum model**  | `MentorshipContent` (session-by-session)               | `ClassContent` (ordered, with `hoursAllotted`)                                                            |
-| **Scheduling field**  | `sessionsPerWeek`                                        | `sessionsPerWeek`                                                                                         |
+| **Scheduling field**  | `sessionsPerWeek`                                      | `sessionsPerWeek`                                                                                         |
 | **Request model**     | `Mentorship.status` (PENDING -> APPROVED -> COMPLETED) | `Class.status` (DRAFT -> SCHEDULED -> COMPLETED)                                                          |
-| **Hold period**       | 168h (7 days)                                            | 24h                                                                                                       |
+| **Hold period**       | 168h (7 days)                                          | 24h                                                                                                       |
 
 ---
 
@@ -563,7 +563,7 @@ The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recor
 | Concurrency and distributed locking      | `docs/booking/12-concurrency-and-locking.md`        |
 | Checkout and payment integration         | `docs/booking/10-checkout-payment-integration.md`   |
 | Cancellation flow                        | `docs/booking/08-cancellation-flow.md`              |
-| Trial sessions (mentorship-only)       | `docs/booking/09-trials.md`                         |
+| Trial sessions (mentorship-only)         | `docs/booking/09-trials.md`                         |
 | Event capacity (class/webinar-only)      | `docs/booking/02-event-types-and-validation.md`     |
 | Payout architecture                      | `docs/finance/40-payouts/03-consultant-payouts.md`  |
 | Earnings lifecycle                       | `docs/finance/40-payouts/02-earnings-lifecycle.md`  |

@@ -17,7 +17,7 @@
 3. [Admin Dashboard Audit](#3-admin-dashboard-audit)
 4. [Staff Dashboard Audit](#4-staff-dashboard-audit)
 5. [Admin vs Staff Overlap Analysis](#5-admin-vs-staff-overlap-analysis)
-6. [Expert & Learner Dashboard Notes](#6-consultant--consultee-dashboard-notes)
+6. [Expert & Learner Dashboard Notes](#6-expert--learner-dashboard-notes)
 7. [Improvement Recommendations (Non-Enterprise)](#7-improvement-recommendations-non-enterprise)
 8. [The Enterprise Dashboard Question: Separate vs Upgrade?](#8-the-enterprise-dashboard-question-separate-vs-upgrade)
 9. [Enterprise Organization Dashboard Design](#9-enterprise-organization-dashboard-design)
@@ -29,7 +29,7 @@
 
 After a thorough code-level audit of all four dashboards, here are the five most critical findings:
 
-1. **Admin and Staff dashboards are ~75% duplicated.** 13 out of 18 staff pages are clones of admin pages (tickets, feedback, users, payments, refunds, disputes, subscriptions, invoices, payouts, waitlists, announcements, system-jobs, maintenance). This is a maintenance nightmare — bug fixes need to happen in two places.
+1. **Admin and Staff dashboards are ~75% duplicated.** 13 out of 18 staff pages are clones of admin pages (tickets, feedback, users, payments, refunds, disputes, mentorships, invoices, payouts, waitlists, announcements, system-jobs, maintenance). This is a maintenance nightmare — bug fixes need to happen in two places.
 
 2. **Staff uses a completely different sidebar component** than admin and expert. Admin/expert use the shared `DashboardSidebar` with sectioned navigation. Staff has a custom collapsible sidebar with flat navigation and tooltips. This creates inconsistent UX and duplicated component logic.
 
@@ -118,17 +118,17 @@ EXPERT (DashboardSidebar - shared)  LEARNER (Top nav - different)
 
 ### Technology Stack (Dashboard-Specific)
 
-| Technology             | Usage                                           | Status                     |
-| ---------------------- | ----------------------------------------------- | -------------------------- |
-| React Query (TanStack) | Data fetching, caching, pagination              | Solid                      |
+| Technology             | Usage                                           | Status                 |
+| ---------------------- | ----------------------------------------------- | ---------------------- |
+| React Query (TanStack) | Data fetching, caching, pagination              | Solid                  |
 | DashboardShell         | Mobile sidebar drawer + desktop fixed layout    | Shared (admin, expert) |
 | DashboardSidebar       | Sectioned nav with role-based colors, 40+ icons | Shared (admin, expert) |
-| DashboardNavbar        | Top bar with notifications + user dropdown      | Shared                     |
-| StatCard               | 5 variants, trend indicators                    | Used everywhere            |
-| Framer Motion          | Page transitions, skeleton loading              | Used everywhere            |
+| DashboardNavbar        | Top bar with notifications + user dropdown      | Shared                 |
+| StatCard               | 5 variants, trend indicators                    | Used everywhere        |
+| Framer Motion          | Page transitions, skeleton loading              | Used everywhere        |
 | Stream.io              | Video + Chat                                    | Expert only            |
-| Novu                   | Notifications                                   | All dashboards             |
-| Charts/Visualization   | **NONE**                                        | Critical gap               |
+| Novu                   | Notifications                                   | All dashboards         |
+| Charts/Visualization   | **NONE**                                        | Critical gap           |
 
 ---
 
@@ -161,7 +161,7 @@ NAV_SECTIONS (8 sections, 16 pages):
 | User Feedback         | Fully implemented           | Good      | Star ratings, status workflow, detail dialogs.                                                                                                              |
 | All Payments          | Fully implemented           | Good      | Multi-filter, pagination (20/page), gateway/status/type filters.                                                                                            |
 | Approval Payments     | Fully implemented           | Good      | Pending payment approval workflow.                                                                                                                          |
-| Mentorships         | Fully implemented           | Adequate  | Basic mentorship management.                                                                                                                              |
+| Mentorships           | Fully implemented           | Adequate  | Basic mentorship management.                                                                                                                                |
 | Refunds               | Fully implemented           | Good      | Status tracking, gateway filter, linked to original payment.                                                                                                |
 | Disputes              | Fully implemented           | Very Good | Urgency flags, deadline tracking, 3-day warning banner. Best financial page.                                                                                |
 | Payouts (4 sub-pages) | Fully implemented           | Good      | Multi-stage workflow (pending → processing → completed). Summary cards.                                                                                     |
@@ -207,7 +207,7 @@ sidebarItems (17 flat items + Settings):
 
 Home, Announcements, Support Tickets, User Feedback, Users,
 Content Moderation, Appointments, Waitlists, Payments, Payouts,
-Invoices, Refunds, Disputes, Subscriptions, Metrics,
+Invoices, Refunds, Disputes, Mentorships, Metrics,
 System Jobs, Maintenance, Settings
 ```
 
@@ -228,7 +228,7 @@ System Jobs, Maintenance, Settings
 | Invoices               | Fully implemented       | Adequate | Same as admin.                                                                                                                                                                    |
 | Refunds                | Fully implemented       | Good     | Same as admin.                                                                                                                                                                    |
 | Disputes               | Fully implemented       | Good     | Same as admin.                                                                                                                                                                    |
-| Mentorships          | Fully implemented       | Adequate | Same as admin.                                                                                                                                                                    |
+| Mentorships            | Fully implemented       | Adequate | Same as admin.                                                                                                                                                                    |
 | Metrics                | Implemented but shallow | Poor     | Same problem as admin analytics — just stat cards.                                                                                                                                |
 | **System Jobs**        | **Fully implemented**   | **N/A**  | **Should NOT be accessible to staff. This triggers background cron jobs and cleanup tasks. A staff member should never need this.**                                               |
 | **Maintenance**        | **Fully implemented**   | **N/A**  | **Should NOT be accessible to staff. Toggling maintenance mode can take the entire platform offline. This is a super-admin operation.**                                           |
@@ -342,12 +342,12 @@ These are well-structured and not the focus of this assessment, but a few notes:
 
 ### Expert Dashboard — Issues
 
-| Issue                                | Severity | Description                                                                                                                                                                      |
-| ------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Analytics is "Coming Soon"**       | High     | Experts have no visibility into their performance — bookings over time, revenue trends, popular services, learner demographics. This is core to the expert experience. |
-| **No calendar view**                 | Medium   | Appointments page shows a list, but experts think in terms of their calendar. A calendar view (week/month) would be the natural way to see their schedule.                   |
-| **Earnings has no visualization**    | Medium   | Just a table. An expert wants to see "Am I earning more this month?" at a glance — a simple line chart would answer this instantly.                                           |
-| **No way to see learner feedback** | Medium   | Expert reviews exist in the schema but there's no dedicated page for experts to view and respond to their reviews.                                                       |
+| Issue                              | Severity | Description                                                                                                                                                            |
+| ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Analytics is "Coming Soon"**     | High     | Experts have no visibility into their performance — bookings over time, revenue trends, popular services, learner demographics. This is core to the expert experience. |
+| **No calendar view**               | Medium   | Appointments page shows a list, but experts think in terms of their calendar. A calendar view (week/month) would be the natural way to see their schedule.             |
+| **Earnings has no visualization**  | Medium   | Just a table. An expert wants to see "Am I earning more this month?" at a glance — a simple line chart would answer this instantly.                                    |
+| **No way to see learner feedback** | Medium   | Expert reviews exist in the schema but there's no dedicated page for experts to view and respond to their reviews.                                                     |
 
 ### Expert Dashboard — The Scope of the Home Counts
 
@@ -647,7 +647,7 @@ Cons:
 
 The fundamental insight is that **an org admin and an expert have different jobs**:
 
-|                          | Org Admin's Job                                                     | Expert's Job                                            |
+|                          | Org Admin's Job                                                     | Expert's Job                                                |
 | ------------------------ | ------------------------------------------------------------------- | ----------------------------------------------------------- |
 | **Primary goal**         | Manage team access, control spending, track ROI                     | Teach, schedule, earn                                       |
 | **Key actions**          | Invite members, review analytics, approve purchases, manage billing | Create plans, accept bookings, join calls, review documents |
@@ -1062,16 +1062,16 @@ PHASE 4 (Month 3-6 — as enterprise grows):
 
 ## Appendix: Key File References
 
-| File                                                                    | What to Change                                                     | Priority |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------ | -------- |
-| `app/dashboard/staff/[staffId]/layout.tsx`                              | Replace custom sidebar with DashboardSidebar, filter nav by role   | P1       |
-| `app/dashboard/admin/layout.tsx`                                        | Reorganize NAV_SECTIONS, add Moderation + Appointments             | P1-P2    |
-| `components/dashboard/DashboardSidebar.tsx`                             | Add collapsible support (currently only in staff's custom version) | P1       |
-| `components/dashboard/DashboardNavbar.tsx`                              | Add dashboard switcher dropdown                                    | P3       |
-| `app/dashboard/admin/analytics/page.tsx`                                | Replace stat-only page with Recharts visualizations                | P2       |
+| File                                                            | What to Change                                                     | Priority |
+| --------------------------------------------------------------- | ------------------------------------------------------------------ | -------- |
+| `app/dashboard/staff/[staffId]/layout.tsx`                      | Replace custom sidebar with DashboardSidebar, filter nav by role   | P1       |
+| `app/dashboard/admin/layout.tsx`                                | Reorganize NAV_SECTIONS, add Moderation + Appointments             | P1-P2    |
+| `components/dashboard/DashboardSidebar.tsx`                     | Add collapsible support (currently only in staff's custom version) | P1       |
+| `components/dashboard/DashboardNavbar.tsx`                      | Add dashboard switcher dropdown                                    | P3       |
+| `app/dashboard/admin/analytics/page.tsx`                        | Replace stat-only page with Recharts visualizations                | P2       |
 | `app/dashboard/expert/[expertId]/(features)/analytics/page.tsx` | Replace "Coming Soon" with real analytics                          | P2       |
-| `app/dashboard/organization/`                                           | NEW directory — entire org dashboard                               | P3-P4    |
-| `components/dashboard/shared/`                                          | Add more shared components (Moderation, Appointments)              | P1-P2    |
+| `app/dashboard/organization/`                                   | NEW directory — entire org dashboard                               | P3-P4    |
+| `components/dashboard/shared/`                                  | Add more shared components (Moderation, Appointments)              | P1-P2    |
 
 ---
 
