@@ -176,7 +176,7 @@ const nextCycleSubscription = {
   }),
 };
 
-/** #1775 C-5 — paid at purchase, nothing placed yet: the 48 h allocate clock. */
+/** Paid at purchase, nothing placed yet: the 48 h allocate clock. */
 export const paidUnallocatedSubscription = {
   ...subscriptionBase,
   id: "s-paid",
