@@ -25,7 +25,7 @@ At the launch cutover every primary key and foreign key moves to UUIDv7: `@defau
 
 Worked example: a visitor opens `/api/user/reviews/not-an-id`. Before this change the route asked Postgres for that id and returned 404, and after the retype the same request would raise `P2023` and return 500. Now it returns 400 `INVALID_ID` before reading. `/api/user/reviews/0193a8b2-5c4e-7abc-8def-0123456789ab` still reads and returns 404 when no such review exists.
 
-Enforced by `__tests__/schemas/id-format.test.ts`, `__tests__/schemas/webhook-metadata.test.ts`, `__tests__/backoffice/id-search-exact-match.test.ts`, `__tests__/security/public-id-params.test.ts` and `__tests__/db/id-format-raw-sql.db.test.ts`. The database test captures each changed statement from its real function and runs it on the public tables and on session temp tables whose id columns are `uuid`.
+Enforced by `__tests__/schemas/id-format.vt.test.ts`, `__tests__/schemas/webhook-metadata.vt.test.ts`, `__tests__/backoffice/id-search-exact-match.test.ts`, `__tests__/security/public-id-params.test.ts` and `__tests__/db/id-format-raw-sql.db.test.ts`. The database test captures each changed statement from its real function and runs it on the public tables and on session temp tables whose id columns are `uuid`.
 
 ## In the cutover baseline
 

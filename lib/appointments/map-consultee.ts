@@ -251,6 +251,7 @@ function withReleasedSeat(
       seatStatus: seat?.status,
       seatReleasedAt: seat?.updatedAt ?? null,
       history: vm.history,
+      refundOnItsWay: vm.refundOnItsWay,
     },
     "LEARNER",
     { zone },

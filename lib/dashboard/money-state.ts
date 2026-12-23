@@ -35,6 +35,7 @@ import {
   isFreePayment,
   paymentFunding,
   paymentRailLabel,
+  refundStillOwedPaise,
   type PaymentDisplayLike,
 } from "@/lib/appointments/payment-display";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -636,13 +637,10 @@ function deriveMoney(
         .reduce((s, r) => s + Number(r.amountPaise), 0);
     const back = sum("SUCCEEDED");
     // The recorded amount stays until its own refund settles, so the two never add up.
-    const owed = isSponsoredPayment(paid)
-      ? 0
-      : Math.min(
-          Number(paid.refundOwedPaise ?? 0),
-          Number(paid.amountPaise) - back,
-        );
-    const pendingRefund = Math.max(sum("PENDING"), owed);
+    const pendingRefund = Math.max(
+      sum("PENDING"),
+      refundStillOwedPaise(paid, back),
+    );
     if (shown === "REFUNDED") {
       return build(
         "REFUNDED",

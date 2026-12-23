@@ -76,6 +76,24 @@ export function paymentFunding(p: PaymentFundingLike): PaymentFunding {
 export const isSponsoredPayment = (p: PaymentFundingLike): boolean =>
   paymentFunding(p) === "ORG";
 
+/**
+ * What a door recorded as owed to the payer and has not settled yet; nothing on an
+ * organisation's payment. `returnedPaise` is what already went back.
+ */
+export function refundStillOwedPaise(
+  p: PaymentFundingLike & {
+    amountPaise: PaiseLike;
+    refundOwedPaise?: PaiseLike | null;
+  },
+  returnedPaise: number,
+): number {
+  if (isSponsoredPayment(p)) return 0;
+  return Math.min(
+    Number(p.refundOwedPaise ?? 0),
+    Number(p.amountPaise) - returnedPaise,
+  );
+}
+
 /** The money states in which the viewer's money was actually taken. */
 const MONEY_TAKEN_STATES: ReadonlySet<string> = new Set([
   "PAID",

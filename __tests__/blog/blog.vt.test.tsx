@@ -49,6 +49,8 @@ const HEADER = {
   description: "A description",
   date: "2026-02-28",
   author: "familiarise-team",
+  category: "technology",
+  subcategory: "system-design",
   tags: "[one]",
   draft: "false",
 };
@@ -85,6 +87,12 @@ describe("header", () => {
     ["an unknown author", { author: "nobody" }, /a\.md: author/],
     ["updated before date", { updated: "2026-02-01" }, /a\.md: updated/],
     ["a missing draft flag", { draft: undefined }, /a\.md: draft/],
+    ["an unknown category", { category: "cooking" }, /a\.md: category/],
+    [
+      "a subcategory of another category",
+      { category: "finance" },
+      /a\.md: subcategory: is not in this category/,
+    ],
   ])("rejects %s, naming the file and field", (_, header, message) => {
     write("a.md", "Text.", header);
     expect(load).toThrow(message);

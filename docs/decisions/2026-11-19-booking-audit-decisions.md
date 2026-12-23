@@ -50,7 +50,7 @@ A read-only audit of `dev` on 18 and 19 November 2026 found 77 code findings and
    - Options not chosen: freeing the time only when the sweep runs; leaving it as it was.
 
 8. **A 1:1 session, request or trial starts at most 90 days ahead.** One constant holds the limit (`MAX_BOOKING_HORIZON_DAYS` in `lib/booking/lead-time.ts`). It does not apply to a subscription's plan weeks, a webinar or a class.
-   - **Built: the grid.** The grid route flags such cells `beyondHorizon` and they read "Too far ahead". Tests: `__tests__/scheduling/booking-horizon.test.ts`, `__tests__/scheduling/grid-route-flags.test.ts`.
+   - **Built: the grid.** The grid route flags such cells `beyondHorizon` and they read "Too far ahead". Tests: `__tests__/scheduling/booking-horizon.test.ts`, `__tests__/scheduling/grid-route-flags.vt.test.ts`.
    - **Built: the server refusal.** `slotStartRefusal` (`lib/payments/utils/slot-validation.ts`) answers `SLOT_TOO_FAR` ("Bookings open up to 90 days ahead. Pick an earlier time.") at consultation checkout, request-for-approval and trials. The reschedule route refuses a proposed time past it for a 1:1 or a trial (400 `SLOT_TOO_FAR`), and the allocator refuses a consultation time past it. Test: `__tests__/booking/booking-horizon.test.ts`.
    - **Worked example.** At 10:00 IST on Thursday 19 November 2026 the latest 1:1 start a learner can book is 10:00 IST on Wednesday 17 February 2027, 90 days ahead. A cell at 10:30 IST that day reads "Too far ahead", and a request for it is refused with `SLOT_TOO_FAR`.
    - Options not chosen: 180 days; no limit.

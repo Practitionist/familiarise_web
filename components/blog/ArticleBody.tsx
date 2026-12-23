@@ -5,6 +5,7 @@ import * as runtime from "react/jsx-runtime";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { remarkHeadingIds } from "@/lib/blog/headings";
 import type { Article, Diagram } from "@/lib/blog/loader";
 import { diagramHash } from "@/lib/blog/source";
 
@@ -59,6 +60,8 @@ function DiagramImage({ diagram }: Readonly<{ diagram: Diagram }>) {
   );
 }
 
+const remarkPlugins = [remarkGfm, remarkHeadingIds];
+
 function mermaidSource(node: ReactNode): string | null {
   if (!node || typeof node !== "object" || !("props" in node)) return null;
   const props = node.props;
@@ -72,7 +75,10 @@ function mermaidSource(node: ReactNode): string | null {
 /** One set of elements for both formats, so `.md` and `.mdx` look the same. */
 function elements(article: Article) {
   const h2 = (props: ComponentProps<"h2">) => (
-    <h2 className="pt-4 text-fluid-2xl font-semibold tracking-tight">
+    <h2
+      id={props.id}
+      className="scroll-mt-24 pt-4 text-fluid-2xl font-semibold tracking-tight"
+    >
       {props.children}
     </h2>
   );
@@ -81,7 +87,12 @@ function elements(article: Article) {
     h1: h2,
     h2,
     h3: (props: ComponentProps<"h3">) => (
-      <h3 className="pt-2 text-fluid-xl font-semibold">{props.children}</h3>
+      <h3
+        id={props.id}
+        className="scroll-mt-24 pt-2 text-fluid-xl font-semibold"
+      >
+        {props.children}
+      </h3>
     ),
     p: (props: ComponentProps<"p">) => <p>{props.children}</p>,
     ul: (props: ComponentProps<"ul">) => (
@@ -151,14 +162,14 @@ async function body(article: Article) {
   const components = elements(article);
   if (article.format === "md") {
     return (
-      <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>
+      <Markdown skipHtml remarkPlugins={remarkPlugins} components={components}>
         {article.body}
       </Markdown>
     );
   }
   const { default: Content } = await evaluate(article.body, {
     ...runtime,
-    remarkPlugins: [remarkGfm],
+    remarkPlugins,
   });
   return <Content components={{ ...components, Callout }} />;
 }
