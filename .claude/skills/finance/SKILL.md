@@ -110,7 +110,9 @@ The healer does not consume audit history. Void/overage-credit clearers remain
 separate coverage limits; do not claim discovery of every superseded order.
 
 Use `applyOrgInvoiceCapture` with the transaction client for webhook, checkout
-read-back and recovery. Keep receipt, journal, PAID audit and notification staging
+read-back and recovery, and pass what the door knows of the capture time
+(`captureTime`): the signed event's time dates the receipt, else the payment's
+start, and our clock only when the gateway gave neither. Keep receipt, journal, PAID audit and notification staging
 atomic. An unreleased unapplied receipt stays in operator recovery; a later amount
 match must not settle it again. Its park posts `unapplied:<pay_id>` and inserts a
 `ParkedCapture` row (`INVOICE_UNSETTLED`, the capture's `gatewayOrderId`) with its

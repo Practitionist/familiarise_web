@@ -4,13 +4,14 @@
  * the address read before the scrub and is scrubbed like the rest of the person's mail once sent.
  */
 import {
-  attempt,
   stage,
   type RenderedEmail,
   type StagedEmail,
 } from "@/lib/email/deliver";
 import { REDACTED_ERASED_BODY } from "@/lib/email/classify";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "@/lib/email/config";
+import type { RunReport } from "@/lib/email/send-report";
+import { attemptStaged } from "@/lib/email/send-to-recipients";
 import {
   ERASED_RECIPIENT_PREFIX,
   isErasedRecipient,
@@ -111,12 +112,18 @@ function redactedNotice(recipient: string) {
   };
 }
 
-/** After commit: one inline send; the relay finishes what this leaves. */
-export async function sendNotice(notice: StagedNotice | null): Promise<void> {
+/** After commit: one inline send, reported once, or into a sweep's one report; the relay finishes what this leaves. */
+export async function sendNotice(
+  notice: StagedNotice | null,
+  report?: RunReport,
+): Promise<void> {
   if (!notice) return;
-  await attempt(notice.staged, notice.message, notice.emailType, {
-    budgetMs: EMAIL_BUDGET_MS.LIFECYCLE,
-  });
+  await attemptStaged(
+    [notice],
+    notice.emailType,
+    EMAIL_BUDGET_MS.LIFECYCLE,
+    report,
+  );
 }
 
 /**
