@@ -59,7 +59,11 @@ const adapter = (basePricePaise: number): CheckoutPlanAdapter => ({
   ),
   checkoutPlanFields: null,
   soldOut: false,
-  mockFlow: { kind: "unified", type: "CONSULTATION" },
+  mockFlow: {
+    kind: "direct",
+    successTitle: "Booked",
+    confirmation: () => "Booked",
+  },
 });
 
 beforeEach(() => {
