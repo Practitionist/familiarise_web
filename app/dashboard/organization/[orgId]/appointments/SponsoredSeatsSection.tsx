@@ -1,3 +1,5 @@
+import { getViewerZone } from "@/lib/time/viewer-zone-server";
+import { zoneClock } from "@/lib/time/zone-clock";
 import { Section } from "@/components/dashboard/Section";
 import {
   Table,
@@ -24,6 +26,7 @@ export async function SponsoredSeatsSection({
     perPage: SHOWN,
   });
   if (total === 0) return null;
+  const { date } = zoneClock((await getViewerZone()).zone);
 
   return (
     <Section
@@ -62,11 +65,7 @@ export async function SponsoredSeatsSection({
               </TableCell>
               <TableCell>{seat.sessionTitle}</TableCell>
               <TableCell className="text-sm text-muted-foreground">
-                {seat.startsAt
-                  ? new Date(seat.startsAt).toLocaleDateString("en-IN", {
-                      dateStyle: "medium",
-                    })
-                  : "Not scheduled"}
+                {seat.startsAt ? date(seat.startsAt) : "Not scheduled"}
               </TableCell>
               <TableCell>{seat.attended ? "Yes" : "No"}</TableCell>
             </TableRow>

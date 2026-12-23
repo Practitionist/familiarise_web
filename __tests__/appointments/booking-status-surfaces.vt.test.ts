@@ -74,7 +74,12 @@ describe("the one status on every surface", () => {
         {
           status: "CANCELLED",
           kind: "CONSULTATION",
-          refunded: { paise: 50_000, currency: "INR", at: NOW },
+          refunded: {
+            paise: 50_000,
+            paidPaise: 50_000,
+            currency: "INR",
+            at: NOW,
+          },
         },
         "consultee",
       ).label,
