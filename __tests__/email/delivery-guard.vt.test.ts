@@ -48,7 +48,11 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 
-vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({
+  metrics: undefined,
+  startSpan: undefined,
+  captureException: vi.fn(),
+}));
 
 import {
   fakeStopStore,

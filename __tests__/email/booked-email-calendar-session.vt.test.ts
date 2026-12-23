@@ -7,6 +7,7 @@
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/email/preferences", () => ({
+  EMAIL_PREFERENCE_SELECT: undefined,
   loadEmailRecipients: vi.fn(async () => [
     {
       userId: "buyer",

@@ -105,7 +105,7 @@ function post(body: unknown) {
 }
 
 const sentTo = () =>
-  mockDeliver.mock.calls.map(([email]: [{ to: string }]) => email.to);
+  (mockDeliver.mock.calls as [{ to: string }][]).map(([email]) => email.to);
 
 const message = { subject: "Launch", htmlBody: "<p>Hello</p>" };
 

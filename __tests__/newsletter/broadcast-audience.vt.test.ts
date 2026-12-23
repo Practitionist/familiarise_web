@@ -148,10 +148,9 @@ function liveConsent(except: string[] = []) {
 
 /** Member ids each createMany call queued, in order. */
 const queued = () =>
-  mockRecipients.mock.calls.flatMap(
-    ([args]: [{ data: Array<{ memberId: string }> }]) =>
-      args.data.map((row) => row.memberId),
-  );
+  (
+    mockRecipients.mock.calls as [{ data: Array<{ memberId: string }> }][]
+  ).flatMap(([args]) => args.data.map((row) => row.memberId));
 
 const nothingMailed = () => {
   expect(mockBatchSend).not.toHaveBeenCalled();

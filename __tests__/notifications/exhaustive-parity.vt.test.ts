@@ -72,7 +72,6 @@ import { sendSecurityEventEmail } from "@/lib/auth/security-email";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 
 const mockStageBell = await vi.hoisted(async () => {
-  const { StagedTrigger } = await import("@/lib/novu/outbox");
   return vi.fn<(...args: [unknown, unknown]) => Promise<StagedTrigger>>();
 });
 const mockNotifyAccountSecurityNotice = vi.hoisted(() => vi.fn());

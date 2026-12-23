@@ -75,6 +75,8 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
 import { notifySeatRemoved } from "@/lib/booking/seat-removed-notice";
 import { notifyRescheduleRestored } from "@/lib/booking/reschedule-outcome-notice";
 import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice";
+// Loaded up front so that transforming its module graph does not count against a test's timeout.
+import "@/lib/booking/conduct-removal";
 import type { Tx } from "@/lib/prisma";
 
 const party = (id: string) => ({ user: { id, name: id } });

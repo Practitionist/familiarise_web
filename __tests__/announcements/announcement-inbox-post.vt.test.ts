@@ -73,9 +73,9 @@ function createRequest(body: Record<string, unknown>) {
 }
 
 function stagedRows(): OutboxRow[] {
-  return mockCreateManyAndReturn.mock.calls.flatMap(
-    ([args]: [{ data: OutboxRow[] }]) => args.data,
-  );
+  return (
+    mockCreateManyAndReturn.mock.calls as [{ data: OutboxRow[] }][]
+  ).flatMap(([args]) => args.data);
 }
 
 beforeEach(() => {

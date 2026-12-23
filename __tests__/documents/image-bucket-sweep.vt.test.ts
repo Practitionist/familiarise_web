@@ -382,7 +382,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
       }),
     );
     // One read resolves every owner folder in the listing, with that owner's own columns.
-    expect(ownerReads("user")).toEqual([
+    expect(await ownerReads("user")).toEqual([
       [
         {
           where: {
@@ -451,7 +451,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
         refused: null,
       }),
     );
-    expect(ownerReads("expertProfile")).toEqual([
+    expect(await ownerReads("expertProfile")).toEqual([
       [
         {
           where: {
@@ -527,7 +527,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
         refused: null,
       }),
     );
-    expect(ownerReads("user")).toEqual([
+    expect(await ownerReads("user")).toEqual([
       [
         {
           where: {

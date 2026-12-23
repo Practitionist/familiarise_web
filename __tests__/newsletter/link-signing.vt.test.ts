@@ -12,6 +12,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
 
 vi.mock("@sentry/nextjs", () => ({
+  startSpan: undefined,
   captureException: vi.fn(),
   captureMessage: vi.fn(),
 }));

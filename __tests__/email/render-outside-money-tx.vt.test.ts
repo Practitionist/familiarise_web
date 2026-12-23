@@ -56,6 +56,8 @@ const mockDb = await vi.hoisted(async () => ({
 }));
 
 vi.mock("@/lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
   __esModule: true,
   get default() {
     return mockDb;

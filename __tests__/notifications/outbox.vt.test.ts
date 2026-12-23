@@ -86,6 +86,8 @@ vi.mock("../../lib/observability/ops-chat", () => ({
 
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 vi.mock("@sentry/nextjs", () => ({
+  metrics: undefined,
+  startSpan: undefined,
   captureException: (...args: unknown[]) => mockCaptureException(...args),
   captureMessage: vi.fn(),
 }));
@@ -164,7 +166,7 @@ type UpdateManyArgs = {
 };
 
 const updateCalls = (): UpdateManyArgs[] =>
-  mockUpdateMany.mock.calls.map(([args]: [UpdateManyArgs]) => args);
+  (mockUpdateMany.mock.calls as [UpdateManyArgs][]).map(([args]) => args);
 
 /** The conditional update that stamps `firstAttemptAt` on the first attempt. */
 const stampCall = () =>
@@ -177,9 +179,9 @@ function settleData(): Record<string, unknown> | undefined {
 
 /** Rows inserted beside a settle (the terminal split). */
 const insertedRows = (): Array<Record<string, unknown>> =>
-  mockCreateMany.mock.calls.flatMap(
-    ([args]: [{ data: Array<Record<string, unknown>> }]) => args.data,
-  );
+  (
+    mockCreateMany.mock.calls as [{ data: Array<Record<string, unknown>> }][]
+  ).flatMap(([args]) => args.data);
 
 beforeEach(() => {
   mockUpdateMany.mockResolvedValue({ count: 1 });

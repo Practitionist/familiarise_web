@@ -74,6 +74,8 @@ vi.mock("../../lib/email/render", () => ({
 }));
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 vi.mock("@sentry/nextjs", () => ({
+  metrics: undefined,
+  startSpan: undefined,
   captureException: (...args: unknown[]) => mockCaptureException(...args),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
@@ -1356,7 +1358,7 @@ describe("the relay sends the request the inline attempt sent", () => {
       now: () => OUTBOX_T0,
     });
     expect(result.sent).toBe(1);
-    return sender.send.mock.calls[0];
+    return sender.send.mock.calls[0] as [Record<string, unknown>, unknown];
   }
 
   const lifecycleUrl = () => buildEmailUnsubscribeUrl("user-1", "APPOINTMENTS");

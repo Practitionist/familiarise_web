@@ -110,10 +110,16 @@ vi.mock("../../lib/email/deliver", async () => ({
     await vi.importActual<typeof import("../fixtures/bulk-staging")>(
       "../fixtures/bulk-staging",
     )
-  ).bulkStagingVia(async (message: never, emailType: string, opts: never) => {
-    record(message, emailType, opts);
-    return { id: `row_${outbox.length}`, idempotencyKey: "k" };
-  }),
+  ).bulkStagingVia(
+    async (
+      message: never,
+      emailType: string,
+      opts: { tx: unknown; entityRef: string },
+    ) => {
+      record(message, emailType, opts);
+      return { id: `row_${outbox.length}`, idempotencyKey: "k" };
+    },
+  ),
   attempt: vi.fn(),
   stageRenderFailure: vi.fn(),
 }));
@@ -127,7 +133,6 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { NextRequest } from "next/server";
 import { signToken } from "@/lib/auth/link-signing";
 import { renderPaymentSuccessEmail, sendPaymentLinkEmail } from "@/lib/email";
-import { EMAIL_PREFERENCE_SELECT } from "@/lib/email/preferences";
 import {
   prepareTrialScheduledEmail,
   sendAppointmentReminderEmail,

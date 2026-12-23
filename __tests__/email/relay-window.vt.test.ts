@@ -11,8 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmailBatchOutbox, EmailOutbox } from "@prisma/client";
 
 const mockDb = await vi.hoisted(async () => {
-  const { EmailOutbox } = await import("@prisma/client");
-  const { EmailBatchOutbox } = await import("@prisma/client");
   return {
     due: [] as EmailOutbox[],
     batches: [] as EmailBatchOutbox[],
