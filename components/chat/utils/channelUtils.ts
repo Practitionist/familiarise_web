@@ -314,6 +314,16 @@ export function eventChannelSubtitle({
   ].join(" · ");
 }
 
+export const DELETED_MESSAGE_TEXT = "This message was deleted";
+
+/** A soft-deleted message keeps its text in channel state, so no preview may print it. */
+export function isDeletedMessage(message: {
+  type?: string;
+  deleted_at?: Date | string | null;
+}): boolean {
+  return message.type === "deleted" || Boolean(message.deleted_at);
+}
+
 /** The latest message a channel row previews; retired booking cards never count. */
 export function lastVisibleMessage<T extends { user?: { id?: string } | null }>(
   messages: T[],
