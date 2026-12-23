@@ -91,6 +91,7 @@ vi.mock("../../lib/novu/service", () => ({
   }),
 }));
 vi.mock("../../lib/novu/outbox", () => ({
+  attemptTrigger: undefined,
   deriveTransactionId: (...parts: unknown[]) => parts.join("|"),
   // The real staging shape: one upsert keyed on the derived transaction id.
   stageTrigger: (args: {

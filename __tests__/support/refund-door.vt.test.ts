@@ -47,7 +47,11 @@ vi.mock("../../lib/auth-helpers", () => ({
 vi.mock("../../lib/backoffice/maintenance-gate", () => ({
   assertMoneyDoorsOpen: vi.fn(),
 }));
-vi.mock("../../lib/support/case-doors", () => ({}));
+vi.mock("../../lib/support/case-doors", () => ({
+  releaseSupportHoldDoor: undefined,
+  applySupportHoldDoor: undefined,
+  voidSupportRecommendationDoor: undefined,
+}));
 
 vi.mock("../../lib/backoffice/money-limit", () => ({
   assertMoneyOpsBudget: vi.fn(),

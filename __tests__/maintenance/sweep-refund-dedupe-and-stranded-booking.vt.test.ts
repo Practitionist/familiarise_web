@@ -138,6 +138,8 @@ vi.mock("../../lib/novu/stage-bell", () => ({
 }));
 
 vi.mock("../../lib/email", () => ({
+  requestExpiringEntityRef: undefined,
+  REQUEST_EXPIRING_EMAIL_TYPE: undefined,
   __esModule: true,
   EMAIL_BUDGET_MS: { JOB: 1 },
   refundOnItsWay: (paise: number) => `₹${paise / 100}`,

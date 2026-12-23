@@ -361,6 +361,8 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: vi.fn(),
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
+  UNSCHEDULED_SUBSCRIPTION_REASON: undefined,
+  UNANSWERED_REQUEST_REASON: undefined,
   notifyConsulteeRequestExpired: (...args: unknown[]) =>
     mockExpiredNotice(...args),
 }));

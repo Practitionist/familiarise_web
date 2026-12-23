@@ -18,6 +18,8 @@ vi.mock("../../lib/prisma", () => ({
 }));
 const mockOrder: string[] = vi.hoisted(() => []);
 vi.mock("../../utils/appointmentlock", () => ({
+  REQUEST_PATH_RETRY_CONFIG: undefined,
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
   withEventCheckoutLock: vi.fn(
     async (
       key: { appointmentType: string; eventId: string } | null,
