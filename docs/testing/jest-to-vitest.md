@@ -88,7 +88,7 @@ If you cannot convert a file safely, leave it on Jest and list it.
    npx jest --coverage=false --json --outputFile=jest-report.json --runTestsByPath $(cat /tmp/batch.txt)
    Every test must pass. If one does not, stop and report it.
 3. node_modules/.bin/tsx scripts/dev/vitest/convert.ts $(cat /tmp/batch.txt)
-   It writes each file as `<name>.vt.test.ts[x]`, removes the original, copies the helpers that use jest, and prints what to check by hand.
+   It writes each file as `<name>.vt.test.ts[x]`, removes the original, copies the helpers that use jest, and prints what to check by hand and the lines that still name an old file.
 4. Run the new files in groups of about 25, at most three agents at once, and fix what is left. Known causes:
    - "No X export is defined on the mock": add `X: undefined` to that vi.mock factory. Do not invent an implementation. The check in vitest.missing-export.ts fails a file for this even when all its tests pass.
    - `vi.mock` or `vi.hoisted` inside a describe, test or function throws: move it to the top of the file, or use `vi.doMock`.
@@ -136,7 +136,7 @@ Then the rest:
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Configs and setup | `jest.config.ts`; `jest.setup.ts` moves into `vitest.setup.ts` (also named in `vitest.config.mts`, `vitest.leaks.config.mts` and the `forceRerunTriggers`); the `jest` global that `vitest.setup.ts` defines for `waitFor`, only if Testing Library no longer needs it. |
 | Packages          | `jest`, `jest-environment-jsdom`, `@types/jest`, `eslint-plugin-jest`. `@testing-library/jest-dom` stays: Vitest uses its matchers.                                                                                                                                     |
-| Scripts           | `package.json` `test` and `test:watch` run Vitest and `test:vitest` goes; the `jest` step in `scripts/dev/pre-push-checks.sh`; `scripts/dev/vitest/` (`convert.ts`, `compare.py`, `mutate.py`).                                                                         |
+| Scripts           | `package.json` `test` and `test:watch` run Vitest and `test:vitest` goes; the `jest` step in `scripts/dev/pre-push-checks.sh`; `scripts/dev/vitest/` (`convert.ts`, `compare.py`, `mutate.py`) and `__tests__/agents/vitest-convert.vt.test.ts`.                        |
 | Lint and types    | The Jest block and the `pluginJest` import in `eslint.config.mjs`; `"jest"` in `types` in `tsconfig.json`; the `jest*` pattern in `.github/dependabot.yml`; `jest-report.json`, `vitest-report.json` and `jt.sh` in `.gitignore`.                                       |
 | CI                | The `Jest ratchet` step, `scripts/ci/check-jest-ratchet.ts` and its suite; the Jest lines in the docs-guards, unit-tests and release-checks jobs; `jest\.` in the database-path pattern of the `changes` job, replaced by the database Vitest config.                   |
 | Test files        | `.vt.test.ts[x]` renamed back to `.test.ts[x]`, every `.vt.ts[x]` helper renamed over its Jest original, the `__snapshots__` files with them, `include` in `vitest.config.mts`, and the `.vt` exclusion in `.sonarcloud.properties`.                                    |

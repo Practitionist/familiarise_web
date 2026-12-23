@@ -300,7 +300,7 @@ describe("slot status tokens", () => {
   });
 
   // The cell-vs-legend colour-equality and border-conflict regression tests
-  // for #1064 live in __tests__/schedule/slot-palette.test.ts, alongside a
+  // live in __tests__/schedule/slot-palette.vt.test.ts, alongside a
   // source scan for the retired hardcoded classes.
 });
 

@@ -13,9 +13,14 @@ vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   revalidatePath: vi.fn(),
 }));
+const signedIn = vi.hoisted(() => ({ id: "host-user" }));
 vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: async () => ({ user: { id: "host-user" } }),
+  getSession: async () => ({ user: signedIn }),
+}));
+vi.mock("../../lib/auth-helpers", async (original) => ({
+  ...(await original<typeof import("@/lib/auth-helpers")>()),
+  requireOrgAccess: async () => ({ member: { id: "manager-membership" } }),
 }));
 vi.mock("../../lib/verification", () => ({
   __esModule: true,
@@ -89,8 +94,10 @@ const KINDS = [
   {
     kind: "class" as const,
     sessions: 4,
-    create: (start: Date | null, status = "DRAFT") =>
-      createClass(classBody({ startDate: start?.toISOString(), status })),
+    create: (start: Date | null, status = "DRAFT", organizationId?: string) =>
+      createClass(
+        classBody({ startDate: start?.toISOString(), status, organizationId }),
+      ),
     edit: (body: { start?: Date | null; status?: string }) =>
       patchClass(
         classBody({
@@ -107,8 +114,14 @@ const KINDS = [
   {
     kind: "webinar" as const,
     sessions: 1,
-    create: (start: Date | null, status = "DRAFT") =>
-      createWebinar(webinarBody({ scheduledAt: start?.toISOString(), status })),
+    create: (start: Date | null, status = "DRAFT", organizationId?: string) =>
+      createWebinar(
+        webinarBody({
+          scheduledAt: start?.toISOString(),
+          status,
+          organizationId,
+        }),
+      ),
     edit: (body: { start?: Date | null; status?: string }) =>
       patchWebinar(
         webinarBody({
@@ -144,6 +157,7 @@ const bookedBy = (
   });
 
 beforeEach(() => {
+  signedIn.id = HOST.userId;
   resetEditorWorld();
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -177,6 +191,30 @@ describe.each(KINDS)("a draft $kind typed in the editor", (door) => {
     );
     expect(world.eventId).toBeUndefined();
   });
+
+  it.each([
+    [
+      "a manager reads the expert's name and the time's zone",
+      "org-manager",
+      /^Asha Rao is already booked at Mon \d+ Mar, 3:30 PM (IST|GMT\+5:30)\. Pick another time\.$/,
+    ],
+    [
+      "an expert who manages it still reads You",
+      HOST.userId,
+      /^You already have something booked at Mon \d+ Mar, 3:30 PM\. Pick another time\.$/,
+    ],
+  ])(
+    "for an organisation is refused over a sold booking: %s",
+    async (_who, userId, sentence) => {
+      signedIn.id = userId;
+      world.appointments.push(bookedBy(HOST, at(START, lastWeek)));
+      const refused = await refusalOf(
+        await door.create(START, "SCHEDULED", "org-1"),
+      );
+      expect(refused).toMatchObject({ status: 409, code: "SCHEDULE_CONFLICT" });
+      expect(refused.error).toMatch(sentence);
+    },
+  );
 
   it("is refused over another draft's sessions", async () => {
     await door.create(START);
