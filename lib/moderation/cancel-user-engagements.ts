@@ -31,7 +31,11 @@ import {
 } from "@/lib/booking/participants";
 import { cancelClassExtraSession } from "@/lib/booking/class-extra-session";
 import { readHostedClass } from "@/lib/booking/class-sessions";
-import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
+import {
+  hasExtrasAhead,
+  reasonWithExtras,
+  syncExtraSeats,
+} from "@/lib/booking/extra-session-seats";
 import { collaboratorUserIdsForEvent } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu";
 import { EMAIL_BUDGET_MS, sendAppointmentCancelledEmail } from "@/lib/email";
@@ -1025,6 +1029,13 @@ async function cancelGroupEvent(
     ? null
     : await readClassSeriesLedgers(eventId, ctx);
 
+  const wrapper = isWebinar
+    ? null
+    : await prisma.appointment.findFirst({
+        where: { classId: eventId },
+        select: { id: true },
+      });
+  const hadExtras = !!wrapper && (await hasExtrasAhead(prisma, wrapper.id));
   const plans = await casCancelGroupEvent(
     isWebinar,
     eventId,
@@ -1109,7 +1120,7 @@ async function cancelGroupEvent(
           isWebinar ? "WEBINAR" : "CLASS",
         ),
         dashboardUrl: notificationHref(eventOrgId, "appointments"),
-        reason: "MODERATION",
+        reason: reasonWithExtras("MODERATION", hadExtras),
         cancelledBy: "system",
       },
       { required: { kind: "CANCELLED_BY_STAFF", recipients: attendeeIds } },
@@ -1124,7 +1135,7 @@ async function cancelGroupEvent(
           // Required only for seat holders; collaborators' copies follow their switch, unlike the bell.
           attendeeUserIds: attendees.map((p) => p.userId),
           cancelledBy: "Familiarise",
-          reason: "Account moderation",
+          reason: reasonWithExtras("Account moderation", hadExtras),
           dashboardUrl: notificationHref(eventOrgId, "appointments"),
         },
         EMAIL_BUDGET_MS.JOB,

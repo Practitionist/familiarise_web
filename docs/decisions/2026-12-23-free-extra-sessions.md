@@ -1,6 +1,6 @@
 # ADR: A host can add free extra sessions to a sold class or mentorship
 
-- **Status**: Accepted by the owner on 23 December 2026. Built so far: the booking kind and its safeguards, and adding and cancelling an extra on a class by API. The screens, the recordings rule, mentorship extras and moving an extra come next.
+- **Status**: Accepted by the owner on 23 December 2026. Built so far: the booking kind and its safeguards, and adding, cancelling and joining an extra on a class page. The recordings rule, mentorship extras and moving an extra come next.
 - **Date**: 2026-12-23
 - **Author**: Platform engineering
 - **Related**: [class series money rules](2026-09-25-class-series-money-rules.md), [event types](../booking/02-event-types-and-validation.md), [schema reference](../booking/21-schema-reference.md)
