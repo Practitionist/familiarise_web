@@ -7,8 +7,8 @@ import { ownOpenOrderHoldsForCheckout } from "@/lib/payments/checkout/own-open-o
 import { checkoutSchema } from "@/schemas/checkout";
 
 /**
- * The referral credit the buyer's own open order for this item holds, which
- * checkout counts as available, so a reload or second tab offers the same credit.
+ * The buyer's own open order for this item, so a page that finds the time taken can
+ * send them back to it, and the referral credit it holds, which checkout counts as available.
  */
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -29,7 +29,10 @@ export async function POST(req: NextRequest) {
       session.user.id,
       parsed.data,
     );
-    return NextResponse.json({ heldCreditsPaise: held.creditsPaise });
+    return NextResponse.json({
+      paymentId: held.paymentId,
+      heldCreditsPaise: held.creditsPaise,
+    });
   } catch (error) {
     reportSentryError(error, { subsystem: "checkout", op: "own-open-order" });
     return NextResponse.json(

@@ -215,6 +215,7 @@ describe("who may report on each side", () => {
         mentorship: null,
         trial: null,
         webinar: null,
+        extraOf: null,
         classId: "class-1",
         class: {
           classPlan: {
@@ -247,6 +248,7 @@ describe("which learner seats count for a session", () => {
     mentorship: null,
     trial: null,
     webinar: null,
+    extraOf: null,
     classId: "class-1",
     class: {
       classPlan: { expertProfile: { userId: "hannah" }, collaborators: [] },
