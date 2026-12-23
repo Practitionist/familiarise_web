@@ -26,7 +26,7 @@ type Store = {
   stream: { cap: number; custom: Record<string, unknown>; updates: number };
 };
 
-const mockStore: Store = vi.hoisted(() => {} as Store);
+const mockStore: Store = vi.hoisted(() => ({}) as Store);
 const mockStreamUpdate = vi.hoisted(() => vi.fn());
 const mockExtendSlotInterval = vi.hoisted(() => vi.fn());
 const mockUnlockSlotInterval = vi.hoisted(() => vi.fn());
@@ -160,7 +160,9 @@ vi.mock("../../lib/stream-client", () => ({
 }));
 
 vi.mock("../../utils/appointmentlock", async () => {
-  const actual = (await vi.importActual<typeof import("../../utils/appointmentlock")>("../../utils/appointmentlock"));
+  const actual = await vi.importActual<
+    typeof import("../../utils/appointmentlock")
+  >("../../utils/appointmentlock");
   return {
     ...actual,
     extendSlotInterval: (...a: unknown[]) => mockExtendSlotInterval(...a),
@@ -188,7 +190,9 @@ const extend = () =>
 beforeEach(async () => {
   resetStore();
   mockStreamUpdate.mockReset();
-  const locks = (await vi.importActual<typeof import("../../utils/appointmentlock")>("../../utils/appointmentlock"));
+  const locks = await vi.importActual<
+    typeof import("../../utils/appointmentlock")
+  >("../../utils/appointmentlock");
   mockExtendSlotInterval
     .mockReset()
     .mockImplementation(locks.extendSlotInterval);
@@ -234,7 +238,10 @@ describe("POST /api/meetings/[meetingId]/extend — immutable booked end", () =>
   });
 
   it("a 1:1 extension takes the learner's extra minutes with the host's; a group event's takes none", async () => {
-    const { lockHostTimeInTx } = (await import("../../lib/booking/allocation/host-time-locks")) as { lockHostTimeInTx: Mock };
+    const { lockHostTimeInTx } =
+      (await import("../../lib/booking/allocation/host-time-locks")) as unknown as {
+        lockHostTimeInTx: Mock;
+      };
     expect((await extend()).status).toBe(200);
     const [, [hostEntry], , learnerTimes] = lockHostTimeInTx.mock.calls[0];
     expect(learnerTimes).toEqual([
@@ -359,7 +366,10 @@ describe("POST /api/meetings/[meetingId]/extend — immutable booked end", () =>
       const prisma = (await import("../../lib/prisma")).default as {
         appointmentOccurrence: { findFirst: () => Promise<unknown> };
       };
-      const { lockHostTimeInTx } = (await import("../../lib/booking/allocation/host-time-locks")) as { lockHostTimeInTx: Mock };
+      const { lockHostTimeInTx } =
+        (await import("../../lib/booking/allocation/host-time-locks")) as unknown as {
+          lockHostTimeInTx: Mock;
+        };
       const realFindFirst = prisma.appointmentOccurrence.findFirst;
       if (why === "booked") {
         prisma.appointmentOccurrence.findFirst = async () => ({
