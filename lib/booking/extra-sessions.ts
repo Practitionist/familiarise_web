@@ -12,6 +12,25 @@ export function governingBooking<P extends object, T extends P>(
 }
 
 /**
+ * The appointment with its parent's class or mentorship in the place of its own, so a reader that looks for the plan
+ * finds the parent's. Its id stays its own; seats and disputes are read on {@link governingBooking}.
+ */
+export function withParentPlan<
+  C,
+  M,
+  T extends {
+    class: C;
+    mentorship: M;
+    extraOf?: { class: C; mentorship: M } | null;
+  },
+>(appointment: T): T {
+  const { extraOf } = appointment;
+  return extraOf
+    ? { ...appointment, class: extraOf.class, mentorship: extraOf.mentorship }
+    : appointment;
+}
+
+/**
  * How an extra closes once it is over: always completed, with whether anybody came for display. It is never void,
  * no-show or parked, so no refund, strike, make-up or review can start from it.
  */
