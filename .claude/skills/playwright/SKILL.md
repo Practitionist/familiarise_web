@@ -20,9 +20,9 @@ When asked for the next journey or a number of lanes (`$ARGUMENTS`, default 1), 
 4. **Extend the fixture** in `tests/e2e/support/people.ts` and `seed.ts`. Add your own person or plan; never change one that another journey uses. Every journey must pass in any order.
 5. **Write the screen helper** in `tests/e2e/screens/`, one per screen. Selectors live only there: role, label and visible text. A control without an accessible name gets one in the product, which is the only product change allowed here.
 6. **Write the spec** in `tests/e2e/local/<journey>.spec.ts`, importing `test` and `expect` from `../support/test`. Check the screen and the row. Use `expect.poll` for a row that is written after the click, and never a fixed wait.
-7. **Check what you can here:** `node_modules/.bin/playwright test --list`, `npx tsc --noEmit`, eslint and prettier.
+7. **Check what you can here:** `node_modules/.bin/playwright test --list`, `scripts/dev/heavy.sh --mem 4500 -- npx tsc --noEmit`, eslint and prettier.
 8. **Run it in CI.** Agents do not build the app in this repo. Read your diff, mark the pull request ready, and read the `Browser journeys` job. It never blocks a merge, so a green pull request does not mean that the journey passed: open the job. A person with Docker can run `scripts/dev/e2e-local.sh <spec>` instead.
-9. **Prove that it can fail.** Push one commit that breaks the product code the journey checks. Wait until its CI run has finished red for the right reason, because a newer push cancels a run. Then revert it, and link both runs in the pull request. The final diff holds no trace of it.
+9. **Prove that it can fail.** Put `[proof running, do not merge]` in front of the pull request's title, then push one commit that breaks the product code the journey checks. Wait until its CI run has finished red for the right reason, because a newer push cancels a run. Then revert it, restore the title, and link both runs in the pull request. After a takeover, look for such a commit first and revert it. The final diff holds no trace of it.
 10. Add the journey's row to the table in `docs/testing/playwright.md`. Every lane adds one there and in the fixture, so on a merge conflict keep both sides.
 
 ## A red journey

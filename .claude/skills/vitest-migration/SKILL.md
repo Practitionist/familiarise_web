@@ -35,7 +35,7 @@ A file you cannot convert safely stays on Jest and is listed in the pull request
    node_modules/.bin/tsx scripts/dev/lane.ts files vitest <lane> > "$BATCH"
    ```
 
-   The files it leaves out are held by an open pull request. The `leftovers` lane takes them later. After a takeover the list is the same, because it is read from `dev`. The reports of step 2 are lost then: bring the originals back with `git checkout origin/dev -- $(cat "$BATCH")`, repeat step 2, and remove each original that already has a `.vt` copy.
+   The files it leaves out are held by an open pull request. The `leftovers` lane takes them later. After a takeover the list is the same, because it is read from `dev`. The reports of step 2 are lost then: bring the originals back with `git checkout origin/dev -- $(cat "$BATCH")`, repeat step 2, and remove each original that already has a `.vt` copy. The converter skips those and converts the rest.
 
    To leave a file on Jest at any later step, delete its `.vt` copy, bring the original back the same way, take its line out of `$BATCH`, and repeat the two reports.
 
@@ -72,7 +72,7 @@ A file you cannot convert safely stays on Jest and is listed in the pull request
 
 7. **Read the diff.** Count `expect(` in the old and the new files; the totals must match. In a P1 or P2 lane read all of the diff. Look for a mock that now answers `undefined`, an assertion that lost its `await`, and a test that passes without reaching its subject.
 
-8. **Check.** Run `npx eslint --fix` and `npx prettier --write` on the changed files, then `npx tsc --noEmit` and `npm run test:vitest`. After the commit, run `node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/dev`: a copied helper brings its old comments, so remove any ticket number it reports. `git diff --stat origin/dev...` shows files under `__tests__/` only.
+8. **Check.** Run `npx eslint --fix` and `npx prettier --write` on the changed files, then `scripts/dev/heavy.sh --mem 4500 -- npx tsc --noEmit` and `npm run test:vitest`. After the commit, run `node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/dev`: a copied helper brings its old comments, so remove any ticket number it reports. `git diff --stat origin/dev...` shows files under `__tests__/` only.
 
 9. **Pull request.** The title is `test(vitest): <lane>, <folders>`. The body gives:
    - files converted, and files left on Jest with the reason

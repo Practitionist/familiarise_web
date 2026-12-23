@@ -10,9 +10,14 @@ import sys
 
 
 def title(test):
-    # Each runner prints an object or a Date in a title in its own way, so only its place is compared.
+    # Each runner prints an object, a Date or an Error in a title in its own way, so only its place is compared.
     text = " ".join(test["ancestorTitles"] + [test["title"]])
-    text = re.sub(r"\{.*\}", "{...}", text, flags=re.S)
+    # Innermost braces first, so that two objects in one title do not swallow the words between them.
+    while (inner := re.sub(r"\{[^{}]*\}", "\0", text)) != text:
+        text = inner
+    text = text.replace("\0", "{...}")
+    text = re.sub(r"\n +at [^\n]*?(?= to | \\{|$)|\n +at [^\n]*", "", text)
+    text = re.sub(r"\[\w*Error: [^\]]*\](?: \{\.\.\.\})?", "{...}", text).replace(" {...} to ", " to ")
     return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3} \w{3} \d\d \d{4} [\d:]+ GMT\+0000 \([^)]*\)", "<date>", text)
 
 

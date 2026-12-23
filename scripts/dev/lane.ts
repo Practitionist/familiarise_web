@@ -176,7 +176,11 @@ const PullSchema = z.object({
   merged_at: z.string().nullable(),
   created_at: z.string(),
   base: z.object({ ref: z.string() }),
-  head: z.object({ ref: z.string() }),
+  // The repository is null when a fork was deleted.
+  head: z.object({
+    ref: z.string(),
+    repo: z.object({ fork: z.boolean() }).nullable(),
+  }),
 });
 
 function pullsSince(state: "open" | "all", since: string) {
@@ -197,6 +201,13 @@ function pullsSince(state: "open" | "all", since: string) {
   }
 }
 
+/** Fetches a branch into FETCH_HEAD and says how old its last commit is. */
+function fetchAgeHours(branch: string) {
+  git("fetch", "-q", "origin", branch);
+  const seconds = Number(git("log", "-1", "--format=%ct", "FETCH_HEAD"));
+  return (Date.now() / 1000 - seconds) / 3600;
+}
+
 function readStates(programme: string) {
   const { lanes, since } = readProgramme(programme);
   const attempts = new Map<string, Attempt>();
@@ -209,7 +220,9 @@ function readStates(programme: string) {
   }
   for (const pull of pullsSince("all", since)) {
     const parsed = parseBranch(pull.head.ref);
+    // Only this repository's own pull request into dev says anything about a lane.
     if (parsed?.programme !== programme) continue;
+    if (pull.base.ref !== "dev" || pull.head.repo?.fork !== false) continue;
     const known = attempts.get(pull.head.ref);
     // Newest first, so an earlier pull request of the same branch does not replace it.
     if (known?.pr) continue;
@@ -225,9 +238,7 @@ function readStates(programme: string) {
   }
   for (const attempt of attempts.values()) {
     if (attempt.pr || attempt.ageHours === null) continue;
-    git("fetch", "-q", "origin", attempt.branch);
-    const seconds = Number(git("log", "-1", "--format=%ct", "FETCH_HEAD"));
-    attempt.ageHours = (Date.now() / 1000 - seconds) / 3600;
+    attempt.ageHours = fetchAgeHours(attempt.branch);
   }
   return laneStates(lanes, [...attempts.values()]);
 }
@@ -277,7 +288,8 @@ function next(programme: string, only?: string) {
     const branch = branchName(programme, lane.id, (last?.attempt ?? 0) + 1);
     let parent = "origin/dev";
     if (state === "stale" && last && last.ageHours !== null) {
-      git("fetch", "-q", "origin", last.branch);
+      // Read again just before the claim: its worker may have come back.
+      if (fetchAgeHours(last.branch) < STALE_HOURS) continue;
       parent = git("rev-parse", "FETCH_HEAD");
     }
     if (!claim(branch, parent)) continue;
@@ -324,7 +336,12 @@ function filesOfPull(number: number) {
   const names: string[] = [];
   for (let page = 1; ; page++) {
     const batch = z
-      .array(z.object({ filename: z.string() }))
+      .array(
+        z.object({
+          filename: z.string(),
+          previous_filename: z.string().optional(),
+        }),
+      )
       .parse(
         JSON.parse(
           gh(
@@ -332,7 +349,8 @@ function filesOfPull(number: number) {
           ),
         ),
       );
-    names.push(...batch.map((f) => f.filename));
+    for (const file of batch)
+      names.push(file.filename, file.previous_filename ?? file.filename);
     if (batch.length < 100) return names;
   }
 }

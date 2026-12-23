@@ -110,7 +110,11 @@ function requires(file: string, input: string, report: Report) {
     const replacement =
       kind === "requireActual"
         ? `(await vi.importActual${generic}(${spec}))`
-        : `(await import(${spec}))`;
+        : typed
+          ? `((await import(${spec})) as unknown as ${typed})`
+          : ts.isAsExpression(call.parent)
+            ? `((await import(${spec})) as unknown)`
+            : `(await import(${spec}))`;
     const edits: Edit[] = [
       { start: call.getStart(source), end: call.end, text: replacement },
     ];
@@ -258,6 +262,23 @@ function rename(file: string, input: string, report: Report) {
       }
       return;
     }
+    // Jest took the result and the arguments, `<R, A>`; Vitest takes the function's type.
+    if (
+      (ts.isCallExpression(node) &&
+        node.expression.getText(source) === "jest.fn") ||
+      (ts.isTypeReferenceNode(node) &&
+        node.typeName.getText(source) === "jest.Mock")
+    ) {
+      const [result, args] = node.typeArguments ?? [];
+      if (result && args) {
+        edits.push({
+          start: result.getStart(source),
+          end: args.end,
+          text: `(...args: ${args.getText(source)}) => ${result.getText(source)}`,
+        });
+        count("function-type");
+      }
+    }
     if (
       ts.isTypeReferenceNode(node) &&
       ts.isQualifiedName(node.typeName) &&
@@ -376,7 +397,17 @@ function hoist(file: string, input: string, report: Report) {
       report.warnings.push("a mock factory reads a top-level class");
       continue;
     }
-    for (const d of statement.declarationList.declarations) {
+    // Vitest refuses a second `vi.hoisted` in one statement, so each variable gets its own.
+    const { declarations } = statement.declarationList;
+    const keyword = statement.declarationList.getText(source).split(/\s/)[0];
+    declarations.slice(1).forEach((d, i) =>
+      edits.push({
+        start: declarations[i].end,
+        end: d.getStart(source),
+        text: `;\n${keyword} `,
+      }),
+    );
+    for (const d of declarations) {
       if (!d.initializer) {
         report.warnings.push(
           `factory reads uninitialised ${d.name.getText(source)}`,
@@ -396,9 +427,7 @@ function hoist(file: string, input: string, report: Report) {
         }
       });
       const body = d.initializer.getText(source);
-      const wrapped = ts.isObjectLiteralExpression(d.initializer)
-        ? `(${body})`
-        : body;
+      const wrapped = body.startsWith("{") ? `(${body})` : body;
       const awaits = /\bawait\b/.test(body) || loads.size > 0;
       const hoisted = loads.size
         ? `{ ${[...loads].join(" ")} return ${body}; }`
@@ -537,7 +566,9 @@ if (files.length === 0) {
   process.exit(2);
 }
 for (const file of files) {
-  if (/\.test\.tsx?$/.test(file) && !file.includes(".vt.")) convert(file);
+  if (!existsSync(file) && existsSync(twinName(file)))
+    console.log(`already converted: ${file}`);
+  else if (/\.test\.tsx?$/.test(file) && !file.includes(".vt.")) convert(file);
   else console.warn(`skipped, not a Jest test file: ${file}`);
 }
 const warned = Object.entries(reports).filter(([, r]) => r.warnings.length > 0);

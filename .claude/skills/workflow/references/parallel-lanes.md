@@ -66,6 +66,8 @@ Do the number of lanes you were asked for (one, unless told otherwise), then sto
 
 Tell each worker which checkout and branch it is on, its exact files, the skill section to follow and what to report. Give it the commit trailers (no session link: the repository is public and `pre-push-checks.sh` refuses one). Tell it to commit its own files by name, and not to push, open a pull request or switch branch. This replaces the delivery part of those agents' own files.
 
+A finish lane also does what its skill's own section names (CI, scripts, configs), which the limits for ordinary lanes would forbid. It runs `board` before it removes its programme from `scripts/dev/lane.ts`.
+
 ## Never
 
 - Merge, approve or enable auto-merge. Push to `dev`, `prod` or a branch that is not your lane's.
@@ -79,6 +81,6 @@ Tell each worker which checkout and branch it is on, its exact files, the skill 
 - **A product bug.** Report it in the pull request; do not fix it in the lane.
 - **Two lanes changed one shared file.** After merging `origin/dev`, keep the version on `dev` and add only what your lane still needs.
 - **The lane cannot be done.** Open a pull request from its branch that removes the lane from `lanes.json` and says why. Otherwise it goes stale and the next machine repeats your work.
-- **CI is red.** Fix what your lane caused. If the same check fails three times, or fails on `dev` too, report it and stop.
+- **CI is red.** Fix what your lane caused. If it fails on `dev` too, or you have tried three times and still do not know the cause, report it and stop.
 - **`Could not create`.** The machine cannot push. Report the message; do not look for another way in.
 - **The skill is wrong or unclear.** Fix it in a separate small pull request and name it in your report, so the next machine gets the correction.

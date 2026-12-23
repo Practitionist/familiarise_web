@@ -53,7 +53,7 @@ Read first: `AGENTS.md`, `docs/AGENTS.md`, `.claude/skills/documentation/SKILL.m
 
 ## Limits
 
-- Change no code except a comment's link. A wrong comment is reported.
+- Change no code except a comment's link; only the finish lane also changes the CI step and `scripts/dev/lane.ts`. A wrong comment is reported.
 - A file that an open pull request changes stays as it is. `lane.ts files docs <lane>` leaves it out; name it in the pull request. A decision whose page is held this way stays too, and the finish lane folds it.
 - The two decision folders are being emptied, so their numbering may have gaps until they are gone. Every other folder is renumbered as usual.
 - Business values stay in Notion (documentation skill, section 6).

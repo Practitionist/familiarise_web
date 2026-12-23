@@ -9,6 +9,7 @@ import { afterAll, expect, it } from "vitest";
 import { gitBin } from "../../scripts/ci/git-bin";
 
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), "vitest-convert-"));
+execFileSync(gitBin(), ["init", "-q"], { cwd: repo });
 afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
 
 const write = (file: string, text: string) => {
@@ -25,7 +26,6 @@ it("leaves a jest call Vitest lacks, and lists the lines that still name the old
     "AGENTS.md",
     "`__tests__/lib/env.test.ts`, lib/env.test.ts, env.test.ts\nrenv.test.ts, db/env.test.ts\n",
   );
-  execFileSync(gitBin(), ["init", "-q"], { cwd: repo });
   execFileSync(gitBin(), ["add", "-A"], { cwd: repo });
 
   const out = execFileSync(
@@ -73,4 +73,48 @@ it("writes async after export when a helper has to become async", () => {
       "utf8",
     ),
   ).toContain("export async function prismaModule()");
+});
+
+it("keeps the types a test gave its mocks", () => {
+  write(
+    "__tests__/lib/typed.test.ts",
+    'const f = jest.fn<Promise<null>, [string]>();\nconst db = jest.requireMock<{ a: jest.Mock }>("../../lib/db");\nit("x", () => {\n  expect(f).not.toBe(db);\n});\n',
+  );
+  execFileSync(
+    path.resolve("node_modules/.bin/tsx"),
+    [
+      path.resolve("scripts/dev/vitest/convert.ts"),
+      "__tests__/lib/typed.test.ts",
+    ],
+    { cwd: repo, encoding: "utf8" },
+  );
+
+  const text = fs.readFileSync(
+    path.join(repo, "__tests__/lib/typed.vt.test.ts"),
+    "utf8",
+  );
+  expect(text).toContain("vi.fn<(...args: [string]) => Promise<null>>()");
+  expect(text).toContain("as unknown as { a: Mock }");
+});
+
+it("hoists each variable of one statement on its own, and an object with a cast", () => {
+  write(
+    "__tests__/lib/hoist.test.ts",
+    'const a = jest.fn(),\n  b = {} as { n: number };\njest.mock("../../lib/x", () => ({ a, b }));\nit("x", () => {\n  expect(a).not.toBe(b);\n});\n',
+  );
+  execFileSync(
+    path.resolve("node_modules/.bin/tsx"),
+    [
+      path.resolve("scripts/dev/vitest/convert.ts"),
+      "__tests__/lib/hoist.test.ts",
+    ],
+    { cwd: repo, encoding: "utf8" },
+  );
+
+  const text = fs.readFileSync(
+    path.join(repo, "__tests__/lib/hoist.vt.test.ts"),
+    "utf8",
+  );
+  expect(text).toContain("const a = vi.hoisted(() => vi.fn());");
+  expect(text).toContain("const b = vi.hoisted(() => ({} as { n: number }));");
 });
