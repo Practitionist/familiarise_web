@@ -97,6 +97,8 @@ const res = await fetch("/api/stream/channels/open", {
 
 A read-only channel shows `FrozenChannelNotice`, whose message follows the channel's `frozen_reason`.
 
+One member never fails the open for the others: an account that Stream has deleted or deactivated is left out of the channel, as a person without messaging consent is (see [07. User Management](./07-user-management.md#batch-user-upsert)). A DM with such a side and no channel yet answers 404 `NOT_FOUND`.
+
 ---
 
 ## Revocation and Derived Membership

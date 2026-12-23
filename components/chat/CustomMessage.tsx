@@ -644,7 +644,13 @@ export const CustomMessage = () => {
 
           {/* Render Attachments if they exist */}
           {hasAttachments && (
-            <div className={`attachments ${hasText ? "mb-1" : ""} grid gap-2`}>
+            <div
+              className={cn(
+                "attachments grid gap-2",
+                hasText && "mb-1",
+                isMyMessage && "chat-own-attachments",
+              )}
+            >
               {message.attachments?.map((attachment, index) => (
                 <div
                   key={`${message.id}-attachment-${index}`}

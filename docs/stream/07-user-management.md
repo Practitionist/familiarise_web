@@ -72,7 +72,10 @@ The `upsertUsersToStream` function creates or updates multiple users in a single
 **Function Signature:**
 
 ```typescript
-export const upsertUsersToStream = async (userIds: string[])
+export const upsertUsersToStream = async (
+  userIds: string[],
+  options?: { serverTrusted?: symbol; failures?: RunFailureReporter },
+)
 ```
 
 **Parameters:**
@@ -106,6 +109,10 @@ try {
 4. Transforms users into Stream Chat format
 5. Calls `client.upsertUsers()` with batch payload
 6. Returns batch upsert response
+
+**Accounts that are left out:**
+
+The result's `droppedIds` names everyone who was not synced, and a caller building a roster leaves them out: people without `STREAM_DATA_PROCESSING` consent, ids with no `User` row, and accounts Stream has deleted or deactivated (a moderation ban deactivates the account). Stream refuses a whole batch for one such account and names it in the refusal, so the named accounts are removed and the rest are sent again. They are reported once per run, or once per call without a run reporter, as `stream-upsert-account-refused`. Any other failure, and a refusal that names nobody in the batch, is thrown.
 
 **Performance Benefits:**
 

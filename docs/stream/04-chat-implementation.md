@@ -348,6 +348,8 @@ A person can change or remove their own message for 15 minutes after sending it,
 ### Message actions, dates and previews
 
 - With a mouse, a bubble's react, reply and more actions float above it on hover, as before. On touch (`(hover: hover) and (pointer: fine)` does not match), they appear beside the bubble only after a tap on it and hide on a tap elsewhere (`CustomMessage`).
+- A virtualized list (team chats) pads its first row, because it cannot scroll above it and the hover toolbar opens there (`app/globals.css`).
+- On the sender's own dark bubble a link preview takes the bubble's text colour (`chat-own-attachments`).
 - Below 640 px the SDK's floating date pill is not rendered (`ChatDateSeparator` in `ChatContainer`), because it covered the top bubble; the in-list date separators remain.
 - A channel row in the Messages sidebar previews the latest message that is not a retired booking card (`lastVisibleMessage` in `components/chat/utils/channelUtils.ts`), or "No messages yet".
 - Stream keeps a soft-deleted message's text in channel state, so the list row and the quote on a reply read `isDeletedMessage` and print "This message was deleted" instead.
