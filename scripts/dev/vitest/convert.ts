@@ -38,6 +38,12 @@ const TYPE_NAMES: Record<string, string> = {
   Spied: "MockInstance",
 };
 
+/** Where `async` goes in front of a function: after its other modifiers, such as `export`. */
+const asyncAt = (fn: ts.Node, source: ts.SourceFile) => {
+  const last = ts.canHaveModifiers(fn) && ts.getModifiers(fn)?.at(-1);
+  return last ? last.end + 1 : fn.getStart(source);
+};
+
 const parse = (file: string, text: string) =>
   ts.createSourceFile(
     file,
@@ -101,10 +107,12 @@ function requires(file: string, input: string, report: Report) {
         ? `<typeof import(${spec})>`
         : "";
     // jest.requireActual is renamed inside the replacement, so the next pass skips it.
-    const replacement =
-      kind === "requireActual"
-        ? `(await vi.importActual${generic}(${spec}))`
-        : `(await import(${spec}))`;
+    let replacement = `(await import(${spec}))`;
+    if (kind === "requireActual")
+      replacement = `(await vi.importActual${generic}(${spec}))`;
+    else if (typed) replacement = `(${replacement} as unknown as ${typed})`;
+    else if (ts.isAsExpression(call.parent))
+      replacement = `(${replacement} as unknown)`;
     const edits: Edit[] = [
       { start: call.getStart(source), end: call.end, text: replacement },
     ];
@@ -122,8 +130,8 @@ function requires(file: string, input: string, report: Report) {
           report.warnings.push(`await in a helper function: ${spec}`);
         }
         edits.push({
-          start: fn.getStart(source),
-          end: fn.getStart(source),
+          start: asyncAt(fn, source),
+          end: asyncAt(fn, source),
           text: "async ",
         });
         report.rules["made-async"] = (report.rules["made-async"] ?? 0) + 1;
@@ -186,7 +194,7 @@ function rename(file: string, input: string, report: Report) {
             .getModifiers(fn as ts.HasModifiers)
             ?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
         ) {
-          const at = fn.getStart(source);
+          const at = asyncAt(fn, source);
           if (!edits.some((e) => e.start === at))
             edits.push({ start: at, end: at, text: "async " });
           if (!(
@@ -251,6 +259,23 @@ function rename(file: string, input: string, report: Report) {
         count(`jest.${node.name.text}`);
       }
       return;
+    }
+    // Jest took the result and the arguments, `<R, A>`; Vitest takes the function's type.
+    if (
+      (ts.isCallExpression(node) &&
+        node.expression.getText(source) === "jest.fn") ||
+      (ts.isTypeReferenceNode(node) &&
+        node.typeName.getText(source) === "jest.Mock")
+    ) {
+      const [result, args] = node.typeArguments ?? [];
+      if (result && args) {
+        edits.push({
+          start: result.getStart(source),
+          end: args.end,
+          text: `(...args: ${args.getText(source)}) => ${result.getText(source)}`,
+        });
+        count("function-type");
+      }
     }
     if (
       ts.isTypeReferenceNode(node) &&
@@ -370,7 +395,17 @@ function hoist(file: string, input: string, report: Report) {
       report.warnings.push("a mock factory reads a top-level class");
       continue;
     }
-    for (const d of statement.declarationList.declarations) {
+    // Vitest refuses a second `vi.hoisted` in one statement, so each variable gets its own.
+    const { declarations } = statement.declarationList;
+    const keyword = statement.declarationList.getText(source).split(/\s/)[0];
+    declarations.slice(1).forEach((d, i) =>
+      edits.push({
+        start: declarations[i].end,
+        end: d.getStart(source),
+        text: `;\n${keyword} `,
+      }),
+    );
+    for (const d of declarations) {
       if (!d.initializer) {
         report.warnings.push(
           `factory reads uninitialised ${d.name.getText(source)}`,
@@ -390,9 +425,7 @@ function hoist(file: string, input: string, report: Report) {
         }
       });
       const body = d.initializer.getText(source);
-      const wrapped = ts.isObjectLiteralExpression(d.initializer)
-        ? `(${body})`
-        : body;
+      const wrapped = body.startsWith("{") ? `(${body})` : body;
       const awaits = /\bawait\b/.test(body) || loads.size > 0;
       const hoisted = loads.size
         ? `{ ${[...loads].join(" ")} return ${body}; }`
@@ -531,7 +564,9 @@ if (files.length === 0) {
   process.exit(2);
 }
 for (const file of files) {
-  if (/\.test\.tsx?$/.test(file) && !file.includes(".vt.")) convert(file);
+  if (!existsSync(file) && existsSync(twinName(file)))
+    console.log(`already converted: ${file}`);
+  else if (/\.test\.tsx?$/.test(file) && !file.includes(".vt.")) convert(file);
   else console.warn(`skipped, not a Jest test file: ${file}`);
 }
 const warned = Object.entries(reports).filter(([, r]) => r.warnings.length > 0);
