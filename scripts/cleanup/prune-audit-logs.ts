@@ -60,6 +60,7 @@ const OPS_SURFACE_WINDOW: Record<BackofficeSurface, "money" | "other"> = {
   "users.read": "other",
   "users.verify": "other",
   "users.moderate": "other",
+  "blog.review": "other",
   "team.read": "other",
   "recordings.read": "other",
   "recordings.play": "other",
