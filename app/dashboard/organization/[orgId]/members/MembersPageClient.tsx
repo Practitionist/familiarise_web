@@ -32,6 +32,8 @@ import {
   type MembersListQuery,
   type MembersListResult,
 } from "@/schemas/organizations";
+import { formatDateLabel } from "@/lib/time/display";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import {
   ApiResponseError,
   parseJsonResponse,
@@ -260,6 +262,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
     permission: "members.read",
   });
   const queryClient = useQueryClient();
+  const { zone } = useViewerZone();
   const roleOptions = selectableRoles({
     role: viewerRole,
     persona: viewerPersona,
@@ -426,7 +429,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
       sortable: true,
       cell: (m) => (
         <span className="text-xs text-muted-foreground">
-          {new Date(m.createdAt).toLocaleDateString()}
+          {formatDateLabel(new Date(m.createdAt), { zone })}
         </span>
       ),
     },

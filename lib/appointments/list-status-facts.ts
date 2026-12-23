@@ -43,6 +43,20 @@ export const expiredEdgeInclude = {
   select: { fromStatus: true, toStatus: true, reason: true, createdAt: true },
 } satisfies Prisma.Appointment$statusHistoryArgs;
 
+/** The edge that cancelled a webinar or class; its reader turns the actor into a side before it leaves the server. */
+export const eventCancelEdgeInclude = {
+  where: { entity: { in: ["WEBINAR", "CLASS"] }, toStatus: "CANCELLED" },
+  orderBy: { createdAt: "desc" },
+  take: 1,
+  select: {
+    fromStatus: true,
+    toStatus: true,
+    reason: true,
+    actorUserId: true,
+    createdAt: true,
+  },
+} satisfies Prisma.Appointment$statusHistoryArgs;
+
 /** A hold lapsed only on evidence: nothing paid, nothing payable open, and a payment that expired or failed. */
 export function paymentsLapsed(
   payments: ReadonlyArray<{ paymentStatus: string }>,

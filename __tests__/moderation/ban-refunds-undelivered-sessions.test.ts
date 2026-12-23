@@ -91,15 +91,20 @@ const mockTx = {
   // No dispute on the payment.
   dispute: { findMany: jest.fn(async () => []) },
   appointment: {
-    findMany: jest.fn(async () => [
-      {
-        id: "appt-1",
-        class:
-          mockSeat.totalSessions === null
-            ? null
-            : { classPlan: { totalSessions: mockSeat.totalSessions } },
-      },
-    ]),
+    findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
+      // The class has no extra session ahead.
+      "extraOfAppointmentId" in where
+        ? []
+        : [
+            {
+              id: "appt-1",
+              class:
+                mockSeat.totalSessions === null
+                  ? null
+                  : { classPlan: { totalSessions: mockSeat.totalSessions } },
+            },
+          ],
+    ),
   },
   payment: {
     // Answers the lookup's own filter, as the database would.

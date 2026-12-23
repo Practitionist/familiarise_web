@@ -24,6 +24,10 @@ import {
   faqCreateNested,
   faqReplaceNested,
 } from "@/lib/api/plans/content";
+import {
+  recordOrgOfferingInTx,
+  resolveOfferingOwner,
+} from "@/lib/api/plans/offering-owner";
 import { ClassPlanBodySchema, ClassContentSchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";
@@ -109,6 +113,8 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   classContents: true, // Omit to override with input schema
 }).extend({
   expertProfileId: z.string().min(1, "Consultant profile ID is required"),
+  // An organisation's catalog manager creates the plan for the organisation.
+  organizationId: z.string().min(1).optional(),
   // Topics as names - API will find or create them
   topics: z
     .array(z.string().min(1, "Topic name cannot be empty"))
@@ -137,7 +143,7 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
 // Schema for PATCH request body
 // Makes most fields optional (an absent one is left alone), requires plan 'id', adds 'classId'
 const PatchClassWithPlanBodySchema = patchOf(
-  PostClassWithPlanBodySchema,
+  PostClassWithPlanBodySchema.omit({ organizationId: true }),
 ).extend({
   id: z.string().min(1, "Class Plan ID is required for update"), // Plan ID is required
   classId: z.string().optional().nullable(), // Class Instance ID is optional
@@ -271,6 +277,7 @@ export async function POST(request: NextRequest) {
       whatsIncluded,
       faqs,
       expertProfileId: consultantProfileId,
+      organizationId,
       topics: topicNames,
       certificateProvided,
       waitlistEnabled,
@@ -285,25 +292,14 @@ export async function POST(request: NextRequest) {
       lateJoinersGetPastRecordings,
     } = validatedData;
 
-    // Verify ownership - user must own this consultant profile
-    const expertProfile = await prisma.expertProfile.findFirst({
-      where: {
-        id: consultantProfileId,
-        userId: session.user.id,
-      },
-      // #1076 — the host's zone is what the per-day/week caps bucket on.
-      include: { user: { select: { timezone: true } } },
+    const resolved = await resolveOfferingOwner({
+      noun: "classes",
+      expertProfileId: consultantProfileId,
+      organizationId,
+      sessionUserId: session.user.id,
     });
-
-    if (!expertProfile) {
-      return NextResponse.json(
-        {
-          error:
-            "You do not have permission to create classes for this consultant profile",
-        },
-        { status: 403 },
-      );
-    }
+    if (resolved.error) return resolved.error;
+    const { owner } = resolved;
 
     // Find or create topics by name
     const topicIds = await findOrCreateTopics(topicNames);
@@ -348,7 +344,7 @@ export async function POST(request: NextRequest) {
           start,
           sessionsPerWeek,
           totalSessions,
-          resolveSchedulingTimezone(expertProfile.user.timezone),
+          resolveSchedulingTimezone(owner.hostTimezone),
         )
       : [];
 
@@ -410,6 +406,7 @@ export async function POST(request: NextRequest) {
                   totalSessions,
                   emailSupport,
                   expertProfile: { connect: { id: consultantProfileId } },
+                  ...owner.planOwnership,
                   topics: topicIds // Use validated topics here
                     ? { connect: topicIds.map((id: string) => ({ id })) }
                     : undefined,
@@ -423,13 +420,22 @@ export async function POST(request: NextRequest) {
                 },
               });
 
+              await recordOrgOfferingInTx(
+                tx,
+                owner,
+                "CLASS",
+                classPlan,
+                consultantProfileId,
+                hostWindows,
+              );
+
               // A draft holds its sessions as a published class does.
               await assertEditorTimesFree(tx, {
                 planType: "CLASS",
                 planId: classPlan.id,
                 host: {
                   profileId: consultantProfileId,
-                  userId: session.user.id,
+                  userId: owner.hostUserId,
                 },
                 windows: hostWindows,
               });
@@ -441,7 +447,7 @@ export async function POST(request: NextRequest) {
                   schedulingPeriodStartsAt: start, // Will be undefined if not provided
                   schedulingPeriodEndsAt: end, // Will be undefined if start is not provided
                   schedulingTimezone: resolveSchedulingTimezone(
-                    expertProfile.user.timezone,
+                    owner.hostTimezone,
                   ),
                   classPlan: { connect: { id: classPlan.id } },
                   // One wrapper with one confirmed occurrence per session, so
@@ -488,7 +494,7 @@ export async function POST(request: NextRequest) {
                 await recordParticipants(
                   tx,
                   classEvent.appointment.id,
-                  [{ userId: session.user.id, role: "EXPERT" }],
+                  [{ userId: owner.hostUserId, role: "EXPERT" }],
                   { status: "CONFIRMED" },
                 );
               }

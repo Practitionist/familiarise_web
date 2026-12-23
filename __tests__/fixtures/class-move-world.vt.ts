@@ -51,6 +51,8 @@ vi.mock("../../lib/collaborators/recipients", () => ({
 }));
 vi.mock("../../lib/novu/service", () => ({
   notifyAppointmentRescheduled: vi.fn(async () => []),
+  notifyAppointmentBooked: vi.fn(async () => []),
+  notifyAppointmentCancelled: vi.fn(async () => []),
 }));
 vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: vi.fn(async () => undefined),
@@ -60,6 +62,7 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
 }));
 vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentRescheduledEmail: vi.fn(async () => []),
+  stageAppointmentCancelledEmail: vi.fn(async () => []),
 }));
 
 import prisma from "@/lib/prisma";

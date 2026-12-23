@@ -847,7 +847,8 @@ export async function verifyCohostsFreeForMove(
     planType: "CLASS" | "WEBINAR";
     planId: string | undefined;
     windows: { startsAt: Date; endsAt: Date }[];
-    appointmentId: string;
+    /** The event's own booking, whose sessions are not in its own way; null for a session it does not have yet. */
+    appointmentId: string | null;
     /** The zone a refusal names its time in. */
     viewer?: ViewerZone;
   },
@@ -859,7 +860,7 @@ export async function verifyCohostsFreeForMove(
       planType,
       planId,
       windows,
-      excludeAppointmentIds: [appointmentId],
+      excludeAppointmentIds: appointmentId ? [appointmentId] : [],
     });
   } catch (err) {
     if (err instanceof CollaboratorUnavailableError) {
@@ -910,7 +911,7 @@ export async function verifyHostFreeForMove(
     consultantUserId: string;
     startsAt: Date;
     endsAt: Date;
-    appointmentId: string;
+    appointmentId: string | null;
   },
 ): Promise<void> {
   const slots: Date[] = [];
@@ -924,7 +925,7 @@ export async function verifyHostFreeForMove(
   const check = await new ScheduleValidationService(tx).revalidateConflicts(
     slots,
     args.consultantUserId,
-    [args.appointmentId],
+    args.appointmentId ? [args.appointmentId] : [],
     undefined,
     undefined,
     args.expertProfileId,
