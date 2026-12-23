@@ -23,6 +23,8 @@
  * Pure module (no Prisma import) so it stays unit-testable under jsdom.
  */
 
+import { z } from "zod";
+
 import { escapeCsvField } from "@/lib/csv/keyset-export";
 
 /** Which rail a deductee sits on. The two never share an identifier space. */
@@ -134,16 +136,35 @@ export function tdsDeducteeKey(
   return `${deducteeType}:${deducteeId}`;
 }
 
+/** The current return export of a quarter: written after its CSV, it names that CSV and the records in it. */
+export const tdsReturnCoverageSchema = z.object({
+  /** When the export read them; it names the export a filing is recorded for. */
+  exportedAt: z.string().datetime(),
+  csvPath: z.string().min(1),
+  recordIds: z.array(z.string().uuid()),
+});
+export type TdsReturnCoverage = z.infer<typeof tdsReturnCoverageSchema>;
+
 /**
- * Where the quarter's full-PAN CSV lives in the private bucket. The export job
- * writes it and the admin route signs it, so the path is derived once here
- * rather than spelled out twice.
+ * Where a run writes the quarter's full-PAN CSV: whichever of two objects the
+ * current export does not name, so a run that stops partway leaves that export
+ * whole and no more than two files ever hold a quarter's PANs.
  */
-export function tdsReturnCsvStoragePath(
+export function nextTdsReturnCsvPath(
+  financialYear: string,
+  quarter: number,
+  currentCsvPath: string | null,
+): string {
+  const slot = (name: "a" | "b") =>
+    `compliance/tds/${financialYear}-Q${quarter}.${name}.csv`;
+  return currentCsvPath === slot("a") ? slot("b") : slot("a");
+}
+
+export function tdsReturnCoverageStoragePath(
   financialYear: string,
   quarter: number,
 ): string {
-  return `compliance/tds/${financialYear}-Q${quarter}.csv`;
+  return `compliance/tds/${financialYear}-Q${quarter}.records.json`;
 }
 
 export function buildTdsReturnDraft(

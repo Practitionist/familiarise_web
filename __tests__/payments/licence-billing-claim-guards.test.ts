@@ -69,11 +69,23 @@ const sub = {
 };
 
 const BILLABLE_CONTRACT = {
+  organization: { status: { in: ["ACTIVE"] } },
   status: "ACTIVE",
   OR: [{ effectiveTo: null }, { effectiveTo: { gt: expect.any(Date) } }],
 };
 
 beforeEach(() => jest.clearAllMocks());
+
+const TERMS_READ = {
+  contractId: "ct-1",
+  model: "PER_SEAT",
+  cycle: "MONTHLY",
+  flatFeePaise: null,
+  ratePerSeatPaise: 50_000,
+  activeSeatCount: 12,
+  currentCycleStart: sub.currentCycleStart,
+  currentCycleEnd: sub.currentCycleEnd,
+};
 
 it("claims a period only while the terms it priced are the row's terms", async () => {
   findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([sub]);
@@ -86,37 +98,28 @@ it("claims a period only while the terms it priced are the row's terms", async (
   expect(invoiceClaim.mock.calls[0][0].where).toEqual({
     id: "sub-1",
     nextInvoiceAt: { lte: expect.any(Date) },
-    contractId: "ct-1",
-    model: "PER_SEAT",
-    cycle: "MONTHLY",
-    flatFeePaise: null,
-    ratePerSeatPaise: 50_000,
-    activeSeatCount: 12,
-    currentCycleStart: sub.currentCycleStart,
-    currentCycleEnd: sub.currentCycleEnd,
+    ...TERMS_READ,
     contract: BILLABLE_CONTRACT,
   });
   expect(result).toMatchObject({ generated: 0, skipped: 1, failed: 0 });
 });
 
-it("reads and claims a renewal reminder only on a contract still billed", async () => {
+it("reads and claims a renewal reminder only on a contract still billed, at the date and price it states", async () => {
+  const nextInvoiceAt = new Date(Date.now() + 86_400_000);
   findMany
-    .mockResolvedValueOnce([
-      { ...sub, nextInvoiceAt: new Date(Date.now() + 86_400_000) },
-    ])
+    .mockResolvedValueOnce([{ ...sub, nextInvoiceAt }])
     .mockResolvedValueOnce([]);
   // The contract ended between the read and the claim.
   reminderClaim.mockResolvedValueOnce({ count: 0 });
 
   const result = await runGenerateSubscriptionInvoices({});
 
-  expect(findMany.mock.calls[0][0].where.contract).toEqual({
-    organization: { status: { in: ["ACTIVE"] } },
-    ...BILLABLE_CONTRACT,
-  });
+  expect(findMany.mock.calls[0][0].where.contract).toEqual(BILLABLE_CONTRACT);
   expect(reminderClaim.mock.calls[0][0].where).toEqual({
     id: "sub-1",
     renewalReminderSentAt: null,
+    nextInvoiceAt,
+    ...TERMS_READ,
     contract: BILLABLE_CONTRACT,
   });
   expect(notifyRenewal).not.toHaveBeenCalled();

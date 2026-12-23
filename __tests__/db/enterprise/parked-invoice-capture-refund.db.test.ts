@@ -96,6 +96,7 @@ const capture = (c: Captured, capturedPaise: number) =>
       gatewayPaymentId: c.gatewayPaymentId,
       gatewayOrderId: c.orderId,
       capturedPaise,
+      captureTime: { kind: "signed_event", at: new Date() },
       notesOrganizationId: c.orgId,
     }),
   );
