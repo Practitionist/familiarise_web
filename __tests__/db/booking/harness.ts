@@ -101,7 +101,7 @@ export async function seedOneToOne(
   } else {
     const plan = await prisma.mentorshipPlan.create({
       data: {
-        title: "Database tier mentorship",
+        title: "Database tier subscription",
         pricePaise: price,
         expertProfileId: host.expertProfileId,
       },
@@ -223,7 +223,7 @@ export async function seedPaidSubscription(
   const price = BigInt(400_000);
   const plan = await prisma.mentorshipPlan.create({
     data: {
-      title: "Database tier mentorship",
+      title: "Database tier subscription",
       pricePaise: price,
       expertProfileId: host.expertProfileId,
       sessionsPerWeek,
