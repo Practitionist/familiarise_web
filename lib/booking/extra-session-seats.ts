@@ -4,6 +4,7 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import { cancellationReasonLabel } from "@/lib/novu/humanize";
 import type { Tx } from "@/lib/prisma";
 import {
   LIVE_PARTICIPANT_STATUSES,
@@ -19,6 +20,40 @@ export const SOLD_LEARNER_SEAT = {
   status: { in: PAID_PARTICIPANT_STATUSES },
 } satisfies Prisma.AppointmentParticipantWhereInput;
 
+const extrasAhead = (classAppointmentId: string, now: Date) =>
+  ({
+    extraOfAppointmentId: classAppointmentId,
+    occurrences: {
+      some: {
+        completionStatus: "SCHEDULED",
+        deletedAt: null,
+        startsAt: { gt: now },
+      },
+    },
+  }) satisfies Prisma.AppointmentWhereInput;
+
+/** Whether a class has an extra that has not started; read before its cancel, which ends them. */
+export async function hasExtrasAhead(
+  db: Pick<Tx, "appointment">,
+  classAppointmentId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const extra = await db.appointment.findFirst({
+    where: extrasAhead(classAppointmentId, now),
+    select: { id: true },
+  });
+  return extra !== null;
+}
+
+/** The reason a class's cancel notice gives, saying also that its extra sessions end with it. */
+export const reasonWithExtras = (
+  reason: string | undefined,
+  hadExtras: boolean,
+): string | undefined =>
+  hadExtras
+    ? `${cancellationReasonLabel(reason)}. Its extra sessions are cancelled too`
+    : reason;
+
 /**
  * Brings the learners of every extra still ahead in line with the class's seats. Called in the transaction that
  * confirms or ends a seat; a class with no extra ahead costs one read, and running it again changes nothing.
@@ -32,16 +67,7 @@ export async function syncExtraSeats(
   now: Date = new Date(),
 ): Promise<void> {
   const extras = await tx.appointment.findMany({
-    where: {
-      extraOfAppointmentId: classAppointmentId,
-      occurrences: {
-        some: {
-          completionStatus: "SCHEDULED",
-          deletedAt: null,
-          startsAt: { gt: now },
-        },
-      },
-    },
+    where: extrasAhead(classAppointmentId, now),
     select: { id: true, organizationId: true },
   });
   if (extras.length === 0) return;

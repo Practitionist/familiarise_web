@@ -57,13 +57,11 @@ import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
   assertEditorTimesFree,
   assertStillDraft,
+  ensureClassBooking,
   placeDraftClassSessions,
 } from "@/lib/booking/editor-event-times";
 import { eventTimeRefusal } from "@/lib/booking/event-time-rules";
-import {
-  buildOccurrence,
-  liveOccurrenceWhere,
-} from "@/lib/appointments/occurrences";
+import { buildOccurrence } from "@/lib/appointments/occurrences";
 import {
   assertCollaboratorsAvailableForWindows,
   assertConsultantAvailableForWindows,
@@ -497,6 +495,14 @@ export async function POST(request: NextRequest) {
                   [{ userId: owner.hostUserId, role: "EXPERT" }],
                   { status: "CONFIRMED" },
                 );
+              } else if (
+                classStatus === ScheduledEventStatus.SCHEDULED &&
+                sessionStarts.length === 0
+              ) {
+                await ensureClassBooking(tx, {
+                  classId: classEvent.id,
+                  hostUserId: session.user.id,
+                });
               }
 
               // A session scheduled or moved without a transition: the plan's event and team chats recompute their dates.
@@ -807,28 +813,6 @@ export async function PATCH(request: NextRequest) {
           })
         : null;
     if (draftTimes instanceof NextResponse) return draftTimes;
-
-    // A class goes live only once it has sessions.
-    if (
-      status === "SCHEDULED" &&
-      classToUpdate?.status === "DRAFT" &&
-      (draftTimes
-        ? draftTimes.starts.length
-        : await prisma.appointmentOccurrence.count({
-            where: {
-              ...liveOccurrenceWhere,
-              appointment: { classId: classToUpdate.id, deletedAt: null },
-            },
-          })) === 0
-    ) {
-      return NextResponse.json(
-        {
-          error: "Set the class's times before you publish it.",
-          code: "EVENT_TIME_INVALID",
-        },
-        { status: 400 },
-      );
-    }
 
     // Update class plan and related data in a transaction. Serializable +
     // retry to match the POST arm; the callback touches `tx` only.
@@ -1254,6 +1238,13 @@ export async function PATCH(request: NextRequest) {
                         starts: draftTimes.starts,
                         durationInHours: effectiveSessionHours,
                         lockedMessage: CLASS_SCHEDULE_LOCKED_MESSAGE,
+                      });
+                    }
+                    if (publishing) {
+                      await ensureClassBooking(tx, {
+                        classId: updatedClass.id,
+                        organizationId: existingPlan.organizationId,
+                        hostUserId: ownerUserId,
                       });
                     }
 

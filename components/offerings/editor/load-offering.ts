@@ -31,7 +31,6 @@ interface InstanceRow {
   id?: string;
   status?: string | null;
   maxParticipants?: number | null;
-  schedulingPeriodStartsAt?: string | Date | null;
   appointment?: {
     occurrences?: Array<{ startsAt?: string | Date | null }>;
   } | null;
@@ -62,8 +61,6 @@ function withEffectiveCapacity(
 
 /**
  * Adapters expect a planner-shaped event wrapper, not the bare plan row.
- * Class start date lives on the Class instance (`schedulingPeriodStartsAt`),
- * so it is lifted onto the wrapper the same way the planner list does.
  */
 export function wrapPlanAsEvent(
   type: OfferingType,
@@ -104,7 +101,6 @@ export function wrapPlanAsEvent(
     instanceId: cls?.id,
     instanceStatus: cls?.status ?? null,
     classPlan: withEffectiveCapacity(plan, cls),
-    schedulingPeriodStartsAt: cls?.schedulingPeriodStartsAt ?? null,
   };
 }
 

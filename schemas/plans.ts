@@ -528,10 +528,7 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
     }, "Class contents must have unique titles")
     // An absent list is read as empty, so it is refused like one.
     .prefault([]),
-  // Named for the manifest field that authors it. It was `startDate` here and
-  // `schedulingStartDate` on the form, so the resolver stripped the value and
-  // no class ever sent a start date to the API.
-  // The editor's time picker writes an ISO string; a loaded value is a Date.
+  // The first session, on an organisation's class form only. The time picker writes an ISO string.
   schedulingStartDate: z.coerce.date().optional().nullable(),
   endDate: z.date().optional().nullable(),
   // #1819 — empty means "until session 1"; the route caps it at totalSessions.
