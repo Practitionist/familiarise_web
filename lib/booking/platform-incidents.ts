@@ -5,11 +5,7 @@
  */
 
 import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
-import {
-  seatHeldSession,
-  seatJoinedAt,
-  type SeatTimes,
-} from "@/lib/booking/seat-session";
+import { seatHeldSession, seatJoinedAt } from "@/lib/booking/seat-session";
 import {
   IncidentRemedyKind,
   OccurrenceCompletionStatus,
