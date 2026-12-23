@@ -100,6 +100,8 @@ type Money = {
   }[];
   marker?: { key: string; rupees: number };
   dispute?: number;
+  /** The sessions sold, 1 to 8 unless said. */
+  sold?: number[];
   /** The seat was paid wholly in referral credit. */
   credit?: true;
 };
@@ -111,11 +113,12 @@ const returned = (id: string, status = "SUCCEEDED") => ({
 });
 
 function world(occurrences: Row[], money: Money): Tx {
+  const sold = money.sold ?? [1, 2, 3, 4, 5, 6, 7, 8];
   const refunds = (money.refunds ?? []).map((r, i) => ({
     id: `r${i}`,
     paymentId: "pay-1",
     dedupeKey: r.key,
-    amountPaise: r.rupees * 100,
+    amountPaise: Math.round(r.rupees * 100),
     status: r.status ?? "SUCCEEDED",
     metadata: r.metadata ?? null,
     purpose: r.purpose ?? null,
@@ -161,8 +164,8 @@ function world(occurrences: Row[], money: Money): Tx {
         createdAt: JOINED,
         holdStartedAt: null,
         refundWindowHours: null,
-        sessionsPurchased: 8,
-        sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
+        sessionsPurchased: sold.length,
+        sessionsSold: sold,
       },
     ]),
     payment: memTable([
@@ -383,6 +386,25 @@ describe("a session the learner took back", () => {
     },
   ])("$name", async (c) => {
     expect(await figures(c)).toEqual(expected(c));
+  });
+});
+
+it("a leave rounds once per notice tier: two half-price sessions taken back leave the last two whole", async () => {
+  // Seven sessions for ₹8,000: 114,285 paise each, an odd unit whose halves do not add up alone.
+  const unit = { rupees: 1_142.85 };
+  world(
+    sessions(3, { 4: { at: 12 * HOUR }, 5: { at: 20 * HOUR } }).slice(0, 7),
+    {
+      sold: [1, 2, 3, 4, 5, 6, 7],
+      refunds: [
+        { ...returned("s4"), ...unit },
+        { ...returned("s5"), ...unit },
+      ],
+    },
+  );
+  await expect(quoteSeatLeave("class", "cls-1", "ada")).resolves.toMatchObject({
+    refused: false,
+    estimatedRefundPaise: 228_570,
   });
 });
 

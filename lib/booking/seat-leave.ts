@@ -24,7 +24,6 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import {
-  computeRefundPct,
   eventRefundWindowHours,
   PLATFORM_DEFAULT_TERMS,
   quoteClassSeatRefund,
@@ -193,15 +192,15 @@ async function lockSeatThenPaymentTx(
  * was re-timed, whose free leave is bounded by its retimeDeadlineAt instead. An
  * outage's make-up refunds in full until it starts.
  */
-export function classSeatQuote(
+function classSeatPricing(
   ledger: SeatLedger,
   payment: SeatPayment,
   joinedAt: Date,
   now: Date,
   movesForgive: boolean,
-): number {
+) {
   const next = ledger.remaining[0];
-  const quote = quoteClassSeatRefund({
+  return quoteClassSeatRefund({
     policy: PLATFORM_DEFAULT_TERMS,
     isConsultantInitiated: false,
     unitPaise: ledger.unitPaise,
@@ -220,37 +219,25 @@ export function classSeatQuote(
     refundablePaise: Number(payment.amountPaise),
     nowMs: now.getTime(),
   });
-  return quote.refundPaise;
 }
 
-/** The remaining session numbers {@link classSeatQuote} pays less than their unit for, with what it pays. */
+/** What {@link classSeatPricing} refunds for the whole leave. */
+export const classSeatQuote = (
+  ...args: Parameters<typeof classSeatPricing>
+): number => classSeatPricing(...args).refundPaise;
+
+/** The remaining session numbers a leave prices under their unit, from the quote itself. */
 function shortNoticePrices(
   ledger: SeatLedger,
-  joinedAt: Date,
-  now: Date,
-  movesForgive: boolean,
+  startPricesPaise: readonly number[],
 ): ReadonlyMap<number, number> | undefined {
-  const prices = new Map<number, number>();
-  ledger.remaining.forEach((session, i) => {
-    // An outage's make-up is priced in full, whatever the notice.
-    if (session.replacesOutage) return;
-    if (i === 0 && movesForgive && movedAfter(session.movedAt, joinedAt)) {
-      return;
-    }
-    const pct = computeRefundPct(
-      PLATFORM_DEFAULT_TERMS,
-      (session.startsAt.getTime() - now.getTime()) / HOUR_MS,
-      false,
-    );
-    if (pct < 100) {
-      const bps = BigInt(Math.round(pct * 100));
-      prices.set(
-        session.ordinal,
-        Number((ledger.unitPaise * bps) / BigInt(10_000)),
-      );
-    }
-  });
-  return prices.size > 0 ? prices : undefined;
+  // The ledger lists its remaining sessions earliest first, as the quote prices them.
+  const short = ledger.remaining.flatMap(({ ordinal }, i) =>
+    startPricesPaise[i] < Number(ledger.unitPaise)
+      ? [[ordinal, startPricesPaise[i]] as const]
+      : [],
+  );
+  return short.length > 0 ? new Map(short) : undefined;
 }
 
 /** The self-leave rule, inside the caller's transaction. Throws to refuse. */
@@ -343,11 +330,12 @@ export async function planSelfLeave(
     select: { retimeDeadlineAt: true },
   });
   const movesForgive = !cls?.retimeDeadlineAt;
-  const sessionPrices = shortNoticePrices(ledger, joinedAt, now, movesForgive);
+  const quote = classSeatPricing(ledger, payment, joinedAt, now, movesForgive);
+  const sessionPrices = shortNoticePrices(ledger, quote.startPricesPaise);
   // A session under way when the attendee leaves is theirs to forfeit, so it
   // counts as delivered and the ladder prices only what has not started.
   return {
-    amountPaise: classSeatQuote(ledger, payment, joinedAt, now, movesForgive),
+    amountPaise: quote.refundPaise,
     sessions,
     deliveredHeld: ledger.deliveredHeld + ledger.inProgressHeld,
     ...(sessionPrices ? { sessionPrices } : {}),
