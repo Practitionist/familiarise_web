@@ -11,7 +11,7 @@ order: 1
 
 ## Join from your booking
 
-Open the appointment in My Bookings shortly before start time and choose Join. The lobby lets you preview your camera and microphone, pick speaker and camera devices, and confirm permissions before entering.
+Open the booking in Appointments shortly before start time and choose Join. The lobby lets you preview your camera and microphone, pick speaker and camera devices, and confirm permissions before entering.
 
 ## Device tips
 

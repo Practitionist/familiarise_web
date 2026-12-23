@@ -15,4 +15,4 @@ Checkout accepts UPI, credit and debit cards, netbanking, and wallets through Ra
 
 ## If your payment fails
 
-The failure page explains the reason in most cases. Common fixes: retry with a different method, confirm UPI and card limits with your bank, and avoid closing the window while the gateway confirms. Do not pay twice for the same booking — check My Bookings first, then contact support with the payment reference if money left your account.
+The failure page explains the reason in most cases. Common fixes: retry with a different method, confirm UPI and card limits with your bank, and avoid closing the window while the gateway confirms. Do not pay twice for the same booking — check Appointments first, then contact support with the payment reference if money left your account.

@@ -59,7 +59,7 @@ function DiagramImage({ diagram }: Readonly<{ diagram: Diagram }>) {
         style={{
           width,
           maxWidth: "100%",
-          minWidth: Math.min(width, 720),
+          minWidth: Math.min(width, 640),
         }}
       />
     </span>
