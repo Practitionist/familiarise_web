@@ -11,6 +11,7 @@ import {
   expect,
   it,
   vi,
+  type Mock,
 } from "vitest";
 import { act, render } from "@testing-library/react";
 
@@ -193,7 +194,9 @@ describe("a successful connect after a failure", () => {
 describe("a consent refusal on a chat-only mount", () => {
   it("keeps the consent failure after the run settles", async () => {
     const { upsertUserToStream } =
-      await import("../../actions/stream/chat/user.action");
+      (await import("../../actions/stream/chat/user.action")) as unknown as {
+        upsertUserToStream: Mock;
+      };
     const refusal = Object.assign(new Error("consent required"), {
       name: "ConsentRequiredError",
     });

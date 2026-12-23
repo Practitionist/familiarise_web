@@ -97,7 +97,8 @@ it.each(["http://app.test", "https://user:pass@app.test", "invalid"])(
 
 it("refuses off production with the typed code and never calls the worker", async () => {
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
-  const fetchMock = vi.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
+  const fetchMock =
+    vi.fn<(...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>>();
   global.fetch = fetchMock;
   await expect(dispatchBackgroundJob("stream-sync")).rejects.toMatchObject({
     code: "BACKGROUND_DISPATCH_PRODUCTION_ONLY",

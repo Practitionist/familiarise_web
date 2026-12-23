@@ -12,7 +12,7 @@ let mockUserId = vi.hoisted(() => "consultee-u");
 let mockPair: { low: string; high: string } | null = vi.hoisted(() => null);
 const mockFindFirst = vi.hoisted(() => vi.fn());
 const mockEligible = vi.hoisted(() =>
-  vi.fn<Promise<boolean>, [string, string, string]>(),
+  vi.fn<(...args: [string, string, string]) => Promise<boolean>>(),
 );
 
 vi.mock("../../lib/auth-helpers", () => ({
