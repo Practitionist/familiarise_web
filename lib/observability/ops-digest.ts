@@ -72,8 +72,8 @@ const HTTP_TIMEOUT_MS = 4_000;
 const SCHEDULING_READS_BUDGET_MS = 2_000;
 const VENDOR_PAGE_LIMIT = 5;
 const UPSTASH_WARN_PCT = 70;
-/** Novu Pro: workflow runs included a month; confirm in the Novu dashboard (billing-guardrails novu reference). */
-export const NOVU_MONTHLY_RUN_ALLOWANCE = 30_000;
+/** Novu Free: workflow runs a month, all environments together (billing-guardrails novu reference). */
+export const NOVU_MONTHLY_RUN_ALLOWANCE = 10_000;
 const NOVU_WARN_PCT = 80;
 const CANARY_JOB = "sentry-ingest-canary";
 
@@ -751,7 +751,7 @@ async function novuRunsSection(db: Db, now: Date): Promise<SectionBody> {
     ? {
         items: [
           {
-            text: `${line} Runs past the allowance are billed as overage; check usage in the Novu dashboard before the month ends.`,
+            text: `${line} Runs stop at the allowance; check usage in the Novu dashboard before the month ends.`,
             isNew: false,
           },
         ],
