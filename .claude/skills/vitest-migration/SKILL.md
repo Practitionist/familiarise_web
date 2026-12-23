@@ -68,9 +68,9 @@ A file you cannot convert safely stays on Jest and is listed in the pull request
    rm __tests__/<path>.test.ts
    ```
 
-   The same tests must fail in both. Restore the line. `git status` must show no product file.
+   The same tests must fail in both, and at least one must fail: a break that fails nothing hit a line the suite does not use, so choose another. Restore the line. `git status` must show no product file.
 
-7. **Read the diff.** In a P1 or P2 lane read all of it. Look for a mock that now answers `undefined`, an assertion that lost its `await`, and a test that passes without reaching its subject.
+7. **Read the diff.** Count `expect(` in the old and the new files; the totals must match. In a P1 or P2 lane read all of the diff. Look for a mock that now answers `undefined`, an assertion that lost its `await`, and a test that passes without reaching its subject.
 
 8. **Check.** Run `npx eslint --fix` and `npx prettier --write` on the changed files, then `npx tsc --noEmit` and `npm run test:vitest`. After the commit, run `node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/dev`: a copied helper brings its old comments, so remove any ticket number it reports. `git diff --stat origin/dev...` shows files under `__tests__/` only.
 
@@ -79,7 +79,7 @@ A file you cannot convert safely stays on Jest and is listed in the pull request
    - the compare line
    - a table: suite, broken line, tests failed in Jest, tests failed in Vitest
    - the run time under both runners
-   - product bugs seen, and lines outside `__tests__/` that still name an old file
+   - product bugs seen, and lines outside `__tests__/` that still name an old file (they become right again when `finish` removes the `.vt`)
    - what was not checked
 
 ## Known differences

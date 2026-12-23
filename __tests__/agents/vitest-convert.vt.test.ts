@@ -47,3 +47,30 @@ it("leaves a jest call Vitest lacks, and lists the lines that still name the old
     "  AGENTS.md:1: env.test.ts",
   ]);
 });
+
+it("writes async after export when a helper has to become async", () => {
+  write(
+    "__tests__/fixtures/modules.ts",
+    'export function prismaModule() {\n  return jest.requireActual("./projection");\n}\n',
+  );
+  write(
+    "__tests__/lib/uses.test.ts",
+    'import { prismaModule } from "../fixtures/modules";\nit("x", () => {\n  expect(prismaModule()).toBeDefined();\n});\n',
+  );
+  execFileSync(gitBin(), ["add", "-A"], { cwd: repo });
+  execFileSync(
+    path.resolve("node_modules/.bin/tsx"),
+    [
+      path.resolve("scripts/dev/vitest/convert.ts"),
+      "__tests__/lib/uses.test.ts",
+    ],
+    { cwd: repo, encoding: "utf8" },
+  );
+
+  expect(
+    fs.readFileSync(
+      path.join(repo, "__tests__/fixtures/modules.vt.ts"),
+      "utf8",
+    ),
+  ).toContain("export async function prismaModule()");
+});

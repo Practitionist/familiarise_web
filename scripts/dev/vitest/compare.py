@@ -5,7 +5,13 @@
 import collections
 import json
 import os
+import re
 import sys
+
+
+def title(test):
+    # An object in a title is printed by each runner in its own way, so only its place is compared.
+    return re.sub(r"\{.*\}", "{...}", " ".join(test["ancestorTitles"] + [test["title"]]), flags=re.S)
 
 
 def read(handle):
@@ -13,7 +19,7 @@ def read(handle):
         suites = json.load(handle)["testResults"]
     return {
         os.path.relpath(suite["name"]).replace(".vt.test.", ".test."): collections.Counter(
-            (" ".join(t["ancestorTitles"] + [t["title"]]), t["status"]) for t in suite["assertionResults"]
+            (title(t), t["status"]) for t in suite["assertionResults"]
         )
         for suite in suites
     }

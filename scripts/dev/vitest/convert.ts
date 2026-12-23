@@ -38,6 +38,12 @@ const TYPE_NAMES: Record<string, string> = {
   Spied: "MockInstance",
 };
 
+/** Where `async` goes in front of a function: after its other modifiers, such as `export`. */
+const asyncAt = (fn: ts.Node, source: ts.SourceFile) => {
+  const last = ts.canHaveModifiers(fn) && ts.getModifiers(fn)?.at(-1);
+  return last ? last.end + 1 : fn.getStart(source);
+};
+
 const parse = (file: string, text: string) =>
   ts.createSourceFile(
     file,
@@ -122,8 +128,8 @@ function requires(file: string, input: string, report: Report) {
           report.warnings.push(`await in a helper function: ${spec}`);
         }
         edits.push({
-          start: fn.getStart(source),
-          end: fn.getStart(source),
+          start: asyncAt(fn, source),
+          end: asyncAt(fn, source),
           text: "async ",
         });
         report.rules["made-async"] = (report.rules["made-async"] ?? 0) + 1;
@@ -186,7 +192,7 @@ function rename(file: string, input: string, report: Report) {
             .getModifiers(fn as ts.HasModifiers)
             ?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
         ) {
-          const at = fn.getStart(source);
+          const at = asyncAt(fn, source);
           if (!edits.some((e) => e.start === at))
             edits.push({ start: at, end: at, text: "async " });
           if (!(
