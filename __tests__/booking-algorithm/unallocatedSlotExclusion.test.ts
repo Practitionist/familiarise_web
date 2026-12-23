@@ -29,15 +29,16 @@ import { AppointmentStatus, TrialStatus } from "@prisma/client";
 
 describe("buildOccupiedAppointmentFilter", () => {
   // Consultation, subscription, webinar, class, a draft webinar and a draft class through their confirmed sessions, trial.
-  it("should return 7 filter entries, the trial last", () => {
+  it("should return 8 filter entries, the extra sessions seventh and the trial last", () => {
     const filters = buildOccupiedAppointmentFilter("cp-001");
-    expect(filters).toHaveLength(7);
+    expect(filters).toHaveLength(8);
+    expect(filters.at(-2)).toHaveProperty("extraOf");
     expect(filters.at(-1)).toHaveProperty("trial");
   });
 
-  it("should return 7 filter entries without consultantProfileId", () => {
+  it("should return 8 filter entries without consultantProfileId", () => {
     const filters = buildOccupiedAppointmentFilter();
-    expect(filters).toHaveLength(7);
+    expect(filters).toHaveLength(8);
   });
 
   it("should scope the draft webinar and class entries to the expert's plans and their confirmed sessions", () => {

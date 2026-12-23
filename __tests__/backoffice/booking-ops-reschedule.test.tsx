@@ -120,6 +120,17 @@ afterEach(() => {
 describe("BookingOpsPanel offers no release the server refuses", () => {
   const releases = () => screen.queryAllByRole("button", { name: /^Release/ });
 
+  it("offers none on an extra session, and names it", async () => {
+    serve(view({ type: "EXTRA_SESSION", mentorshipId: null }));
+    renderPanel();
+    expect(
+      await screen.findByText(
+        "This extra session can't be released from here.",
+      ),
+    ).toBeInTheDocument();
+    expect(releases()).toHaveLength(0);
+  });
+
   it.each(["WEBINAR", "CLASS", "TRIAL"] as const)(
     "offers none on a %s, and says who moves it",
     async (type) => {

@@ -87,7 +87,14 @@ it("serves the paid seat's sessions with the dashboard link and nothing else", a
   expect(findFirst.mock.calls[0][0].where).toMatchObject({
     id: "appt-1",
     deletedAt: null,
-    participants: { some: { ...paidParticipant("buyer"), role: "LEARNER" } },
+    OR: expect.arrayContaining([
+      {
+        extraOfAppointmentId: null,
+        participants: {
+          some: { ...paidParticipant("buyer"), role: "LEARNER" },
+        },
+      },
+    ]),
   });
   expect(links!.googleUrl).toContain("calendar.google.com");
 });
@@ -130,4 +137,39 @@ it("keeps serving a genuinely free seat", async () => {
     payment: null,
   });
   expect((await get(links!.icsUrl)).status).toBe(200);
+});
+
+it("serves an extra session to a paid seat of its class, under the class's title", async () => {
+  const extra = calendarLinks({
+    appointmentId: "extra-1",
+    userId: "buyer",
+    title: "Algebra",
+    startsAt,
+  });
+  findFirst.mockResolvedValue({
+    appointmentType: "EXTRA_SESSION",
+    consultation: null,
+    mentorship: null,
+    webinar: null,
+    class: null,
+    trial: null,
+    extraOf: {
+      id: "appt-1",
+      mentorship: null,
+      class: { classPlan: { title: "Algebra" } },
+    },
+    occurrences: [{ id: "occ-1", startsAt, endsAt: null }],
+  });
+
+  const res = await get(extra!.icsUrl, "extra-1");
+  expect(res.status).toBe(200);
+  expect(await res.text()).toContain("SUMMARY:Algebra");
+
+  // Once the class seat is refunded, the extra is gone with it.
+  seats.splice(
+    0,
+    seats.length,
+    paidSeat([{ amountPaise: 118_000, status: "SUCCEEDED" }]),
+  );
+  expect((await get(extra!.icsUrl, "extra-1")).status).toBe(404);
 });

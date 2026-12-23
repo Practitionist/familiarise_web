@@ -39,6 +39,17 @@ const REMOVAL_WORDS = {
 const RESCHEDULE_COPY =
   "This only releases the time: the expert places the new time, and both parties are notified. The original time is not put back on its own, so follow up until a new one is placed. Nothing is refunded now, and a session within 24 hours cannot be moved.";
 
+/** Why a kind has no release here, and who moves it instead. */
+const NO_RELEASE: Partial<Record<BookingOpsView["type"], string>> = {
+  TRIAL:
+    "This trial can't be released from here: only its expert or learner can move it.",
+  CLASS:
+    "This class can't be released from here: its host moves it, and everyone is told.",
+  WEBINAR:
+    "This webinar can't be released from here: its host moves it, and everyone is told.",
+  EXTRA_SESSION: "This extra session can't be released from here.",
+};
+
 /**
  * A booking's actions, by type. Every booking lists its sessions with their
  * outcome and its one payment block, and can be cancelled whole; a consultation
@@ -167,11 +178,7 @@ export function BookingOpsPanel({
           ))}
         </ul>
         {canReschedule && !perSession && !whole && v.sessions.some(isLive) && (
-          <p className="text-xs text-muted-foreground">
-            {v.type === "TRIAL"
-              ? "This trial can't be released from here: only its expert or learner can move it."
-              : `This ${v.type === "CLASS" ? "class" : "webinar"} can't be released from here: its host moves it, and everyone is told.`}
-          </p>
+          <p className="text-xs text-muted-foreground">{NO_RELEASE[v.type]}</p>
         )}
         <div className="flex flex-wrap gap-2">
           {canReschedule && whole && v.sessions.some(isLive) && (
