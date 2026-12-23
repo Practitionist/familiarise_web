@@ -16,19 +16,6 @@
       "worker": "sonnet-high"
     },
     {
-      "id": "request-decision",
-      "title": "a learner requests two sessions; the expert approves one and declines the other",
-      "priority": "P0",
-      "worker": "sonnet-high",
-      "notes": "Request mode belongs to the expert (lib/booking/booking-mode.ts), so the fixture needs a second expert."
-    },
-    {
-      "id": "availability",
-      "title": "an expert changes their weekly hours and a learner sees them",
-      "priority": "P1",
-      "worker": "sonnet-high"
-    },
-    {
       "id": "event-seat",
       "title": "a learner takes a free webinar seat, then leaves it",
       "priority": "P1",
