@@ -57,7 +57,7 @@ it("booked: consultee reads confirmed, consultant reads new booking", async () =
   expect(consultant).toContain("New booking: Asha for Interview prep");
 });
 
-it("booked: an organisation-funded learner reads who paid; a new subscriber asks the expert to schedule", async () => {
+it("booked: an organisation-funded learner reads who paid; a new mentorship asks the expert to schedule", async () => {
   const base = {
     recipientName: "Asha",
     planTitle: "Interview prep",
@@ -84,7 +84,7 @@ it("booked: an organisation-funded learner reads who paid; a new subscriber asks
       subscribed
     />,
   );
-  expect(subscribed).toContain("New subscriber: Asha for Interview prep");
+  expect(subscribed).toContain("New mentorship: Asha for Interview prep");
   expect(subscribed).toContain("schedule");
   expect(subscribed).toContain(`href="${dashboardUrl}"`);
 });

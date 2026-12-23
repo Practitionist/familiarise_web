@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       retire:
-        description: "Workflow ids this run may retire (delete with their history), exact, comma-separated; leave empty to retire none"
+        description: "Workflow ids this run may delete (with their history), exact, comma-separated; one the code still has is created again; leave empty to delete none"
         required: false
         default: ""
 
