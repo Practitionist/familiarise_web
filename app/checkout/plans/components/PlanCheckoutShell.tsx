@@ -20,7 +20,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CompanyLogo } from "@/components/ui/company-logo";
 import { Separator } from "@/components/ui/separator";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
-import type { PurchaseFunding } from "@/components/booking/CancellationPolicyNote";
+import {
+  purchaseFundingOf,
+  type PurchaseFunding,
+} from "@/components/booking/CancellationPolicyNote";
 import { CheckoutPlanSkeleton } from "@/app/checkout/CheckoutSkeletons";
 import { OrgPayerSelector } from "@/app/checkout/components/OrgPayerSelector";
 import RazorpayCheckout from "@/app/checkout/components/RazorpayCheckout";
@@ -446,14 +449,6 @@ export function PlanCheckoutShell({
   );
   const { validate: validateBillingState } = billingState;
 
-  // Derived from the buyer's own funding choices, so the refund-rail promise
-  // under the price moves the moment they change how they pay.
-  const purchaseFunding: PurchaseFunding = selectedOrganizationId
-    ? { kind: "organization", name: null }
-    : useReferralCredits
-      ? { kind: "credits" }
-      : { kind: "gateway" };
-
   const { toast } = useToast();
   const {
     isBlocked: isMaintenanceBlocked,
@@ -829,7 +824,11 @@ export function PlanCheckoutShell({
     pricing,
     taxContext: checkoutTaxContext,
     formatPrice: formatInr,
-    purchaseFunding,
+    purchaseFunding: purchaseFundingOf({
+      organizationId: selectedOrganizationId,
+      toPayPaise: awaitingConfirm?.newTotalPaise ?? pricing.total,
+      creditsAppliedPaise: pricing.creditsApplied,
+    }),
     selectedOrganizationId,
   };
 
