@@ -24,8 +24,11 @@ function securityBellKind(
     case "authenticator-added":
       return "TWO_FACTOR_ENABLED";
     case "two-factor-reset-by-admin":
+    case "two-factor-reset-by-email-link":
       return "TWO_FACTOR_DISABLED";
     case "backup-codes-regenerated":
+    case "two-factor-recovery-unavailable":
+    case "admin-two-factor-reset-by-email-link":
     case "backup-code-used":
     case "two-factor-locked":
     case "payout-account-changed":
@@ -41,6 +44,8 @@ function securityBellMessage(event: SecurityEvent): string | undefined {
       return "A backup code was used to sign in to your account.";
     case "two-factor-locked":
       return "Two-factor authentication was temporarily locked after repeated failed attempts.";
+    case "two-factor-recovery-unavailable":
+      return "Email recovery of your two-factor sign-in was refused because your password changed recently.";
     default:
       return undefined;
   }

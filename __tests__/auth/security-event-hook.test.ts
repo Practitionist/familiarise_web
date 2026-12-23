@@ -292,6 +292,11 @@ describe("security notice email", () => {
       kind: "two-factor-locked",
       lockedUntil: new Date("2026-10-09T10:15:00Z"),
     },
+    { kind: "two-factor-reset-by-email-link", ip: "203.0.113.7" },
+    {
+      kind: "two-factor-recovery-unavailable",
+      availableAt: new Date("2026-10-11T10:00:00Z"),
+    },
   ];
 
   it.each(events)(
@@ -302,7 +307,7 @@ describe("security notice email", () => {
           recipientName: "Asha",
           event,
           occurredAtText: "Fri, 9 Oct 2026 at 3:30 PM IST",
-          lockedUntilText: "Fri, 9 Oct 2026 at 3:45 PM IST",
+          untilText: "Fri, 9 Oct 2026 at 3:45 PM IST",
           supportEmail: "support@example.test",
         }),
       );
@@ -321,7 +326,7 @@ describe("security notice email", () => {
           recipientName: "Asha",
           event,
           occurredAtText: "now",
-          lockedUntilText: "3:45 PM IST",
+          untilText: "3:45 PM IST",
           supportEmail: "support@example.test",
         }),
       );
@@ -333,6 +338,28 @@ describe("security notice email", () => {
     );
     expect(render(events[4])).toContain("setup link");
     expect(render(events[5])).toContain("locked until 3:45 PM IST");
+    expect(render(events[6])).toContain("from 203.0.113.7");
+    expect(render(events[7])).toContain("not available until 3:45 PM IST");
+  });
+
+  it("tells another administrator whose second factor was reset, from where, and what to do if it was not them", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(SecurityEventEmail, {
+        recipientName: "Ravi",
+        event: {
+          kind: "admin-two-factor-reset-by-email-link",
+          adminEmail: "owner@example.test",
+          ip: "203.0.113.7",
+        },
+        occurredAtText: "Fri, 9 Oct 2026 at 3:30 PM IST",
+        supportEmail: "support@example.test",
+      }),
+    );
+    expect(html).toContain("owner@example.test");
+    expect(html).toContain("from 203.0.113.7");
+    expect(html).toContain("Fri, 9 Oct 2026 at 3:30 PM IST");
+    expect(html).toContain("If owner@example.test did not ask for this");
+    expect(html).not.toContain("If this wasn&#x27;t you");
   });
 
   it("sender: security@, required notice, delivered to the user's address", async () => {
