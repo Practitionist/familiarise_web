@@ -10,8 +10,10 @@ import sys
 
 
 def title(test):
-    # An object in a title is printed by each runner in its own way, so only its place is compared.
-    return re.sub(r"\{.*\}", "{...}", " ".join(test["ancestorTitles"] + [test["title"]]), flags=re.S)
+    # Each runner prints an object or a Date in a title in its own way, so only its place is compared.
+    text = " ".join(test["ancestorTitles"] + [test["title"]])
+    text = re.sub(r"\{.*\}", "{...}", text, flags=re.S)
+    return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3} \w{3} \d\d \d{4} [\d:]+ GMT\+0000 \([^)]*\)", "<date>", text)
 
 
 def read(handle):
