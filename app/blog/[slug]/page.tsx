@@ -7,7 +7,7 @@ import { visibleArticles } from "@/lib/blog/loader";
 import { articleJsonLd, articleMetadata } from "@/lib/blog/seo";
 
 // Built once from content/blog: nothing reads those files at run time.
-export const dynamic = "force-static";
+// Not "force-static": that makes the shared layout's useSearchParams mismatch in the browser.
 export const dynamicParams = false;
 
 type Props = { readonly params: Promise<{ slug: string }> };
