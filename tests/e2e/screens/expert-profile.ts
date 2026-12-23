@@ -10,7 +10,7 @@ export function expertProfileScreen(page: Page) {
   const day = (weekday: string) =>
     page
       .getByRole("dialog")
-      .getByRole("button", { name: new RegExp(`^${weekday}\\b`) })
+      .getByRole("button", { name: new RegExp(String.raw`^${weekday}\b`) })
       .nth(1);
   /** Opens the plan's date and time dialog on next month. */
   async function openNextMonth(planTitle: string) {

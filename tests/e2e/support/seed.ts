@@ -166,7 +166,7 @@ async function freeClass(
         create: {
           classPlanId: plan.id,
           schedulingPeriodStartsAt: sessions[0].startsAt,
-          schedulingPeriodEndsAt: sessions[sessions.length - 1].endsAt,
+          schedulingPeriodEndsAt: sessions.at(-1)?.endsAt,
         },
       },
       occurrences: { create: sessions },
