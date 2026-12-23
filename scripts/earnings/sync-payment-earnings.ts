@@ -319,8 +319,8 @@ function mapAppointmentType(type: AppointmentsType): AppointmentType {
     case AppointmentsType.CLASS:
       return "CLASS";
     case AppointmentsType.MENTORSHIP:
-    // A paid trial settles on its plan's own rate card, as at capture.
     case AppointmentsType.TRIAL:
+      // A paid trial settles on its plan's own rate card, as at capture.
       return "MENTORSHIP";
     default:
       return "CONSULTATION"; // Default to consultation hold period
