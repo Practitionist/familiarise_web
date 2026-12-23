@@ -38,13 +38,12 @@ export const PAYMENT_SHARES_INCLUDE = {
   organizationEarnings: { include: { orgPayout: true } },
 } satisfies Prisma.PaymentInclude;
 
-export const readPaymentShares = (tx: Tx, paymentId: string) =>
-  tx.payment.findUniqueOrThrow({
-    where: { id: paymentId },
-    include: PAYMENT_SHARES_INCLUDE,
-  });
 type SharedPayment = Pick<
-  Awaited<ReturnType<typeof readPaymentShares>>,
+  Prisma.Result<
+    Tx["payment"],
+    { include: typeof PAYMENT_SHARES_INCLUDE },
+    "findUniqueOrThrow"
+  >,
   "id" | "amountPaise" | "earnings" | "organizationEarnings"
 >;
 

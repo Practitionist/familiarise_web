@@ -84,10 +84,9 @@ async function owedByFailedGoodwill(
     },
   });
   const marker = payment.refundOwedKey;
+  const standing = marker && isGoodwillOwedKey(marker) ? marker : null;
   const waiting =
-    marker &&
-    isGoodwillOwedKey(marker) &&
-    !payment.refunds.some((r) => r.dedupeKey === marker)
+    standing && !payment.refunds.some((r) => r.dedupeKey === standing)
       ? Number(payment.refundOwedPaise ?? 0)
       : 0;
   const stands = payment.refunds.reduce(
@@ -97,7 +96,8 @@ async function owedByFailedGoodwill(
   const owedPaise = Number(payment.goodwillCoveredPaise) - stands;
   if (owedPaise <= 0) return null;
   return {
-    key: `${GOODWILL_OWED_KEY_PREFIX}${paymentId}`,
+    // One that already stands grows by this; else it is owed anew.
+    key: standing ?? `${GOODWILL_OWED_KEY_PREFIX}${paymentId}`,
     reason: "a refund the bank refused, which the closed plan still owes",
     owedPaise,
     settledPaise: owedPaise,

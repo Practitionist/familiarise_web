@@ -101,7 +101,7 @@ import {
   retireSupersededPlaceholderTx,
   settleAdoptedLateSuccess,
 } from "./refund-placeholder";
-import { isGoodwillOwedKey } from "./owed-refund-failure";
+import { isGoodwillOwedKey, rupees } from "./owed-refund-failure";
 import {
   seatIntentOf,
   settleRefundSeatTx,
@@ -693,6 +693,17 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             handPaise: requested,
             refundableBeforePaise: remainingNow,
           });
+          // Its shares were already taken back, so it is never sent in one refund with money that takes more.
+          if (
+            settledOwed &&
+            isGoodwillOwedKey(settledOwed.key) &&
+            settledOwed.settledPaise < requested
+          ) {
+            throw new RefundValidationError(
+              `${rupees(settledOwed.settledPaise)} the bank refused is still owed on this payment. Refund exactly that first, then the rest.`,
+              "GOODWILL_OWED_FIRST",
+            );
+          }
           paysTopUps = await paysTopUpsTx(tx, input.paymentId, input, {
             handPaise: requested,
             settled: settledOwed,
@@ -709,9 +720,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               dedupeKey: input.dedupeKey ?? null,
               // Settling a failed goodwill refund's debt by hand sends that goodwill again.
               purpose:
-                settledOwed &&
-                isGoodwillOwedKey(settledOwed.key) &&
-                settledOwed.settledPaise >= requested
+                settledOwed && isGoodwillOwedKey(settledOwed.key)
                   ? "GOODWILL"
                   : (input.purpose ?? null),
               ...(input.supportRecommendationId

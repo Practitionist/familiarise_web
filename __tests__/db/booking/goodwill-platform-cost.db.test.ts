@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedCase } from "../seed";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import { failRefund } from "../../../lib/payments/operations/refund-owed";
 import {
   handleRefundCreated,
   settleDisputeVerdict,
@@ -634,29 +635,70 @@ describe("goodwill the bank refuses after a close counted on it", () => {
     expect(await kept(p)).toEqual({ expert: 0, org: 0 });
   });
 
-  it("staff send it again by hand: the same money, and no share moves twice", async () => {
-    const without = await plan(1);
-    await CLOSES["the learner's cancel"](without);
-    const p = await plan(1);
-    const bank = await onItsWay(p, 200_000);
-    await CLOSES["the learner's cancel"](p);
-    await bank("failed");
+  describe("₹500 owed again, paid by hand", () => {
+    async function refused() {
+      const p = await plan(1);
+      const bank = await onItsWay(p, 200_000);
+      await CLOSES["the learner's cancel"](p);
+      await bank("failed");
+      return p;
+    }
+    const byHand = (p: SeededPlan, amountPaise: number) =>
+      writer()({
+        paymentId: p.paymentId,
+        amountPaise,
+        reason: "ops refund: the refused part",
+        dedupeKey: `ops:${randomUUID()}`,
+        initiatedByUserId: p.host.userId,
+        settlesOwedByHand: true,
+        purpose: "PART_OF_OWED",
+      });
 
-    await writer()({
-      paymentId: p.paymentId,
-      amountPaise: 50_000,
-      reason: "ops refund: the refused part",
-      dedupeKey: `ops:${randomUUID()}`,
-      initiatedByUserId: p.host.userId,
-      settlesOwedByHand: true,
-      purpose: "PART_OF_OWED",
+    it("sends the same money, and no share moves twice", async () => {
+      const without = await plan(1);
+      await CLOSES["the learner's cancel"](without);
+      const p = await refused();
+
+      await byHand(p, 50_000);
+
+      expect(await owed(p)).toEqual(NOTHING);
+      expect(await refundedPaise(p.paymentId)).toBe(
+        await refundedPaise(without.paymentId),
+      );
+      expect(await kept(p)).toEqual(await kept(without));
     });
 
-    expect(await owed(p)).toEqual(NOTHING);
-    expect(await refundedPaise(p.paymentId)).toBe(
-      await refundedPaise(without.paymentId),
-    );
-    expect(await kept(p)).toEqual(await kept(without));
+    it("never goes out in one refund with more", async () => {
+      const p = await refused();
+      const before = await kept(p);
+
+      await expect(byHand(p, 100_000)).rejects.toMatchObject({
+        code: "GOODWILL_OWED_FIRST",
+        message: expect.stringContaining("₹500.00"),
+      });
+
+      expect((await owed(p)).refundOwedPaise).toBe(50_000);
+      expect(await kept(p)).toEqual(before);
+    });
+
+    it("a part of it that fails too goes back onto the same debt", async () => {
+      const p = await refused();
+      const part = await byHand(p, 20_000);
+      expect((await owed(p)).refundOwedPaise).toBe(30_000);
+      await prisma.refund.update({
+        where: { id: part.refundId },
+        data: { status: "PENDING", cascadedAt: null },
+      });
+
+      await failRefund(part.refundId, (tx) =>
+        tx.refund.updateMany({
+          where: { id: part.refundId, status: "PENDING" },
+          data: { status: "FAILED", failedAt: new Date() },
+        }),
+      );
+
+      expect((await owed(p)).refundOwedPaise).toBe(50_000);
+    });
   });
 
   it("the close's own refund is still owed: a person is asked to send the rest", async () => {
