@@ -2,9 +2,11 @@
 import { DayOfWeek, type PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
 
+import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
+
 import { EXPERT, FREE_PLAN, LEARNER, PAID_PLAN, PASSWORD } from "./people";
 
-/** A signed-up, verified, onboarded account with a password. */
+/** A signed-up, verified, onboarded account with a password and the consents sign-up records. */
 async function person(
   db: PrismaClient,
   { name, email }: { name: string; email: string },
@@ -31,6 +33,10 @@ async function person(
       password: passwordHash,
     },
   });
+  // Without the booking consent nobody can buy the expert's time.
+  for (const data of buildSignupConsentArtifacts(user.id)) {
+    await db.consentArtifact.create({ data });
+  }
   return user;
 }
 
