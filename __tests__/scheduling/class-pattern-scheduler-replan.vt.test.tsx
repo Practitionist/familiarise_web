@@ -103,9 +103,10 @@ it("re-plans an allocated draft while keeping one saved time", async () => {
       ),
     ).toBe(true),
   );
-  const [, init] = fetchMock.mock.calls.find(([target]) =>
-    String(target).endsWith("/allocate"),
-  );
+  const [, init] =
+    fetchMock.mock.calls.find(([target]) =>
+      String(target).endsWith("/allocate"),
+    ) ?? [];
   expect(JSON.parse(init.body).slots).toEqual([SAVED]);
 });
 

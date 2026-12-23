@@ -108,14 +108,11 @@ function calendarData(cells: ServerCell[], eventSlotsFailed = false) {
   };
 }
 
-const slot = await vi.hoisted(async () => {
-  const { CalendarInterval } = await import("@/lib/scheduling/calendarUtils");
-  return (startMs: number): CalendarInterval => ({
-    startTime: new Date(startMs),
-    endTime: new Date(startMs + ATOM),
-    isAvailable: true,
-    isBooked: false,
-  });
+const slot = (startMs: number): CalendarInterval => ({
+  startTime: new Date(startMs),
+  endTime: new Date(startMs + ATOM),
+  isAvailable: true,
+  isBooked: false,
 });
 
 function renderCalendar(onPainted: (keys: ReadonlySet<SlotStatusKey>) => void) {
