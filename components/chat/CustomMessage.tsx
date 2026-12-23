@@ -94,6 +94,14 @@ function hasLink(text: string, url: string): boolean {
     );
 }
 
+/** What the client adds to a message it holds; sent back, Stream stores it as custom data. */
+const CLIENT_ONLY_FIELDS = [
+  "status",
+  "member",
+  "reaction_groups",
+  "deleted_reply_count",
+] as const;
+
 function windowSentence(seconds: number): string {
   const length = formatDuration(
     intervalToDuration({ start: 0, end: seconds * 1000 }),
@@ -280,19 +288,20 @@ export const CustomMessage = () => {
 
   const handleEditSave = async () => {
     if (!client || !editText.trim()) return;
-    // The client's own bookkeeping would be stored as custom data on the message.
-    const { status, member, reaction_groups, deleted_reply_count, ...stored } =
-      message;
+    // An update replaces the message, so all of it goes back with the new text.
+    const edited = {
+      ...message,
+      text: editText,
+      // A preview whose link was edited out goes with it.
+      attachments: message.attachments?.filter(
+        (a) => !a.og_scrape_url || hasLink(editText, a.og_scrape_url),
+      ),
+    };
+    for (const field of CLIENT_ONLY_FIELDS) {
+      Reflect.deleteProperty(edited, field);
+    }
     try {
-      // An update replaces the message, so all of it goes back with the new text.
-      await client.updateMessage({
-        ...stored,
-        text: editText,
-        // A preview whose link was edited out goes with it.
-        attachments: message.attachments?.filter(
-          (a) => !a.og_scrape_url || hasLink(editText, a.og_scrape_url),
-        ),
-      });
+      await client.updateMessage(edited);
       setIsEditing(false);
     } catch (error) {
       // A late edit can never succeed, so the editor closes on the sent text.
