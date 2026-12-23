@@ -41,3 +41,15 @@ export const MOVABLE_PLAN = {
   pricePaise: 0,
   durationInHours: 0.5,
 };
+
+// Only the weekly-hours journey changes this expert's hours.
+export const HOURS_EXPERT = {
+  name: "Wasim Weekly",
+  email: "wasim.weekly@e2e.example.invalid",
+};
+
+export const HOURS_PLAN = {
+  title: "Portfolio review",
+  pricePaise: 100_000,
+  durationInHours: 1,
+};

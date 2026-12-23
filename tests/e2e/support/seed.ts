@@ -7,6 +7,8 @@ import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 import {
   EXPERT,
   FREE_PLAN,
+  HOURS_EXPERT,
+  HOURS_PLAN,
   LEARNER,
   MOVABLE_PLAN,
   MOVING_EXPERT,
@@ -49,24 +51,32 @@ async function person(
   return user;
 }
 
-/** A verified expert with these plans, open every day from 09:30 to 21:30 in India. */
+/** The same local hours in India on each of these days. */
+const openOn = (days: DayOfWeek[], fromHour: number, toHour: number) =>
+  days.map((day) => ({
+    startDay: day,
+    endDay: day,
+    startTimeUtc: fromHour * 60 - 330,
+    endTimeUtc: toHour * 60 - 330,
+    utcOffsetMinutes: 330,
+    timezone: "Asia/Kolkata",
+    localStartDay: day,
+    localEndDay: day,
+    localStartMinutes: fromHour * 60,
+    localEndMinutes: toHour * 60,
+  }));
+const EVERY_DAY = openOn(Object.values(DayOfWeek), 9.5, 21.5);
+
+/** A verified expert with these plans, open every day from 09:30 to 21:30 in India unless told otherwise. */
 async function verifiedExpert(
   db: PrismaClient,
   who: { name: string; email: string },
   passwordHash: string,
   domainId: string,
   plans: (typeof PAID_PLAN)[],
+  windows = EVERY_DAY,
 ) {
   const user = await person(db, who, passwordHash);
-  // 04:00 to 16:00 UTC.
-  const hours = {
-    startTimeUtc: 4 * 60,
-    endTimeUtc: 16 * 60,
-    utcOffsetMinutes: 0,
-    timezone: "UTC",
-    localStartMinutes: 4 * 60,
-    localEndMinutes: 16 * 60,
-  };
   await db.expertProfile.create({
     data: {
       userId: user.id,
@@ -79,15 +89,7 @@ async function verifiedExpert(
       isVerified: true,
       verificationStatus: "VERIFIED",
       consultationPlans: { create: plans },
-      availabilityWindowsWeekly: {
-        create: Object.values(DayOfWeek).map((day) => ({
-          ...hours,
-          startDay: day,
-          endDay: day,
-          localStartDay: day,
-          localEndDay: day,
-        })),
-      },
+      availabilityWindowsWeekly: { create: windows },
     },
   });
 }
@@ -111,4 +113,12 @@ export async function seed(db: PrismaClient): Promise<void> {
   await verifiedExpert(db, MOVING_EXPERT, passwordHash, domain.id, [
     MOVABLE_PLAN,
   ]);
+  await verifiedExpert(
+    db,
+    HOURS_EXPERT,
+    passwordHash,
+    domain.id,
+    [HOURS_PLAN],
+    openOn([DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY], 10, 12),
+  );
 }
