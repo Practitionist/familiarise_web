@@ -6,6 +6,7 @@
  * a jest pin share one definition.
  */
 
+import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 import type { SubscriptionEntitlement } from "@/lib/booking/entitlement";
@@ -339,13 +340,15 @@ export function inboxBucketOf(
   return "later";
 }
 
+type NextRequestRow = Pick<InboxRowInput, "id" | "bucket" | "hrefs">;
+
 /**
- * Where "Next request" goes: the grid of the first row, in the list's own
- * order, that the expert must still answer and that is not the one on screen.
- * Null when nothing else awaits them.
+ * The grid of the first row, in the list's own order, that the expert must
+ * still answer and that is not the one on screen. Null when nothing else
+ * awaits them.
  */
-export function nextRequestHref(
-  rows: readonly Pick<InboxRowInput, "id" | "bucket" | "hrefs">[],
+export function firstRequestHref(
+  rows: readonly NextRequestRow[],
   currentId: string,
 ): string | null {
   const next = rows.find(
@@ -355,6 +358,32 @@ export function nextRequestHref(
       row.hrefs.allocate !== null,
   );
   return next?.hrefs.allocate ?? null;
+}
+
+/**
+ * Where "Next request" goes within one tab: the first such row after the one
+ * on screen, so following the link visits every request once.
+ */
+export function nextRequestHref(
+  rows: readonly NextRequestRow[],
+  currentId: string,
+): string | null {
+  const at = rows.findIndex((row) => row.id === currentId);
+  return firstRequestHref(rows.slice(at + 1), currentId);
+}
+
+/** Every cached read of the expert's open requests: the list and its badge, Home, and the demand banner. */
+export function invalidateRequestReads(
+  queryClient: Pick<QueryClient, "invalidateQueries">,
+  expertProfileId: string,
+): void {
+  for (const key of [
+    "requests-inbox",
+    "consultant-dashboard",
+    "consultant-demand",
+  ]) {
+    void queryClient.invalidateQueries({ queryKey: [key, expertProfileId] });
+  }
 }
 
 const BUCKET_RANK: Record<InboxBucket, number> = {

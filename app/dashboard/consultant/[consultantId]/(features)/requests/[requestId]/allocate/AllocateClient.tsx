@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,6 +11,7 @@ import {
   allocatePolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
+import { invalidateRequestReads } from "@/lib/dashboard/requests-inbox-state";
 import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
 
 /**
@@ -44,6 +46,7 @@ export function AllocateClient({
   nextRequestHref: string | null;
 }>) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [saved, setSaved] = useState(false);
   // Replaces the generic "allocate" crumb with the booking's own name (#1064).
   useSetBreadcrumbLabel(title);
@@ -54,11 +57,16 @@ export function AllocateClient({
   };
 
   // The grid's hook already announced the outcome (full, partial or saved
-  // times), so these only navigate.
+  // times), so these only refresh the request counts and navigate.
+  const onSaved = () => {
+    invalidateRequestReads(queryClient, subject.expertProfileId);
+    // With another request waiting, the saved page offers it; else the list.
+    if (nextRequestHref) setSaved(true);
+    else goBack();
+  };
   const policy = allocatePolicy(
     {
-      // With another request waiting, the saved page offers it; else the list.
-      onSubmit: nextRequestHref ? () => setSaved(true) : goBack,
+      onSubmit: onSaved,
       // Allocated elsewhere, or no longer allocatable: the list is the answer.
       onConflict: goBack,
     },
@@ -73,8 +81,7 @@ export function AllocateClient({
       >
         <h1 className="text-lg font-semibold">Times saved</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          The times you picked for {title} are saved. Another request is waiting
-          for you.
+          The times for {title} are saved. Another request is waiting for you.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Button asChild>

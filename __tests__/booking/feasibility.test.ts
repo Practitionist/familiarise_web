@@ -10,6 +10,7 @@ import {
   assessFeasibility,
   buyerFeasibilityNotice,
   hostFeasibilityWarnings,
+  mostSessionsDontFit,
   mergeSpans,
   subtractSpans,
   zoneDayBoundaries,
@@ -173,8 +174,35 @@ describe("assessFeasibility", () => {
     expect(tighter.weeks[0].placeable).toBe(1);
     expect(tighter.reasons.map((r) => r.code)).toContain("WEEKS_SHORT");
     expect(buyerFeasibilityNotice(tighter, 3)).toBe(
-      "This expert currently has room for about 1 of 3 sessions a week. Sessions that can't be scheduled before the plan ends are refunded.",
+      "This expert has open time for 10 of the 12 sessions in the first 4 weeks of this plan. Sessions that never get a time are refunded when the plan ends.",
     );
+  });
+
+  it("calls a plan too full to sell only when most of it has no time", () => {
+    const report = assessFeasibility({
+      ...base,
+      weeks: 2,
+      windows: eveningWindows([0, 2, 4], 2),
+    });
+    const placing = (...placeable: number[]) => ({
+      ...report,
+      weeks: placeable.map((n) => ({ ...report.weeks[0], placeable: n })),
+    });
+    expect(mostSessionsDontFit(placing(1, 0), 5)).toBe(true);
+    expect(mostSessionsDontFit(placing(2, 2), 5)).toBe(true);
+    // Exactly half still sells, with the notice.
+    expect(mostSessionsDontFit(placing(3, 2), 5)).toBe(false);
+    expect(mostSessionsDontFit(placing(5, 4), 5)).toBe(false);
+  });
+
+  it("does not hold a week the expert has not opened yet against the plan", () => {
+    const report = assessFeasibility({
+      ...base,
+      weeks: 4,
+      windows: eveningWindows([0, 2, 4], 1),
+    });
+    expect(report.weeks.map((w) => w.placeable)).toEqual([3, 0, 0, 0]);
+    expect(mostSessionsDontFit(report, 3)).toBe(false);
   });
 
   it("skips time before the lead-time floor", () => {
@@ -228,8 +256,19 @@ describe("hostFeasibilityWarnings", () => {
       windows: eveningWindows([0, 2, 4], 4),
     });
     expect(hostFeasibilityWarnings(report, 3)).toEqual([
-      "1 of the next 4 weeks can't fit 3 sessions around your other bookings. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.",
+      "2 sessions of this plan can't fit in your open hours in the next 4 weeks. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.",
     ]);
+  });
+
+  it("counts the plan's own sessions as filling its week, not as other bookings", () => {
+    const start = MONDAY + 18 * HOUR;
+    const report = assessFeasibility({
+      ...base,
+      busy: [{ startMs: start, endMs: start + 2 * HOUR }],
+      ownSessionStarts: [start],
+      windows: eveningWindows([0, 2, 4], 4),
+    });
+    expect(hostFeasibilityWarnings(report, 3)).toEqual([]);
   });
 
   it("is silent when every week fits", () => {

@@ -23,6 +23,7 @@ import {
   BuyerPrice,
   useBuyerPrice,
 } from "@/components/pricing/BuyerPriceProvider";
+import { planDurationLabel } from "@/lib/booking/entitlement";
 
 interface ConsultantCardProps {
   consultant: IConsultantCardData;
@@ -75,6 +76,7 @@ const BadgeRow = ({
 interface SubscriptionPlanCardData {
   pricePaise: number;
   durationInMonths: number;
+  durationInWeeks?: number | null;
   sessionsPerWeek: number | null;
   emailSupport: string | null;
   totalSessions: number | null;
@@ -94,21 +96,6 @@ const isMeaningfulText = (
 };
 
 const SubscriptionPlanCard = ({ plan }: { plan: SubscriptionPlanCardData }) => {
-  const formatDuration = (months: number) => {
-    switch (months) {
-      case 1:
-        return "1 month";
-      case 3:
-        return "3 months";
-      case 6:
-        return "6 months";
-      case 12:
-        return "1 year";
-      default:
-        return `${months} months`;
-    }
-  };
-
   return (
     <div className="bg-card rounded-xl p-5 border border-border">
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
@@ -116,7 +103,7 @@ const SubscriptionPlanCard = ({ plan }: { plan: SubscriptionPlanCardData }) => {
           <BuyerPrice paise={plan.pricePaise} />
         </div>
         <div className="text-xs sm:text-sm text-muted-foreground font-medium bg-muted px-2 sm:px-3 py-1 rounded-full whitespace-nowrap">
-          {formatDuration(plan.durationInMonths)}
+          {planDurationLabel(plan)}
         </div>
       </div>
       <div className="space-y-2.5">
@@ -170,11 +157,14 @@ export const ConsultantCard = memo(function ConsultantCard({
       ?.slice()
       .sort((a, b) => a.durationInMonths - b.durationInMonths) || [];
 
-  // Count how many plans share each duration so we can disambiguate labels
-  // when multiple plans have the same `durationInMonths`.
-  const durationCounts = sortedPlans.reduce<Record<number, number>>(
+  // Count how many plans share each short label so duplicates can be numbered.
+  const shortLabel = (plan: (typeof sortedPlans)[number]) =>
+    typeof plan.durationInWeeks === "number"
+      ? `${plan.durationInWeeks} Wk`
+      : `${plan.durationInMonths} Mo`;
+  const labelCounts = sortedPlans.reduce<Record<string, number>>(
     (acc, plan) => {
-      acc[plan.durationInMonths] = (acc[plan.durationInMonths] || 0) + 1;
+      acc[shortLabel(plan)] = (acc[shortLabel(plan)] || 0) + 1;
       return acc;
     },
     {},
@@ -197,15 +187,12 @@ export const ConsultantCard = memo(function ConsultantCard({
   // main product, so the card states it instead of showing mentorship only.
   const cheapestSession = consultant.consultationPlans?.[0] ?? null;
 
-  const durationSeen: Record<number, number> = {};
+  const labelSeen: Record<string, number> = {};
   const tabLabels = sortedPlans.map((plan) => {
-    const base = `${plan.durationInMonths} Mo`;
-    if (durationCounts[plan.durationInMonths] > 1) {
-      durationSeen[plan.durationInMonths] =
-        (durationSeen[plan.durationInMonths] || 0) + 1;
-      return `${base} (${durationSeen[plan.durationInMonths]})`;
-    }
-    return base;
+    const base = shortLabel(plan);
+    if (labelCounts[base] <= 1) return base;
+    labelSeen[base] = (labelSeen[base] || 0) + 1;
+    return `${base} (${labelSeen[base]})`;
   });
 
   return (

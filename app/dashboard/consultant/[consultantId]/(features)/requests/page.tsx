@@ -125,11 +125,9 @@ export default async function RequestsPage({
           </AlertDescription>
         </Alert>
       )}
-      {profile?.isAcceptingRequests !== false && (
-        <div className="mt-6 empty:hidden">
-          <DemandBanner consultantId={consultantId} />
-        </div>
-      )}
+      <div className="mt-6 empty:hidden">
+        <DemandBanner consultantId={consultantId} />
+      </div>
       <div className="pt-6">
         <HydrationBoundary state={dehydrate(queryClient)}>
           <RequestsInbox

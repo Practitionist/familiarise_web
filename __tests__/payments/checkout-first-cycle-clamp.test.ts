@@ -16,19 +16,17 @@ jest.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-// The first-week room check reads published hours; one free session by default.
-const firstWeekRoom = { placeable: 2 };
+// The room check reads published hours; the whole cadence fits by default.
+const mockRoom = { weeks: [2] };
 jest.mock("../../lib/booking/feasibility", () => ({
-  __esModule: true,
+  ...jest.requireActual("../../lib/booking/feasibility"),
   assessExpertFeasibility: jest.fn(async () => ({
     verdict: "ok",
-    weeks: [
-      {
-        weekStartMs: 0,
-        publishedCapacity: 2,
-        placeable: firstWeekRoom.placeable,
-      },
-    ],
+    weeks: mockRoom.weeks.map((placeable) => ({
+      weekStartMs: 0,
+      publishedCapacity: 2,
+      placeable,
+    })),
     longestWindowMinutes: 120,
     bestWeekPublishedSessions: 2,
     reasons: [],
@@ -266,7 +264,7 @@ describe("double-buy guard", () => {
     );
 
   it("refuses a plan whose first week the expert's hours can't hold at all", async () => {
-    firstWeekRoom.placeable = 0;
+    mockRoom.weeks = [0, 2];
     try {
       const tx = makeTx();
       const error = await checkout(tx).catch((e: unknown) => e);
@@ -278,7 +276,25 @@ describe("double-buy guard", () => {
         errorType: "NOT_PLACEABLE_ERROR",
       });
     } finally {
-      firstWeekRoom.placeable = 2;
+      mockRoom.weeks = [2];
+    }
+  });
+
+  it("refuses a plan when fewer than half of its sessions fit, though the first week has room", async () => {
+    mockRoom.weeks = [1, 0];
+    try {
+      const tx = makeTx();
+      await expect(checkout(tx)).rejects.toMatchObject({
+        httpStatus: 409,
+        code: "NOT_PLACEABLE",
+        message: expect.stringMatching(/^Most of this plan's sessions/),
+      });
+      expect(tx.mentorship.create).not.toHaveBeenCalled();
+      // Half of the sessions fit: sold, with the notice at checkout.
+      mockRoom.weeks = [2, 0];
+      await checkout(makeTx());
+    } finally {
+      mockRoom.weeks = [2];
     }
   });
 

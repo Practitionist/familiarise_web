@@ -296,6 +296,18 @@ export function monthsForWeeks(weeks: number): number {
   return Math.max(1, Math.round((weeks * 7) / (365.25 / 12)));
 }
 
+/** "2 weeks" for a weeks plan, "1 month" otherwise. */
+export function planDurationLabel(plan: {
+  durationInMonths: number;
+  durationInWeeks?: number | null;
+}): string {
+  const [n, unit] =
+    typeof plan.durationInWeeks === "number"
+      ? [plan.durationInWeeks, "week"]
+      : [plan.durationInMonths, "month"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
 /** "26 weeks · 78 sessions" for a weeks plan; "6 months · 72 sessions" otherwise. */
 export function planLengthLabel(
   plan: SubscriptionPlanLength & { sessionsPerWeek: number },

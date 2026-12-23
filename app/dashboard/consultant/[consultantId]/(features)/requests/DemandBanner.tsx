@@ -27,6 +27,7 @@ const dismissalSchema = z.object({
   at: z.number(),
   signals: z.array(
     z.enum([
+      "SESSIONS_SHORT",
       "OPEN_REQUESTS",
       "REQUEST_EXPIRING",
       "PLANS_UNPLACED",
@@ -63,6 +64,8 @@ function signalLines(
     `${n} ${n === 1 ? one : many}`;
   return signals.map((s) => {
     switch (s) {
+      case "SESSIONS_SHORT":
+        return `${plural(d.owedSessions, "paid mentorship session needs", "paid mentorship sessions need")} a time in the coming weeks, but only ${plural(d.owedSessionsThatFit, "fits", "fit")} in your open hours. Open more hours: sessions that never get a time are refunded when the plan ends.`;
       case "OPEN_REQUESTS":
         return d.maxOpenRequests === null
           ? `${plural(d.openRequests, "request is", "requests are")} waiting for your answer.`
@@ -89,8 +92,8 @@ function signalLines(
 
 /**
  * "You're in demand": shown on the Requests page and home only when a load
- * signal fires, with the actions that fit. A paused expert sees the paused
- * notice instead; "Dismiss for 7 days" holds until a new kind of signal.
+ * signal fires, with the actions that fit. A paused expert sees only the
+ * sessions-short line; "Dismiss for 7 days" holds until a new kind of signal.
  */
 export function DemandBanner({
   consultantId,
@@ -131,20 +134,21 @@ export function DemandBanner({
     router.refresh();
   };
   const settingsHref = `/dashboard/consultant/${consultantId}/settings/booking`;
-  const loadSignals = signals.some((s) => s !== "LEARNERS_WAITING");
+  const short = signals.includes("SESSIONS_SHORT");
+  const title = short ? "You need more open hours" : "You're in demand";
+  const loadSignals =
+    data.isAcceptingRequests && signals.some((s) => s !== "LEARNERS_WAITING");
 
   return (
     <section
-      aria-label="You're in demand"
+      aria-label={title}
       className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/50 dark:bg-amber-950/30 sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <TrendingUp className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="min-w-0 space-y-1">
-            <p className="text-sm font-semibold text-foreground">
-              You&apos;re in demand
-            </p>
+            <p className="text-sm font-semibold text-foreground">{title}</p>
             <ul className="space-y-0.5 text-sm text-foreground">
               {signalLines(data, signals, format, now).map((line) => (
                 <li key={line}>{line}</li>
@@ -163,6 +167,13 @@ export function DemandBanner({
         </Button>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        {(short || signals.includes("LEARNERS_WAITING")) && (
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/dashboard/consultant/${consultantId}/availability`}>
+              Add more hours
+            </Link>
+          </Button>
+        )}
         {loadSignals && (
           <Button
             size="sm"
@@ -204,13 +215,6 @@ export function DemandBanner({
           <Button size="sm" variant="outline" asChild>
             <Link href={`${settingsHref}#max-active-plan-clients`}>
               Limit plan clients
-            </Link>
-          </Button>
-        )}
-        {signals.includes("LEARNERS_WAITING") && (
-          <Button size="sm" variant="outline" asChild>
-            <Link href={`/dashboard/consultant/${consultantId}/availability`}>
-              Add more hours
             </Link>
           </Button>
         )}

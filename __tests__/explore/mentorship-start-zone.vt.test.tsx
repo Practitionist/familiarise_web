@@ -1,0 +1,80 @@
+/**
+ * A plan's start is a day of the expert's calendar: the dialog hands checkout
+ * midnight in the expert's zone, not the learner's, so both print one date.
+ */
+import { expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+
+vi.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: { user: { id: "buyer" } }, isPending: false }),
+}));
+vi.mock("@/app/explore/experts/[consultantId]/hooks/usePlanBuyBlocked", () => ({
+  usePlanBuyBlocked: () => false,
+}));
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
+  useBuyerPrice: () => ({
+    formatBuyerPrice: (paise: number) => `₹${paise / 100}`,
+    formatBuyerPriceLabel: (paise: number) => `₹${paise / 100}`,
+    noteFor: () => null,
+  }),
+}));
+const room = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock("@/hooks/use-plan-feasibility", () => ({
+  usePlanFeasibility: () => room.value,
+}));
+
+import SubscriptionPricingToggle from "@/app/explore/experts/[consultantId]/components/SubscriptionPricingToggle";
+
+function openReview() {
+  const onBook = vi.fn();
+  render(
+    <SubscriptionPricingToggle
+      subscriptionOptions={[
+        {
+          id: "plan-1",
+          title: "Mentorship",
+          description: "",
+          pricePaise: 100_000,
+          sessionsPerWeek: 3,
+          durationInMonths: 1,
+          totalSessions: 6,
+        } as never,
+      ]}
+      selectedPlanId="plan-1"
+      onSelectPlanId={() => undefined}
+      consultantDetails={{ id: "cp-1", mentorshipPlans: [] }}
+      handleSubscriptionBooking={onBook}
+      timezone="Asia/Tokyo"
+      planZone="Asia/Kolkata"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Start mentorship" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  return onBook;
+}
+
+it("starts the plan at the expert's midnight for a learner in another zone", () => {
+  // 01:00 on 4 Jan in Tokyo is still 3 Jan, 21:30, in India.
+  vi.useFakeTimers({ now: new Date("2027-01-03T16:00:00Z"), toFake: ["Date"] });
+  room.value = null;
+  const onBook = openReview();
+  expect(screen.getByText(/First cycle:/)).toHaveTextContent(
+    "Jan 03, 2027 → Jan 09, 2027",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Continue to Checkout" }));
+  expect(onBook.mock.calls[0][1].startDate.toISOString()).toBe(
+    "2027-01-02T18:30:00.000Z",
+  );
+  vi.useRealTimers();
+});
+
+it("tells the learner before checkout when most of the plan has no open time", () => {
+  room.value = { firstWeekPlaceable: 1, tooLittleRoom: true, notice: "x" };
+  openReview();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    /^Most of this plan's sessions/,
+  );
+  expect(
+    screen.getByRole("button", { name: "Continue to Checkout" }),
+  ).toBeDisabled();
+});

@@ -21,6 +21,7 @@ export const BOOKED_SHARE_HIGH = 0.8;
 export const DEMAND_DISMISS_DAYS = 7;
 
 export type DemandSignal =
+  | "SESSIONS_SHORT"
   | "OPEN_REQUESTS"
   | "REQUEST_EXPIRING"
   | "PLANS_UNPLACED"
@@ -29,10 +30,14 @@ export type DemandSignal =
 
 const HOUR_MS = 3_600_000;
 
-/** The signals that fire for this read; none for a paused expert, who sees the paused notice. */
+/**
+ * The signals that fire for this read. A paused expert sees the paused notice
+ * instead, except for sessions already sold: pausing does not place them.
+ */
 export function demandSignals(d: ExpertDemand, now: Date): DemandSignal[] {
-  if (!d.isAcceptingRequests) return [];
-  const fired: DemandSignal[] = [];
+  const fired: DemandSignal[] =
+    d.owedSessionsThatFit < d.owedSessions ? ["SESSIONS_SHORT"] : [];
+  if (!d.isAcceptingRequests) return fired;
   const openLimit =
     d.maxOpenRequests === null
       ? OPEN_REQUESTS_WITHOUT_CAP

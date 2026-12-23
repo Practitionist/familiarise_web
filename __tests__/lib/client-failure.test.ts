@@ -207,3 +207,17 @@ describe("what Sentry is told", () => {
     expect(opts.expected).toBe(false);
   });
 });
+
+describe("a server action the new build no longer has", () => {
+  it("offers a refresh, because trying again cannot work", () => {
+    const error = new Error(
+      'Server Action "abc123" was not found on the server. \nRead more: https://nextjs.org/docs/messages/failed-to-find-server-action',
+    );
+    expect(describeClientFailure(error, { title: "x" }).offerReload).toBe(true);
+    error.message = "";
+    error.name = "UnrecognizedActionError";
+    expect(describeClientFailure(error, { title: "x" }).kind).toBe(
+      "stale-deploy",
+    );
+  });
+});

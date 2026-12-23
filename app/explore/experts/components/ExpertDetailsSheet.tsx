@@ -30,6 +30,7 @@ import {
   BuyerPrice,
   useBuyerPrice,
 } from "@/components/pricing/BuyerPriceProvider";
+import { planDurationLabel } from "@/lib/booking/entitlement";
 import type { IConsultantCardData } from "@/types/consultant";
 import { publicScoreCaption } from "@/lib/reviews-display";
 
@@ -369,7 +370,7 @@ export default function ExpertDetailsSheet({
                       <span className="font-semibold text-foreground">
                         <BuyerPrice paise={cheapest.pricePaise} />
                       </span>{" "}
-                      / {cheapest.durationInMonths} mo
+                      / {planDurationLabel(cheapest)}
                     </>
                   ) : (
                     <span className="font-medium text-foreground">

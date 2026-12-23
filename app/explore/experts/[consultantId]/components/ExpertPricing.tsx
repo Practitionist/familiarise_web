@@ -19,7 +19,8 @@ import { useId, type MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
-import { planTotalHours } from "@/lib/booking/entitlement";
+import { planDurationLabel, planTotalHours } from "@/lib/booking/entitlement";
+import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import {
   serviceTabSchema,
@@ -30,12 +31,14 @@ const getDurationLabel = (durationInHours: number): string => {
   return `${durationInHours} Hour${durationInHours > 1 ? "s" : ""}`;
 };
 
-const getSubscriptionDurationLabel = (durationInMonths: number): string => {
-  return `${durationInMonths} Month${durationInMonths > 1 ? "s" : ""}`;
-};
+/** "2 Weeks" or "1 Month", as the plan tabs print it. */
+const getSubscriptionDurationLabel = (
+  plan: Parameters<typeof planDurationLabel>[0],
+): string =>
+  planDurationLabel(plan).replace(/ [a-z]/, (match) => match.toUpperCase());
 
 interface ExpertPricingProps {
-  userDetails: Pick<User, "image">;
+  userDetails: Pick<User, "image" | "timezone">;
   consultantDetails: ConsultantDetailData;
   handleConsultationBooking: (
     consultationPlanId: string,
@@ -106,7 +109,7 @@ export function ExpertPricing({
           features: plan.whatsIncluded ?? [],
         };
       } else if (type === "subscription" && "durationInMonths" in plan) {
-        const length = getSubscriptionDurationLabel(plan.durationInMonths);
+        const length = getSubscriptionDurationLabel(plan);
         const totalHours = planTotalHours(plan);
         return {
           id: plan.id,
@@ -272,6 +275,7 @@ export function ExpertPricing({
                 consultantDetails={consultantDetails}
                 handleSubscriptionBooking={handleSubscriptionBooking}
                 timezone={displayZone.zone}
+                planZone={resolveSchedulingTimezone(userDetails.timezone)}
                 autoOpenTrial={autoOpenTrial}
               />
             </TabsContent>
@@ -297,6 +301,7 @@ export function ExpertPricing({
             consultantDetails={consultantDetails}
             handleSubscriptionBooking={handleSubscriptionBooking}
             timezone={displayZone.zone}
+            planZone={resolveSchedulingTimezone(userDetails.timezone)}
           />
         ) : (
           <div className="text-center py-8">

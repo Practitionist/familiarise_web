@@ -134,6 +134,12 @@ export function AppointmentSheet({
   const liveOccurrences = vm.occurrences.filter((s) => !isDeadOccurrence(s));
   const hasConcreteSessions = liveOccurrences.some((s) => !s.isTentative);
   const allTentative = liveOccurrences.length > 0 && !hasConcreteSessions;
+  const sessionsTotal = vm.group?.total ?? 0;
+  // Sold sessions with no confirmed time; a finished booking owes none.
+  const withoutTime =
+    vm.bucket === "past" || vm.bucket === "cancelled"
+      ? 0
+      : sessionsTotal - liveOccurrences.filter((s) => !s.isTentative).length;
 
   return (
     <Sheet open onOpenChange={onOpenChange}>
@@ -223,7 +229,7 @@ export function AppointmentSheet({
                 <div className="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
                   <span>Progress</span>
                   <span className="font-medium text-foreground">
-                    {vm.group.completed} of {vm.group.total} sessions
+                    {vm.group.completed} of {vm.group.total} sessions done
                   </span>
                 </div>
                 <Progress
@@ -266,6 +272,14 @@ export function AppointmentSheet({
                       : undefined
                   }
                 />
+                {withoutTime > 0 && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {withoutTime} of {sessionsTotal} sessions{" "}
+                    {withoutTime === 1 ? "has" : "have"} no time yet.
+                    {adapter.role === "consultee" &&
+                      " Any that never get a time are refunded when the plan ends."}
+                  </p>
+                )}
               </div>
             )}
 

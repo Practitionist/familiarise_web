@@ -130,9 +130,11 @@ describe("the labels", () => {
 
   it("a whole class, and a plan with no scheduled count, read done over total", () => {
     expect(groupProgressLabel({ total: 36, completed: 4, scheduled: 36 })).toBe(
-      "4/36 sessions",
+      "4 of 36 sessions done",
     );
-    expect(groupProgressLabel({ total: 4, completed: 2 })).toBe("2/4 sessions");
+    expect(groupProgressLabel({ total: 4, completed: 2 })).toBe(
+      "2 of 4 sessions done",
+    );
     expect(hostClassCountLine({ total: 36, completed: 4, scheduled: 36 })).toBe(
       "36 of 36 sessions scheduled · 4 completed",
     );

@@ -20,6 +20,17 @@ describe("nextRequestHref", () => {
     ).toBe("/allocate/a");
   });
 
+  it("moves on to the row after the one on screen, and never back", () => {
+    const rows = [
+      row("a", "answer-today"),
+      row("b", "later"),
+      row("c", "later"),
+    ];
+    expect(nextRequestHref(rows, "a")).toBe("/allocate/b");
+    expect(nextRequestHref(rows, "b")).toBe("/allocate/c");
+    expect(nextRequestHref(rows, "c")).toBeNull();
+  });
+
   it("skips the booking on screen", () => {
     expect(
       nextRequestHref(

@@ -116,9 +116,10 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
   expect(await res.json()).toEqual({
     verdict: "tight",
     firstWeekPlaceable: 3,
+    tooLittleRoom: false,
     sessionsPerWeek: 3,
     notice:
-      "This expert currently has room for about 1 of 3 sessions a week. Sessions that can't be scheduled before the plan ends are refunded.",
+      "This expert has open time for 10 of the 12 sessions in the first 4 weeks of this plan. Sessions that never get a time are refunded when the plan ends.",
     fullyBooked: false,
     alreadyHeld: null,
     zone: "Asia/Kolkata",
@@ -134,6 +135,26 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
       countBookings: true,
       weeks: 4,
     }),
+  );
+});
+
+it("checks only the weeks a short plan runs", async () => {
+  const plan = await db.mentorshipPlan.findUnique();
+  db.mentorshipPlan.findUnique.mockResolvedValue({
+    ...plan,
+    durationInWeeks: 2,
+  });
+  (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+    verdict: "ok",
+    weeks: [week(3), week(3)],
+    longestWindowMinutes: 120,
+    bestWeekPublishedSessions: 3,
+    reasons: [],
+  });
+  await read();
+  expect(assessExpertFeasibility).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ weeks: 2 }),
   );
 });
 

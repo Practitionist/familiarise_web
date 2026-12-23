@@ -339,6 +339,12 @@ function formatAllowedRange(
   return `${at(allowedStart)} – ${until(allowedEnd)}`;
 }
 
+/** "5 of 6 placed", with the picks that are not saved yet named apart. */
+function placedValue(placed: number, total: number, picked: number): string {
+  const base = `${placed} of ${total} placed`;
+  return picked > 0 ? `${base} · ${picked} not saved yet` : base;
+}
+
 /**
  * The subscription footer reads the one entitlement counter: the cycle
  * heading while nothing is selected, then the selection against this cycle.
@@ -352,11 +358,11 @@ function cycleFooterText(
     return subscriptionCycleHeading(entitlement, { zone });
   }
   const { nextBatch } = entitlement.cycle;
-  const plan = `${entitlement.held + selectedSessions} of ${entitlement.total} scheduled`;
+  const plan = `not saved yet · ${entitlement.held} of ${entitlement.total} scheduled`;
   if (selectedSessions >= nextBatch) {
-    return `This cycle's ${sessionsPhrase(nextBatch)} picked · ${plan}`;
+    return `This cycle's ${sessionsPhrase(nextBatch)} picked, ${plan}`;
   }
-  return `${selectedSessions} of ${nextBatch} picked for this cycle · ${plan}`;
+  return `${selectedSessions} of ${nextBatch} picked for this cycle, ${plan}`;
 }
 
 function computeSubscriptionFooter(
@@ -2119,7 +2125,11 @@ export function UnifiedCalendar({
       ? [
           {
             label: "Plan total",
-            value: `${entitlement.held + pickedSessions} of ${entitlement.total} placed`,
+            value: placedValue(
+              entitlement.held,
+              entitlement.total,
+              pickedSessions,
+            ),
           },
         ]
       : []),
@@ -2127,7 +2137,11 @@ export function UnifiedCalendar({
       ? [
           {
             label: "Plan total",
-            value: `${classAdds.scheduled + pickedSessions} of ${classAdds.total} placed`,
+            value: placedValue(
+              classAdds.scheduled,
+              classAdds.total,
+              pickedSessions,
+            ),
           },
         ]
       : []),

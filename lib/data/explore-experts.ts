@@ -83,6 +83,7 @@ export const consultantListInclude = {
       title: true,
       pricePaise: true,
       durationInMonths: true,
+      durationInWeeks: true,
       sessionsPerWeek: true,
       emailSupport: true,
       totalSessions: true,

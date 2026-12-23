@@ -176,7 +176,7 @@ export function bestBlockForSingleSession(
   slotsPerCall: number,
   bookedSlots: Set<string>,
   now: Date,
-  sortedWeekly: ProjectableWeeklyRow[],
+  weeklyRows: ProjectableWeeklyRow[],
   customRows: ConsultantAllocationData["availabilityWindowsCustom"],
   schedulingTimezone?: string,
   preference?: AllocationPreference,
@@ -190,30 +190,20 @@ export function bestBlockForSingleSession(
   let bestScore = -1;
 
   const horizon = singleSessionHorizon(eventType, now);
-  /** Row spans in walk order: week-major weekly occurrences, or custom slices by start. */
+  /** Row spans in start order: weekly occurrences, or custom slices. */
   let rowStarts: Iterable<RowSpan>;
   if (consultant.scheduleType === ScheduleType.WEEKLY) {
-    // Week-major, row-minor: each row's next `maxWeeksToSearch` occurrences
-    // after now, projected per date so a DST change moves the instant, not the wall clock.
-    const weeklyStarts: RowSpan[] = [];
-    rowStarts = weeklyStarts;
-    const occurrencesByRow = sortedWeekly.map((slot) =>
-      // A row still running now keeps its remaining candidates (each one is
-      // skipped below if it starts before now), exactly as a custom row does.
-      weeklyRowIntervalsInRange(slot, now, horizon)
-        .filter((occurrence) => occurrence.end > now)
-        .slice(0, maxWeeksToSearch),
-    );
-    for (let week = 0; week < maxWeeksToSearch; week++) {
-      for (const occurrences of occurrencesByRow) {
-        const occurrence = occurrences[week];
-        if (!occurrence) continue;
-        weeklyStarts.push({
-          start: occurrence.start,
-          endMs: occurrence.end.getTime(),
-        });
-      }
-    }
+    // Each row's next `maxWeeksToSearch` occurrences in start order, projected per
+    // date so a DST change moves the instant, not the wall clock. A row still
+    // running now keeps its remaining candidates, exactly as a custom row does.
+    rowStarts = weeklyRows
+      .flatMap((slot) =>
+        weeklyRowIntervalsInRange(slot, now, horizon)
+          .filter((occurrence) => occurrence.end > now)
+          .slice(0, maxWeeksToSearch),
+      )
+      .map(({ start, end }) => ({ start, endMs: end.getTime() }))
+      .sort((a, b) => a.start.getTime() - b.start.getTime());
   } else {
     // Custom rows as scheduling-zone day slices in start order, inside the
     // same horizon as the weekly arm; sliced lazily, so a first fit stops it.

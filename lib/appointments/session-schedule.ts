@@ -11,6 +11,10 @@
 
 import { formatInTimeZone } from "date-fns-tz";
 
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
+import type { AppointmentVM } from "@/lib/appointments/view-model";
+import { dayStartInstant } from "@/lib/time/grid-zone";
+
 const DAY_MS = 86_400_000;
 
 export interface ScheduleSessionInput {
@@ -33,7 +37,7 @@ export interface ScheduleSession<T extends ScheduleSessionInput> {
 }
 
 export interface ScheduleWeek<T extends ScheduleSessionInput> {
-  /** 1-based, counted from the first session's local day. */
+  /** 1-based, counted from the plan's start, or from the first session's local day without one. */
   week: number;
   /** Local `yyyy-MM-dd` of the week's first and last day. */
   firstDay: string;
@@ -47,7 +51,7 @@ export interface ScheduleWeek<T extends ScheduleSessionInput> {
 
 export interface ScheduleModel<T extends ScheduleSessionInput> {
   sessions: ScheduleSession<T>[];
-  /** Weeks from the first to the last session, empty weeks included. */
+  /** Weeks up to the last session, empty weeks included. */
   weeks: ScheduleWeek<T>[];
   /** Session lengths differ, so each row names its own length. */
   mixedLengths: boolean;
@@ -68,6 +72,13 @@ function addDays(day: string, days: number): string {
     .slice(0, 10);
 }
 
+/** The first instant of a local `yyyy-MM-dd` in `zone`. */
+function dayStart(day: string, zone: string): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  // A local-noon date names the calendar day; dayStartInstant reads its fields.
+  return dayStartInstant(new Date(y, m - 1, d, 12), zone);
+}
+
 export function buildScheduleModel<T extends ScheduleSessionInput>(
   input: readonly T[],
   zone: string,
@@ -75,6 +86,8 @@ export function buildScheduleModel<T extends ScheduleSessionInput>(
     sessionsPerWeek?: number | null;
     /** Whether a session counts toward its week; all do when omitted. */
     counts?: (session: T) => boolean;
+    /** A mentorship's fixed weeks: cut from the plan's start in the plan's own zone. */
+    planWeeks?: { startsAt: Date; zone: string } | null;
   } = {},
 ): ScheduleModel<T> {
   const sorted = [...input].sort(
@@ -98,21 +111,45 @@ export function buildScheduleModel<T extends ScheduleSessionInput>(
 
   const weeks: ScheduleWeek<T>[] = [];
   if (sessions.length > 0) {
-    const first = sessions[0].localDay;
-    const lastWeek =
-      Math.floor(dayDiff(first, sessions.at(-1)!.localDay) / 7) + 1;
+    const plan = opts.planWeeks;
+    const first = plan
+      ? formatInTimeZone(plan.startsAt, plan.zone, "yyyy-MM-dd")
+      : sessions[0].localDay;
+    const weekIndexOf = (s: ScheduleSession<T>) => {
+      const day = plan
+        ? formatInTimeZone(s.session.startsAt, plan.zone, "yyyy-MM-dd")
+        : s.localDay;
+      return Math.max(0, Math.floor(dayDiff(first, day) / 7));
+    };
+    // The viewer's dates of the week's first and last instant, so a range
+    // always covers the days printed on its rows.
+    const rangeOf = (from: string) =>
+      plan
+        ? {
+            firstDay: formatInTimeZone(
+              dayStart(from, plan.zone),
+              zone,
+              "yyyy-MM-dd",
+            ),
+            lastDay: formatInTimeZone(
+              new Date(dayStart(addDays(from, 7), plan.zone).getTime() - 1),
+              zone,
+              "yyyy-MM-dd",
+            ),
+          }
+        : { firstDay: from, lastDay: addDays(from, 6) };
+    const lastWeek = weekIndexOf(sessions[sessions.length - 1]) + 1;
     for (let w = 1; w <= lastWeek; w++) {
       weeks.push({
         week: w,
-        firstDay: addDays(first, (w - 1) * 7),
-        lastDay: addDays(first, (w - 1) * 7 + 6),
+        ...rangeOf(addDays(first, (w - 1) * 7)),
         sessions: [],
         counted: 0,
         short: false,
       });
     }
     for (const s of sessions) {
-      const week = weeks[Math.floor(dayDiff(first, s.localDay) / 7)];
+      const week = weeks[weekIndexOf(s)];
       week.sessions.push(s);
       if (!opts.counts || opts.counts(s.session)) week.counted += 1;
     }
@@ -128,6 +165,25 @@ export function buildScheduleModel<T extends ScheduleSessionInput>(
     mixedLengths: new Set(sessions.map((s) => s.minutes)).size > 1,
     multiWeek: weeks.filter((w) => w.sessions.length > 0).length > 1,
   };
+}
+
+/** Confirmed sessions, across all bookings, that start in the next 7 days or began within the last hour. */
+export function sessionsInNextWeek(
+  vms: readonly Pick<AppointmentVM, "bucket" | "occurrences">[],
+  now: Date,
+): number {
+  const from = now.getTime() - 60 * 60 * 1000;
+  const to = now.getTime() + 7 * DAY_MS;
+  return vms
+    .filter((vm) => vm.bucket !== "cancelled")
+    .flatMap((vm) => vm.occurrences)
+    .filter(
+      (o) =>
+        !o.isTentative &&
+        !isDeadOccurrence(o) &&
+        o.startsAt.getTime() >= from &&
+        o.startsAt.getTime() <= to,
+    ).length;
 }
 
 /** "16–22 Nov", or "28 Nov – 4 Dec" across a month end. */

@@ -1,30 +1,9 @@
-// Projects weekly and custom availability rows onto the days the search walks.
+// Projects custom availability rows onto the days the search walks.
 
-import { weeklyRowIntervalsInRange } from "@/utils/schedule/weekly-projection";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { dayStartInstant } from "@/lib/time/grid-zone";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
-import {
-  type ProjectableWeeklyRow,
-  type RowSpan,
-  DAY_MS,
-} from "@/lib/booking/allocation/search/constants";
-
-/** Weekly rows ordered by their next occurrence after `now`; rows with none sort last. */
-export function sortWeeklyByNextOccurrence(
-  rows: ProjectableWeeklyRow[],
-  now: Date,
-): ProjectableWeeklyRow[] {
-  const horizon = new Date(now.getTime() + 15 * DAY_MS);
-  const nextStart = (row: ProjectableWeeklyRow) =>
-    weeklyRowIntervalsInRange(row, now, horizon)
-      .find((occurrence) => occurrence.start > now)
-      ?.start.getTime() ?? Number.POSITIVE_INFINITY;
-  return rows
-    .map((row) => ({ row, next: nextStart(row) }))
-    .sort((a, b) => a.next - b.next)
-    .map(({ row }) => row);
-}
+import type { RowSpan } from "@/lib/booking/allocation/search/constants";
 
 const onLattice = (ms: number) =>
   Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS;

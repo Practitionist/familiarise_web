@@ -25,6 +25,7 @@ import type {
   AppointmentBucket,
   AppointmentVM,
 } from "@/lib/appointments/view-model";
+import { sessionsInNextWeek } from "@/lib/appointments/session-schedule";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
 import { replaceUrl } from "@/lib/navigation/history";
@@ -399,18 +400,13 @@ export function AppointmentsShell({
     setTab("needsAction");
   }, [setTab, setView]);
   const stats: HeroStat[] = useMemo(() => {
-    const weekEnd = Date.now() + 7 * 86_400_000;
-    const thisWeek = vms.filter(
-      (vm) =>
-        vm.bucket !== "cancelled" &&
-        vm.bucket !== "past" &&
-        vm.nextAt !== null &&
-        vm.nextAt.getTime() <= weekEnd &&
-        vm.nextAt.getTime() >= Date.now() - 60 * 60 * 1000,
-    ).length;
+    const nextWeek = sessionsInNextWeek(vms, new Date());
     const needsAction = vms.filter((vm) => vm.bucket === "needsAction").length;
     return [
-      { value: thisWeek, label: "sessions this week" },
+      {
+        value: nextWeek,
+        label: `${nextWeek === 1 ? "session" : "sessions"} in the next 7 days`,
+      },
       {
         value: needsAction,
         label: "need action",

@@ -550,3 +550,75 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
     }
   });
 });
+
+describe("findAvailableSlots — the time of the press does not change the plan", () => {
+  afterEach(() => jest.setSystemTime(new Date("2026-08-05T12:00:00Z")));
+  const period = (from: string, days: number): EventConfig => ({
+    sessionsPerWeek: 1,
+    sessionDurationInHours: 1,
+    schedulingPeriodStartsAt: new Date(from),
+    schedulingPeriodEndsAt: new Date(Date.parse(from) + days * 86_400_000),
+    schedulingTimezone: IST,
+  });
+
+  it("uses the rest of a window that opened before midnight UTC", async () => {
+    // Wed 04:30 to 09:30 in India is Tue 23:00 to Wed 04:00 UTC; pressed on Wed at 00:30 UTC.
+    jest.setSystemTime(new Date("2026-08-05T00:30:00Z"));
+    const slots = await findAvailableSlots(
+      dbOccupying([]),
+      weeklyConsultant([
+        { day: "WEDNESDAY", startUtc: 23 * 60, endUtc: 4 * 60 },
+      ]),
+      2,
+      2,
+      "subscription",
+      period("2026-08-05T00:30:00Z", 1),
+    );
+    expect(slots).toHaveLength(2);
+    expect(slots[0].toISOString().slice(0, 10)).toBe("2026-08-05");
+    expect(slots[0].getTime()).toBeLessThan(Date.parse("2026-08-05T04:00:00Z"));
+  });
+
+  // Tuesday 04:00-06:00 and 14:00-16:00 UTC, given out of order.
+  const twice = weeklyConsultant([
+    { day: "TUESDAY", startUtc: 14 * 60, endUtc: 16 * 60 },
+    { day: "TUESDAY", startUtc: 4 * 60, endUtc: 6 * 60 },
+  ]);
+
+  it.each(["2026-08-10T06:30:00Z", "2026-08-11T06:30:00Z"])(
+    "places a class in each later day's earliest window when pressed at %s",
+    async (pressedAt) => {
+      jest.setSystemTime(new Date(pressedAt));
+      const slots = await findAvailableSlots(
+        dbOccupying([]),
+        twice,
+        4,
+        2,
+        "class",
+        period("2026-08-12T00:00:00Z", 14),
+      );
+      expect(slots.map((s) => s.toISOString())).toEqual([
+        "2026-08-18T04:00:00.000Z",
+        "2026-08-18T04:30:00.000Z",
+        "2026-08-25T04:00:00.000Z",
+        "2026-08-25T04:30:00.000Z",
+      ]);
+    },
+  );
+
+  it("offers a consultation the rest of today's open window", async () => {
+    jest.setSystemTime(new Date("2026-08-11T05:10:00Z"));
+    const slots = await findAvailableSlots(
+      dbOccupying([]),
+      weeklyConsultant([
+        { day: "TUESDAY", startUtc: 210, endUtc: 690 },
+        { day: "WEDNESDAY", startUtc: 210, endUtc: 690 },
+      ]),
+      2,
+      2,
+      "consultation",
+      { durationInHours: 1, schedulingTimezone: IST },
+    );
+    expect(slots[0].toISOString()).toBe("2026-08-11T05:30:00.000Z");
+  });
+});

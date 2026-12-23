@@ -65,7 +65,7 @@ describe("autoScheduleOutcome", () => {
 
   it("a run that placed sessions keeps the placed and the partial wording", () => {
     expect(autoScheduleOutcome("class", {}).description).toBe(
-      "All sessions were placed automatically.",
+      "The sessions were placed automatically. Open the booking to see their times.",
     );
     expect(
       autoScheduleOutcome("class", {
