@@ -401,7 +401,7 @@ export function firstWeekPlaceable(report: FeasibilityReport): number {
 
 /** The sessions the assessed weeks owe a buyer, and how many of them have open time. */
 export function planRoom(
-  report: FeasibilityReport,
+  report: Pick<FeasibilityReport, "weeks">,
   sessionsPerWeek: number,
 ): { fits: number; needed: number } {
   return {
@@ -410,12 +410,16 @@ export function planRoom(
   };
 }
 
-/** Most of the plan has no open time, so checkout does not sell it. */
+/**
+ * Most of the plan has no open time, so checkout does not sell it. A week with
+ * no published hours is left out: an expert on custom dates opens it later.
+ */
 export function mostSessionsDontFit(
   report: FeasibilityReport,
   sessionsPerWeek: number,
 ): boolean {
-  const { fits, needed } = planRoom(report, sessionsPerWeek);
+  const opened = report.weeks.filter((week) => week.publishedCapacity > 0);
+  const { fits, needed } = planRoom({ weeks: opened }, sessionsPerWeek);
   return fits * 2 < needed;
 }
 

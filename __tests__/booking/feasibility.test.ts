@@ -195,6 +195,16 @@ describe("assessFeasibility", () => {
     expect(mostSessionsDontFit(placing(5, 4), 5)).toBe(false);
   });
 
+  it("does not hold a week the expert has not opened yet against the plan", () => {
+    const report = assessFeasibility({
+      ...base,
+      weeks: 4,
+      windows: eveningWindows([0, 2, 4], 1),
+    });
+    expect(report.weeks.map((w) => w.placeable)).toEqual([3, 0, 0, 0]);
+    expect(mostSessionsDontFit(report, 3)).toBe(false);
+  });
+
   it("skips time before the lead-time floor", () => {
     // It is Monday 19:30 IST: Monday's 18:00 and 19:00 starts have passed.
     const report = assessFeasibility({

@@ -275,6 +275,7 @@ export function ExpertPricing({
                 consultantDetails={consultantDetails}
                 handleSubscriptionBooking={handleSubscriptionBooking}
                 timezone={displayZone.zone}
+                planZone={resolveSchedulingTimezone(userDetails.timezone)}
                 autoOpenTrial={autoOpenTrial}
               />
             </TabsContent>

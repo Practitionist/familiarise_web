@@ -67,7 +67,7 @@ function panel(plans: ReturnType<typeof plan>[]) {
   } as unknown as ConsultantDetailData;
   return render(
     <ExpertPricing
-      userDetails={{ image: null }}
+      userDetails={{ image: null, timezone: "Asia/Kolkata" }}
       consultantDetails={details}
       handleConsultationBooking={vi.fn()}
       handleSubscriptionBooking={vi.fn(async () => undefined)}
