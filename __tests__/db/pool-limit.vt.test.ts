@@ -26,11 +26,14 @@ function limitUnder(
 ): number {
   const next: NodeJS.ProcessEnv = { ...process.env };
   for (const key of HOST_KEYS) delete next[key];
-  jest.replaceProperty(process, "env", { ...next, ...env, NODE_ENV: nodeEnv });
+  process.env = { ...next, ...env, NODE_ENV: nodeEnv };
   return poolLimit();
 }
 
+const realEnv = process.env;
+
 afterEach(() => {
+  process.env = realEnv;
   vi.restoreAllMocks();
 });
 

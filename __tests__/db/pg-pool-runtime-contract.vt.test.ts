@@ -14,14 +14,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Pool, PoolOptions } from "pg";
 
 const mockAttach = vi.hoisted(() => vi.fn());
-vi.mock(
-  "@vercel/functions/db-connections",
-  () => ({ attachDatabasePool: (pool: unknown) => mockAttach(pool) }),
-  { virtual: true },
-);
+vi.mock("@vercel/functions/db-connections", () => ({
+  attachDatabasePool: (pool: unknown) => mockAttach(pool),
+}));
 const mockAdapterArg = vi.hoisted(() => vi.fn());
 vi.mock("@prisma/adapter-pg", () => ({
-  PrismaPg: vi.fn().mockImplementation((pool: unknown) => {
+  PrismaPg: vi.fn().mockImplementation(function (pool: unknown) {
     mockAdapterArg(pool);
     return {};
   }),
@@ -60,7 +58,10 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
+const realEnv = process.env;
+
 afterEach(() => {
+  process.env = realEnv;
   vi.restoreAllMocks();
 });
 
@@ -71,11 +72,7 @@ async function boot(
 ): Promise<Boot> {
   const next: NodeJS.ProcessEnv = { ...process.env };
   for (const key of HOST_KEYS) delete next[key];
-  jest.replaceProperty(process, "env", {
-    ...next,
-    ...env,
-    NODE_ENV: nodeEnv,
-  });
+  process.env = { ...next, ...env, NODE_ENV: nodeEnv };
   mockAttach.mockClear();
   mockAdapterArg.mockClear();
   // The registry is fresh, so the Pool class is read from the same one lib/prisma.ts loads.
