@@ -15,7 +15,7 @@ def title(test):
     # Innermost braces first, so that two objects in one title do not swallow the words between them.
     for _ in range(20):
         text = re.sub(r"\{[^{}]*\}", "\0", text)
-    text = text.replace("\0", "{...}")
+    text = re.sub(r"\[ | \]", lambda space: space.group().strip(), text.replace("\0", "{...}"))
     text = re.sub(r"\n +at [^\n]*:\d+:\d+\)?", "", text)
     text = re.sub(r"\[\w*Error: [^\]]*\](?: \{\.\.\.\})?", "{...}", text).replace(" {...} to ", " to ")
     return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3} \w{3} \d\d \d{4} [\d:]+ GMT\+0000 \([^)]*\)", "<date>", text)

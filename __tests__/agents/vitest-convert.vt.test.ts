@@ -51,7 +51,7 @@ it("leaves a jest call Vitest lacks, and lists the lines that still name the old
 it("writes async after export when a helper has to become async", () => {
   write(
     "__tests__/fixtures/modules.ts",
-    'export function prismaModule() {\n  return jest.requireActual("./projection");\n}\n',
+    'export function prismaModule(): object {\n  return jest.requireActual("./projection");\n}\n',
   );
   write(
     "__tests__/lib/uses.test.ts",
@@ -72,7 +72,7 @@ it("writes async after export when a helper has to become async", () => {
       path.join(repo, "__tests__/fixtures/modules.vt.ts"),
       "utf8",
     ),
-  ).toContain("export async function prismaModule()");
+  ).toContain("export async function prismaModule(): Promise<object>");
 });
 
 it("keeps the types a test gave its mocks", () => {

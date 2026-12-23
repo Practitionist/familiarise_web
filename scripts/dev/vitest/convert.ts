@@ -44,6 +44,20 @@ const asyncAt = (fn: ts.Node, source: ts.SourceFile) => {
   return last ? last.end + 1 : fn.getStart(source);
 };
 
+/** What makes a function async: the keyword, and `Promise` around a declared return type. */
+function asyncEdits(fn: ts.Node, source: ts.SourceFile) {
+  const at = asyncAt(fn, source);
+  const edits: Edit[] = [{ start: at, end: at, text: "async " }];
+  const result = ts.isFunctionLike(fn) ? fn.type : undefined;
+  if (result && !/^Promise\b/.test(result.getText(source)))
+    edits.push({
+      start: result.getStart(source),
+      end: result.end,
+      text: `Promise<${result.getText(source)}>`,
+    });
+  return edits;
+}
+
 const parse = (file: string, text: string) =>
   ts.createSourceFile(
     file,
@@ -129,11 +143,7 @@ function requires(file: string, input: string, report: Report) {
         if (!callback) {
           report.warnings.push(`await in a helper function: ${spec}`);
         }
-        edits.push({
-          start: asyncAt(fn, source),
-          end: asyncAt(fn, source),
-          text: "async ",
-        });
+        edits.push(...asyncEdits(fn, source));
         report.rules["made-async"] = (report.rules["made-async"] ?? 0) + 1;
       }
     }
@@ -196,7 +206,7 @@ function rename(file: string, input: string, report: Report) {
         ) {
           const at = asyncAt(fn, source);
           if (!edits.some((e) => e.start === at))
-            edits.push({ start: at, end: at, text: "async " });
+            edits.push(...asyncEdits(fn, source));
           if (!(
             ts.isCallExpression(fn.parent) && !ts.isFunctionDeclaration(fn)
           )) {
