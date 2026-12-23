@@ -128,7 +128,6 @@ vi.mock("../../lib/prisma", async () => {
   };
 });
 
-import prisma from "@/lib/prisma";
 import { resolveEffectiveRateCard } from "@/lib/api/organizations/rate-card";
 import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-service";
 

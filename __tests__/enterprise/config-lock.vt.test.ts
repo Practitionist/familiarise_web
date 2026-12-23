@@ -64,7 +64,9 @@ describe("program lock precedence (#779)", () => {
   const isLocked = (
     configLockedAt: Date | null,
     signals: Parameters<typeof isProgramMoneyConfigLocked>[0],
-  ): boolean => configLockedAt != null || isProgramMoneyConfigLocked(signals);
+  ): boolean =>
+    (configLockedAt !== null && configLockedAt !== undefined) ||
+    isProgramMoneyConfigLocked(signals);
 
   const NO_SIGNALS = {
     assignmentCount: 0,

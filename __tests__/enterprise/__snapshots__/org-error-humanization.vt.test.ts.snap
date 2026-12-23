@@ -1,6 +1,6 @@
-// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`humanizeOrgError snapshot of the full mapping table 1`] = `
+exports[`humanizeOrgError > snapshot of the full mapping table 1`] = `
 {
   "ADDRESS_INCOMPLETE": "Enter address line 1, the city and the country.",
   "DOMAIN_NOT_OWNED": "Your organisation hasn't added this email domain yet. Add it under Settings → SSO → Domains and verify it before setting up a sign-in provider.",

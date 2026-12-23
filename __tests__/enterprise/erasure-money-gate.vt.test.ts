@@ -3,12 +3,8 @@
  */
 
 /**
- * #1598 P4-P0-05 / #1584 P1-ER01 — the erasure process route ran `scrubUser`
- * with no money-in-flight check, and the scrub left the consultee's own free
- * text (profile goals, trial notes, consultation request notes) intact. The
- * route now refuses with ERASURE_BLOCKED_MONEY_IN_FLIGHT while a payout, an
- * unpaid earning, a sole-owner invoice or a live dispute exists, and the scrub
- * nulls the consultee text inside its transaction.
+ * The erasure route refuses with ERASURE_BLOCKED_MONEY_IN_FLIGHT while a payout, an unpaid earning, a
+ * sole-owner invoice or a live dispute exists; the scrub nulls the learner's own text in its transaction.
  */
 
 // Digital product erasure has its own suite; these scrubs own no products.
@@ -186,7 +182,7 @@ vi.mock("../../lib/prisma", () => ({
       findMany: vi.fn(async () => []),
       count: vi.fn(async () => 0),
     },
-    // #1771 row 5 — the scrub reads payout accounts to off-board RazorpayX.
+    // The scrub reads payout accounts to off-board RazorpayX.
     payoutAccount: { findMany: vi.fn(async () => []) },
     expertPayout: { count: vi.fn(async () => counts.consultantPayout) },
     expertEarnings: {
@@ -214,7 +210,6 @@ vi.mock("../../lib/digital-products/erasure", () => ({
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/admin/erasure-requests/[id]/process/route";
-import { supportScrubModels } from "../fixtures/support-erasure-models.vt";
 
 function post() {
   return POST(

@@ -99,7 +99,6 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: vi.fn().mockResolvedValue(null),
 }));
 
-import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 
 const ORG_A = vi.hoisted(() => "org-A");
