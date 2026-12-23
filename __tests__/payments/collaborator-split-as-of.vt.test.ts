@@ -64,6 +64,10 @@ vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
 vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: vi.fn(),
 }));
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import prisma from "@/lib/prisma";

@@ -102,6 +102,10 @@ let capturedConsultantEarnings: CapturedConsultantCreate[] = vi.hoisted(
 );
 let p2002Targets: Set<string> = vi.hoisted(() => new Set());
 
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
 // Mock prisma — must respond to $transaction with a tx object whose
 // methods proxy to the mock store.
 vi.mock("../../lib/prisma", async () => {
