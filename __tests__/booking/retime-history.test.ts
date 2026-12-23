@@ -138,7 +138,11 @@ function fakeTx(rows: Row[]) {
         schedulingTimezone: "Asia/Kolkata",
       })),
     },
-    appointmentParticipant: { findMany: jest.fn(async () => []) },
+    // Nobody holds a paid seat, so the move limit does not apply.
+    appointmentParticipant: {
+      findMany: jest.fn(async () => []),
+      count: jest.fn(async () => 0),
+    },
     appointmentOccurrence: {
       findMany: jest.fn(async ({ where }: { where: RowWhere }) =>
         matching(where).map((row) => ({ ...row })),
