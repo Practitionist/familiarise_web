@@ -71,7 +71,12 @@ vi.mock("../../lib/prisma", () => {
           : model,
     },
   );
-  return { __esModule: true, default: db };
+  return {
+    ALLOCATION_TX_TIMEOUT_MS: undefined,
+    ALLOCATION_TX_MAX_WAIT_MS: undefined,
+    __esModule: true,
+    default: db,
+  };
 });
 vi.mock("../../lib/trials/pricing-config", () => ({
   PRICING_CONFIG_ID: "singleton",
@@ -112,6 +117,8 @@ vi.mock("../../lib/data/booking-history", () => ({
   }),
 }));
 vi.mock("../../lib/rate-limit", () => ({
+  moneyOpsLimiter: undefined,
+  gstRegisterDownloadLimiter: undefined,
   applyRateLimit: async () => null,
   participantReadLimiter: {},
 }));

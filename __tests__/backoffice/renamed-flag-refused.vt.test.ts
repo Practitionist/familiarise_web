@@ -26,8 +26,14 @@ vi.mock("@/lib/auth-helpers", () => ({
 vi.mock("@/lib/observability/report", () => ({
   reportSentryError: vi.fn(),
 }));
-vi.mock("@/lib/support/case-doors", () => ({}));
-vi.mock("@/lib/support/refund-door", () => ({}));
+vi.mock("@/lib/support/case-doors", () => ({
+  releaseSupportHoldDoor: undefined,
+  applySupportHoldDoor: undefined,
+  voidSupportRecommendationDoor: undefined,
+}));
+vi.mock("@/lib/support/refund-door", () => ({
+  reviewSupportRefundDoor: undefined,
+}));
 vi.mock("@/lib/support/case-actions", async () => ({
   ...(await vi.importActual<typeof import("@/lib/support/case-actions")>(
     "@/lib/support/case-actions",
