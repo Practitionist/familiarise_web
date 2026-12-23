@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { ArticleMeta } from "@/components/blog/ArticleMeta";
 import { BlogSidebar } from "@/components/blog/BlogSidebar";
+import { HEADING_OFFSET_CLASS } from "@/components/blog/article-classes";
 import { Badge } from "@/components/ui/badge";
 import { categoryTree, placeOf } from "@/lib/blog/categories";
 import type { Article } from "@/lib/blog/loader";
@@ -67,7 +68,7 @@ export function BlogHome({
               <section
                 key={category.id}
                 id={category.id}
-                className="mt-12 scroll-mt-24"
+                className={`mt-12 ${HEADING_OFFSET_CLASS}`}
               >
                 <h2 className="text-fluid-2xl font-semibold tracking-tight">
                   {category.title}
@@ -81,7 +82,7 @@ export function BlogHome({
                       <li
                         key={article.slug}
                         id={index === 0 ? subcategory.id : undefined}
-                        className="scroll-mt-24"
+                        className={HEADING_OFFSET_CLASS}
                       >
                         <ArticleCard article={article} />
                       </li>
