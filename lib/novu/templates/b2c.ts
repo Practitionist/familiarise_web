@@ -20,12 +20,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_BOOKED,
     name: "Appointment booked",
     description:
-      "Both parties, once a booking is confirmed; `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a subscription is bought before any session.",
+      "Both parties, once a booking is confirmed; `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
-        "{% if payload.subscribed %}New subscriber{% else %}Booking confirmed{% endif %}",
-      body: "{% if payload.subscribed %}{{payload.consulteeName}} subscribed to {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
+        "{% if payload.subscribed %}New mentorship{% else %}Booking confirmed{% endif %}",
+      body: "{% if payload.subscribed %}{{payload.consulteeName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -425,33 +425,33 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
 
-  // ── Subscriptions & trials ──────────────────────────────────────────────
+  // ── Mentorships & trials ──────────────────────────────────────────────
   {
     workflowId: W.SUBSCRIPTION_STARTED,
-    name: "Subscription started",
-    description: "The consultee, once the subscription is approved and paid.",
+    name: "Mentorship started",
+    description: "The consultee, once the mentorship is approved and paid.",
     category: "MENTORSHIPS",
     inApp: {
-      subject: "Subscription active",
-      body: "Your subscription to {{payload.planTitle}} with {{payload.consultantName}} is now active.",
+      subject: "Mentorship active",
+      body: "Your mentorship {{payload.planTitle}} with {{payload.consultantName}} is now active.",
       redirect: "dashboardUrl",
     },
   },
   {
     workflowId: W.SUBSCRIPTION_CANCELLED,
-    name: "Subscription cancelled",
+    name: "Mentorship cancelled",
     description: "Both parties.",
     category: "MENTORSHIPS",
     inApp: {
-      subject: "Subscription cancelled",
-      body: "The subscription to {{payload.planTitle}} has been cancelled.",
+      subject: "Mentorship cancelled",
+      body: "The mentorship {{payload.planTitle}} has been cancelled.",
       redirect: "dashboardUrl",
     },
   },
   {
     // The event is the plan's next batch becoming bookable, not a renewal charge; it claims no session was delivered.
     workflowId: W.SUBSCRIPTION_RENEWED,
-    name: "Subscription cycle done",
+    name: "Mentorship cycle done",
     description:
       "The consultee, when the verdict on a plan's last scheduled session leaves a next batch to book.",
     category: "MENTORSHIPS",

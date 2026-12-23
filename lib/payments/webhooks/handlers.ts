@@ -3187,7 +3187,7 @@ async function loadStartedBeforePaymentNotice(
     consulteeName: consultee.name ?? "Consultee",
     consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
-      plan?.title ?? (row.consultation ? "Consultation" : "Subscription"),
+      plan?.title ?? (row.consultation ? "Consultation" : "Mentorship"),
     appointmentType: row.consultation ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.occurrences[0]?.startsAt ?? null,
     reason: STARTED_BEFORE_PAYMENT_REASON,

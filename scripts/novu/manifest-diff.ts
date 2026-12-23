@@ -101,7 +101,7 @@ export function describeChanges(base: Manifest, head: Manifest): string[] {
   }
   for (const id of Object.keys(base.families)) {
     if (!head.families[id]) {
-      lines.push(`removed from the code, left live by the sync: ${id}`);
+      lines.push(`removed from the code (the keyed plan says its fate): ${id}`);
     }
   }
   const known = new Set(base.events);

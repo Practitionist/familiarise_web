@@ -59,7 +59,7 @@ export * from "./senders/sso";
 export { absolute, stageSpecGuarded, type StagingTx } from "./senders/shared";
 
 type AppointmentType =
-  "consultation" | "subscription" | "webinar" | "class" | "trial";
+  "consultation" | "mentorship" | "webinar" | "class" | "trial";
 
 export type SendOptions = Partial<DeliverOptions>;
 

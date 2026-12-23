@@ -395,8 +395,8 @@ function prepareSlotReminder(
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
   } else if (apt.mentorship) {
-    appointmentType = "subscription";
-    planTitle = apt.mentorship.mentorshipPlan?.title ?? "Subscription";
+    appointmentType = "mentorship";
+    planTitle = apt.mentorship.mentorshipPlan?.title ?? "Mentorship";
     consultantName =
       apt.mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant";
     consulteeName = apt.mentorship.requestedBy?.user?.name ?? "Consultee";

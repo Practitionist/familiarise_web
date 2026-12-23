@@ -57,10 +57,10 @@ describe("the lowercase subscription label and the MENTORSHIP enum value", () =>
       null,
     );
     expect(planTypeLabel(item.planType)).toBe("Subscription");
-    expect(appointmentTypeLabel("MENTORSHIP")).toBe("subscription session");
+    expect(appointmentTypeLabel("MENTORSHIP")).toBe("mentorship session");
   });
 
-  it("the payment-success email keeps the subscription type for a mentorship", async () => {
+  it("the payment-success email says mentorship, not the parse fallback", async () => {
     const { preparePaymentSuccessEmail } =
       await import("@/lib/payments/webhooks/staged-emails");
     const payment = {
@@ -75,7 +75,7 @@ describe("the lowercase subscription label and the MENTORSHIP enum value", () =>
       AppointmentsType.MENTORSHIP,
     );
     expect(renderPaymentSuccessEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ appointmentType: "subscription" }),
+      expect.objectContaining({ appointmentType: "mentorship" }),
     );
   });
 });
