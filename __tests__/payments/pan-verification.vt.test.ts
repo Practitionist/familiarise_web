@@ -7,6 +7,7 @@
  * entering a PAN must state that name, and a new PAN or a different name resets the check.
  */
 
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformRole } from "@prisma/client";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
@@ -19,7 +20,7 @@ vi.mock("../../lib/auth-helpers", async () => {
   const { NextResponse } =
     await vi.importActual<typeof import("next/server")>("next/server");
   return {
-    requireBackofficeSurface: async (surface: string) =>
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(role.current, surface)
         ? {
             session: {

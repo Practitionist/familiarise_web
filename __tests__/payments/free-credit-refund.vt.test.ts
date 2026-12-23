@@ -706,7 +706,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       ([arg]: [{ data?: { clawbackAmountPaise?: unknown } }]) =>
         !!arg.data?.clawbackAmountPaise,
     );
-    expect(clawback?.[0].data.clawbackAmountPaise).toEqual({
+    expect(clawback?.[0].data?.clawbackAmountPaise).toEqual({
       increment: 20_000,
     });
     expect(tx.orgAuditLog.create).toHaveBeenCalledWith(
@@ -728,10 +728,11 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
     // #1582 C-P1-02c — the counter and the clawback journal are one write:
     // exactly one balanced `clawback:<refund>:<payout>:<share>` posting in the tx.
     const clawbackPosts = (
-      mockPostLedgerTxn.mock.calls as [unknown, { idempotencyKey: string }][]
-    ).filter(([, arg]: [unknown, { idempotencyKey: string }]) =>
-      arg.idempotencyKey.startsWith("clawback:"),
-    );
+      mockPostLedgerTxn.mock.calls as [
+        unknown,
+        { idempotencyKey: string; postings: Parameters<typeof sum>[0] },
+      ][]
+    ).filter(([, arg]) => arg.idempotencyKey.startsWith("clawback:"));
     expect(clawbackPosts).toHaveLength(1);
     expect(clawbackPosts[0][1].idempotencyKey).toBe(
       "clawback:refund-row-1:opayout-7:oe-1",

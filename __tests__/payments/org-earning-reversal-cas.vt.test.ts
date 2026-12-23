@@ -767,7 +767,7 @@ describe("free_ credits rail — the org clawback reads the APPLIED amount", () 
       ([arg]: [{ data?: { clawbackAmountPaise?: number } }]) =>
         !!arg?.data?.clawbackAmountPaise,
     );
-    expect(clawback?.[0].data.clawbackAmountPaise).toEqual({
+    expect(clawback?.[0].data?.clawbackAmountPaise).toEqual({
       increment: 20_000,
     });
     // …and so did the audit row and the clawback journal, exactly once.
