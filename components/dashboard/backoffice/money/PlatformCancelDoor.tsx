@@ -20,6 +20,7 @@ import {
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   outageRefundLine,
+  refundTermsNote,
   supportDecidedSeatsLine,
 } from "@/lib/appointments/payment-display";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
@@ -63,7 +64,7 @@ function RefundLine({
       Refunds <span className="font-medium tabular-nums">{amount}</span>
       {quote.wholeEvent
         ? ` across ${quote.attendeeCount ?? 0} paid attendees.`
-        : ` (${quote.refundPct}%).${outageRefundLine(quote)}`}
+        : `${refundTermsNote(quote)}${outageRefundLine(quote)}`}
       {quote.creditRestoresInFull ? " The credits come back in full." : ""}
       {quote.wholeEvent && (quote.supportSeatCount ?? 0) > 0
         ? ` ${supportDecidedSeatsLine(quote.supportSeatCount ?? 0, quote.attendeeCount ?? 0)}`

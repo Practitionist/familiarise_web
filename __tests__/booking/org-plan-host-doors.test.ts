@@ -72,6 +72,13 @@ const seatQuote = jest.fn(async (..._args: unknown[]) => ({ seat: true }));
 jest.mock("../../lib/booking/seat-leave", () => ({
   quoteSeatLeave: (...a: unknown[]) => seatQuote(...a),
 }));
+jest.mock("../../lib/booking/class-session-move", () => ({
+  moveClassSessions: (...a: unknown[]) => hosted(...a),
+}));
+jest.mock("../../lib/booking/class-extra-session", () => ({
+  addClassExtraSession: (...a: unknown[]) => hosted(...a),
+  cancelClassExtraSession: (...a: unknown[]) => hosted(...a),
+}));
 jest.mock("../../lib/booking/class-retime", () => ({
   retimeClassSeries: (...a: unknown[]) => hosted(...a),
 }));
@@ -87,6 +94,9 @@ jest.mock("../../lib/booking/class-sessions", () => ({
 
 import { NextRequest } from "next/server";
 import { POST as retimeWebinar } from "@/app/api/appointments/[appointmentId]/retime/route";
+import { POST as moveSessions } from "@/app/api/appointments/[appointmentId]/move-sessions/route";
+import { POST as addExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/route";
+import { POST as cancelExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/[extraId]/cancel/route";
 import { POST as retimeSeries } from "@/app/api/appointments/[appointmentId]/retime-series/route";
 import { POST as cancelSession } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/cancel/route";
 import { POST as makeUp } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/make-up/route";
@@ -94,7 +104,11 @@ import { GET as cancelPreview } from "@/app/api/appointments/[appointmentId]/can
 
 const START = "2027-01-12T10:00:00.000Z";
 const context = {
-  params: Promise.resolve({ appointmentId: "apt-1", occurrenceId: "occ-1" }),
+  params: Promise.resolve({
+    appointmentId: "apt-1",
+    occurrenceId: "occ-1",
+    extraId: "0199d3a4-5b6c-7d8e-9f10-a1b2c3d4e5f6",
+  }),
 };
 const post = (body: unknown) =>
   new NextRequest("http://localhost/api/appointments/apt-1", {
@@ -112,6 +126,32 @@ const DOORS = [
   {
     door: "class series re-time",
     call: () => retimeSeries(post({ starts: [START] }), context),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class session move",
+    call: () =>
+      moveSessions(
+        post({
+          moves: [
+            {
+              occurrenceId: "0199d3a4-5b6c-7d8e-9f10-a1b2c3d4e5f6",
+              startsAt: START,
+            },
+          ],
+        }),
+        context,
+      ),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class extra session",
+    call: () => addExtra(post({ startsAt: START, minutes: 60 }), context),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class extra session cancel",
+    call: () => cancelExtra(post({}), context),
     refusal: { status: 403, code: undefined },
   },
   {

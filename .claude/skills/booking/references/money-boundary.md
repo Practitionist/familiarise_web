@@ -371,10 +371,17 @@ gate a concurrent writer walked through:
 - The buyer's own calendar for a webinar or class seat, under the lock and again
   in the commit (the one that closes the race). `seatSessionsToClear`
   (`lib/payments/checkout/seat-sessions.ts`) names the sessions: those the seat
-  is sold, plus any under way, because capture still refuses on it.
+  is sold. The capture reads the seat's stored
+  `sessionsSold` and asks about the same ones.
   `findConsulteeOverlaps` asks about all of them in one read and returns the ones
   that clash. Checkout must never accept a clash the capture
   (`heldSeatRefusal`) refuses: the buyer would pay and be refunded.
+- A class payment the gateway took after the hold lapsed keeps the seat and owes
+  back one share per sold session that had started by then, in the capture's
+  transaction, under `occ:<session>:pay:<payment>` with the seat kept
+  (`lib/payments/webhooks/late-class-sessions.ts`). Inside the hold nothing
+  changes. When every sold session had started, the seat is released and the
+  payment refunded in full. Rules: `docs/booking/24-late-joiners.md`.
 - The lock grant, renewed at the top of every Serializable attempt; lost
   ownership aborts the attempt.
 - As of wave 5 (#1319, B2B gap 3) the **org funding context** — the org's
@@ -546,7 +553,10 @@ advance live at that moment. What counts as an advance has one reader,
 refund marked `GOODWILL` never does, one with no purpose does. A plan's close
 calls `lockBookingPayments` first in its transaction (order: Redis booking lock,
 payments by id, the plan, its sessions and earnings), and a hand refund's
-insert waits on that lock and restarts; neither holds one across a gateway call. Match a refund to
+insert waits on that lock and restarts; neither holds one across a gateway call. Goodwill is
+the platform's cost, so a door that caps what a plan owes at its balance also calls
+`coverWithGoodwill` with the uncapped figure, in the same transaction, or the expert
+keeps the share of sessions never held. Match a refund to
 a session through `refundPaidForPaise`, never by its outer key alone: a hand
 refund keeps an `ops:` key and names the session in its record. A class
 seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`): every
@@ -644,8 +654,11 @@ The cancel route binds the quote to the click. `quoteBookingRefund` runs inside
 the cancel transaction, then `assertQuoteMatchesClick` compares it with the
 dialog's `expectedRefundPaise` (and `expectedCreditRestoresInFull` on the credits
 rail). A difference commits nothing and answers 409 `REFUND_QUOTE_CHANGED` with
-the new `refundPaise`, `refundPct` and `creditRestoresInFull`; the client
-(`lib/appointments/cancel-requote.ts`) shows the new figure and re-asks. A body
+the new `refundPaise`, `refundPct`, `lessEarlierRefunds` and `creditRestoresInFull`; the
+client (`lib/appointments/cancel-requote.ts`) shows the new figure and re-asks.
+Never print `refundPct` beside a quote whose `lessEarlierRefunds` is set: earlier
+refunds or disputes lowered it, so word it with `refundTermsNote` or `refundRailLine`,
+and never call that money returned, because a refund can still be pending. A body
 without `expectedRefundPaise` on a payment that carries money or credit answers
 409 `REFUND_QUOTE_REQUIRED` with the same fields, also before any write; an unpaid
 or price-free (`isPriceFreePayment`) booking needs no figure, and a webinar or
@@ -930,8 +943,22 @@ maintenance, drives the markers, and each marker holds its payment's earnings
 (`RELEASABLE_PAYMENT` waits for `refundOwedKey: null`) until the refund settles
 and reverses the refunded share.
 
+**A class session the learner took back is not charged again.** When a seat ends,
+that session is neither delivered nor remaining: `sessionReturnsBeyondSharePaise`
+(`lib/booking/class-series.ts`) keeps its own refund off the other sessions, at
+most one unit per session number, inside the sizing every releasing door shares.
+
+**One session's share, one key, one item.** A skipped make-up, a moved session
+given up and the 14-day job all refund `occ:<session>:pay:<payment>`
+(`refundSeatSession`, `lib/booking/seat-session-refund.ts`). For a credit seat
+all three write one item per session number through `queueCreditSessionTx`
+(`lib/booking/credit-session-item.ts`).
+
 ## Deprecated & Superseded Approaches
 
+- **A returned session netted against the others.** The seat's share once
+  subtracted a session's own refund even after the class held that session, so
+  the learner paid for it twice.
 - **One calendar check per class session.** Checkout once looped over every
   non-cancelled session, held ones included, at two reads each: a late joiner was
   refused for a session already over, and a long class could run out of time.

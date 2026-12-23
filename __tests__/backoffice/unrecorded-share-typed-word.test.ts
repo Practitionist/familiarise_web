@@ -26,7 +26,6 @@ jest.mock("../../lib/backoffice/refund-eligibility", () => ({
   assertRefundDoorOpen: async () => mockReplay,
 }));
 jest.mock("../../lib/backoffice/refund-doors", () => ({
-  refundablePaymentPaise: async () => 5_000_000,
   refundInFlightOr: jest.fn(),
 }));
 jest.mock("../../lib/backoffice/unrecorded-share", () => ({
@@ -36,9 +35,7 @@ jest.mock("../../lib/backoffice/unrecorded-share", () => ({
     sharePaise: 5_000_000,
     refundKey: "seat-share:row:pay:pay-1",
   }),
-  assertNotClosedNothingOwed: async () => undefined,
-  assertNoOwedRefund: async () => undefined,
-  shareRefundCapPaise: () => 5_000_000,
+  assertShareRefundFits: async () => undefined,
 }));
 const mockRefund = jest.fn(async () => ({ amountRefundedPaise: 1_000_000 }));
 jest.mock("../../lib/payments/operations/booking-refund", () => ({

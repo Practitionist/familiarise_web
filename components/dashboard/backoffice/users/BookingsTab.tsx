@@ -24,6 +24,7 @@ const BOOKING_KIND: Record<AppointmentsType, string> = {
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
+  EXTRA_SESSION: "Extra session",
 };
 
 const NONE = <span className="text-muted-foreground">—</span>;

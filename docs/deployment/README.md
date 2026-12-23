@@ -103,6 +103,17 @@ This section explains, in plain terms, how the app reaches Postgres and which li
 
 **Plan decision (2026-10-30).** The project stays on Supabase Free while the database holds only mock data. Move to **Pro with Micro compute** before real customers onboard: Free has no backups and no SLA. Move to Small compute when sustained concurrent users approach 150. The first limit expected to break under load is the database path (pooler clients and per-statement round trips), not the cron ticker. Previews, dev and production share this one database today; the separate preview and dev database (`familiarise-e2e`, renamed `familiarise-dev`) comes first, and production, which is today's project wiped and rebuilt, follows once dev is healthy ([db-split-plan.md](./db-split-plan.md)), and the staged load test waits for it ([load test plan](../enterprise/50-operations/11-load-test-plan.md)). Until then previews refuse every background job and skip the production-only writes (see the [decision record](../decisions/2026-10-31-ticker-scale-path-and-queue.md)).
 
+---
+
+## Vendor changes a merge starts
+
+Two workflows change something outside Netlify when `dev` or `prod` moves:
+
+- **DB Migrate** (`db-migrate.yml`) applies new migrations after an approval.
+- **Novu Sync** (`novu-sync.yml`) writes the notification templates. `dev` needs no approval; `prod` needs one, and the run stops before retiring a workflow that was not named. At a release, approve DB Migrate first and then Novu Sync, without waiting for the site build. Start it by hand from **Actions → Novu Sync → Run workflow**; after a failure, start a new run rather than re-running the old one. Full page, including the one-time GitHub setup: [How the Novu templates reach Novu](../notifications/07-template-sync.md).
+
+---
+
 ## Deprecated & Superseded Approaches
 
 - **Personal-inbox DMARC reports and an unpublished root SPF**: before 2026-10-28 the DMARC `rua` pointed at a personal Gmail that never authorised external reports, and the apex had no SPF or MX. Superseded by the records in the table above; do not reintroduce a personal address as a report target.

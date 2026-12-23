@@ -109,6 +109,7 @@ const PAID = {
     id: "pay-1",
     amountPaise: 100_000,
     refundablePaise: 100_000,
+    goodwillPaise: 0,
     paymentIntent: "pay_ABC",
   },
   // #1499 — the context resolves terms, never a raw column; null tiers would be an
@@ -310,6 +311,7 @@ describe("refundRejectedRequest", () => {
         id: "pay-1",
         amountPaise: 100_000,
         refundablePaise: 30_000,
+        goodwillPaise: 0,
         paymentIntent: "pay_ABC",
       },
     });
@@ -342,6 +344,7 @@ describe("refundRejectedRequest", () => {
         id: "pay-free-1",
         amountPaise: 0,
         refundablePaise: 0,
+        goodwillPaise: 0,
         paymentIntent: "free_1730000000_abc",
       },
     });

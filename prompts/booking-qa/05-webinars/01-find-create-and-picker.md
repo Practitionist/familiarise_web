@@ -25,13 +25,13 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 **Expect:**
 
 - A path from Home to the editor at `/dashboard/consultant/[cid]/offerings/webinar/new` exists through Sell → Group programs (record the exact entry labels).
-- An unscheduled webinar's Offerings card reads "Not scheduled yet · **Schedule now**", linking to `/dashboard/consultant/[cid]/appointments/unscheduled-webinar-<id>/timings`. In Appointments its primary action is **Set schedule**.
+- An unscheduled webinar's Offerings card reads "Not scheduled yet · **Set times**", linking to `/dashboard/consultant/[cid]/appointments/unscheduled-webinar-<id>/timings`. In Appointments its primary action is **Set times**.
 - A scheduled unsold webinar offers **Timings** in its Appointments row menu; a sold one offers **Move to a new date** instead (WE-29).
 
 **Probe further (report anything odd):**
 
-- Is "Schedule now" the only discovery path for an unscheduled webinar? Home has no "Needs you" item for it (the ADR lists the class one as planned). **MISSED-OPPORTUNITY** if Home is silent while a draft sits unscheduled.
-- Three names for the scheduling surface: "Timings", "Manage timings" (page title), "Set schedule". Plus "Move to a new date" (menu and refusal copy); "Re-time" survives only in the toast title. Log every name you meet.
+- Is "Set times" the only discovery path for an unscheduled webinar? Home has no "Needs you" item for it (the ADR lists the class one as planned). **MISSED-OPPORTUNITY** if Home is silent while a draft sits unscheduled.
+- Three names for the scheduling surface: "Timings", "Manage timings" (page title), "Set times". Plus "Move to a new date" (menu and refusal copy); "Re-time" survives only in the toast title. Log every name you meet.
 - Is the event planner page (`…/planner`) still reachable for webinars? If so, does it use the same picker?
 
 ## WE-02 — The picker's layout, labels and zone
@@ -223,20 +223,21 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 
 **Probe further:** the re-time door answers the same clash with `code: "SCHEDULE_CONFLICT"` (WE-36). This route sends no code. Log the inconsistency.
 
-## WE-13 — The org catalog door creates webinars without the 30-minute rule
+## WE-13 — An organisation's webinar keeps what the form asks for
 
-**Why it matters:** decision 7 says every plan door parses one cadence schema. The org catalog's webinar arm reads `durationInHours: z.number().positive()`.
+**Why it matters:** the organisation's form and the expert's own form send to one create route, so nothing typed may be lost and the 30-minute rule holds.
 
-**Setup:** OH (LearnPro OWNER) with `catalog.manage`, an OX expert.
+**Setup:** OH (LearnPro OWNER) with `catalog.manage`, an OX expert who is verified and has published hours.
 
 **Steps:**
 
-1. As OH, `POST /api/organizations/[LearnPro id]/catalog` with `kind: "WEBINAR"`, `durationInHours: 0.75`, OX as the expert, and the other required fields (copy them from the catalog UI's request if one exists).
-2. Read the response and the DB.
+1. As OH, Catalog → pick OX → New webinar. Fill every field, including prerequisites, a topic, an outcome and a waitlist size. The footer shows Publish only, with "Add a session time before publishing."
+2. Pick a time OX has free and publish. The picker offers only times inside OX's published hours, with no switch for other times.
+3. Open the public page, and OX's appointments.
+4. Repeat with a time OX is booked at.
+5. As OH, `POST /api/bookings/webinars/crud-with-plan` with `organizationId` = LearnPro, OX's `expertProfileId`, `durationInHours: 0.75` and the other required fields.
 
-**Expect (per decision 7):** 400 with a 30-minute-steps message. If the route answers 201 and stores `durationInHours = 0.75`, report **BUG** (P2) and note that the created `Webinar` is `DRAFT` with no session.
-
-**Probe further:** schedule that 45-minute draft through Manage timings: how many 30-minute atoms does it take, and when does it end?
+**Expect:** 2 → the Catalog row reads Published with its topic count. 3 → the page shows the time, topics and outcomes and can be bought; OX sees the session. 4 → 409 with a sentence about the clash, no plan row. 5 → 400 with a 30-minute-steps message.
 
 ## WE-14 — Unverified or foreign profile can't create
 

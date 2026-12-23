@@ -100,9 +100,14 @@ export function classIncludes(
     | undefined,
   sessionCount: number,
   sessionsPerWeek: number,
+  /** The sessions this seat is sold; fewer than the class's for a late joiner. */
+  soldCount = sessionCount,
 ): string[] {
+  const hours = soldCount * (plan?.sessionDurationInHours ?? 1);
   return planIncludes(plan?.whatsIncluded, [
-    `${sessionCount} total sessions (${sessionCount * (plan?.sessionDurationInHours ?? 1)} hours)`,
+    soldCount < sessionCount
+      ? `${soldCount} of the class's ${sessionCount} sessions (${hours} hours)`
+      : `${sessionCount} total sessions (${hours} hours)`,
     `${sessionsPerWeek} sessions per week`,
     plan?.materialProvided && "Course materials",
     plan?.recordingEnabled && "Session recordings",
@@ -311,7 +316,7 @@ export function useClassCheckout(
             </CheckoutDetailRow>
           </>
         )}
-        <CheckoutDetailRow label="Duration">
+        <CheckoutDetailRow label="Class length">
           {planDetails?.durationInMonths} month
           {planDetails?.durationInMonths !== 1 ? "s" : ""} (
           {totalSessions || (planDetails?.durationInMonths ?? 0) * 4} sessions)
@@ -320,7 +325,7 @@ export function useClassCheckout(
           {sessionsPerWeek}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Max Participants">
-          {planDetails?.maxParticipants || "Unlimited"}
+          {batch?.seats ?? planDetails?.maxParticipants}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Language">
           {planDetails?.language || "English"}
@@ -340,7 +345,14 @@ export function useClassCheckout(
     basePricePaise: batchPricePaise,
     pricingTitle: "Class Pricing",
     feeLabel: "Enrollment Fee",
-    includes: classIncludes(planDetails, sessionCount, sessionsPerWeek),
+    includes: classIncludes(
+      planDetails,
+      sessionCount,
+      sessionsPerWeek,
+      batch?.enrolment.state === "open"
+        ? batch.enrolment.soldOrdinals.length
+        : sessionCount,
+    ),
     renderFooter: (ctx) => (
       <>
         {/* The class leave ladder and the rail the money returns on. */}

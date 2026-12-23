@@ -173,8 +173,8 @@ The apex carries SPF `v=spf1 -all`, a null MX `0 .`, and `_dmarc` is `v=DMARC1; 
 1. **In-App Only Topology**: All 16 Novu workflow families contain only an in-app step (`lib/novu/templates/`). Do not configure an email integration inside Novu.
 2. **Declarative Sync & Drift Guard**:
    - `npm run novu:sync -- --dry-run`: Previews workflow updates.
-   - `npm run novu:sync`: Syncs `lib/novu/templates/` to Development (`--env production` writes Production, at the release promotion).
-   - `npm run novu:check`: Verifies live Novu workflows match code manifests in CI.
+   - `npm run novu:sync`: Syncs `lib/novu/templates/` to Development (CI does this: a push to `dev` writes Development, an approved release push to `prod` writes Production; [07-template-sync.md](./07-template-sync.md)).
+   - `npm run novu:check`: Verifies live Novu workflows match code manifests; the Novu Sync workflow runs it after every write.
 3. **Server-Side Preference Gating (Postgres is the only owner)**:
    - **Stage and attempt gates (`stageBell`, `currentBellRecipients`)**: Filter out `allNotifications: false`, `inAppEnabled: false`, erased users and muted category columns before inserting into `NotificationOutbox`, and again at the first attempt, which freezes the allowed set.
    - **Novu holds no preference state**: families sync always-on and read-only with no step conditions. The sync makes the families read-only. Native mutes saved on Novu's old preference page were reset once per environment before that (see Deprecated & Superseded Approaches); Production had none.
@@ -235,19 +235,19 @@ Rotate `RESEND_API_KEY` across all four locations in lockstep so no environment 
 
 - **Resend Free → Pro (\$20/mo)**: On the owner's purchase triggers (kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend)): typically daily volume approaching the Free cap of 100 emails a day, a newsletter broadcast larger than the Free plan allows, or a need for native Resend open/click analytics.
 - **Novu Pro → Team**: When the ops digest's "Novu runs" line stands at 80 percent month after month and the overage costs more than the step up, or when more workflows or a longer activity history are required (numbers in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); the purchase trigger is kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend).
-- **Kit / Directus CMS**: Remain deferred post-launch (`lib/newsletter/convertkit.ts`; the Directus webhook route was deleted) until automated drip sequences or managed CMS publishing are prioritized.
+- **Kit**: Remains deferred post-launch until automated drip sequences are needed. There is no CMS: the blog is files in this repository.
 
 ---
 
 ## Cost Projection Timeline
 
-| Phase                               | Resend  | Novu | Kit  | Directus | Total, Novu apart |
-| ----------------------------------- | ------- | ---- | ---- | -------- | ----------------- |
-| **Launch (Month 1)**                | \$0     | Pro  | \$0  | \$0      | **\$0/mo**        |
-| **Early Growth (Month 2–3)**        | \$20    | Pro  | \$0  | \$0      | **\$20/mo**       |
-| **Active Users (Month 3–6)**        | \$20    | Pro  | \$0  | \$0      | **\$20/mo**       |
-| **Content + Newsletter (Month 6+)** | \$20    | Pro  | \$0  | \$25     | **\$45/mo**       |
-| **Full Scale (Month 12+)**          | \$20–90 | Pro  | \$39 | \$25     | **\$84–154/mo**   |
+| Phase                               | Resend  | Novu | Kit  | Total, Novu apart |
+| ----------------------------------- | ------- | ---- | ---- | ----------------- |
+| **Launch (Month 1)**                | \$0     | Pro  | \$0  | **\$0/mo**        |
+| **Early Growth (Month 2–3)**        | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Active Users (Month 3–6)**        | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Content + Newsletter (Month 6+)** | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Full Scale (Month 12+)**          | \$20–90 | Pro  | \$39 | **\$59–129/mo**   |
 
 _Novu is on Pro from launch; its price and overage are in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md), so the totals leave it out._
 

@@ -8,7 +8,10 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { AppointmentsType, type ScheduledEventStatus } from "@prisma/client";
 import { isUserRegisteredForWebinar } from "@/lib/payments/utils/participants";
 import { getWebinarCapacity } from "@/lib/events/capacity";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  assertEventPublished,
+  BookingRuleError,
+} from "@/lib/booking/booking-rule-error";
 import {
   WEBINAR_STARTED_MESSAGE,
   webinarSaleClosed,
@@ -21,8 +24,9 @@ import {
   type PriorSeatPayment,
 } from "@/lib/payments/checkout/seats";
 
-/** Refuses a COMPLETED or CANCELLED webinar. */
-function assertWebinarNotEnded(status: ScheduledEventStatus): void {
+/** Refuses a DRAFT, COMPLETED or CANCELLED webinar. */
+function assertWebinarLive(status: ScheduledEventStatus): void {
+  assertEventPublished(status, "This webinar");
   if (status === "COMPLETED") {
     throw new Error("This webinar has already ended.");
   }
@@ -52,7 +56,7 @@ export async function assertWebinarOnSale(
     select: { status: true, appointment: { select: { id: true } } },
   });
   if (!webinar) throw new Error("Webinar not found");
-  assertWebinarNotEnded(webinar.status);
+  assertWebinarLive(webinar.status);
   const startsAt = webinar.appointment
     ? await webinarSessionStartsAt(db, webinar.appointment.id)
     : null;
@@ -114,7 +118,7 @@ export async function handleWebinarCheckout(
     });
   }
 
-  assertWebinarNotEnded(webinar.status);
+  assertWebinarLive(webinar.status);
 
   // A webinar with no live session is not on sale: its slot timing would default to now.
   if (!webinar.appointment?.occurrences?.[0]) {

@@ -117,6 +117,8 @@ function runInteractiveTransaction(fn: unknown) {
     bookingStatusHistory: {
       createMany: (...a: unknown[]) => mockSeatHistory(...a),
     },
+    // The class has no extra session ahead.
+    appointment: { findMany: async () => [] },
     // An unpaid seat owes no refund, so no marker is stamped.
     payment: { findFirst: async () => null },
     streamRevocationOutbox: createMockRevocationRetryTable(),

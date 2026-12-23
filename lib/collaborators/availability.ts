@@ -35,7 +35,13 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  */
 
 export class CollaboratorUnavailableError extends Error {
-  constructor(public readonly names: string[]) {
+  constructor(
+    public readonly names: string[],
+    /** The earliest of the caller's windows a named co-host is busy at, when known. */
+    readonly window: CollaboratorWindow | null = null,
+    /** The named co-hosts who are busy at `window`; the rest clash with another of the caller's windows. */
+    readonly namesThen: string[] = names,
+  ) {
     super(`Co-host(s) unavailable at the selected time: ${names.join(", ")}`);
     this.name = "CollaboratorUnavailableError";
   }
@@ -99,6 +105,22 @@ function commitmentClauses(
       },
     },
     {
+      extraOf: {
+        is: {
+          class: {
+            classPlan: {
+              collaborators: {
+                some: {
+                  expertProfileId: consultantProfileId,
+                  status: "ACCEPTED",
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    {
       occurrences: {
         some: {
           expertProfileId: consultantProfileId,
@@ -137,6 +159,21 @@ function mergeWindows(windows: CollaboratorWindow[]): CollaboratorWindow[] {
   return merged;
 }
 
+/** The earliest of the caller's `windows` that overlaps one of `conflicts`. */
+function earliestClash(
+  windows: readonly CollaboratorWindow[],
+  conflicts: readonly CollaboratorWindow[],
+): CollaboratorWindow | null {
+  const [clashed] = windows
+    .filter((w) =>
+      conflicts.some((c) => w.startsAt < c.endsAt && w.endsAt > c.startsAt),
+    )
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  return clashed
+    ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt }
+    : null;
+}
+
 /** The plan's ACCEPTED co-hosts whose profile still exists. */
 function acceptedCohosts(
   db: Pick<Tx, "collaborator">,
@@ -160,48 +197,61 @@ function acceptedCohosts(
   });
 }
 
+type HoursDb = Pick<
+  Tx,
+  "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
+>;
+
+/** The first of `windows` this expert's published hours do not cover whole, or null; the hours are read once. */
+export async function findWindowOutsideHours(
+  db: HoursDb,
+  expertProfileId: string,
+  unordered: readonly CollaboratorWindow[],
+): Promise<CollaboratorWindow | null> {
+  const windows = [...unordered].sort(
+    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+  );
+  if (windows.length === 0) return null;
+  const { weeklyRows, customRows } = await loadPublishedCoverage(
+    db,
+    expertProfileId,
+    windows[0].startsAt,
+    new Date(Math.max(...windows.map((w) => w.endsAt.getTime()))),
+  );
+  const weekly = createWeeklyCoverage(weeklyRows);
+  return (
+    windows.find((w) =>
+      findUncoveredAtomIn(
+        windowAtoms(w.startsAt, w.endsAt),
+        weekly,
+        customRows,
+      ),
+    ) ?? null
+  );
+}
+
 /**
  * The first of `windows` an ACCEPTED co-host's published hours do not cover
  * whole, with their name, or null. Each co-host's hours are read once.
  */
 export async function findWindowOutsideCohostHours(
-  db: Pick<
-    Tx,
-    | "collaborator"
-    | "expertProfile"
-    | "availabilityWindowWeekly"
-    | "availabilityWindowCustom"
-  >,
+  db: HoursDb & Pick<Tx, "collaborator">,
   params: {
     planType: "WEBINAR" | "CLASS";
     planId: string;
     windows: readonly CollaboratorWindow[];
   },
 ): Promise<{ name: string; window: CollaboratorWindow } | null> {
-  const windows = [...params.windows].sort(
-    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
-  );
-  if (windows.length === 0) return null;
-  const from = windows[0].startsAt;
-  const to = new Date(Math.max(...windows.map((w) => w.endsAt.getTime())));
+  if (params.windows.length === 0) return null;
   for (const cohost of await acceptedCohosts(
     db,
     params.planType,
     params.planId,
   )) {
-    const { weeklyRows, customRows } = await loadPublishedCoverage(
+    const window = await findWindowOutsideHours(
       db,
       cohost.expertProfileId,
-      from,
-      to,
-    );
-    const weekly = createWeeklyCoverage(weeklyRows);
-    const window = windows.find((w) =>
-      findUncoveredAtomIn(
-        windowAtoms(w.startsAt, w.endsAt),
-        weekly,
-        customRows,
-      ),
+      params.windows,
     );
     if (window) {
       return { name: cohost.expertProfile.user.name ?? "A co-host", window };
@@ -210,18 +260,22 @@ export async function findWindowOutsideCohostHours(
   return null;
 }
 
-/** The one sentence every door gives for a time outside a co-host's hours. */
-export function cohostHoursSentence(
-  closed: { name: string; window: CollaboratorWindow },
+/** The one sentence for a time outside someone's published hours; `whose` is "Your" or "<name>'s". */
+export function publishedHoursSentence(
+  whose: string,
+  startsAt: Date,
   viewer: ViewerZone,
 ): string {
-  const when = formatForViewer(
-    closed.window.startsAt,
-    viewer,
-    "EEE d MMM, h:mm a",
-  );
-  return `${closed.name}'s published hours don't cover ${when}. Pick another time.`;
+  const when = formatForViewer(startsAt, viewer, "EEE d MMM, h:mm a");
+  return `${whose} published hours don't cover ${when}. Pick another time.`;
 }
+
+/** The one sentence every door gives for a time outside a co-host's hours. */
+export const cohostHoursSentence = (
+  closed: { name: string; window: CollaboratorWindow },
+  viewer: ViewerZone,
+): string =>
+  publishedHoursSentence(`${closed.name}'s`, closed.window.startsAt, viewer);
 
 type AcceptedCohost = Awaited<ReturnType<typeof acceptedCohosts>>[number];
 
@@ -366,19 +420,33 @@ export async function assertCollaboratorsAvailableForWindows(
 
   // A clash exists and will block scheduling; resolve which co-host(s) for the
   // 409 message. This per-co-host probe runs only in that rare blocking case.
-  const clashing: string[] = [];
+  const clashes: { name: string; conflict: CollaboratorWindow }[] = [];
   for (const c of collaborators) {
     const conflict = await db.appointmentOccurrence.findFirst({
       where: cohostCommitmentWhere([c], windows, excluded, now),
-      select: { id: true },
+      select: { startsAt: true, endsAt: true },
+      orderBy: { startsAt: "asc" },
     });
     if (conflict) {
-      clashing.push(c.expertProfile.user.name ?? c.expertProfileId);
+      const name = c.expertProfile.user.name ?? c.expertProfileId;
+      clashes.push({ name, conflict });
     }
   }
 
-  if (clashing.length > 0) {
-    throw new CollaboratorUnavailableError(clashing);
+  if (clashes.length > 0) {
+    const window = earliestClash(
+      params.windows,
+      clashes.map((c) => c.conflict),
+    );
+    // Each read is that co-host's first conflict, so one busy at the earliest window shows it here.
+    const then = clashes.filter(
+      (c) => window && earliestClash([window], [c.conflict]),
+    );
+    throw new CollaboratorUnavailableError(
+      clashes.map((c) => c.name),
+      window,
+      then.map((c) => c.name),
+    );
   }
 }
 
@@ -453,35 +521,9 @@ export async function assertConsultantAvailableForWindows(
   });
 
   if (conflict) {
-    // The earliest of the caller's windows the conflict overlaps.
-    const [clashed] = params.windows
-      .filter(
-        (w) => w.startsAt < conflict.endsAt && w.endsAt > conflict.startsAt,
-      )
-      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
     throw new ConsultantScheduleConflictError(
       undefined,
-      clashed ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt } : null,
+      earliestClash(params.windows, [conflict]),
     );
   }
-}
-
-export async function assertConsultantAvailable(
-  db: Tx | typeof prisma,
-  params: {
-    expertProfileId: string;
-    consultantUserId?: string;
-    startsAt: Date;
-    endsAt: Date;
-    excludeAppointmentId?: string | null;
-  },
-): Promise<void> {
-  return assertConsultantAvailableForWindows(db, {
-    expertProfileId: params.expertProfileId,
-    consultantUserId: params.consultantUserId,
-    windows: [{ startsAt: params.startsAt, endsAt: params.endsAt }],
-    excludeAppointmentIds: params.excludeAppointmentId
-      ? [params.excludeAppointmentId]
-      : [],
-  });
 }

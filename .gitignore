@@ -62,6 +62,8 @@ highlight-reel-screenshots/
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
 tests/typescript/race-conditions/results/
 
 # next.js

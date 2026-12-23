@@ -30,7 +30,9 @@ function toTypeLabel(value: unknown): string | null {
 export interface SessionInfo {
   counterpartName: string | null;
   offeringTitle: string | null;
+  /** The type that shapes the room; `typeLabel` names the booking itself. */
   appointmentType: string | null;
+  isExtraSession: boolean;
   typeLabel: string | null;
   startsAt: Date | null;
   endsAt: Date | null;
@@ -97,7 +99,8 @@ export function useSessionInfo(
   return {
     counterpartName: isHost ? guestName : hostName,
     offeringTitle: str(custom?.offeringTitle),
-    appointmentType: str(custom?.appointmentType),
+    appointmentType: str(custom?.roomType) ?? str(custom?.appointmentType),
+    isExtraSession: custom?.appointmentType === "EXTRA_SESSION",
     typeLabel: toTypeLabel(custom?.appointmentType),
     startsAt,
     endsAt,

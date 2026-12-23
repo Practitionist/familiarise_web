@@ -81,6 +81,14 @@ describe("emailReplayRefusal", () => {
         firstAttemptAt: hoursAgo(30),
       },
     ],
+    // Resend saw an earlier request under the key, so it may have delivered this one.
+    [
+      "provider_review",
+      {
+        lastError:
+          "review:idempotency_mismatch: invalid_idempotent_request: different payload",
+      },
+    ],
     ["not_dead_letter", { status: "PENDING" }],
     [
       "not_dead_letter",

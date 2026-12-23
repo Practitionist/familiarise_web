@@ -11,6 +11,7 @@ import type { ViewerZone } from "@/lib/time/viewer-zone";
 import type { RequestDeadline } from "@/lib/api/request-budget";
 import type { ApprovalLock } from "@/utils/appointmentlock";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
+import type { StagedSeatOpened } from "@/lib/booking/event-waitlist";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import type { NullableWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
@@ -276,6 +277,8 @@ export interface AllocationResult {
    * it never reaches a route response.
    */
   stagedNotices?: StagedNotificationBundle;
+  /** A class's waiters told its dates are set; finished after commit. */
+  datesSet?: StagedSeatOpened;
   /** A subscription allocation's member-due overage notice; `allocate` sends it after commit. */
   overageNotice?: PendingOverageNotification | null;
   appointments?: AppointmentWithSlots[]; // Appointment records created

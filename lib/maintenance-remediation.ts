@@ -1,3 +1,4 @@
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import { createHmac, timingSafeEqual, createHash } from "node:crypto";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
@@ -59,6 +60,7 @@ export async function previewRemediation(
   const rows = await prisma.appointment.findMany({
     relationLoadStrategy: "join",
     where: {
+      ...NOT_DRAFT_EVENT,
       deletedAt: null,
       occurrences: { some: overlap },
     },

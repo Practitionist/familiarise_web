@@ -157,7 +157,7 @@ it("a manager cancels a paid trial two hours before it starts: a full refund, bo
   });
   expect(marked).toMatchObject({
     refundOwedKey: `trial-cancel:${trial.trialId}:${trial.paymentId}`,
-    refundOwedReason: expect.stringContaining(", consultant-initiated)"),
+    refundOwedReason: expect.stringContaining(", organisation-initiated)"),
   });
   expect(Number(marked.refundOwedPaise)).toBe(PRICE);
   expect(refundDoor.refundBookingPayment).toHaveBeenCalledTimes(1);
@@ -280,6 +280,7 @@ it("every answer of the two doors carries only the listed keys, and never the le
     "fundingRail",
     "grossPaise",
     "hoursUntilNextSession",
+    "lessEarlierRefunds",
     "paymentId",
     "prorated",
     "refundPct",

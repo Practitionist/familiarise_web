@@ -1003,7 +1003,7 @@ describe("auth rejections and workflow_not_found", () => {
     [401, "API Key not found", null],
     [403, "Forbidden", null],
     [402, "Monthly workflow run limit reached", null],
-    [422, "workflow_not_found", "workflow_not_found"],
+    [422, "workflow_not_found", null],
     [404, "Subscriber not found", "http_404"],
     [400, "Bad Request", "http_400"],
   ])("classifies %i %s as %s", (status, message, reason) => {
@@ -1051,34 +1051,67 @@ describe("auth rejections and workflow_not_found", () => {
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
 
-  it("drops only a bulk event refused as workflow_not_found, and retries one whose subscriber is missing", async () => {
-    mockTriggerBulk.mockResolvedValueOnce({
+  const unsynced = () =>
+    Object.assign(new Error("Unprocessable"), {
+      statusCode: 422,
+      body: '{"statusCode":422,"message":"workflow_not_found"}',
+    });
+
+  // Novu replays a cached refusal for 24 h, so the retry needs a new anchor and key.
+  it.each([
+    [true, "RETRY"],
+    [false, "PENDING"],
+  ])(
+    "keeps an unsynced workflow's bell on the ladder under a new key (relay %s)",
+    async (relay, outcome) => {
+      mockTrigger.mockRejectedValue(unsynced());
+
+      const result = await attemptTrigger(row(), { relay });
+
+      expect(result).toMatchObject({ success: false, outcome });
+      expect(settleData()).toMatchObject({
+        recipients: ["u1"],
+        firstAttemptAt: null,
+        lastError: "HTTP 422: workflow_not_found",
+      });
+      expect(settleData()).not.toMatchObject({ status: "DEAD_LETTER" });
+    },
+  );
+
+  it("dead-letters an unsynced workflow's bell only when the ladder ends", async () => {
+    mockTrigger.mockRejectedValue(unsynced());
+
+    const result = await attemptTrigger(row({ status: "RETRY", attempts: 4 }), {
+      relay: true,
+    });
+
+    expect(result).toMatchObject({ outcome: "DEAD_LETTER" });
+    expect(settleData()).toMatchObject({
+      status: "DEAD_LETTER",
+      attempts: 5,
+      lastError: "HTTP 422: workflow_not_found",
+    });
+  });
+
+  it("retries an event result that names a missing workflow, and keeps the reason at the end", async () => {
+    mockTrigger.mockResolvedValue({
       headers: {},
-      result: [
-        refusedWith("error", ["workflow_not_found"]),
-        refusedWith("error", ["Subscriber not found"]),
-      ],
+      result: refusedWith("error", ["workflow_not_found"]),
     });
 
-    const result = await attemptTrigger(
-      row({
-        kind: "MULTI",
-        status: "RETRY",
-        attempts: 1,
-        recipients: ["u1", "u2"],
-        firstAttemptAt: new Date(Date.now() - 60_000),
-      }),
-      { relay: true },
-    );
+    const first = await attemptTrigger(row(), { relay: true });
+    expect(first).toMatchObject({ outcome: "RETRY" });
+    expect(settleData()).toMatchObject({ status: "RETRY", recipients: ["u1"] });
 
-    expect(result).toMatchObject({
-      outcome: "RETRY",
-      terminalSplit: expect.stringContaining("workflow_not_found"),
+    mockUpdateMany.mockClear();
+    await attemptTrigger(row({ status: "RETRY", attempts: 4 }), {
+      relay: true,
     });
-    expect(settleData()).toMatchObject({ status: "RETRY", recipients: ["u2"] });
-    expect(insertedRows()).toEqual([
-      expect.objectContaining({ recipients: ["u1"], status: "DEAD_LETTER" }),
-    ]);
+    expect(settleData()).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: expect.stringContaining("workflow_not_found"),
+    });
+    expect(mockCreateMany).not.toHaveBeenCalled();
   });
 
   it("retries a bulk event whose separate messages only read as a missing workflow when joined", async () => {

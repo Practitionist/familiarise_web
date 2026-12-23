@@ -180,6 +180,10 @@ export interface SettingsSaveBarProps {
    * always, as the old SettingsFormActions did.
    */
   isDirty?: boolean;
+  /** For a long form: the bar is always there and sticks to the bottom. */
+  pinned?: boolean;
+  /** With `pinned`, whether there is anything to save. */
+  unsaved?: boolean;
   saveLabel?: string;
   resetLabel?: string;
   /** Why the form cannot save yet; disables Save and is shown beside it. */
@@ -191,6 +195,8 @@ export function SettingsSaveBar({
   isSaving,
   onReset,
   isDirty,
+  pinned = false,
+  unsaved = false,
   saveLabel = "Save changes",
   resetLabel = "Reset",
   saveBlockedReason,
@@ -202,11 +208,11 @@ export function SettingsSaveBar({
     <div
       className={cn(
         "flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-end",
-        tracked &&
+        (tracked || pinned) &&
           "sticky bottom-0 z-10 rounded-lg border border-border bg-background/95 p-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/80",
       )}
     >
-      {tracked && !saveBlockedReason && (
+      {(tracked || (pinned && unsaved)) && !saveBlockedReason && (
         <p
           className="text-sm text-muted-foreground sm:mr-auto"
           aria-live="polite"

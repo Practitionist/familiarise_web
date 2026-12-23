@@ -39,6 +39,9 @@ const sameValue = (a: unknown, b: unknown) =>
     ? a.getTime() === b.getTime()
     : (a ?? null) === (b ?? null);
 
+const isRowOf = (v: unknown, key: string): v is Row =>
+  !!v && typeof v === "object" && key in v;
+
 function matchesOperators(actual: unknown, f: Where): boolean {
   if ("in" in f && !(f.in as unknown[]).some((v) => sameValue(v, actual))) {
     return false;
@@ -102,6 +105,13 @@ export function matchesWhere(row: Row, where: Where | undefined): boolean {
         .some((w) => matchesWhere(row, w));
     }
     const actual = row[key];
+    // A JSON column's `{ path, equals }`, one level deep.
+    if (isRowOf(filter, "path") && Array.isArray(filter.path)) {
+      const inside = isRowOf(actual, String(filter.path[0]))
+        ? actual[String(filter.path[0])]
+        : undefined;
+      return sameValue(inside, filter.equals);
+    }
     if (isOperatorObject(filter)) return matchesOperators(actual, filter);
     if (
       filter &&
@@ -172,6 +182,10 @@ export function memTable(
       const hit = rows.find((r) => matchesWhere(r, args.where));
       return hit ? pick(hit, args.select) : null;
     }),
+    count: jest.fn(
+      async (args: { where?: Where } = {}) =>
+        rows.filter((r) => matchesWhere(r, args.where)).length,
+    ),
     updateMany: jest.fn(async (args: { where?: Where; data: Row }) => {
       let count = 0;
       for (const r of rows) {

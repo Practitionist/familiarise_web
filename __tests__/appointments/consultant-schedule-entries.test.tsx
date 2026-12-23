@@ -110,6 +110,42 @@ describe("Timings on a class, from the booking page's own row", () => {
   });
 });
 
+describe("a class's safe scheduling step, ahead of anything that ends it", () => {
+  const partly = { total: 36, completed: 0, scheduled: 25 };
+
+  it("names what is left to plan on a partly scheduled class", () => {
+    const items = overflow(
+      vm("CLASS", [row(72, "SCHEDULED")], {
+        status: "SCHEDULED",
+        group: partly,
+      }),
+    );
+    expect(items[0]).toMatchObject({
+      key: "timings",
+      label: "Plan remaining 11",
+    });
+  });
+
+  it("offers a sold class's move, which lives on its own page, before Cancel", () => {
+    const target = vm("CLASS", [row(72, "SCHEDULED")], {
+      status: "SCHEDULED",
+    });
+    target.raw.liveSeats = 2;
+    const items = overflow(target);
+    expect(items.find((i) => i.key === "series-move")).toMatchObject({
+      label: "Move upcoming sessions",
+      href: `/dashboard/consultant/ca-expert/appointments/${APPT}`,
+    });
+    expect(items[items.length - 1].destructive).toBe(true);
+  });
+
+  it("offers no move once every session is inside the 24 hours", () => {
+    const target = vm("CLASS", [row(5, "SCHEDULED")], { status: "SCHEDULED" });
+    target.raw.liveSeats = 2;
+    expect(keys(overflow(target))).not.toContain("series-move");
+  });
+});
+
 describe("where Timings leads", () => {
   const REQUEST = "3c9d1f2a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
   const timings = (target: AppointmentVM) => {
@@ -255,5 +291,33 @@ describe("Schedule remaining sessions on a mentorship", () => {
         ),
       ).find((i) => i.key === "place-remaining"),
     ).toBeUndefined();
+  });
+});
+
+describe("Set times on a group event with no session", () => {
+  const primary = (row: AppointmentVM) =>
+    renderHook(() => useConsultantAppointmentsAdapter("ca-expert"), {
+      wrapper: QueryWrapper,
+    }).result.current.primaryAction(row);
+
+  it("leads a published class that has a booking but no times to its timings", () => {
+    const action = primary(
+      vm("CLASS", [], {
+        status: "SCHEDULED",
+        needsActionReason: "AWAITING_SCHEDULING",
+      }),
+    );
+    expect(action).toMatchObject({
+      kind: "schedule",
+      label: "Set times",
+      href: `/dashboard/consultant/ca-expert/appointments/${APPT}/timings`,
+    });
+  });
+
+  it("leaves a mentorship waiting for its sessions to its own actions", () => {
+    const action = primary(
+      vm("MENTORSHIP", [], { needsActionReason: "AWAITING_SCHEDULING" }),
+    );
+    expect(action.kind).not.toBe("schedule");
   });
 });

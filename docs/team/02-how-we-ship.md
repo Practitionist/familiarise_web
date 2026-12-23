@@ -108,7 +108,7 @@ Priorities mean the same thing everywhere: **P0** is money or data, **P1** is a 
 3. It waits for the release checks, which lint, type-check and test everything and build the site.
 4. The owner gives the go-ahead for this release. It does not carry over to the next one.
 5. The agent merges.
-6. The owner approves DB Migrate, when the release carries a migration. The production build refuses until the database has caught up, so code never goes live ahead of its schema. A workflow with the same kind of approval for the notification texts is **(planned)**; until then the owner runs that sync by hand.
+6. The owner approves DB Migrate, when the release carries a migration. The production build refuses until the database has caught up, so code never goes live ahead of its schema. The Novu Sync workflow asks for the same kind of approval before it writes the notification texts to production ([how it works](../notifications/07-template-sync.md)).
 7. The agent checks production and changes nothing.
 
 The amount of care follows what production holds. Today it is nearly empty, so a short release and a read-only look are enough. Once real money and real customers are in it, the launch steps in the go-live checklist apply and this trade is worth revisiting.

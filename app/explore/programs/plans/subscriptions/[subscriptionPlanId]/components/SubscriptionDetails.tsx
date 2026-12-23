@@ -19,18 +19,67 @@ import { PlanDetailBody } from "../../../components/PlanDetailBody";
 import { FeatureItem } from "../../../components/FeatureItem";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { planTotalHours } from "@/lib/booking/entitlement";
-import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
+import {
+  BuyerPrice,
+  useBuyerPrice,
+} from "@/components/pricing/BuyerPriceProvider";
 import type { getSubscriptionPlanDetail } from "@/lib/data/plan-details";
-import { expertPlanHref } from "@/lib/explore/plan-selection";
+import { expertPlanHref, trialBookingHref } from "@/lib/explore/plan-selection";
+import type { TrialOffer } from "@/lib/trials/plan-offer";
 
 type SubscriptionPlanDetail = NonNullable<
   Awaited<ReturnType<typeof getSubscriptionPlanDetail>>
 >;
 
+/** Books this plan's trial on the expert's page, or says why there is none to book. */
+function TrialAction({
+  plan,
+  offer,
+  mentorName,
+}: Readonly<{
+  plan: SubscriptionPlanDetail;
+  offer: TrialOffer;
+  mentorName: string;
+}>) {
+  const { formatBuyerPriceLabel } = useBuyerPrice();
+  if (offer !== "open") {
+    return (
+      <p className="text-xs text-muted-foreground text-center">
+        {offer === "held"
+          ? `You have already booked or had a trial with ${mentorName}.`
+          : `${mentorName} isn't taking new trials right now.`}
+      </p>
+    );
+  }
+  const minutes = plan.trialDurationMinutes;
+  const paid = plan.trialPricePaise > 0;
+  return (
+    <div className="space-y-2">
+      <Button asChild variant="outline" className="w-full h-11">
+        <Link href={trialBookingHref(plan.expertProfileId, plan.id)}>
+          {paid
+            ? `Book a ${minutes}-minute trial for ${formatBuyerPriceLabel(plan.trialPricePaise)}`
+            : `Book a free ${minutes}-minute trial`}
+        </Link>
+      </Button>
+      <p className="text-xs text-muted-foreground text-center">
+        Pick from {mentorName}&apos;s open times. It doesn&apos;t start the
+        mentorship.
+      </p>
+    </div>
+  );
+}
+
 export function SubscriptionDetails({
   plan,
   fullyBooked,
-}: Readonly<{ plan: SubscriptionPlanDetail; fullyBooked: boolean }>) {
+  trialOffer,
+}: Readonly<{
+  plan: SubscriptionPlanDetail;
+  fullyBooked: boolean;
+  /** Null when the plan offers this viewer no trial. */
+  trialOffer: TrialOffer | null;
+}>) {
   const consultant = plan.expertProfile;
   const mentorName = consultant?.user?.name ?? "This expert";
 
@@ -122,7 +171,7 @@ export function SubscriptionDetails({
                     <Globe className="w-3 h-3" />
                     {plan.language}
                   </Badge>
-                  {plan.trialEnabled && (
+                  {trialOffer === "open" && !fullyBooked && (
                     <Badge
                       variant="secondary"
                       className="gap-1.5 bg-emerald-50 text-emerald-700"
@@ -149,6 +198,13 @@ export function SubscriptionDetails({
                       Start mentorship
                     </Link>
                   </Button>
+                )}
+                {trialOffer && !fullyBooked && (
+                  <TrialAction
+                    plan={plan}
+                    offer={trialOffer}
+                    mentorName={mentorName}
+                  />
                 )}
 
                 {consultant && (

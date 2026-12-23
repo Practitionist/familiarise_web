@@ -27,7 +27,6 @@ import {
 import {
   enumerateIncident,
   extendPlanForIncident,
-  freeTrialPair,
   hasUnreportedClaims,
   incidentsWithUnreportedClaims,
   OtherRefundOwedError,
@@ -38,6 +37,7 @@ import {
   type IncidentRow,
   type RetroOccurrence,
 } from "@/lib/booking/platform-incidents";
+import { freeTrialPair } from "@/lib/trials/free-trial-pair";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { refundIncidentSeat } from "@/lib/payments/operations/incident-refunds";
 import {
@@ -457,7 +457,7 @@ async function applyInTx(remedy: DueRemedy): Promise<Step> {
         return settleUnextendable(tx, remedy, occ, now);
       }
       if (remedy.kind === "TRIAL_REOFFER" && trial) {
-        await freeTrialPair(tx, trial.id, remedy.incidentId);
+        await freeTrialPair(tx, trial.id, `incident:${remedy.incidentId}`);
       }
       await claimRemedy(tx, remedy, { doneAt: now });
       return { kind: "applied", count: 1 };

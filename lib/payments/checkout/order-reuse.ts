@@ -243,15 +243,21 @@ export function openOrderTargetOf(
 /**
  * What the buyer's own live orders for this target hold: the credit their
  * release would make spendable, and the discount codes each spent a use of.
+ * `paymentId` is the newest of them, for the buyer to go back to.
  */
 export async function ownOpenOrderHolds(
   db: Pick<Tx, "payment" | "referralCreditUsage">,
   target: OpenOrderTarget,
-): Promise<{ creditsPaise: number; discountCodeIds: string[] }> {
+): Promise<{
+  paymentId: string | null;
+  creditsPaise: number;
+  discountCodeIds: string[];
+}> {
   const open = (await classifyOpenOrders(db, target)).flatMap((entry) =>
     entry.verdict === "same-item" ? [entry.order] : [],
   );
   return {
+    paymentId: open[0]?.id ?? null,
     creditsPaise: await releasableHeldCreditsPaise(
       db,
       target.userId,

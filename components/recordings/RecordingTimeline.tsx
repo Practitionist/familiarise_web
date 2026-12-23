@@ -172,8 +172,8 @@ export function RecordingTimelineTable({
                     )}
                     <TableCell className="align-top">
                       <span className="whitespace-nowrap">
-                        {row.slotOrdinal !== null
-                          ? `${row.slotOrdinal} · ${shortDay(row.sessionAt)}`
+                        {row.slotNumber
+                          ? `${row.slotNumber} · ${shortDay(row.sessionAt)}`
                           : day(row.sessionAt)}
                       </span>
                       {multi && (

@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
+
+// Next adds `noindex` to a 404 itself; `null` drops the root layout's `index, follow`.
+export const metadata: Metadata = {
+  title: "Help page not found | Familiarise Help Center",
+  robots: null,
+};
 
 export default function SupportNotFound() {
   return (

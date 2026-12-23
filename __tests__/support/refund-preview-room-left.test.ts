@@ -5,7 +5,8 @@
 /**
  * The refund preview tells a staff reviewer what they may still refund before
  * their rolling limit, read by the function the approval refuses with; an
- * admin, whom no limit binds, gets none.
+ * admin, whom no limit binds, gets none. It also carries what the
+ * recommendation says the refund is for: its purpose or the sessions ticked.
  */
 
 import { NextRequest } from "next/server";
@@ -13,16 +14,26 @@ import { NextRequest } from "next/server";
 const mockOpsRows = jest.fn();
 let mockRole: "STAFF" | "ADMIN" = "STAFF";
 
+const RECOMMENDATION = {
+  id: "0193a8b2-0000-7000-8000-000000000012",
+  paymentId: "pay-1",
+  amountPaise: 120_000,
+  purpose: null as string | null,
+  sessionsRemoved: null as number | null,
+  coveredOccurrenceIds: [] as string[],
+};
+let mockRecommendation = RECOMMENDATION;
+const mockOccurrences = jest.fn();
+
 const mockTx = {
   supportCase: {
     findFirst: async () => ({ id: "0193a8b2-0000-7000-8000-000000000011" }),
   },
   supportFinancialRecommendation: {
-    findFirst: async () => ({
-      id: "0193a8b2-0000-7000-8000-000000000012",
-      paymentId: "pay-1",
-      amountPaise: 120_000,
-    }),
+    findFirst: async () => mockRecommendation,
+  },
+  appointmentOccurrence: {
+    findMany: (...a: unknown[]) => mockOccurrences(...a),
   },
   opsActionLog: { findMany: (...a: unknown[]) => mockOpsRows(...a) },
 };
@@ -72,6 +83,7 @@ const preview = async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockRole = "STAFF";
+  mockRecommendation = RECOMMENDATION;
   mockOpsRows.mockResolvedValue([
     { after: { movedPaise: 2_000_000 } },
     { after: { movedPaise: 680_000 } },
@@ -112,5 +124,32 @@ it("gives an admin reviewer no figure, and reads no rows for one", async () => {
   expect(data).toMatchObject({
     refundablePaise: 300_000,
     amountPaise: 120_000,
+  });
+});
+
+it("carries the purpose, or the lost sessions ticked with their times", async () => {
+  mockRecommendation = { ...RECOMMENDATION, purpose: "GOODWILL" };
+  expect(await preview()).toMatchObject({
+    purpose: "GOODWILL",
+    sessionsRemoved: null,
+    coveredSessions: [],
+  });
+  expect(mockOccurrences).not.toHaveBeenCalled();
+
+  mockRecommendation = {
+    ...RECOMMENDATION,
+    sessionsRemoved: 2,
+    coveredOccurrenceIds: ["occ-1"],
+  };
+  mockOccurrences.mockResolvedValue([
+    { id: "occ-1", startsAt: new Date("2026-12-01T10:00:00.000Z") },
+  ]);
+  expect(await preview()).toMatchObject({
+    purpose: null,
+    sessionsRemoved: 2,
+    coveredSessions: [{ id: "occ-1", startsAt: "2026-12-01T10:00:00.000Z" }],
+  });
+  expect(mockOccurrences.mock.calls[0][0].where).toEqual({
+    id: { in: ["occ-1"] },
   });
 });

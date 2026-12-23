@@ -35,13 +35,10 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isLiveSession } from "@/lib/booking/misses";
-import {
-  noticeReason,
-  outageRefundNote,
-  refundNoticeOverride,
-} from "./refund-cause";
+import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
 
 /**
@@ -115,6 +112,7 @@ import {
   RefundReplayExpiredError,
   RefundValidationError,
   refundPayment,
+  type RefundInput,
 } from "./refund";
 import {
   legacySeatIntent,
@@ -181,6 +179,7 @@ function refundReceiptArgs(
 
 async function stageRefundNotice(
   tx: Tx,
+  refundRowId: string,
   payment: {
     id: string;
     userId: string;
@@ -195,9 +194,10 @@ async function stageRefundNotice(
     payment.userId,
     {
       ...notificationScope(payment.organizationId),
+      refundRowId,
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
-      note: outageRefundNote(reason, amountPaise),
+      note: refundNote(reason, amountPaise),
       returnedTo: REFUND_RETURNED_TO[rail],
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
@@ -290,6 +290,8 @@ async function refundBookingPaymentOnRail(
     keepSeatIfPartial?: boolean;
     /** Answer only the refund already stored under `dedupeKey`, never a fresh one. */
     replayOnly?: boolean;
+    /** See `RefundInput.assertInTx`; every rail asks it. */
+    assertInTx?: RefundInput["assertInTx"];
   } & OwedMarkerInput,
 ): Promise<RailOutcome> {
   // #781 §B — soft-deleted financial rows are retired; never refund them.
@@ -461,6 +463,7 @@ async function refundFreeCreditPayment(
     initiatedByUserId?: string | null;
     dedupeKey?: string;
     supportRecommendationId?: string;
+    assertInTx?: RefundInput["assertInTx"];
   } & OwedMarkerInput,
 ): Promise<{ result: BookingRefundResult; intentGeneration: Date }> {
   const payment = await prisma.payment.findUnique({
@@ -468,6 +471,7 @@ async function refundFreeCreditPayment(
     select: {
       id: true,
       userId: true,
+      appointmentId: true,
       organizationId: true,
       paymentStatus: true,
       paymentGateway: true,
@@ -507,6 +511,7 @@ async function refundFreeCreditPayment(
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        await input.assertInTx?.(tx);
         const existing = await tx.refund.findFirst({
           where: {
             paymentId: payment.id,
@@ -602,6 +607,9 @@ async function refundFreeCreditPayment(
           "REFUNDED",
           refundedSeat(input.initiatedByUserId),
         );
+        if (payment.appointmentId) {
+          await syncExtraSeats(tx, payment.appointmentId);
+        }
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
           payerUserId: payment.userId,
@@ -609,6 +617,7 @@ async function refundFreeCreditPayment(
         // The Refund row is ₹0; the value that came back is the restored credit.
         notice = await stageRefundNotice(
           tx,
+          refundRow.id,
           payment,
           restoredPaise,
           "CREDITS",
@@ -830,6 +839,7 @@ export async function restoreSessionCredits(input: {
               "REFUNDED",
               refundedSeat(input.initiatedByUserId),
             );
+            await syncExtraSeats(tx, appointmentId);
             revocationGeneration = await persistRefundRevocationInTx(tx, {
               refundId: refundRow.id,
               payerUserId: payment.userId,
@@ -845,6 +855,7 @@ export async function restoreSessionCredits(input: {
           }
           notice = await stageRefundNotice(
             tx,
+            refundRow.id,
             payment,
             restoredPaise,
             "CREDITS",
@@ -1442,6 +1453,7 @@ async function refundInternalFundedPayment(
     supportRecommendationId?: string;
     keepSeat?: boolean;
     keepSeatIfPartial?: boolean;
+    assertInTx?: RefundInput["assertInTx"];
   } & OwedMarkerInput,
 ): Promise<{ result: BookingRefundResult; seat: SeatDecision }> {
   const payment = await prisma.payment.findUnique({
@@ -1485,6 +1497,7 @@ async function refundInternalFundedPayment(
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        await input.assertInTx?.(tx);
         // Re-derive the balance inside the Serializable tx so two concurrent
         // reversals cannot oversubscribe. A synthetic intent can never carry a
         // gateway dispute, so — unlike refundPayment — there is no chargeback
@@ -1602,6 +1615,7 @@ async function refundInternalFundedPayment(
         });
         notice = await stageRefundNotice(
           tx,
+          refundRow.id,
           payment,
           requested,
           "INTERNAL",

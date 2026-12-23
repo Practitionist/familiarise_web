@@ -6,7 +6,7 @@
  * Nobody books, requests, trials or waits on their own plan: every buyer door
  * refuses with 409 SELF_BOOKING through the one `assertNotSelfBooking` rule,
  * and request-for-approval tags an org only through a LEARNER membership.
- * Collaborators are boundary-mocked as in consultant-request-gate.test.ts.
+ * Collaborators are boundary-mocked as in consultant-request-gate.vt.test.ts.
  */
 
 import "../fixtures/host-time-locks-free";
@@ -49,7 +49,7 @@ jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
       mockCheckSlotAvailability(...(a as []));
   },
 }));
-// The expert's notices are pinned in consultant-request-gate.test.ts.
+// The expert's notices are pinned in consultant-request-gate.vt.test.ts.
 jest.mock("../../lib/booking/request-notices", () => ({
   prepareNewRequestNotices: jest.fn(async () => ({})),
   stageNewRequestNotices: jest.fn(async () => ({ bells: [], emails: [] })),

@@ -37,6 +37,7 @@ import {
   cancelOpenPayoutsForPayments,
 } from "@/lib/payments/payouts/cancel-open-payouts";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
 import {
@@ -56,6 +57,7 @@ import {
   countOwedDriveFailure,
   reportFailedSessionRefund,
   FAILED_HAND_REFUND,
+  isGoodwillOwedKey,
   MAX_REFUND_OWED_ATTEMPTS,
   nextAttempt,
   restoreOwedOnFailedRefund,
@@ -371,6 +373,9 @@ async function endEmptyDrive(
               amountPaise: true,
               refundOwedKey: true,
               refundOwedPaise: true,
+              appointment: {
+                select: { mentorship: { select: { status: true } } },
+              },
               ...REFUNDABLE_BALANCE_SELECT,
             },
           });
@@ -404,7 +409,15 @@ async function endEmptyDrive(
             where: held,
             data: CLEARED_MARKER,
           });
-          return cleared.count === 1 ? { kind: "settled" } : changed;
+          if (cleared.count !== 1) return changed;
+          // No refund ran, so no cascade dates the tranches a cancelled plan keeps.
+          if (row.appointment?.mentorship?.status === "CANCELLED") {
+            await stampTranchesOnCancel(tx, {
+              paymentId: marker.paymentId,
+              now: new Date(),
+            });
+          }
+          return { kind: "settled" };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
@@ -1308,6 +1321,9 @@ async function refundUpToBalance(
       ...(amountPaise === null ? {} : { amountPaise }),
       dedupeKey: marker.key,
       owedMarker: { key: marker.key, amountPaise: marker.amountPaise },
+      ...(isGoodwillOwedKey(marker.key)
+        ? { purpose: "GOODWILL" as const }
+        : {}),
       reason: marker.reason,
       initiatedByUserId: opts.initiatedByUserId ?? null,
       // One session's refund never ends the seat, however it is sent; an incident's ends it only when it returns everything left.

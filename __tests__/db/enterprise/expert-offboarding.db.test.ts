@@ -164,6 +164,24 @@ describe("an expert who still hosts a session of the organisation", () => {
       hostedBy(booked.appointmentId),
     );
 
+    // The expert's own exit is refused in words said to them.
+    await expect(
+      removeMember({
+        orgId: org.orgId,
+        memberId: org.memberId,
+        actor: {
+          kind: "self",
+          orgMembershipId: org.memberId,
+          role: "MEMBER",
+        },
+        actorUserId: org.host.userId,
+        force: false,
+      }),
+    ).rejects.toMatchObject({
+      ...hostedBy(booked.appointmentId),
+      message: expect.stringMatching(/^You still host sessions /),
+    });
+
     expect((await membershipOf(org.memberId)).status).toBe("ACTIVE");
     actAsOwner(org);
     const listed = await readObligations(

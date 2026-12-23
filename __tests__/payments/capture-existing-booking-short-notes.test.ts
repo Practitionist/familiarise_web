@@ -164,6 +164,7 @@ jest.mock("../../lib/payments/webhooks/legacy-appointment-creation", () => ({
   __esModule: true,
   createAppointmentFromWebhook: (...a: unknown[]) =>
     createAppointmentFromWebhook(...a),
+  LegacyHostTimeHeldError: class extends Error {},
   RecoveryAlreadyDoneError: class extends Error {},
   RecoveryRefusedError: class extends Error {},
 }));

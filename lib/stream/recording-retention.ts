@@ -227,6 +227,18 @@ const candidateSelect = {
                 take: 1,
                 select: { endsAt: true },
               },
+              extraOf: {
+                select: {
+                  classId: true,
+                  mentorship: { select: subscriptionEndSelect },
+                  occurrences: {
+                    where: liveOccurrenceWhere,
+                    orderBy: { endsAt: "desc" },
+                    take: 1,
+                    select: { endsAt: true },
+                  },
+                },
+              },
             },
           },
         },
@@ -263,6 +275,25 @@ async function resolveSession(
   const appointment = occurrence.appointment;
   const sessionEndedAt = candidate.meeting.endedAt ?? occurrence.endsAt;
   if (appointment.webinarId) return { kind: "WEBINAR", sessionEndedAt };
+  const parent = appointment.extraOf;
+  if (parent) {
+    // An extra is kept by its parent's rule, and counts from itself when it ran after the parent ended.
+    const noEarlier = (end: Date) =>
+      end > sessionEndedAt ? end : sessionEndedAt;
+    return parent.mentorship
+      ? {
+          kind: "MENTORSHIP",
+          subscriptionEndsAt: noEarlier(
+            await cachedChainEnd(parent.mentorship, chainEnds, deadline, db),
+          ),
+        }
+      : {
+          kind: "CLASS",
+          lastSessionEndsAt: noEarlier(
+            parent.occurrences[0]?.endsAt ?? sessionEndedAt,
+          ),
+        };
+  }
   if (appointment.classId) {
     return {
       kind: "CLASS",

@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   answeredUnrecordedShares,
-  shareRefundCapPaise,
+  shareMoneyOf,
   unrecordedShareRowOf,
 } from "../../lib/backoffice/unrecorded-share";
 import {
@@ -44,7 +44,7 @@ const seatRow = (context: Record<string, unknown>) =>
 describe("unrecordedShareRowOf", () => {
   it("keys a released seat's refund to its row, and counts it as a seat refund of the payment", () => {
     const row = seatRow({ undeliveredPaise: 600_000 });
-    expect(row).toEqual({
+    expect(row).toMatchObject({
       id: ROW,
       paymentId: PAY,
       sharePaise: 600_000,
@@ -104,12 +104,41 @@ describe("unrecordedShareRowOf", () => {
   });
 });
 
-describe("shareRefundCapPaise", () => {
-  const row = seatRow({ undeliveredPaise: 600_000 })!;
+describe("shareMoneyOf", () => {
+  const row = seatRow({ undeliveredPaise: 600_000, refundIds: ["known"] })!;
+  const refund = (amountPaise: number, id: string, key = "ops:x") => ({
+    id,
+    dedupeKey: key,
+    amountPaise,
+    status: "SUCCEEDED",
+    metadata: null,
+    createdAt: undefined,
+  });
+  const cap = (balancePaise: number, refunds: ReturnType<typeof refund>[]) =>
+    shareMoneyOf(row, { refunds, balancePaise, bankFigurePaise: 0 }).capPaise;
+
   it("is the row's share within what is left on the payment", () => {
-    expect(shareRefundCapPaise(row, 800_000)).toBe(600_000);
-    expect(shareRefundCapPaise(row, 400_000)).toBe(400_000);
-    expect(shareRefundCapPaise(row, -1)).toBe(0);
+    expect(cap(800_000, [])).toBe(600_000);
+    expect(cap(400_000, [])).toBe(400_000);
+    expect(cap(-1, [])).toBe(0);
+  });
+
+  it("takes off refunds the row was not written on, and neither those it was nor the row's own", () => {
+    expect(cap(700_000, [refund(100_000, "known")])).toBe(600_000);
+    expect(cap(700_000, [refund(100_000, "new")])).toBe(500_000);
+    expect(cap(700_000, [refund(100_000, "new", row.refundKey)])).toBe(600_000);
+    expect(cap(700_000, [refund(650_000, "new")])).toBe(0);
+  });
+
+  it("takes every refund off a row that does not name the ones it was written on", () => {
+    const unnamed = seatRow({ undeliveredPaise: 600_000 })!;
+    expect(
+      shareMoneyOf(unnamed, {
+        refunds: [refund(200_000, "known")],
+        balancePaise: 600_000,
+        bankFigurePaise: 0,
+      }).capPaise,
+    ).toBe(400_000);
   });
 });
 

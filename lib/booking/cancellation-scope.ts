@@ -30,6 +30,7 @@ import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
+  sessionShareOf,
 } from "@/lib/booking/entitlement";
 import type {
   CancellationPolicyTerms,
@@ -39,7 +40,12 @@ import {
   POLICY_TERMS_INCLUDE,
   termsFromPolicyRow,
 } from "@/lib/payments/operations/cancellation-policy-store";
-import { readPlanAdvancesPaise } from "@/lib/booking/plan-advances";
+import {
+  goodwillRoomPaise,
+  readPlanAdvancesPaise,
+  readRemovedSessionsPaise,
+} from "@/lib/booking/plan-advances";
+import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { countedReleases } from "@/lib/booking/released-sessions";
@@ -47,6 +53,7 @@ import {
   cancelWindowState,
   type SessionWindowState,
 } from "@/lib/booking/session-window";
+import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
@@ -98,6 +105,8 @@ export type BookingRefundContext = {
      * paying the remainder.
      */
     refundablePaise: number;
+    /** Goodwill given on it that has covered no money owed yet. */
+    goodwillPaise: number;
   } | null;
   /**
    * #1499 — the terms the buyer was sold under, loaded from the immutable policy
@@ -138,6 +147,8 @@ export type BookingRefundContext = {
    * and an incident's refund are counted through `sessionsRefunded` instead, never both.
    */
   alreadyRefundedPaise: number;
+  /** What refunds of sessions taken off the plan could not send, because goodwill had used up the money. */
+  removedShortPaise: number;
   /** A plan's sessions a platform problem voided and no refund paid by name; 0 for any other booking. */
   outageVoids: number;
   /** Every session of the plan a platform problem voided. */
@@ -232,7 +243,11 @@ export async function resolveBookingRefundContext(
           // credit restoration, which the amount-based tier math cannot see.
           paymentIntent: true,
           originalAmountPaise: true,
-          ...REFUNDABLE_BALANCE_SELECT,
+          goodwillCoveredPaise: true,
+          refunds: {
+            select: { amountPaise: true, status: true, purpose: true },
+          },
+          disputes: REFUNDABLE_BALANCE_SELECT.disputes,
         },
         orderBy: { createdAt: "asc" },
       },
@@ -300,6 +315,10 @@ export async function resolveBookingRefundContext(
           Number(payment.amountPaise),
           payment,
         ),
+        goodwillPaise: goodwillRoomPaise({
+          goodwillCoveredPaise: Number(payment.goodwillCoveredPaise),
+          refunds: payment.refunds,
+        }),
       }
     : null;
 
@@ -374,6 +393,23 @@ export async function resolveBookingRefundContext(
     ? sessionsTotalOf(row.mentorship)
     : null;
   const sessionsRefunded = row?.mentorship?.sessionsRefunded ?? 0;
+  // A session taken off the plan was refunded short when goodwill had used up the money; with money left, support chose the amount.
+  const removedShortPaise =
+    payment &&
+    paidPayment?.goodwillPaise &&
+    paidPayment.refundablePaise === 0 &&
+    sessionsRefunded > 0
+      ? Math.max(
+          0,
+          sessionShareOf(
+            Number(payment.amountPaise),
+            sessionsRefunded,
+            sessionsTotal ?? 0,
+          ) -
+            (await readRemovedSessionsPaise(db, payment.id)) -
+            Number(payment.goodwillCoveredPaise),
+        )
+      : 0;
   // Sessions a support refund removed are not unscheduled entitlement.
   const schedulable =
     sessionsTotal === null ? null : sessionsTotal - sessionsRefunded;
@@ -422,6 +458,7 @@ export async function resolveBookingRefundContext(
     scheduledStarts,
     quotedAtMs: nowMs,
     alreadyRefundedPaise,
+    removedShortPaise,
     outageVoids: outageVoidIds.length - refundedByName.size,
     outageVoidIds,
     windowState,
@@ -432,22 +469,40 @@ export async function resolveBookingRefundContext(
 /**
  * The clock state of a group event (or any booking with no refund context),
  * read on the caller's client so the cancel transaction sees its own snapshot.
+ * A session lasts until its room ends, the host's extension included, and a
+ * class that still owes a session with no time is not delivered yet.
  */
 export async function readCancelWindowState(
   db: Db | Tx,
-  appointmentId: string,
+  { appointmentId, classId }: { appointmentId: string; classId: string | null },
   now: Date = new Date(),
 ): Promise<SessionWindowState> {
   const occurrences = await db.appointmentOccurrence.findMany({
     where: { appointmentId, deletedAt: null },
+    relationLoadStrategy: "join",
     select: {
+      ordinal: true,
       startsAt: true,
       endsAt: true,
       completionStatus: true,
       isTentative: true,
+      seatsSettledAt: true,
+      hostCancelledAt: true,
+      voidedAt: true,
+      meeting: { select: { extendedSeconds: true } },
     },
   });
-  return cancelWindowState(occurrences, now);
+  const state = cancelWindowState(
+    occurrences.map((o) => ({
+      ...o,
+      endsAt: resolveRoomEndsAt(o.endsAt, o.meeting?.extendedSeconds ?? 0),
+    })),
+    now,
+  );
+  if (state !== "DELIVERED" || !classId) return state;
+  return (await classOwesUntimedSession(db, classId, occurrences, now))
+    ? "BEFORE"
+    : state;
 }
 
 /**

@@ -40,6 +40,7 @@ type SentRefund = {
 const payment = (refunds: SentRefund[] = []) => ({
   id: "pay-1",
   amountPaise: A,
+  goodwillCoveredPaise: 0,
   refunds: refunds.map((r) => ({ ...r, purpose: r.purpose ?? null })),
   disputes: [],
 });

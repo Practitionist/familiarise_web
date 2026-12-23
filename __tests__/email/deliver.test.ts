@@ -73,7 +73,15 @@ jest.mock("@sentry/nextjs", () => ({
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
 
+import { createElement } from "react";
 import { SUPPORT_EMAIL } from "@/lib/company";
+import { runEmailRetryTick } from "@/jobs/email/retry-failed-emails";
+import {
+  sendContactInquiryEmail,
+  attemptStagedEmail,
+  prepareNewsletterWelcomeEmail,
+  stageNewsletterWelcomeEmail,
+} from "@/lib/email";
 import {
   attempt,
   deliver,
@@ -81,13 +89,28 @@ import {
   type RenderedEmail,
 } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
-import { attemptStaged } from "@/lib/email/send-to-recipients";
+import {
+  attemptStaged,
+  prepareRecipientEmails,
+} from "@/lib/email/send-to-recipients";
+import {
+  buildEmailUnsubscribeUrl,
+  listUnsubscribeHeaders,
+} from "@/lib/email/unsubscribe";
+import { campaignMessage } from "@/lib/newsletter/campaign-message";
+import { buildUnsubscribeUrl } from "@/lib/newsletter/tokens";
 import {
   credentialMailBlocked,
   readSendingStop,
   recordSendingStop,
 } from "@/lib/email/sending-stop";
 import prisma from "@/lib/prisma";
+import {
+  OUTBOX_T0,
+  createStatefulOutboxStore,
+  makeFailedEmail,
+  makeRelaySender,
+} from "../fixtures/email-outbox-store";
 import {
   dailyStop,
   fakeStopStore,
@@ -616,47 +639,53 @@ describe("idempotencyKeyFor", () => {
 });
 
 describe("credential emails", () => {
-  it("stage a redacted body so the outbox never holds a live code or link", async () => {
-    process.env.RESEND_API_KEY = "re_test";
-    mockCreate.mockResolvedValue({ id: "fe-cred" });
-    mockSend.mockResolvedValue({ data: { id: "re-cred" }, error: null });
-    mockUpdate.mockResolvedValue({});
+  it.each(["EMAIL_VERIFICATION", "TWO_FACTOR_RECOVERY", "ORG_INVITATION"])(
+    "%s stages a redacted body so the outbox never holds a live code or link",
+    async (emailType) => {
+      process.env.RESEND_API_KEY = "re_test";
+      mockCreate.mockResolvedValue({ id: "fe-cred" });
+      mockSend.mockResolvedValue({ data: { id: "re-cred" }, error: null });
+      mockUpdate.mockResolvedValue({});
 
-    await deliver(
-      { ...message, html: "<p>123456</p>", text: "123456" },
-      "EMAIL_VERIFICATION",
-    );
+      await deliver(
+        { ...message, html: "<p>123456</p>", text: "123456" },
+        emailType,
+      );
 
-    const data = mockCreate.mock.calls[0][0].data;
-    expect(data.htmlBody).not.toContain("123456");
-    expect(data.textBody).toBeNull();
-    // The inline send still carries the real message.
-    expect(mockSend.mock.calls[0][0].html).toContain("123456");
-  });
+      const data = mockCreate.mock.calls[0][0].data;
+      expect(data.htmlBody).not.toContain("123456");
+      expect(data.textBody).toBeNull();
+      // The inline send still carries the real message.
+      expect(mockSend.mock.calls[0][0].html).toContain("123456");
+    },
+  );
 });
 
 describe("per-recipient daily cap", () => {
-  it("drops the sixth reset mail to one address before staging, and leaves other types alone", async () => {
-    process.env.RESEND_API_KEY = "re_test";
-    mockCreate.mockResolvedValue({ id: "fe-cap" });
-    mockUpdate.mockResolvedValue({});
-    mockSend.mockResolvedValue({ data: { id: "rs-cap" }, error: null });
-    const reset = { ...message, to: "Capped@Example.com " };
+  it.each(["PASSWORD_RESET", "TWO_FACTOR_RECOVERY"])(
+    "drops the sixth %s mail to one address before staging, and leaves other types alone",
+    async (emailType) => {
+      process.env.RESEND_API_KEY = "re_test";
+      mockCreate.mockResolvedValue({ id: "fe-cap" });
+      mockUpdate.mockResolvedValue({});
+      mockSend.mockResolvedValue({ data: { id: "rs-cap" }, error: null });
+      const reset = { ...message, to: "Capped@Example.com " };
 
-    for (let i = 0; i < 5; i++) {
-      expect((await deliver(reset, "PASSWORD_RESET")).success).toBe(true);
-    }
-    const capped = await deliver(
-      { ...reset, to: "capped@example.com" },
-      "PASSWORD_RESET",
-    );
+      for (let i = 0; i < 5; i++) {
+        expect((await deliver(reset, emailType)).success).toBe(true);
+      }
+      const capped = await deliver(
+        { ...reset, to: "capped@example.com" },
+        emailType,
+      );
 
-    expect(capped.success).toBe(false);
-    expect(mockCreate).toHaveBeenCalledTimes(5);
-    expect(mockSend).toHaveBeenCalledTimes(5);
-    expect((await deliver(reset, "WELCOME")).success).toBe(true);
-    expect((await deliver(reset, "STAFF_INVITE")).success).toBe(true);
-  });
+      expect(capped.success).toBe(false);
+      expect(mockCreate).toHaveBeenCalledTimes(5);
+      expect(mockSend).toHaveBeenCalledTimes(5);
+      expect((await deliver(reset, "WELCOME")).success).toBe(true);
+      expect((await deliver(reset, "STAFF_INVITE")).success).toBe(true);
+    },
+  );
 });
 
 describe("attempt-time recipient recheck and first-attempt anchor", () => {
@@ -934,11 +963,11 @@ describe("credential send retry", () => {
       staged?.idempotencyKey,
       staged?.idempotencyKey,
     ]);
-    expect(mockUpdate).toHaveBeenCalledTimes(1);
-    expect(mockUpdate.mock.calls[0][0].data).toMatchObject({
-      status: "SENT",
-      resendId: "re-ok",
-    });
+    // The refused first try leaves no mark; the retry sets its own.
+    expect(mockUpdate.mock.calls.map(([args]) => args.data)).toEqual([
+      { firstAttemptAt: null },
+      expect.objectContaining({ status: "SENT", resendId: "re-ok" }),
+    ]);
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
 
@@ -1143,6 +1172,34 @@ describe("credential send retry", () => {
     );
   });
 
+  it("retries an organisation invitation once after a 503 under its row key, and not after a quota refusal", async () => {
+    mockSend
+      .mockResolvedValueOnce(resendError("service_unavailable", 503))
+      .mockResolvedValueOnce(ok);
+    const staged = await stage(message, "ORG_INVITATION");
+
+    const sent = await settle(
+      attempt(staged, message, "ORG_INVITATION", { budgetMs: 5_000 }),
+    );
+
+    expect(sent.success).toBe(true);
+    expect(mockSend.mock.calls.map(([, opts]) => opts.idempotencyKey)).toEqual([
+      "ORG_INVITATION/failed-email/fe-c",
+      "ORG_INVITATION/failed-email/fe-c",
+    ]);
+    mockSend.mockReset();
+    mockSend.mockResolvedValue(resendError("daily_quota_exceeded", 429));
+    await settle(
+      attempt(
+        await stage(message, "ORG_INVITATION"),
+        message,
+        "ORG_INVITATION",
+        { budgetMs: 5_000 },
+      ),
+    );
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     [
       "a quota 429",
@@ -1231,5 +1288,237 @@ describe("credential send retry", () => {
     expect(mockUpdate.mock.calls[0][0].data.lastError).toContain(
       "internal_server_error",
     );
+  });
+});
+
+/** The welcome as a confirmation sends it: rendered, staged, then attempted. */
+async function sendWelcome(email: string) {
+  const message = await prepareNewsletterWelcomeEmail({ email, name: null });
+  if (!message) throw new Error("The welcome did not render");
+  await attemptStagedEmail(
+    await stageNewsletterWelcomeEmail(undefined, email, message),
+    8_000,
+  );
+}
+
+describe("the relay sends the request the inline attempt sent", () => {
+  const account = {
+    email: "user@example.com",
+    erasedAt: null,
+    notificationPreferences: null,
+  };
+  const unavailable = {
+    data: null,
+    error: {
+      name: "service_unavailable",
+      statusCode: 503,
+      message: "try later",
+    },
+    headers: null,
+  };
+  const OLD_SECRET = process.env.BETTER_AUTH_SECRET;
+
+  beforeEach(() => {
+    process.env.RESEND_API_KEY = "re_test";
+    process.env.BETTER_AUTH_SECRET = "test-auth-secret-at-least-32-chars-long";
+    mockCreate.mockResolvedValue({ id: "fe-eq" });
+    mockUpdate.mockResolvedValue({ count: 1 });
+    mockPolicyUser.mockResolvedValue(account);
+    // The inline send meets a 503, so the row is left for the relay.
+    mockSend.mockResolvedValue(unavailable);
+  });
+  afterEach(() => {
+    if (OLD_SECRET === undefined) delete process.env.BETTER_AUTH_SECRET;
+    else process.env.BETTER_AUTH_SECRET = OLD_SECRET;
+  });
+
+  /** The row `stage()` wrote, read back by the relay once it is due. */
+  async function relayStored(): Promise<[Record<string, unknown>, unknown]> {
+    const data = mockCreate.mock.calls[0][0].data;
+    const row = makeFailedEmail({
+      ...data,
+      id: "fe-eq",
+      headers: data.headers ?? null,
+      tags: data.tags ?? null,
+      nextRetryAt: new Date(OUTBOX_T0),
+    });
+    const { store } = createStatefulOutboxStore({ emails: [row] });
+    store.user.findUnique = mockPolicyUser;
+    const sender = makeRelaySender();
+    const result = await runEmailRetryTick({
+      prisma: store,
+      resend: sender,
+      now: () => OUTBOX_T0,
+    });
+    expect(result.sent).toBe(1);
+    return sender.send.mock.calls[0];
+  }
+
+  const lifecycleUrl = () => buildEmailUnsubscribeUrl("user-1", "APPOINTMENTS");
+  const cases: Array<[string, () => Promise<unknown>]> = [
+    [
+      "a required notice, no headers",
+      () => deliver(message, "PAYMENT_SUCCESS"),
+    ],
+    [
+      "an optional lifecycle email whose only link is HTML-escaped",
+      () =>
+        deliver(
+          {
+            ...message,
+            html: `<a href="${lifecycleUrl().replace(/&/g, "&amp;")}">Unsubscribe</a>`,
+            text: undefined,
+            headers: listUnsubscribeHeaders(lifecycleUrl()),
+            deliveryPolicy: { userId: "user-1", category: "APPOINTMENTS" },
+          },
+          "APPOINTMENT_REMINDER",
+        ),
+    ],
+    ["the newsletter welcome", () => sendWelcome("ravi@example.in")],
+    [
+      "the contact form, replying to the visitor",
+      () =>
+        sendContactInquiryEmail({
+          firstName: "Asha",
+          lastName: "Rao",
+          email: "asha@example.in",
+          subject: "Pricing",
+          message: "Hello",
+        }),
+    ],
+    [
+      "a newsletter campaign message",
+      () =>
+        deliver(
+          campaignMessage("reader@example.in", {
+            subject: "December",
+            htmlBody: "<p>News</p>",
+            textBody: "News",
+          }),
+          "NEWSLETTER_BROADCAST",
+        ),
+    ],
+    [
+      "an organisation's overdue-invoice notice to its billing member",
+      async () => {
+        const prepared = await prepareRecipientEmails({
+          recipients: [
+            {
+              userId: "user-1",
+              category: "ORG_BILLING",
+              email: "user@example.com",
+              name: "Priya",
+              zone: "Asia/Kolkata",
+              allowed: true,
+              unsubscribeUrl: buildEmailUnsubscribeUrl("user-1", "ORG_BILLING"),
+            },
+          ],
+          emailType: "ORG_INVOICE_OVERDUE",
+          from: "Familiarise Finance <finance@mail.familiarisenow.com>",
+          subject: () => "Invoice INV-7 is 3 days overdue",
+          render: () => createElement("p", null, "Overdue"),
+          entityRef: "orgInvoice:inv-7",
+        });
+        return deliver(prepared.messages[0], "ORG_INVOICE_OVERDUE");
+      },
+    ],
+  ];
+
+  it.each(cases)(
+    "%s: the same fields, bytes and key",
+    async (_name, sendInline) => {
+      await sendInline();
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      const [inlineRequest, inlineOptions] = mockSend.mock.calls[0];
+
+      const [request, options] = await relayStored();
+
+      expect(request).toEqual(inlineRequest);
+      expect(JSON.stringify(request)).toBe(JSON.stringify(inlineRequest));
+      expect(options).toMatchObject({
+        idempotencyKey: inlineOptions.idempotencyKey,
+      });
+    },
+  );
+
+  it("sends the newsletter welcome with its one-click headers inline", async () => {
+    await sendWelcome("ravi@example.in");
+
+    const headers = listUnsubscribeHeaders(
+      buildUnsubscribeUrl("ravi@example.in"),
+    );
+    expect(mockSend.mock.calls[0][0].headers).toEqual(headers);
+    expect(mockCreate.mock.calls[0][0].data.headers).toEqual(headers);
+  });
+
+  it("stores the message's tags and sends them, with the environment that made it", async () => {
+    const tags = [{ name: "audience", value: "learner" }];
+    await deliver({ ...message, tags }, "WELCOME");
+
+    const sent = [...tags, { name: "environment", value: "unknown" }];
+    expect(mockSend.mock.calls[0][0].tags).toEqual(sent);
+    expect(mockCreate.mock.calls[0][0].data.tags).toEqual(sent);
+  });
+
+  describe("on a named deployment", () => {
+    const OLD_ENVIRONMENT = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+    afterEach(() => {
+      if (OLD_ENVIRONMENT === undefined) {
+        delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+      } else process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = OLD_ENVIRONMENT;
+    });
+
+    it("keeps the maker's environment when another deployment's relay sends the row", async () => {
+      process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
+      await deliver(message, "PAYMENT_SUCCESS");
+      process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
+
+      const [request] = await relayStored();
+
+      expect(request).toMatchObject({
+        tags: [{ name: "environment", value: "preview" }],
+      });
+    });
+
+    it("writes a name Resend accepts as a tag value", async () => {
+      process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "branch: dev.2";
+      await deliver(message, "WELCOME");
+
+      expect(mockSend.mock.calls[0][0].tags).toEqual([
+        { name: "environment", value: "branch--dev-2" },
+      ]);
+    });
+  });
+
+  it("dead-letters an idempotency mismatch for review and reports it once under its own fingerprint", async () => {
+    mockCreate.mockResolvedValue({ id: "fe-m" });
+    mockSend.mockResolvedValue({
+      data: null,
+      error: {
+        name: "invalid_idempotent_request",
+        statusCode: 409,
+        message: "Same idempotency key used with a different request payload",
+      },
+      headers: null,
+    });
+
+    const result = await deliver(message, "WELCOME");
+
+    expect(result).toMatchObject({
+      success: false,
+      failure: { kind: "idempotency_mismatch" },
+    });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      where: inline("fe-m"),
+      data: {
+        status: "DEAD_LETTER",
+        lastError:
+          "review:idempotency_mismatch: invalid_idempotent_request: Same idempotency key used with a different request payload",
+      },
+    });
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-idempotency-mismatch", "invalid_idempotent_request"],
+    });
   });
 });

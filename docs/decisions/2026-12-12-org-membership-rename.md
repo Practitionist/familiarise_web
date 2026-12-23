@@ -30,7 +30,7 @@ The cutover is done. `dev` and production are built from `prisma/migrations` by 
 
 ### One contract migration
 
-The change is the folder `20261212020000_rename_membership_to_org_membership_contract`. Its name ends in `_contract` because the history gate (`scripts/ci/check-migrations.ts`) refuses `RENAME` anywhere else. It is wrapped in `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, renames the table, the columns and each derived object, and sets row-level security on the renamed table again, which a rename keeps and the test in `__tests__/schema/row-level-security.test.ts` expects to see written. Applied to a throwaway Postgres 17 after the whole history, the gate's diff against `prisma/schema.prisma` is empty and `scripts/ci/check-db-sidecars.ts` passes.
+The change is the folder `20261212020000_rename_membership_to_org_membership_contract`. Its name ends in `_contract` because the history gate (`scripts/ci/check-migrations.ts`) refuses `RENAME` anywhere else. It is wrapped in `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, renames the table, the columns and each derived object, and sets row-level security on the renamed table again, which a rename keeps and the test in `__tests__/schema/row-level-security.vt.test.ts` expects to see written. Applied to a throwaway Postgres 17 after the whole history, the gate's diff against `prisma/schema.prisma` is empty and `scripts/ci/check-db-sidecars.ts` passes.
 
 The migration reaches `dev` and production only through `db-migrate.yml`, dispatched with `20261212020000_rename_membership_to_org_membership_contract` as the `migration` input, because the workflow applies a `_contract` folder only when its name is typed.
 

@@ -3083,9 +3083,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Verification housekeeping",
       description:
-        "Remove unlinked verification uploads and decided verifications' documents after 180 days, and expire stale verification state",
+        "Remove unlinked verification uploads and decided verifications' documents and declined blog submissions after 180 days, and expire stale verification state",
       operatorDescription:
-        "Deletes unused verification uploads and old verification documents, and expires stale verification requests",
+        "Deletes unused uploads, old verification documents and declined blog submissions, and expires stale verification requests",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -3103,6 +3103,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           unlinkedDeleted: r.unlinkedDeleted,
           decidedDeleted: r.decidedDeleted,
+          blogDeleted: r.blogDeleted,
           objectsNotDeleted: r.objectsNotDeleted,
           remindersSent: r.remindersSent,
           staleClosed: r.staleClosed,
@@ -3113,6 +3114,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           processed:
             r.unlinkedDeleted +
             r.decidedDeleted +
+            r.blogDeleted +
             r.remindersSent +
             r.staleClosed,
         }),

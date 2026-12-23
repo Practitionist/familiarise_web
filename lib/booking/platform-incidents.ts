@@ -4,6 +4,7 @@
  * by the settle-platform-incidents sweep once its dueAt passes.
  */
 
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   seatHeldSession,
   seatJoinedAt,
@@ -14,12 +15,10 @@ import {
   OccurrenceCompletionStatus,
   Prisma,
   type OccurrenceOutcome,
-  TrialStatus,
 } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { voidRefundExists } from "@/lib/backoffice/session-outcomes";
 import {
@@ -34,11 +33,13 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
   subscriptionIsOver,
   subscriptionPlanEnd,
+  sessionShareOf,
 } from "./entitlement";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
@@ -51,7 +52,7 @@ import {
   readPlanClose,
   type PlanClose,
 } from "./late-outage";
-import { lockBookingPayments } from "./plan-advances";
+import { goodwillRoomPaise, lockBookingPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
 import { sessionNumberRefunded } from "./session-number-refunds";
 import { releasedSeatsOwed, stampReleasedSeats } from "./released-seat-outage";
@@ -62,7 +63,7 @@ import {
   lockPlanTranches,
   redateTranchesAfterVoid,
 } from "./subscription-cycle";
-import { transitionOccurrenceCompletion, transitionTrial } from "./transitions";
+import { transitionOccurrenceCompletion } from "./transitions";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -142,14 +143,17 @@ export interface IncidentRow {
  * Sessions whose booked interval overlaps the incident window, and those a
  * plan's cancel ended with no verdict: the commit decides whether they had taken place.
  */
-const overlapsIncident = (incident: IncidentRow) =>
+export const overlapsIncident = (incident: IncidentRow) =>
   ({
+    // A free extra is owed no remedy, so an incident never voids one.
+    appointment: { extraOfAppointmentId: null },
     startsAt: { lt: incident.endsAt },
     endsAt: { gt: incident.startsAt },
     isTentative: false,
     OR: [
       {
         deletedAt: null,
+        appointment: NOT_DRAFT_EVENT,
         completionStatus: { in: [...VOIDABLE_FROM, "VOIDED"] },
       },
       {
@@ -469,7 +473,9 @@ async function stampSettledParentRefunds(
       amountPaise: true,
       createdAt: true,
       paymentIntent: true,
-      ...REFUNDABLE_BALANCE_SELECT,
+      goodwillCoveredPaise: true,
+      refunds: { select: { amountPaise: true, status: true, purpose: true } },
+      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
     },
   });
   if (payments.length === 0) return [];
@@ -551,7 +557,23 @@ async function stampSettledParentRefunds(
   /** Money the closed plan already gave back towards this session comes off its unit. */
   const stillOwedOf = async (h: Held) => {
     const unit = owedOf(h);
-    if (!close || !plan) return unit;
+    if (!plan) return unit;
+    if (!close) {
+      const share = sessionShareOf(
+        h.payment.amountPaise,
+        1,
+        sessionsTotalOf(plan),
+      );
+      await coverWithGoodwill(tx, {
+        paymentId: h.payment.id,
+        owedPaise: share,
+        sendsPaise: unit,
+        goodwillPaise: goodwillRoomPaise(h.payment),
+        key: `outage:${occ.id}`,
+        reason: "a plan session lost to a platform problem",
+      });
+      return unit;
+    }
     const short = await lateOutageShortfall(tx, occ, close, {
       paymentId: h.payment.id,
       sessionsTotal: sessionsTotalOf(plan),
@@ -1083,28 +1105,6 @@ async function enumeratePage(
     }
   }
   return result;
-}
-
-/** Cancels a voided trial so the pair is free for a new request; an already-ended trial is left alone. */
-export async function freeTrialPair(
-  tx: Pick<Tx, "trial" | "bookingStatusHistory">,
-  trialId: string,
-  incidentId: string,
-): Promise<boolean> {
-  try {
-    // COMPLETED → CANCELLED is this door's own edge; the shared map keeps the route's set.
-    await transitionTrial(tx, {
-      where: { id: trialId },
-      to: TrialStatus.CANCELLED,
-      fromIn: [TrialStatus.SCHEDULED, TrialStatus.COMPLETED],
-      data: { pendingPaymentUrl: null },
-      reason: `incident:${incidentId}`,
-    });
-    return true;
-  } catch (error) {
-    if (error instanceof IllegalTransitionError) return false;
-    throw error;
-  }
 }
 
 /**
