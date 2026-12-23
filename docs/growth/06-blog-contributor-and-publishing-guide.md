@@ -50,6 +50,8 @@ description: Work out a starting price from your own time.
 date: 2026-12-22
 updated: 2027-01-10 # only after a correction
 author: familiarise-team # an id in lib/blog/authors.ts
+category: using-familiarise # an id in lib/blog/categories.ts
+subcategory: for-experts # an id inside that category
 tags: [experts, pricing]
 cover: { src: /blog/price/cover.webp, alt: A calendar and a notebook } # optional
 draft: true
@@ -59,6 +61,12 @@ draft: true
 - Add a new author to `lib/blog/authors.ts` first. With `expertProfileId`, the author card links to that expert's profile; otherwise it links to the expert list.
 - Images live in `public/blog/`, have alt text and are at most 4 MB. PNG files are ignored by Git, so use WebP, JPEG or SVG.
 - **Plain text from outside stays `.md`.** MDX is compiled code. Use `.mdx` only for text a maintainer wrote or retyped, and only `<Callout>` is allowed in it.
+
+## Categories and headings
+
+Every article has exactly one `category` and `subcategory`; a mismatch fails the load. To add one, add it to `BLOG_CATEGORIES` in `lib/blog/categories.ts`; list order is page order and subcategory ids must be unique. Categories with no visible article are hidden.
+
+"On this page" lists the article's `##` and `###` headings. Their ids come from the heading text, so renaming a heading breaks links to it.
 
 ## Diagrams
 
@@ -83,14 +91,14 @@ draft: true
 
 1. Set `draft: false` and set `date` to the publication day.
 2. Run `npx vitest run __tests__/blog`.
-3. With the first published article only, add the Blog link to `components/Footer.tsx`. The "no index" rule lifts by itself.
+3. With the first published article only, add a "Resources" menu to the navbar (`components/Navbar.tsx`) holding Blog and Help Center, and add Blog to `components/Footer.tsx`. The "no index" rule lifts by itself.
 4. Merge and release.
 
 To correct a published article, edit it and set `updated` to that day. Say what changed in the pull request.
 
 ## Where the code is
 
-`lib/blog/` (loader, header schema, authors, metadata), `components/blog/`, `app/blog/` and `scripts/blog/diagrams.mts`. Pages and `/blog/sitemap.xml` are built once; nothing reads `content/` at run time.
+`lib/blog/` (loader, header schema, categories, heading ids, authors, metadata), `components/blog/`, `app/blog/` and `scripts/blog/diagrams.mts`. Pages and `/blog/sitemap.xml` are built once; nothing reads `content/` at run time.
 
 ## Deprecated & Superseded Approaches
 

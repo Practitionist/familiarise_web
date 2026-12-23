@@ -3,6 +3,8 @@ title: How to price your first offering as an expert
 description: Work out a starting price from your own time, then change it on evidence.
 date: 2026-12-22
 author: familiarise-team
+category: using-familiarise
+subcategory: for-experts
 tags: [experts, pricing]
 draft: true
 ---

@@ -3,6 +3,8 @@ title: How to check a finance expert's registration before you pay
 description: Where to verify SEBI registrations, a chartered accountant's membership and a UDIN.
 date: 2026-12-18
 author: familiarise-team
+category: finance
+subcategory: choosing-an-expert
 tags: [finance, safety]
 draft: true
 ---

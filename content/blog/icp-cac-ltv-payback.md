@@ -3,6 +3,8 @@ title: ICP, CAC, LTV and payback, with one worked example
 description: Four terms every founder hears, the formulas behind them and when they mislead.
 date: 2026-12-19
 author: familiarise-team
+category: business
+subcategory: saas-metrics
 tags: [business, saas]
 draft: true
 ---

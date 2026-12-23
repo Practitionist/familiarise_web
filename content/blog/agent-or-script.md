@@ -3,6 +3,8 @@ title: When an AI agent is worth building, and when a script is enough
 description: A plain test for choosing between fixed code, one model call and an agent loop.
 date: 2026-12-20
 author: familiarise-team
+category: technology
+subcategory: ai-agents
 tags: [ai, agents]
 draft: true
 ---

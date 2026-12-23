@@ -3,6 +3,8 @@ title: How to prepare for your first session with an expert
 description: A short plan for learners, so that the hour goes on your problem and not on setting it up.
 date: 2026-12-23
 author: familiarise-team
+category: using-familiarise
+subcategory: for-learners
 tags: [learners, mentorship]
 draft: true
 ---
