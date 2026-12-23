@@ -249,8 +249,6 @@ jobs:
       - name: Jest ratchet
         # A release run carries the Jest files that prod does not have yet, so it is left out.
         if: github.event_name == 'pull_request' && env.RELEASE != 'true'
-        env:
-          BASE_REF: ${{ github.base_ref }}
         run: node_modules/.bin/tsx scripts/ci/check-jest-ratchet.ts
 
       - name: Workflow hygiene guard

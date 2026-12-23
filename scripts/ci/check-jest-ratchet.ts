@@ -2,7 +2,7 @@
  * The number of Jest unit test files may only go down: a new test is a Vitest one (`*.vt.test.ts`).
  * The baseline is read from the merge base with the given ref; the database tier is not counted.
  *
- * Usage: [BASE_REF=<branch>] tsx scripts/ci/check-jest-ratchet.ts   (compares with origin/<branch>, default dev)
+ * Usage: [GITHUB_BASE_REF=<branch>] tsx scripts/ci/check-jest-ratchet.ts   (compares with origin/<branch>, default dev)
  */
 import { execFileSync } from "node:child_process";
 
@@ -47,7 +47,7 @@ const filesAt = (ref: string) =>
 function main(branch: string) {
   const base = `origin/${branch}`;
   if (!REF.test(branch)) {
-    console.error(`BASE_REF is not a branch name: ${branch}`);
+    console.error(`GITHUB_BASE_REF is not a branch name: ${branch}`);
     process.exit(2);
   }
   const mergeBase = git("merge-base", base, "HEAD").trim();
@@ -60,5 +60,5 @@ function main(branch: string) {
 }
 
 if (process.argv[1]?.endsWith("check-jest-ratchet.ts")) {
-  main(process.env.BASE_REF || "dev");
+  main(process.env.GITHUB_BASE_REF || "dev");
 }
