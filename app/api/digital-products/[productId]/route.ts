@@ -34,6 +34,9 @@ type RouteParams = { params: Promise<{ productId: string }> };
 /** Rejected uploads the owner still sees, newest first. */
 const OWNER_REJECTED_LIMIT = 10;
 
+/** How long a delete request waits on R2 before the rest is left to the storage sweep. */
+const FILE_CLEANUP_DEADLINE_MS = 15_000;
+
 const OWNER_ASSET_SELECT = {
   id: true,
   lineageId: true,
@@ -325,7 +328,11 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   }
   // The rows are gone with the product; an object this misses is left to the storage sweep.
   try {
-    await emptyProductPrefix(digitalProductsBucket(), productId);
+    await emptyProductPrefix(
+      digitalProductsBucket(),
+      productId,
+      AbortSignal.timeout(FILE_CLEANUP_DEADLINE_MS),
+    );
   } catch (error) {
     reportSentryError(error, {
       subsystem: "storage",

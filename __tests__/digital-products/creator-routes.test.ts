@@ -263,3 +263,32 @@ it("removes an unsold product's files once it is deleted, and leaves a failed re
   expect((await deleteProduct(json({}), params)).status).toBe(200);
   expect(report).toHaveBeenCalledTimes(1);
 });
+
+it("answers the delete once the cleanup deadline passes, though an R2 delete never settles", async () => {
+  stored.clear();
+  stored.add("products/dp_1/lin_1/as_1.pdf");
+  const deadline = new AbortController();
+  const timeout = jest
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValue(deadline.signal);
+  let started = () => {};
+  const deleting = new Promise<void>((resolve) => (started = resolve));
+  deleteObject.mockImplementationOnce(
+    ({ signal }: { key: string; signal?: AbortSignal }) =>
+      new Promise<{ success: boolean }>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason));
+        started();
+      }),
+  );
+
+  const response = deleteProduct(json({}), params);
+  await deleting;
+  deadline.abort(new Error("cleanup deadline"));
+
+  expect((await response).status).toBe(200);
+  expect(report).toHaveBeenCalledWith(
+    deadline.signal.reason,
+    expect.objectContaining({ op: "digital-product-delete" }),
+  );
+  timeout.mockRestore();
+});

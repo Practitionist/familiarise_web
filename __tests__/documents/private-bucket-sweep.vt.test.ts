@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,17 +9,22 @@
  * does not refuse.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://proj.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
 
 const OLD = "2020-01-01T00:00:00Z";
 const YOUNG = new Date().toISOString();
-const files: Record<string, Array<[string, string]>> = {};
-const mockRemove = jest.fn(async (_bucket: string, paths: string[]) => ({
-  data: paths.map((name) => ({ name })),
-  error: null,
-}));
-jest.mock("@supabase/supabase-js", () => ({
+const files: Record<string, Array<[string, string]>> = vi.hoisted(() => ({}));
+const mockRemove = vi.hoisted(() =>
+  vi.fn(async function (_bucket: string, paths: string[]) {
+    return {
+      data: paths.map((name) => ({ name })),
+      error: null,
+    };
+  }),
+);
+vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     storage: {
       from: (bucket: string) => ({
@@ -36,22 +41,22 @@ jest.mock("@supabase/supabase-js", () => ({
     },
   }),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1,
 }));
-const mockReport = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReport(...a),
 }));
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: async () => true,
 }));
 
 /** Paths a row still wants, and paths whose only row records them as deleted. */
-const mockLive = new Set<string>();
-const mockDead = new Set<string>();
-const mockErased = new Set<string>();
+const mockLive = vi.hoisted(() => new Set<string>());
+const mockDead = vi.hoisted(() => new Set<string>());
+const mockErased = vi.hoisted(() => new Set<string>());
 type Where = {
   storagePath?: { in: string[] };
   completedAt?: null;
@@ -59,7 +64,7 @@ type Where = {
   OR?: unknown;
 };
 /** The rows of one table: the live set for the reference read, both for a lookup by path. */
-const mockRows = async ({ where }: { where?: Where } = {}) => {
+const mockRows = vi.hoisted(() => async ({ where }: { where?: Where } = {}) => {
   const asked = where?.storagePath?.in;
   if (!asked) return [...mockLive].map((storagePath) => ({ storagePath }));
   // The pending-upload claim reads; no file here is a pending upload.
@@ -69,8 +74,8 @@ const mockRows = async ({ where }: { where?: Where } = {}) => {
   return asked
     .filter((path) => new Set(rows).has(path))
     .map((storagePath) => ({ storagePath }));
-};
-jest.mock("../../lib/prisma", () => {
+});
+vi.mock("../../lib/prisma", () => {
   const none = { findMany: async () => [] };
   return {
     __esModule: true,
@@ -78,11 +83,11 @@ jest.mock("../../lib/prisma", () => {
       appointmentDocument: {
         findMany: (a: { where?: Where }) =>
           a.where?.deletedAt === null ? Promise.resolve([]) : mockRows(a),
-        updateMany: jest.fn(),
+        updateMany: vi.fn(),
       },
       supportCaseAttachment: {
         findMany: (a: { where?: Where }) => mockRows(a),
-        updateMany: jest.fn(),
+        updateMany: vi.fn(),
       },
       user: {
         findMany: async (a: {
@@ -120,8 +125,8 @@ const removed = (bucket: string) =>
   mockRemove.mock.calls.filter(([b]) => b === bucket).flatMap(([, p]) => p);
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
   for (const key of Object.keys(files)) delete files[key];
   mockLive.clear();
   mockDead.clear();
