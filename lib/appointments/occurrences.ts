@@ -24,7 +24,11 @@ import {
   type OccurrenceVM,
 } from "./view-model";
 import { normalizeOccurrences, type AnomalySink } from "./normalize";
-import { bookingStatus, bookingStatusBadge } from "./booking-status";
+import {
+  bookingStatus,
+  bookingStatusBadge,
+  missedSessionOf,
+} from "./booking-status";
 import { isCompletedOccurrence } from "@/lib/booking/entitlement";
 import { PARKED_OUTCOMES } from "@/lib/booking/misses";
 import type { StatusBadgeStyle } from "@/lib/labels/session-labels";
@@ -655,6 +659,7 @@ function rowBookingStatus(vm: ChipVM, role: "consultee" | "consultant") {
       history: vm.history,
       parkedSessions: vm.parkedSessions,
       planEnded: vm.planEnded,
+      missed: live ? missedSessionOf(vm.kind, live) : undefined,
       sessions:
         vm.occurrences && live ? listSessions(vm.occurrences, live) : undefined,
     },

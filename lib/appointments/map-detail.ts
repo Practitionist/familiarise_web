@@ -16,8 +16,8 @@ import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
 import {
   classProgress,
+  classSessionCount,
   classTakesSessions,
-  seatProgress,
 } from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
 import {
@@ -150,10 +150,6 @@ export function mapAppointmentDetail(
     appointment.appointmentType === "CLASS";
   // Progress counts live rows, by the same rules as the list rows.
   const live = liveOccurrences(occurrences);
-  // A parked session is over but not done; a mentorship's count is its plan's below.
-  const completed = live.filter(
-    (s) => isOccurrenceOver(s, now) && !s.parked,
-  ).length;
   const entitlement = bookingEntitlement(appointment, now);
   const subscriptionGroup =
     appointment.appointmentType === "MENTORSHIP"
@@ -232,6 +228,13 @@ export function mapAppointmentDetail(
             (detail.rosterVisible ? p.userId === viewerUserId : true),
         )
       : undefined;
+  // A class counts by session number: a learner's own, else the class's.
+  const counted = classSessionCount(
+    ownSeat?.sessionsSold,
+    appointment.occurrences,
+    live,
+    now,
+  );
   // The list's own facts and input, so the page files the booking in the list's tab.
   const holdFacts = appointment.trial
     ? trialHoldFacts({
@@ -278,15 +281,10 @@ export function mapAppointmentDetail(
         (classPlan
           ? {
               total: classPlan.total,
-              completed,
+              completed: counted.completed,
               scheduled: classPlan.scheduled,
             }
-          : (seatProgress(
-              ownSeat?.sessionsSold,
-              appointment.occurrences,
-              live,
-              now,
-            ) ?? { total: live.length, completed })))
+          : counted))
       : null,
     meta: appointment.trial
       ? trialMeta(

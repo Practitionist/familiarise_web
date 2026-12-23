@@ -206,7 +206,7 @@ describe("POST — the case it opens", () => {
         {
           actorId: "staff-1",
           kind: "CREATED",
-          note: "From moderation report RPT-0B1C2D3E",
+          note: "From moderation report RPT-00000001",
         },
       ],
     });

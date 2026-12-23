@@ -48,6 +48,8 @@ import { OperatorOpsHint } from "@/components/appointments/OperatorOpsHint";
 import { AllocateOrgBookingDialog } from "../AllocateOrgBookingDialog";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { datedStamp } from "@/lib/time/zone-clock";
 
 export interface OrgActorDetailProps {
   orgId: string;
@@ -64,6 +66,8 @@ export interface OrgActorDetailProps {
     parkedSessions?: number;
     /** A subscription's plan end has passed. */
     planEnded?: boolean;
+    /** A one-session booking whose session was voided. */
+    missed?: { outcome: string | null };
     reschedule?: OpenRescheduleInput | null;
     expertName: string | null;
     learnerName: string | null;
@@ -71,7 +75,13 @@ export interface OrgActorDetailProps {
     /** The delivering expert and one session's length, for the allocate picker. */
     expertProfileId: string | null;
     sessionMinutes: number | null;
-    sessions: { id: string; startsAt: Date; endsAt: Date | null }[];
+    sessions: {
+      id: string;
+      startsAt: Date;
+      endsAt: Date | null;
+      /** The word for a voided session, else null. */
+      voidedAs?: string | null;
+    }[];
   };
   canCancel: boolean;
   canReschedule: boolean;
@@ -82,16 +92,6 @@ export interface OrgActorDetailProps {
   /** Set for a platform operator, who reschedules and cancels from the back office instead. */
   opsHref?: string | null;
 }
-
-const fmt = (d: Date) =>
-  new Date(d).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
 async function postJson(
   url: string,
@@ -205,6 +205,7 @@ export function OrgActorDetail({
 }: Readonly<OrgActorDetailProps>) {
   const router = useRouter();
   const { toast } = useToast();
+  const { zone } = useZoneClock();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [rescheduleKeyFor] = useState(createSubmissionKeys);
   const showAllocate = Boolean(canAllocate);
@@ -358,7 +359,12 @@ export function OrgActorDetail({
                 value:
                   meta.sessions.length === 0
                     ? "Not scheduled yet"
-                    : meta.sessions.map((s) => fmt(s.startsAt)).join(" · "),
+                    : meta.sessions
+                        .map((s) => {
+                          const at = datedStamp(s.startsAt, zone);
+                          return s.voidedAs ? `${at} (${s.voidedAs})` : at;
+                        })
+                        .join(" · "),
               },
             ]}
           />

@@ -42,7 +42,7 @@ import {
   trialHoldFacts,
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
-import { seatProgress } from "./class-progress";
+import { classSessionCount } from "./class-progress";
 import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
 import {
@@ -97,20 +97,6 @@ function actionableSlots(slots: OccurrenceLike[], now: Date): OccurrenceLike[] {
     .sort(
       (a, b) => toDate(a.startsAt).getTime() - toDate(b.startsAt).getTime(),
     );
-}
-
-/** Group progress over the wrapper's live occurrences (#1554): one row is
- *  one session; completed = the row has elapsed. */
-function groupProgress(
-  occurrences: OccurrenceVM[],
-  now: Date,
-): { total: number; completed: number } {
-  const live = liveOccurrences(occurrences);
-  return {
-    total: live.length,
-    // A parked session is over but not done: it waits on ops.
-    completed: live.filter((s) => isOccurrenceOver(s, now) && !s.parked).length,
-  };
 }
 
 function mapConsultation(
@@ -341,13 +327,12 @@ function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group:
-      seatProgress(
-        ownSessionsSoldOf(target),
-        target?.occurrences ?? [],
-        liveOccurrences(occurrences),
-        now,
-      ) ?? groupProgress(occurrences, now),
+    group: classSessionCount(
+      ownSessionsSoldOf(target),
+      target?.occurrences ?? [],
+      liveOccurrences(occurrences),
+      now,
+    ),
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: null,
