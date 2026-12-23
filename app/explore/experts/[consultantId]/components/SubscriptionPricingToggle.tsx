@@ -37,6 +37,8 @@ import {
 } from "@/lib/time/grid-zone";
 import { MentorshipTrialStep } from "./MentorshipTrialStep";
 import { usePlanBuyBlocked } from "../hooks/usePlanBuyBlocked";
+import { usePlanFeasibility } from "@/hooks/use-plan-feasibility";
+import { noRoomMessage } from "@/schemas/plan-feasibility";
 
 interface SubscriptionContentItem {
   id?: string;
@@ -86,7 +88,10 @@ interface SubscriptionPricingToggleProps {
     option: PricingOption,
     schedulingPeriod: { startDate: Date; endDate: Date },
   ) => void;
+  /** The viewer's zone, for trial times. */
   timezone: string;
+  /** The expert's scheduling zone: a plan's start and weeks are its calendar days. */
+  planZone: string;
   autoOpenTrial?: boolean;
 }
 
@@ -124,7 +129,10 @@ function FirstCycleSummary({
         {perCycle} session{perCycle === 1 ? "" : "s"} per cycle ·{" "}
         {option.totalSessions ?? "—"} in the plan
       </p>
-      <p>Times shown in {zoneDisplayLabel(new Date(), timezone)}</p>
+      <p>
+        Dates are in the expert&apos;s time zone,{" "}
+        {zoneDisplayLabel(new Date(), timezone)}
+      </p>
     </>
   );
 }
@@ -135,6 +143,7 @@ function MentorshipReviewStep({
   firstCycle,
   timezone,
   invalidMessage,
+  room,
   checkoutDisabled,
   onBack,
   onCheckout,
@@ -143,6 +152,8 @@ function MentorshipReviewStep({
   firstCycle: { start: Date; end: Date } | null;
   timezone: string;
   invalidMessage?: string;
+  /** What the expert's open hours can hold, when that is not the whole plan. */
+  room: string | null;
   checkoutDisabled: boolean;
   onBack: () => void;
   onCheckout: () => void;
@@ -168,6 +179,14 @@ function MentorshipReviewStep({
             <p>{invalidMessage}</p>
           )}
         </BookingSummary>
+        {room && (
+          <p
+            role="status"
+            className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200"
+          >
+            {room}
+          </p>
+        )}
       </DialogBody>
       <div className="shrink-0 bg-zinc-800/50 px-4 sm:px-6 py-4 flex flex-col-reverse gap-3 rounded-b-2xl border-t border-zinc-800 sm:flex-row sm:justify-end">
         <Button
@@ -195,6 +214,7 @@ export default function SubscriptionPricingToggle({
   onSelectPlanId,
   handleSubscriptionBooking,
   timezone,
+  planZone,
   consultantDetails,
   autoOpenTrial,
 }: Readonly<SubscriptionPricingToggleProps>) {
@@ -302,9 +322,8 @@ export default function SubscriptionPricingToggle({
   }, [autoOpenTrial, trialOpen, autoTrialHandled, openTrialStep]);
 
   // #1766 — the buyer picks a START only; the window is the first cycle and
-  // the server derives it again in the consultant's zone. Shown here in the
-  // viewer's zone so the summary reads in their own calendar.
-  // The picked calendar day starts at midnight in the viewer's zone.
+  // the server derives it again in the consultant's zone. The picked day is a
+  // day of that zone, so the dates here are the ones checkout prints.
   const firstCycle = useMemo(() => {
     if (!schedulingStartDate || !selectedOption) return null;
     return firstCycleWindow(
@@ -312,13 +331,20 @@ export default function SubscriptionPricingToggle({
         sessionsPerWeek: selectedOption.sessionsPerWeek ?? 1,
         durationInMonths: selectedOption.durationInMonths ?? 1,
       },
-      dayRangeBounds(schedulingStartDate, schedulingStartDate, timezone).start,
-      timezone,
+      dayRangeBounds(schedulingStartDate, schedulingStartDate, planZone).start,
+      planZone,
     );
-  }, [schedulingStartDate, selectedOption, timezone]);
+  }, [schedulingStartDate, selectedOption, planZone]);
 
-  // Today in the viewer's zone; the past is never offered.
-  const today = calendarDayOf(new Date(), timezone);
+  // The room checkout will judge, told before the buyer goes there.
+  const feasibility = usePlanFeasibility(
+    selectedOption?.id ?? "",
+    firstCycle?.start.toISOString() ?? null,
+    { enabled: step === "review" && Boolean(session?.user?.id) },
+  );
+
+  // Today in the expert's zone; the past is never offered.
+  const today = calendarDayOf(new Date(), planZone);
   const todayKey = calendarDateKey(today);
   const validation = useMemo((): { valid: boolean; message?: string } => {
     if (!schedulingStartDate) {
@@ -646,13 +672,13 @@ export default function SubscriptionPricingToggle({
                     <p className="text-white font-semibold text-lg">
                       {formatInViewerZone(
                         firstCycle.start,
-                        timezone,
+                        planZone,
                         "MMM dd, yyyy",
                       )}{" "}
                       →{" "}
                       {formatInViewerZone(
                         lastInstantBefore(firstCycle.end),
-                        timezone,
+                        planZone,
                         "MMM dd, yyyy",
                       )}
                     </p>
@@ -675,7 +701,8 @@ export default function SubscriptionPricingToggle({
 
                 <div className="p-4 bg-zinc-800/40 border border-zinc-700/50 rounded-xl">
                   <p className="text-sm text-zinc-400">
-                    Times shown in {zoneDisplayLabel(new Date(), timezone)}
+                    Dates are in the expert&apos;s time zone,{" "}
+                    {zoneDisplayLabel(new Date(), planZone)}
                   </p>
                 </div>
               </DialogBody>
@@ -706,9 +733,14 @@ export default function SubscriptionPricingToggle({
             <MentorshipReviewStep
               option={selectedOption}
               firstCycle={firstCycle}
-              timezone={timezone}
+              timezone={planZone}
               invalidMessage={validation.message}
-              checkoutDisabled={!validation.valid || buyBlocked}
+              room={noRoomMessage(feasibility) ?? feasibility?.notice ?? null}
+              checkoutDisabled={
+                !validation.valid ||
+                buyBlocked ||
+                noRoomMessage(feasibility) !== null
+              }
               onBack={() => setStep("start")}
               onCheckout={handleContinueToCheckout}
             />

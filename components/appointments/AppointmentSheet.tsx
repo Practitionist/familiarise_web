@@ -229,7 +229,7 @@ export function AppointmentSheet({
                 <div className="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
                   <span>Progress</span>
                   <span className="font-medium text-foreground">
-                    {vm.group.completed} of {vm.group.total} sessions
+                    {vm.group.completed} of {vm.group.total} sessions done
                   </span>
                 </div>
                 <Progress
@@ -276,6 +276,8 @@ export function AppointmentSheet({
                   <p className="mt-2 text-xs text-muted-foreground">
                     {withoutTime} of {sessionsTotal} sessions{" "}
                     {withoutTime === 1 ? "has" : "have"} no time yet.
+                    {adapter.role === "consultee" &&
+                      " Any that never get a time are refunded when the plan ends."}
                   </p>
                 )}
               </div>

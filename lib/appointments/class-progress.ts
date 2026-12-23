@@ -96,7 +96,7 @@ export function classScheduledLine(scheduled: number, total: number): string {
 export function groupProgressLabel(group: GroupCount): string {
   return group.scheduled !== undefined && group.scheduled < group.total
     ? classScheduledLine(group.scheduled, group.total)
-    : `${group.completed}/${group.total} sessions`;
+    : `${group.completed} of ${group.total} sessions done`;
 }
 
 /** The details header's count for a host's class. */

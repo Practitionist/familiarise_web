@@ -9,7 +9,8 @@ import {
   assessExpertFeasibility,
   buyerFeasibilityNotice,
   firstWeekPlaceable,
-  PLAN_FEASIBILITY_WEEKS,
+  mostSessionsDontFit,
+  purchaseFeasibilityWeeks,
 } from "@/lib/booking/feasibility";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
@@ -73,7 +74,7 @@ async function renewalStartFor(
  * sessions, never the viewer's own hold or purchase of this plan: a notice when
  * some week can't hold the cadence, and whether checkout will refuse because
  * they already have the plan (409 `SUBSCRIPTION_ALREADY_ACTIVE`) or the first
- * week holds nothing (409 `NOT_PLACEABLE`). Counts only, never times or other
+ * week holds nothing or most sessions don't fit (409 `NOT_PLACEABLE`). Counts only, never times or other
  * buyers' bookings. With `renewsSubscriptionId` it also returns the start
  * checkout will store; a subscription the viewer cannot renew answers exactly like no renewal.
  */
@@ -156,11 +157,7 @@ export async function GET(
         startsAtMs,
         now + leadMsFor("allocate", { settled: true }),
       ),
-      // Weeks after a short plan ends are not the buyer's, so they never count.
-      weeks: Math.min(
-        PLAN_FEASIBILITY_WEEKS,
-        plan.durationInWeeks ?? PLAN_FEASIBILITY_WEEKS,
-      ),
+      weeks: purchaseFeasibilityWeeks(plan),
       countBookings: true,
       // The checkout gate's count, so the notice and the refusal agree.
       planDemand: { excludeSubscriptionIds: own.subscriptionIds },
@@ -170,6 +167,7 @@ export async function GET(
       {
         verdict: report.verdict,
         firstWeekPlaceable: firstWeekPlaceable(report),
+        tooLittleRoom: mostSessionsDontFit(report, plan.sessionsPerWeek),
         sessionsPerWeek: plan.sessionsPerWeek,
         notice: buyerFeasibilityNotice(report, plan.sessionsPerWeek),
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.

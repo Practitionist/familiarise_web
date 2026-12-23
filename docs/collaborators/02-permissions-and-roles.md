@@ -86,6 +86,8 @@ A missing payout account does not block either step. The Collaborations page war
 
 A collaborator who loses the standing above after joining is taken off every team, and every invitation they hold is withdrawn. Each path calls `endCollaborationsForUser` (`lib/collaborators/ending.ts`) inside its own transaction, which ends each live row as `REMOVED` through the one ending function, so the Stream revocation is owed in the same commit.
 
+Deleting the last class or webinar of a plan ends its team the same way: the delete routes call `endCollaborationsForDeletedEvent` (`lib/collaborators/ending.ts`) in the transaction that deletes the event, so a deleted draft leaves nobody on its team. A plan that still has another event keeps its team.
+
 | Event                                                       | Where                                                        | `endedByUserId`      |
 | ----------------------------------------------------------- | ------------------------------------------------------------ | -------------------- |
 | A permanent ban                                             | `lib/moderation/side-effects.ts` (`USER_BANNED`)             | The staff member     |

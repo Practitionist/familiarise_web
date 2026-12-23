@@ -6,7 +6,10 @@ import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
-import { NOT_PLACEABLE_MESSAGE } from "@/schemas/plan-feasibility";
+import {
+  NOT_PLACEABLE_MESSAGE,
+  TOO_LITTLE_ROOM_MESSAGE,
+} from "@/schemas/plan-feasibility";
 import {
   firstCycleWindow,
   purchaseTermsOf,
@@ -19,6 +22,8 @@ import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import {
   assessExpertFeasibility,
   firstWeekPlaceable,
+  mostSessionsDontFit,
+  purchaseFeasibilityWeeks,
 } from "@/lib/booking/feasibility";
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { assertPlanClientRoom } from "@/lib/booking/plan-demand";
@@ -223,8 +228,9 @@ export async function ownPlansAtCheckout(
 
 /**
  * Refuses a purchase the expert cannot take: a new client past their limit
- * (409 `PLAN_CLIENTS_FULL`), or a first week that their hours, less other sold
- * plans' unplaced sessions, cannot hold at all (409 `NOT_PLACEABLE`). Callers
+ * (409 `PLAN_CLIENTS_FULL`), or a plan that their hours, less other sold plans'
+ * unplaced sessions, cannot hold: nothing fits its first week, or fewer than
+ * half of its sessions fit its first weeks (409 `NOT_PLACEABLE`). Callers
  * hold the expert's request-cap key, so concurrent buyers serialise.
  */
 export async function assertSubscriptionDemandRoom(
@@ -239,8 +245,8 @@ export async function assertSubscriptionDemandRoom(
     excludeSubscriptionIds: replacedSubscriptionIds,
   });
 
-  // A thin first week still sells: the buyer was shown the room-for-N notice.
-  const firstWeek = await assessExpertFeasibility(db, {
+  // A plan that mostly fits still sells: the buyer was shown how many sessions do.
+  const room = await assessExpertFeasibility(db, {
     expertProfileId: plan.expertProfileId,
     zone: purchase.schedulingTimezone,
     sessionMinutes: terms.sessionMinutes,
@@ -250,7 +256,7 @@ export async function assertSubscriptionDemandRoom(
       purchase.startDate.getTime(),
       Date.now() + leadMsFor("allocate", { settled: true }),
     ),
-    weeks: 1,
+    weeks: purchaseFeasibilityWeeks(plan),
     countBookings: true,
     planDemand: {
       excludeSubscriptionIds: [
@@ -259,11 +265,17 @@ export async function assertSubscriptionDemandRoom(
       ],
     },
   });
-  if (firstWeekPlaceable(firstWeek) === 0) {
-    throw Object.assign(new Error(NOT_PLACEABLE_MESSAGE), {
-      httpStatus: 409,
-      code: "NOT_PLACEABLE",
-      reasons: firstWeek.reasons,
-    });
+  const firstWeekEmpty = firstWeekPlaceable(room) === 0;
+  if (firstWeekEmpty || mostSessionsDontFit(room, terms.sessionsPerWeek)) {
+    throw Object.assign(
+      new Error(
+        firstWeekEmpty ? NOT_PLACEABLE_MESSAGE : TOO_LITTLE_ROOM_MESSAGE,
+      ),
+      {
+        httpStatus: 409,
+        code: "NOT_PLACEABLE",
+        reasons: room.reasons,
+      },
+    );
   }
 }

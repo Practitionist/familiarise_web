@@ -399,18 +399,37 @@ export function firstWeekPlaceable(report: FeasibilityReport): number {
   return report.weeks[0]?.placeable ?? 0;
 }
 
+/** The sessions the assessed weeks owe a buyer, and how many of them have open time. */
+export function planRoom(
+  report: FeasibilityReport,
+  sessionsPerWeek: number,
+): { fits: number; needed: number } {
+  return {
+    fits: report.weeks.reduce((sum, week) => sum + week.placeable, 0),
+    needed: report.weeks.length * sessionsPerWeek,
+  };
+}
+
+/** Most of the plan has no open time, so checkout does not sell it. */
+export function mostSessionsDontFit(
+  report: FeasibilityReport,
+  sessionsPerWeek: number,
+): boolean {
+  const { fits, needed } = planRoom(report, sessionsPerWeek);
+  return fits * 2 < needed;
+}
+
 /** The buyer-facing notice, or null when the plan fits comfortably. */
 export function buyerFeasibilityNotice(
   report: FeasibilityReport,
   sessionsPerWeek: number,
 ): string | null {
   if (report.verdict === "ok") return null;
-  const typical = Math.min(
-    sessionsPerWeek,
-    ...report.weeks.map((week) => week.placeable),
-  );
-  if (typical >= sessionsPerWeek) return null;
-  return `This expert currently has room for about ${typical} of ${sessionsPerWeek} sessions a week. Sessions that can't be scheduled before the plan ends are refunded.`;
+  const { fits, needed } = planRoom(report, sessionsPerWeek);
+  if (fits >= needed) return null;
+  const weeks = report.weeks.length;
+  const span = weeks === 1 ? "week" : `${weeks} weeks`;
+  return `This expert has open time for ${fits} of the ${needed} sessions in the first ${span} of this plan. Sessions that never get a time are refunded when the plan ends.`;
 }
 
 /** The published rows and held time for one expert over a range, as spans. */
@@ -533,6 +552,16 @@ export async function assessExpertFeasibility(
 /** Plan weeks the editor checks: four is the roll-forward horizon the plan is sold against. */
 export const PLAN_FEASIBILITY_WEEKS = 4;
 
+/** The weeks a purchase is judged on: never one after a short plan ends. */
+export function purchaseFeasibilityWeeks(plan: {
+  durationInWeeks: number | null;
+}): number {
+  return Math.min(
+    PLAN_FEASIBILITY_WEEKS,
+    plan.durationInWeeks ?? PLAN_FEASIBILITY_WEEKS,
+  );
+}
+
 export interface PlanFeasibilityRefusal {
   status: 422;
   body: {
@@ -619,12 +648,12 @@ export function hostFeasibilityWarnings(
       "Sessions that never get a time are refunded to the client when the plan ends.",
     ];
   }
-  const short = report.weeks.filter(
-    (week) => week.placeable < sessionsPerWeek,
-  ).length;
-  if (short === 0) return [];
+  const { fits, needed } = planRoom(report, sessionsPerWeek);
+  const missing = needed - fits;
+  if (missing <= 0) return [];
+  const weeks = report.weeks.length;
   return [
-    `${short} of the next ${report.weeks.length} weeks can't fit ${sessionsPerWeek} sessions around your other bookings. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.`,
+    `${missing} ${missing === 1 ? "session" : "sessions"} of this plan can't fit in your open hours in the next ${weeks === 1 ? "week" : `${weeks} weeks`}. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.`,
   ];
 }
 

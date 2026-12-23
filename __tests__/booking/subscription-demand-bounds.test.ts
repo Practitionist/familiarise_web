@@ -43,6 +43,7 @@ import {
 } from "@/schemas/plan-clients";
 import {
   NOT_PLACEABLE_MESSAGE,
+  noRoomMessage,
   subscriptionCheckoutBlocked,
   subscriptionCheckoutBlockedLabel,
 } from "@/schemas/plan-feasibility";
@@ -266,6 +267,24 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
     expect(
       subscriptionCheckoutBlockedLabel({ ...read, fullyBooked: true }),
     ).toBe("Fully booked");
+  });
+
+  it("checkout's pay button is off when the first week has room but most of the plan does not", () => {
+    const read = {
+      verdict: "tight" as const,
+      firstWeekPlaceable: 1,
+      tooLittleRoom: true,
+      sessionsPerWeek: 5,
+      notice: null,
+      fullyBooked: false,
+      zone: "Asia/Kolkata",
+    };
+    expect(subscriptionCheckoutBlocked(read)).toBe(true);
+    expect(subscriptionCheckoutBlockedLabel(read)).toBe(
+      "Not enough open hours",
+    );
+    expect(noRoomMessage(read)).toMatch(/^Most of this plan's sessions/);
+    expect(noRoomMessage({ ...read, tooLittleRoom: false })).toBeNull();
   });
 
   it("validates the setting: a whole number of at least 1, or blank for none", () => {

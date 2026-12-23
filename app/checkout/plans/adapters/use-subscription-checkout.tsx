@@ -13,11 +13,11 @@ import {
   planDurationText,
   planPriceLabel,
 } from "@/lib/offerings/plan-length-copy";
+import { usePlanFeasibility } from "@/hooks/use-plan-feasibility";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
-  planFeasibilitySchema,
-  NOT_PLACEABLE_MESSAGE,
+  noRoomMessage,
   subscriptionCheckoutBlocked,
   subscriptionCheckoutBlockedLabel,
 } from "@/schemas/plan-feasibility";
@@ -143,40 +143,16 @@ export function useSubscriptionCheckout(
   }, [validatedSearchParams]);
 
   // The expert's room for this cadence over the first weeks, counting today's
-  // bookings. Advisory: checkout itself refuses only an empty first week.
-  const feasibilityQuery = useQuery({
-    queryKey: [
-      "plan-feasibility",
-      planId,
-      effectiveSearchParams?.schedulingPeriodStartsAt ?? null,
-      effectiveSearchParams?.renewsSubscriptionId ?? null,
-    ],
-    enabled: Boolean(planId && effectiveSearchParams?.schedulingPeriodStartsAt),
-    staleTime: 60_000,
-    retry: false,
-    queryFn: async () => {
-      const query = new URLSearchParams();
-      const startsAt = effectiveSearchParams?.schedulingPeriodStartsAt;
-      if (startsAt) query.set("startsAt", startsAt);
-      const renewsSubscriptionId = effectiveSearchParams?.renewsSubscriptionId;
-      if (renewsSubscriptionId) {
-        query.set("renewsSubscriptionId", renewsSubscriptionId);
-      }
-      const params = query.toString();
-      const qs = params ? `?${params}` : "";
-      const response = await fetch(
-        `/api/plans/subscriptions/${planId}/feasibility${qs}`,
-      );
-      if (!response.ok) return null;
-      return planFeasibilitySchema.parse(await response.json());
-    },
-  });
-  const feasibility = feasibilityQuery.data ?? null;
+  // bookings. Checkout refuses when nothing fits the first week or most of the plan has no time.
+  const feasibility = usePlanFeasibility(
+    planId,
+    effectiveSearchParams?.schedulingPeriodStartsAt ?? null,
+    { renewsSubscriptionId: effectiveSearchParams?.renewsSubscriptionId },
+  );
   const isRenewal = !!effectiveSearchParams?.renewsSubscriptionId;
   // The read judged a renewal's own weeks only when it returned the renewal's start.
   const unjudgedRenewal = isRenewal && !feasibility?.renewalStartsAt;
-  const firstWeekBlocked =
-    !unjudgedRenewal && feasibility?.firstWeekPlaceable === 0;
+  const noRoom = unjudgedRenewal ? null : noRoomMessage(feasibility);
 
   // The first cycle in the zone the server cuts it in (the expert's scheduling
   // zone, from the feasibility read), so the buyer reads the dates it stores.
@@ -288,7 +264,7 @@ export function useSubscriptionCheckout(
       feasibility?.notice ||
       feasibility?.fullyBooked ||
       feasibility?.alreadyHeld ||
-      firstWeekBlocked ? (
+      noRoom ? (
         <div className="space-y-2">
           {effectiveSearchParams?.renewsSubscriptionId && (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
@@ -303,12 +279,12 @@ export function useSubscriptionCheckout(
             >
               {PLAN_CLIENTS_FULL_MESSAGE}
             </div>
-          ) : feasibility?.alreadyHeld || firstWeekBlocked ? (
+          ) : feasibility?.alreadyHeld || noRoom ? (
             <div
               role="alert"
               className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-foreground"
             >
-              {feasibility?.alreadyHeld ?? NOT_PLACEABLE_MESSAGE}
+              {feasibility?.alreadyHeld ?? noRoom}
             </div>
           ) : (
             feasibility?.notice && (

@@ -20,6 +20,7 @@ import { useId, type MutableRefObject } from "react";
 import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
 import { planDurationLabel, planTotalHours } from "@/lib/booking/entitlement";
+import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import {
   serviceTabSchema,
@@ -37,7 +38,7 @@ const getSubscriptionDurationLabel = (
   planDurationLabel(plan).replace(/ [a-z]/, (match) => match.toUpperCase());
 
 interface ExpertPricingProps {
-  userDetails: Pick<User, "image">;
+  userDetails: Pick<User, "image" | "timezone">;
   consultantDetails: ConsultantDetailData;
   handleConsultationBooking: (
     consultationPlanId: string,
@@ -299,6 +300,7 @@ export function ExpertPricing({
             consultantDetails={consultantDetails}
             handleSubscriptionBooking={handleSubscriptionBooking}
             timezone={displayZone.zone}
+            planZone={resolveSchedulingTimezone(userDetails.timezone)}
           />
         ) : (
           <div className="text-center py-8">

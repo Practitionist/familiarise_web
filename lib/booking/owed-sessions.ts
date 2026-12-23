@@ -36,18 +36,16 @@ export interface OwedWeek {
 const ceilAtom = (ms: number) =>
   Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS;
 
-/** Back-to-back session starts on [fromMs, toMs) that also end by `endMs`. */
-function startsOn(
+/** Back-to-back session starts in the open time. */
+function startsIn(
   free: readonly TimeSpan[],
-  day: { fromMs: number; toMs: number },
-  endMs: number,
+  fromMs: number,
   sessionMs: number,
 ): number[] {
   const starts: number[] = [];
   for (const span of free) {
-    const lastEnd = Math.min(span.endMs, endMs);
-    let at = ceilAtom(Math.max(span.startMs, day.fromMs));
-    while (at < day.toMs && at + sessionMs <= lastEnd) {
+    let at = ceilAtom(Math.max(span.startMs, fromMs));
+    while (at + sessionMs <= span.endMs) {
       starts.push(at);
       at += sessionMs;
     }
@@ -55,10 +53,88 @@ function startsOn(
   return starts;
 }
 
+/** The days a plan week can still take a session on, each with the starts it could use. */
+function openDaysOf(
+  week: OwedWeek,
+  starts: readonly number[],
+  sessionMs: number,
+): number[][] {
+  const days = zoneDayBoundaries(week.fromMs, week.zone, 7);
+  return days
+    .slice(0, -1)
+    .map((dayMs, i) => ({ dayMs, nextMs: days[i + 1] }))
+    .filter(
+      ({ dayMs, nextMs }) =>
+        !week.placedStarts.some((at) => at >= dayMs && at < nextMs),
+    )
+    .map(({ dayMs, nextMs }) =>
+      starts.filter(
+        (at) =>
+          at >= Math.max(dayMs, week.fromMs) &&
+          at < nextMs &&
+          at + sessionMs <= week.toMs,
+      ),
+    )
+    .filter((day) => day.length > 0);
+}
+
+/** What one search for a place has already tried. */
+interface Tried {
+  starts: Set<number>;
+  weeks: Set<number>;
+}
+
 /**
- * How many owed sessions fit in `free` together, one a day per plan. The week
- * that ends first is placed first, on its days with the most room left, so a
- * day with a single opening is kept for a plan that needs it.
+ * The most sessions of one length that fit together: a session already given a
+ * start moves to another when that makes room for one more.
+ */
+function placeSessions(
+  weeks: readonly { count: number; days: readonly number[][] }[],
+): number[] {
+  const takenBy = new Map<number, { week: number; day: number }>();
+  const usedDays = weeks.map(() => new Set<number>());
+
+  const seatOnDay = (week: number, day: number, tried: Tried): boolean => {
+    for (const start of weeks[week].days[day]) {
+      if (tried.starts.has(start)) continue;
+      tried.starts.add(start);
+      const holder = takenBy.get(start);
+      if (holder && !moveAway(holder, tried)) continue;
+      takenBy.set(start, { week, day });
+      return true;
+    }
+    return false;
+  };
+  const seat = (week: number, tried: Tried): boolean => {
+    if (tried.weeks.has(week)) return false;
+    tried.weeks.add(week);
+    return weeks[week].days.some((_, day) => {
+      if (usedDays[week].has(day) || !seatOnDay(week, day, tried)) return false;
+      usedDays[week].add(day);
+      return true;
+    });
+  };
+  const moveAway = (
+    holder: { week: number; day: number },
+    tried: Tried,
+  ): boolean => {
+    if (seatOnDay(holder.week, holder.day, tried)) return true;
+    if (!seat(holder.week, tried)) return false;
+    usedDays[holder.week].delete(holder.day);
+    return true;
+  };
+
+  weeks.forEach(({ count }, week) => {
+    for (let n = 0; n < count; n += 1) {
+      if (!seat(week, { starts: new Set(), weeks: new Set() })) break;
+    }
+  });
+  return [...takenBy.keys()];
+}
+
+/**
+ * How many owed sessions fit in `free` together, one a day per plan. Longer
+ * sessions are placed first, because fewer openings can hold them.
  */
 export function countOwedThatFit(
   free: readonly TimeSpan[],
@@ -66,35 +142,29 @@ export function countOwedThatFit(
 ): number {
   let left = [...free];
   let fits = 0;
-  const order = [...owed].sort((a, b) => a.toMs - b.toMs || b.count - a.count);
-  for (const week of order) {
-    const sessionMs = week.sessionMinutes * 60_000;
-    const days = zoneDayBoundaries(week.fromMs, week.zone, 7);
-    const openings = days
-      .slice(0, -1)
-      .map((fromMs, i) => ({ fromMs, toMs: days[i + 1] }))
-      .filter(
-        (day) =>
-          !week.placedStarts.some((at) => at >= day.fromMs && at < day.toMs),
-      )
-      .map((day) =>
-        startsOn(
-          left,
-          {
-            fromMs: Math.max(day.fromMs, week.fromMs),
-            toMs: Math.min(day.toMs, week.toMs),
-          },
-          week.toMs,
-          sessionMs,
-        ),
-      )
-      .filter((starts) => starts.length > 0)
-      .sort((a, b) => b.length - a.length)
-      .slice(0, week.count);
-    fits += openings.length;
+  const lengths = [...new Set(owed.map((week) => week.sessionMinutes))].sort(
+    (a, b) => b - a,
+  );
+  for (const minutes of lengths) {
+    const sessionMs = minutes * 60_000;
+    const weeks = owed.filter((week) => week.sessionMinutes === minutes);
+    const starts = startsIn(
+      left,
+      Math.min(...weeks.map((week) => week.fromMs)),
+      sessionMs,
+    );
+    const placed = placeSessions(
+      weeks.map((week) => ({
+        count: week.count,
+        days: openDaysOf(week, starts, sessionMs),
+      })),
+    );
+    fits += placed.length;
     left = subtractSpans(
       left,
-      openings.map(([startMs]) => ({ startMs, endMs: startMs + sessionMs })),
+      placed
+        .sort((a, b) => a - b)
+        .map((startMs) => ({ startMs, endMs: startMs + sessionMs })),
     );
   }
   return fits;
