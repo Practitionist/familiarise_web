@@ -66,7 +66,7 @@ async function person(
 }
 
 /** A staff account with its authenticator enrolled, stored the way Better Auth stores it. */
-export async function seedStaff(
+async function seedStaff(
   db: PrismaClient,
   who: typeof STAFF,
   passwordHash: string,

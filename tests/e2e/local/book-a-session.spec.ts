@@ -37,5 +37,10 @@ test("a visitor finds an expert and reaches the checkout summary, which holds no
   await expect(checkout.payButton).toBeEnabled();
 
   expect(await paidConsultations()).toBe(0);
-  expect(await db.payment.count({ where: byLearner })).toBe(0);
+  // Free bookings by other journeys leave zero-amount rows for this learner.
+  expect(
+    await db.payment.count({
+      where: { ...byLearner, amountPaise: { gt: 0 } },
+    }),
+  ).toBe(0);
 });

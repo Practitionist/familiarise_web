@@ -1,4 +1,4 @@
-/** The fixture the journeys run against: each learner, expert and plan they use. */
+/** The fixture the journeys run against: the accounts, plans and organisation they use. */
 
 // Every account's password, minted by `scripts/dev/e2e-local.sh` for one run.
 export const PASSWORD = process.env.E2E_PASSWORD ?? "";

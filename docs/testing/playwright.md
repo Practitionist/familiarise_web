@@ -19,11 +19,18 @@ The browser may only reach `localhost`; any other request is aborted (`tests/e2e
 
 ## The journeys
 
-| Spec                            | What the person does                                               | What is read in Postgres                                           |
-| ------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `sign-in.spec.ts`               | Types a wrong password, then the right one.                        | No session after the first, one after the second.                  |
-| `book-a-session.spec.ts`        | Explores, opens an expert, picks a time, signs in, sees the total. | No consultation and no payment exist yet.                          |
-| `cancel-a-free-booking.spec.ts` | Books a free session, cancels it, then the expert looks.           | `CANCELLED` by the learner, no refund. Both dashboards list it so. |
+| Spec                                        | What the person does                                               | What is read in Postgres                                            |
+| ------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `sign-in.spec.ts`                           | Types a wrong password, then the right one.                        | No session after the first, one after the second.                   |
+| `book-a-session.spec.ts`                    | Explores, opens an expert, picks a time, signs in, sees the total. | No consultation of that plan and no paid payment exists yet.        |
+| `cancel-a-free-booking.spec.ts`             | Books a free session, cancels it, then the expert looks.           | `CANCELLED` by the learner, no refund. Both dashboards list it so.  |
+| `reschedule-a-booking.spec.ts`              | Books a free session and moves it to another time.                 | The new time, confirmed, and an `AUTO_ACCEPTED` reschedule request. |
+| `change-weekly-hours.spec.ts`               | An expert changes their weekly hours, then a learner looks.        | The one weekly window that is left.                                 |
+| `decide-on-requests.spec.ts`                | Requests two sessions; the expert approves one, declines one.      | `APPROVED` and `REJECTED`, one time booked and one released.        |
+| `join-a-free-class.spec.ts`                 | Takes a free class seat and finds its sessions.                    | A confirmed seat for every session, on a zero-amount payment.       |
+| `accept-an-organisation-invitation.spec.ts` | An owner invites a person, who signs in and accepts.               | An `ACTIVE` membership and an `ACCEPTED` invitation.                |
+| `support-case-answered.spec.ts`             | Opens a support case; staff reply; reads the answer.               | The case, its two messages and its assignee.                        |
+| `back-office-access.spec.ts`                | Staff open the back office; others are refused.                    | The learner is not an operator; a session only after the code.      |
 
 ## Running them
 
