@@ -151,9 +151,8 @@ async function readReissued(tx: Tx, orgId: string, id: string) {
 }
 
 /**
- * Gives an open invitation its new expiry, role and persona; false when its time
- * has run out. The row is locked first, so the database clock is read as the
- * write happens, never before a wait for another writer.
+ * Gives an open invitation its new expiry, role and persona; false when its time has run out.
+ * The row is locked first, so the database clock is read after any wait for another writer.
  */
 async function refreshOpen(
   tx: Tx,
@@ -228,15 +227,8 @@ async function refuseIssued(
 }
 
 /**
- * Creates the invitation, or refreshes the pending one for the same email,
- * and stages its bell and email in the same transaction. One whose time has
- * run out is closed as EXPIRED and replaced by a new row with its own token
- * (`newLink`), so its old link stays dead. Refuses a person who is already a
- * member. A REMOVED member (or a legacy PENDING import row) may
- * be invited back, and accepting reactivates their row. An ERASED member
- * cannot be invited again. Over the organisation's daily invitation email
- * limit the email is recorded not sent, or the call refused (`emailLimit`).
- * A re-send (`reissueId`) of a revoked invitation is refused.
+ * Issues the invitation with its bell and email in `tx`: a pending one keeps its link, an expired one is replaced.
+ * An ERASED member cannot be invited again; a REMOVED one can, and accepting reactivates their row.
  */
 export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   const { orgId, email, expiresAt, inviter } = input;

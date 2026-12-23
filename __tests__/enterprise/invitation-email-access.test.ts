@@ -2,12 +2,7 @@
  * @jest-environment node
  */
 
-/**
- * Who reaches the invitation email routes, through the real requireOrgAccess:
- * an OWNER or MAINTAINER of the organisation; no other organisation role, no
- * outsider, no manager of another organisation; platform staff read the list
- * (read-only) and send nothing.
- */
+/** Who reaches the invitation email routes, through the real requireOrgAccess; platform staff read the list and send nothing. */
 
 import { NextRequest } from "next/server";
 

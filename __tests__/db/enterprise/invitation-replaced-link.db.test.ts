@@ -1,8 +1,4 @@
-/**
- * "Send again" on an expired invitation against the accept route, on real
- * Postgres: the new link joins the organisation, and the old one never does,
- * not even for a request that read it before it ran out.
- */
+/** "Send again" on an expired invitation, on real Postgres: only the new link joins, whenever the old one was read. */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { invitationAcceptBody } from "../../../schemas/organizations";

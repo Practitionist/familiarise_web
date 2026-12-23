@@ -1,21 +1,14 @@
 /**
- * POST /api/organizations/[orgId]/invitations/[invitationId]/resend
- *
- * "Send again": re-issues an invitation of this organisation with its stored
- * email, role and persona and a new expiry, and sends its email before
- * answering. It keeps its link while it has not expired; an expired one is
- * replaced and gets a new link (`newLink`). Refused while sending is stopped and at the
- * organisation's daily invitation email limit, with nothing written.
+ * "Send again": the stored email, role and persona with a new expiry; an expired invitation gets a new link.
+ * Contract: docs/enterprise/50-operations/01-api-reference.md.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { INVITE_TTL_MS } from "@/lib/enterprise/invitations";
 import {
-  INVITATION_EMAIL_LIMIT_MESSAGE,
-  INVITE_TTL_MS,
-} from "@/lib/enterprise/invitations";
-import {
+  dailyLimitAnswer,
   issueAndSendWithinWindow,
   issueOne,
   reissueInput,
@@ -83,14 +76,7 @@ export async function POST(
 
   const [entry] = answer.entries;
   if (!entry && answer.dailyLimit) {
-    return NextResponse.json(
-      {
-        error: INVITATION_EMAIL_LIMIT_MESSAGE,
-        code: "INVITE_EMAIL_DAILY_LIMIT",
-        freesAt: answer.dailyLimit.freesAt,
-      },
-      { status: 429 },
-    );
+    return dailyLimitAnswer(answer.dailyLimit);
   }
   if (entry && !entry.ok) {
     return NextResponse.json(

@@ -227,6 +227,53 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     expect(posts).toBe(3);
   });
 
+  it("Send all unsent reports what went before the daily limit refused the rest", async () => {
+    const answerOther = fetchMock.getMockImplementation()!;
+    const freesAt = "2026-12-23T09:00:00.000Z";
+    let posts = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!url.endsWith("/send-unsent")) return answerOther(url);
+      posts += 1;
+      if (posts > 1) {
+        return {
+          ok: false,
+          status: 429,
+          json: async () => ({
+            error: "Daily limit reached.",
+            code: "INVITE_EMAIL_DAILY_LIMIT",
+            freesAt,
+          }),
+        };
+      }
+      return json({
+        reissued: 2,
+        newLinks: 0,
+        sent: 2,
+        notSent: 0,
+        ownerOnly: 0,
+        remaining: 3,
+        sendingStop: null,
+        dailyLimit: null,
+      });
+    });
+    renderPanel();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send all unsent (2)" }),
+    );
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: expect.stringContaining(
+            `2 sent; daily limit reached until ${new Date(freesAt).toLocaleString()}`,
+          ),
+        }),
+      ),
+    );
+    expect(posts).toBe(2);
+  });
+
   it("Send all unsent names the count and posts to send-unsent", async () => {
     renderPanel();
 

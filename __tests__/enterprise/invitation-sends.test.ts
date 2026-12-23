@@ -2,12 +2,7 @@
  * @jest-environment node
  */
 
-/**
- * The time budget every invitation route shares: an entry (issue, then its
- * email) starts only in the first 20 s of a request, and the answer goes by
- * 24 s even while one entry is still in flight, so the edge (about 26 s
- * without a first byte) never abandons it. Fake clock throughout.
- */
+/** The time budget every invitation route shares, on a fake clock: the edge abandons a silent request at about 26 s. */
 
 const mockAttemptOne = jest.fn();
 const mockReadStop = jest.fn();

@@ -11,6 +11,7 @@ import { humanizeOrgError } from "@/lib/labels/org-errors";
 import {
   InvitationsListResponseSchema,
   ResendInvitationResponseSchema,
+  InvitationDailyLimitRefusalSchema,
   SendUnsentInvitationsResponseSchema,
   type InvitationEmailDelivery,
   type InvitationRow,
@@ -82,9 +83,15 @@ async function fetchInvitations(orgId: string) {
   };
 }
 
-async function postInvitationAction(url: string, fallback: string) {
+async function postInvitationAction(
+  url: string,
+  fallback: string,
+  onRefusal?: (body: unknown) => unknown,
+) {
   const res = await fetchWithIdentity(url, { method: "POST" });
   const body = await res.json().catch(() => null);
+  const handled = res.ok ? null : onRefusal?.(body);
+  if (handled) return handled;
   if (!res.ok) {
     throw new Error(humanizeOrgError(errorMessageFromBody(body, fallback)));
   }
@@ -100,6 +107,24 @@ async function sendAgain(orgId: string, invitationId: string) {
   );
 }
 
+/** The daily limit's 429 as an answer that sent nothing, so what went before it is still reported. */
+function dailyLimitAsAnswer(
+  body: unknown,
+): SendUnsentInvitationsResponse | null {
+  const refusal = InvitationDailyLimitRefusalSchema.safeParse(body);
+  if (!refusal.success) return null;
+  return {
+    reissued: 0,
+    newLinks: 0,
+    sent: 0,
+    notSent: 0,
+    ownerOnly: 0,
+    remaining: 0,
+    sendingStop: null,
+    dailyLimit: { freesAt: refusal.data.freesAt },
+  };
+}
+
 /** Posts send-unsent until each invitation unsent at the start had one try, a request makes no progress, or sending or the daily limit stops it. */
 async function sendAllUnsent(orgId: string) {
   let total = { reissued: 0, newLinks: 0, sent: 0, notSent: 0, ownerOnly: 0 };
@@ -110,6 +135,7 @@ async function sendAllUnsent(orgId: string) {
       await postInvitationAction(
         `/api/organizations/${orgId}/invitations/send-unsent`,
         "Couldn't send the invitations.",
+        dailyLimitAsAnswer,
       ),
     );
     unsentAtStart ??= last.reissued + last.remaining;
@@ -118,7 +144,7 @@ async function sendAllUnsent(orgId: string) {
       newLinks: total.newLinks + last.newLinks,
       sent: total.sent + last.sent,
       notSent: total.notSent + last.notSent,
-      ownerOnly: last.ownerOnly,
+      ownerOnly: Math.max(total.ownerOnly, last.ownerOnly),
     };
   } while (
     last.remaining > 0 &&

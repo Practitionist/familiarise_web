@@ -2,12 +2,7 @@
  * @jest-environment node
  */
 
-/**
- * A large import within the edge limit: each request issues and sends for at
- * most 20 s and answers with the entries it did not reach, which the dialog
- * posts again. Every entry is issued exactly once across the requests, and a
- * sending stop ends the import with the rest not reached.
- */
+/** A large import over several requests: every entry is issued once, and a sending stop leaves the rest not reached. */
 
 import { NextRequest } from "next/server";
 

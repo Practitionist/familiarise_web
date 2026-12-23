@@ -1,13 +1,6 @@
 /**
- * POST /api/organizations/[orgId]/invitations/send-unsent
- *
- * "Send all unsent": sends again every pending invitation of this organisation
- * whose newest email did not go out, by the rule of "Send again" (an expired
- * one gets a new link, `newLinks`), for at most the send window of the
- * request. One that another request has sent meanwhile is left alone; `remaining` counts the unsent ones it
- * did not reach. The one tried longest ago goes first (never tried, then the
- * oldest), so emails that keep failing hold no other back. A MAINTAINER's request leaves the roles
- * only an OWNER may grant to an OWNER (`ownerOnly`).
+ * "Send all unsent": "Send again" for each pending invitation whose newest email did not go, within the send window.
+ * The one tried longest ago goes first, so emails that keep failing hold no other back.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -16,6 +9,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { canCallerAssignRole } from "@/lib/enterprise/invitations";
 import { readInvitationEmailStates } from "@/lib/enterprise/invitation-email";
 import {
+  dailyLimitAnswer,
   issueAndSendWithinWindow,
   issueOne,
   reissueInput,
@@ -91,6 +85,9 @@ export async function POST(
     op: "org.invitation.send-unsent",
   });
   const reissued = answer.entries.filter((e) => e.ok).length;
+  if (answer.dailyLimit && reissued === 0) {
+    return dailyLimitAnswer(answer.dailyLimit);
+  }
   const sent = answer.entries.filter((e) => e.delivery === "sent").length;
   const onTheirWay = answer.entries.filter(
     (e) => e.delivery === "sending",

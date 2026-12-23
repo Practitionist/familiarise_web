@@ -25,6 +25,7 @@ import {
   UNVERIFIED_ORG_SEAT_CAP,
 } from "@/lib/enterprise/governance";
 import {
+  INVITATION_EMAIL_LIMIT_MESSAGE,
   INVITE_TTL_MS,
   InvitationAlreadyIssuedError,
   InvitationEmailLimitError,
@@ -33,7 +34,11 @@ import {
 } from "@/lib/enterprise/invitations";
 import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
-import type { InvitationEmailDelivery } from "@/schemas/organizations";
+import type {
+  InvitationDailyLimitRefusalSchema,
+  InvitationEmailDelivery,
+} from "@/schemas/organizations";
+import type { z } from "zod";
 
 /** An entry (its invitation, then its email) starts only in this first part of a request. */
 export const SEND_WINDOW_MS = 20_000;
@@ -249,11 +254,8 @@ async function answerBy(work: Promise<void>, startedAt: number): Promise<void> {
 }
 
 /**
- * Issues each item and sends its email, one after the other, starting none
- * after {@link SEND_WINDOW_MS} from `startedAt`, and answers by
- * {@link ANSWER_BY_MS} whatever is still in flight. Stops at a sending stop
- * and at a re-send refused by the daily limit. Bells go after the response;
- * send failures reach Sentry once for the call.
+ * Issues and emails the items one by one, within {@link SEND_WINDOW_MS} and answering by {@link ANSWER_BY_MS}.
+ * It stops at a sending stop and at a re-send the daily limit refuses; bells go after the response.
  */
 export async function issueAndSendWithinWindow<T>({
   items,
@@ -347,5 +349,21 @@ export async function sendingStoppedAnswer(): Promise<NextResponse | null> {
       sendingStop: notice,
     },
     { status: 503 },
+  );
+}
+
+/** 429 when the organisation's daily limit refused every re-send of the request; nothing was written. */
+export function dailyLimitAnswer({
+  freesAt,
+}: {
+  freesAt: string | null;
+}): NextResponse {
+  return NextResponse.json(
+    {
+      error: INVITATION_EMAIL_LIMIT_MESSAGE,
+      code: "INVITE_EMAIL_DAILY_LIMIT",
+      freesAt,
+    } satisfies z.infer<typeof InvitationDailyLimitRefusalSchema>,
+    { status: 429 },
   );
 }

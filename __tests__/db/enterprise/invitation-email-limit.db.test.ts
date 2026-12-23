@@ -1,9 +1,4 @@
-/**
- * An organisation invitation's email against real Postgres: stored without
- * its link, at most 30 a rolling day per organisation (counted from the
- * outbox, never across organisations, and race-free under Serializable),
- * and sent again with the same link.
- */
+/** An organisation invitation's email on real Postgres: its link is never stored, and the daily limit holds under races. */
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 

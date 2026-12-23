@@ -1,12 +1,6 @@
 /**
- * POST /api/organizations/[orgId]/members/bulk-import
- *
- * Sends each entry a MEMBER invitation with the LEARNER persona through
- * `issueInvitation`, the helper "Add people" uses; joining is invite and
- * accept only. Each entry runs in its own Serializable transaction, then its
- * email is sent, for at most the send window of the request. The answer lists
- * the entries it did not reach and one whose result is not known yet; the
- * dialog posts both again under the same `importId`, which issues each once.
+ * Bulk import: invites each entry as "Add people" does, within the send window; joining is invite and accept only.
+ * The answer names the entries without a result, to be posted again under the same `importId`.
  */
 
 import { NextResponse, type NextRequest } from "next/server";

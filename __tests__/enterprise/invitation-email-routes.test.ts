@@ -2,12 +2,7 @@
  * @jest-environment node
  */
 
-/**
- * What managers see of an invitation's email and how they send it again:
- * the list's delivery state (never the error, the body or the row), "Send
- * again" with the same link and a new expiry, "Send all unsent", and the
- * organisation's daily invitation email limit. An expired one gets a new link.
- */
+/** What managers see of an invitation's email (never its error, body or row) and how they send it again. */
 
 import { NextRequest } from "next/server";
 
@@ -494,6 +489,44 @@ describe("POST send-unsent: Send all unsent", () => {
 
     expect(body.reissued).toBe(10);
     expect(body.remaining).toBe(20);
+  });
+});
+
+describe("POST send-unsent at the daily limit", () => {
+  const oldest = new Date(+NOW - 20 * 3_600_000);
+
+  it("answers 429 with the time a send frees up when it could send none, and writes nothing", async () => {
+    store.invitations = [inv("a"), inv("b")];
+    mockUse.mockResolvedValue([{ used: 30, oldest }]);
+
+    const res = await callSendUnsent();
+
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({
+      code: "INVITE_EMAIL_DAILY_LIMIT",
+      freesAt: new Date(+oldest + DAY).toISOString(),
+    });
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(mockTx.orgAuditLog.create).not.toHaveBeenCalled();
+    expect(mockStageEmail).not.toHaveBeenCalled();
+  });
+
+  it("answers 200 with what it sent when the limit comes after the first", async () => {
+    store.invitations = [inv("a"), inv("b")];
+    mockUse
+      .mockResolvedValueOnce([{ used: 29, oldest }])
+      .mockResolvedValue([{ used: 30, oldest }]);
+
+    const res = await callSendUnsent();
+
+    expect(res.status).toBe(200);
+    expect(
+      SendUnsentInvitationsResponseSchema.parse(await res.json()),
+    ).toMatchObject({
+      reissued: 1,
+      remaining: 1,
+      dailyLimit: { freesAt: new Date(+oldest + DAY).toISOString() },
+    });
   });
 });
 

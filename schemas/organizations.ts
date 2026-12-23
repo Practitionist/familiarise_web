@@ -315,9 +315,8 @@ const InvitationStatusSchema = z.enum([
 ]);
 
 /**
- * Whether an invitation's newest email went out. `not_sent` covers every
- * other outcome on purpose: a bounce or complaint is about someone who is not
- * a member yet. `daily_limit` is the organisation's own limit.
+ * Whether an invitation's newest email went out. `not_sent` hides a bounce or complaint on purpose:
+ * it is about someone who is not a member yet.
  */
 export const InvitationEmailDeliverySchema = z.enum([
   "sent",
@@ -339,6 +338,13 @@ export const SendingStopNoticeSchema = z.object({
 export const InvitationDailyLimitSchema = z.object({
   freesAt: z.string().nullable(),
 });
+
+/** The 429 of a re-send the daily limit refused, with nothing written. */
+export const InvitationDailyLimitRefusalSchema =
+  InvitationDailyLimitSchema.extend({
+    error: z.string(),
+    code: z.literal("INVITE_EMAIL_DAILY_LIMIT"),
+  });
 
 export const InvitationRowSchema = z.object({
   id: z.string(),
@@ -368,9 +374,8 @@ export const InvitationsListResponseSchema = z.object({
 });
 
 /**
- * POST /invitations/[invitationId]/resend. `sending` when the answer went
- * before the send finished. `newLink`: the invitation had expired, so a new one
- * with its own link replaced it; null when that is not known yet.
+ * POST /invitations/[invitationId]/resend. `delivery` is `sending`, and `newLink` null,
+ * when the answer went before they were known.
  */
 export const ResendInvitationResponseSchema = z.object({
   invitation: z.object({
@@ -412,11 +417,7 @@ export const BulkImportRequestSchema = z.object({
   importId: z.string().uuid(),
 });
 
-/**
- * The import's answer: what this request did, the entries it did not reach
- * (`notReached`) and one whose result it does not know yet (`inFlight`). Post
- * both again under the same `importId`.
- */
+/** What one request of an import did; post `notReached` and `inFlight` again under the same `importId`. */
 export const BulkImportResponseSchema = z.object({
   invited: z.number().int(),
   failed: z.number().int(),

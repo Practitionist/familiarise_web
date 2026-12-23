@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
 
@@ -47,6 +47,10 @@ const EMPTY: Progress = {
   dailyLimitFreesAt: null,
   pausedUntil: null,
 };
+
+/** The pause before asking again about a first entry still being sent, and how many pauses without progress. */
+export const STALL_RETRY_MS = 5_000;
+export const MAX_STALLS = 4;
 
 /** "email, name" per line; a header row or blank lines are skipped. Lower case, as the route names an address it did not reach. */
 function parseBulkEntries(text: string): Entry[] {
@@ -141,12 +145,8 @@ function ImportSummary({ progress }: Readonly<{ progress: Progress }>) {
 }
 
 /**
- * Invitations › Bulk import: learners through `POST …/members/bulk-import`,
- * up to 200 at a time. Each request answers within the edge limit with the
- * people it did not reach or whose result it does not know yet, and the open
- * dialog posts them again until none are left, sending stops, or a request
- * fails. They stay in the box until then. Every request of one import names
- * it, so nobody is emailed twice. OWNER or MAINTAINER on the server.
+ * Bulk import of learners: the open dialog posts the people without a result again until none are left.
+ * Every request of one import carries its id, so nobody is emailed twice (docs/email/README.md).
  */
 export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
   const [open, setOpen] = useState(false);
@@ -157,17 +157,27 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
     total: number;
     done: number;
   } | null>(null);
+  /** People the last run left without a result; an edit of the box changes only what it says. */
   const [leftover, setLeftover] = useState(0);
+  const [edited, setEdited] = useState(false);
   const closedRef = useRef(false);
   const importIdRef = useRef<string | null>(null);
   const queryClient = useQueryClient();
   const entries = parseBulkEntries(text);
+
+  useEffect(
+    () => () => {
+      closedRef.current = true;
+    },
+    [],
+  );
 
   const run = async () => {
     closedRef.current = false;
     const importId = (importIdRef.current ??= crypto.randomUUID());
     let pending = entries;
     let sum = progress ?? EMPTY;
+    let stalls = 0;
     setError(null);
     setRunning({ total: pending.length, done: 0 });
     try {
@@ -179,7 +189,13 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
         const reached = pending.length - left.size;
         pending = pending.filter((e) => left.has(e.email));
         setRunning((r) => r && { ...r, done: r.done + reached });
-        if (closedRef.current || answer.sendingStop || reached === 0) break;
+        if (answer.sendingStop) break;
+        stalls = reached > 0 ? 0 : stalls + 1;
+        if (stalls > 0) {
+          if (answer.inFlight.length === 0 || stalls > MAX_STALLS) break;
+          await new Promise((resolve) => setTimeout(resolve, STALL_RETRY_MS));
+        }
+        if (closedRef.current) break;
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed.");
@@ -188,6 +204,7 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
       if (pending.length === 0) importIdRef.current = null;
       setRunning(null);
       setLeftover(pending.length);
+      setEdited(false);
       setText(asLines(pending));
       void queryClient.invalidateQueries({ queryKey: ["org-members", orgId] });
       void queryClient.invalidateQueries({
@@ -201,8 +218,9 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
     if (next) return;
     closedRef.current = true;
     // Whoever has no result yet stays in the box, under the same import.
-    if (running || leftover > 0) return;
+    if (running || (leftover > 0 && entries.length > 0)) return;
     importIdRef.current = null;
+    setLeftover(0);
     setText("");
     setProgress(null);
     setError(null);
@@ -240,14 +258,14 @@ export function BulkImportDialog({ orgId }: Readonly<{ orgId: string }>) {
                 value={text}
                 onChange={(e) => {
                   setText(e.target.value);
-                  setLeftover(0);
+                  setEdited(true);
                 }}
                 placeholder={
                   "alice@acme.com, Alice Rao\nbob@acme.com, Bob Iyer"
                 }
               />
               <p className="text-xs text-muted-foreground">
-                {leftover > 0
+                {leftover > 0 && !edited
                   ? `${people(leftover)} not reached yet or still being emailed; Import continues with them.`
                   : `${people(entries.length)} ready to import.`}
               </p>

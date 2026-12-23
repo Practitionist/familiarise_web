@@ -85,11 +85,8 @@ const MAYBE_DELIVERED = [
 ];
 
 /**
- * The organisation's invitation emails that were sent, may have been sent, or
- * are on their way, each for the 24 hours after its send started (after its
- * staging while it has not). A started send keeps its `firstAttemptAt` until
- * Resend definitely refuses it. One read; inside a Serializable transaction a
- * concurrent issue that would pass the limit too is aborted.
+ * The organisation's invitation emails sent, possibly sent or on their way in the last 24 hours, in one read.
+ * Inside a Serializable transaction, a concurrent issue that would also pass the limit is aborted.
  */
 export async function orgInvitationEmailUse(
   db: Pick<Tx, "$queryRaw">,
