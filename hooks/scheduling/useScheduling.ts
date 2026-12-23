@@ -37,7 +37,6 @@ import {
   completeSessionFirst,
   consecutiveRequired,
   invalidSelection,
-  sessionAdded,
   keepGoing,
   timingsSaved,
   autoScheduleOutcome,
@@ -720,7 +719,12 @@ export function useEventSlotAllocation(
               taken.map((date) => date.getTime()),
             ),
           );
-          toast(timesJustTaken(taken, options.displayZone));
+          // Closed hours were not taken by anyone: the server's sentence says whose, in this grid's zone.
+          toast(
+            result.errorCode === "COHOST_OUTSIDE_HOURS"
+              ? allocationFailedWithCode(errorMessage, result.errorCode)
+              : timesJustTaken(taken, options.displayZone),
+          );
           onStaleData?.();
           break;
         }
@@ -923,7 +927,6 @@ export function useEventSlotAllocation(
       // Subscription: per-day consecutiveness and progress feedback
       if (eventType === "subscription" && options.sessionDurationInHours) {
         const slotsPerCall = slotLimits.slotsPerSession;
-        const maxTotalCalls = slotLimits.totalSessions;
 
         const targetDayKey = sessionDayOf(newSelection, slot);
 
@@ -966,9 +969,8 @@ export function useEventSlotAllocation(
         const completedCalls = Math.floor(newSelection.length / slotsPerCall);
         const currentCallProgress = newSelection.length % slotsPerCall;
 
-        if (currentCallProgress === 0 && newSelection.length > 0) {
-          progress = sessionAdded(completedCalls, maxTotalCalls);
-        } else {
+        // A whole session needs no toast: the tray counts it, and one would cover Save.
+        if (currentCallProgress > 0) {
           progress = keepGoing(
             slotsPerCall - currentCallProgress,
             completedCalls + 1,
@@ -1156,6 +1158,7 @@ export function useEventSlotAllocation(
           totalSessions: options.maxTotalCalls, // maxTotalCalls is already totalSessions-aware
           pastConfirmedSlotCount: options.pastConfirmedSlotCount,
           schedulingTimezone: options.schedulingTimezone,
+          displayZone: options.displayZone,
           idempotencyKey: attempt.key,
           initialAllocation: options.initialAllocation || undefined,
           expectedTentativeSlotCount: options.expectedTentativeSlotCount,
@@ -1279,6 +1282,7 @@ export function useEventSlotAllocation(
             expectedTentativeSlotCount: options.expectedTentativeSlotCount,
             allowPartial: allocateOptions?.allowPartial,
             topUp: options.topUp || undefined,
+            displayZone: options.displayZone,
           },
         );
 

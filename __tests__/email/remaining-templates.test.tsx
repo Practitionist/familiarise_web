@@ -14,6 +14,7 @@ import { PasswordResetEmail } from "@/emails/auth/PasswordResetEmail";
 import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
 import { PasswordChangedEmail } from "@/emails/auth/PasswordChangedEmail";
+import { TwoFactorRecoveryEmail } from "@/emails/auth/TwoFactorRecoveryEmail";
 import { WelcomeEmail } from "@/emails/auth/WelcomeEmail";
 import WindowOpenedEmail from "@/emails/booking/WindowOpenedEmail";
 import OrgCreatedEmail from "@/emails/organizations/OrgCreatedEmail";
@@ -62,6 +63,17 @@ describe("auth email templates", () => {
     expect(invite).toContain("Welcome to the Familiarise team");
     expect(invite).toContain("Set Your Password");
     expect(invite).toContain(`href="${resetLink}"`);
+  });
+
+  it("TwoFactorRecoveryEmail gives the one-time link, its 15 minutes, what it removes and what to do if it was not you", () => {
+    const recoveryLink = "https://app.test/auth/two-factor/recover?token=abc";
+    const out = html(
+      <TwoFactorRecoveryEmail name="Asha" recoveryLink={recoveryLink} />,
+    );
+    expect(out).toContain(`href="${recoveryLink}"`);
+    expect(out).toContain("15 minutes");
+    expect(out).toContain("authenticator, backup codes and passkeys");
+    expect(out).toContain("change your password now");
   });
 
   it("VerificationEmail renders the code and its lifetime, and no name", () => {

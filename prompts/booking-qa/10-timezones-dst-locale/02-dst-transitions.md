@@ -66,7 +66,9 @@ The `timezone` query parameter changes labels only, never instants.
 - London, 28 March: 46 rows; "12:30 am" then "2:00 am".
 - Sydney, 4 April: 50 rows; "2:00 am", "2:30 am", "2:00 am (2nd)", "2:30 am (2nd)", "3:00 am". Every row is a 30-minute UTC atom (15:00Z, 15:30Z, 16:00Z, 16:30Z, 17:00Z on 3 April).
 
-**Probe further:** the "(2nd)" label is the only cue. Does the hover tooltip or screen-reader name also say "(2nd)" (or AEDT/AEST)? Pick the second 2:00 am row on a page that allows picking: does the tray or confirmation still say "(2nd)", or just "2:00 am"? An unmarked "2:00 am" there is **FALSE-INFO** by ambiguity (P2).
+- The row header says "(2nd)"; the cell's tooltip and screen-reader name, the tray, the Remove button and the confirmation name the zone of that instant instead ("2:00 am GMT+11", then "2:00 am GMT+10"). Only times inside the repeated hour carry it.
+
+**Probe further:** an unmarked "2:00 am" in any of those places is **FALSE-INFO** by ambiguity (P2).
 
 ## TZ-23 — Book across the change: the true window opens, the frozen-offset hour stays shut `[local]`
 
@@ -163,9 +165,9 @@ Never 5:00 pm or 7:00 pm for H3.
 **Expect:**
 
 - The list jumps from "1:30 am" to "3:00 am".
-- `startsAt = 06:30Z`, `endsAt = 08:00Z` (90 real minutes). H3 reads "1:30 am–4:00 am" (wall 2.5 h; correct). B2 reads "6:30 am–8:00 am".
+- `startsAt = 06:30Z`, `endsAt = 08:00Z` (90 real minutes). H3 reads "1:30 AM EST – 4:00 AM EDT" (wall 2.5 h; correct, and the two names say why). B2 reads "6:30 am–8:00 am".
 
-**Probe further:** does any surface compute the end as start wall clock + 90 min ("3:00 am", false) instead of the instant? Does any label say "1 h 30 min" next to "1:30–4:00"? A reader might think it's an error; is there a cue?
+**Probe further:** does any surface compute the end as start wall clock + 90 min ("3:00 am", false) instead of the instant? A range across the change with no zone names is a **BUG** (P2).
 
 ## TZ-28 — A nonexistent local time in the class editor and the pattern scheduler
 
@@ -205,7 +207,7 @@ Never 5:00 pm or 7:00 pm for H3.
 
 **Probe further:** does any copy say "until 1:30 pm the day before" (wall-clock arithmetic, false here)? Is the deadline labelled with a zone? An unlabelled deadline on the day the zone changes is a **MISSED-OPPORTUNITY**.
 
-## TZ-31 — The zone line names today's offset, not the offset of the week on screen
+## TZ-31 — The zone line names the offset of the week on screen
 
 **Steps:**
 
@@ -213,9 +215,9 @@ Never 5:00 pm or 7:00 pm for H3.
 2. Read the zone line ("Times shown in …") on both weeks.
 3. As B2 (London), open a grid for the week of Mon 2027-03-29 and read the line.
 
-**Expect:** the line for a week in EDT says "EDT (UTC−04:00)"; for B2's week after 28 March, "GMT+1 (UTC+01:00)".
+**Expect:** the line for a week in EDT says "EDT (UTC−04:00)"; for B2's week after 28 March, "GMT+1 (UTC+01:00)". The week that holds the change names both: "EST (UTC-05:00) and EDT (UTC-04:00)".
 
-**Probe further:** `ZoneSwitch` formats the label at `now` (`zoneDisplayLabel(now ?? new Date(), zone)`), and every grid passes the current time. Expect "EST (UTC−05:00)" on a week whose times are EDT. Report **FALSE-INFO** (P2) with both screenshots. The times in the cells are still right (rows come from the zone's rules per day).
+**Probe further:** the booking dialog names today's offset until a time is picked, then that time's offset. The old label after a pick is a **BUG** (P3).
 
 ## TZ-32 — A weekly row without local columns is refused, not guessed (optional)
 

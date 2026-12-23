@@ -133,6 +133,8 @@ describe("a collaborator's own participant row, once the collaboration has ended
       frozenAt: null,
       frozenReason: null,
       purgedAt: null,
+      purgeStartedAt: null,
+      purgeTaskId: null,
       streamCreatedAt: null,
       createdAt: new Date(),
     };

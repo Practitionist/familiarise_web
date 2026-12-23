@@ -38,6 +38,7 @@ import {
   AppointmentStatus,
   OccurrenceCompletionStatus,
   Prisma,
+  type RefundPurpose,
 } from "@prisma/client";
 
 import { z } from "zod";
@@ -72,6 +73,12 @@ import {
   sessionsTotalOf,
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
+import {
+  goodwillPaise,
+  goodwillRoomPaise,
+  lockBookingPayments,
+} from "@/lib/booking/plan-advances";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -103,7 +110,10 @@ import { reportSentryError } from "@/lib/observability/report";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  isFreeCreditIntent,
+  REFUND_RETURNED_TO,
+} from "@/lib/payments/funding-rail";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -723,6 +733,7 @@ async function refundAndTell(
     );
     const dashboardUrl = goHref("client", "appointments");
     // A refund still settling at the gateway has started; only a settled one is on its way.
+    const returnedTo = REFUND_RETURNED_TO[refund.rail];
     const pending = refund.status === "PENDING";
     // A refund the host caused reaches the seat whatever their switches say.
     const hostCaused = refundNoticeKind(args.reason) !== null;
@@ -736,6 +747,7 @@ async function refundAndTell(
           // The seat holder is always a consultee.
           dashboardUrl,
           ...(pending ? { refundStarted: true } : {}),
+          returnedTo,
         },
         dedupeKey: args.dedupeKey,
         ...(hostCaused ? { required: "CLASS_SESSION_REFUNDED" as const } : {}),
@@ -751,6 +763,7 @@ async function refundAndTell(
           refund.amountRefundedPaise,
           SETTLEMENT_CURRENCY,
           pending,
+          refund.rail,
         ),
         refundUserIds: [payment.userId],
         ...(hostCaused ? { requiredFor: [payment.userId] } : {}),
@@ -911,6 +924,7 @@ async function settleCompletedPlanVoids(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
+            await lockBookingPayments(tx, appointmentId);
             const sub = await tx.mentorship.findUnique({
               where: { id: planId },
               select: {
@@ -1247,6 +1261,7 @@ async function settleEndedPlan(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
+            await lockBookingPayments(tx, appointmentId);
             const sub = await tx.mentorship.findUnique({
               where: { id: plan.id },
               select: PLAN_SETTLE_SELECT,
@@ -1390,7 +1405,9 @@ async function settlePlanPayments(
       id: true,
       amountPaise: true,
       paymentIntent: true,
-      ...REFUNDABLE_BALANCE_SELECT,
+      goodwillCoveredPaise: true,
+      refunds: { select: { amountPaise: true, status: true, purpose: true } },
+      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
     },
   });
   const markers: RefundOwedMarker[] = [];
@@ -1427,8 +1444,16 @@ async function settlePlanPayments(
       });
       continue;
     }
-    await stampTranchesOnCancel(tx, { paymentId: payment.id, now: args.now });
     const marker = settlement && !settlement.review ? settlement.marker : null;
+    await coverWithGoodwill(tx, {
+      paymentId: payment.id,
+      owedPaise: planEndDuePaise(payment, args.unused, args.total),
+      sendsPaise: marker?.amountPaise ?? 0,
+      goodwillPaise: goodwillRoomPaise(payment),
+      key: planEndRefundKey(args.planId, payment.id),
+      reason: PLAN_END_REFUND_REASON,
+    });
+    await stampTranchesOnCancel(tx, { paymentId: payment.id, now: args.now });
     if (!marker) continue;
     if (!(await stampRefundOwed(tx, marker))) {
       throw new PlanEndMarkerHeld(payment.id);
@@ -1519,33 +1544,56 @@ export function planEndSettlement(
   return marker ? { marker } : null;
 }
 
+type PlanEndPayment = {
+  id: string;
+  amountPaise: number;
+  goodwillCoveredPaise: number;
+  refunds: {
+    amountPaise: number;
+    status: string;
+    purpose: RefundPurpose | null;
+  }[];
+  disputes: {
+    amountPaise: number;
+    status: string;
+    deductedAmountPaise: number | null;
+  }[];
+};
+
 /**
  * The pro-rata share of the undelivered sessions, less whatever this payment
- * already returned (an incident or goodwill refund paid some of them back).
- * A dispute with no figure yet is left out: its figure nets the marker later.
+ * already returned towards them; a refund marked as goodwill was on top, unless
+ * it covered money owed. A dispute with no figure yet is left out: its figure
+ * nets the marker later.
  */
-export function planEndMarker(
-  subscriptionId: string,
-  payment: {
-    id: string;
-    amountPaise: number;
-    refunds: { amountPaise: number; status: string }[];
-    disputes: {
-      amountPaise: number;
-      status: string;
-      deductedAmountPaise: number | null;
-    }[];
-  },
+function planEndDuePaise(
+  payment: PlanEndPayment,
   unused: number,
   total: number,
-): RefundOwedMarker | null {
-  if (unused <= 0 || total <= 0) return null;
-  const balance = owedBalancePaise(payment.amountPaise, payment);
-  const returned = payment.amountPaise - balance;
+): number {
+  if (unused <= 0 || total <= 0) return 0;
+  const returned =
+    payment.amountPaise -
+    owedBalancePaise(payment.amountPaise, payment) -
+    goodwillPaise(payment.refunds) +
+    payment.goodwillCoveredPaise;
   const share = Math.floor(
     (payment.amountPaise * Math.min(unused, total)) / total,
   );
-  const amountPaise = Math.min(share - returned, balance);
+  return Math.max(0, share - returned);
+}
+
+/** The refund an ended plan stamps: what it owes, up to the balance. */
+export function planEndMarker(
+  subscriptionId: string,
+  payment: PlanEndPayment,
+  unused: number,
+  total: number,
+): RefundOwedMarker | null {
+  const amountPaise = Math.min(
+    planEndDuePaise(payment, unused, total),
+    owedBalancePaise(payment.amountPaise, payment),
+  );
   if (amountPaise <= 0) return null;
   return {
     paymentId: payment.id,

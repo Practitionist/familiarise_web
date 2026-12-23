@@ -51,12 +51,13 @@ export const BUYER_REFUND_DETAIL_SELECT = {
   updatedAt: true,
 } as const;
 
-/** The operator view adds the gateway's own refund id and the rail, which the
- *  buyer's history has no use for. */
+/** The operator view adds the gateway's own refund id, the rail and what a plan
+ *  refund was for, which the buyer's history has no use for. */
 export const ADMIN_REFUND_SELECT = {
   ...REFUND_SUMMARY_SELECT,
   refundId: true,
   paymentGateway: true,
+  purpose: true,
 } as const;
 
 /** Download evidence an operator weighs before refunding a digital product sale. */

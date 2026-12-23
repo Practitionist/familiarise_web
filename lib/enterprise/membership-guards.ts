@@ -2,6 +2,7 @@ import type { OrgRole, MemberStatus, Persona, Prisma } from "@prisma/client";
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import type { HostedSession } from "./removal-obligations";
 import { isBlockedPersonaTransition } from "./role-transitions";
 
 /**
@@ -27,8 +28,10 @@ export type MembershipGuardCode =
   | "PENDING_REQUIRES_ACCEPT"
   | "ALREADY_MEMBER"
   | "MEMBER_ERASED"
+  | "INVITATION_NOT_PENDING"
   | "REMOVED_REQUIRES_REINVITE"
-  | "MEMBER_HAS_OBLIGATIONS";
+  | "MEMBER_HAS_OBLIGATIONS"
+  | "EXPERT_HOSTS_SESSIONS";
 
 export class MembershipGuardError extends Error {
   constructor(
@@ -36,6 +39,8 @@ export class MembershipGuardError extends Error {
     message: string,
     readonly httpStatus: 400 | 403 | 409,
     readonly counts?: Record<string, number>,
+    /** The bookings an `EXPERT_HOSTS_SESSIONS` refusal names. */
+    readonly sessions?: readonly HostedSession[],
   ) {
     super(message);
     this.name = "MembershipGuardError";
@@ -58,6 +63,8 @@ export interface GuardedMembership {
   status: MemberStatus;
   expertProfileId: string | null;
 }
+
+type MembershipReader = Pick<Tx, "orgMembership">;
 
 /** The membership that makes a consultant an active expert of an organisation. */
 const activeExpertMembership = (consultantProfileId: string) =>
@@ -108,10 +115,49 @@ export async function orgPlanEditRefusal(
   plan: { organizationId: string | null },
   consultantProfileId: string,
 ): Promise<typeof NOT_ACTIVE_ORG_EXPERT_REFUSAL | null> {
-  if (!plan.organizationId) return null;
-  return (await isActiveOrgExpert(db, plan.organizationId, consultantProfileId))
+  return (await mayDeliverPlan(db, plan, consultantProfileId))
     ? null
     : NOT_ACTIVE_ORG_EXPERT_REFUSAL;
+}
+
+/**
+ * Whether the expert a session belongs to may host it: always on a personal
+ * plan, on an organisation's plan only while its active expert.
+ */
+export async function mayDeliverPlan(
+  db: MembershipReader,
+  plan: { organizationId: string | null } | null | undefined,
+  consultantProfileId: string,
+): Promise<boolean> {
+  if (!plan?.organizationId) return true;
+  return isActiveOrgExpert(db, plan.organizationId, consultantProfileId);
+}
+
+/**
+ * Whether an expert on a session's team may host it: the plan's own expert as
+ * above, a collaborator unless the organisation has suspended them. A guest
+ * collaborator has no membership there. Every door that admits a host asks this.
+ */
+export async function mayHostSession(
+  db: MembershipReader,
+  plan:
+    | { expertProfileId: string | null; organizationId: string | null }
+    | null
+    | undefined,
+  expertProfileId: string,
+): Promise<boolean> {
+  if (!plan?.organizationId) return true;
+  if (plan.expertProfileId === expertProfileId) {
+    return mayDeliverPlan(db, plan, expertProfileId);
+  }
+  const suspended = await db.orgMembership.count({
+    where: {
+      organizationId: plan.organizationId,
+      status: "SUSPENDED",
+      user: { expertProfile: { id: expertProfileId } },
+    },
+  });
+  return suspended === 0;
 }
 
 /**
@@ -133,8 +179,17 @@ export async function isNamedExpertOfPlan(
   ) {
     return false;
   }
-  return !(await orgPlanEditRefusal(db, plan, consultantProfileId));
+  return mayDeliverPlan(db, plan, consultantProfileId);
 }
+
+/** A trial's plan for `isNamedExpertOfPlan`: the trial names its own expert, the mentorship plan its organisation. */
+export const trialPlanOf = (trial: {
+  expertProfileId: string;
+  mentorshipPlan: { organizationId: string | null };
+}) => ({
+  expertProfileId: trial.expertProfileId,
+  organizationId: trial.mentorshipPlan.organizationId,
+});
 
 /** A webinar or class plan as a booking read carries it. */
 type NamedExpertPlan = {
@@ -158,14 +213,11 @@ export async function managesGroupPlanAsNamedExpert(
   const plan = booking.webinar?.webinarPlan ?? booking.class?.classPlan;
   const expert = plan?.expertProfile;
   if (!plan || !expert || expert.userId !== userId) return false;
-  return (
-    !plan.organizationId ||
-    isActiveOrgExpert(db, plan.organizationId, expert.id)
-  );
+  return mayDeliverPlan(db, plan, expert.id);
 }
 
 export async function isActiveOrgExpert(
-  db: PrismaLike,
+  db: MembershipReader,
   organizationId: string,
   consultantProfileId: string,
 ): Promise<boolean> {
@@ -440,9 +492,20 @@ export interface RemovalObligations {
   openDisputes: number;
 }
 
+/** Bookings on an expert's own plans; sessions on the organisation's are `readHostedSessions`'s. */
+const onPersonalPlan = {
+  OR: [
+    { consultation: { consultationPlan: { organizationId: null } } },
+    { mentorship: { mentorshipPlan: { organizationId: null } } },
+    { webinar: { webinarPlan: { organizationId: null } } },
+    { class: { classPlan: { organizationId: null } } },
+    { trial: { mentorshipPlan: { organizationId: null } } },
+  ],
+} satisfies Prisma.AppointmentWhereInput;
+
 /**
  * What removing this member would strand at THIS org: upcoming org sessions
- * they attend or deliver, live program seats, and money still moving on this
+ * they attend, or deliver on a plan of their own, live program seats, and money still moving on this
  * org's payments. Unpaid earnings count only this org's unsettled ones (N5):
  * a REFUNDED earning, or one from another org, no longer blocks the removal
  * forever, and neither does a refund on the member's personal booking.
@@ -496,7 +559,11 @@ export async function countRemovalObligations(
           where: {
             ...upcoming,
             expertProfileId: m.expertProfileId,
-            appointment: { deletedAt: null, organizationId: orgId },
+            appointment: {
+              deletedAt: null,
+              organizationId: orgId,
+              ...onPersonalPlan,
+            },
           },
         })
       : 0,

@@ -22,13 +22,40 @@ const WELCOME_DISCOUNT_SLOT = "Payment_live_welcome_discount_user_key";
  * buyer finishes or abandons the open one); any other error passes through unchanged.
  */
 export function asWelcomeDiscountConflict(err: unknown): unknown {
-  if (!isUniqueViolationOn(err, WELCOME_DISCOUNT_SLOT)) return err;
-  return Object.assign(
+  return isUniqueViolationOn(err, WELCOME_DISCOUNT_SLOT)
+    ? welcomeDiscountInUseError()
+    : err;
+}
+
+const welcomeDiscountInUseError = () =>
+  Object.assign(
     new Error(
       "WELCOME_DISCOUNT_IN_USE: another open order already carries this buyer's welcome discount",
     ),
     { httpStatus: 409, code: "WELCOME_DISCOUNT_IN_USE" },
   );
+
+/**
+ * Refuses while an order other than the ones being replaced holds the buyer's welcome
+ * discount: the rows of the partial unique above, read before anything is released.
+ */
+export async function assertWelcomeDiscountFree(
+  db: PrismaLike,
+  buyerUserId: string,
+  replacedPaymentIds: readonly string[],
+): Promise<void> {
+  const holder = await db.payment.findFirst({
+    where: {
+      userId: buyerUserId,
+      id: { notIn: [...replacedPaymentIds] },
+      welcomeDiscountPaise: { not: null },
+      referralReleasedAt: null,
+      paymentStatus: { in: ["PENDING", "SUCCEEDED"] },
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  if (holder) throw welcomeDiscountInUseError();
 }
 
 export interface CheckoutAttribution {

@@ -98,6 +98,17 @@ jest.mock("../../lib/email/deliver", () => ({
   deliver: async (...a: Parameters<typeof mockStage>) =>
     mockAttempt(await mockStage(...a), a[0], a[1]),
 }));
+/** The run's one report: what it collected, and how often it was sent. */
+const mockRunReport = {
+  add: jest.fn(),
+  addFailures: jest.fn(),
+  flush: jest.fn(),
+};
+const mockCreateRunReport = jest.fn(() => mockRunReport);
+jest.mock("../../lib/email/send-report", () => ({
+  ...jest.requireActual("../../lib/email/send-report"),
+  createRunReport: () => mockCreateRunReport(),
+}));
 const mockReport = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReport(...a),
@@ -219,6 +230,113 @@ it.each([
   },
 );
 
+const htmlSent = () =>
+  (mockStage.mock.calls[0][0] as unknown as { html: string }).html;
+
+it.each([
+  [
+    "a wallet refund that is all pending",
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 3_000_000,
+      committedPaise: 3_000_000,
+      committedPendingPaise: 3_000_000,
+    },
+    /₹30,000\.00.{1,5}Wallet balance refunded<\/strong>, still pending/,
+  ],
+  [
+    "a wallet refund that is part pending",
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 1_200_000,
+      committedPaise: 3_000_000,
+      committedPendingPaise: 1_200_000,
+    },
+    /₹30,000\.00.{1,5}Wallet balance refunded<\/strong>, ₹12,000\.00 of it still pending/,
+  ],
+  [
+    "a wallet refund that settled",
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 0,
+      committedPaise: 3_000_000,
+      committedPendingPaise: 0,
+    },
+    /₹30,000\.00.{1,5}Wallet balance refunded<\/strong><br/,
+  ],
+  [
+    "a wallet row from before the committed amount was recorded, by what its balance moved",
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 1_000_000,
+      pendingPaise: 1_000_000,
+    },
+    /₹20,000\.00.{1,5}Wallet balance refunded<\/strong><br/,
+  ],
+  [
+    "a whole class Razorpay accepted as pending",
+    "refund.event",
+    {
+      ...eventRefundAfter,
+      committedPaise: 1_500_000,
+      committedPendingPaise: 1_500_000,
+    },
+    /₹15,000\.00.{1,5}Whole class or webinar refunded<\/strong>, still pending/,
+  ],
+  [
+    "a cancelled series whose later seats the refund sweep still sends",
+    "class.cancel-series",
+    {
+      eventRefund: {
+        refundedPaise: 1_500_000,
+        committedPaise: 4_000_000,
+        committedPendingPaise: 2_500_000,
+      },
+    },
+    /₹40,000\.00.{1,5}Class series cancelled<\/strong>, ₹25,000\.00 of it still pending/,
+  ],
+  [
+    "a share left to a person that Razorpay accepted as pending",
+    "refund.unrecorded-share",
+    { amountRefundedPaise: 1_500_000, rail: "GATEWAY", status: "PENDING" },
+    /₹15,000\.00.{1,5}Refund left to a person<\/strong>, still pending/,
+  ],
+  [
+    "a share left to a person that settled",
+    "refund.unrecorded-share",
+    { amountRefundedPaise: 1_500_000, rail: "GATEWAY", status: "SUCCEEDED" },
+    /₹15,000\.00.{1,5}Refund left to a person<\/strong><br/,
+  ],
+])("says what is still pending: %s", async (_label, action, after, line) => {
+  mockOps.push(op(action, { after }));
+
+  expect(await runLargeActionDigest(NOW)).toMatchObject({ actions: 1 });
+  expect(htmlSent()).toMatch(line);
+});
+
+it.each([
+  [
+    "wallet.refund_remaining",
+    {
+      startingBalancePaise: 3_000_000,
+      balanceAfterPaise: 0,
+      committedPaise: 0,
+      committedPendingPaise: 0,
+    },
+  ],
+  ["refund.event", { ...eventRefundAfter, committedPaise: 0 }],
+])(
+  "leaves out a repeat of %s that only settled what an earlier action committed",
+  async (action, after) => {
+    mockOps.push(op(action, { after }));
+    expect(await runLargeActionDigest(NOW)).toMatchObject({ actions: 0 });
+  },
+);
+
 it("leaves out a parked-capture refund in another currency", async () => {
   mockOps.push(
     op("refund.parked-capture", {
@@ -239,6 +357,46 @@ it("sends nothing on a day with no qualifying action", async () => {
   expect(run).toMatchObject({ actions: 0, sent: 0 });
   expect(mockStage).not.toHaveBeenCalled();
   expect(mockOutbox).toEqual([]);
+});
+
+it("reports a run's stage failure and failed sends in one report, flushed once", async () => {
+  mockAdmins = ["admin-1", "admin-2", "admin-3"];
+  mockOps.push(refund(1_500_000));
+  // One admin's row cannot be staged; the other two sends fail, the stop's first refusal and a terminal one.
+  mockStage.mockResolvedValueOnce(null as never);
+  const stop = { kind: "quota_daily", message: "quota", stopAlert: true };
+  const dead = { kind: "terminal:invalid_api_key", message: "bad key" };
+  mockAttempt
+    .mockResolvedValueOnce({
+      success: false,
+      staged: true,
+      failure: stop,
+    } as never)
+    .mockResolvedValueOnce({
+      success: false,
+      staged: true,
+      failure: dead,
+    } as never);
+
+  try {
+    const run = await runLargeActionDigest(NOW);
+
+    expect(run).toMatchObject({ sent: 0, failed: 1 });
+    expect(mockCreateRunReport).toHaveBeenCalledTimes(1);
+    expect(mockRunReport.add).toHaveBeenCalledTimes(1);
+    expect(mockRunReport.addFailures).toHaveBeenCalledWith(
+      "LARGE_ACTION_DIGEST",
+      [stop, dead],
+    );
+    expect(mockRunReport.flush).toHaveBeenCalledTimes(1);
+    // A send that crosses a quota line adds that to the same report.
+    for (const call of mockAttempt.mock.calls) {
+      expect(call[3]).toMatchObject({ report: mockRunReport });
+    }
+    expect(mockReport).not.toHaveBeenCalled();
+  } finally {
+    mockAdmins = ["admin-1"];
+  }
 });
 
 it("does not send twice for one day", async () => {

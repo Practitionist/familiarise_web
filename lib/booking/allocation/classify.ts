@@ -143,6 +143,11 @@ function lockErrorCode(error: unknown): string | null {
   return typeof error.code === "string" ? error.code : null;
 }
 
+/** The busy lock is the learner's calendar, shared with their other bookings. */
+export function isLearnerCalendarBusy(error: unknown): boolean {
+  return lockErrorCode(error) === "CONSULTEE_BOOKING_BUSY";
+}
+
 function isLockBusy(error: unknown): boolean {
   const code = lockErrorCode(error);
   return code !== null && LOCK_BUSY_CODES.has(code);

@@ -50,6 +50,8 @@ export interface FieldSpec {
   kind: FieldKind;
   label: string;
   description?: string;
+  /** `price` only — the sentence before the description, from the form's values. */
+  leadFor?: (values: Record<string, unknown>) => string;
   placeholder?: string;
   /**
    * Required to publish (mirrors the zod schema, not the draft path — drafts

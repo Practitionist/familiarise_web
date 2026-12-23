@@ -1,6 +1,6 @@
 # ADR: A class session a learner already took back is not charged to them again
 
-- **Status**: Built, waiting for the owner to confirm the figures below before it merges.
+- **Status**: Accepted by the owner on 23 December 2026, with the figures below for every door, a learner's own leave included.
 - **Date**: 2026-12-22
 - **Author**: Platform engineering
 - **Related**: [class series money rules](2026-09-25-class-series-money-rules.md) (sections 3, 6 and 7), [chargebacks](../finance/30-refunds-disputes/02-chargebacks.md) (section 5), [cancellation flow](../booking/08-cancellation-flow.md)
@@ -32,9 +32,10 @@ An ₹8,000 seat of eight ₹1,000 sessions. Session 3 was already refunded (₹
 
 ## Limits
 
+- The make-up of a session a platform problem took is priced in full until it starts, so giving it back takes one full session off, as for any session priced in full. A refund an operator sent from a parked seat's row (`seat-share:`) counts against the whole share, and a goodwill refund never counts as a returned session.
 - Never above what is left on the payment.
 - At most one session's price per session number. A second refund of the same session is still subtracted.
 - An operator's refund that names no session still goes to a person, an admin whole-class refund and a lost dispute's return are still subtracted, and a seat paid in credit is unchanged.
 - A seat with no returned session gets the same figure as before.
 
-`__tests__/payments/seat-share-returned-session.test.ts` pins each figure above and each limit.
+`__tests__/payments/seat-share-returned-session.vt.test.ts` pins each figure above and each limit.

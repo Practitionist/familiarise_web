@@ -10,12 +10,9 @@ import {
   spansPlanWeeks,
   type PlanWeekInput,
 } from "@/lib/booking/release-weeks";
-import {
-  formatClockTime,
-  formatDateLabel,
-  formatWeekdayShort,
-} from "@/lib/time/display";
+import { formatDateLabel, formatWeekdayShort } from "@/lib/time/display";
 import { cn } from "@/utils/tailwind";
+import { timeRange } from "@/lib/time/time-range";
 
 /**
  * Which sessions of a booking are being released, for the reschedule
@@ -180,8 +177,9 @@ function SessionList({
                         : "text-muted-foreground",
                     )}
                   >
-                    {formatClockTime(session.startTime, { zone })} &ndash;{" "}
-                    {formatClockTime(session.endTime, { zone })}
+                    {timeRange(session.startTime, session.endTime, zone, {
+                      clock: "grid",
+                    })}
                   </div>
                 </div>
               </div>

@@ -59,6 +59,23 @@ it("keeps a capture parked 401 days ago listed for an operator after the event p
   ).not.toBeNull();
 });
 
+it("keeps what a plan's cancel priced 401 days ago, which an outage found later is paid against", async () => {
+  const quote = await prisma.systemEvent.create({
+    data: {
+      category: "BOOKING",
+      message: "Database tier plan cancel",
+      correlationId: `plan-cancel-quote:${randomUUID()}`,
+      createdAt: daysAgo(401),
+    },
+  });
+
+  await pruneSystemEvents({ limit: 500 });
+
+  expect(
+    await prisma.systemEvent.findUnique({ where: { id: quote.id } }),
+  ).not.toBeNull();
+});
+
 it("keeps a row-failure report Sentry never accepted, however old, and prunes a sent one", async () => {
   const key = randomUUID();
   const finding = (category: string) =>
@@ -229,4 +246,43 @@ it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest
     newest.id,
   ]);
   expect(left.map((row) => row.id)).not.toContain(plain.id);
+});
+
+it("keeps a refund left to a person 401 days ago until someone answers it, then prunes it", async () => {
+  const paymentId = randomUUID();
+  const row = (correlationId: string) =>
+    prisma.systemEvent.create({
+      data: {
+        category: "PAYMENT",
+        severity: "WARN",
+        message: "Database tier refund left to a person",
+        correlationId,
+        context: { paymentId },
+        createdAt: daysAgo(401),
+      },
+    });
+  const openSeat = await row(`seat-share-unrecorded:${paymentId}`);
+  const openClassEnd = await row(
+    `class-end-unrecorded:${randomUUID()}:pay:${paymentId}`,
+  );
+  const answered = await row(`seat-share-unrecorded:${randomUUID()}`);
+  // "Nothing owed" names the row by its id; its own age does not matter to the row.
+  await prisma.systemEvent.create({
+    data: {
+      category: "PAYMENT",
+      message: "Database tier nothing owed",
+      correlationId: `unrecorded-share-closed:${answered.id}`,
+      createdAt: daysAgo(10),
+    },
+  });
+
+  await pruneSystemEvents({ limit: 500 });
+
+  const left = await prisma.systemEvent.findMany({
+    where: { id: { in: [openSeat.id, openClassEnd.id, answered.id] } },
+    select: { id: true },
+  });
+  expect(left.map((r) => r.id).sort()).toEqual(
+    [openSeat.id, openClassEnd.id].sort(),
+  );
 });

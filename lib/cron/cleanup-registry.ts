@@ -1733,6 +1733,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           orphanedFilesFound: r.orphanedFilesFound,
           orphanedFilesDeleted: r.orphanedFilesDeleted,
           missingFilesFound: r.missingFilesFound,
+          privateBucketsRefused: r.privateBucketsRefused.length,
           imageOrphansDeleted: r.imageBuckets.reduce(
             (n, b) => n + b.deleted,
             0,
@@ -2603,6 +2604,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           channelsFrozen: r.channelsFrozen,
           channelsUnfrozen: r.channelsUnfrozen,
           channelsPurged: r.channelsPurged,
+          purgesPending: r.purgesPending,
           stopped: r.stopped ?? null,
         }),
         status: (r) => (r.rowsFailed > 0 ? 207 : 200),

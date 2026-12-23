@@ -38,7 +38,7 @@ import {
   AppointmentBusyError,
   withAppointmentLock,
 } from "@/utils/appointmentlock";
-import { transitionTrial } from "@/lib/booking/transitions";
+import { TRIAL_ALLOWED_FROM, transitionTrial } from "@/lib/booking/transitions";
 import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import {
   cancelGatewayOrders,
@@ -67,6 +67,12 @@ import {
   type TrialCancelBody,
 } from "@/schemas/trials";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
+import type { CancelSide } from "@/lib/payments/operations/refund-cause";
+import {
+  isFormerTrialExpert,
+  resolveTrialCancelActor,
+} from "@/lib/trials/cancel-actor";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -79,28 +85,24 @@ interface RouteContext {
 }
 
 /**
+ * A trial the expert, the plan's organisation or staff cancelled reaches everyone
+ * else whatever their switches say; the learner's own cancel stays switchable.
+ */
+function trialCancelOverride(
+  side: CancelSide,
+  recipients: string[],
+): RequiredOverride | undefined {
+  if (side === "consultee" || recipients.length === 0) return undefined;
+  return {
+    kind: side === "staff" ? "CANCELLED_BY_STAFF" : "CANCELLED_BY_HOST",
+    recipients,
+  };
+}
+
+/**
  * GET /api/trials/[trialId]
  * Get a specific trial session
  */
-
-/**
- * A trial the expert or staff cancelled reaches everyone else whatever their
- * switches say; the learner's own cancel stays switchable.
- */
-function trialCancelOverride(
-  isLearner: boolean,
-  isExpert: boolean,
-  isPrivilegedUser: boolean,
-  recipients: string[],
-): RequiredOverride | undefined {
-  if (isLearner) return undefined;
-  const kind = isExpert
-    ? ("CANCELLED_BY_HOST" as const)
-    : isPrivilegedUser
-      ? ("CANCELLED_BY_STAFF" as const)
-      : null;
-  return kind && recipients.length > 0 ? { kind, recipients } : undefined;
-}
 export async function GET(request: NextRequest, context: RouteContext) {
   const authResult = await requireApiAuth();
   if (authResult.error) return authResult.error;
@@ -276,7 +278,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       },
     });
 
-    if (!existingTrial) {
+    if (
+      !existingTrial ||
+      (await isFormerTrialExpert(existingTrial, session.user))
+    ) {
       return NextResponse.json(
         { error: "Trial session not found", code: "NOT_FOUND" },
         { status: 404 },
@@ -460,14 +465,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           existingTrial.expertProfile.user.id,
           existingTrial.learnerProfile.user.id,
         ].filter((id) => id !== session.user.id);
+        const expertSide: CancelSide = isTrialConsultant
+          ? "consultant"
+          : "staff";
         const notice: TrialCancelNotice = {
           trialId,
           userIds,
           learnerUserId: existingTrial.learnerProfile.user.id,
           required: trialCancelOverride(
-            isTrialConsultee,
-            isTrialConsultant,
-            isPrivilegedUser,
+            isTrialConsultee ? "consultee" : expertSide,
             userIds,
           ),
           consultantName: existingTrial.expertProfile.user.name || "Consultant",
@@ -794,31 +800,20 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingTrial = await prisma.trial.findUnique({
-      where: {
-        id: trialId,
-        ...(isPrivileged(session.user.role)
-          ? {}
-          : {
-              OR: [
-                {
-                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
-                },
-                {
-                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
-                },
-              ],
-            }),
-      },
+      where: { id: trialId },
       include: {
         expertProfile: PROFILE_WITH_USER_SELECT,
         learnerProfile: {
           include: { user: { select: { id: true, name: true } } },
         },
-        mentorshipPlan: { select: { title: true } },
+        mentorshipPlan: { select: { title: true, organizationId: true } },
       },
     });
 
-    if (!existingTrial) {
+    const actor =
+      existingTrial &&
+      (await resolveTrialCancelActor(existingTrial, session.user));
+    if (!existingTrial || !actor) {
       return NextResponse.json(
         { error: "Trial session not found", code: "NOT_FOUND" },
         { status: 404 },
@@ -828,19 +823,12 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     // A cancel refunds the learner, so an operator who is not a party has no door here.
     const doorRefusal = platformCancelDoorRefusal(request, {
       privileged: isPrivileged(session.user.role),
-      party:
-        session.user.learnerProfileId === existingTrial.learnerProfileId ||
-        session.user.expertProfileId === existingTrial.expertProfileId,
+      party: actor.isParty,
     });
     if (doorRefusal) return doorRefusal;
 
     // A trial holding its time awaiting payment, or a confirmed one, can be cancelled.
-    const cancellableStatuses: TrialStatus[] = [
-      TrialStatus.AWAITING_PAYMENT,
-      TrialStatus.SCHEDULED,
-    ];
-
-    if (!cancellableStatuses.includes(existingTrial.status)) {
+    if (!TRIAL_ALLOWED_FROM.CANCELLED.includes(existingTrial.status)) {
       return NextResponse.json(
         {
           error: `Cannot cancel a trial in ${existingTrial.status} status`,
@@ -868,21 +856,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     // Anyone but the learner cancels on the consultant's side, so the learner
     // is refunded in full (`consultantInitiatedPct`). Only the trial's own
     // expert cancelling a confirmed trial earns a strike; an operator does not.
-    const isConsultantInitiated =
-      session.user.learnerProfileId !== existingTrial.learnerProfileId;
-    const isTrialExpert =
-      session.user.expertProfileId === existingTrial.expertProfileId;
-    const isLearner = !isConsultantInitiated;
-    const staffCancel =
-      isPrivileged(session.user.role) && !isTrialExpert && !isLearner;
-    const cancelSide = staffCancel
-      ? "staff"
-      : isConsultantInitiated
-        ? "consultant"
-        : "consultee";
+    const isConsultantInitiated = !actor.isLearner;
     const isExpertCancel =
       isConsultantInitiated &&
-      session.user.expertProfileId === existingTrial.expertProfileId &&
+      actor.isTrialExpert &&
       existingTrial.status === TrialStatus.SCHEDULED;
     const read = await readCancelClick(request);
     if (!read.ok) return read.response;
@@ -895,12 +872,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       trialId,
       userIds: noticeUserIds,
       learnerUserId: existingTrial.learnerProfile.user.id,
-      required: trialCancelOverride(
-        isLearner,
-        isTrialExpert,
-        isPrivileged(session.user.role),
-        noticeUserIds,
-      ),
+      required: trialCancelOverride(actor.side, noticeUserIds),
       consultantName: existingTrial.expertProfile.user.name || "Consultant",
       consulteeName: existingTrial.learnerProfile.user.name || "User",
       planTitle: existingTrial.mentorshipPlan.title,
@@ -924,12 +896,21 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         }
         await transitionTrial(tx, {
           actorUserId: session.user.id,
+          ...(actor.forOrganisation
+            ? { reason: CANCELLED_FOR_ORGANISATION }
+            : {}),
           where: { id: trialId },
           to: TrialStatus.CANCELLED,
           fromIn: [existingTrial.status],
         });
         const cancelled = await tx.trial.findUniqueOrThrow({
           where: { id: trialId },
+          select: {
+            id: true,
+            status: true,
+            appointmentId: true,
+            organizationId: true,
+          },
         });
         if (cancelled.appointmentId && isExpertCancel) {
           const cancelledSessions = await tx.appointmentOccurrence.findMany({
@@ -979,7 +960,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         isConsultantInitiated,
       });
       assertTrialQuoteConfirmed(quote, click);
-      const owed = trialRefundOwed({ trialId, quote, side: cancelSide });
+      const owed = trialRefundOwed({ trialId, quote, side: actor.side });
       return { quote, owed, cancelled: await cancelTrial(owed) };
     };
     const {
@@ -1000,11 +981,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       quote,
       owed,
     });
-    // A refund still pending says it has started; the settlement's refund notice says it arrived.
+    // A settled refund rang `refund-processed` itself; only one still pending says it has started.
     if (
       isConsultantInitiated &&
-      refund &&
-      !refund.failed &&
+      refund?.pending &&
       refund.amountRefundedPaise > 0
     ) {
       const refundedBell = await stageTrialRefundedBell(prisma, {
@@ -1012,10 +992,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         consulteeUserId: existingTrial.learnerProfile.user.id,
         planTitle: existingTrial.mentorshipPlan.title,
         consultantName: existingTrial.expertProfile.user.name,
-        required: staffCancel
-          ? "REFUND_FROM_STAFF_CANCEL"
-          : "REFUND_FROM_HOST_CANCEL",
-        started: refund.pending === true,
+        required:
+          actor.side === "staff"
+            ? "REFUND_FROM_STAFF_CANCEL"
+            : "REFUND_FROM_HOST_CANCEL",
         amountPaise: refund.amountRefundedPaise,
       }).catch(() => undefined);
       await flushNotificationsAfter(
@@ -1032,8 +1012,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       "trial.delete.cancelled",
     );
 
+    // An allowlist: every caller gets these two fields and no more of the row.
     return NextResponse.json({
-      data: withPlanCurrency(updatedTrial),
+      data: { id: updatedTrial.id, status: updatedTrial.status },
       ...(refund ? { refund } : {}),
     });
   } catch (error) {

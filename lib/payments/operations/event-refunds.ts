@@ -92,6 +92,10 @@ export type WholeEventRefundSummary = {
   refundedPaise: number;
   /** What the plan owed in cash when it ran: the most the run and the sweep after it can send. */
   plannedPaise: number;
+  /** The part of `plannedPaise` this action newly owes: a seat already owed under this door's key was committed before. */
+  committedPaise: number;
+  /** The part of `committedPaise` still owed or in flight at the gateway when the run ended. */
+  committedPendingPaise: number;
   childRefundIds: string[];
   /** `waitsForDispute`: the seat's refund is owed and waits for its payment dispute. */
   failures: { paymentId: string; error: string; waitsForDispute?: true }[];
@@ -131,7 +135,8 @@ function errMsg(e: unknown): string {
 }
 
 export type EventSeatPlan =
-  | { kind: "owe"; marker: RefundOwedMarker }
+  /** `alreadyOwed`: an earlier run of this door stamped the seat and its refund has not settled. */
+  | { kind: "owe"; marker: RefundOwedMarker; alreadyOwed?: true }
   | { kind: "settled"; free?: true }
   | { kind: "escalate"; delivered: number; partlyReturned: boolean }
   /** A refund on the payment does not record what it paid for: nothing is stamped and a person sizes the seat. */
@@ -221,6 +226,7 @@ async function planEventSeats(
       amountPaise: true,
       originalAmountPaise: true,
       paymentIntent: true,
+      refundOwedKey: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
   });
@@ -351,6 +357,12 @@ async function planEventSeats(
         plans.set(payment.id, { kind: "parked" });
     }
   }
+  for (const { id, refundOwedKey } of payments) {
+    const plan = plans.get(id);
+    if (plan?.kind === "owe" && refundOwedKey === plan.marker.key) {
+      plans.set(id, { ...plan, alreadyOwed: true });
+    }
+  }
   // Settlement is INR-only by design, so the seats of one event share a currency.
   return { plans, currency: SETTLEMENT_CURRENCY };
 }
@@ -363,6 +375,12 @@ function plannedCashPaise(plans: ReadonlyMap<string, EventSeatPlan>): number {
   }
   return total;
 }
+
+/** The seats a plan newly owes. */
+const newlyOwed = (plans: ReadonlyMap<string, EventSeatPlan>) =>
+  new Map(
+    [...plans].filter(([, plan]) => plan.kind === "owe" && !plan.alreadyOwed),
+  );
 
 /**
  * The cancel preview's answer, from the same plan the cancel stamps, read-only:
@@ -479,8 +497,15 @@ export async function stampWholeEventRefundsOwed(
   const markers = [...plans.values()].flatMap((plan) =>
     plan.kind === "owe" ? [plan.marker] : [],
   );
-  if ((await stampRefundsOwed(tx, markers)) < markers.length) {
+  const stamped = await stampRefundsOwed(tx, markers);
+  if (stamped < markers.length) {
     await assertOwnsEveryMarker(tx, markers, args);
+  }
+  // An overlapping run of this door stamped every seat after this one read them.
+  if (stamped === 0) {
+    for (const [id, plan] of plans) {
+      if (plan.kind === "owe") plans.set(id, { ...plan, alreadyOwed: true });
+    }
   }
   return plans;
 }
@@ -535,6 +560,8 @@ export async function refundWholeEventPayments(
     refundsIssued: 0,
     refundedPaise: 0,
     plannedPaise: 0,
+    committedPaise: 0,
+    committedPendingPaise: 0,
     childRefundIds: [],
     failures: [],
     skippedAlreadyRefunded: 0,
@@ -558,6 +585,9 @@ export async function refundWholeEventPayments(
           { timeout: STAMP_TX_TIMEOUT_MS },
         );
   summary.plannedPaise = plannedCashPaise(plans);
+  // Every new seat is pending until its refund settles; the drive below takes the settled ones out.
+  const pending = newlyOwed(plans);
+  summary.committedPaise = plannedCashPaise(pending);
   if (plans.size === 0) return summary;
 
   const owing: string[] = [];
@@ -611,6 +641,10 @@ export async function refundWholeEventPayments(
   const markers = rows.flatMap((row) => markerFromRow(row) ?? []);
   // A seat planned owed whose own marker is already gone was settled by a racing drive.
   summary.skippedAlreadyRefunded += owing.length - markers.length;
+  const stillOwed = new Set(markers.map((marker) => marker.paymentId));
+  for (const paymentId of owing) {
+    if (!stillOwed.has(paymentId)) pending.delete(paymentId);
+  }
 
   const inlineUntil = Date.now() + INLINE_BUDGET_MS;
   const deadline =
@@ -636,6 +670,12 @@ export async function refundWholeEventPayments(
     }
     driven += 1;
     const outcome = await driveRefundOwed(marker, { initiatedByUserId });
+    if (
+      outcome.kind === "settled" ||
+      ("refund" in outcome && outcome.refund.status !== "PENDING")
+    ) {
+      pending.delete(marker.paymentId);
+    }
     switch (outcome.kind) {
       case "refunded":
         summary.refundsIssued += 1;
@@ -675,6 +715,7 @@ export async function refundWholeEventPayments(
         break;
     }
   }
+  summary.committedPendingPaise = plannedCashPaise(pending);
   // One Sentry event per call, never per seat.
   if (firstError !== undefined) {
     reportSentryError(firstError, {

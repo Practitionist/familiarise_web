@@ -200,6 +200,8 @@ const config: Config = {
     "/setup\\.ts$",
     "/\\.claude/worktrees/",
     "/__tests__/fixtures/",
+    // Vitest suites and helpers (`vitest.config.mts`).
+    String.raw`\.vt(\.test)?\.tsx?$`,
     ...DB_TIER_PATTERNS,
   ],
 

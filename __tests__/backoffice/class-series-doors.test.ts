@@ -150,11 +150,31 @@ describe("an admin's series cancel needs a fresh sign-in", () => {
   it("runs the cancel for a fresh session", async () => {
     mockRole = "ADMIN";
     cancelAppointment.mockResolvedValueOnce(
-      NextResponse.json({ eventRefund: { refundsIssued: 2 } }),
+      NextResponse.json({
+        eventRefund: {
+          refundsIssued: 2,
+          refundedPaise: 1_500_000,
+          committedPaise: 4_000_000,
+          committedPendingPaise: 2_500_000,
+        },
+      }),
     );
     const res = await call(cancelSeries, typed);
     expect(res.status).toBe(200);
     expect(cancelAppointment).toHaveBeenCalledTimes(1);
+    // The large-action digest reads both figures from this row.
+    expect(create.mock.lastCall).toMatchObject([
+      {
+        data: {
+          after: {
+            eventRefund: {
+              committedPaise: 4_000_000,
+              committedPendingPaise: 2_500_000,
+            },
+          },
+        },
+      },
+    ]);
   });
 });
 

@@ -441,8 +441,9 @@ The ordering is what matters.
    diff on a shadow database), Squawk on the new migration file, the object
    check, and the database tier.
 5. The merge into `dev` starts `db-migrate.yml`, and the owner approves the
-   waiting run; it checks that no applied migration changed, refuses a pending
-   `_contract` folder its input does not name, runs `migrate deploy`,
+   waiting run (a merge that changes no migration ends without asking). It
+   checks that no applied migration changed, refuses a pending `_contract`
+   folder its input does not name, runs `migrate deploy`,
    `migrate status` and the object check, and fires the `dev` build hook. The
    release into `prod` starts it again against production. While a `_contract`
    folder added since the last migrated commit is pending, a merge-started run

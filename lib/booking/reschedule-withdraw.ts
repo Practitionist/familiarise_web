@@ -71,6 +71,7 @@ export type WithdrawableRequest = {
     trial: {
       expertProfileId: string;
       learnerProfile: { userId: string };
+      mentorshipPlan: { organizationId: string | null };
     } | null;
   };
 };

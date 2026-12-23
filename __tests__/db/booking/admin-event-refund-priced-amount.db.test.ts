@@ -7,6 +7,7 @@ import { mockRefundAnswers } from "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
+import { largeActionAmountPaise } from "../../../lib/backoffice/large-action-digest";
 import { assertMoneyOpsBudget } from "../../../lib/backoffice/money-limit";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { seedUser } from "../seed";
@@ -93,6 +94,28 @@ it("a ₹40,000 whole-webinar refund runs at once and pays each seat in full, wi
   expect(await settledRefundsOf(first.payment.id)).toEqual([2_000_000]);
   expect(await settledRefundsOf(second.payment.id)).toEqual([2_000_000]);
   expect(belowClearedAlerts()).toEqual([]);
+});
+
+it("the audit row of a ₹40,000 whole-webinar refund says that the ₹20,000 Razorpay accepted as pending has not reached the payer", async () => {
+  const { webinar } = await webinarOfTwo();
+  mockRefundAnswers.push({
+    status: "PENDING",
+    refundId: `rfnd_dbtier_${randomUUID()}`,
+  });
+
+  expect((await refundEvent({ webinarId: webinar.webinarId })).status).toBe(
+    200,
+  );
+
+  const row = await prisma.opsActionLog.findFirstOrThrow({
+    where: { action: "refund.event", targetId: webinar.webinarId },
+  });
+  expect(row.after).toMatchObject({
+    refundedPaise: 4_000_000,
+    committedPaise: 4_000_000,
+    committedPendingPaise: 2_000_000,
+  });
+  expect(largeActionAmountPaise(row)).toBe(4_000_000);
 });
 
 it("a whole-class refund is priced at the ₹30,000 its seat was not delivered, not the ₹40,000 paid, and pays exactly that at once", async () => {

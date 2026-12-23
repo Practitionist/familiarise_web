@@ -82,6 +82,7 @@ export function TrialRescheduleClient({
         usingDeviceZone={zone.usingDeviceZone}
         canSwitch={zone.canSwitch}
         onToggle={zone.toggle}
+        times={selected ? [new Date(selected.startsAt)] : undefined}
       />
       <SingleTimePicker
         consultantId={consultantId}

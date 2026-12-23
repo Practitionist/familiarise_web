@@ -135,6 +135,14 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 
 **Probe further:** same "your calendar" wording issue as WE-51/CL-48.
 
+## CL-57b — A co-host's published hours block a make-up
+
+**Setup:** H3 accepted as Co-Instructor, publishing 9:00 am to noon on day D within the window.
+
+**Steps:** open the make-up picker on D, pick 10:00 am, and leave it open. As H3, change D to 8:00 to 9:00 am. Schedule the make-up.
+
+**Expect:** 409 `COHOST_OUTSIDE_HOURS` naming H3 and the time. The cancelled session still owes its make-up, no occurrence is added, and the picker then tags 10:00 am "Outside a co-host's hours" and does not let it be picked. An operator's make-up with the window bypass is refused the same way: the bypass covers the 14 days only.
+
 ## CL-58 — Three host misses in 30 days open the learners' exit right [local]
 
 **Why it matters:** learners can leave a class that keeps missing sessions, with every undelivered session refunded.

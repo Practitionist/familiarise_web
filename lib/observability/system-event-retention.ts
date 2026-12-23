@@ -4,6 +4,16 @@ import prisma from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
 import { PENDING_ROW_FAILURE_CATEGORY } from "@/lib/observability/standing-finding";
+import {
+  CLASS_END_REFUND_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
+} from "@/lib/booking/class-series";
+import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/late-outage";
+import {
+  CLASS_END_UNRECORDED_PREFIX,
+  SEAT_SHARE_UNRECORDED_PREFIX,
+  UNRECORDED_SHARE_CLOSED_PREFIX,
+} from "@/lib/payments/operations/refund-purpose";
 
 const RETENTION_DAYS = 400;
 const DEFAULT_LIMIT = 100;
@@ -29,6 +39,8 @@ const STATE_BEARING_EVENT_PREFIXES = [
   "double-booking-blocked:",
   "capture-unseated-seat:",
   "unapplied-capture:",
+  // What a learner's plan cancel priced; an outage found later is paid against it (`lateOutageShortfall`).
+  PLAN_CANCEL_QUOTE_PREFIX,
   // One per plan session: its no-show's effects were applied (`applyPlanNoShowTx`).
   "plan-no-show:",
 ] as const;
@@ -37,7 +49,29 @@ function likePattern(prefix: string): string {
   return `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/** Oldest-first ids past the cutoff, skipping each state-bearing key's newest event and every row-failure report Sentry has not accepted. */
+/** A refund left to a person with no close and no live refund under its key (the keys of `unrecordedShareRowOf`): never pruned, being the only record of money owed. */
+function openUnrecordedShare(): Prisma.Sql {
+  const seatShare = SEAT_SHARE_UNRECORDED_PREFIX.length + 1;
+  const classEnd = CLASS_END_UNRECORDED_PREFIX.length + 1;
+  return Prisma.sql`(
+    (e."correlationId" LIKE ${likePattern(SEAT_SHARE_UNRECORDED_PREFIX)}
+      OR e."correlationId" LIKE ${likePattern(CLASS_END_UNRECORDED_PREFIX)})
+    AND NOT EXISTS (
+      SELECT 1 FROM "SystemEvent" c
+      WHERE c."correlationId" = ${UNRECORDED_SHARE_CLOSED_PREFIX} || e."id"::text)
+    AND NOT EXISTS (
+      SELECT 1 FROM "Refund" r
+      WHERE r."status" IN ('PENDING', 'SUCCEEDED')
+        AND r."dedupeKey" = CASE
+          WHEN e."correlationId" LIKE ${likePattern(SEAT_SHARE_UNRECORDED_PREFIX)}
+            THEN ${SEAT_SHARE_REFUND_KEY_PREFIX} || e."id"::text || ':pay:'
+              || substr(e."correlationId", ${seatShare}::int)
+          ELSE ${CLASS_END_REFUND_KEY_PREFIX}
+            || replace(substr(e."correlationId", ${classEnd}::int), ':pay:', ':hand:pay:')
+        END))`;
+}
+
+/** Oldest-first ids past the cutoff, skipping each state-bearing key's newest event, every unanswered refund left to a person and every row-failure report Sentry has not accepted. */
 function prunableIds(cutoff: Date, take: number): Prisma.Sql {
   const patterns = STATE_BEARING_EVENT_PREFIXES.map(likePattern);
   return Prisma.sql`
@@ -51,6 +85,7 @@ function prunableIds(cutoff: Date, take: number): Prisma.Sql {
           WHERE n."correlationId" = e."correlationId"
             AND n."category" = e."category"
             AND (n."createdAt", n."id") > (e."createdAt", e."id")))
+      AND NOT COALESCE(${openUnrecordedShare()}, false)
     ORDER BY e."createdAt", e."id"
     LIMIT ${take}`;
 }

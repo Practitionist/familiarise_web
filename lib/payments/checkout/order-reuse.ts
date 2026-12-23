@@ -150,7 +150,7 @@ export async function findReusablePendingOrderPayment(
   reusable: ReusableOrder | null;
   /** Lapsed holds, released seats and same-window stale-price orders — the
    *  caller EXPIRES these ("superseded") so they can neither be resumed nor
-   *  re-minted into a parallel charge. A live order for another window is
+   *  re-minted into a parallel charge, once the new sale has passed its checks. A live order for another window is
    *  neither reused nor superseded. */
   supersede: Array<{ id: string; reason: string }>;
 }> {
@@ -265,8 +265,8 @@ export async function ownOpenOrderHolds(
 
 /**
  * The mentorships the buyer's own open orders for this target hold. Checkout
- * resumes or releases each of those orders before its demand check, so their
- * unplaced sessions are never counted against the buyer.
+ * resumes or replaces each of those orders, so their unplaced sessions are
+ * never counted against the buyer.
  */
 export async function ownOpenOrderSubscriptionIds(
   db: Pick<Tx, "payment">,

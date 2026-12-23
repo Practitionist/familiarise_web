@@ -343,7 +343,7 @@ describe("UnifiedCalendar session blocks", () => {
     expect(layer).toHaveAttribute("aria-hidden");
     const booked = layer.querySelectorAll("[data-block-state='fullyBooked']");
     expect(booked).toHaveLength(1);
-    expect(booked[0].textContent).toMatch(/^Spanish B1 · 10:00 am–11:30 am$/);
+    expect(booked[0].textContent).toMatch(/^Spanish B1 · 10:00 am – 11:30 am$/);
 
     const grid = screen.getByRole("grid");
     const underneath = grid.querySelectorAll("[data-slot-state='fullyBooked']");
@@ -376,7 +376,7 @@ describe("UnifiedCalendar hover ghost", () => {
       .getByTestId("grid-blocks")
       .querySelectorAll("[data-ghost='fits']");
     expect(ghost).toHaveLength(1);
-    expect(ghost[0].textContent).toMatch(/^New session · 10:00 am–11:00 am$/);
+    expect(ghost[0].textContent).toMatch(/^New session · 10:00 am – 11:00 am$/);
 
     fireEvent.click(tenAm);
     const toggleSlot = allocation.toggleSlot as jest.Mock;
@@ -512,6 +512,60 @@ describe("UnifiedCalendar N fit", () => {
   });
 });
 
+describe("UnifiedCalendar on the night the clocks go back", () => {
+  // New York reads 1:30 am twice on Sun 3 Nov 2030, at 05:30Z and at 06:30Z.
+  const FIRST = Date.UTC(2030, 10, 3, 5, 30);
+  const SECOND = FIRST + 2 * ATOM;
+
+  it("tells the booked 1:30 from the free one, by keyboard too, and names both offsets over the week", () => {
+    const cells = new Map<number, ServerCell>();
+    for (let start = FIRST - ATOM; start < SECOND + 2 * ATOM; start += ATOM) {
+      const held = start === FIRST || start === FIRST + ATOM;
+      cells.set(start, {
+        startMs: start,
+        endMs: start + ATOM,
+        bookingStatus: held ? "fully-booked" : "available",
+        tooSoon: false,
+        limitReached: false,
+        overlappingAppointments: held
+          ? [{ id: "appt-1", type: "Class", title: "Design cohort" }]
+          : [],
+      });
+    }
+    calendarData.serverCells = cells;
+    allocation.selectedSlots = [0, 1].map((i) => ({
+      startTime: new Date(SECOND + i * ATOM),
+      endTime: new Date(SECOND + (i + 1) * ATOM),
+      isAvailable: true,
+      isBooked: false,
+    }));
+    renderGrid({ focus: { at: new Date(SECOND), precision: "session" } });
+
+    expect(cellButton(FIRST).getAttribute("aria-label")).toMatch(
+      /Sun,? 3 Nov, 1:30 am EDT$/,
+    );
+    const free = cellButton(SECOND);
+    expect(free.getAttribute("aria-label")).toMatch(
+      /Sun,? 3 Nov, 1:30 am EST$/,
+    );
+    // The arrow keys read the same names: one row up from the second 1:30 is the second 1:00.
+    free.focus();
+    fireEvent.keyDown(free, { key: "ArrowUp" });
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(
+      /1:00 am EST$/,
+    );
+    const tray = screen.getByTestId("session-tray");
+    expect(
+      within(tray).getByRole("button", {
+        name: /^Remove session 1.*1:30 am EST – 2:30 am EST/,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("zone-switch").textContent).toContain(
+      "Times shown in EDT (UTC-04:00) and EST (UTC-05:00)",
+    );
+  });
+});
+
 describe("UnifiedCalendar session tray", () => {
   it("numbers each picked session with a remove button and leaves a slot for the next", () => {
     const atom = (startMs: number) => ({
@@ -531,8 +585,8 @@ describe("UnifiedCalendar session tray", () => {
       within(tray).getByRole("list", { name: "Picked times" }),
     ).getAllByRole("listitem");
     expect(picks.map((item) => item.textContent)).toEqual([
-      expect.stringMatching(/^Session 1 · Wed,? 12 Jun · 1:00 pm–2:00 pm/),
-      expect.stringMatching(/^Session 2 · Wed,? 12 Jun · 2:00 pm–3:00 pm/),
+      expect.stringMatching(/^Session 1 · Wed,? 12 Jun · 1:00 pm – 2:00 pm/),
+      expect.stringMatching(/^Session 2 · Wed,? 12 Jun · 2:00 pm – 3:00 pm/),
       expect.stringMatching(/^Session 3 · choose a free time on the grid$/),
     ]);
 
@@ -593,7 +647,12 @@ describe("UnifiedCalendar context row", () => {
         allowedEnd={new Date(at(30, 0))}
         viewerZone={ZONE}
         showZoneSwitch={false}
-        zoneSlot={<span>Zone line</span>}
+        zoneSwitch={{
+          zone: "Asia/Kolkata",
+          usingDeviceZone: false,
+          canSwitch: false,
+          toggle: () => {},
+        }}
         contextChips={[{ key: "class-plan", label: "Class", value: "Monthly" }]}
         focus={{ at: FOCUS_AT, precision: "session" }}
       />,
@@ -610,7 +669,7 @@ describe("UnifiedCalendar context row", () => {
       ),
     ).toEqual(["window"]);
     expect(text).toContain("Earliest start");
-    expect(text).toContain("Zone line");
+    expect(text).toContain("Times shown in IST (UTC+05:30)");
     // The class daily cap reads from the one cap table, not the weekly count.
     expect(screen.getByTestId("session-tray").textContent).toContain(
       "At most 2 sessions",
@@ -738,6 +797,21 @@ describe("UnifiedCalendar ways forward", () => {
       expect(screen.getByTestId("tray-shortage").textContent).toBe(
         "2 of 3 fit in your open hours",
       );
+    });
+
+    it("keeps auto-schedule on while something fits, and off when nothing does", () => {
+      const auto = () =>
+        screen.getByRole("button", { name: "Auto-schedule this week" });
+      const { unmount } = renderGrid(PLAN_WEEK);
+      expect(auto()).toBeEnabled();
+      unmount();
+
+      calendarData.serverCells = new Map();
+      renderGrid(PLAN_WEEK);
+      expect(screen.getByTestId("tray-shortage").textContent).toBe(
+        "0 of 3 fit in your open hours",
+      );
+      expect(auto()).toBeDisabled();
     });
 
     it("stays the same as the expert picks", () => {
@@ -1061,7 +1135,7 @@ describe("UnifiedCalendar needs attention", () => {
     renderGrid();
     expect(section()?.textContent).toContain("Outside your published hours");
     expect(items().map((item) => item.textContent)).toEqual([
-      expect.stringMatching(/^Wed,? 12 Jun · 6:00 am–7:00 am$/),
+      expect.stringMatching(/^Wed,? 12 Jun · 6:00 am – 7:00 am$/),
     ]);
   });
 
@@ -1100,7 +1174,7 @@ describe("UnifiedCalendar needs attention", () => {
     renderGrid();
 
     expect(items().map((item) => item.textContent)).toEqual([
-      expect.stringMatching(/^Wed,? 12 Jun · 7:00 am–8:00 am$/),
+      expect.stringMatching(/^Wed,? 12 Jun · 7:00 am – 8:00 am$/),
     ]);
     fireEvent.click(items()[0]);
     expect(document.activeElement).toBe(cellButton(second[0]));
