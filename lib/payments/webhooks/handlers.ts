@@ -71,7 +71,7 @@ import {
   classEnrolmentFrom,
 } from "@/lib/booking/class-enrolment";
 import { isLiveSession, missedAt } from "@/lib/booking/misses";
-import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
+import { findConsulteeOverlaps } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
   recordSystemErrorSafe,
@@ -2147,7 +2147,7 @@ async function confirmSeatAfterCapture(
  * handlers (a session ahead, enrolment open), room for a seat whose hold
  * lapsed, then the buyer's own calendar. A seat paid for inside its hold skips
  * the enrolment rule: it is refused only when the buyer is erased, the event is
- * over, it has no place left, or the buyer is busy.
+ * over, it has no place left, or the buyer is busy during a session it bought.
  */
 async function heldSeatRefusal(
   tx: Tx,
@@ -2187,6 +2187,8 @@ async function heldSeatRefusal(
       outcomeConfirmedAt: true,
     },
   });
+  // The session numbers a class seat was sold; null for a webinar, sold whole.
+  let sold: readonly number[] | null = null;
   if (kind === "webinar") {
     const webinar = await tx.webinar.findUnique({
       where: { id: eventId },
@@ -2234,6 +2236,7 @@ async function heldSeatRefusal(
     if (seat?.sessionsSold.some((n) => settledWithoutRun(sessions, n))) {
       return "a session the seat was sold was settled before the capture";
     }
+    sold = seat?.sessionsSold ?? null;
     const last = sessions.findLast((s) => s.completionStatus !== "CANCELLED");
     if (last && last.endsAt < now) return "the class has ended";
     if (args.paidInsideHold) {
@@ -2264,17 +2267,19 @@ async function heldSeatRefusal(
   ) {
     return "the hold lapsed and the event has no place left";
   }
-  for (const s of sessions) {
-    if (isDeadOccurrence(s) || s.endsAt <= now) continue;
-    const busy = await consulteeHasOverlappingSession(tx, {
-      userId: args.userId,
-      startsAt: s.startsAt,
-      endsAt: s.endsAt,
-      selfHoldAppointmentIds: [args.appointmentId],
-    });
-    if (busy) return "the buyer has another live booking at that time";
-  }
-  return null;
+  const clashes = await findConsulteeOverlaps(tx, {
+    userId: args.userId,
+    windows: sessions.filter(
+      (s) =>
+        !isDeadOccurrence(s) &&
+        s.endsAt > now &&
+        (!sold || sold.includes(s.ordinal)),
+    ),
+    selfHoldAppointmentIds: [args.appointmentId],
+  });
+  return clashes.length > 0
+    ? "the buyer has another live booking at that time"
+    : null;
 }
 
 /** A missed session number whose settlement finished: a miss row settled, and no live row or miss still owed for it. */

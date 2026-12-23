@@ -2526,6 +2526,11 @@ describe("deleteExistingAppointments", () => {
     expect(result.success).toBe(true);
     // The freed ids must be threaded up to the AllocationResult.
     expect(result.deletedAppointmentIds).toEqual(["rescheduled-apt"]);
+    // The new time lands on the same booking, so its id and history survive.
+    expect(mockTx.appointment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "rescheduled-apt" } }),
+    );
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
     // And only RELEASED slots were removed (partial reschedule path): the
     // WHERE mirrors isReleasedForReschedule, never bare tentativeness.
     expect(mockTx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
