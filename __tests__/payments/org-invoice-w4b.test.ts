@@ -207,6 +207,8 @@ function invoiceWorld(init: {
       findUniqueOrThrow: jest.fn(async () => row()),
       updateMany,
     },
+    // No signed capture event is stored in the inbox.
+    webhookEvent: { findMany: jest.fn(async () => []) },
     organizationInvoiceReceipt: {
       count: jest.fn(async () => state.receipts.length),
       findUnique: jest.fn(
@@ -542,6 +544,12 @@ describe("bank transfer receipts", () => {
   });
 });
 
+/** A signed `payment.captured` event's own time. */
+const CAPTURED_AT = {
+  kind: "signed_event" as const,
+  at: new Date("2026-10-20T06:30:00.000Z"),
+};
+
 describe("gateway capture", () => {
   it("keeps an already parked capture out of automatic settlement even when its amount now matches", async () => {
     const { tx, raw, state } = invoiceWorld({
@@ -558,6 +566,7 @@ describe("gateway capture", () => {
       gatewayPaymentId: "pay_parked",
       gatewayOrderId: "order_current",
       capturedPaise: 118_000,
+      captureTime: CAPTURED_AT,
       notesOrganizationId: "org-1",
     });
 
@@ -584,6 +593,7 @@ describe("gateway capture", () => {
         gatewayPaymentId: "pay_old_gross",
         gatewayOrderId: "order_current",
         capturedPaise: 118_000,
+        captureTime: CAPTURED_AT,
         notesOrganizationId: "org-1",
       }),
     ).toEqual({ kind: "UNAPPLIED", reason: "AMOUNT_MISMATCH" });
@@ -601,6 +611,7 @@ describe("gateway capture", () => {
           gatewayPaymentId: "pay_current_net",
           gatewayOrderId: "order_current",
           capturedPaise: 100_000,
+          captureTime: CAPTURED_AT,
           notesOrganizationId: "org-1",
         })
       ).kind,
@@ -627,6 +638,7 @@ describe("gateway capture", () => {
         gatewayPaymentId,
         gatewayOrderId: "order_current",
         capturedPaise,
+        captureTime: CAPTURED_AT,
         notesOrganizationId: "org-1",
       });
 
@@ -684,32 +696,28 @@ describe("gateway capture", () => {
   });
 
   it("dates the receipt with the IST day of the capture", async () => {
-    // 02:00 IST on 8 December is still 7 December in UTC.
-    jest.useFakeTimers({
-      now: new Date("2026-12-07T20:30:00.000Z"),
-      doNotFake: ["nextTick", "setImmediate", "queueMicrotask"],
+    const { tx, raw } = invoiceWorld({
+      status: "ISSUED",
+      totalPaise: 118_000,
     });
-    try {
-      const { tx, raw } = invoiceWorld({
-        status: "ISSUED",
-        totalPaise: 118_000,
-      });
 
-      const outcome = await applyOrgInvoiceCapture(tx, {
-        invoiceId: "inv-1",
-        gatewayPaymentId: "pay_night",
-        gatewayOrderId: "order_current",
-        capturedPaise: 118_000,
-        notesOrganizationId: "org-1",
-      });
+    const outcome = await applyOrgInvoiceCapture(tx, {
+      invoiceId: "inv-1",
+      gatewayPaymentId: "pay_night",
+      gatewayOrderId: "order_current",
+      capturedPaise: 118_000,
+      captureTime: {
+        kind: "signed_event",
+        // 02:00 IST on 8 December is still 7 December in UTC.
+        at: new Date("2026-12-07T20:30:00.000Z"),
+      },
+      notesOrganizationId: "org-1",
+    });
 
-      expect(outcome.kind).toBe("PAID");
-      const [{ data }] = raw.organizationInvoiceReceipt.create.mock
-        .calls[0] as unknown as [{ data: { receivedOn: Date } }];
-      expect(data.receivedOn.toISOString()).toBe("2026-12-08T00:00:00.000Z");
-    } finally {
-      jest.useRealTimers();
-    }
+    expect(outcome.kind).toBe("PAID");
+    const [{ data }] = raw.organizationInvoiceReceipt.create.mock
+      .calls[0] as unknown as [{ data: { receivedOn: Date } }];
+    expect(data.receivedOn.toISOString()).toBe("2026-12-08T00:00:00.000Z");
   });
 });
 
@@ -731,6 +739,7 @@ describe("gateway capture redelivered concurrently", () => {
       gatewayPaymentId: "pay_dup",
       gatewayOrderId: "order_current",
       capturedPaise: 118_000,
+      captureTime: CAPTURED_AT,
       notesOrganizationId: "org-1",
     });
 

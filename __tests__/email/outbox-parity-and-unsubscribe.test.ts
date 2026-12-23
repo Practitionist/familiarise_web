@@ -28,6 +28,7 @@ jest.mock("../../lib/newsletter/service", () => ({
   unsubscribe: (...args: unknown[]) => mockNewsletterUnsubscribe(...args),
 }));
 
+import { noSendingStop } from "../fixtures/sending-stop-store";
 import { NextRequest } from "next/server";
 import type { EmailOutbox, EmailBatchOutbox, Prisma } from "@prisma/client";
 import type { CreateEmailResponse } from "resend";
@@ -164,6 +165,7 @@ function createStatefulOutboxStore(initial: {
   const batches = [...(initial.batches ?? [])];
 
   const store: FailedEmailStore = {
+    ...noSendingStop(() => store),
     user: { findUnique: jest.fn().mockResolvedValue(null) },
     emailOutbox: {
       findMany: jest.fn(async (args: Prisma.EmailOutboxFindManyArgs) => {
@@ -577,22 +579,20 @@ describe("5. Per-tick Sentry dead-letter aggregation, metrics gauge & Ops Chat a
     expect(result.deadLettered).toBe(3);
     expect(result.batchesDeadLettered).toBe(1);
 
-    // 3 exhausted PAYMENT_SUCCESS rows collapse into 1 alert + 1 terminal alert = 2 total (not 4)
-    expect(mockCaptureMessage).toHaveBeenCalledTimes(2);
-    expect(mockCaptureMessage).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "email retry exhausted 5 attempts (PAYMENT_SUCCESS)",
-      ),
-      expect.objectContaining({
-        level: "error",
-        tags: expect.objectContaining({ outbox_dead_letter: "true" }),
-      }),
-    );
+    // 3 exhausted PAYMENT_SUCCESS rows and 1 terminal batch: one event for the run, led by the terminal refusal.
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
     expect(mockCaptureMessage).toHaveBeenCalledWith(
       expect.stringContaining("email retry hit a terminal error"),
       expect.objectContaining({
         level: "error",
         tags: expect.objectContaining({ outbox_dead_letter: "true" }),
+        extra: expect.objectContaining({
+          alsoReported: [
+            expect.stringContaining(
+              "email retry exhausted 5 attempts (PAYMENT_SUCCESS)",
+            ),
+          ],
+        }),
       }),
     );
 

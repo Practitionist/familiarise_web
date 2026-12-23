@@ -63,6 +63,71 @@ function queuedBatch(
 }
 
 describe("erasure mailing footprint", () => {
+  it("matches the address letter for letter, whatever its case, and touches nobody whose address only looks alike", async () => {
+    const run = randomUUID().slice(0, 8);
+    const email = `a_b%c-${run}@db-tier.example.invalid`;
+    const alike = `axbzzc-${run}@db-tier.example.invalid`;
+    await prisma.newsletterMailingListMember.createMany({
+      data: [
+        { email, status: "SUBSCRIBED" },
+        { email: alike, status: "SUBSCRIBED" },
+      ],
+    });
+    const mail = (address: string) =>
+      Promise.all([
+        queuedEmail({ recipient: address, status: "PENDING" }),
+        queuedEmail({
+          recipient: `support-${run}@familiarise.test`,
+          status: "PENDING",
+          entityRef: `contact:${address}`,
+          replyTo: address,
+        }),
+        queuedEmail({
+          recipient: `other-${run}@familiarise.test`,
+          status: "SENT",
+          entityRef: `newsletter:${address}`,
+        }),
+      ]);
+    const theirs = await mail(email.toUpperCase());
+    const others = await mail(alike);
+    const rows = (of: { id: string }[]) =>
+      prisma.emailOutbox.findMany({
+        where: { id: { in: of.map((r) => r.id) } },
+        orderBy: { id: "asc" },
+      });
+    const before = await rows(others);
+    const locked: number[] = [];
+
+    await prisma.$transaction(async (tx) => {
+      await scrubMailFootprintTx(tx, { userId: randomUUID(), email });
+      // Another session may still take every look-alike row: none was locked.
+      locked.push(
+        ...(
+          await prisma.$queryRaw<{ id: string }[]>`
+            SELECT "id" FROM "EmailOutbox" WHERE "id" = ANY(${others.map((r) => r.id)}::uuid[])
+            FOR UPDATE SKIP LOCKED`
+        ).map(() => 1),
+      );
+    });
+
+    expect(locked).toHaveLength(others.length);
+    expect(await rows(others)).toEqual(before);
+    expect(
+      await prisma.newsletterMailingListMember.count({
+        where: { email: { in: [email, alike] } },
+      }),
+    ).toBe(1);
+    for (const row of await rows(theirs)) {
+      expect(row.htmlBody).toBe(REDACTED_ERASED_BODY);
+    }
+    // The contact form's row has nothing left to send.
+    expect((await rows(theirs))[1]).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: "policy:recipient_erased",
+      replyTo: null,
+    });
+  });
+
   it("deletes newsletter rows, scrubs queued and settled mail, and keeps suppression", async () => {
     const { userId } = await seedUser();
     const email = `${userId}@db-tier.example.invalid`;

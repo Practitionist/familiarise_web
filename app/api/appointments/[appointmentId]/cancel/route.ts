@@ -66,7 +66,12 @@ import {
   RefundGatewayError,
 } from "@/lib/payments/operations/refund";
 import { reportSentryError } from "@/lib/observability/report";
-import { recordActForOrg } from "@/lib/booking/org-actor";
+import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
+import { lockBookingPayments } from "@/lib/booking/plan-advances";
+import {
+  CANCELLED_FOR_ORGANISATION,
+  recordActForOrg,
+} from "@/lib/booking/org-actor";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
 import {
   isSuspendedInFundingOrg,
@@ -669,21 +674,18 @@ function attendeeEmailGroups(
 
 const uniq = (ids: string[]) => Array.from(new Set(ids));
 
+type NoticeCanceller = "consultant" | "consultee" | "system";
+
 // The name the cancellation email gives the canceller; a platform/org actor reads "Familiarise".
 function cancellerName(
-  meta: {
-    cancelledBy: string;
-    consultantUserId?: string;
-    consultantName?: string;
-    consulteeName?: string;
-  },
-  consulteeUserId: string | undefined,
+  canceller: NoticeCanceller,
+  names: { consultantName?: string; consulteeName?: string },
 ): string {
-  if (meta.cancelledBy === meta.consultantUserId) {
-    return meta.consultantName || "The consultant";
+  if (canceller === "consultant") {
+    return names.consultantName || "The consultant";
   }
-  if (meta.cancelledBy === consulteeUserId) {
-    return meta.consulteeName || "The consultee";
+  if (canceller === "consultee") {
+    return names.consulteeName || "The consultee";
   }
   return "Familiarise";
 }
@@ -801,8 +803,7 @@ export async function POST(
     }
 
     const actor = await resolveCancelActor(appointment, session.user);
-    const { isParticipant, isPrivilegedUser, isHostOrgOperator, orgActor } =
-      actor;
+    const { isParticipant, isPrivilegedUser, orgActor } = actor;
 
     // A platform operator who is not a party cancels only through the audited,
     // money-bounded door, which grants this request.
@@ -930,6 +931,11 @@ export async function POST(
       organizationId: appointment.organizationId,
     };
 
+    // The booking's own edge says when an organisation cancelled it; the click's reason stays on its sessions' edges.
+    const bookingAuditMeta: CancelAuditMeta = actor.forOrganisation
+      ? { ...auditMeta, reason: CANCELLED_FOR_ORGANISATION }
+      : auditMeta;
+
     // One scope for both sweeps below, resolved before the transaction opens.
     const sweepScope = cancelSweepScope(appointment);
 
@@ -992,6 +998,8 @@ export async function POST(
               // after it makes the cancel match zero rows instead of cancelling
               // a paid booking with no refund.
               const observedStatus = await readRequestStatus(tx, appointment);
+              if (appointment.mentorship)
+                await lockBookingPayments(tx, appointmentId);
               // #1695 — the quote's inputs (the next live session, the SUCCEEDED
               // payment and its refundable balance, the frozen policy) are read
               // under the lock, before the CAS terminalises the slots, on the
@@ -1032,9 +1040,9 @@ export async function POST(
               }
               // The quote is pure and runs before the CAS, so a click bound to a
               // stale figure is refused with nothing committed.
-              const quoted =
+              const quoteInput =
                 bookingCtx && paidPayment
-                  ? quoteBookingRefund({
+                  ? {
                       policy: bookingCtx.policy,
                       hoursUntilNextSession: bookingCtx.hoursUntilNextSession,
                       slotsTotal: bookingCtx.slotsTotal,
@@ -1056,8 +1064,9 @@ export async function POST(
                         paidPayment.paymentIntent.startsWith("free_"),
                       grossPaise: paidPayment.amountPaise,
                       refundablePaise: paidPayment.refundablePaise,
-                    })
+                    }
                   : null;
+              const quoted = quoteInput ? quoteBookingRefund(quoteInput) : null;
               // A plan with no referral credit still consumed (a 100% discount,
               // or credit already returned) has nothing for a human to return.
               const quote =
@@ -1104,7 +1113,7 @@ export async function POST(
               try {
                 if (appointment.consultation) {
                   await transitionConsultationRequest(tx, {
-                    ...auditMeta,
+                    ...bookingAuditMeta,
                     appointmentId,
                     where: { id: appointment.consultation.id },
                     to: "CANCELLED",
@@ -1114,7 +1123,7 @@ export async function POST(
                   moved = true;
                 } else if (appointment.mentorship) {
                   await transitionSubscriptionRequest(tx, {
-                    ...auditMeta,
+                    ...bookingAuditMeta,
                     appointmentId,
                     // Pinned to the removed-session count the quote read, so a
                     // support refund committing meanwhile makes this re-quote.
@@ -1133,7 +1142,7 @@ export async function POST(
                   // Explicit allowed-from (was notIn) — robust against future enum
                   // additions (#837).
                   await transitionWebinarEvent(tx, {
-                    ...auditMeta,
+                    ...bookingAuditMeta,
                     appointmentId,
                     where: { id: appointment.webinar.id },
                     to: "CANCELLED",
@@ -1142,7 +1151,7 @@ export async function POST(
                   moved = true;
                 } else if (appointment.class) {
                   await transitionClassEvent(tx, {
-                    ...auditMeta,
+                    ...bookingAuditMeta,
                     appointmentId,
                     where: { id: appointment.class.id },
                     to: "CANCELLED",
@@ -1203,6 +1212,20 @@ export async function POST(
                       cancelSide,
                     )
                   : null;
+              // An outage found after this cancel is priced against what it paid.
+              if (
+                appointment.mentorship &&
+                quoteInput &&
+                paidPayment &&
+                !isConsultantInitiated
+              ) {
+                await recordPlanCancelQuote(tx, {
+                  appointmentId,
+                  paymentId: paidPayment.id,
+                  outageVoidIds: bookingCtx?.outageVoidIds ?? [],
+                  quote: quoteInput,
+                });
+              }
               // Only the door that owns the marker drives it; a payment already
               // owing another door's refund refuses the cancel with nothing
               // committed, so this cancel's debt is never left undurable.
@@ -1531,6 +1554,10 @@ export async function POST(
       deadline.until,
     );
 
+    let canceller: NoticeCanceller = "system";
+    if (isExpertSideCancel) canceller = "consultant";
+    else if (session.user.id === consulteeUserId) canceller = "consultee";
+
     // Notification metadata (for fire-and-forget notifications after transaction)
     const notificationMeta = {
       consultantUserId,
@@ -1540,7 +1567,6 @@ export async function POST(
       planTitle,
       appointmentType,
       dateTime,
-      cancelledBy: session.user.id,
     };
 
     // #1003 — every paid attendee of a cancelled group event has to hear about
@@ -1575,16 +1601,14 @@ export async function POST(
     );
     // The host side cancelled: the buyer and every attendee hear it whatever
     // their switches say; a staff cancel reaches every party but the actor.
-    const hostCancelled =
-      notificationMeta.cancelledBy === notificationMeta.consultantUserId ||
-      (isHostOrgOperator && session.user.id !== consulteeUserId);
-    const bookedUserIds = staffCancel
-      ? userIds.filter((id) => id !== session.user.id)
-      : hostCancelled
-        ? [consulteeUserId, ...attendeeUserIds].filter(
-            (id): id is string => !!id && id !== session.user.id,
-          )
-        : [];
+    let toldAlways: (string | undefined)[] = [];
+    if (staffCancel) toldAlways = userIds;
+    else if (isConsultantInitiated) {
+      toldAlways = [consulteeUserId, ...attendeeUserIds];
+    }
+    const bookedUserIds = toldAlways.filter(
+      (id): id is string => !!id && id !== session.user.id,
+    );
     if (userIds.length > 0) {
       // A refund still pending at the gateway has started; only a settled one is on its way.
       const refundText =
@@ -1616,11 +1640,7 @@ export async function POST(
         ),
         dateTime: notificationMeta.dateTime,
         reason: validatedData.reason || undefined,
-        cancelledBy: hostCancelled
-          ? ("consultant" as const)
-          : notificationMeta.cancelledBy === consulteeUserId
-            ? ("consultee" as const)
-            : ("system" as const),
+        cancelledBy: canceller,
       };
       const requiredBell: TriggerOptions | undefined =
         bookedUserIds.length > 0
@@ -1634,7 +1654,7 @@ export async function POST(
       const emailArgs = {
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
-        cancelledBy: cancellerName(notificationMeta, consulteeUserId),
+        cancelledBy: cancellerName(canceller, notificationMeta),
         reason: validatedData.reason || undefined,
         dashboardUrl: listUrl,
       };
@@ -1704,12 +1724,7 @@ export async function POST(
           userIds: userIds.filter((id) => !attendeeUserIds.includes(id)),
           attendeeUserIds: [consulteeUserId],
           startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
-          cancelledBy:
-            notificationMeta.cancelledBy === notificationMeta.consultantUserId
-              ? notificationMeta.consultantName || "The consultant"
-              : notificationMeta.cancelledBy === consulteeUserId
-                ? notificationMeta.consulteeName || "The consultee"
-                : "Familiarise",
+          cancelledBy: cancellerName(canceller, notificationMeta),
           reason: validatedData.reason || undefined,
           refundText: outageNote
             ? `${refundText.replace(/\.$/, "")}. ${outageNote}`

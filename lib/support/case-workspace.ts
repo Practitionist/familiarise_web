@@ -324,7 +324,7 @@ export async function readCaseWorkspace(
       },
       assignedTo: { select: { id: true, name: true } },
       organization: { select: { id: true, name: true } },
-      subjects: true,
+      subjects: { orderBy: { id: "asc" } },
       messages: {
         orderBy: { seq: "asc" },
         take: -(TIMELINE_LIMIT + 1),

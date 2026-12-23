@@ -21,6 +21,7 @@ import {
   assertConsulteeHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
+import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 
 /**
  * Re-validate availability inside the lock
@@ -369,8 +370,7 @@ export async function revalidateInsideLock(
           // assertConsulteeHasNoOverlappingSession.
           await assertConsulteeHasNoOverlappingSession(tx, {
             userId,
-            startsAt: data.startsAt!,
-            endsAt: data.endsAt!,
+            windows: [{ startsAt: data.startsAt, endsAt: data.endsAt }],
             selfHoldAppointmentIds,
           });
         }
@@ -404,8 +404,7 @@ export async function revalidateInsideLock(
           // early exit only, exactly as above.
           await assertConsulteeHasNoOverlappingSession(tx, {
             userId,
-            startsAt: data.startsAt!,
-            endsAt: data.endsAt!,
+            windows: [{ startsAt: data.startsAt, endsAt: data.endsAt }],
             selfHoldAppointmentIds,
           });
         }
@@ -457,23 +456,16 @@ export async function revalidateInsideLock(
           });
         }
 
-        for (const occ of webinar.appointment?.occurrences ?? []) {
-          if (
-            occ.startsAt &&
-            occ.endsAt &&
-            !occ.deletedAt &&
-            occ.completionStatus !== "CANCELLED"
-          ) {
-            await assertConsulteeHasNoOverlappingSession(tx, {
-              userId,
-              startsAt: occ.startsAt,
-              endsAt: occ.endsAt,
-              selfHoldAppointmentIds: webinar.appointment
-                ? [webinar.appointment.id]
-                : [],
-            });
-          }
-        }
+        await assertConsulteeHasNoOverlappingSession(tx, {
+          userId,
+          windows: seatSessionsToClear(
+            webinar.appointment?.occurrences ?? [],
+            new Date(),
+          ),
+          selfHoldAppointmentIds: webinar.appointment
+            ? [webinar.appointment.id]
+            : [],
+        });
         break;
       }
 
@@ -516,23 +508,16 @@ export async function revalidateInsideLock(
           });
         }
 
-        for (const occ of classInstance.appointment?.occurrences ?? []) {
-          if (
-            occ.startsAt &&
-            occ.endsAt &&
-            !occ.deletedAt &&
-            occ.completionStatus !== "CANCELLED"
-          ) {
-            await assertConsulteeHasNoOverlappingSession(tx, {
-              userId,
-              startsAt: occ.startsAt,
-              endsAt: occ.endsAt,
-              selfHoldAppointmentIds: classInstance.appointment
-                ? [classInstance.appointment.id]
-                : [],
-            });
-          }
-        }
+        await assertConsulteeHasNoOverlappingSession(tx, {
+          userId,
+          windows: seatSessionsToClear(
+            classInstance.appointment?.occurrences ?? [],
+            new Date(),
+          ),
+          selfHoldAppointmentIds: classInstance.appointment
+            ? [classInstance.appointment.id]
+            : [],
+        });
         break;
       }
 

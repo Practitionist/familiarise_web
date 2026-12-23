@@ -649,8 +649,11 @@ describe("a licence renewal whose terms change after the job reads them", () => 
     return { orgId, subscriptionId: subscription.id };
   }
 
-  /** Runs `between` after the job's due-subscription read, before its claim. */
-  function afterDueRead(between: () => Promise<unknown>) {
+  /** Runs `between` after the job's read of what is due (or of who to remind), before its claim. */
+  function afterRead(
+    reads: "due" | "reminders",
+    between: () => Promise<unknown>,
+  ) {
     const read = prisma.billingSubscription.findMany.bind(
       prisma.billingSubscription,
     );
@@ -658,7 +661,8 @@ describe("a licence renewal whose terms change after the job reads them", () => 
       .spyOn(prisma.billingSubscription, "findMany")
       .mockImplementation((async (args: Parameters<typeof read>[0]) => {
         const rows = await read(args);
-        if (args?.where?.renewalReminderSentAt === undefined) await between();
+        const remindersRead = args?.where?.renewalReminderSentAt !== undefined;
+        if (remindersRead === (reads === "reminders")) await between();
         return rows;
       }) as unknown as typeof read);
   }
@@ -670,7 +674,7 @@ describe("a licence renewal whose terms change after the job reads them", () => 
       new Date(Date.now() - DAY_MS),
       "ACTIVE",
     );
-    const spy = afterDueRead(() =>
+    const spy = afterRead("due", () =>
       prisma.billingSubscription.update({
         where: { id: subscriptionId },
         data: { flatFeePaise: 250_000 },
@@ -691,6 +695,51 @@ describe("a licence renewal whose terms change after the job reads them", () => 
     spy.mockRestore();
     await runGenerateSubscriptionInvoices({});
     expect(await billed()).toEqual([{ subtotalPaise: 250_000 }]);
+  });
+
+  it("bills nothing on an organisation suspended since the read", async () => {
+    const { orgId } = await seedDue(new Date(Date.now() - DAY_MS), "ACTIVE");
+    afterRead("due", () =>
+      prisma.organization.update({
+        where: { id: orgId },
+        data: { status: "SUSPENDED" },
+      }),
+    );
+
+    await runGenerateSubscriptionInvoices({});
+
+    expect(
+      await prisma.organizationInvoice.count({
+        where: { organizationId: orgId },
+      }),
+    ).toBe(0);
+  });
+
+  it("leaves a reminder unsent when the fee it would state was changed since the read, and sends it on the next run", async () => {
+    const { subscriptionId } = await seedDue(
+      new Date(Date.now() + 3 * DAY_MS),
+      "ACTIVE",
+    );
+    const spy = afterRead("reminders", () =>
+      prisma.billingSubscription.update({
+        where: { id: subscriptionId },
+        data: { flatFeePaise: 250_000 },
+      }),
+    );
+    const remindedAt = async () =>
+      (
+        await prisma.billingSubscription.findUniqueOrThrow({
+          where: { id: subscriptionId },
+          select: { renewalReminderSentAt: true },
+        })
+      ).renewalReminderSentAt;
+
+    await runGenerateSubscriptionInvoices({});
+    expect(await remindedAt()).toBeNull();
+
+    spy.mockRestore();
+    await runGenerateSubscriptionInvoices({});
+    expect(await remindedAt()).not.toBeNull();
   });
 
   it("sends no renewal reminder for a terminated contract", async () => {

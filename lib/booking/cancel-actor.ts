@@ -51,8 +51,10 @@ export type CancelActor = {
   hostProfileId: string | null;
   /** Not the buyer's choice: the expert, a platform admin or a host-org operator. */
   isConsultantInitiated: boolean;
-  /** The expert themself acted (not an operator or admin); a paid booking earns a strike. */
+  /** The plan's expert today acted themself (not an operator, an admin or one who has left); a paid booking earns a strike. */
   isExpertSideCancel: boolean;
+  /** Acts for the plan's or the paying organisation, not as a side of the booking. */
+  forOrganisation: boolean;
 };
 
 function planOf(appointment: CancelActorAppointment): CancelActorPlan {
@@ -65,7 +67,8 @@ function planOf(appointment: CancelActorAppointment): CancelActorPlan {
   );
 }
 
-async function isHostOrgOperatorOf(
+/** An active member of the organisation that owns the plan, holding `catalog.manage` there. */
+export async function isHostOrgOperatorOf(
   userId: string,
   hostOrganizationId: string | null,
 ): Promise<boolean> {
@@ -126,7 +129,8 @@ export async function resolveCancelActor(
       : null;
 
   const isBuyer = user.id === consulteeUserId;
-  const isExpert = !!user.expertProfileId && consultantUserId === user.id;
+  // True also after they left the plan's organisation; alone it sets only the refund tier.
+  const isNamedOnPlan = !!user.expertProfileId && consultantUserId === user.id;
   return {
     isParticipant,
     isPrivilegedUser,
@@ -140,10 +144,12 @@ export async function resolveCancelActor(
     // Party rules beat operator rules: an operator who bought the booking
     // cancels at the buyer's tier.
     isConsultantInitiated:
-      isExpert ||
+      isNamedOnPlan ||
       (isPrivilegedUser && !isBuyer) ||
       (isHostOrgOperator && !isBuyer),
     // An operator's cancel is recorded under the operator and strikes nobody.
-    isExpertSideCancel: isExpert,
+    isExpertSideCancel: isNamedOnPlan && isPlanConsultant,
+    forOrganisation:
+      !isBuyer && !isPlanConsultant && (isHostOrgOperator || orgActor !== null),
   };
 }

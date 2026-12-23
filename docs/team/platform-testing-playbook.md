@@ -1347,7 +1347,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Run a system job manually (System health, All jobs tab); Process payouts keeps Run now off until you type PAY, Settle platform incidents until you type REFUND (both also ask you to sign in again after 15 minutes), and "Run check now" on Reconcile pending refunds until you type REFUND
 - [ ] View system job execution history (a job's row on the All jobs tab)
 - [ ] View TDS records
-- [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
+- [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, run the `tds-return-draft` job for a quarter that has records, record its filing dated today, and check that the dialog names that export, that it is stored as that calendar day at 00:00 UTC and that a quarter with no export records none
 - [ ] Check that a refund above ₹25,000 runs at once for an admin, with the typed confirm, and that Payouts has no Approvals tab
 - [ ] Submit dispute evidence
 - [ ] On the Earnings tab of Payouts, check that every row names the buyer and the booking, and that the names match the payment in the database

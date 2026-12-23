@@ -916,7 +916,24 @@ Nothing is renamed. A client that sends real ids and ignores unknown keys needs 
 | `POST /api/checkout`, `POST /api/checkout/own-open-order`, `POST /api/payments/discounts/validate` (`checkout`, `expertProfileId`), `GET /api/checkout/referral-pricing` | req | any text for `planId`, `eventId`, `organizationId`, `renewsSubscriptionId`, the two availability window ids and `expertProfileId`; a malformed one could answer 500 | a uuid, otherwise 400                                                                                                                        |
 | `GET /api/plans/subscriptions/[subscriptionPlanId]/feasibility`                                                                                                          | res | (absent)                                                                                                                                                            | `alreadyHeld`: checkout's `SUBSCRIPTION_ALREADY_ACTIVE` sentence when the viewer paid for this plan and it has sessions left, otherwise null |
 
-### 6.31 The whole earnings history (`feat/2440-full-earnings-history`)
+### 6.31 A stored time zone is a real one (`claude/week-done-and-profile-zone`)
+
+Nothing is renamed. A client that sends the device's IANA zone needs no change.
+
+| Route or reader                                                                                                  | Dir | Old                                                | New                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------- | --- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT /api/user/[id]` (`currentTimezone`), onboarding submit and organisation onboarding (`timezone`)             | req | any text up to 64 characters                       | an IANA name such as `Asia/Kolkata`; a made-up name or a bare offset such as `+05:30` is a 400. `PUT /api/user/[id]` names it as `field: "currentTimezone"` and still ignores an empty string |
+| `PUT /api/novu/preferences` (`quietHoursTimezone`), `POST /api/scheduling/availability/weekly/zone` (`timezone`) | req | a made-up name was a 400, a bare offset was stored | a bare offset is a 400 too                                                                                                                                                                    |
+
+### 6.32 A trial's cancel answers with its id and status (`claude/org-cancels-trials`)
+
+A client that reads nothing but the status code, `refund` and the refusals needs no change; the web reads nothing else.
+
+| Route or reader                     | Dir | Old                         | New                                           |
+| ----------------------------------- | --- | --------------------------- | --------------------------------------------- |
+| `DELETE /api/trials/[trialId]`, 200 | res | `data`: the whole trial row | `data`: `id` and `status`; `refund` as before |
+
+### 6.33 The whole earnings history (`feat/2440-full-earnings-history`)
 
 Nothing is renamed. One key and two read-only routes are added; both routes answer the signed-in expert's own personal earnings only.
 

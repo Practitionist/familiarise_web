@@ -59,6 +59,10 @@ type ValidationResult = ValidationVerdictSource;
 export interface RequestedSlotsConfirmation {
   /** The consultant's own detail page for the new appointment, when known. */
   appointmentHref: string | null;
+  /** The learner still has to pay: the times are held, not booked. */
+  awaitingPayment: boolean;
+  /** When the pay window closes, when the response carried it. */
+  payExpiresAt: Date | null;
 }
 
 interface RequestedSlotsDialogProps {
@@ -116,6 +120,28 @@ function primaryLabel(state: {
   return state.outsideHours > 0
     ? "Override and Allocate"
     : "Allocate requested times";
+}
+
+/** The success state's header: Booked only when nothing is left to pay. */
+function confirmedCopy(
+  confirmation: RequestedSlotsConfirmation,
+  viewer: ViewerZone,
+): { title: string; description: string; summary: string } {
+  if (!confirmation.awaitingPayment) {
+    return {
+      title: "Booked",
+      description: "The learner has been told.",
+      summary: "Times confirmed",
+    };
+  }
+  const by = confirmation.payExpiresAt;
+  return {
+    title: "Times held",
+    description: by
+      ? `The learner has until ${formatDateTimeLabel(by, { zone: viewer.zone })} ${zoneLabel(by, viewer.zone)} to pay. The booking is confirmed once they do.`
+      : "The booking is confirmed once the learner pays.",
+    summary: "Awaiting payment",
+  };
 }
 
 /** "Thu 24 Sep, 2:00 pm IST" in the viewer's zone. */
@@ -323,6 +349,7 @@ export function RequestedSlotsDialog({
     refusalAttempt,
   ]);
 
+  const confirmed = confirmation ? confirmedCopy(confirmation, viewer) : null;
   const verdicts = requestedSlots.map((slot) =>
     verdictFor(slot, validationResult),
   );
@@ -408,7 +435,7 @@ export function RequestedSlotsDialog({
   );
 
   const renderDialogContent = () => {
-    if (confirmation) {
+    if (confirmed) {
       return (
         <div
           role="status"
@@ -418,7 +445,7 @@ export function RequestedSlotsDialog({
             className="h-8 w-8 text-emerald-700 dark:text-emerald-300"
             aria-hidden
           />
-          <p className="text-base font-semibold">Times confirmed</p>
+          <p className="text-base font-semibold">{confirmed.summary}</p>
           <ul className="text-sm text-muted-foreground">
             {requestedSlots.map((slot, index) => (
               <li key={`${slot}-${index}`}>{slotLabel(slot, viewer)}</li>
@@ -537,12 +564,11 @@ export function RequestedSlotsDialog({
       <ResponsiveModalContent className="flex max-h-[90dvh] max-w-2xl flex-col overflow-hidden">
         <ResponsiveModalHeader className="shrink-0">
           <ResponsiveModalTitle>
-            {confirmation ? "Booked" : "Confirm requested times"}
+            {confirmed?.title ?? "Confirm requested times"}
           </ResponsiveModalTitle>
           <ResponsiveModalDescription>
-            {confirmation
-              ? "The learner has been told."
-              : "Check the requested times before booking them."}
+            {confirmed?.description ??
+              "Check the requested times before booking them."}
           </ResponsiveModalDescription>
         </ResponsiveModalHeader>
 

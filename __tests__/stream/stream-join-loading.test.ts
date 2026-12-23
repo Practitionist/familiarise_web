@@ -64,7 +64,7 @@ import { POST as recordingStop } from "@/app/api/stream/recordings/stop/route";
 import { GET as searchAppointments } from "@/app/api/stream/channels/search-appointments/route";
 import { POST as reopen } from "@/app/api/meetings/[meetingId]/reopen/route";
 import { RecordingService } from "@/lib/stream/recording-service";
-import { notifyAttendeesOfRemovedRecording } from "@/lib/stream/recording-removal-notice";
+import { prepareRecordingRemovedNotice } from "@/lib/stream/recording-removal-notice";
 import { readSlotForCaller } from "@/lib/meetings/call-provisioning";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -145,7 +145,8 @@ it("getRecordingById reads in one joined statement", async () => {
 
 it("recording removal notice reads in one joined statement", async () => {
   await settled(
-    notifyAttendeesOfRemovedRecording({
+    prepareRecordingRemovedNotice({
+      recordingId: ID,
       appointmentId: ID,
       recordingTitle: "Session",
       removedBy: "Support",

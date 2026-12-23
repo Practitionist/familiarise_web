@@ -112,6 +112,7 @@ jest.mock("../../lib/rate-limit", () => ({
 }));
 jest.mock("../../lib/storage/private-finance-object", () => ({
   privateFinanceObjectExists: async () => false,
+  readPrivateFinanceObject: async () => null,
   createPrivateFinanceSignedUrl: jest.fn(),
 }));
 
