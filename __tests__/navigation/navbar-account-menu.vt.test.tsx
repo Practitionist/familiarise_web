@@ -30,6 +30,13 @@ vi.mock("@/providers/AnnouncementBarProvider", () => ({
 
 import Navbar from "@/components/Navbar";
 
+// jsdom has no media queries; the drawer watches one to close itself on desktop.
+window.matchMedia = vi.fn().mockReturnValue({
+  matches: false,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+});
+
 const mockFetch = vi.fn();
 const tree = (client: QueryClient) => (
   <QueryClientProvider client={client}>
@@ -79,7 +86,7 @@ describe("Navbar account menu", () => {
     mockUseSession.mockReturnValue({ data: { user: USER }, isPending: false });
   });
 
-  it("shows the personal doors and a skeleton while the facets load, then My library, Settings and Sign out", () => {
+  it("shows the personal doors and a skeleton while the facets load, then My library, Settings, Help Center and Sign out", () => {
     mockFetch.mockReturnValue(new Promise(() => undefined));
     renderNavbar();
     openMenu();
@@ -90,6 +97,7 @@ describe("Navbar account menu", () => {
     ).toBeTruthy();
     expect(href("My library")).toBe("/dashboard/go/library");
     expect(href("Settings")).toBe("/dashboard/consultant/c1/settings/account");
+    expect(href("Help Center")).toBe("/support");
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(mockSignOut).toHaveBeenCalledWith("/auth/signin");
   });
@@ -169,5 +177,28 @@ describe("Navbar currency", () => {
     expect(screen.getAllByRole("button", { name: "Close menu" })).toBeTruthy();
     expect(screen.queryByText("Currency")).toBeNull();
     expect(screen.queryByRole("button", { name: /INR/ })).toBeNull();
+  });
+});
+
+describe("Navbar signed out", () => {
+  beforeEach(() => {
+    mockUseSession.mockReturnValue({ data: null, isPending: false });
+  });
+
+  it("offers Sign in and Join free in the bar and in the drawer, and Escape closes it", () => {
+    renderNavbar();
+    const join = () =>
+      screen.getByRole("link", { name: "Join free" }).getAttribute("href");
+    expect(join()).toBe("/auth/signup");
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Navigation" }));
+    const drawer = screen.getByRole("dialog", { name: "Menu" });
+    // The open drawer hides the bar from the accessibility tree.
+    expect(join()).toBe("/auth/signup");
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Pricing" })).toBeTruthy();
+
+    fireEvent.keyDown(drawer, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

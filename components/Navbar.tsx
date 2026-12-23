@@ -25,6 +25,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import {
   Accordion,
   AccordionContent,
   AccordionItem,
@@ -52,44 +59,21 @@ function DropdownLink({
   onClose: () => void;
 }) {
   const Icon = item.icon;
-  const body = (
-    <>
-      <div className="mt-0.5 w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
-        <Icon className="w-4 h-4 text-muted-foreground" />
-      </div>
-      <div className="min-w-0">
-        <div className="text-sm font-medium text-foreground flex items-center gap-2">
-          {item.label}
-          {item.disabled && (
-            <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-              Soon
-            </span>
-          )}
-        </div>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          {item.description}
-        </p>
-      </div>
-    </>
-  );
-  const rowClass = "flex items-start gap-3 px-3 py-2.5 rounded-lg";
-  if (item.disabled) {
-    return (
-      <div
-        aria-disabled="true"
-        className={`${rowClass} opacity-60 cursor-not-allowed`}
-      >
-        {body}
-      </div>
-    );
-  }
   return (
     <Link
       href={item.href}
       onClick={onClose}
-      className={`${rowClass} transition-colors hover:bg-muted`}
+      className="flex items-start gap-3 px-3 py-2.5 rounded-lg transition-colors hover:bg-muted"
     >
-      {body}
+      <div className="mt-0.5 w-8 h-8 rounded-lg bg-muted flex items-center justify-center shrink-0">
+        <Icon className="w-4 h-4 text-muted-foreground" />
+      </div>
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-foreground">{item.label}</div>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          {item.description}
+        </p>
+      </div>
     </Link>
   );
 }
@@ -104,15 +88,13 @@ function DesktopDropdownPanel({
   panelId: string;
 }) {
   const isMega = group.variant === "mega";
-  const isWide = group.columns.length > 2;
-  const panelWidth = isMega ? (isWide ? "w-[860px]" : "w-[620px]") : "w-80";
-  const panelGrid = isWide ? "grid-cols-3" : "grid-cols-2";
+  const panelWidth = isMega ? "w-[620px]" : "w-80";
 
   return (
     <div
       id={panelId}
       // Mega panels centre on the VIEWPORT (fixed), list panels on their
-      // trigger (absolute) — an 860px panel hung off a narrow left-side trigger
+      // trigger (absolute) — a wide panel hung off a narrow left-side trigger
       // reads as badly misaligned.
       //
       // Centred with `inset-x-0 mx-auto`, never `left-1/2 -translate-x-1/2`:
@@ -131,7 +113,7 @@ function DesktopDropdownPanel({
           : undefined
       }
     >
-      <div className={isMega ? `p-4 grid gap-2 ${panelGrid}` : "p-2"}>
+      <div className={isMega ? "p-4 grid grid-cols-2 gap-2" : "p-2"}>
         {group.columns.map((column) => (
           <div key={column.heading} className="min-w-0">
             {isMega && (
@@ -299,7 +281,6 @@ const Navbar = () => {
   // across Navbar/Footer/HeaderSpacer and had already drifted.
   const darkHero = hasDarkHero(pathname);
 
-  const toggleMenu = () => setIsOpen(!isOpen);
   const closeMenu = () => setIsOpen(false);
 
   useEffect(() => {
@@ -307,6 +288,17 @@ const Navbar = () => {
     window.addEventListener("scroll", checkScroll);
     return () => window.removeEventListener("scroll", checkScroll);
   }, []);
+
+  // The drawer locks page scroll, so it must not survive into the desktop layout.
+  useEffect(() => {
+    if (!isOpen) return;
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setIsOpen(false);
+    };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [isOpen]);
 
   if (isChromeHidden(pathname)) return null;
 
@@ -455,248 +447,226 @@ const Navbar = () => {
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : (
-                <Button
-                  asChild
-                  variant="ghost"
-                  className={`font-medium ${showDarkStyle ? "text-white hover:bg-white/10" : "text-foreground hover:bg-muted"}`}
-                >
-                  <Link href="/auth/signin" onClick={closeMenu}>
-                    Sign in
-                  </Link>
-                </Button>
-              )}
-            </div>
-
-            {/* Mobile Menu Toggle */}
-            <button
-              onClick={toggleMenu}
-              aria-label="Toggle Navigation"
-              className={`lg:hidden p-2 rounded-lg transition-colors ${
-                showDarkStyle
-                  ? "text-white hover:bg-white/10"
-                  : "text-foreground hover:bg-muted"
-              }`}
-            >
-              {isOpen ? (
-                <X className="w-6 h-6" />
-              ) : (
-                <Menu className="w-6 h-6" />
-              )}
-            </button>
-          </div>
-        </div>
-      </nav>
-
-      {/* Mobile Drawer — CSS transitions only; framer-motion was pulled into
-          every public page via the root navbar for enter/exit polish.
-          #1414 — both entrances are motion-safe: gated; with reduced motion
-          requested they render in their final position, unanimated. */}
-      {isOpen && (
-        <>
-          {/* Backdrop — native button so keyboard/AT get a real interactive
-                control (Sonar typescript:S6848 / S1082). */}
-          <button
-            type="button"
-            aria-label="Close menu"
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[1001] lg:hidden motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150"
-            onClick={closeMenu}
-          />
-
-          {/* Drawer */}
-          <div className="lg:hidden fixed top-0 left-0 h-full w-[85%] max-w-sm bg-zinc-950 z-[1002] shadow-2xl safe-top safe-bottom safe-left motion-safe:animate-in motion-safe:slide-in-from-left motion-safe:duration-300">
-            {/* Drawer Header */}
-            <div className="flex justify-between items-center p-5 border-b border-zinc-800">
-              <div className="flex h-8 w-28 items-center">
-                <BrandWordmark size="sm" tone="inverse" />
-              </div>
-              <button
-                type="button"
-                aria-label="Close menu"
-                onClick={closeMenu}
-                className="w-9 h-9 flex items-center justify-center rounded-full bg-zinc-800 hover:bg-zinc-700 transition-colors text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Navigation — Accordion Sections */}
-            <div
-              className="flex flex-col p-5 overflow-y-auto"
-              style={{ maxHeight: "calc(100% - 10rem)" }}
-            >
-              {isAuthedView && (
-                <Link
-                  href="/dashboard"
-                  className="flex items-center gap-3 px-4 py-3 rounded-xl text-white hover:bg-zinc-800 transition-colors mb-1"
-                  onClick={closeMenu}
-                >
-                  <span className="font-medium">Dashboard</span>
-                </Link>
-              )}
-
-              <Accordion type="multiple" className="w-full">
-                {NAV_GROUPS.map((group) => (
-                  <AccordionItem
-                    key={group.label}
-                    value={group.label}
-                    className="border-b border-zinc-800"
+                <>
+                  <Button
+                    asChild
+                    variant="ghost"
+                    className={`font-medium ${showDarkStyle ? "text-white hover:bg-white/10" : "text-foreground hover:bg-muted"}`}
                   >
-                    <AccordionTrigger className="text-white hover:no-underline px-4 py-3">
-                      {group.label}
-                    </AccordionTrigger>
-                    <AccordionContent className="px-2 pb-2">
-                      <div className="space-y-1">
-                        {group.columns.map((column) => (
-                          <div key={column.heading}>
-                            {/* Column headings only earn their space when
-                                  there's more than one column to separate. */}
-                            {group.columns.length > 1 && (
-                              <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-4 pt-2 pb-1">
-                                {column.heading}
-                              </p>
-                            )}
-                            {column.items.map((item) => {
-                              const label = (
-                                <>
-                                  <span className="text-sm font-medium text-white flex items-center gap-2">
-                                    {item.label}
-                                    {item.disabled && (
-                                      <span className="text-[10px] uppercase tracking-wider text-zinc-500 bg-zinc-800 px-1.5 py-0.5 rounded">
-                                        Soon
-                                      </span>
-                                    )}
-                                  </span>
-                                  <span className="text-xs text-zinc-500 mt-0.5 block">
-                                    {item.description}
-                                  </span>
-                                </>
-                              );
-                              return item.disabled ? (
-                                <div
-                                  key={item.href + item.label}
-                                  aria-disabled="true"
-                                  className="block px-4 py-2.5 rounded-lg opacity-50"
-                                >
-                                  {label}
-                                </div>
-                              ) : (
-                                <Link
-                                  key={item.href + item.label}
-                                  href={item.href}
-                                  onClick={closeMenu}
-                                  className="block px-4 py-2.5 rounded-lg transition-colors hover:bg-zinc-800"
-                                >
-                                  {label}
-                                </Link>
-                              );
-                            })}
-                          </div>
-                        ))}
+                    <Link href="/auth/signin">Sign in</Link>
+                  </Button>
+                  <Button
+                    asChild
+                    className={`font-medium ${showDarkStyle ? "bg-white text-zinc-900 hover:bg-zinc-200" : ""}`}
+                  >
+                    <Link href="/auth/signup">Join free</Link>
+                  </Button>
+                </>
+              )}
+            </div>
 
-                        {/* Category chips on mobile */}
-                        {group.categoryChips &&
-                          group.categoryChips.length > 0 && (
-                            <div className="px-4 pt-2">
-                              <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 mb-2">
-                                {group.categoryHeading ?? "By Category"}
-                              </p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {group.categoryChips.map((chip) => (
+            {/* Mobile drawer: a Sheet, for Escape, focus trap and scroll lock */}
+            <Sheet open={isOpen} onOpenChange={setIsOpen}>
+              <SheetTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Toggle Navigation"
+                  className={`lg:hidden p-2 rounded-lg transition-colors ${
+                    showDarkStyle
+                      ? "text-white hover:bg-white/10"
+                      : "text-foreground hover:bg-muted"
+                  }`}
+                >
+                  <Menu className="w-6 h-6" />
+                </button>
+              </SheetTrigger>
+              <SheetContent
+                side="left"
+                hideClose
+                aria-describedby={undefined}
+                className="flex w-[85%] flex-col gap-0 border-zinc-800 bg-zinc-950 p-0 safe-top safe-bottom safe-left lg:hidden"
+              >
+                <SheetTitle className="sr-only">Menu</SheetTitle>
+                <div className="flex shrink-0 justify-between items-center p-5 border-b border-zinc-800">
+                  <div className="flex h-8 w-28 items-center">
+                    <BrandWordmark size="sm" tone="inverse" />
+                  </div>
+                  <SheetClose
+                    aria-label="Close menu"
+                    className="w-9 h-9 flex items-center justify-center rounded-full bg-zinc-800 hover:bg-zinc-700 transition-colors text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </SheetClose>
+                </div>
+
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-5">
+                  {isAuthedView && (
+                    <Link
+                      href="/dashboard"
+                      className="flex items-center gap-3 px-4 py-3 rounded-xl text-white hover:bg-zinc-800 transition-colors mb-1"
+                      onClick={closeMenu}
+                    >
+                      <span className="font-medium">Dashboard</span>
+                    </Link>
+                  )}
+
+                  <Accordion type="multiple" className="w-full">
+                    {NAV_GROUPS.map((group) => (
+                      <AccordionItem
+                        key={group.label}
+                        value={group.label}
+                        className="border-b border-zinc-800"
+                      >
+                        <AccordionTrigger className="text-white hover:no-underline px-4 py-3">
+                          {group.label}
+                        </AccordionTrigger>
+                        <AccordionContent className="px-2 pb-2">
+                          <div className="space-y-1">
+                            {group.columns.map((column) => (
+                              <div key={column.heading}>
+                                {/* Column headings only earn their space when
+                                  there's more than one column to separate. */}
+                                {group.columns.length > 1 && (
+                                  <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-400 px-4 pt-2 pb-1">
+                                    {column.heading}
+                                  </p>
+                                )}
+                                {column.items.map((item) => (
                                   <Link
-                                    key={chip.href}
-                                    href={chip.href}
+                                    key={item.href}
+                                    href={item.href}
                                     onClick={closeMenu}
-                                    className="text-xs px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
+                                    className="block px-4 py-2.5 rounded-lg transition-colors hover:bg-zinc-800"
                                   >
-                                    {chip.label}
+                                    <span className="block text-sm font-medium text-white">
+                                      {item.label}
+                                    </span>
+                                    <span className="text-xs text-zinc-400 mt-0.5 block">
+                                      {item.description}
+                                    </span>
                                   </Link>
                                 ))}
                               </div>
-                            </div>
-                          )}
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
+                            ))}
 
-              {NAV_FLAT_LINKS.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className="flex items-center gap-3 px-4 py-3 rounded-xl text-white hover:bg-zinc-800 transition-colors mt-1"
-                  onClick={closeMenu}
-                >
-                  <span className="font-medium">{link.label}</span>
-                </Link>
-              ))}
-            </div>
-
-            {/* User Section */}
-            <div className="absolute bottom-0 left-0 right-0 p-5 border-t border-zinc-800 bg-zinc-900 safe-bottom">
-              {authView.mode === "unknown" ? (
-                <div className="flex items-center gap-3">
-                  <Skeleton className="h-10 w-10 rounded-full" />
-                  <Skeleton className="h-4 w-32 rounded" />
-                </div>
-              ) : isAuthedView ? (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3">
-                    <Avatar className="h-10 w-10 border border-zinc-700">
-                      <AvatarImage src={getUserImage()} alt="Profile" />
-                      <AvatarFallback className="bg-zinc-800 text-white">
-                        {authView.name?.charAt(0) ?? "U"}
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="text-white font-medium text-sm truncate max-w-[140px]">
-                      {authView.name}
-                    </span>
-                  </div>
-                  <ul aria-label="Account" className="space-y-1">
-                    {[...facetLinks, ...baseLinks].map((link) => (
-                      <li key={link.key}>
-                        <Link
-                          href={link.href}
-                          onClick={closeMenu}
-                          className="block rounded-md px-2 py-2 text-sm text-zinc-200 hover:bg-white/10"
-                        >
-                          {link.label}
-                        </Link>
-                      </li>
+                            {/* Category chips on mobile */}
+                            {group.categoryChips &&
+                              group.categoryChips.length > 0 && (
+                                <div className="px-4 pt-2">
+                                  <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
+                                    {group.categoryHeading ?? "By Category"}
+                                  </p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {group.categoryChips.map((chip) => (
+                                      <Link
+                                        key={chip.href}
+                                        href={chip.href}
+                                        onClick={closeMenu}
+                                        className="text-xs px-2.5 py-1 rounded-full bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
+                                      >
+                                        {chip.label}
+                                      </Link>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                          </div>
+                        </AccordionContent>
+                      </AccordionItem>
                     ))}
-                    {facetsLoading && (
-                      <li className="px-2 py-2">
-                        <output aria-label="Loading dashboards">
-                          <Skeleton className="h-4 w-32" />
-                        </output>
-                      </li>
-                    )}
-                    <li>
-                      <Button
-                        variant="ghost"
-                        onClick={handleSignOut}
-                        className="h-auto w-full justify-start px-2 py-2 text-sm text-red-400 hover:text-red-300 hover:bg-red-500/10"
-                      >
-                        Sign out
-                      </Button>
-                    </li>
-                  </ul>
+                  </Accordion>
+
+                  {NAV_FLAT_LINKS.map((link) => (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      className="flex items-center gap-3 px-4 py-3 rounded-xl text-white hover:bg-zinc-800 transition-colors mt-1"
+                      onClick={closeMenu}
+                    >
+                      <span className="font-medium">{link.label}</span>
+                    </Link>
+                  ))}
+                  {isAuthedView && (
+                    <div className="mt-4 border-t border-zinc-800 pt-4">
+                      <div className="flex items-center gap-3 px-2 pb-3">
+                        <Avatar className="h-10 w-10 border border-zinc-700">
+                          <AvatarImage src={getUserImage()} alt="Profile" />
+                          <AvatarFallback className="bg-zinc-800 text-white">
+                            {authView.name?.charAt(0) ?? "U"}
+                          </AvatarFallback>
+                        </Avatar>
+                        <span className="text-white font-medium text-sm truncate">
+                          {authView.name}
+                        </span>
+                      </div>
+                      <ul aria-label="Account" className="space-y-1">
+                        {[...facetLinks, ...baseLinks].map((link) => (
+                          <li key={link.key}>
+                            <Link
+                              href={link.href}
+                              onClick={closeMenu}
+                              className="block rounded-md px-2 py-2 text-sm text-zinc-200 hover:bg-white/10"
+                            >
+                              {link.label}
+                            </Link>
+                          </li>
+                        ))}
+                        {facetsLoading && (
+                          <li className="px-2 py-2">
+                            <output aria-label="Loading dashboards">
+                              <Skeleton className="h-4 w-32" />
+                            </output>
+                          </li>
+                        )}
+                        <li>
+                          <Button
+                            variant="ghost"
+                            onClick={handleSignOut}
+                            className="h-auto w-full justify-start px-2 py-2 text-sm text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                          >
+                            Sign out
+                          </Button>
+                        </li>
+                      </ul>
+                    </div>
+                  )}
                 </div>
-              ) : (
-                /* Mirrors the desktop bar: no marketing CTAs, sign in only. */
-                <Button
-                  asChild
-                  className="w-full bg-white text-zinc-900 hover:bg-zinc-200"
-                >
-                  <Link href="/auth/signin" onClick={closeMenu}>
-                    Sign in
-                  </Link>
-                </Button>
-              )}
-            </div>
+
+                {!isAuthedView && (
+                  <div className="shrink-0 p-5 border-t border-zinc-800 bg-zinc-900">
+                    {authView.mode === "unknown" ? (
+                      <div className="flex items-center gap-3">
+                        <Skeleton className="h-10 w-10 rounded-full" />
+                        <Skeleton className="h-4 w-32 rounded" />
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        <Button
+                          asChild
+                          className="w-full bg-white text-zinc-900 hover:bg-zinc-200"
+                        >
+                          <Link href="/auth/signup" onClick={closeMenu}>
+                            Join free
+                          </Link>
+                        </Button>
+                        <Button
+                          asChild
+                          variant="ghost"
+                          className="w-full text-white hover:bg-zinc-800 hover:text-white"
+                        >
+                          <Link href="/auth/signin" onClick={closeMenu}>
+                            Sign in
+                          </Link>
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </SheetContent>
+            </Sheet>
           </div>
-        </>
-      )}
+        </div>
+      </nav>
     </>
   );
 };
