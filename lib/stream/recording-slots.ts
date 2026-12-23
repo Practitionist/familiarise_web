@@ -85,7 +85,10 @@ export interface RemovedPart {
 }
 
 export interface RecordingSlot {
+  /** The stored session number: links, sharing and uploads go by it. */
   ordinal: number;
+  /** The number people see; null for a mentorship session its schedule no longer lists. */
+  number: number | null;
   title: string;
   startsAt: string;
   state: SlotState;
@@ -407,14 +410,30 @@ export function recordingViewerOf(
   return null;
 }
 
-function slotTitle(booking: BookingRow, ordinal: number): string {
+/**
+ * The number each stored one is shown as. A mentorship's schedule counts its
+ * live sessions by date, and a move keeps the stored number, so its recordings
+ * count the same way; every other booking shows the stored number.
+ */
+function shownNumbers(
+  booking: BookingRow,
+  sessions: readonly SessionRow[],
+): (ordinal: number) => number | null {
+  if (!booking.mentorship) return (ordinal) => ordinal;
+  const live = sessions
+    .filter((s) => !DEAD_SESSION.has(s.completionStatus))
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const byOrdinal = new Map(live.map((s, i) => [s.ordinal, i + 1]));
+  return (ordinal) => byOrdinal.get(ordinal) ?? null;
+}
+
+function slotTitle(booking: BookingRow, number: number | null): string {
+  if (number === null) return "Earlier session";
   const contents =
     booking.class?.classPlan.classContents ??
     booking.mentorship?.mentorshipPlan.mentorshipContents ??
     [];
-  return (
-    contents.find((c) => c.order === ordinal)?.title ?? `Session ${ordinal}`
-  );
+  return contents.find((c) => c.order === number)?.title ?? `Session ${number}`;
 }
 
 const dayLabel = new Intl.DateTimeFormat("en-GB", {
@@ -903,6 +922,7 @@ export function buildRecordingView(
   const { booking } = viewer;
   const nameOf = (userId: string | null | undefined) =>
     userId ? (names?.get(userId) ?? null) : null;
+  const numberOf = shownNumbers(booking, sessions);
   const slots: RecordingSlot[] = draftSlots(
     viewer,
     sessions,
@@ -911,9 +931,11 @@ export function buildRecordingView(
     now,
   ).map((d) => {
     const source = d.missing ? sources.get(d.ordinal) : undefined;
+    const number = numberOf(d.ordinal);
     const base = {
       ordinal: d.ordinal,
-      title: slotTitle(booking, d.ordinal),
+      number,
+      title: slotTitle(booking, number),
       startsAt: d.rep.startsAt.toISOString(),
       missingReason: d.missing?.reason ?? null,
       removedAt: d.missing?.removedAt?.toISOString() ?? null,
