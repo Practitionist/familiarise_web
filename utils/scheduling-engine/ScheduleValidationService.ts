@@ -46,6 +46,7 @@ import {
   buildCohostCommitmentFilter,
   buildConsultantOccupancyWhere,
   buildOccupiedAppointmentFilter,
+  lapsedTrialHold,
   LIVE_OCCUPANCY_READ,
   OCCUPYING_OCCURRENCE_WHERE,
   requestHoldCutoff,
@@ -79,7 +80,7 @@ type RequestOccupancy = {
 export interface LiveAppointmentOccupancy {
   consultation?: RequestOccupancy | null;
   mentorship?: RequestOccupancy | null;
-  /** A trial read without its deadline never lapses by the clock. */
+  /** A read without the trial subtracts `lapsedTrialHold` in its `where` instead. */
   trial?: { status?: TrialStatus | null; paymentDueAt?: Date | null } | null;
   payments?: Array<{
     expiresAt?: Date | null;
@@ -837,6 +838,7 @@ export class ScheduleValidationService {
             ...(excludeAppointmentIds && excludeAppointmentIds.length > 0
               ? [{ NOT: { id: { in: excludeAppointmentIds } } }]
               : []),
+            { NOT: lapsedTrialHold(now) },
             // #1554 / #2010 — the roster is AppointmentParticipant; the
             // occurrence window is a separate predicate on the same
             // appointment. However, hosted webinars and classes (and legacy

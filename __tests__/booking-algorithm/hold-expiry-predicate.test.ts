@@ -302,11 +302,17 @@ describe("an unpaid trial stops holding at its pay deadline", () => {
     });
   });
 
-  it("every reader of the JS twin selects the trial's status and deadline", () => {
-    expect(LIVE_OCCUPANCY_READ.trial.select).toEqual({
-      status: true,
-      paymentDueAt: true,
-    });
+  it("every reader of the JS twin subtracts a lapsed trial in SQL or selects its status and deadline", () => {
+    // The shared read leaves the trial out, so each read that spreads it filters.
+    expect(LIVE_OCCUPANCY_READ).not.toHaveProperty("trial");
+    expect(
+      read("utils/scheduling-engine/ScheduleValidationService.ts"),
+    ).toContain("{ NOT: lapsedTrialHold(now) }");
+    const finder = read(
+      "lib/booking/allocation/search/find-available-slots.ts",
+    );
+    expect(finder).toContain("{ NOT: lapsedTrialHold(occupancyClock) }");
+    expect(finder).toContain("buildConsultantOccupancyWhere(");
     const route = read(
       "app/api/scheduling/availability-with-allocation/[consultantId]/route.ts",
     );

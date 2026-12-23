@@ -29,6 +29,9 @@ const mockPaymentUpdateMany = jest.fn();
 const mockTxPaymentUpdateMany = jest.fn();
 const mockTrialFindUnique = jest.fn();
 const mockScheduleTrial = jest.fn();
+const mockTxPaymentFind = jest.fn();
+const mockSaleFind = jest.fn();
+const mockPark = jest.fn();
 const mockAppointmentFindMany = jest.fn();
 const mockWalletTopUpFindUnique = jest.fn();
 const mockSystemEventFindFirst = jest.fn();
@@ -58,6 +61,10 @@ jest.mock("../../lib/prisma", () => ({
         trial: { findUnique: (...a: unknown[]) => mockTrialFindUnique(...a) },
         payment: {
           updateMany: (...a: unknown[]) => mockTxPaymentUpdateMany(...a),
+          findUniqueOrThrow: (...a: unknown[]) => mockTxPaymentFind(...a),
+        },
+        ledgerTransaction: {
+          findFirst: (...a: unknown[]) => mockSaleFind(...a),
         },
       }),
     ),
@@ -70,6 +77,9 @@ jest.mock("../../lib/payments/webhooks/handlers", () => ({
 }));
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
+}));
+jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+  postUnappliedReceipt: (...a: unknown[]) => mockPark(...a),
 }));
 jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...a),
@@ -97,6 +107,12 @@ beforeEach(() => {
   mockWalletTopUpFindUnique.mockResolvedValue(null);
   mockSystemEventFindFirst.mockResolvedValue(null);
   mockTrialFindUnique.mockResolvedValue(null);
+  mockTxPaymentUpdateMany.mockResolvedValue({ count: 1 });
+  mockTxPaymentFind.mockResolvedValue({
+    amountPaise: 20_000,
+    paymentIntent: "order_gateway_1",
+  });
+  mockSaleFind.mockResolvedValue(null);
   mockConfirmExistingAppointment.mockResolvedValue({
     capturedAfterTerminal: false,
   });
@@ -184,6 +200,43 @@ describe("orphan auto-heal", () => {
         },
       }),
     );
+    // Its refund returns parked cash, so no revenue is reversed for a sale that never was.
+    expect(mockPark).toHaveBeenCalledTimes(1);
+    expect(mockPark).toHaveBeenCalledWith(expect.anything(), {
+      paymentId: "pay_orphan_1",
+      capturedPaise: 20_000,
+    });
+  });
+
+  it.each([
+    [
+      "already journalled as a sale",
+      () => mockSaleFind.mockResolvedValue({ id: "txn_1" }),
+    ],
+    [
+      "marked by another run",
+      () => mockTxPaymentUpdateMany.mockResolvedValue({ count: 0 }),
+    ],
+    [
+      "funded by an organisation",
+      () =>
+        mockTxPaymentFind.mockResolvedValue({
+          amountPaise: 20_000,
+          paymentIntent: "org_1",
+        }),
+    ],
+  ])("parks no cash for a refused trial's payment %s", async (_name, given) => {
+    given();
+    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
+    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
+    mockConfirmExistingAppointment.mockResolvedValueOnce({
+      capturedAfterTerminal: false,
+      doubleBookingBlocked: true,
+      trialClosed: { notice: null },
+    });
+    const r = await reconcileOrphanedPayments({ limit: 10 });
+    expect(r.trialsRefused).toBe(1);
+    expect(mockPark).not.toHaveBeenCalled();
   });
 
   it("refunds an unlinkable orphan once under a deterministic key", async () => {

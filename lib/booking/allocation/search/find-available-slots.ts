@@ -26,6 +26,7 @@ import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleV
 import {
   buildConsultantOccupancyWhere,
   buildOccupiedAppointmentFilter,
+  lapsedTrialHold,
   LIVE_OCCUPANCY_READ,
   OCCUPYING_OCCURRENCE_WHERE,
   timeHoldingParticipant,
@@ -285,6 +286,7 @@ export async function findAvailableSlots(
       where: {
         AND: [
           { OR: buildOccupiedAppointmentFilter() },
+          { NOT: lapsedTrialHold(occupancyClock) },
           {
             participants: {
               some: timeHoldingParticipant(occupancyClock, consulteeUserId),

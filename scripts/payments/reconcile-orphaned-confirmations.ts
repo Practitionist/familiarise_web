@@ -16,7 +16,7 @@
  * it for the refund path instead of fighting the guard. A trial it refuses is
  * CANCELLED there and then, and its payment marked for retry-auto-refunds.
  */
-import prisma, { type PrismaLike } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import {
   PaymentStatus,
   Prisma,
@@ -41,6 +41,7 @@ import {
   DOUBLE_BOOKING_BLOCKED_NOTE,
   notSettledElsewhereWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
+import { postUnappliedReceipt } from "@/lib/payments/ledger/unapplied-receipts";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { claimAndNotifyOnce } from "@/lib/cron/cas-notice";
@@ -73,6 +74,33 @@ function orphanedConfirmationWhere(
       occurrences: { some: { isTentative: true, ...liveOccurrenceWhere } },
     },
   };
+}
+
+/**
+ * Parks the cash of a capture that never became a sale, so its refund returns
+ * that cash and reverses no revenue. A payment already journalled as a booking,
+ * or funded without the gateway, has nothing to park.
+ */
+async function parkUnbookedCapture(tx: Tx, paymentId: string): Promise<void> {
+  const payment = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { amountPaise: true, paymentIntent: true },
+  });
+  if (
+    isInternalFundedIntent(payment.paymentIntent) ||
+    isFreeCreditIntent(payment.paymentIntent)
+  ) {
+    return;
+  }
+  const sale = await tx.ledgerTransaction.findFirst({
+    where: { paymentId, kind: "BOOKING" },
+    select: { id: true },
+  });
+  if (sale) return;
+  await postUnappliedReceipt(tx, {
+    paymentId,
+    capturedPaise: payment.amountPaise,
+  });
 }
 
 /**
@@ -117,7 +145,7 @@ async function redriveConfirmation(
           });
         }
         if (result.trialClosed) {
-          await tx.payment.updateMany({
+          const marked = await tx.payment.updateMany({
             where: {
               id: payment.id,
               paymentStatus: PaymentStatus.SUCCEEDED,
@@ -131,6 +159,7 @@ async function redriveConfirmation(
               ),
             },
           });
+          if (marked.count === 1) await parkUnbookedCapture(tx, payment.id);
         }
         return result;
       },

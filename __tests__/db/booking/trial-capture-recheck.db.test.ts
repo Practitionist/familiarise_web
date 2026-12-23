@@ -414,6 +414,13 @@ describe("a captured payment that lost its booking link", () => {
     await reconcileOrphanedPayments();
 
     await expectCancelledAndOwed(held);
+    // The money is parked as unbooked cash, never as a sale.
+    expect(
+      await prisma.ledgerTransaction.findMany({
+        where: { paymentId: held.payment.id },
+        select: { kind: true },
+      }),
+    ).toEqual([{ kind: "UNAPPLIED_RECEIPT" }]);
     expect(
       await prisma.appointmentOccurrence.count({
         where: { appointmentId: next.appointmentId, deletedAt: null },
