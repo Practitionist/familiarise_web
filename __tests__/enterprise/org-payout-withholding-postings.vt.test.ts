@@ -66,6 +66,8 @@ vi.mock("../../lib/payments/tax/tds-service", async () => ({
 }));
 
 vi.mock("../../lib/novu/org-workflows", () => ({
+  VISIBILITY_ROLES: undefined,
+  rosterForOrg: undefined,
   __esModule: true,
   notifyOrgPayoutCompleted: vi.fn().mockResolvedValue(undefined),
   notifyOrgPayoutFailed: vi.fn().mockResolvedValue([]),

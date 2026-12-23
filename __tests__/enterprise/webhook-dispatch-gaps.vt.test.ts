@@ -38,6 +38,7 @@ vi.mock("../../lib/payments/webhooks/gateway-refunded-capture", async () => ({
   endIfRefundedAtGateway: vi.fn(async () => false),
 }));
 vi.mock("../../app/api/webhooks/utils", () => ({
+  DeferSignal: undefined,
   __esModule: true,
   handlePaymentFailure: vi.fn(),
   handlePaymentSuccess: (...args: unknown[]) => handlePaymentSuccess(...args),

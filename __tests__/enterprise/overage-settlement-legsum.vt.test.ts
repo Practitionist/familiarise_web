@@ -35,6 +35,7 @@ vi.mock("../../lib/novu/org-workflows", () => ({
   notifyOrgProgramOverageDue: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../../lib/api/organizations/wallet", () => ({
+  WalletInsufficientFundsError: undefined,
   walletDebit: vi
     .fn()
     .mockResolvedValue({ balanceAfter: 0, ownerOrgId: "org_w" }),
