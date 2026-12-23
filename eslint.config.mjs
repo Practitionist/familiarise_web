@@ -156,7 +156,7 @@ export default [
 
   // A hand-written Prisma stub: its argument shapes are the stub's own contract, so `any` is its honest type.
   {
-    files: ["__tests__/payments/refund-operation.test.ts"],
+    files: ["__tests__/payments/refund-operation.vt.test.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
     },
