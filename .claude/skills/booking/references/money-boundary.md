@@ -321,6 +321,10 @@ stops being owed. Runtime is bounded instead by `MAX_PAYMENTS_PER_RUN` (500),
 oldest first, so a backlog drains across runs. An age threshold survives only
 for _alerting_: `UNACCRUED_ALERT_AFTER_HOURS` is 24, after which a payment that
 resolves no consultant is escalated as `EARNINGS_UNACCRUABLE_NO_CONSULTANT`.
+A payment refunded before it accrued is healed too: the accrual mints the full
+shares and takes the refunded part back in the same transaction
+(`settleLateAccrualTx`). Only a returned dispute, or goodwill that covered money
+owed, keeps a payment out.
 
 ## 8. What checkout re-validates inside the lock
 

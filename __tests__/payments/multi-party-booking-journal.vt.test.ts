@@ -91,6 +91,10 @@ let capturedLedgerTxns: CapturedLedgerCreate[] = vi.hoisted(() => []);
 let capturedEarnings: CapturedEarningsCreate[] = vi.hoisted(() => []);
 let capturedOrgEarnings: CapturedOrgEarningsCreate[] = vi.hoisted(() => []);
 
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
 vi.mock("../../lib/prisma", async () => {
   const { earningsTxBase } = await vi.importActual<
     typeof import("../fixtures/earnings-tx-base.vt")

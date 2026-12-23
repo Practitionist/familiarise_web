@@ -172,6 +172,7 @@ The consultant and the fee are computed on the ₹1,000 list price, so the platf
 5. **The completing refund takes the exact remainder.** A refund completes the payment when it plus the refunds already cascaded reach `Payment.amountPaise`. That refund takes `share total − already reversed` for the consultant, the organisation, the GST and the `DISCOUNT`, instead of a floor, so a payment refunded in one go or in pieces ends with every share at exactly zero. Only refunds already cascaded count, because an uncascaded refund has reversed nothing yet.
 6. Past the CGST s.34(2) cutoff (30 November after the supply's financial year) no GST is reversed; `GST_PAYABLE` keeps that part and the fee plug absorbs it.
 7. A failure here rolls the whole cascade back and records a `LEDGER` system error; the gateway redelivery or the reconcile sweep retries the refund atomically. The refund is never half applied.
+8. A refund that settled before the payment's earnings were written had no shares to debit and no booked `DISCOUNT` to credit back, so its plug took both. When the earnings are written late, the journal `refund-shares:<refundId>` (kind `REFUND`) debits each `EXPERT_PAYABLE` and `ORG_PAYABLE` by that refund's part, credits its part of `DISCOUNT` and returns the difference to `PLATFORM_FEE`, so every account ends where rules 1 to 5 leave it.
 
 **Worked example, discount booking.** Booking 3 above (card ₹944) is refunded in two halves of 47,200 paise.
 
