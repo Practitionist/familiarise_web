@@ -2603,19 +2603,20 @@ export function UnifiedCalendar({
               sessions fit
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {offer?.mode === "manual"
-                ? "You picked times for "
-                : "Your published availability in this period can hold "}
               {eventType === "class" ? (
                 <>
-                  {offer?.placeableSessions} of the {offer?.requiredSessions}{" "}
-                  sessions still to schedule. Schedule{" "}
-                  {offer?.placeableSessions} now and add the other{" "}
+                  {offer?.mode === "manual"
+                    ? `You picked times for ${offer.placeableSessions} of the ${offer.requiredSessions} sessions still to schedule.`
+                    : offer?.reason}{" "}
+                  Schedule {offer?.placeableSessions} now and add the other{" "}
                   {offerShortfall} later from Timings. The class cannot be sold
                   until every session is scheduled.
                 </>
               ) : (
                 <>
+                  {offer?.mode === "manual"
+                    ? "You picked times for "
+                    : "Your published availability in this period can hold "}
                   {offer?.placeableSessions} session
                   {offer?.placeableSessions === 1 ? "" : "s"}. Schedule those
                   now and leave the remaining {offerShortfall} pending? The
