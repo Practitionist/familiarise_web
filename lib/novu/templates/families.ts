@@ -190,6 +190,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
 
   "account-security-notice": "account",
   "verification-status-changed": "account",
+  "blog-submission-status": "account",
   "new-consultant-application": "account",
   "moderation-warning": "account",
   "content-removed-notice": "account",

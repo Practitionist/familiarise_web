@@ -6,7 +6,10 @@ import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import { Refusal } from "@/lib/errors/refusal";
 import { newId } from "@/lib/ids/new-id";
+import { reportSentryMessage } from "@/lib/observability/report";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { BLOG_SUBMISSIONS_BUCKET } from "@/lib/storage/bucket-policies";
+import { deleteAsset } from "@/lib/supabase-storage-core";
 import { MAX_OPEN_SUBMISSIONS, type BlogSubmissionInput } from "./contract";
 import {
   NOTICE_SELECT,
@@ -15,8 +18,8 @@ import {
 } from "./transition";
 
 /**
- * The expert's side of a blog submission: a first version, and a new version after staff asked for
- * changes. The author's account row is locked first, so one author's writes and their erasure never overlap.
+ * The expert's side of a blog submission: a first version, a new version after staff asked for
+ * changes, and a withdrawal. The author's account row is locked first, so one author's writes and their erasure never overlap.
  */
 
 /** Waiting for staff or for a new version; both count towards the author's cap. */
@@ -54,6 +57,13 @@ const NOT_APPROVED = () =>
     code: "NOT_APPROVED_EXPERT",
     httpStatus: 403,
     userMessage: "Only an approved expert can write for the blog.",
+  });
+
+const NOT_FOUND = () =>
+  new Refusal({
+    code: "NOT_FOUND",
+    httpStatus: 404,
+    userMessage: "Submission not found",
   });
 
 const FILES_UNAVAILABLE = () =>
@@ -161,13 +171,7 @@ export async function resubmitBlogSubmission(
       where: { id: submissionId, expertProfileId: author.id },
       select: { round: true },
     });
-    if (!current) {
-      throw new Refusal({
-        code: "NOT_FOUND",
-        httpStatus: 404,
-        userMessage: "Submission not found",
-      });
-    }
+    if (!current) throw NOT_FOUND();
     // The round cap holds because staff cannot ask for changes on the last one.
     const round = current.round + 1;
     const moved = await transitionBlogSubmission(tx, {
@@ -191,4 +195,41 @@ export async function resubmitBlogSubmission(
     await linkFiles(tx, { userId, submissionId, round, input });
     return { round, attemptNotice: moved.attemptNotice };
   });
+}
+
+/** Deletes an open submission and its files for its owner; a decided one is refused and another person's reads as not found. */
+export async function withdrawBlogSubmission(
+  userId: string,
+  submissionId: string,
+): Promise<void> {
+  const owned = { id: submissionId, expertProfile: { userId } };
+  const paths = await prisma.$transaction(async (tx) => {
+    if (!(await lockUnerasedUserTx(tx, userId, "write"))) throw NOT_FOUND();
+    const files = await tx.blogSubmissionFile.findMany({
+      where: { submission: owned },
+      select: { storagePath: true },
+    });
+    await tx.blogSubmissionFile.deleteMany({ where: { submission: owned } });
+    // Conditional, so a decision that lands first keeps the row, and the throw keeps its files.
+    const gone = await tx.blogSubmission.deleteMany({
+      where: { ...owned, status: { in: [...OPEN_STATUSES] } },
+    });
+    if (gone.count === 1) return files.map((file) => file.storagePath);
+    if (!(await tx.blogSubmission.count({ where: owned }))) throw NOT_FOUND();
+    throw new Refusal({
+      code: "ALREADY_DECIDED",
+      userMessage:
+        "This article has already been decided, so it cannot be withdrawn.",
+    });
+  });
+  for (const path of paths) {
+    if (await deleteAsset(BLOG_SUBMISSIONS_BUCKET, path)) continue;
+    // The storage reconciler removes an object no row names.
+    reportSentryMessage("Withdrawn blog file was not deleted", {
+      subsystem: "storage",
+      op: "withdrawBlogSubmission",
+      level: "warning",
+      extra: { bucket: BLOG_SUBMISSIONS_BUCKET, path },
+    });
+  }
 }

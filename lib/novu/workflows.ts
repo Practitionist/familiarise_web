@@ -69,6 +69,7 @@ export const NOVU_WORKFLOWS = {
   // Consultant-specific
   NEW_BOOKING_REQUEST: "new-booking-request",
   VERIFICATION_STATUS_CHANGED: "verification-status-changed",
+  BLOG_SUBMISSION_STATUS: "blog-submission-status",
   EARNINGS_AVAILABLE: "earnings-available",
   PAYOUT_PROCESSED: "payout-processed",
   PAYOUT_FAILED: "payout-failed",
@@ -571,6 +572,14 @@ export type BookingRequestInput = Omit<
 export type VerificationPayload = {
   status: string;
   reason?: string;
+  dashboardUrl: string;
+};
+
+/** `title` is the article's; `message` is staff's feedback, as plain text. */
+export type BlogSubmissionStatusPayload = {
+  status: string;
+  title: string;
+  message?: string;
   dashboardUrl: string;
 };
 

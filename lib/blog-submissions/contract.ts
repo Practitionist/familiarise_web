@@ -248,6 +248,8 @@ export interface StaffBlogSubmission
 export const BLOG_SUBMISSION_ENDPOINTS = {
   /** GET the list, POST a `BlogSubmissionInput`. */
   mine: "/api/consultant/blog-submissions",
+  /** DELETE withdraws an article that is not decided yet. */
+  submission: (id: string) => `/api/consultant/blog-submissions/${id}`,
   /** POST a `BlogSubmissionInput` with a new article file. */
   resubmit: (id: string) => `/api/consultant/blog-submissions/${id}/resubmit`,
   uploadUrl: "/api/consultant/blog-submissions/files/upload-url",

@@ -19,6 +19,10 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/lib/observability/report", () => ({ reportSentryError: vi.fn() }));
 vi.mock("@/lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+// The notice has its own test.
+vi.mock("@/lib/blog-submissions/status-notice", () => ({
+  stageBlogStatusNotice: async () => async () => undefined,
+}));
 vi.mock("@/lib/auth-helpers", async () => {
   const { hasBackofficePermission } = await vi.importActual<
     typeof import("@/lib/auth/backoffice-permissions")

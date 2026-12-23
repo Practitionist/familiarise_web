@@ -18,6 +18,12 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
+// Only the rows are under test; no object exists to delete.
+jest.mock("../../lib/supabase-storage-core", () => ({
+  ...jest.requireActual("../../lib/supabase-storage-core"),
+  deleteAsset: async () => true,
+}));
+
 import { PATCH as decide } from "../../app/api/admin/blog-submissions/[submissionId]/route";
 import { PATCH as publish } from "../../app/api/admin/blog-submissions/[submissionId]/publish/route";
 import {
@@ -32,6 +38,7 @@ import {
 import {
   createBlogSubmission,
   resubmitBlogSubmission,
+  withdrawBlogSubmission,
 } from "../../lib/blog-submissions/submit";
 import { scrubProfileFilesTx } from "../../lib/compliance/erasure/profile-files";
 import {
@@ -367,6 +374,50 @@ describe("a decision", () => {
     });
     expect((await rowOf(second)).status).toBe("APPROVED");
   });
+});
+
+it("stages the author's bell and email with the decision, once, and nothing for a submission", async () => {
+  const host = await seedHost();
+  const id = await submit(host);
+  const staged = async () => ({
+    bells: await prisma.notificationOutbox.count({
+      where: { entityRef: `blog-submission:${id}` },
+    }),
+    emails: await prisma.emailOutbox.count({
+      where: { emailType: "BLOG_SUBMISSION_STATUS", entityRef: `blog-submission:${id}` },
+    }),
+  });
+  expect(await staged()).toEqual({ bells: 0, emails: 0 });
+  await askForChanges(id, 1);
+  expect(await staged()).toEqual({ bells: 1, emails: 1 });
+});
+
+it("withdraws an open article with its file rows, and keeps a decided one", async () => {
+  const host = await seedHost();
+  const open = await submit(host);
+  const decided = await submit(host);
+  await askForChanges(decided, 1);
+  await prisma.blogSubmission.update({
+    where: { id: decided },
+    data: {
+      status: "DECLINED",
+      decidedAt: new Date(),
+      decidedById: REVIEWER,
+    },
+  });
+  const rows = (submissionId: string) =>
+    prisma.blogSubmissionFile.count({ where: { submissionId } });
+
+  await expect(
+    withdrawBlogSubmission((await seedHost()).userId, open),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(
+    withdrawBlogSubmission(host.userId, decided),
+  ).rejects.toMatchObject({ code: "ALREADY_DECIDED" });
+  await withdrawBlogSubmission(host.userId, open);
+
+  expect(await prisma.blogSubmission.count({ where: { id: open } })).toBe(0);
+  expect([await rows(open), await rows(decided)]).toEqual([0, 1]);
 });
 
 it("lists the queue longest waiting first, with its author", async () => {
