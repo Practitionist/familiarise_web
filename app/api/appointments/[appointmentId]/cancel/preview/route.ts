@@ -208,6 +208,7 @@ async function quoteIndividualBooking(
       : 0;
   return {
     refundPct: quote.refundPct,
+    lessEarlierRefunds: quote.lessEarlierRefunds,
     estimatedRefundPaise: quote.refundPaise,
     // The part of the estimate for sessions a platform problem took, named to whoever cancels.
     outageSessions: quote.outage.sessions,

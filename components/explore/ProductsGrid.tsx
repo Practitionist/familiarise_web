@@ -94,21 +94,22 @@ export async function ProductsGrid({
                 )}
               </div>
               <div className="flex flex-1 flex-col gap-2 p-4">
-                <div className="flex items-center justify-between gap-2">
+                {/* The card clips what overflows it, so a long price wraps under the category and the rating has its own line. */}
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                   <span className="text-xs uppercase tracking-wide text-muted-foreground">
                     {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]}
                   </span>
-                  <span className="flex items-center gap-2">
-                    <RatingBadge rating={product.rating} />
-                    <span className="font-semibold text-primary">
-                      <ProductCardPrice
-                        pricePaise={product.pricePaise}
-                        struckPricePaise={product.struckPricePaise}
-                        struckUntil={product.struckUntil}
-                        gstRegistered={gstRegistered}
-                      />
-                    </span>
+                  <span className="font-semibold text-primary">
+                    <ProductCardPrice
+                      pricePaise={product.pricePaise}
+                      struckPricePaise={product.struckPricePaise}
+                      struckUntil={product.struckUntil}
+                      gstRegistered={gstRegistered}
+                    />
                   </span>
+                </div>
+                <div>
+                  <RatingBadge rating={product.rating} />
                 </div>
                 <h3 className="line-clamp-2 text-sm font-medium transition-colors group-hover:text-primary">
                   <Link

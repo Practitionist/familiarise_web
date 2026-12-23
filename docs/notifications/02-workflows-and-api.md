@@ -142,12 +142,12 @@ A series move (`retimeClassSeries`, `lib/booking/class-retime.ts`) sends one not
 
 ### Payment Events
 
-| Workflow ID        | Trigger Function                                 | Recipients            | Payload Type            |
-| ------------------ | ------------------------------------------------ | --------------------- | ----------------------- |
-| `payment-success`  | `notifyPaymentSuccess(userId, payload)`          | Payer (consultee)     | `PaymentSuccessPayload` |
-| `payment-failed`   | `notifyPaymentFailed(userId, payload)`           | Payer (consultee)     | `PaymentFailedPayload`  |
-| `refund-processed` | `notifyRefundProcessed(userId, payload)`         | Recipient (consultee) | `RefundPayload`         |
-| `refund-requested` | `notifyRefundRequested(adminUserIds[], payload)` | Admin team            | `RefundPayload`         |
+| Workflow ID        | Trigger Function                                                    | Recipients            | Payload Type            |
+| ------------------ | ------------------------------------------------------------------- | --------------------- | ----------------------- |
+| `payment-success`  | `notifyPaymentSuccess(userId, payload)`                             | Payer (consultee)     | `PaymentSuccessPayload` |
+| `payment-failed`   | `notifyPaymentFailed(userId, payload)`                              | Payer (consultee)     | `PaymentFailedPayload`  |
+| `refund-processed` | `notifyRefundProcessed(userId, { refundRowId, ...payload }, opts?)` | Recipient (consultee) | `RefundPayload`         |
+| `refund-requested` | `notifyRefundRequested(adminUserIds[], payload)`                    | Admin team            | `RefundPayload`         |
 
 **PaymentSuccessPayload**: `amount` (symbol-free figure), `amountFormatted` (with symbol), `amountPaise`, `currency`, `consultantName`, `appointmentType` (label), `appointmentTypeCode?`, `planTitle`, `receiptUrl?`, `dashboardUrl`. Callers pass `PaymentSuccessInput`, whose `amount` is an integer number of paise.
 

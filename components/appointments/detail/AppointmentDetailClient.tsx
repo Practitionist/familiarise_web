@@ -892,9 +892,13 @@ export function AppointmentDetailClient({
     vm.bucket !== "cancelled" &&
     now.getTime() < joinOpensAt.getTime();
 
+  // With nothing upcoming the anchor is the last session held, whatever tab the booking is in.
+  const lastHeld =
+    vm.bucket === "past" ||
+    (!!anchorSession && isOccurrenceOver(anchorSession, now));
   const heroCaption = canJoinNow
     ? "Your session is open"
-    : vm.bucket === "past"
+    : lastHeld
       ? "Last session"
       : isGroup || (vm.group?.total ?? 0) > 1
         ? "Next session"

@@ -1546,7 +1546,7 @@ export async function refundRemovedAttendeeSeat(args: {
     }
 
     const grossPaise = Number(payment.amountPaise);
-    const refundPct = seatRefundPct(args, grossPaise, () =>
+    const quotedPct = seatRefundPct(args, grossPaise, () =>
       computeRefundPct(
         termsFromPolicyRow(payment.appointment?.cancellationPolicy),
         hoursUntilStart,
@@ -1562,7 +1562,7 @@ export async function refundRemovedAttendeeSeat(args: {
     const policyRefundPaise =
       args.amountPaise ??
       Number(
-        (BigInt(grossPaise) * BigInt(Math.round(refundPct * 100))) /
+        (BigInt(grossPaise) * BigInt(Math.round(quotedPct * 100))) /
           BigInt(10_000),
       );
     // Clamp to the remaining balance, exactly as the cancel route does. A seat
@@ -1574,7 +1574,12 @@ export async function refundRemovedAttendeeSeat(args: {
       refundableBalancePaise(grossPaise, payment),
     );
     if (amountPaise <= 0)
-      return { amountRefundedPaise: 0, refundPct, rail: null };
+      return { amountRefundedPaise: 0, refundPct: quotedPct, rail: null };
+    // An earlier refund leaves less than the terms owe; the percentage told is what this refund really is.
+    const refundPct =
+      amountPaise < policyRefundPaise
+        ? pctOfPrice(amountPaise, grossPaise)
+        : quotedPct;
 
     const result = await refundBookingPayment({
       paymentId: payment.id,
@@ -1600,6 +1605,7 @@ export async function refundRemovedAttendeeSeat(args: {
           args.attendeeUserId,
           {
             ...notificationScope(payment.organizationId),
+            refundRowId: result.refundId,
             amount: amountPaise,
             currency: SETTLEMENT_CURRENCY,
             reason: isOrganiserInitiated
@@ -1689,6 +1695,10 @@ function isBenignSeatRefundError(err: unknown): boolean {
   );
 }
 
+function pctOfPrice(paise: number, grossPaise: number): number {
+  return grossPaise > 0 ? Math.round((paise * 10_000) / grossPaise) / 100 : 0;
+}
+
 /** The percentage a seat refund reports: the rule's answer, else the ladder. */
 function seatRefundPct(
   args: SeatRefundArgs,
@@ -1696,9 +1706,7 @@ function seatRefundPct(
   ladder: () => number,
 ): number {
   if (args.amountPaise !== undefined) {
-    return grossPaise > 0
-      ? Math.round((args.amountPaise * 10_000) / grossPaise) / 100
-      : 0;
+    return pctOfPrice(args.amountPaise, grossPaise);
   }
   return args.mode === "full" ? 100 : ladder();
 }

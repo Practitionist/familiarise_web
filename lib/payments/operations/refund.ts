@@ -1140,6 +1140,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                 receiptArgs.userId,
                 {
                   ...notificationScope(payment.organizationId),
+                  refundRowId: boundRefundRowId,
                   amount: requested,
                   currency: SETTLEMENT_CURRENCY,
                   note: refundNote(cause, requested),

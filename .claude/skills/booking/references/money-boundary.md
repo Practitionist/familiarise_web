@@ -636,8 +636,11 @@ The cancel route binds the quote to the click. `quoteBookingRefund` runs inside
 the cancel transaction, then `assertQuoteMatchesClick` compares it with the
 dialog's `expectedRefundPaise` (and `expectedCreditRestoresInFull` on the credits
 rail). A difference commits nothing and answers 409 `REFUND_QUOTE_CHANGED` with
-the new `refundPaise`, `refundPct` and `creditRestoresInFull`; the client
-(`lib/appointments/cancel-requote.ts`) shows the new figure and re-asks. A body
+the new `refundPaise`, `refundPct`, `lessEarlierRefunds` and `creditRestoresInFull`; the
+client (`lib/appointments/cancel-requote.ts`) shows the new figure and re-asks.
+Never print `refundPct` beside a quote whose `lessEarlierRefunds` is set: earlier
+refunds or disputes lowered it, so word it with `refundTermsNote` or `refundRailLine`,
+and never call that money returned, because a refund can still be pending. A body
 without `expectedRefundPaise` on a payment that carries money or credit answers
 409 `REFUND_QUOTE_REQUIRED` with the same fields, also before any write; an unpaid
 or price-free (`isPriceFreePayment`) booking needs no figure, and a webinar or

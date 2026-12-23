@@ -249,7 +249,7 @@ describe("refundRemovedAttendeeSeat", () => {
       rail: "GATEWAY",
     });
 
-    await refundRemovedAttendeeSeat({
+    const answer = await refundRemovedAttendeeSeat({
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
@@ -259,6 +259,8 @@ describe("refundRemovedAttendeeSeat", () => {
     expect(mockRefundBookingPayment).toHaveBeenCalledWith(
       expect.objectContaining({ amountPaise: 25_000 }),
     );
+    // The organiser is told what ₹250 of the ₹500 seat is, not the 100% the balance could not pay.
+    expect(answer?.refundPct).toBe(50);
   });
 
   it("reports a seat failure to the funding organisation", async () => {

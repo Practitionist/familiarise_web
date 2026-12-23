@@ -2021,7 +2021,11 @@ export async function handlePaymentFailure(
         failureReason: failureReason ?? "",
         retryUrl: `${getAppUrl()}${goHref("client", "payments")}`,
       },
-      { tx, entityRef: `payment:${payment.id}` },
+      {
+        tx,
+        entityRef: `payment:${payment.id}`,
+        dedupeKey: `payment:${payment.id}:failed`,
+      },
     );
 
     console.log(

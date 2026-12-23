@@ -179,6 +179,7 @@ function refundReceiptArgs(
 
 async function stageRefundNotice(
   tx: Tx,
+  refundRowId: string,
   payment: {
     id: string;
     userId: string;
@@ -193,6 +194,7 @@ async function stageRefundNotice(
     payment.userId,
     {
       ...notificationScope(payment.organizationId),
+      refundRowId,
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
       note: refundNote(reason, amountPaise),
@@ -615,6 +617,7 @@ async function refundFreeCreditPayment(
         // The Refund row is ₹0; the value that came back is the restored credit.
         notice = await stageRefundNotice(
           tx,
+          refundRow.id,
           payment,
           restoredPaise,
           "CREDITS",
@@ -852,6 +855,7 @@ export async function restoreSessionCredits(input: {
           }
           notice = await stageRefundNotice(
             tx,
+            refundRow.id,
             payment,
             restoredPaise,
             "CREDITS",
@@ -1611,6 +1615,7 @@ async function refundInternalFundedPayment(
         });
         notice = await stageRefundNotice(
           tx,
+          refundRow.id,
           payment,
           requested,
           "INTERNAL",
