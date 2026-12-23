@@ -70,6 +70,24 @@ it("hides the section when both lists are empty", async () => {
   expect(screen.queryByTestId("my-alerts")).toBeNull();
 });
 
+it("says a class without dates is waiting for them, with nothing to book", async () => {
+  mockApi(
+    [
+      waitlistRow({
+        kind: "CLASS",
+        nextSessionAt: null,
+        awaitsDates: true,
+        seatAvailable: false,
+      }),
+    ],
+    [],
+  );
+  renderAlerts();
+  expect(await screen.findByText(/^Dates to be announced/)).toBeTruthy();
+  expect(screen.queryByText(/Waiting for a seat/)).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
 it("lists both kinds and shows Book now only for notified rows", async () => {
   mockApi(
     [

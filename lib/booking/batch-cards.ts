@@ -49,6 +49,8 @@ export interface BatchCard {
   enrolment: ClassEnrolment;
   /** Open for enrolment, not full, and not a draft or cancelled batch. */
   canEnrol: boolean;
+  /** Published with a session still to get its time: "Dates to be announced", and nothing to buy. */
+  awaitsDates: boolean;
   /** For a card that cannot be joined: when the next joinable batch starts. */
   nextBatchStartsAt: Date | null;
 }
@@ -110,7 +112,7 @@ function labelOf(
   pattern: string,
   tz: string,
 ) {
-  if (!start) return "Schedule to be announced";
+  if (!start) return "Dates to be announced";
   const day = formatInTimeZone(start, tz, "EEE d MMM");
   if (phase === "upcoming") return `Starts ${day} · ${pattern}`;
   if (phase === "running") return `Started ${day} · ${pattern}`;
@@ -167,6 +169,8 @@ export function deriveBatchCards(
           !seats.isFull &&
           SELLABLE.has(cls.status) &&
           (phase === "upcoming" || phase === "running"),
+        awaitsDates:
+          enrolment.state === "unscheduled" && SELLABLE.has(cls.status),
         nextBatchStartsAt: null,
       };
     });

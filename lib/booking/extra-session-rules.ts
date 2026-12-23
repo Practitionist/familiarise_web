@@ -42,6 +42,10 @@ export function extraSessionUse(
   };
 }
 
+/** The last instant an extra may start. */
+export const latestExtraStart = (lastSoldEndsAt: Date): Date =>
+  new Date(lastSoldEndsAt.getTime() + EXTRA_SESSION_WINDOW_DAYS * DAY_MS);
+
 /** Why an extra can't start then, in words; null when it can. */
 export function extraSessionTimeRefusal(args: {
   startsAt: Date;
@@ -51,8 +55,7 @@ export function extraSessionTimeRefusal(args: {
   const { startsAt, lastSoldEndsAt, now } = args;
   const refusal = eventTimeRefusal(startsAt, "retime", now);
   if (refusal) return refusal.message;
-  const latest = lastSoldEndsAt.getTime() + EXTRA_SESSION_WINDOW_DAYS * DAY_MS;
-  return startsAt.getTime() > latest
+  return startsAt > latestExtraStart(lastSoldEndsAt)
     ? `An extra session can start at most ${EXTRA_SESSION_WINDOW_DAYS} days after the class's last session.`
     : null;
 }
@@ -69,6 +72,13 @@ export function usualSessionMinutes(
   const [usual] = [...seen].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
   return usual?.[0] ?? 0;
 }
+
+/** The lengths an extra may have, shortest first. */
+export const extraLengthChoices = (longestMinutes: number): number[] =>
+  Array.from(
+    { length: Math.floor(longestMinutes / LENGTH_STEP_MINUTES) },
+    (_, i) => (i + 1) * LENGTH_STEP_MINUTES,
+  );
 
 /** Why an extra can't be that long, in words; null when it can. */
 export function extraSessionLengthRefusal(
