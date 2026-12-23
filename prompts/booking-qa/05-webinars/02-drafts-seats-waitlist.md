@@ -133,6 +133,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 4. As H2, set **Waitlist size** to 1 on `qa-WE-21`; as DR, try to join after B3.
 5. As B3, join waitlists on 5 other sold-out events (if available), then a sixth.
 6. As B3, leave `qa-WE-21`'s waitlist.
+7. Signed out, open a class with two sold-out batches and press **Sign in to join this batch's waitlist** on the second; sign in as B3.
 
 **Expect:**
 
@@ -142,6 +143,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 - 4 → 409 `WAITLIST_FULL`, "The waitlist for this session is full."
 - 5 → 409 `EVENT_WAITLIST_CAP`, "You can wait on at most 5 sessions at once — leave one to add another." (BLOCKED if you can't build 6 sold-out events cheaply.)
 - 6 → row closed; B3 can rejoin.
+- 7 → the class page opens at the second batch with "Press the button to join this waitlist"; no `AppointmentWaitlist` row until B3 presses it. If a seat opened meanwhile, that batch shows **Enrol in this batch**.
 
 **Probe further:** does H2 see how many are waiting? The editor shows "<n> waiting — raising capacity notifies them." next to Max participants.
 

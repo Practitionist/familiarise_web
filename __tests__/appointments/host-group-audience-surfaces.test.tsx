@@ -182,13 +182,13 @@ describe("the expert list row at phone width", () => {
           ],
         }}
         viewerZone={viewerZone}
+        onOpen={jest.fn()}
       />,
     );
-    const actions = screen.getByRole("button", { name: "More actions" })
-      .parentElement as HTMLElement;
-    expect(actions).toContainElement(
-      screen.getByRole("button", { name: /View/ }),
-    );
+    const actions = screen.getByRole("button", {
+      name: "More actions for Career chat",
+    }).parentElement?.parentElement as HTMLElement;
+    expect(actions).toContainElement(screen.getByText("View"));
     const classes = (el: HTMLElement | null) =>
       el?.className.split(/\s+/) ?? [];
     expect(classes(actions.parentElement)).toEqual(

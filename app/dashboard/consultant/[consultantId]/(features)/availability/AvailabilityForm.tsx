@@ -53,6 +53,8 @@ export function AvailabilityForm({
         <SettingsFormActions
           isSaving={form.isSaving}
           onReset={form.reset}
+          pinned
+          unsaved={form.hasUnsavedHours}
           resetLabel={form.resetLabel}
           saveBlockedReason={form.saveBlockedReason}
         />

@@ -1,14 +1,16 @@
 /**
  * What the organisation's people pages say is true for whoever reads it: session times name
- * their zone, a date reads the same on the server and in the browser, and the consent step
+ * their zone, an invitation is called sent only by a surface that knows it was, a date reads the same on the server and in the browser, and the consent step
  * does not claim how the member joined.
  */
 import type { ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const viewer = vi.hoisted(() => ({ timezone: null as string | null }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/lib/auth-client", async (original) => ({
   ...(await original<typeof import("@/lib/auth-client")>()),
   useSession: () => ({
@@ -35,6 +37,7 @@ vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
 
 import { JoinConsentGate } from "@/app/dashboard/organization/[orgId]/JoinConsentGate";
 import { HostedSessionsList } from "@/app/dashboard/organization/[orgId]/members/HostedSessionsList";
+import { AddPeopleDialog } from "@/app/dashboard/organization/[orgId]/members/AddPeopleDialog";
 import { MembersPageClient } from "@/app/dashboard/organization/[orgId]/members/MembersPageClient";
 
 const show = (page: ReactElement) =>
@@ -109,3 +112,41 @@ it("a member's joined date reads in one format and zone whatever the browser's l
 
   expect((await screen.findAllByText("5 Jan 2027")).length).toBeGreaterThan(0);
 });
+
+it.each([
+  ["sending", "Invitation created", /The list under Invitations shows/],
+  ["daily_limit", "Invitation created; email not sent", /daily limit/],
+])(
+  "adding a person whose email is %s claims no delivery",
+  async (emailDelivery, title, description) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        invitation: {
+          id: "inv-1",
+          token: "tok",
+          email: "a@x.test",
+          role: "MEMBER",
+          persona: "LEARNER",
+          status: "PENDING",
+          expiresAt: "2027-01-05T00:00:00.000Z",
+          createdAt: "2026-12-21T00:00:00.000Z",
+          inviterId: "u-1",
+        },
+        emailDelivery,
+      }),
+    );
+    show(<AddPeopleDialog orgId="org-1" canSponsor canHost />);
+    fireEvent.click(screen.getByRole("button", { name: "Add people" }));
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "a@x.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /invit/i }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title,
+        description: expect.stringMatching(description),
+      }),
+    );
+  },
+);

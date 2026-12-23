@@ -27,7 +27,7 @@ The editor enforces the same bounds on the client (`utils/scheduling-engine/inte
 
 ## The hours editor
 
-The Availability page and the onboarding wizard edit hours with one editor. Only what surrounds it differs: where the hours are loaded from and how they are saved.
+The Availability page and the onboarding wizard edit hours with one editor. Only what surrounds it differs: where the hours are loaded from and how they are saved. Custom dates are listed for the month the calendar shows, with a control for every date; a date whose hours block the save is listed whatever the month. The list has no scroll area of its own, and the Availability page's save bar stays pinned to the bottom.
 
 | Piece                                                                             | What it is                                                                                                                                                                                                                                           |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

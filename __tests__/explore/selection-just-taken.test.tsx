@@ -362,6 +362,68 @@ it("a Notify me pressed on the recovery link survives the sign-in round trip", (
   ).toHaveAttribute("aria-expanded", "true");
 });
 
+/** A guest picks 10:00 on plan B, goes to sign-in, then presses the browser's Back. */
+function backOutOfSignIn(mode: BookingMode, confirm: string) {
+  mockSession = null;
+  window.history.replaceState(
+    null,
+    "",
+    "/explore/experts/cp-1?tab=consultation",
+  );
+  const { unmount } = render(<Dialog mode={mode} />);
+  bookNow(1);
+  fireEvent.click(time(/^10:00 am to 10:30 am, free/));
+  fireEvent.click(continueToReview());
+  fireEvent.click(screen.getByRole("button", { name: confirm }));
+  unmount();
+  mockSearch = new URLSearchParams(window.location.search);
+}
+
+it.each([
+  ["INSTANT", "Continue to Checkout"],
+  ["REQUEST", "Request this time"],
+] as const)(
+  "browser Back from sign-in reopens the review with the time picked (%s)",
+  (mode, confirm) => {
+    backOutOfSignIn(mode, confirm);
+    render(<Dialog mode={mode} />);
+    expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: confirm })).toBeEnabled();
+    expect(screen.getByText(/4 Nov, 10:00 am – 10:30 am/)).toBeVisible();
+  },
+);
+
+it("browser Back to a time that has gone since says so on the same day", () => {
+  backOutOfSignIn("INSTANT", "Continue to Checkout");
+  mockMonth = { "2026-11-04": atoms([10]) };
+  render(<Dialog />);
+  expect(screen.getByRole("status")).toHaveTextContent(/just taken/);
+  expect(time(/^11:00 am to 11:30 am, free/)).toBeVisible();
+  expect(continueToReview()).toBeDisabled();
+});
+
+it("a guest's request sends the picked time along to sign-in as the way back", () => {
+  backOutOfSignIn("REQUEST", "Request this time");
+  const signIn = new URL(String(mockPush.mock.calls[0][0]), "https://x.test");
+  expect(signIn.searchParams.get("returnTo")).toBe(
+    backupBookHref({
+      expertProfileId: "cp-1",
+      planKind: "CONSULTATION",
+      planId: "plan-b",
+      windowStart: new Date(DAY + 10 * HOUR).toISOString(),
+      windowEnd: new Date(DAY + 10.5 * HOUR).toISOString(),
+    }),
+  );
+});
+
+it("closing the restored dialog takes the time out of the address", () => {
+  backOutOfSignIn("INSTANT", "Continue to Checkout");
+  render(<Dialog />);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(window.location.search).toBe("?plan=plan-b");
+});
+
 it("a link naming another expert's plan opens no dialog", () => {
   mockSearch = new URL(
     chooseAnotherTimeHref("cp-1", "someone-elses-plan"),

@@ -8,12 +8,12 @@
 
 ## Status Legend
 
-| Symbol      | Meaning                                                                               |
-| ----------- | ------------------------------------------------------------------------------------- |
-| **LIVE**    | Fully implemented and wired into business logic                                       |
-| **SYNCED**  | Code is the source; an operator command writes it to the vendor (`npm run novu:sync`) |
-| **STUB**    | Placeholder code, logs only, no real functionality                                    |
-| **MISSING** | Not implemented, not stubbed                                                          |
+| Symbol      | Meaning                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| **LIVE**    | Fully implemented and wired into business logic                                                        |
+| **SYNCED**  | Code is the source; the Novu Sync workflow writes it to the vendor (`.github/workflows/novu-sync.yml`) |
+| **STUB**    | Placeholder code, logs only, no real functionality                                                     |
+| **MISSING** | Not implemented, not stubbed                                                                           |
 
 ---
 
@@ -467,11 +467,11 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ### NEEDS AN OPERATOR STEP (code complete)
 
-| Component      | What's Needed                                                                                                                                                                                                                           |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Novu workflows | Not a dashboard task: `lib/novu/templates/` is the source of truth. Run `npm run novu:sync` then `npm run novu:check` per environment. Production runs at the release promotion (see [the checklist](./05-pre-production-checklist.md)) |
-| Resend domains | Add `mail.familiarisenow.com` and `news.familiarisenow.com` in the Resend dashboard, then add the DKIM/return-path/SPF/DMARC records the dashboard returns in Netlify DNS (region: Tokyo, `ap-northeast-1`)                             |
-| Job fleet      | The relays run on the Netlify ticker (`netlify/functions/cron-tick.mts`). Production is paused pre-launch through `ops:active_cron_platform`; resume from the go-live checklist                                                         |
+| Component      | What's Needed                                                                                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Novu workflows | Not a dashboard task: `lib/novu/templates/` is the source of truth. The Novu Sync workflow writes and checks each environment ([07-template-sync.md](./07-template-sync.md)). Production runs at the release promotion (see [the checklist](./05-pre-production-checklist.md)) |
+| Resend domains | Add `mail.familiarisenow.com` and `news.familiarisenow.com` in the Resend dashboard, then add the DKIM/return-path/SPF/DMARC records the dashboard returns in Netlify DNS (region: Tokyo, `ap-northeast-1`)                                                                    |
+| Job fleet      | The relays run on the Netlify ticker (`netlify/functions/cron-tick.mts`). Production is paused pre-launch through `ops:active_cron_platform`; resume from the go-live checklist                                                                                                |
 
 ### MISSING (no code, no stub)
 

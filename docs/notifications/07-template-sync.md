@@ -1,0 +1,97 @@
+---
+type: how-to
+---
+
+# How the Novu templates reach Novu
+
+The text of every in-app notification lives in `lib/novu/templates/`. Novu holds a copy, one workflow per family, and `scripts/novu/sync-workflows.ts` writes that copy. The **Novu Sync** workflow (`.github/workflows/novu-sync.yml`) runs the script, so nobody has to remember to. The reasons are in [the decision record](../decisions/2026-12-22-novu-sync-from-ci.md).
+
+## What starts it, and who approves
+
+| Event                              | Novu environment written | Approval                     |
+| ---------------------------------- | ------------------------ | ---------------------------- |
+| Push to `dev`                      | Development              | None                         |
+| Push to `prod`                     | Production               | One, by a required reviewer  |
+| Started by hand on `dev` or `prod` | The one for that branch  | As for a push to that branch |
+
+No pull request run and no other branch can start it or read a key.
+
+A run has two jobs:
+
+1. **Is there anything to sync** holds no key. A push run ends here, green and with no approval asked, when nothing the sync writes has changed since the last successful run on that branch. Otherwise it writes into the run summary what the two commits would write differently, event by event.
+2. **Plan, sync and check** first writes into the summary the real plan (`--dry-run`): every workflow that would be created, updated or retired. Then it writes, waits five minutes because Novu serves stale reads after a write, and runs `--check` twice. Both must pass. When the plan is empty, it stops after printing it.
+
+One run per Novu environment is active at a time. While one waits, only the newest of the runs behind it is kept.
+
+## Approving a Production run
+
+1. Open **Actions → Novu Sync** and the waiting run. Read the summary, "Changes since the last synced commit". It comes from the code alone, so it cannot show what is retired or what somebody edited in the Novu dashboard. On the first run there is no earlier commit to compare with: approve, and read the plan the run prints.
+2. Click **Review deployments**, tick `novu-production`, then **Approve and deploy**. To write nothing, click **Reject** instead; the run turns red and Novu is unchanged.
+3. Read the plan in the summary when the job ends. The lines above it are the ones to act on:
+
+| Line        | Meaning                                                                                         | Does the run stop?           |
+| ----------- | ----------------------------------------------------------------------------------------------- | ---------------------------- |
+| `retire`    | A live workflow is deleted with its history                                                     | Yes, unless the run named it |
+| `overwrite` | The sync replaces something the code did not change, usually an edit made in the Novu dashboard | No                           |
+| `foreign`   | A workflow in Novu that the code does not know; it is left alone                                | No                           |
+
+The `overwrite` line cannot see a dashboard edit to a field that the code changed too, and there is none on the first run.
+
+## A run that stopped before a retirement
+
+A retirement cannot be undone and the preview cannot show it, so the run writes nothing and ends red. Read which ids it named. To retire them, start a run by hand and put exactly those ids, comma-separated, in **retire**: **Actions → Novu Sync → Run workflow**, choose the branch, fill the field, **Run workflow**. Or `gh workflow run novu-sync.yml --ref prod -f retire=<id>,<id>`. A Production run still asks for its approval. To keep one of them, do not name it; change the code instead. Development follows the same rule.
+
+## The order at a release
+
+Old and new code can both be running while the templates change, and bells staged before the deploy are sent after it. Two rules follow:
+
+- **A template must still read well when the new field is missing.** Guard a new field with `{% if payload.x %}` and keep the old wording in the other branch. Add a branch for a new event freely; old code never sends it. Do not remove a branch or a field in the release that stops sending it; remove it in the next one. Nothing checks this, so check it in review.
+- **The templates go first, straight after DB Migrate.** Approve [DB Migrate](../deployment/README.md) (if the release has one), then approve Novu Sync without waiting for the site build.
+
+The push to `prod` starts Netlify and this workflow together, so the new code can be live before the sync. What that costs depends on what the release adds:
+
+- **A new family:** Novu refuses the bell, and the relay keeps retrying it. It is sent once the sync is approved, unless that takes longer than the retry ladder, about 10 h 35 min from the first retry; then it is dead-lettered and nothing replays it.
+- **Known limit, a new event in an existing family:** Novu accepts the bell and it has no text, so no retry can help and that bell is lost. Approve at once, or ship the template one release before the code that sends the event.
+
+If a change cannot follow the first rule, ship the tolerant template in one release and the code in the next.
+
+## When a run fails
+
+It is never retried by itself, and a failure is reported like a DB Migrate failure (`scripts/ci/notify-ops-failure.sh`).
+
+- **`NOVU_..._KEY is not set`:** the secret is missing from that environment (below).
+- **The write failed part way:** read the log to see which workflows were done. The sync is safe to repeat.
+- **`--check` found drift:** wait ten minutes and start a run by hand. If the plan is then empty, it was a stale read.
+
+After any failure, **start a new run by hand**. Do not click "Re-run" on the old one: it writes the templates of its old commit. Do not wait for the next push either, because a push that brings the templates back to the last synced state ends without looking at Novu.
+
+## Running it by hand
+
+On GitHub: **Actions → Novu Sync → Run workflow**, choose `dev` or `prod`, leave **retire** empty unless a run asked for ids, **Run workflow**. A hand-started run always reads Novu, so it also undoes an edit made in the Novu dashboard. From a terminal: `gh workflow run novu-sync.yml --ref dev`.
+
+From a laptop, `npm run novu:sync -- --dry-run`, `npm run novu:sync` and `npm run novu:check` still work against Development. Use `--env production` from a laptop only if GitHub Actions cannot run.
+
+## What the owner sets up once
+
+Do this before the workflow first runs. Keys are in the Novu dashboard: pick the environment, then **API Keys**, then **Secret Key**.
+
+| GitHub environment | Environment secret     | Required reviewer | Allowed branch |
+| ------------------ | ---------------------- | ----------------- | -------------- |
+| `novu-development` | `NOVU_DEVELOPMENT_KEY` | No                | `dev`          |
+| `novu-production`  | `NOVU_PRODUCTION_KEY`  | Yes               | `prod`         |
+
+For each row, on the repository page:
+
+1. **Settings → Environments → New environment**, type the name, **Configure environment**.
+2. For `novu-production`, tick **Required reviewers**, add yourself, leave **Prevent self-review** unticked, and click **Save protection rules**.
+3. Under **Deployment branches and tags**, choose **Selected branches and tags**, then **Add deployment branch or tag rule**, and type the branch.
+4. Under **Environment secrets**, **Add environment secret**, with the name and the key.
+
+Then check **Settings → Secrets and variables → Actions**: neither Novu key may be a repository secret. A job falls back to the repository secret of the same name, and every workflow can read it.
+
+GitHub creates a missing environment with no protection the first time a run names it. A Production environment that has a key and no reviewer would write without asking, so check that `novu-production` shows the reviewer.
+
+## Deprecated & Superseded Approaches
+
+- **A person runs the sync.** After a merge and at each release somebody ran `npm run novu:sync`, with the Production key on a laptop. The workflow replaced it.
+- **"Never from CI".** The script once banned CI runs. It now runs from CI, and Production waits for an approval.

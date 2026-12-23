@@ -76,6 +76,18 @@ export function withPlanSelection(
   return `${pathname}?${query.toString()}`;
 }
 
+/** The expert profile with this plan's trial booking open. */
+export function trialBookingHref(
+  expertProfileId: string,
+  mentorshipPlanId: string,
+): string {
+  const query = new URLSearchParams({
+    action: "trial",
+    plan: mentorshipPlanId,
+  });
+  return `/explore/experts/${expertProfileId}?${query.toString()}`;
+}
+
 /** The expert profile with one plan preselected in the switcher and the sidebar. */
 export function expertPlanHref(
   expertProfileId: string,

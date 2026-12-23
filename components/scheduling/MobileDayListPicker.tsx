@@ -303,12 +303,8 @@ export function MobileDayListPicker({
     (days.every((day) => day.starts.length === 0) &&
       days.some((day) => day.beyondHorizon));
 
-  // Its own scroll area: the host's fixed-height column puts the footer below it.
   return (
-    <div
-      className={cn("min-h-0 space-y-4 overflow-y-auto", className)}
-      data-testid="mobile-day-list"
-    >
+    <div className={cn("space-y-4", className)} data-testid="mobile-day-list">
       <p aria-live="polite" className="text-sm text-muted-foreground">
         {status}
         {announcement && (

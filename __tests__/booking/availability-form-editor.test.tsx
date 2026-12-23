@@ -219,9 +219,14 @@ describe("switching schedule type on the Availability page", () => {
   });
 });
 
+/** The stored dates are years ahead of the month the calendar opens on. */
+const showAllDates = () =>
+  fireEvent.click(screen.getByRole("button", { name: /^Show all/ }));
+
 describe("custom dates on the Availability page, on a device outside the account's zone", () => {
   it("shows a stored date under the account zone's day and clock, under the same kind of line as weekly hours", async () => {
     await renderPage(customProfile);
+    showAllDates();
     expect(shownTimes("Tuesday, January 6")).toEqual(["10:00-12:00"]);
     expect(screen.queryByLabelText(/^Monday, January 5 start/)).toBeNull();
     expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
@@ -240,6 +245,7 @@ describe("custom dates on the Availability page, on a device outside the account
 
   it("a time typed here is the account zone's clock time on that date", async () => {
     await renderPage(customProfile);
+    showAllDates();
     typeSlot("Tuesday, January 6", 1, "09:00", "10:00");
     const hours = await savedHours();
     // 09:00 on 6 January 2099 in Kolkata.
@@ -255,6 +261,7 @@ describe("custom dates on the Availability page, on a device outside the account
     await renderPage(
       ownerReadCustom(DIGEST, [CUSTOM_WINDOW], "Asia/Kathmandu"),
     );
+    showAllDates();
     // 04:30 UTC is 10:15 in Kathmandu.
     expect(shownTimes("Tuesday, January 6")).toEqual(["10:15-12:15"]);
     expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
@@ -276,6 +283,7 @@ describe("custom dates on the Availability page, on a device outside the account
       await renderPage(
         ownerReadCustom(DIGEST, [CUSTOM_WINDOW], "Asia/Kathmandu"),
       );
+      showAllDates();
       addSlot(DAY);
     };
 

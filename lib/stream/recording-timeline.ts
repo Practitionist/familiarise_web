@@ -74,6 +74,7 @@ function slotRow(view: TimelineView, slot: RecordingSlot): LibraryRecording {
     id: `${view.appointmentId}:slot-${slot.ordinal}`,
     title: slot.title,
     slotOrdinal: slot.ordinal,
+    slotNumber: slot.number,
     sessionAt: slot.startsAt,
     state: ROW_STATE[slot.state],
     durationInMinutes: parts.reduce((t, p) => t + p.durationInMinutes, 0),
@@ -111,12 +112,16 @@ function slotRow(view: TimelineView, slot: RecordingSlot): LibraryRecording {
   };
 }
 
-/** Every session of the viewer's booking, in session order. */
+/** Every session of the viewer's booking, in the order its schedule lists them: a mentorship by date, others by number. */
 export function timelineRows(
   view: TimelineView & Pick<RecordingBookingView, "slots">,
 ): LibraryRecording[] {
   return [...view.slots]
-    .sort((a, b) => a.ordinal - b.ordinal)
+    .sort((a, b) =>
+      view.kind === "MENTORSHIP"
+        ? a.startsAt.localeCompare(b.startsAt)
+        : a.ordinal - b.ordinal,
+    )
     .map((slot) => slotRow(view, slot));
 }
 

@@ -100,7 +100,8 @@ import {
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
-import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
+import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
+import { classSeriesMovable } from "@/lib/appointments/class-series-move";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -598,7 +599,11 @@ export function AppointmentDetailClient({
   const overflow = adapter
     .overflowItems(vm)
     .filter(
-      (item) => item.key !== "reschedule-proposal" && item.key !== "report",
+      (item) =>
+        item.key !== "reschedule-proposal" &&
+        item.key !== "report" &&
+        // This page has the move itself.
+        item.key !== SERIES_MOVE_KEY,
     )
     .filter(
       (item) => item.key !== "cancel" || postApproval || role === "consultee",
@@ -937,10 +942,7 @@ export function AppointmentDetailClient({
   const seriesMove =
     role === "consultant" &&
     classControls &&
-    vm.bucket !== "past" &&
-    vm.kind === "CLASS" &&
-    (vm.raw.liveSeats ?? 0) > 0 &&
-    rescheduleReleasable(detail.appointment.occurrences, now) &&
+    classSeriesMovable(vm, detail.appointment.occurrences, now) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton

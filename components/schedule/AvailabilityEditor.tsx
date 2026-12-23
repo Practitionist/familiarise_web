@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { ScheduleType } from "@prisma/client";
 import { Alert, AlertDescription, AlertTitle } from "components/ui/alert";
 import { Label } from "components/ui/label";
@@ -139,6 +140,72 @@ function UnselectedScheduleNote({
         {count > 0 &&
           ` The ${count} ${count === 1 ? `${noun} typed here is` : `${noun}s typed here are`} kept while you edit and discarded once your hours are saved.`}
       </p>
+    </div>
+  );
+}
+
+/**
+ * The chosen dates' hours: the calendar's month by default, every date on
+ * request. A date whose hours block the save is listed whatever the month.
+ */
+function CustomDateList({
+  customSlots,
+  calendarMonth,
+  ...handlers
+}: Readonly<
+  Pick<
+    AvailabilityEditorProps,
+    | "customSlots"
+    | "calendarMonth"
+    | "onAddSlot"
+    | "onUpdateSlot"
+    | "onDeleteSlot"
+  >
+>) {
+  const [showAll, setShowAll] = useState(false);
+  const dates = Object.keys(customSlots).sort((a, b) => a.localeCompare(b));
+  if (dates.length === 0) return null;
+  const monthDays = calendarMonthDayKeys(calendarMonth);
+  const inMonth = new Set(monthDays);
+  const listed = dates.filter(
+    (date) =>
+      showAll ||
+      inMonth.has(date) ||
+      customSlots[date].some((slot) => !slot.isValid),
+  );
+  const month = printPlainDate(monthDays[0], { month: "long" });
+  const total = `${dates.length} date${dates.length === 1 ? "" : "s"}`;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <p aria-live="polite">
+          {listed.length === 0
+            ? `No dates in ${month} ${calendarMonth.year}.`
+            : `Showing ${listed.length} of ${total}.`}
+        </p>
+        {(showAll || listed.length < dates.length) && (
+          <button
+            type="button"
+            className="min-h-11 font-medium text-foreground underline underline-offset-4"
+            onClick={() => setShowAll((all) => !all)}
+          >
+            {showAll ? `Show ${month} only` : `Show all ${total}`}
+          </button>
+        )}
+      </div>
+      {listed.map((date) => (
+        <AvailabilityGrid
+          key={date}
+          dayKey={date}
+          label={printPlainDate(date, {
+            weekday: "long",
+            month: "long",
+            day: "numeric",
+          })}
+          slots={customSlots[date]}
+          {...handlers}
+        />
+      ))}
     </div>
   );
 }
@@ -346,31 +413,13 @@ export function AvailabilityEditor({
                 </p>
               )}
 
-              {/* A season of custom dates can run past 40 entries; they scroll in their own region. */}
-              {Object.keys(customSlots).length > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  {Object.keys(customSlots).length} date(s) configured
-                </p>
-              )}
-              <div className="max-h-[560px] overflow-y-auto pr-2 space-y-4">
-                {Object.keys(customSlots)
-                  .sort((a, b) => a.localeCompare(b))
-                  .map((dateString) => (
-                    <AvailabilityGrid
-                      key={dateString}
-                      dayKey={dateString}
-                      label={printPlainDate(dateString, {
-                        weekday: "long",
-                        month: "long",
-                        day: "numeric",
-                      })}
-                      slots={customSlots[dateString]}
-                      onAddSlot={onAddSlot}
-                      onUpdateSlot={onUpdateSlot}
-                      onDeleteSlot={onDeleteSlot}
-                    />
-                  ))}
-              </div>
+              <CustomDateList
+                customSlots={customSlots}
+                calendarMonth={calendarMonth}
+                onAddSlot={onAddSlot}
+                onUpdateSlot={onUpdateSlot}
+                onDeleteSlot={onDeleteSlot}
+              />
             </div>
           )}
         </div>

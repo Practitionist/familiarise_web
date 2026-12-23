@@ -1,5 +1,8 @@
 import type { AppointmentsType } from "@prisma/client";
-import type { SubscriptionEntitlementInput } from "@/lib/booking/entitlement";
+import type {
+  SubscriptionEntitlement,
+  SubscriptionEntitlementInput,
+} from "@/lib/booking/entitlement";
 import type { GridLead } from "@/lib/scheduling/allocationService";
 import type { OccurrenceLike } from "@/lib/appointments/view-model";
 import { RESCHEDULE_MIN_LEAD_HOURS } from "@/lib/booking/lead-time";
@@ -163,6 +166,8 @@ export interface TimePickerSubject {
    * released (`rescheduleWindow`).
    */
   rescheduleEntitlement?: Omit<SubscriptionEntitlementInput, "now">;
+  /** A subscription's counter as the page read it, for the phone's plan-week line. */
+  entitlement?: SubscriptionEntitlement;
   /** Existing sessions, for the release step. */
   slots?: OccurrenceLike[];
   /** A session is already released and awaiting a new time. */

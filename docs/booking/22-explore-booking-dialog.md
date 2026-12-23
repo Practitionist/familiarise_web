@@ -47,6 +47,8 @@ Waiters hear when the time frees: the cancel route stages notices for a cancelle
 
 "Book Now" on a plan card makes that card's plan the active one before it opens the dialog, so the request and the stashed purchase intent carry that card's plan. A guest's pick rides through sign-in in session storage (`utils/purchase-intent.ts`) and is restored once, opening that plan's dialog; the picker clears it if the time has gone.
 
+Before a guest leaves for sign-in, the dialog also writes the picked time into the page's own address (`bookTimeHref` in `lib/booking/picked-time.ts`, the form a waitlist notice links to), so the browser's Back rebuilds the review. The same address travels to sign-in and sign-up as `returnTo`: both pages show the time in the visitor's zone, say it is not held, and link back with "Change time" (`app/auth/PickedTimeNotice.tsx`, `pickedTimeReturn` in `lib/navigation/auth-return.ts`, which accepts only an expert page on this site). A time that has gone since is cleared on the same day with the "just taken" line. Closing the dialog takes the time out of the address.
+
 ## Back from checkout when the time is gone
 
 A time can stop being buyable between the pick and the payment. Checkout sends the buyer back to this dialog, on the same plan with nothing picked, whenever the refusal means the time can never be bought as picked. The return address is `chooseAnotherTimeHref` in `app/explore/experts/[consultantId]/hooks/useChooseAnotherTime.ts`: `/explore/experts/<id>?conflict=1&plan=<planId>`. `conflict=1` makes the grid's next read skip the browser cache, and `plan` opens that plan's dialog (`chooseAgainLinkSchema` in `ConsultationPricingToggle`); a plan the expert does not offer opens nothing. The link outranks a purchase intent saved before sign-in: the saved pick is discarded, whether the session is ready on arrival or arrives later, so the dialog never opens on, or switches to, an older time. Recovery is a one-time entry: a guest who picks or presses "Notify me" from the link is sent to sign in with `conflict` and `plan` dropped from the return address, so the pick stashed for that bounce is restored.
@@ -63,22 +65,24 @@ The card "Book Now" sits on lists what a consultation includes from the plan's o
 
 ## Pins
 
-| Pin                                                                                             | File                                                           |
-| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| The option states, the taken list, the month summary and midnight                               | `__tests__/scheduling/single-session-options.test.ts`          |
-| The keyboard grid, the taken-times disclosure, the host switch, just taken                      | `__tests__/scheduling/single-time-picker.test.tsx`             |
-| A poll that takes the pick, a held refusal, "Book Now" on the second card                       | `__tests__/explore/selection-just-taken.test.tsx`              |
-| Checkout's return link opens the refused plan's dialog with nothing picked, over a saved intent | `__tests__/explore/selection-just-taken.test.tsx`              |
-| Every terminal refusal at Pay returns to the grid; contention stays                             | `__tests__/payments/checkout-choose-another-time.test.tsx`     |
-| "Notify me", "Waiting" with a withdraw, the inline refusal, sign-in                             | `__tests__/growth/notify-toggle-wrappers.test.tsx`             |
-| A pick's checkout URL, request body and trial body parse at their doors                         | `__tests__/booking/picked-time-contract.test.ts`               |
-| The request door's refusal for an instant-booking expert                                        | `__tests__/booking-algorithm/consultant-request-gate.test.ts`  |
-| The route's 32-day window cap                                                                   | `__tests__/schedule/availability-grid-conditional-get.test.ts` |
-| A plan card carries the plan's title and lists only the plan's own inclusions                   | `__tests__/explore/expert-pricing-inclusions.test.tsx`         |
-| A sent request is confirmed in the dialog and the grid is read again                            | `__tests__/explore/selection-just-taken.test.tsx`              |
+| Pin                                                                                             | File                                                                                                   |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| The option states, the taken list, the month summary and midnight                               | `__tests__/scheduling/single-session-options.test.ts`                                                  |
+| The keyboard grid, the taken-times disclosure, the host switch, just taken                      | `__tests__/scheduling/single-time-picker.test.tsx`                                                     |
+| A poll that takes the pick, a held refusal, "Book Now" on the second card                       | `__tests__/explore/selection-just-taken.test.tsx`                                                      |
+| Checkout's return link opens the refused plan's dialog with nothing picked, over a saved intent | `__tests__/explore/selection-just-taken.test.tsx`                                                      |
+| Every terminal refusal at Pay returns to the grid; contention stays                             | `__tests__/payments/checkout-choose-another-time.test.tsx`                                             |
+| Browser Back from sign-in reopens the review; the picked time on both auth pages                | `__tests__/explore/selection-just-taken.test.tsx`, `__tests__/navigation/auth-picked-time.vt.test.tsx` |
+| "Notify me", "Waiting" with a withdraw, the inline refusal, sign-in                             | `__tests__/growth/notify-toggle-wrappers.test.tsx`                                                     |
+| A pick's checkout URL, request body and trial body parse at their doors                         | `__tests__/booking/picked-time-contract.test.ts`                                                       |
+| The request door's refusal for an instant-booking expert                                        | `__tests__/booking-algorithm/consultant-request-gate.test.ts`                                          |
+| The route's 32-day window cap                                                                   | `__tests__/schedule/availability-grid-conditional-get.test.ts`                                         |
+| A plan card carries the plan's title and lists only the plan's own inclusions                   | `__tests__/explore/expert-pricing-inclusions.test.tsx`                                                 |
+| A sent request is confirmed in the dialog and the grid is read again                            | `__tests__/explore/selection-just-taken.test.tsx`                                                      |
 
 ## Deprecated & Superseded Approaches
 
+- **A guest's pick kept only in the sign-in link.** Browser Back from sign-in reopened the expert's page with the dialog closed and nothing picked, and sign-in said "your selection is saved" without naming it.
 - **Plans titled by their length** ("1 Hour (1)", "1 Hour (2)"), with the real title only in the line under it.
 - **A sent request confirmed only by a toast**, with the dialog back on the times and the requested one still shown free.
 - **Features asserted from a consultation's length.** A plan with no `whatsIncluded` was shown "Document verification", "1 on 1 call", "Extended chat facility" and "Priority support" by its number of hours, whether or not the expert offered them. The card now shows only what the plan lists.
