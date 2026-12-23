@@ -155,6 +155,7 @@ import { isStreamConfigured } from "@/lib/stream-client";
 import { getAppUrl } from "@/lib/url";
 import {
   createAppointmentFromWebhook,
+  LegacyHostTimeHeldError,
   RecoveryAlreadyDoneError,
   RecoveryRefusedError,
 } from "./legacy-appointment-creation";
@@ -183,6 +184,7 @@ import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
 
 export {
   createAppointmentFromWebhook,
+  LegacyHostTimeHeldError,
   RecoveryAlreadyDoneError,
   RecoveryRefusedError,
 };
@@ -1358,8 +1360,13 @@ export async function handlePaymentSuccess(
       ),
     );
   } catch (err) {
-    // Legacy capture overlapping a confirmed booking trips the GiST exclusion constraint; convert to SUCCEEDED + auto-refund.
-    if (!isExclusionViolation(err)) throw err;
+    // Legacy capture overlapping a confirmed booking (GiST) or one being written now (time lock); convert to SUCCEEDED + auto-refund.
+    if (
+      !isExclusionViolation(err) &&
+      !(err instanceof LegacyHostTimeHeldError)
+    ) {
+      throw err;
+    }
     const loser = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
       select: { id: true, paymentStatus: true, amountPaise: true },
