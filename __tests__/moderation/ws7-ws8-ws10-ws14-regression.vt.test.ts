@@ -53,6 +53,8 @@ const mockAllocateTicketReference = vi.hoisted(() => vi.fn());
 const mockSendContactInquiryEmail = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
   __esModule: true,
   default: {
     get moderationReport() {
