@@ -9,6 +9,7 @@
  * write with one audit row, and a second attempt is refused.
  */
 
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -28,7 +29,7 @@ vi.mock("next/cache", () => ({
 // The real permission matrix decides who reaches each route.
 let mockRole: "ADMIN" | "STAFF" = vi.hoisted(() => "ADMIN");
 vi.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: async (surface: string) => {
+  requireBackofficeSurface: async (surface: BackofficeSurface) => {
     const { hasBackofficePermission } = await vi.importActual<
       typeof import("../../lib/auth/backoffice-permissions")
     >("../../lib/auth/backoffice-permissions");

@@ -544,8 +544,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     });
     const staged = () =>
       mockStageTrigger.mock.calls.map(
-        ([a]: [{ workflowId: string; recipients: string[] }]) =>
-          `${a.workflowId}>${a.recipients.join(",")}`,
+        ([a]) => `${a.workflowId}>${a.recipients.join(",")}`,
       );
 
     beforeEach(() => {

@@ -9,6 +9,8 @@
  * products with an open report, the longest-waiting first.
  */
 
+import type { PlatformRole } from "@prisma/client";
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -22,10 +24,10 @@ vi.mock("../../lib/moderation/review-context", () => ({
   readExclusionDropsBelowGate: async () => false,
 }));
 
-let mockRole = vi.hoisted(() => "ADMIN");
+let mockRole: PlatformRole = vi.hoisted(() => "ADMIN");
 vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: () => true,
-  requireBackofficeSurface: async (surface: string) => {
+  requireBackofficeSurface: async (surface: BackofficeSurface) => {
     const { hasBackofficePermission } = await vi.importActual<
       typeof import("../../lib/auth/backoffice-permissions")
     >("../../lib/auth/backoffice-permissions");

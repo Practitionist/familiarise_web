@@ -98,7 +98,7 @@ it("passes over an extended room not yet readable, and scopes to a named session
     now,
   );
 
-  expect(findMany.mock.calls.at(-1)[0].where.occurrence).toMatchObject({
+  expect(findMany.mock.calls.at(-1)?.[0].where.occurrence).toMatchObject({
     appointmentId: "apt-1",
     id: "occ-old",
   });

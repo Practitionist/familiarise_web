@@ -8,7 +8,7 @@ vi.mock("@/lib/prisma", async () => {
   const { reviewers } = await vi.importActual<
     typeof import("../fixtures/scorable-review")
   >("../fixtures/scorable-review");
-  const plan = { kind: "class", id: "class-plan-1" };
+  const plan = { kind: "class", id: "class-plan-1" } as const;
   return {
     __esModule: true,
     default: {

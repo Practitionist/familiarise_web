@@ -332,7 +332,7 @@ describe("POST /api/meetings/[meetingId]/extend — immutable booked end", () =>
       extensionsUsed: 0,
       extendedSeconds: 0,
     };
-    const prisma = (await import("../../lib/prisma")).default as {
+    const prisma = (await import("../../lib/prisma")).default as unknown as {
       meeting: { findUnique: () => Promise<unknown> };
     };
     const realFindUnique = prisma.meeting.findUnique;
