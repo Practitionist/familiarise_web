@@ -9,6 +9,11 @@ import re
 import sys
 
 
+def tight(text):
+    # `[ 1, 2 ]` and `[1, 2]` are the same title.
+    return re.sub(r"\[ | \]", lambda space: space.group().strip(), text)
+
+
 def title(test):
     # Each runner prints an object, a Date or an Error in a title in its own way, so only its place is compared.
     text = " ".join(test["ancestorTitles"] + [test["title"]])
@@ -21,13 +26,20 @@ def title(test):
     return re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z|\w{3} \w{3} \d\d \d{4} [\d:]+ GMT\+0000 \([^)]*\)", "<date>", text)
 
 
+def tests(suite):
+    pairs = [(title(t), t["status"]) for t in suite["assertionResults"]]
+    names = {name for name, _ in pairs}
+    # Two titles that differ only in that spacing stay as printed, so losing one of them still shows.
+    if len({tight(name) for name in names}) == len(names):
+        pairs = [(tight(name), status) for name, status in pairs]
+    return collections.Counter(pairs)
+
+
 def read(handle):
     with handle:
         suites = json.load(handle)["testResults"]
     return {
-        os.path.relpath(suite["name"]).replace(".vt.test.", ".test."): collections.Counter(
-            (title(t), t["status"]) for t in suite["assertionResults"]
-        )
+        os.path.relpath(suite["name"]).replace(".vt.test.", ".test."): tests(suite)
         for suite in suites
     }
 

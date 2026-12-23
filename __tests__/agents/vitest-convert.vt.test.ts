@@ -51,7 +51,7 @@ it("leaves a jest call Vitest lacks, and lists the lines that still name the old
 it("writes async after export when a helper has to become async", () => {
   write(
     "__tests__/fixtures/modules.ts",
-    'export function prismaModule() {\n  return jest.requireActual("./projection");\n}\n',
+    'export function prismaModule(): object {\n  return jest.requireActual("./projection");\n}\n',
   );
   write(
     "__tests__/lib/uses.test.ts",
@@ -72,7 +72,7 @@ it("writes async after export when a helper has to become async", () => {
       path.join(repo, "__tests__/fixtures/modules.vt.ts"),
       "utf8",
     ),
-  ).toContain("export async function prismaModule()");
+  ).toContain("export async function prismaModule(): Promise<object>");
 });
 
 it("keeps the types a test gave its mocks", () => {
@@ -117,4 +117,36 @@ it("hoists each variable of one statement on its own, and an object with a cast"
   );
   expect(text).toContain("const a = vi.hoisted(() => vi.fn());");
   expect(text).toContain("const b = vi.hoisted(() => ({} as { n: number }));");
+});
+
+it("wraps a jest return type, and leaves a name for a promise alone", () => {
+  write(
+    "__tests__/fixtures/loaders.ts",
+    [
+      "type Loaded = Promise<{ value: number }>;",
+      'export function stub(): jest.Mock {\n  return jest.requireActual("./a").stub;\n}',
+      'export function load(): Loaded {\n  return Promise.resolve(jest.requireActual("./a"));\n}',
+      "",
+    ].join("\n"),
+  );
+  write(
+    "__tests__/lib/loads.test.ts",
+    'import { load, stub } from "../fixtures/loaders";\nit("x", () => {\n  expect([load, stub]).toBeDefined();\n});\n',
+  );
+  execFileSync(gitBin(), ["add", "-A"], { cwd: repo });
+  execFileSync(
+    path.resolve("node_modules/.bin/tsx"),
+    [
+      path.resolve("scripts/dev/vitest/convert.ts"),
+      "__tests__/lib/loads.test.ts",
+    ],
+    { cwd: repo },
+  );
+
+  const converted = fs.readFileSync(
+    path.join(repo, "__tests__/fixtures/loaders.vt.ts"),
+    "utf8",
+  );
+  expect(converted).toContain("export async function stub(): Promise<Mock> {");
+  expect(converted).toContain("export async function load(): Loaded {");
 });
