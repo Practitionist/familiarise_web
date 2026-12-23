@@ -1,6 +1,6 @@
-/** The fixture the journeys run against: one learner, and one expert with a paid and a free plan. */
+/** The fixture the journeys run against: each learner, expert and plan they use. */
 
-// Both accounts' password, minted by `scripts/dev/e2e-local.sh` for one run.
+// Every account's password, minted by `scripts/dev/e2e-local.sh` for one run.
 export const PASSWORD = process.env.E2E_PASSWORD ?? "";
 
 export const LEARNER = {
@@ -21,6 +21,23 @@ export const PAID_PLAN = {
 
 export const FREE_PLAN = {
   title: "Free intro chat",
+  pricePaise: 0,
+  durationInHours: 0.5,
+};
+
+// The rescheduling journey's own pair, so its booking sits on no other journey's calendar.
+export const MOVING_LEARNER = {
+  name: "Mira Mover",
+  email: "mira.mover@e2e.example.invalid",
+};
+
+export const MOVING_EXPERT = {
+  name: "Nadia Newtime",
+  email: "nadia.newtime@e2e.example.invalid",
+};
+
+export const MOVABLE_PLAN = {
+  title: "Free planning chat",
   pricePaise: 0,
   durationInHours: 0.5,
 };
