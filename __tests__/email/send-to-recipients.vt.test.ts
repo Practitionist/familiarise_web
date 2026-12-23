@@ -8,7 +8,7 @@
  * with List-Unsubscribe, and the counts say which was which.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 const mockDeliver = vi.hoisted(() => vi.fn());
 const mockAttempt = vi.hoisted(() => vi.fn());
 const mockCaptureMessage = vi.hoisted(() => vi.fn());
@@ -169,8 +169,13 @@ describe("attemptStaged", () => {
   });
 
   it("reports a fan-out's render failures once, not once per recipient", async () => {
-    const { renderEmail } = await import("../../lib/email/render");
-    const sentry = await import("@sentry/nextjs");
+    const { renderEmail } =
+      (await import("../../lib/email/render")) as unknown as {
+        renderEmail: Mock;
+      };
+    const sentry = (await import("@sentry/nextjs")) as unknown as {
+      captureException: Mock;
+    };
     renderEmail.mockRejectedValueOnce(new Error("template threw"));
     renderEmail.mockRejectedValueOnce(new Error("template threw"));
     vi.spyOn(console, "error").mockImplementation(() => {});

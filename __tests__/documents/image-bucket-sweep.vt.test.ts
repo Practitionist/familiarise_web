@@ -11,7 +11,7 @@
  * Staged uploads older than 24 hours are deleted without a reference lookup.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const SUPABASE = "https://proj.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
@@ -337,9 +337,11 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
   const daysAgo = (d: number) =>
     new Date(Date.now() - d * 86_400_000).toISOString();
   const ownerReads = async (model: "user" | "expertProfile") =>
-    (await import("../../lib/prisma")).default[
-      model
-    ].findMany.mock.calls.filter(
+    (
+      (await import("../../lib/prisma")) as unknown as {
+        default: Record<typeof model, { findMany: Mock }>;
+      }
+    ).default[model].findMany.mock.calls.filter(
       ([args]) =>
         args?.where?.erasedAt !== undefined || args?.where?.user !== undefined,
     );
@@ -1165,8 +1167,11 @@ describe("reconcileDocumentStorage over upload-staging", () => {
       refused: null,
     });
     expect(result).not.toHaveProperty("erasureRepurge");
-    const userReads = (await import("../../lib/prisma")).default.user.findMany
-      .mock.calls;
+    const userReads = (
+      (await import("../../lib/prisma")) as unknown as {
+        default: { user: { findMany: Mock } };
+      }
+    ).default.user.findMany.mock.calls;
     expect(
       userReads.filter(([args]) => args?.where?.erasedAt !== undefined),
     ).toEqual([]);
