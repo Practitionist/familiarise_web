@@ -13,7 +13,6 @@ import path from "node:path";
 import { createProcessor } from "@mdx-js/mdx";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { supportArticles } from "@/app/support/_data/support-content";
 import {
   GENERATED_FILE,
   loadHelpArticles,
@@ -57,7 +56,7 @@ const load = () => loadHelpArticles(dir, createProcessor);
 describe("help articles", () => {
   it("has a generated file that matches the Markdown", async () => {
     expect(readFileSync(GENERATED_FILE, "utf8")).toBe(
-      await renderHelpModule(process.cwd(), createProcessor, supportArticles),
+      await renderHelpModule(process.cwd(), createProcessor),
     );
   });
 
@@ -110,6 +109,11 @@ describe("help articles", () => {
     expect(load).toThrow(/share an "order"/);
   });
 
+  it("rejects an unknown category folder", () => {
+    mkdirSync(path.join(dir, "billing"));
+    expect(load).toThrow(/content\/help\/billing: unknown category/);
+  });
+
   it("rejects a related article that does not exist", async () => {
     const help = path.join(dir, "content", "help");
     mkdirSync(help, { recursive: true });
@@ -118,8 +122,8 @@ describe("help articles", () => {
       path.join(dir, "getting-started"),
       path.join(help, "getting-started"),
     );
-    await expect(
-      renderHelpModule(dir, createProcessor, supportArticles),
-    ).rejects.toThrow(/related "booking\/none" does not exist/);
+    await expect(renderHelpModule(dir, createProcessor)).rejects.toThrow(
+      /related "booking\/none" does not exist/,
+    );
   });
 });
