@@ -14,11 +14,7 @@ import { HTTPClient } from "@novu/api/lib/http";
 import type { CreateWorkflowDto } from "@novu/api/models/components";
 import { NovuError } from "@novu/api/models/errors";
 import { WIRE_WORKFLOWS, toWorkflowDto } from "@/lib/novu/templates";
-import {
-  planNotes,
-  planSync,
-  writePlan,
-} from "@/scripts/novu/sync-workflows";
+import { planNotes, planSync, writePlan } from "@/scripts/novu/sync-workflows";
 
 const WORKFLOW_IDS = WIRE_WORKFLOWS.map((w) => w.id);
 const PROBE = ["create sync-plan-probe", "delete sync-plan-probe"];
@@ -234,10 +230,7 @@ it("names the missing workflow when the plan refuses it after its delete", async
 });
 
 it("goes on when a stale read still shows a deleted workflow", async () => {
-  const fake = fakeNovu(
-    withoutPayment,
-    { stale: ["payment", "appointment"] },
-  );
+  const fake = fakeNovu(withoutPayment, { stale: ["payment", "appointment"] });
   await run(fake, ["payment", "appointment"]);
 
   expect(fake.state.calls).toEqual([...PROBE, "create payment"]);

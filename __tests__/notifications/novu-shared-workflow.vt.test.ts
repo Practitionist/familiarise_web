@@ -43,10 +43,7 @@ import type {
 import { NovuError } from "@novu/api/models/errors";
 import { attemptTrigger, stageTrigger } from "@/lib/novu/outbox";
 import { resolveRecipientBellPolicy } from "@/lib/novu/policy";
-import {
-  NOVU_CATEGORY,
-  type NovuWorkflowId,
-} from "@/lib/novu/templates/types";
+import { NOVU_CATEGORY, type NovuWorkflowId } from "@/lib/novu/templates/types";
 import { allWorkflowDtos, templateFor, toWire } from "@/lib/novu/templates";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { planSync, writePlan } from "@/scripts/novu/sync-workflows";

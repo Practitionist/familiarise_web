@@ -17,10 +17,7 @@ import { planTypeWord } from "@/lib/labels/plan-labels";
 import { SERVICE_EMAILS_PHRASE } from "@/lib/notifications/required-notices";
 import { CATEGORY_SWITCH } from "@/lib/notifications/switch-labels";
 import { appointmentTypeLabel } from "@/lib/novu/humanize";
-import {
-  NOVU_WORKFLOW_TEMPLATES,
-  allWorkflowDtos,
-} from "@/lib/novu/templates";
+import { NOVU_WORKFLOW_TEMPLATES, allWorkflowDtos } from "@/lib/novu/templates";
 
 const RETIRED_WORD = /subscri/i;
 

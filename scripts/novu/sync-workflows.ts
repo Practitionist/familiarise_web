@@ -128,7 +128,10 @@ export function diff(
   return changed;
 }
 
-async function planWorkflow(novu: Novu, want: CreateWorkflowDto): Promise<Plan> {
+async function planWorkflow(
+  novu: Novu,
+  want: CreateWorkflowDto,
+): Promise<Plan> {
   const id = want.workflowId;
   let live: WorkflowResponseDto;
   try {
@@ -259,7 +262,9 @@ export function planNotes(
       return [`retire: ${p.id} is deleted from Novu with its history${again}.`];
     }
     if (p.action === "foreign") {
-      return [`foreign: ${p.id} is live in Novu, not in the code; left in place.`];
+      return [
+        `foreign: ${p.id} is live in Novu, not in the code; left in place.`,
+      ];
     }
     if (p.action !== "update" || !codeChanged) return [];
     const fields = p.changed.filter((f) => !codeChanged[p.id]?.includes(f));
