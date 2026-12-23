@@ -8,6 +8,7 @@ import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 import { AUTH_SECRET } from "./local-env";
 import {
   APPROVED_PLAN,
+  ASKING_LEARNER,
   DECLINED_PLAN,
   EXPERT,
   FREE_PLAN,
@@ -135,7 +136,12 @@ export async function seed(db: PrismaClient): Promise<void> {
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
   await seedStaff(db, STAFF, passwordHash);
 
-  for (const who of [LEARNER, MOVING_LEARNER, REQUESTING_LEARNER]) {
+  for (const who of [
+    LEARNER,
+    MOVING_LEARNER,
+    REQUESTING_LEARNER,
+    ASKING_LEARNER,
+  ]) {
     const learner = await person(db, who, passwordHash);
     await db.learnerProfile.create({ data: { userId: learner.id } });
   }

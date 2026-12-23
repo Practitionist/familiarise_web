@@ -10,6 +10,12 @@ export const STAFF = {
   totpSecret: "e2eonlystaffauthenticatorsecret1",
 };
 
+// Only the support journey opens a case for this learner.
+export const ASKING_LEARNER = {
+  name: "Asha Asker",
+  email: "asha.asker@e2e.example.invalid",
+};
+
 export const LEARNER = {
   name: "Leela Learner",
   email: "leela.learner@e2e.example.invalid",
