@@ -126,7 +126,7 @@ describe("manifest-diff", () => {
       "  before: Old",
       "  after:  New",
       "create refund",
-      "removed from the code, left live by the sync: trial",
+      "removed from the code (the keyed plan says its fate): trial",
       "new event, a live workflow of this id is retired: refund-failed",
     ]);
   });

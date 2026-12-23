@@ -20,7 +20,7 @@ interface PaymentFailedEmailProps {
   name: string;
   consultantName: string;
   appointmentType:
-    "consultation" | "subscription" | "webinar" | "class" | "trial";
+    "consultation" | "mentorship" | "webinar" | "class" | "trial";
   amount: number;
   currency: string;
   retryUrl: string;

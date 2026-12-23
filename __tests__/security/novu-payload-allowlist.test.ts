@@ -236,7 +236,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
       amountFormatted: "₹55,679.48",
       amountPaise: 5_567_948,
       currency: "INR",
-      appointmentType: "subscription session",
+      appointmentType: "mentorship session",
       // #1484/#1489 — the plan's own title, never the plan id.
       planTitle: "Basic Consultation",
     });
