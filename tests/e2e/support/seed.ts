@@ -17,6 +17,8 @@ import {
   MOVING_LEARNER,
   PAID_PLAN,
   PASSWORD,
+  PROFILE_EXPERT,
+  PROFILE_PLAN,
   REQUEST_EXPERT,
   REQUESTING_LEARNER,
 } from "./people";
@@ -137,4 +139,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     [APPROVED_PLAN, DECLINED_PLAN],
     { bookingMode: "REQUEST" },
   );
+  await verifiedExpert(db, PROFILE_EXPERT, passwordHash, domain.id, [
+    PROFILE_PLAN,
+  ]);
 }
