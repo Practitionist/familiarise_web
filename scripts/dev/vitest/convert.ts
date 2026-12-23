@@ -44,6 +44,31 @@ const asyncAt = (fn: ts.Node, source: ts.SourceFile) => {
   return last ? last.end + 1 : fn.getStart(source);
 };
 
+/** `Promise<...>`, or a name this file gives to one. */
+function isPromise(type: ts.TypeNode, source: ts.SourceFile): boolean {
+  if (!ts.isTypeReferenceNode(type)) return false;
+  const name = type.typeName.getText(source);
+  if (name === "Promise") return true;
+  const alias = source.statements.find(
+    (s): s is ts.TypeAliasDeclaration =>
+      ts.isTypeAliasDeclaration(s) && s.name.text === name,
+  );
+  return !!alias && isPromise(alias.type, source);
+}
+
+/** What makes a function async: the keyword, and `Promise` around a declared return type. */
+function asyncEdits(fn: ts.Node, source: ts.SourceFile) {
+  const at = asyncAt(fn, source);
+  const edits: Edit[] = [{ start: at, end: at, text: "async " }];
+  const result = ts.isFunctionLike(fn) ? fn.type : undefined;
+  if (!result || isPromise(result, source)) return edits;
+  // Two insertions, so a `jest.` type inside is still renamed by its own edit.
+  const start = result.getStart(source);
+  edits.push({ start, end: start, text: "Promise<" });
+  edits.push({ start: result.end, end: result.end, text: ">" });
+  return edits;
+}
+
 const parse = (file: string, text: string) =>
   ts.createSourceFile(
     file,
@@ -129,11 +154,7 @@ function requires(file: string, input: string, report: Report) {
         if (!callback) {
           report.warnings.push(`await in a helper function: ${spec}`);
         }
-        edits.push({
-          start: asyncAt(fn, source),
-          end: asyncAt(fn, source),
-          text: "async ",
-        });
+        edits.push(...asyncEdits(fn, source));
         report.rules["made-async"] = (report.rules["made-async"] ?? 0) + 1;
       }
     }
@@ -196,7 +217,7 @@ function rename(file: string, input: string, report: Report) {
         ) {
           const at = asyncAt(fn, source);
           if (!edits.some((e) => e.start === at))
-            edits.push({ start: at, end: at, text: "async " });
+            edits.push(...asyncEdits(fn, source));
           if (!(
             ts.isCallExpression(fn.parent) && !ts.isFunctionDeclaration(fn)
           )) {
