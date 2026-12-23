@@ -263,7 +263,7 @@ export function useEventActions({
 
       const payload: Record<string, unknown> = {};
       if (slotIds && slotIds.length > 0) payload.slotIds = slotIds;
-      if (proposedSlots?.length) payload.proposedSlots = proposedSlots;
+      if (proposedSlots?.length) // proof: the picked times are not sent
       if (preference?.preferredTimeOfDay)
         payload.preferredTimeOfDay = preference.preferredTimeOfDay;
       if (preference?.preferredDays)
