@@ -35,7 +35,13 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  */
 
 export class CollaboratorUnavailableError extends Error {
-  constructor(public readonly names: string[]) {
+  constructor(
+    public readonly names: string[],
+    /** The earliest of the caller's windows a named co-host is busy at, when known. */
+    readonly window: CollaboratorWindow | null = null,
+    /** The named co-hosts who are busy at `window`; the rest clash with another of the caller's windows. */
+    readonly namesThen: string[] = names,
+  ) {
     super(`Co-host(s) unavailable at the selected time: ${names.join(", ")}`);
     this.name = "CollaboratorUnavailableError";
   }
@@ -151,6 +157,21 @@ function mergeWindows(windows: CollaboratorWindow[]): CollaboratorWindow[] {
     merged.push({ startsAt: w.startsAt, endsAt: w.endsAt });
   }
   return merged;
+}
+
+/** The earliest of the caller's `windows` that overlaps one of `conflicts`. */
+function earliestClash(
+  windows: readonly CollaboratorWindow[],
+  conflicts: readonly CollaboratorWindow[],
+): CollaboratorWindow | null {
+  const [clashed] = windows
+    .filter((w) =>
+      conflicts.some((c) => w.startsAt < c.endsAt && w.endsAt > c.startsAt),
+    )
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  return clashed
+    ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt }
+    : null;
 }
 
 /** The plan's ACCEPTED co-hosts whose profile still exists. */
@@ -382,19 +403,33 @@ export async function assertCollaboratorsAvailableForWindows(
 
   // A clash exists and will block scheduling; resolve which co-host(s) for the
   // 409 message. This per-co-host probe runs only in that rare blocking case.
-  const clashing: string[] = [];
+  const clashes: { name: string; conflict: CollaboratorWindow }[] = [];
   for (const c of collaborators) {
     const conflict = await db.appointmentOccurrence.findFirst({
       where: cohostCommitmentWhere([c], windows, excluded, now),
-      select: { id: true },
+      select: { startsAt: true, endsAt: true },
+      orderBy: { startsAt: "asc" },
     });
     if (conflict) {
-      clashing.push(c.expertProfile.user.name ?? c.expertProfileId);
+      const name = c.expertProfile.user.name ?? c.expertProfileId;
+      clashes.push({ name, conflict });
     }
   }
 
-  if (clashing.length > 0) {
-    throw new CollaboratorUnavailableError(clashing);
+  if (clashes.length > 0) {
+    const window = earliestClash(
+      params.windows,
+      clashes.map((c) => c.conflict),
+    );
+    // Each read is that co-host's first conflict, so one busy at the earliest window shows it here.
+    const then = clashes.filter(
+      (c) => window && earliestClash([window], [c.conflict]),
+    );
+    throw new CollaboratorUnavailableError(
+      clashes.map((c) => c.name),
+      window,
+      then.map((c) => c.name),
+    );
   }
 }
 
@@ -469,35 +504,9 @@ export async function assertConsultantAvailableForWindows(
   });
 
   if (conflict) {
-    // The earliest of the caller's windows the conflict overlaps.
-    const [clashed] = params.windows
-      .filter(
-        (w) => w.startsAt < conflict.endsAt && w.endsAt > conflict.startsAt,
-      )
-      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
     throw new ConsultantScheduleConflictError(
       undefined,
-      clashed ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt } : null,
+      earliestClash(params.windows, [conflict]),
     );
   }
-}
-
-export async function assertConsultantAvailable(
-  db: Tx | typeof prisma,
-  params: {
-    expertProfileId: string;
-    consultantUserId?: string;
-    startsAt: Date;
-    endsAt: Date;
-    excludeAppointmentId?: string | null;
-  },
-): Promise<void> {
-  return assertConsultantAvailableForWindows(db, {
-    expertProfileId: params.expertProfileId,
-    consultantUserId: params.consultantUserId,
-    windows: [{ startsAt: params.startsAt, endsAt: params.endsAt }],
-    excludeAppointmentIds: params.excludeAppointmentId
-      ? [params.excludeAppointmentId]
-      : [],
-  });
 }

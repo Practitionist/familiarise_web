@@ -289,7 +289,7 @@ function sessionsByTier(args: {
   starts: number[];
   neverScheduled: number;
   fullStarts?: ReadonlySet<number>;
-}): Map<number, number> {
+}): { perBps: Map<number, number>; startBps: number[] } {
   const perBps = new Map<number, number>();
   const bump = (pct: number, n: number) => {
     const bps = Math.round(pct * 100);
@@ -305,6 +305,7 @@ function sessionsByTier(args: {
       args.neverScheduled,
     );
   }
+  const startBps: number[] = [];
   for (const startsAt of args.starts) {
     const pct = args.fullStarts?.has(startsAt)
       ? 100
@@ -314,8 +315,25 @@ function sessionsByTier(args: {
           args.isConsultantInitiated,
         );
     bump(pct, 1);
+    startBps.push(Math.round(pct * 100));
   }
-  return perBps;
+  return { perBps, startBps };
+}
+
+/** What `n` sessions of one notice tier refund: one floor for the tier, however many it holds. */
+const tierPaise = (unitPaise: bigint, n: number, bps: number): bigint =>
+  (unitPaise * BigInt(n) * BigInt(bps)) / BigInt(10_000);
+
+/** Each start's part of its tier, in order, so the parts add up to what the tier refunds. */
+function startPrices(unitPaise: bigint, startBps: readonly number[]): number[] {
+  const seen = new Map<number, number>();
+  return startBps.map((bps) => {
+    const before = seen.get(bps) ?? 0;
+    seen.set(bps, before + 1);
+    return Number(
+      tierPaise(unitPaise, before + 1, bps) - tierPaise(unitPaise, before, bps),
+    );
+  });
 }
 
 /**
@@ -341,10 +359,16 @@ export function quoteClassSeatRefund(input: {
   alreadyRefundedPaise?: number;
   refundablePaise: number;
   nowMs?: number;
-}): { refundPaise: number; noticeHours: number; tierRefundPct: number } {
+}): {
+  refundPaise: number;
+  noticeHours: number;
+  tierRefundPct: number;
+  /** What each remaining session is priced at, earliest first; within a tier they add up to its refund. */
+  startPricesPaise: number[];
+} {
   const nowMs = input.nowMs ?? Date.now();
   const starts = [...input.remainingStartsMs].sort((a, b) => a - b);
-  const perBps = sessionsByTier({
+  const { perBps, startBps } = sessionsByTier({
     policy: input.policy,
     isConsultantInitiated: input.isConsultantInitiated,
     nowMs,
@@ -357,7 +381,7 @@ export function quoteClassSeatRefund(input: {
   });
   let owed = BigInt(0);
   perBps.forEach((n, bps) => {
-    owed += (input.unitPaise * BigInt(n) * BigInt(bps)) / BigInt(10_000);
+    owed += tierPaise(input.unitPaise, n, bps);
   });
   if (
     input.amountPaise !== undefined &&
@@ -380,6 +404,7 @@ export function quoteClassSeatRefund(input: {
       noticeHours,
       input.isConsultantInitiated,
     ),
+    startPricesPaise: startPrices(input.unitPaise, startBps),
   };
 }
 
@@ -425,7 +450,7 @@ function quoteUnusedSessions(
   // are owed. Unplaced sessions first, then the placed ones that really run last, whatever notice each was moved with.
   const outageOwed = Math.min(owed, input.outageVoids ?? 0);
   const outagePlaced = Math.max(0, outageOwed - neverScheduled);
-  const perBps = sessionsByTier({
+  const { perBps } = sessionsByTier({
     policy: input.policy,
     isConsultantInitiated: input.isConsultantInitiated,
     nowMs: now,

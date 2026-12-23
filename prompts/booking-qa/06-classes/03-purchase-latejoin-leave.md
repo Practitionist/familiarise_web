@@ -87,7 +87,7 @@ A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's singl
 - Same count, different sessions (hand-set, cutoff 4): swap one sold session number for another while the page is open, for example a voided session's verdict confirmed against the host, so its miss becomes owed and is sold again, while the next session starts. The count and the total are unchanged, and checkout still answers 409 `CLASS_PRICE_CHANGED`; the seat is sold only after the page shows the new numbers.
 - A make-up alone does not refuse: place the make-up of a missed session the page already showed as sold, then pay. The seat is sold with the same numbers.
 - A clash with a session already held does not refuse: give another learner a live booking over session 1's past time and nothing else, then buy. The seat is sold (sessions 3–8). Give a third learner a live booking over session 5's time: checkout refuses with "You already have a session booked during this time." and no seat, `Payment` row or charge exists.
-- Shift session 3 so it is under way (started, not ended) with the cutoff at 4, and give a learner a live booking over it only: checkout still refuses with the same sentence, before any payment. Being charged and then refunded is a **BUG** (P1).
+- Shift session 3 so it is under way (started, not ended) with the cutoff at 4, and give a learner a live booking over it only: the seat is sold (sessions 4–8), because session 3 is not one of them. Being charged and then refunded is a **BUG** (P1).
 - Repeat an unclashing purchase on a 32-session batch: it completes without a 503 `DATABASE_BUSY`.
 
 ## CL-32 — Enrolment closes after the cutoff

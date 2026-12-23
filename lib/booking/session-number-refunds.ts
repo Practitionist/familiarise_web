@@ -3,13 +3,13 @@ import { z } from "zod";
 import type { PrismaLike } from "@/lib/prisma";
 import {
   incidentSessionOf,
+  ownSessionOf,
   refundPaidForPaise,
   type SessionRefund,
 } from "./class-series";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { SESSION_REFUND_FAILED_PREFIX } from "@/lib/payments/operations/owed-refund-failure";
 
-const SESSION_KEY = /^occ:([^:]+):pay:([^:]+)$/;
 const keyBase = (key: string) => key.split(":restored:")[0];
 
 /** The occurrence a refund key of this payment returns one session for: its own session key or an incident's; else null. */
@@ -17,10 +17,9 @@ export function sessionKeyOccurrence(
   key: string,
   paymentId: string,
 ): string | null {
-  const base = key.split(":restored:")[0];
-  const own = SESSION_KEY.exec(base);
-  if (own) return own[2] === paymentId ? own[1] : null;
-  return incidentSessionOf(base);
+  const own = ownSessionOf(key);
+  if (own) return own.paymentId === paymentId ? own.occurrenceId : null;
+  return incidentSessionOf(key);
 }
 
 /** A payment's owed marker and live refunds, as {@link paymentReturnsSession} reads them. */
@@ -199,7 +198,7 @@ export async function sessionKeyAlreadyReturned(
   });
   if (!occurrence?.appointment.classId) return false;
   if (
-    SESSION_KEY.test(keyBase(args.key)) &&
+    ownSessionOf(args.key) &&
     (await seatLeftBeforeSessionKey(db, {
       ...args,
       appointmentId: occurrence.appointmentId,
