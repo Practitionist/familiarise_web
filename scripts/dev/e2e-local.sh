@@ -29,20 +29,20 @@ trap 'exit 130' INT TERM HUP
 
 # The same official images, tried from a mirror first: anonymous pulls are rate limited.
 pull() { # pull <image>, prints the reference that answered
-  local registry
+  local image="$1" registry
   for registry in public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library; do
-    if docker pull -q "$registry/$1" >/dev/null 2>&1; then
-      echo "$registry/$1"
+    if docker pull -q "$registry/$image" >/dev/null 2>&1; then
+      echo "$registry/$image"
       return 0
     fi
   done
-  echo "could not pull $1 from any registry" >&2
+  echo "could not pull $image from any registry" >&2
   return 1
 }
 
 published_port() { # published_port <container> <port>
-  local address
-  address="$(docker port "$1" "$2/tcp" | head -n 1)"
+  local container="$1" port="$2" address
+  address="$(docker port "$container" "$port/tcp" | head -n 1)"
   echo "${address##*:}"
 }
 
@@ -69,7 +69,9 @@ fi
 
 E2E_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:$(published_port "$PG" 5432)/ci"
 E2E_REDIS_URL="redis://127.0.0.1:$(published_port "$REDIS" 6379)"
-export E2E_DATABASE_URL E2E_REDIS_URL
+# The fixture accounts' password, minted for this run only.
+E2E_PASSWORD="Aa1-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+export E2E_DATABASE_URL E2E_REDIS_URL E2E_PASSWORD
 # A shell's own database settings are replaced, never read.
 unset DATABASE_URL DIRECT_URL SHADOW_DATABASE_URL UPSTASH_REDIS_REST_URL
 

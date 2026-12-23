@@ -1,5 +1,6 @@
 /** The fixture the journeys run against: one learner, and one expert with a paid and a free plan. */
-export const PASSWORD = "Browser-journey-only-1!";
+/** Both accounts' password, minted by `scripts/dev/e2e-local.sh` for one run. */
+export const PASSWORD = process.env.E2E_PASSWORD ?? "";
 
 export const LEARNER = {
   name: "Leela Learner",

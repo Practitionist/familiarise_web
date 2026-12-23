@@ -41,6 +41,9 @@ async function person(
 }
 
 export async function seed(db: PrismaClient): Promise<void> {
+  if (!PASSWORD) {
+    throw new Error("E2E_PASSWORD is unset: use scripts/dev/e2e-local.sh.");
+  }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
 
   const learner = await person(db, LEARNER, passwordHash);

@@ -11,7 +11,7 @@ export const APP_URL = `http://localhost:${APP_PORT}`;
 export const REDIS_REST_PORT = 8079;
 export const REDIS_REST_TOKEN = "e2e-local-token";
 
-const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const DATABASE_KEYS = [
   "E2E_DATABASE_URL",
   "DATABASE_URL",
@@ -30,7 +30,7 @@ export const redisUrl = (env: Env = process.env): string =>
 
 function isLoopbackUrl(url: string): boolean {
   try {
-    return LOOPBACK_HOSTS.includes(new URL(url).hostname.toLowerCase());
+    return LOOPBACK_HOSTS.has(new URL(url).hostname.toLowerCase());
   } catch {
     return false;
   }

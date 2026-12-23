@@ -32,7 +32,7 @@ const encodeCommand = (command: Command): string =>
 function readReply(buffer: Buffer, at: number): [Reply, number] | null {
   const end = buffer.indexOf("\r\n", at);
   if (end < 0) return null;
-  const kind = String.fromCharCode(buffer[at]);
+  const kind = String.fromCodePoint(buffer[at]);
   const head = buffer.toString("utf8", at + 1, end);
   const next = end + 2;
   if (kind === "+") return [head, next];
