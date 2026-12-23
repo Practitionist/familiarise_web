@@ -381,7 +381,9 @@ describe("sponsor-org allocate", () => {
     const MOVED = { expertProfileId: "cp-host", freedWindows: [], placed: [] };
     const txAudit = vi.fn();
     const tx = { orgAuditLog: { create: (...a: unknown[]) => txAudit(...a) } };
-    beforeEach(() => txAudit.mockResolvedValue({}));
+    beforeEach(() => {
+      txAudit.mockResolvedValue({});
+    });
     /** The allocator as it commits: the hook runs on its transaction, and a throw fails the allocation. */
     const committing = async (req: { inTx?: InTx }) => {
       try {

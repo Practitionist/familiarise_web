@@ -24,7 +24,6 @@ vi.mock("../../lib/prisma", async () => {
   };
   client.$transaction = (fn: (tx: unknown) => unknown) => fn(client);
   return {
-    Tx: undefined,
     __esModule: true,
     default: client,
   };
@@ -183,11 +182,7 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
 }
 
 const row = (id: string) => occurrences.rows.find((r) => r.id === id)!;
-const tx = await vi.hoisted(async () => {
-  const { default: prisma } = await import("@/lib/prisma");
-  const { Tx } = await import("@/lib/prisma");
-  return prisma as unknown as Tx;
-});
+const tx = prisma as unknown as Tx;
 
 beforeEach(() => {
   for (const table of [occurrences, strikes, incidents]) {

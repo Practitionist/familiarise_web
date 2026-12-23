@@ -20,11 +20,8 @@ import {
 
 type Row = Record<string, unknown>;
 const mockRows: Record<string, Row[]> = vi.hoisted(() => ({}));
-const mockFind = await vi.hoisted(async () => {
-  const { projectRow } = await import("../fixtures/prisma-projection");
-  return (model: string) => (args: Row) =>
-    Promise.resolve((mockRows[model] ?? []).map((r) => projectRow(r, args)));
-});
+const mockFind = (model: string) => (args: Row) =>
+  Promise.resolve((mockRows[model] ?? []).map((r) => projectRow(r, args)));
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

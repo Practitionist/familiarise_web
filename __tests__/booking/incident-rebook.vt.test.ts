@@ -157,6 +157,7 @@ vi.mock("../../lib/email/senders/booking", () => ({
 import "../fixtures/no-open-dispute.vt";
 import "../fixtures/host-time-locks-free.vt";
 import prisma from "../../lib/prisma";
+import { bookingIsFrozen } from "../../lib/payments/dispute-guard";
 import {
   bringIncidentRefundForward,
   rebookIncidentRemedy,
@@ -321,8 +322,7 @@ describe("the rebook door", () => {
 });
 
 describe("a rebook racing a payment dispute", () => {
-  const frozen = async () =>
-    (await import("../../lib/payments/dispute-guard")).bookingIsFrozen as Mock;
+  const frozen = () => vi.mocked(bookingIsFrozen);
   afterEach(() => frozen().mockResolvedValue(false));
 
   it("is refused while the booking's payment is disputed, and places nothing", async () => {

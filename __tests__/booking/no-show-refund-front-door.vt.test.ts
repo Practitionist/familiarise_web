@@ -186,6 +186,8 @@ vi.mock("../../lib/cron/with-cron-lock", async () => ({
 }));
 
 import prisma from "../../lib/prisma";
+import { sendRefundProcessedEmail } from "../../lib/email";
+import { notifyRefundProcessed } from "../../lib/novu/service";
 import { detectConsultantNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
 import {
   confirmConsultantNoShow,
@@ -731,17 +733,9 @@ describe("consultant no-show refunds", () => {
   });
 
   describe("the learner's refund-processed notice", () => {
-    const processedNotices = async () => ({
-      bells: (
-        (await import("../../lib/novu/service")) as unknown as {
-          notifyRefundProcessed: Mock;
-        }
-      ).notifyRefundProcessed.mock.calls.length,
-      emails: (
-        (await import("../../lib/email")) as unknown as {
-          sendRefundProcessedEmail: Mock;
-        }
-      ).sendRefundProcessedEmail.mock.calls.length,
+    const processedNotices = () => ({
+      bells: vi.mocked(notifyRefundProcessed).mock.calls.length,
+      emails: vi.mocked(sendRefundProcessedEmail).mock.calls.length,
     });
 
     const started =

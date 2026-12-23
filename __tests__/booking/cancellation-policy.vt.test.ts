@@ -39,7 +39,7 @@ describe("computeRefundPct — platform default tiers", () => {
     [2, 50], // exactly at the 2h boundary → half
     [1.5, 0], // inside two hours → nothing
     [0, 0], // at start time → nothing
-  ])("%s hours before start → %s%%", (hours, pct) => {
+  ])("%s hours before start → %s%", (hours, pct) => {
     expect(computeRefundPct(null, hours, false)).toBe(pct);
   });
 
