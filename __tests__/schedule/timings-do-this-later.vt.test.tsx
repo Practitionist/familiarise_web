@@ -21,6 +21,10 @@ vi.mock("../../components/scheduling/TimePicker", () => ({
 
 import { ManageTimingsClient } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient";
 
+window.matchMedia = (() => ({
+  matches: true,
+})) as unknown as typeof window.matchMedia;
+
 const page = (laterHref?: string) =>
   render(
     <ManageTimingsClient

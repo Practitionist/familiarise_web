@@ -10,6 +10,7 @@ import {
 import React from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { atomsOf } from "@/lib/scheduling/session-atoms";
 import { DesktopOnlyNotice } from "@/components/scheduling/DesktopOnlyNotice";
 import { MobileDayListPicker } from "@/components/scheduling/MobileDayListPicker";
 import { SafeUnifiedCalendar } from "@/components/scheduling/SafeUnifiedCalendar";
@@ -85,29 +86,6 @@ function isTimeOfDay(value: string): value is TimeOfDay {
 
 function isPreferredDays(value: string): value is PreferredDays {
   return value === "WEEKDAYS" || value === "WEEKENDS";
-}
-
-const ATOM_MS = 30 * 60 * 1000;
-
-/** Whole-session picks as the half-hour list the reschedule API expects. */
-function atomsOf(
-  picks: readonly { startsAt: string; endsAt: string }[],
-): { startsAt: string; endsAt: string }[] {
-  return picks.flatMap((pick) => {
-    const atoms: { startsAt: string; endsAt: string }[] = [];
-    const endMs = new Date(pick.endsAt).getTime();
-    for (
-      let at = new Date(pick.startsAt).getTime();
-      at < endMs;
-      at += ATOM_MS
-    ) {
-      atoms.push({
-        startsAt: new Date(at).toISOString(),
-        endsAt: new Date(at + ATOM_MS).toISOString(),
-      });
-    }
-    return atoms;
-  });
 }
 
 /**

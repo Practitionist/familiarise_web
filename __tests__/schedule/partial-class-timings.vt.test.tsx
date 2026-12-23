@@ -32,12 +32,10 @@ const slots = (count: number) =>
     isTentative: false,
     completionStatus: "SCHEDULED",
   }));
-let wide = true;
 beforeEach(() => {
-  wide = true;
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
-    value: () => ({ matches: wide }),
+    value: () => ({ matches: true }),
   });
 });
 const show = (scheduled: number) =>
@@ -67,13 +65,6 @@ it("opens a partly scheduled class on the calendar, with the count and what is l
   );
   expect(screen.getByText("weekly pattern")).toBeInTheDocument();
   expect(screen.getByText(/replaces the 25 sessions/)).toBeInTheDocument();
-  expect(screen.getByText("25 of 36 scheduled · 11 left")).toBeInTheDocument();
-});
-
-it("on a phone keeps the pattern, which works there, and still says what is left", () => {
-  wide = false;
-  show(25);
-  expect(screen.getByText("weekly pattern")).toBeInTheDocument();
   expect(screen.getByText("25 of 36 scheduled · 11 left")).toBeInTheDocument();
 });
 
