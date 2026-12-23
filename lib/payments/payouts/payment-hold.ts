@@ -22,6 +22,20 @@ export type PaymentHold = {
   note: string;
 };
 
+/**
+ * Locks the payments' rows in one statement, in id order. A door that writes an
+ * item a person answers, and the door that answers it, take this lock before
+ * they read, so an answer never ends the hold of an item it did not see.
+ */
+export async function lockPaymentsTx(
+  tx: Tx,
+  paymentIds: readonly string[],
+): Promise<void> {
+  const ids = [...new Set(paymentIds)];
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+}
+
 /** The payments' earnings in these statuses, by side; one statement at a time, as a transaction runs. */
 async function earningsOf(
   tx: Tx,
@@ -88,20 +102,24 @@ export async function holdPaymentEarnings(
 
 /**
  * Holds the earnings of payments whose refund a person sizes, in the commit
- * that writes the item. An earning in a payout not yet sent leaves it first,
- * as an owed refund's stamp takes it out.
+ * that writes the item. An earning in a payout not yet sent leaves it, as an
+ * owed refund's stamp takes it out; the hold comes first, so no batch can claim
+ * a ready earning once the payouts are read.
  */
 export async function holdForPersonsAnswer(
   tx: Tx,
   holds: readonly PaymentHold[],
 ): Promise<void> {
   if (holds.length === 0) return;
-  await cancelOpenPayoutsForPayments(
+  await holdPaymentEarnings(tx, holds);
+  const cancelled = await cancelOpenPayoutsForPayments(
     tx,
     holds.map((h) => h.paymentId),
     "Cancelled: a refund on a linked payment waits for a person",
   );
-  await holdPaymentEarnings(tx, holds);
+  if (cancelled.consultant.length + cancelled.org.length > 0) {
+    await holdPaymentEarnings(tx, holds);
+  }
 }
 
 /** Ends the holds under these keys on the payments' earnings, and no other hold; answers the earnings released. */

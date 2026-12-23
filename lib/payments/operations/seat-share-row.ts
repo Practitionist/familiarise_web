@@ -22,6 +22,7 @@ import {
 } from "@/lib/booking/class-series";
 import {
   holdForPersonsAnswer,
+  lockPaymentsTx,
   releasePaymentHolds,
 } from "@/lib/payments/payouts/payment-hold";
 import { rupees } from "./owed-refund-failure";
@@ -273,6 +274,10 @@ export async function recordSeatShareRowsTx(
   }[],
 ): Promise<void> {
   if (rows.length === 0) return;
+  await lockPaymentsTx(
+    tx,
+    rows.map((r) => r.row.paymentId),
+  );
   const seen = await tx.systemEvent.findMany({
     where: {
       correlationId: { in: rows.map((r) => seatShareRowKey(r.row.paymentId)) },

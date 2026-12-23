@@ -10,7 +10,10 @@ import type { Tx } from "@/lib/prisma";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
-import { releasePaymentHolds } from "@/lib/payments/payouts/payment-hold";
+import {
+  lockPaymentsTx,
+  releasePaymentHolds,
+} from "@/lib/payments/payouts/payment-hold";
 import { RefundValidationError } from "./refund";
 import {
   PARTIAL_CREDIT_CLOSED_PREFIX,
@@ -92,6 +95,8 @@ export async function closeCreditReturnWithoutCredit(
       "PLAN_STILL_LIVE",
     );
   }
+  // An item being queued on the seat commits first, so this close answers it with the rest.
+  if (!plan) await lockPaymentsTx(tx, [input.paymentId]);
   const stamped = plan
     ? await stampTranchesOnCancel(tx, {
         paymentId: input.paymentId,

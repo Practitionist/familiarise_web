@@ -190,6 +190,11 @@ export async function placeHoldPerEarning(
   if (holds.size === 0) return [];
   const ids = [...holds.keys()];
   const rail = railOf(db, side);
+  // Row lock first, as a release takes it, so a hold being released is never read as still active.
+  await rail.cas(
+    { ids, status: EarningStatus.HELD },
+    { status: EarningStatus.HELD },
+  );
   const already = await db.earningsHold.findMany({
     where: {
       ...rail.holdWhere(ids),

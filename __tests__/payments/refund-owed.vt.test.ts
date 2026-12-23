@@ -264,6 +264,8 @@ const mockDb = await vi.hoisted(async () => {
     },
     // No top-up was recorded behind another door's refund; the row-failure findings land here.
     systemEvent: memTable(mockFindings, "event"),
+    // The payment row lock.
+    $queryRaw: vi.fn(async () => []),
     // The batched stamp: one statement whose values are [ids, keys, owed, reasons].
     $executeRaw: vi.fn(async (sql: { values?: unknown[] }) => {
       // The row-failure claim's advisory lock is a bare template, with no values list.

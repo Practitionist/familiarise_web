@@ -69,6 +69,7 @@ import {
 } from "@/lib/backoffice/top-up-hold";
 import {
   holdForPersonsAnswer,
+  lockPaymentsTx,
   type PaymentHold,
 } from "@/lib/payments/payouts/payment-hold";
 import { purposeRecorded } from "./refund-purpose";
@@ -968,13 +969,6 @@ export async function releasedSeatSharesTx(
   // One unit, one obligation: what a seat's figure, sent or left to a person, includes of a held top-up is settled inside it.
   await settleTopUpsIntoSeatSharesTx(tx, settling);
   return shares;
-}
-
-/** Locks the payments' rows in one statement; the statement's ORDER BY takes the locks in id order. */
-async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
-  const ids = [...new Set(paymentIds)];
-  if (ids.length === 0) return;
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
 }
 
 /** What a released seat's share is read from, for one payment. */

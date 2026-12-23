@@ -1,9 +1,12 @@
 import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
 import { z } from "zod";
-import { refundMetadataSchema } from "@/schemas/refund-metadata";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
+import {
+  handRefundPaidSchema,
+  OWED_ALREADY_HELD_PREFIX,
+  topUpDoorKey,
+} from "@/lib/payments/operations/top-up-record";
 import {
   CLASS_END_UNRECORDED_PREFIX,
   namesKnownObligation,
@@ -408,11 +411,6 @@ export async function readUnsentSupportRefunds(now = new Date()) {
   }));
 }
 
-/** The part of a hand refund that settled an owed marker first (`settleOwedByHand`). */
-const settledOwedMetaSchema = refundMetadataSchema
-  .pick({ settledOwed: true })
-  .required();
-
 /** A part of a refund as the top-ups read it: for the one top-up held for `forKey`, or (null) for whichever is open. */
 type TopUpPart = { forKey: string | null; paise: number };
 
@@ -427,12 +425,14 @@ function isHoldingKey(key: string, heldKeys: ReadonlySet<string>): boolean {
 
 /**
  * What a refund paid toward top-ups: none of a holding refund, and none of a
- * hand refund's share that settled one. A class seat's figure settles what it
+ * hand refund's share that settled one; a hand refund that names the top-up it
+ * pays (`paysTopUps`) pays that one. A class seat's figure settles what it
  * includes of a top-up when it is sized, so on a class payment a refund that
  * names its obligation pays that one alone.
  */
 function topUpPartsOf(
   refund: {
+    paymentId: string;
     dedupeKey: string | null;
     amountPaise: number | bigint;
     metadata: unknown;
@@ -449,14 +449,20 @@ function topUpPartsOf(
   ) {
     return [{ forKey: owedKeyBase(refund.dedupeKey), paise }];
   }
-  const meta = settledOwedMetaSchema.safeParse(refund.metadata);
-  if (!meta.success) return [{ forKey: null, paise }];
-  const { key, settledPaise } = meta.data.settledOwed;
-  const rest = { forKey: null, paise: Math.max(0, paise - settledPaise) };
-  if (isHoldingKey(key, heldKeys)) return [rest];
-  return onClassSeat
-    ? [{ forKey: owedKeyBase(key), paise: settledPaise }, rest]
-    : [{ forKey: null, paise }];
+  const meta = handRefundPaidSchema.safeParse(refund.metadata);
+  const { settledOwed, paysTopUps = [] } = meta.success ? meta.data : {};
+  const named: TopUpPart[] = paysTopUps.flatMap(({ ref, paise: named }) => {
+    const forKey = topUpDoorKey(ref, refund.paymentId);
+    return forKey ? [{ forKey, paise: named }] : [];
+  });
+  const settled = settledOwed?.settledPaise ?? 0;
+  const holding = !!settledOwed && isHoldingKey(settledOwed.key, heldKeys);
+  if (settledOwed && onClassSeat && !holding) {
+    named.push({ forKey: owedKeyBase(settledOwed.key), paise: settled });
+  }
+  const spoken =
+    named.reduce((sum, part) => sum + part.paise, 0) + (holding ? settled : 0);
+  return [...named, { forKey: null, paise: Math.max(0, paise - spoken) }];
 }
 
 type OpenTopUp = {

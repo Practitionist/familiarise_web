@@ -392,7 +392,7 @@ export function RefundsNeedsAction({
           open
           onOpenChange={(o) => !o && setClosing(null)}
           title="No credit owed"
-          description="Nothing goes back to the payer. The expert's earnings held for this return are released on the usual hold."
+          description="This closes every open credit return on the payment, not only this row. Nothing goes back to the payer. The expert's earnings held for this return are released on the usual hold."
           confirmLabel="Close without credit"
           requireReason={{}}
           onConfirm={async ({ reason }) => {

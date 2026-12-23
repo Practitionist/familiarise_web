@@ -9,6 +9,7 @@ import type { PrismaLike, Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
   holdForPersonsAnswer,
+  lockPaymentsTx,
   releasePaymentHolds,
 } from "@/lib/payments/payouts/payment-hold";
 import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
@@ -38,6 +39,7 @@ export async function recordPartialCreditTx(
     occurrenceId?: string;
   },
 ): Promise<void> {
+  await lockPaymentsTx(tx, [context.paymentId]);
   await recordSystemEvent({
     db: tx,
     strict: true,

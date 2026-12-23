@@ -9,6 +9,7 @@ import {
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
 import {
+  lockPaymentsTx,
   releasePaymentHolds,
   type PaymentHold,
 } from "@/lib/payments/payouts/payment-hold";
@@ -312,9 +313,10 @@ export async function closeUnrecordedShareNothingOwed(
     reason: string;
   },
 ): Promise<{ paymentId: string; alreadyClosed: boolean }> {
+  await readUnrecordedShareRow(tx, input);
+  // A refund reservation or a new row under way on the payment commits first; the row is then read again.
+  await lockPaymentsTx(tx, [input.paymentId]);
   const row = await readUnrecordedShareRow(tx, input);
-  // A refund reservation under way on the payment commits first, and is then seen below.
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${row.paymentId}::uuid FOR UPDATE`;
   const answered = await answeredUnrecordedShares(tx, [row]);
   if (answered.has(row.id)) {
     const closed = await tx.systemEvent.findFirst({

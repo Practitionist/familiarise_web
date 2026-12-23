@@ -191,7 +191,12 @@ function world(occurrences: Row[], money: Money): Tx {
     class: memTable([{ id: "cls-1", retimeDeadlineAt: null, appointment }]),
     systemEvent: memTable([]),
     earningsHold: memTable([]),
-    referralCreditUsage: memTable([]),
+    referralCreditUsage: {
+      ...memTable([]),
+      aggregate: async () => ({ _sum: { amountPaise: null } }),
+    },
+    expertEarnings: memTable([]),
+    organizationEarnings: memTable([]),
     user: memTable([]),
   };
   Object.assign(prisma, db, {
