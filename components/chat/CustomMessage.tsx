@@ -54,6 +54,7 @@ import { SystemMessage } from "./SystemMessage";
 import { LEGACY_BOOKING_CONTEXT_USER_ID } from "@/lib/stream/system-users";
 import { BOOKING_TAG_FIELD } from "@/lib/stream/booking-tag";
 import { MessageBookingTag } from "./BookingTag";
+import { DELETED_MESSAGE_TEXT, isDeletedMessage } from "./utils/channelUtils";
 
 export const CustomMessage = () => {
   const { message, handleRetry } = useMessageContext();
@@ -139,8 +140,7 @@ export const CustomMessage = () => {
   const hasAttachments =
     !!message.attachments && message.attachments.length > 0;
 
-  // Check if message is deleted (deleted_at can be undefined when not deleted)
-  const isDeleted = Boolean(message.deleted_at);
+  const isDeleted = isDeletedMessage(message);
 
   // Check if this message is a reply to another message
   const hasQuotedMessage = !!message.quoted_message;
@@ -171,7 +171,7 @@ export const CustomMessage = () => {
         className={`flex items-end ${isMyMessage ? "justify-end" : "justify-start"} mb-4`}
       >
         <div className="italic text-muted-foreground text-sm px-3 py-2">
-          This message was deleted
+          {DELETED_MESSAGE_TEXT}
         </div>
       </div>
     );
@@ -481,7 +481,9 @@ export const CustomMessage = () => {
               <div
                 className={`text-xs truncate max-w-[250px] ${isMyMessage ? "text-primary-foreground/70" : "text-muted-foreground"}`}
               >
-                {message.quoted_message.text || "[Attachment]"}
+                {isDeletedMessage(message.quoted_message)
+                  ? DELETED_MESSAGE_TEXT
+                  : message.quoted_message.text || "[Attachment]"}
               </div>
             </div>
           )}

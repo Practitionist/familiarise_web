@@ -348,7 +348,7 @@ export default function RefundPolicyPage() {
               </h3>
               <ol>
                 <li>Log in to your Familiarise account</li>
-                <li>Navigate to "My Bookings" or "My Subscriptions"</li>
+                <li>Open "Appointments" in your dashboard</li>
                 <li>Select the booking you wish to cancel</li>
                 <li>Click "Request Cancellation" or "Request Refund"</li>
                 <li>
@@ -646,9 +646,7 @@ export default function RefundPolicyPage() {
               </h2>
               <p>You can track the status of your refund request by:</p>
               <ul>
-                <li>
-                  Checking the "My Bookings" section in your account dashboard
-                </li>
+                <li>Checking "Appointments" in your dashboard</li>
                 <li>Viewing refund status updates via email notifications</li>
                 <li>Contacting support for detailed status information</li>
               </ul>
