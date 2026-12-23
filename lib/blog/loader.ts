@@ -10,6 +10,7 @@ import {
   type MarkdownNode,
   type MarkdownSource,
 } from "../content/markdown";
+import { assignHeadingIds, type Heading } from "./headings";
 import { articleHeaderSchema, type ArticleHeader } from "./schema";
 import { diagramHash, diagramTitle, mermaidFences } from "./source";
 
@@ -19,6 +20,7 @@ export type Article = ArticleHeader &
   Pick<MarkdownSource, "slug" | "format" | "body"> & {
     /** Mermaid fence hash to the committed picture of it. */
     diagrams: Record<string, Diagram>;
+    headings: Heading[];
   };
 
 export type BlogDirs = { content: string; publicDir: string };
@@ -126,7 +128,8 @@ function loadArticle(source: MarkdownSource, publicDir: string): Article {
     diagrams[hash] = { src, alt, width: svgWidth(onDisk) };
   });
 
-  return { ...header, slug, format, body, diagrams };
+  const headings = assignHeadingIds(tree);
+  return { ...header, slug, format, body, diagrams, headings };
 }
 
 /** Every article, drafts included, newest first. Throws on the first invalid file. */
