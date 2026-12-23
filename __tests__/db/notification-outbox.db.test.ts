@@ -257,6 +257,7 @@ describe("email relay settles", () => {
     const { id } = await prisma.emailOutbox.create({
       data: {
         recipient: `${randomUUID()}@example.test`,
+        fromAddress: "Familiarise <notifications@mail.familiarise.test>",
         subject: "Race",
         htmlBody: "<p>hi</p>",
         emailType: "DB_TIER_TEST",
@@ -269,6 +270,9 @@ describe("email relay settles", () => {
     const store: FailedEmailStore = {
       user: prisma.user,
       emailSuppression: prisma.emailSuppression,
+      emailSendingStop: prisma.emailSendingStop,
+      $queryRaw: prisma.$queryRaw.bind(prisma),
+      $transaction: (fn) => prisma.$transaction(fn),
       emailOutbox: {
         findMany: (args) =>
           prisma.emailOutbox.findMany({

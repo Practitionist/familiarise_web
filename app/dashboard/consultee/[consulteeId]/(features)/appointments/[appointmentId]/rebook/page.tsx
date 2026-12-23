@@ -77,7 +77,7 @@ export default async function RebookAppointmentPage({
   const viewerZone = await getPersonalViewerZone("consultee", consulteeId);
 
   return (
-    <DashboardViewportFill className="gap-4">
+    <div className="flex flex-col gap-4">
       <div className="shrink-0">
         <PanelHeader
           description={`Choose a new time with ${remedy.expertName ?? "your expert"} in the next ${INCIDENT_REBOOK_HORIZON_DAYS} days. It is free: the payment you already made covers it.`}
@@ -100,6 +100,6 @@ export default async function RebookAppointmentPage({
         backHref={backHref}
         viewerZone={viewerZone.zone}
       />
-    </DashboardViewportFill>
+    </div>
   );
 }

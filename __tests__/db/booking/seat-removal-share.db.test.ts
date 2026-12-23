@@ -84,6 +84,19 @@ it("a recorded ₹1,000 hand settlement for session 3 counts once: ₹5,000 more
   expect(await refundedPaise(buyer.paymentId)).toBe(600_000);
 });
 
+it("a held session whose share already went back never pays for the others: ₹6,000 more, ₹7,000 in all", async () => {
+  const { host, cls, buyer } = await classUnderWay();
+  await handRefundRecordedAs(
+    buyer.paymentId,
+    `occ:${cls.occurrenceIds[1]}:pay:${buyer.paymentId}`,
+    100_000,
+  );
+
+  await remove(host, "class", cls.classId, buyer.userId);
+
+  expect(await refundedPaise(buyer.paymentId)).toBe(700_000);
+});
+
 it("₹2,000 that records no purpose: nothing is sent, one operator item, the seat is released and blocked", async () => {
   const { host, cls, buyer } = await classUnderWay();
   await refundOnRows({

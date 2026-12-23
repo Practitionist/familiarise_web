@@ -26,6 +26,7 @@ Never write "waitlist" for the newsletter. Never reintroduce `/api/waitlist/*`, 
 3. **Sign links with `signToken` only.** The key derives from `BETTER_AUTH_SECRET` (`lib/auth/link-signing.ts`). Bind a purpose per link, compare with `safeEquals`, and check `canSignLinks()` before any lookup so a signing outage is not a membership oracle. Never add a link secret.
 4. **Every email goes through `deliver()`; a campaign recipient goes through its two phases, `stage()` and `attempt()`, after `heldRecipientDomain()`.** Enforcer: `EMAIL_DELIVERY_MODE` guard in `lib/email/delivery-guard.ts`.
 5. **A broadcast request records, the email job sends.** `warmup` and `all` write one `Campaign` (one per subject and body) and a `CampaignRecipient` per member, unique per campaign, and return; `drain-email-outbox` rechecks consent at send time, stages one `EmailOutbox` row per recipient keyed by its id, and runs `campaignSendRefusal` again between the staging commit and the inline attempt, as the relay does before a retry. Never send from the request or loop over the list in a route. Enforcer: `recordCampaign` and `runCampaignTick` in `lib/newsletter/`.
+   A campaign follows the account-wide sending stop (`EmailSendingStop`, `lib/email/sending-stop.ts`) and has no quota rule of its own: it claims nobody while the stop's deadline is ahead or a relay that had time to spare left due transactional mail (`heldMailLeft`, `relayLeftDueMail`); mail left only because the relay's 8 s ran out does not hold it back, and a quota refusal of its own writes the stop with that row in one transaction (inside `attempt()`) and ends the run's sending. A quota never makes a recipient `FAILED` or `SKIPPED`; a send Resend may have delivered (accepted too long ago to resend, or refused as a different request under a used key) ends `UNCONFIRMED`, never `FAILED`, and nothing sends it again. Its failures reach Sentry once per job run through the run's report.
 6. **Announcements and the newsletter stay separate.** An item for both is written once and sent twice. Announcements get no email channel and need no marketing consent. Enforcer: bell policy (`bellAudience`, `lib/novu/policy.ts`).
 7. **The waitlist notifies everyone and reserves nothing.** The first to pay wins at the checkout seat gate (`lockEventCheckout` plus the Serializable recount). Do not add a claim window or a queue position without an owner decision.
 8. **Stage the notice inside the releasing transaction, finish it after the commit.** `stageSeatOpenedNotices(tx, appointmentId, now)` then `finishSeatOpenedNotices`. Pass a `now` captured outside any retry. Every status change is a compare-and-set `updateMany` with the prior status in `WHERE`.
@@ -58,6 +59,8 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 | Sweep for expiry and purge     | `scripts/appointments/expire-stale-requests.ts`                                                                                                                                                                            |
 
 ## Common tasks
+
+**Add or publish a blog article.** Files in `content/blog/`, no CMS or admin page; follow `docs/growth/06-blog-contributor-and-publishing-guide.md`.
 
 **Add a broadcast segment.**
 

@@ -22,11 +22,14 @@ const ICONS: Record<PrimaryAction["kind"], typeof Video> = {
 export function RowPrimaryAction({
   action,
   onView,
+  context,
   size = "sm",
 }: {
   action: PrimaryAction;
   /** Fallback for `view`-kind actions without their own handler (opens the row target). */
   onView?: () => void;
+  /** The booking it acts on, read after the label where several rows show the same button. */
+  context?: string;
   size?: "sm" | "default";
 }) {
   const Icon = ICONS[action.kind];
@@ -51,6 +54,7 @@ export function RowPrimaryAction({
         <Icon className="h-3.5 w-3.5 mr-1.5" />
       )}
       {action.label}
+      {context && <span className="sr-only"> {context}</span>}
     </>
   );
 

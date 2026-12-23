@@ -29,6 +29,7 @@ import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
 import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
 import {
+  assertEventPublished,
   BookingRuleError,
   assertExpertTakesDirectCheckout,
   assertExpertVerified,
@@ -274,6 +275,7 @@ export async function calculateAmountAndValidate(
         }
 
         assertPlanPurchasable(plan, "This webinar");
+        assertEventPublished(webinar.status, "This webinar");
 
         const consultantUserId = plan.expertProfile?.userId;
         const webinarCapacity = getWebinarCapacity({
@@ -341,6 +343,7 @@ export async function calculateAmountAndValidate(
         }
 
         assertPlanPurchasable(plan, "This class");
+        assertEventPublished(classInstance.status, "This class");
 
         const classConsultantUserId = plan.expertProfile?.userId;
         const classCapacity = getClassCapacity({

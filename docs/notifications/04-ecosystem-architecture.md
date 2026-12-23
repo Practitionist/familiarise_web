@@ -8,12 +8,12 @@
 
 ## Status Legend
 
-| Symbol      | Meaning                                                                               |
-| ----------- | ------------------------------------------------------------------------------------- |
-| **LIVE**    | Fully implemented and wired into business logic                                       |
-| **SYNCED**  | Code is the source; an operator command writes it to the vendor (`npm run novu:sync`) |
-| **STUB**    | Placeholder code, logs only, no real functionality                                    |
-| **MISSING** | Not implemented, not stubbed                                                          |
+| Symbol      | Meaning                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| **LIVE**    | Fully implemented and wired into business logic                                                        |
+| **SYNCED**  | Code is the source; the Novu Sync workflow writes it to the vendor (`.github/workflows/novu-sync.yml`) |
+| **STUB**    | Placeholder code, logs only, no real functionality                                                     |
+| **MISSING** | Not implemented, not stubbed                                                                           |
 
 ---
 
@@ -285,8 +285,14 @@ Send:
       a reason), then per recipient one transaction: QUEUED → STAGED and an
       EmailOutbox row whose id is the recipient's; attempt() sends it with
       Reply-To support, the footer and the RFC 8058 headers
-    → settled outbox rows are copied back (SENT / SKIPPED / FAILED); no
-      QUEUED or STAGED left → Campaign FINISHED
+    → EmailSendingStop deadline ahead, campaigns past their reserve line
+      (half of a quota window), or a relay with time to spare left due mail
+      → claim nobody (mail left because its 8 s ran out does not count);
+      a quota refusal writes the stop with that row and holds all queued
+      mail to its deadline, and ends the run's sending (recipients stay
+      STAGED / QUEUED)
+    → settled outbox rows are copied back (SENT / SKIPPED / UNCONFIRMED /
+      FAILED); no QUEUED or STAGED left → Campaign FINISHED
 
 Unsubscribe:
   User clicks link → GET /api/newsletter/unsubscribe?email=...&token=...
@@ -461,11 +467,11 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ### NEEDS AN OPERATOR STEP (code complete)
 
-| Component      | What's Needed                                                                                                                                                                                                                           |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Novu workflows | Not a dashboard task: `lib/novu/templates/` is the source of truth. Run `npm run novu:sync` then `npm run novu:check` per environment. Production runs at the release promotion (see [the checklist](./05-pre-production-checklist.md)) |
-| Resend domains | Add `mail.familiarisenow.com` and `news.familiarisenow.com` in the Resend dashboard, then add the DKIM/return-path/SPF/DMARC records the dashboard returns in Netlify DNS (region: Tokyo, `ap-northeast-1`)                             |
-| Job fleet      | The relays run on the Netlify ticker (`netlify/functions/cron-tick.mts`). Production is paused pre-launch through `ops:active_cron_platform`; resume from the go-live checklist                                                         |
+| Component      | What's Needed                                                                                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Novu workflows | Not a dashboard task: `lib/novu/templates/` is the source of truth. The Novu Sync workflow writes and checks each environment ([07-template-sync.md](./07-template-sync.md)). Production runs at the release promotion (see [the checklist](./05-pre-production-checklist.md)) |
+| Resend domains | Add `mail.familiarisenow.com` and `news.familiarisenow.com` in the Resend dashboard, then add the DKIM/return-path/SPF/DMARC records the dashboard returns in Netlify DNS (region: Tokyo, `ap-northeast-1`)                                                                    |
+| Job fleet      | The relays run on the Netlify ticker (`netlify/functions/cron-tick.mts`). Production is paused pre-launch through `ops:active_cron_platform`; resume from the go-live checklist                                                                                                |
 
 ### MISSING (no code, no stub)
 

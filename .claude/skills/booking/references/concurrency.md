@@ -152,7 +152,9 @@ writer and fails on one that takes the batch without the call. A 1:1 writer
 passes the learner too (`learnerTimes`, keys `learner-time:<userId>:<atom>`,
 Postgres only), so one learner cannot be booked twice at one time by two 1:1
 writers; a webinar or class seat passes none, because seats may clash by
-design. Order inside a
+design. The one exception to "first statement" is the legacy capture fallback
+(`createAppointmentFromWebhook`): it locks inside the capture transaction,
+before it writes the 1:1, and a held atom is captured, not booked, refunded. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
 allocation lock, the per-plan tranche lock, the request and trial doors'
 per-expert `lockRequestCapInTx`), then row locks, then
@@ -298,6 +300,17 @@ illegal write. The allowed-from set is baked into the UPDATE's WHERE clause, so
 a losing writer matches zero rows and throws `IllegalTransitionError` (409,
 `ILLEGAL_TRANSITION`). Never swallow a zero-row result. See the booking doctrine in `../SKILL.md`
 rule 1 for the helpers and the maps.
+
+### Mail rows have one lock order
+
+Booking writes commit mail rows, and a refused send or an erasure then updates
+many of them at once. Every transaction that writes more than one mail row takes
+them in this order: the account row (`EmailSendingStop`), then `EmailOutbox` rows
+in id order, then `EmailBatchOutbox` rows in id order. `lib/email/queue-lock.ts`
+holds the locking statements. A refusal's own transaction takes only the account
+row and the refused row; the hold behind it and the release of held mail pass
+over a row another writer holds (`SKIP LOCKED`); the erasure's mail scrub waits
+for the person's rows.
 
 ## 7. Constraints Prisma cannot express live in SQL sidecars
 

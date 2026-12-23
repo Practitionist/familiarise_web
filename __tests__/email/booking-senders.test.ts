@@ -16,6 +16,7 @@ const mockLoadEmailRecipients = jest.fn();
 
 jest.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
   stage: (...args: unknown[]) => mockStage(...args),
   ...jest
     .requireActual("../fixtures/bulk-staging")
@@ -86,7 +87,10 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
       subject: "Your session on Tue, 15 Sep 2026 at 4:30 PM IST was cancelled",
     }),
     "APPOINTMENT_CANCELLED",
-    { entityRef: "appointment:apt_1", budgetMs: 5_000 },
+    expect.objectContaining({
+      entityRef: "appointment:apt_1",
+      budgetMs: 5_000,
+    }),
   );
 });
 

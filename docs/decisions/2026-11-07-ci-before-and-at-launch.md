@@ -1,9 +1,9 @@
 # ADR: CI before and at launch
 
-- **Status**: Superseded by [CI in parallel jobs on free public runners](2026-12-22-ci-parallel-on-free-public-runners.md). The launch billing steps apply again only if the repository becomes private.
+- **Status**: Superseded by [CI in parallel jobs on free public runners](2026-12-22-ci-parallel-on-free-public-runners.md). The launch billing steps apply again only if the repository becomes private. The Release Checks, Knip and race condition workflows named below have since been removed.
 - **Date**: 2026-11-07
 - **Author**: Platform engineering
-- **Related**: [CI on GitHub-hosted runners with cuts](2026-10-31-ci-on-github-hosted-with-cuts.md), the workflows `.github/workflows/release-checks.yml` and `.github/workflows/ci.yaml`, [GitHub Actions billing reference](../../.claude/skills/billing-guardrails/references/github-actions.md)
+- **Related**: [CI on GitHub-hosted runners with cuts](2026-10-31-ci-on-github-hosted-with-cuts.md), the workflow `.github/workflows/ci.yaml`, [GitHub Actions billing reference](../../.claude/skills/billing-guardrails/references/github-actions.md)
 
 ## Context
 

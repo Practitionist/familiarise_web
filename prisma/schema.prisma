@@ -2895,6 +2895,7 @@ enum LedgerAccountKind {
   WALLET // an org's prepaid balance (a liability we owe the org)
   PLATFORM_FEE // platform revenue
   PLATFORM_PROMO // contra-revenue: platform-funded grants/comps + referral credits
+  PLATFORM_GOODWILL // contra-revenue: refunds support gave as goodwill, less what later covered money owed
   REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
   DISCOUNT // contra-revenue: discount given to the buyer (#771 AF-3 booking posting)
   EXPERT_PAYABLE // owed to a consultant
@@ -4702,6 +4703,8 @@ enum CampaignRecipientStatus {
   SENT
   SKIPPED
   FAILED
+  /// The provider may have delivered it: too long ago to resend, or refused under a used key. Never resent; staff review it.
+  UNCONFIRMED
 }
 
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window
@@ -4810,6 +4813,12 @@ model Appointment {
 
   trial Trial?
 
+  /// The class or mentorship an EXTRA_SESSION belongs to; null on every other booking
+  /// (`appointment_parent_matches_type`). Restrict: a booking with extras is never hard-deleted.
+  extraOf              Appointment?  @relation("ExtraSessions", fields: [extraOfAppointmentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  extraOfAppointmentId String?       @db.Uuid
+  extras               Appointment[] @relation("ExtraSessions")
+
   payments          Payment[]
   documents         AppointmentDocument[]
   // #appt-support — per-appointment support conversations + private CSAT.
@@ -4870,6 +4879,7 @@ model Appointment {
   // #1499 — the org policy editor asks "how many bookings cite this version" and the
   // SetNull on teardown scans by policy id.
   @@index([cancellationPolicyId])
+  @@index([extraOfAppointmentId])
 }
 
 /// #1319 A9 / #1554 — the ONLY participant list: role, per-seat status, and which
@@ -5030,6 +5040,8 @@ enum AppointmentsType {
   WEBINAR
   CLASS
   TRIAL
+  /// A free session its host adds to a sold class or mentorship; never part of what was sold.
+  EXTRA_SESSION
 }
 
 /// #1499 — the refund policy that governed a booking, as typed versioned rows.
@@ -6168,6 +6180,8 @@ model Payment {
   refundOwedReason            String?
   refundOwedAt                DateTime?                    @db.Timestamptz(3)
   refundOwedAttempts          Int                          @default(0)
+  // Goodwill that later stood in for money a close owed and could no longer send; the shares are reversed for it.
+  goodwillCoveredPaise        BigInt                       @default(0)
   // The sweep's next drive after a failed one (backoff); null = due now.
   refundOwedNextAt            DateTime? @db.Timestamptz(3)
   // HMACs of the payer's UPI address and phone from the capture webhook; never the raw values.
@@ -6683,6 +6697,8 @@ enum EarningReversalCause {
   REFUND
   CREDIT_RETURN
   CHARGEBACK
+  /// A close whose refund goodwill had already used up; it names no refund and no dispute.
+  GOODWILL_COVERED
 }
 
 /// One reason an earning is frozen. An earning is HELD iff it has an active
@@ -8452,6 +8468,10 @@ model EmailOutbox {
   deliveryCategory NotificationCategory?
   /// Set once, immediately before the first provider call; anchors the idempotency window.
   firstAttemptAt   DateTime?             @db.Timestamptz(3)
+  /// The headers sent to Resend, replayed as stored; cleared with the bodies.
+  headers          Json?
+  /// The Resend tags sent with the message, replayed as stored.
+  tags             Json?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -8565,6 +8585,59 @@ enum EmailSuppressionReason {
   HARD_BOUNCE
   COMPLAINT
   MANUAL
+}
+
+/// The provider account's sending state, one row per account: the refusal that stops every send
+/// until `until` (null while sending runs), and the quota used and limit per window, which hold
+/// lower mail tiers early. Past `until`, one sender sets `trialUntil` to claim the trial send.
+model EmailSendingStop {
+  provider              String                  @id
+  reason                EmailSendingStopReason?
+  refusal               String?                 @db.Text
+  refusedAt             DateTime?               @db.Timestamptz(3)
+  until                 DateTime?               @db.Timestamptz(3)
+  /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
+  trialUntil            DateTime?               @db.Timestamptz(3)
+  /// The other stop: usage reached the limit in force. Its own deadline, beside the refusal's in `until`; a reading or a limit with room lifts it alone.
+  limitReason           EmailSendingStopReason?
+  limitUntil            DateTime?               @db.Timestamptz(3)
+  /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
+  alertedAt             DateTime?               @db.Timestamptz(3)
+  /// The Resend quota per window: within a window only a usage read lowers used; the limit is the one in force, and a null limit holds nothing.
+  dailyUsed             Int?
+  dailyLimit            Int?
+  dailyResetsAt         DateTime?               @db.Timestamptz(3)
+  monthlyUsed           Int?
+  monthlyLimit          Int?
+  monthlyResetsAt       DateTime?               @db.Timestamptz(3)
+  /// When the month's count was last recorded, or one message last claimed the right to ask while its reset is unknown (one an hour).
+  monthlyCheckedAt      DateTime?               @db.Timestamptz(3)
+  /// The limits Resend's usage read gave; in force while that read is under 24 hours old.
+  dailyReadLimit        Int?
+  monthlyReadLimit      Int?
+  /// The limits an admin set on System health; in force when no current read gives them.
+  dailyPlanLimit        Int?
+  monthlyPlanLimit      Int?
+  /// Whether the limits in force are the read's (else the admin's).
+  limitsFromRead        Boolean                 @default(false)
+  /// When an admin last set the plan limits, and the audit row that names who.
+  planLimitSetAt        DateTime?               @db.Timestamptz(3)
+  planLimitOpsActionId  String?                 @db.Uuid
+  /// The last successful usage read.
+  usageReadAt           DateTime?               @db.Timestamptz(3)
+  /// The window (its reset instant) whose first reserve line was already announced.
+  dailyLineAlertedFor   DateTime?               @db.Timestamptz(3)
+  monthlyLineAlertedFor DateTime?               @db.Timestamptz(3)
+  /// Set by the write that crossed a window's first reserve line.
+  reserveAlertedAt      DateTime?               @db.Timestamptz(3)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                @updatedAt @db.Timestamptz(3)
+}
+
+enum EmailSendingStopReason {
+  DAILY_QUOTA
+  MONTHLY_QUOTA
+  RATE_LIMIT
 }
 
 /// WebAuthn credentials (@better-auth/passkey). Operators only for now: a

@@ -169,17 +169,17 @@ Never 5:00 pm or 7:00 pm for H3.
 
 **Probe further:** does any surface compute the end as start wall clock + 90 min ("3:00 am", false) instead of the instant? A range across the change with no zone names is a **BUG** (P2).
 
-## TZ-28 — A nonexistent local time in the class editor and the pattern scheduler
+## TZ-28 — A nonexistent local time in the webinar editor and the pattern scheduler
 
-**Why it matters:** a time inside the spring-forward gap has no instant. The class editor's **First session** is the host's time picker (CL-02), which lists instants, so it should never offer one.
+**Why it matters:** a time inside the spring-forward gap has no instant. The webinar editor's **Scheduled for** is the host's time picker, which lists instants, so it should never offer one.
 
 **Steps:**
 
-1. As H3, with the browser emulated in America/New_York, new class `qa-TZ-28`: 1/week, 1 month, 60 min. In **First session**, open Sun 2027-03-14 with **Show times outside my hours** on and read the starts around 2:00 am; pick 3:00 am. Save as draft or publish.
+1. As H3, with the browser emulated in America/New_York, new webinar `qa-TZ-28`, 60 min. In **Scheduled for**, open Sun 2027-03-14 with **Show times outside my hours** on and read the starts around 2:00 am; pick 3:00 am. Save as draft or publish.
 2. Read what the form shows after save and what the DB holds.
 3. Open the pattern scheduler (Manage timings → weekly pattern) for an unscheduled H3 class; add a row Sunday 02:30, first day 2027-03-07, 4 sessions. Read the preview.
 
-**Expect:** a defined rule, applied the same way in both doors and said to the host. Step 1: the picker lists 1:30 am then 3:00 am, with no 2:00 or 2:30 am; the saved first session is `2027-03-14T07:00:00Z`. The ADR rule for weekly rows is "skip, never shift"; record what the pattern scheduler does with 2:30 am.
+**Expect:** a defined rule, applied the same way in both doors and said to the host. Step 1: the picker lists 1:30 am then 3:00 am, with no 2:00 or 2:30 am; the saved session is `2027-03-14T07:00:00Z`. The ADR rule for weekly rows is "skip, never shift"; record what the pattern scheduler does with 2:30 am.
 
 **Probe further:** pattern preview for 14 March: skipped (and the series extended to keep N), shifted to 3:30 am, or listed as 2:30 am with a 07:30Z instant? Any session shown as "2:30 am" on 14 March is **FALSE-INFO** (that time doesn't exist). No warning at all is **MISSED-OPPORTUNITY**.
 

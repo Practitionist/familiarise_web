@@ -19,6 +19,9 @@
  * tentative-birth assertion below became an assertion that nothing is born.
  */
 
+jest.mock("@/lib/booking/allocation/host-time-locks", () => ({
+  lockHostTimeInTx: jest.fn(async () => undefined),
+}));
 const withSerializableRetry = jest.fn(async (fn: () => unknown) => fn());
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 jest.mock("@/lib/booking/event-waitlist", () => ({
@@ -86,6 +89,12 @@ const txStub = {
     // reads an empty run.
     findMany: occurrenceFindMany,
   },
+  consultationPlan: {
+    findUnique: jest.fn().mockResolvedValue({
+      expertProfileId: "expert-1",
+      expertProfile: { userId: "consultant-1" },
+    }),
+  },
   // The capture recheck reads whether the payer is an expert too.
   expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   // A gateway capture's own card leg: the seat is the buyer's, not an org's.
@@ -133,7 +142,10 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(txStub),
-    payment: { update: jest.fn().mockResolvedValue({}) },
+    payment: {
+      update: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue(undefined),
+    },
     appointment: { findUnique: jest.fn().mockResolvedValue(null) },
     // B4 pre-check reads these on the BASE client before the mutex.
     class: {
@@ -207,7 +219,13 @@ import {
   handlePaymentSuccess,
   RecoveryAlreadyDoneError,
 } from "../../lib/payments/webhooks/handlers";
+import { LegacyHostTimeHeldError } from "../../lib/payments/webhooks/legacy-appointment-creation";
+import { lockHostTimeInTx } from "../../lib/booking/allocation/host-time-locks";
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
+
+import prisma from "../../lib/prisma";
+
+const timeLock = lockHostTimeInTx as jest.Mock;
 
 const VALID_METADATA = {
   appointmentType: "CLASS",
@@ -577,5 +595,43 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     expect(outcome).toBeNull();
     expect(paymentUpdateMany).not.toHaveBeenCalled();
     expect(participantCreateMany).not.toHaveBeenCalled();
+  });
+});
+
+// A 1:1 created from the notes takes checkout's time locks; a time another booking is writing is a clash.
+describe("a legacy 1:1 capture at a time another booking is writing", () => {
+  it("keeps the captured payment, books nothing and refunds it", async () => {
+    const CONSULTATION = {
+      appointmentType: "CONSULTATION",
+      userId: "user-1",
+      planId: "plan-1",
+      startsAt: "2026-12-24T10:00:00.000Z",
+      endsAt: "2026-12-24T11:00:00.000Z",
+    };
+    (validateWebhookMetadata as jest.Mock).mockReturnValue(CONSULTATION);
+    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
+      id: "pay1",
+      paymentStatus: "PENDING",
+      amountPaise: 10000,
+    });
+    timeLock.mockRejectedValueOnce(
+      new LegacyHostTimeHeldError(new Date(CONSULTATION.startsAt)),
+    );
+
+    expect(
+      await handlePaymentSuccess("order1", CONSULTATION, 10000),
+    ).toBeNull();
+
+    expect(appointmentCreate).not.toHaveBeenCalled();
+    expect(paymentUpdateMany).toHaveBeenLastCalledWith({
+      where: { id: "pay1", paymentStatus: "PENDING" },
+      data: expect.objectContaining({
+        paymentStatus: "SUCCEEDED",
+        description: expect.stringMatching(/^Auto-refund pending: /),
+      }),
+    });
+    expect(refundPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentId: "pay1", initiatedByUserId: null }),
+    );
   });
 });

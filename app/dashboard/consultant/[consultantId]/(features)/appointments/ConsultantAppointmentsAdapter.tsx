@@ -2,11 +2,15 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import type {
-  AppointmentActionAdapter,
-  OverflowItem,
-  PrimaryAction,
+import { isGroupKind } from "@/lib/appointments/kind-capabilities";
+import {
+  destructiveLast,
+  SERIES_MOVE_KEY,
+  type AppointmentActionAdapter,
+  type OverflowItem,
+  type PrimaryAction,
 } from "@/lib/appointments/adapter";
+import { classSeriesMovable } from "@/lib/appointments/class-series-move";
 import {
   allowsManageTimings,
   CONSULTANT_JOIN_WINDOW_MS,
@@ -388,15 +392,16 @@ export function useConsultantAppointmentsAdapter(
   };
 
   const primaryAction = (vm: AppointmentVM): PrimaryAction => {
-    if (
-      vm.needsActionReason === "UNSCHEDULED" &&
-      canManageBookingLifecycle(vm, consultantId)
-    ) {
+    // A webinar or class with no session, whether or not it has a booking row yet.
+    const noTimesYet =
+      vm.needsActionReason === "UNSCHEDULED" ||
+      (isGroupKind(vm.kind) && vm.needsActionReason === "AWAITING_SCHEDULING");
+    if (noTimesYet && canManageBookingLifecycle(vm, consultantId)) {
       const href = timingsHref(vm);
       if (href) {
         return {
           kind: "schedule",
-          label: "Set schedule",
+          label: "Set times",
           href,
         };
       }
@@ -427,10 +432,15 @@ export function useConsultantAppointmentsAdapter(
 
     const timingsTarget =
       lifecycleOk && canOfferTimings(vm, timingsOk) ? timingsHref(vm) : null;
+    // A partly scheduled class says what is left to plan.
+    const remaining =
+      vm.kind === "CLASS" && vm.group?.scheduled
+        ? vm.group.total - vm.group.scheduled
+        : 0;
     if (timingsTarget) {
       items.push({
         key: "timings",
-        label: "Timings",
+        label: remaining > 0 ? `Plan remaining ${remaining}` : "Timings",
         href: timingsTarget,
         onClick: () => router.push(timingsTarget),
       });
@@ -528,6 +538,22 @@ export function useConsultantAppointmentsAdapter(
         onClick: () => openDialog(vm, "retime"),
       });
     }
+    // The move itself is on the class's own page.
+    if (
+      vm.appointmentId &&
+      lifecycleOk &&
+      !inactive &&
+      !opsHref &&
+      classSeriesMovable(vm, rawOccurrences, now)
+    ) {
+      const seriesHref = `/dashboard/consultant/${consultantId}/appointments/${vm.appointmentId}`;
+      items.push({
+        key: SERIES_MOVE_KEY,
+        label: "Move upcoming sessions",
+        href: seriesHref,
+        onClick: () => router.push(seriesHref),
+      });
+    }
     if (opsHref && (mayReschedule || mayCancel)) {
       items.push({
         key: "ops-hint",
@@ -570,7 +596,7 @@ export function useConsultantAppointmentsAdapter(
         onClick: () => void joinVm(vm, true),
       });
     }
-    return items;
+    return destructiveLast(items);
   };
 
   const renderDialogs = () => (
@@ -614,6 +640,7 @@ export function useConsultantAppointmentsAdapter(
             consultantId={consultantId}
             sessionMinutes={sessionMinutesOf(activeVm)}
             webinarId={activeVm.raw.appointment?.webinarId ?? undefined}
+            appointmentId={activeVm.appointmentId ?? undefined}
             isLoading={actions.isLoading}
           />
         </>

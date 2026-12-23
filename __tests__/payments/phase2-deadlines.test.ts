@@ -17,6 +17,9 @@
  */
 
 const withSerializableRetry = jest.fn(async (fn: () => unknown) => fn());
+jest.mock("../../lib/booking/allocation/host-time-locks", () => ({
+  lockHostTimeInTx: jest.fn(async () => undefined),
+}));
 jest.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => withSerializableRetry(fn),
@@ -43,6 +46,12 @@ const webhookTx = {
     update: jest.fn(),
     updateMany: jest.fn(),
     count: jest.fn().mockResolvedValue(1),
+  },
+  consultationPlan: {
+    findUnique: jest.fn(async () => ({
+      expertProfileId: "consultant-profile-1",
+      expertProfile: { userId: "consultant-user-1" },
+    })),
   },
   consultation: {
     create: consultationCreate,

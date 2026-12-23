@@ -143,10 +143,9 @@ forbids running them against production or the dev project.
 Scenarios that find no reachable server skip rather than fail, so check for SKIP
 lines before believing green.
 
-The race workflow `.github/workflows/race-condition-tests.yml` triggers only on
-`push` to `prod` and on `workflow_dispatch`. **It has no `pull_request` trigger**,
-so it will not run on your PR — dispatch it manually if you want its verdict
-before merge.
+**No workflow runs this harness**, so it gives no verdict on your PR unless you
+run it. The in-process categories need no server or database:
+`NODE_ENV=test npm run test:race -- sequential --category=10-interval-lock-semantics`.
 
 ## 7. Never write to a hosted database to prove a test
 

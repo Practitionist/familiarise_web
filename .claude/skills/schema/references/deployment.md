@@ -121,12 +121,12 @@ that is certain to be refused. Read that range from the last commit a run
 migrated, not from the previous push, so a contract whose own run was cancelled
 in the queue is still caught. Two GitHub
 Actions details shape this. A run waiting for approval holds its concurrency
-group, and while it waits only the newest of the runs queued behind it is kept,
-so several merges cost two approvals at most and the last run applies what the
-cancelled ones would have; each run checks out its own commit. And a path filter
-reads at most the first 300 changed files of a push, so a very large release can
-fail to start the run; the build check that refuses a schema-behind build is the
-backstop, and a hand-started run fills the gap.
+group, and by default only the newest of the runs queued behind it is kept
+(`queue: max` keeps them all); each run checks out its own commit. And a path
+filter reads only a large diff's first files, so a very large release can fail
+to start the run: trigger on every push and let a job without the environment
+decide whether a migration is pending. The build check that refuses a
+schema-behind build is the backstop, and a hand-started run fills any gap.
 
 ## Pooled and direct connections
 

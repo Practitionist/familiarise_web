@@ -8,14 +8,20 @@ import { formatInViewerZone, repeatsClock, zoneLabel } from "./viewer-zone";
 import { gridClock } from "./display";
 
 export interface TimeRangeOpts {
-  /** "1:30 AM" on pages, "1:30 am" (the display locale) on the grids and pickers. */
-  clock?: "page" | "grid";
+  /** "1:30 AM" on pages, "1:30 am" (the display locale) on grids, "01:30" as the hours editor types it. */
+  clock?: "page" | "grid" | "editor";
   /** Names the zone once even when no time is ambiguous. */
   named?: boolean;
 }
 
 const pageClock = (at: Date, zone: string) =>
   formatInViewerZone(at, zone, "h:mm a");
+
+const CLOCKS = {
+  page: pageClock,
+  grid: gridClock,
+  editor: (at: Date, zone: string) => formatInViewerZone(at, zone, "HH:mm"),
+};
 
 /** Both halves in full, for a line that tones the end down. */
 export function timeRangeParts(
@@ -24,7 +30,7 @@ export function timeRangeParts(
   zone: string,
   { clock = "page", named = false }: TimeRangeOpts = {},
 ): { from: string; to: string } {
-  const read = clock === "grid" ? gridClock : pageClock;
+  const read = CLOCKS[clock];
   const at = (date: Date, pattern: string) =>
     formatInViewerZone(date, zone, pattern);
   const ambiguous =

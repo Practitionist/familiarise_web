@@ -237,17 +237,27 @@ export function classPriceChangedMessage(
 
 /**
  * The sessions a seat was sold, for the checkout row and the invoice line:
- * "Sessions 2–8 of 8" for a run, "5 sessions from session 3 of 8" otherwise.
+ * "Sessions 2–8 of 8" for a run, "Sessions 2, 4 and 6–8 of 8" for any other set.
  */
-export function sessionsBoughtLabel(ordinals: readonly number[], N: number) {
-  const sorted = [...ordinals].sort((a, b) => a - b);
-  const first = sorted[0];
-  const last = sorted[sorted.length - 1];
-  if (first === undefined || last === undefined) return `${N} sessions`;
-  if (last - first + 1 !== sorted.length) {
-    return `${sorted.length} sessions from session ${first} of ${N}`;
+export function sessionsBoughtLabel(
+  ordinals: readonly number[],
+  N: number,
+): string {
+  const numbers = sessionNumberSet(ordinals);
+  if (numbers.length === 0) return `${N} sessions`;
+  const runs: number[][] = [];
+  for (const n of numbers) {
+    const run = runs.at(-1);
+    if (run?.at(-1) === n - 1) run.push(n);
+    else runs.push([n]);
   }
-  return first === last
-    ? `Session ${first} of ${N}`
-    : `Sessions ${first}–${last} of ${N}`;
+  // Two in a row read as two numbers inside a longer list: "3, 4 and 6–8".
+  const parts = runs.flatMap((run) =>
+    run.length > 2 || (run.length === 2 && runs.length === 1)
+      ? [`${run[0]}–${run.at(-1)}`]
+      : run.map(String),
+  );
+  const last = parts.pop();
+  const list = parts.length > 0 ? `${parts.join(", ")} and ${last}` : last;
+  return `${numbers.length === 1 ? "Session" : "Sessions"} ${list} of ${N}`;
 }

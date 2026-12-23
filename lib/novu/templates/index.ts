@@ -27,7 +27,12 @@ export type {
   PreferenceCategory,
   WorkflowTemplate,
 } from "./types";
-export { EVENT_FAMILY, FAMILIES, familyOf } from "./families";
+export {
+  EVENT_FAMILY,
+  FAMILIES,
+  RETIRED_FAMILY_IDS,
+  familyOf,
+} from "./families";
 export type { Family, FamilyId } from "./families";
 
 export const NOVU_WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [

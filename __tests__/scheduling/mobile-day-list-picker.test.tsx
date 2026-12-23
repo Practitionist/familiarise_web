@@ -172,10 +172,11 @@ const times = () =>
     .map((button) => button.textContent);
 
 describe("MobileDayListPicker", () => {
-  it("is its own scroll area, so the host's footer sits below the list instead of over it", async () => {
+  it("has no scroll area of its own: the page scrolls, under the host's pinned footer", async () => {
     await mount();
     const root = screen.getByTestId("mobile-day-list");
-    expect(root).toHaveClass("min-h-0", "overflow-y-auto");
+    expect(root).not.toHaveClass("overflow-y-auto");
+    expect(root).not.toHaveClass("min-h-0");
   });
 
   it("reads the grid for the consultee in the display zone and lists 14 days", async () => {

@@ -196,6 +196,8 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/appointments/*/reschedule",
   "/api/appointments/*/retime",
   "/api/appointments/*/retime-series",
+  "/api/appointments/*/move-sessions",
+  "/api/appointments/*/extra-sessions",
   "/api/appointments/*/documents",
   "/api/appointments/*/feedback",
   "/api/bookings/consultations",

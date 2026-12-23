@@ -3,15 +3,22 @@ import {
   Resend,
   type CreateEmailRequestOptions,
   type CreateEmailResponse,
+  type Tag,
 } from "resend";
 import type { EmailSuppressionReason, Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
+import { jobEnvironment } from "@/lib/cron/run-outcome";
 import { EMAIL_BUDGET_MS, supportEmail } from "./config";
 import {
   REDACTED_CREDENTIAL_BODY,
   carriesCredential,
+  classifyResendError,
+  isDefiniteRefusal,
+  isStopClass,
   resendErrorText,
-  terminalSendReason,
+  terminalReason,
+  type ResendErrorClass,
+  type StopClass,
 } from "./classify";
 import {
   deliveryColumns,
@@ -20,8 +27,34 @@ import {
   type EmailDeliveryPolicy,
 } from "./delivery-policy";
 import { idempotencyKeyFor } from "./idempotency";
-import { RENDER_FAILED } from "./replay-policy";
-import { stampFirstAttempt, UNSETTLED } from "@/lib/retry/provider-window";
+import { IDEMPOTENCY_MISMATCH, RENDER_FAILED } from "./replay-policy";
+import {
+  createRunReport,
+  type RunReport,
+  type SendFailure,
+  type SendFailureKind,
+} from "./send-report";
+import {
+  EmailSendingStoppedError,
+  confirmDispatch,
+  passCredentialGate,
+  passSendingGate,
+  releaseTrial,
+  retryAfterMs,
+  stopDeadline,
+  stoppedError,
+  stopSending,
+  type SendingGate,
+  type SendingStop,
+} from "./sending-stop";
+import { mailTier, type MailTier, type TierHold } from "./mail-tier";
+import {
+  EmailReservedError,
+  noteSendQuota,
+  reservedError,
+  reserveReleaseAt,
+} from "./sending-quota";
+import { UNSETTLED } from "@/lib/retry/provider-window";
 import { EmailRecipientCappedError, overRecipientCap } from "./recipient-cap";
 import {
   EmailSuppressedError,
@@ -37,9 +70,10 @@ import {
   logHeld,
   recipientsOf,
 } from "./delivery-guard";
+import { wireRequestOf, type WireRequest } from "./wire-request";
 
-// #474 — the already-RENDERED message a sender handed to Resend. We persist
-// THIS verbatim (not the sender args) so retry is a re-send, not a re-render.
+// The rendered message a sender hands over; its row keeps it, so a retry
+// re-sends rather than re-renders.
 export interface RenderedEmail {
   from: string;
   to: string;
@@ -47,9 +81,9 @@ export interface RenderedEmail {
   html: string;
   text?: string;
   replyTo?: string;
-  // #1653 — List-Unsubscribe and friends. Sent inline only: the row does not
-  // persist them, so the relay's resend of a staged row carries none.
+  /** Sent with the message and stored on its row, so every resend carries them. */
   headers?: Record<string, string>;
+  tags?: Tag[];
   /** Stored on the row and rechecked before every send; never sent to Resend. */
   deliveryPolicy?: EmailDeliveryPolicy;
 }
@@ -61,6 +95,8 @@ export type DeliverResult =
       staged: boolean;
       stagedRow?: StagedEmail;
       stagedEmail?: StagedEmail;
+      /** The row could not be written (the message went send-first); the caller reports it once. */
+      stageFailed?: string;
     }
   | {
       success: false;
@@ -68,6 +104,9 @@ export type DeliverResult =
       staged?: boolean;
       stagedRow?: StagedEmail;
       stagedEmail?: StagedEmail;
+      /** Set when a send was tried and failed; a refusal before the send has none. */
+      failure?: SendFailure;
+      stageFailed?: string;
     };
 
 export interface StagedEmail {
@@ -84,6 +123,8 @@ export interface StageOptions {
   entityRef?: string;
   /** The row id, when one row per source row is the dedupe (a campaign recipient's id). */
   id?: string;
+  /** The caller reports a failed write once for its call or run, so this one does not. */
+  quiet?: true;
 }
 
 export interface DeliverOptions {
@@ -92,10 +133,12 @@ export interface DeliverOptions {
   budgetMs?: number;
   /** Persist to outbox (`stage`) and return immediately so `attempt()` runs post-response. */
   deferAttempt?: boolean;
+  /** The caller's one report, which a quota line this send crosses joins. */
+  report?: Pick<RunReport, "add">;
 }
 
-// #1298 — thrown INSIDE deliver's try so a missing key dead-letters the
-// message instead of silently returning; the row replays once the key exists.
+// A send with no key fails loudly instead of returning silently; the row
+// stays PENDING and replays once the key exists.
 export class EmailNotConfiguredError extends Error {
   constructor(message = "RESEND_API_KEY is not configured") {
     super(message);
@@ -123,11 +166,29 @@ export function getResendClient(): Resend | null {
   return resendClient;
 }
 
-// Customers reply to a real mailbox unless the sender chose its own (the
-// contact inquiry keeps the visitor's address). Idempotent, so stage and
-// attempt derive the same row and the same key from the same message.
-function withReplyTo(message: RenderedEmail): RenderedEmail {
-  return { ...message, replyTo: message.replyTo ?? supportEmail() };
+const ENVIRONMENT_TAG = "environment";
+
+/** Which deployment made the mail, in the letters, digits, `_` and `-` Resend takes in a tag. */
+function environmentTag(): Tag {
+  const value = jobEnvironment().replace(/[^A-Za-z0-9_-]/g, "-");
+  return { name: ENVIRONMENT_TAG, value: value || "unknown" };
+}
+
+// Customers reply to a real mailbox unless the sender chose its own, and every message names its
+// environment. Idempotent, so stage and attempt derive the same row and key from one message.
+function asSent(message: RenderedEmail): RenderedEmail {
+  const own = (message.tags ?? []).filter((t) => t.name !== ENVIRONMENT_TAG);
+  return {
+    ...message,
+    replyTo: message.replyTo ?? supportEmail(),
+    tags: [...own, environmentTag()],
+  };
+}
+
+/** The headers and tags of the request a row sends; absent ones stay null. */
+function storedRequestColumns(payload: RenderedEmail) {
+  const { headers, tags } = wireRequestOf(payload);
+  return { headers, tags };
 }
 
 /** The bodies the outbox row keeps; a live code or link never reaches the table. */
@@ -141,54 +202,36 @@ function storedBodies(
   return { htmlBody: message.html, textBody: message.text ?? null };
 }
 
-// #1298 — a terminal cause (dead key, unverified domain) or no key at all is
-// an "error" with a stable fingerprint so it pages once, not per warning.
-function reportSendFailure(
-  errObj: Error,
-  emailType: string,
-): { reason: string | null; notConfigured: boolean } {
-  const notConfigured = errObj instanceof EmailNotConfiguredError;
-  const reason = notConfigured
-    ? "not_configured"
-    : terminalSendReason(errObj.message);
-  // Only emailType is tagged — the recipient address is PII.
-  Sentry.captureException(errObj, {
-    tags: { subsystem: "email", emailType },
-    level: reason ? "error" : "warning",
-    ...(reason && { fingerprint: ["email-send-terminal", reason] }),
-  });
-  return { reason, notConfigured };
-}
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 /**
- * #474 — single persistence point for a failed Resend send. The message lands
- * in `EmailOutbox` (PENDING, retry-now) for the worker to replay. Best-effort:
- * a failure here must not break the sender's non-throwing contract.
+ * The persistence point for a send that failed with no staged row: the
+ * message lands in `EmailOutbox` (PENDING, retry-now) for the relay to send.
+ * Best-effort, never throws, and never reports: its caller does.
  */
 export async function recordFailedEmail(
   message: RenderedEmail,
   emailType: string,
   sendError: unknown,
+  retryAt: Date = new Date(),
 ): Promise<void> {
-  const errObj =
-    sendError instanceof Error ? sendError : new Error(String(sendError));
-  reportSendFailure(errObj, emailType);
-
+  const payload = asSent(message);
   try {
     await prisma.emailOutbox.create({
       data: {
-        recipient: message.to,
-        fromAddress: message.from,
-        replyTo: message.replyTo ?? null,
-        subject: message.subject,
-        ...storedBodies(message, emailType),
-        ...deliveryColumns(message.deliveryPolicy),
+        recipient: payload.to,
+        fromAddress: payload.from,
+        replyTo: payload.replyTo ?? null,
+        subject: payload.subject,
+        ...storedBodies(payload, emailType),
+        ...storedRequestColumns(payload),
+        ...deliveryColumns(payload.deliveryPolicy),
         emailType,
         status: "PENDING",
-        // Retry-now: the worker's first pass picks it up; backoff only kicks
-        // in once a replay attempt itself fails.
-        nextRetryAt: new Date(),
-        lastError: errObj.message,
+        // Retry-now unless sending is stopped: backoff only starts once a replay itself fails.
+        nextRetryAt: retryAt,
+        lastError: errorText(sendError),
       },
     });
   } catch (persistError) {
@@ -210,7 +253,7 @@ export async function stage(
   emailType: string,
   opts: StageOptions = {},
 ): Promise<StagedEmail | null> {
-  const payload = withReplyTo(message);
+  const payload = asSent(message);
   const db = opts.tx ?? prisma;
   const write = async (): Promise<StagedEmail> => {
     const heldDomain = heldRecipientDomain(recipientsOf(payload));
@@ -232,6 +275,7 @@ export async function stage(
     return await write();
   } catch (persistError) {
     console.error(`[email] ${emailType} stage failed:`, persistError);
+    if (opts.quiet) return null;
     Sentry.captureException(
       persistError instanceof Error
         ? persistError
@@ -289,6 +333,7 @@ function stagedRowData(
     replyTo: payload.replyTo ?? null,
     subject: payload.subject,
     ...storedBodies(payload, emailType),
+    ...storedRequestColumns(payload),
     ...deliveryColumns(payload.deliveryPolicy),
     emailType,
     status: refusal ? ("DEAD_LETTER" as const) : ("PENDING" as const),
@@ -317,7 +362,7 @@ export async function screenForStaging(
   emailType: string,
   db?: SuppressionReader,
 ): Promise<ScreenedEmail[]> {
-  const payloads = messages.map(withReplyTo);
+  const payloads = messages.map(asSent);
   const heldDomains = payloads.map((payload) =>
     heldRecipientDomain(recipientsOf(payload)),
   );
@@ -343,7 +388,7 @@ export async function stageScreened(
   entityRef: string,
 ): Promise<StagedEmail[]> {
   if (screened.length === 0) return [];
-  const payloads = screened.map(({ message }) => withReplyTo(message));
+  const payloads = screened.map(({ message }) => asSent(message));
   const rows = await tx.emailOutbox.createManyAndReturn({
     data: payloads.map((payload, i) =>
       stagedRowData(payload, emailType, screened[i].verdict, entityRef),
@@ -410,6 +455,11 @@ function isAbort(error: unknown): boolean {
   return name === "AbortError" || name === "TimeoutError";
 }
 
+/** An inline attempt settles a fresh row only: once the relay spent an attempt on it, its outcome stands. */
+function inlineRow(id: string) {
+  return { id, status: UNSETTLED, attempts: 0 };
+}
+
 // Best-effort and conditional: a row the relay already settled is left alone,
 // and a lost write only costs a duplicate that Resend's key dedupes.
 async function settleRow(
@@ -418,10 +468,7 @@ async function settleRow(
   data: Prisma.EmailOutboxUpdateManyMutationInput,
 ): Promise<void> {
   try {
-    await prisma.emailOutbox.updateMany({
-      where: { id: staged.id, status: UNSETTLED },
-      data,
-    });
+    await prisma.emailOutbox.updateMany({ where: inlineRow(staged.id), data });
   } catch (updateError) {
     console.error(`[email] ${emailType} row update failed:`, updateError);
   }
@@ -479,47 +526,49 @@ async function recheckRecipient(
 // Two 8 s auth attempts plus this cap stay well inside Netlify's 60 s function limit.
 const CREDENTIAL_RETRY_MAX_WAIT_MS = 3_000;
 const CREDENTIAL_RETRY_WAIT_MS = 1_000;
-const QUOTA_ERRORS: ReadonlySet<string> = new Set([
-  "daily_quota_exceeded",
-  "monthly_quota_exceeded",
-]);
 
 /** A credential send Resend may have accepted: dead-lettered, never replayed. */
-const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
+export const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
 
 // `mayHaveSent`: the call timed out, or Resend was still processing the same key.
+// `definite`: Resend answered with a refusal, so it did not accept the message.
+// `pauseMs`: the refusal's Retry-After, which a rate-limit stop lasts.
+// `headers`: the response's, whose quota counts are recorded after the send.
 type SendOutcome =
-  | { ok: true; data: CreateEmailResponse }
+  | {
+      ok: true;
+      data: CreateEmailResponse;
+      headers: Record<string, string> | null;
+    }
   | {
       ok: false;
+      headers: Record<string, string> | null;
       error: unknown;
+      kind: ResendErrorClass;
       retryWaitMs: number | null;
       mayHaveSent: boolean;
+      definite: boolean;
+      pauseMs: number | null;
     };
 
-/** How long to wait before a retry may help, or null when it cannot (quota, 4xx). */
+/** How long to wait before a retry may help, or null when it cannot (quota, other 4xx). */
 function retryWaitMs(
-  error: { name?: string | null; statusCode?: number | null },
+  kind: ResendErrorClass,
   headers: Record<string, string> | null,
 ): number | null {
-  const status = error.statusCode ?? null;
-  if (status === 429) {
-    if (QUOTA_ERRORS.has(error.name ?? "")) return null;
-    const seconds = Number(headers?.["retry-after"]);
-    return Number.isFinite(seconds) && seconds >= 0
-      ? Math.min(seconds * 1_000, CREDENTIAL_RETRY_MAX_WAIT_MS)
-      : CREDENTIAL_RETRY_WAIT_MS;
+  if (kind === "rate_limited") {
+    // Retrying before Retry-After is refused again: only a pause the wait covers is retried.
+    const pause = retryAfterMs(headers);
+    return pause !== null && pause <= CREDENTIAL_RETRY_MAX_WAIT_MS
+      ? pause
+      : null;
   }
-  // A null status with application_error is the SDK's unreachable-host answer.
-  if (status === null) {
-    return error.name === "application_error" ? CREDENTIAL_RETRY_WAIT_MS : null;
-  }
-  return status >= 500 ? CREDENTIAL_RETRY_WAIT_MS : null;
+  return kind === "transient" ? CREDENTIAL_RETRY_WAIT_MS : null;
 }
 
 async function sendOnce(
   client: Resend,
-  wirePayload: Omit<RenderedEmail, "deliveryPolicy">,
+  request: WireRequest,
   idempotencyKey: string,
   budgetMs: number,
 ): Promise<SendOutcome> {
@@ -529,32 +578,41 @@ async function sendOnce(
   try {
     // The SDK's post() spreads these options into fetch, so the signal really
     // aborts a slow call; its option type just does not declare it.
-    const data = await client.emails.send(wirePayload, {
+    const data = await client.emails.send(request, {
       idempotencyKey,
       signal,
     } as CreateEmailRequestOptions);
-    // Resend resolves (does not throw) on API-level errors; Resend's error
-    // name stays in the text because classify.ts keys on it.
-    if (!data.error) return { ok: true, data };
+    // Resend resolves (does not throw) on API-level errors; its name stays in
+    // the text so lastError says which refusal it was.
+    if (!data.error) return { ok: true, data, headers: data.headers };
     if (signal.aborted) {
       throw new DOMException(
         `send exceeded its ${budgetMs} ms budget`,
         "TimeoutError",
       );
     }
+    const kind = classifyResendError(data.error);
     return {
       ok: false,
       error: new Error(resendErrorText(data.error)),
-      retryWaitMs: retryWaitMs(data.error, data.headers),
-      mayHaveSent: data.error.name === "concurrent_idempotent_requests",
+      kind,
+      headers: data.headers,
+      retryWaitMs: retryWaitMs(kind, data.headers),
+      mayHaveSent: kind === "in_flight",
+      definite: isDefiniteRefusal(data.error),
+      pauseMs: retryAfterMs(data.headers),
     };
   } catch (error) {
     const aborted = isAbort(error);
     return {
       ok: false,
       error,
+      kind: "transient",
+      headers: null,
       retryWaitMs: aborted ? CREDENTIAL_RETRY_WAIT_MS : null,
       mayHaveSent: aborted,
+      definite: false,
+      pauseMs: null,
     };
   }
 }
@@ -566,6 +624,14 @@ interface SendTarget {
   emailType: string;
   idempotencyKey: string;
   budgetMs: number;
+  /** Set when this attempt holds the trial send; its success ends the stop. */
+  trial: { until: Date | null };
+  /** Set when the gate let this send past a line to learn whether the month has turned. */
+  probe: boolean;
+  /** The row's anchor as this send holds it, and whether this send set it. */
+  anchor: { at: Date | null; set: boolean };
+  /** A refusal recorded before the retry started a stop staff must hear of. */
+  stopAlert: boolean;
 }
 
 // A sign-up code whose first send timed out is not resent: a newer request may
@@ -578,30 +644,158 @@ function retriesCredential(
   return !(emailType === "EMAIL_VERIFICATION" && first.mayHaveSent);
 }
 
+/** The outbox row states that are settled; an anchor is never written on one. */
+const SETTLED_STATUSES: ("SENT" | "DEAD_LETTER")[] = ["SENT", "DEAD_LETTER"];
+
+/** What the last check before a call found, for the caller to act on. */
+type BeforeCall =
+  | { go: true }
+  | { go: false; closed: Extract<SendingGate, { open: false }> }
+  | { go: false; changed: true }
+  | { go: false; failed: unknown };
+
+/**
+ * The last step before each provider call ({@link confirmDispatch}): the
+ * admission this send holds, then the row's anchor written only on the copy
+ * this send holds (still unsettled, unattempted by the relay, with the anchor
+ * it knows and the message it was staged with). An admission that is gone passes the gate once more; a stop or a
+ * reserve that holds now, or a changed row, makes no call.
+ */
+async function beforeCall(target: SendTarget): Promise<BeforeCall> {
+  for (let pass = 0; pass < 2; pass += 1) {
+    const at = new Date();
+    let verdict;
+    try {
+      verdict = await confirmDispatch(
+        prisma,
+        target.trial.until,
+        async (tx) => {
+          if (!target.staged) return true;
+          const { count } = await tx.emailOutbox.updateMany({
+            where: {
+              id: target.staged.id,
+              attempts: 0,
+              firstAttemptAt: target.anchor.at,
+              // An erasure can redact a row without settling it: each redaction changes one of these.
+              recipient: target.payload.to,
+              subject: target.payload.subject,
+              replyTo: target.payload.replyTo ?? null,
+              NOT: { status: { in: SETTLED_STATUSES } },
+            },
+            data: { firstAttemptAt: target.anchor.at ?? at },
+          });
+          return count === 1;
+        },
+        {
+          tier: tierOf(target.payload, target.emailType),
+          count: 1,
+          probe: target.probe,
+        },
+      );
+    } catch (error) {
+      return { go: false, failed: error };
+    }
+    if (verdict === "go") {
+      if (target.staged && target.anchor.at === null) {
+        target.anchor = { at, set: true };
+      }
+      return { go: true };
+    }
+    if (target.trial.until) await releaseTrial(prisma, target.trial.until);
+    target.trial.until = null;
+    if (verdict === "changed") return { go: false, changed: true };
+    let gate: SendingGate;
+    try {
+      gate = await gateFor(
+        target.emailType,
+        tierOf(target.payload, target.emailType),
+      );
+    } catch (error) {
+      return { go: false, failed: error };
+    }
+    if (!gate.open) return { go: false, closed: gate };
+    target.trial.until = gate.trialUntil;
+    target.probe = gate.probe === true;
+  }
+  return { go: false, failed: new Error("the sending gate kept changing") };
+}
+
+/** Returned by `attempt()` in place of a send when its outbox row changed after it was staged: an erasure, or the relay took it. */
+export class EmailRowChangedError extends Error {
+  constructor() {
+    super("not sent: its outbox row changed before the send");
+    this.name = "EmailRowChangedError";
+  }
+}
+
+/** Resend took nothing, so the row goes back to unstarted before the retry's own check: whatever ends it now, it does not read as possibly delivered. Best-effort. */
+async function clearRefusedAnchor(target: SendTarget): Promise<void> {
+  const { staged, anchor, emailType } = target;
+  if (!staged || !anchor.set) return;
+  try {
+    const { count } = await prisma.emailOutbox.updateMany({
+      where: { ...inlineRow(staged.id), firstAttemptAt: anchor.at },
+      data: { firstAttemptAt: null },
+    });
+    if (count === 1) target.anchor = { at: null, set: false };
+  } catch (error) {
+    console.error(`[email] ${emailType} anchor not cleared:`, error);
+  }
+}
+
 /** One send, then one retry for a credential email; `refused` when the recheck before it stopped it. */
 async function sendWithRetry(
   target: SendTarget,
 ): Promise<{ outcome: SendOutcome; refused: DeliverResult | null }> {
   const { client, staged, payload, emailType, idempotencyKey, budgetMs } =
     target;
-  const { deliveryPolicy: _policy, ...wirePayload } = payload;
-  const first = await sendOnce(client, wirePayload, idempotencyKey, budgetMs);
+  const request = wireRequestOf(payload);
+  const first = await sendOnce(client, request, idempotencyKey, budgetMs);
   if (first.ok || !retriesCredential(emailType, first)) {
     return { outcome: first, refused: null };
   }
+  // The account hears of a refusal before this send waits to retry it; the refusal ends any trial this send held.
+  if (isStopClass(first.kind)) {
+    target.stopAlert ||= await recordRefusal({ ...first, kind: first.kind });
+    target.trial.until = null;
+  }
+  if (first.definite) await clearRefusedAnchor(target);
   const waitMs = first.retryWaitMs ?? CREDENTIAL_RETRY_WAIT_MS;
   console.warn(`[email] ${emailType} send failed; retrying in ${waitMs} ms`);
-  await new Promise((resolve) => setTimeout(resolve, waitMs));
-  // A complaint or bounce can land during the wait.
+  await sleep(waitMs);
+  // A complaint or bounce can land during the wait, and so can a stop.
   const refused = await recheckRecipient(staged, payload, emailType);
   if (refused) return { outcome: first, refused };
+  // The retry is a call like the first: its admission and its row are checked again right before it.
+  const ready = await beforeCall(target);
+  if (!ready.go) {
+    // A first attempt Resend may have accepted stays unconfirmed, never "not sent".
+    if (first.mayHaveSent || "failed" in ready) {
+      return { outcome: first, refused: null };
+    }
+    if ("changed" in ready) {
+      return {
+        outcome: first,
+        refused: {
+          success: false,
+          error: new EmailRowChangedError(),
+          staged: staged !== null,
+        },
+      };
+    }
+    return {
+      outcome: first,
+      refused: await holdFor(staged, payload, emailType, ready.closed),
+    };
+  }
   // The same key: a first attempt Resend did accept is not a second email.
-  const second = await sendOnce(client, wirePayload, idempotencyKey, budgetMs);
+  const second = await sendOnce(client, request, idempotencyKey, budgetMs);
   if (second.ok) return { outcome: second, refused: null };
   return {
     outcome: {
       ...second,
       mayHaveSent: second.mayHaveSent || first.mayHaveSent,
+      definite: second.definite && first.definite,
     },
     refused: null,
   };
@@ -612,33 +806,308 @@ async function settleUnconfirmed(
   staged: StagedEmail,
   emailType: string,
   error: unknown,
-): Promise<DeliverResult> {
-  const reason = error instanceof Error ? error.message : String(error);
+): Promise<void> {
+  const reason = errorText(error);
   console.warn(`[email] ${emailType} delivery unconfirmed: ${reason}`);
   await settleRow(staged, emailType, {
     status: "DEAD_LETTER",
     lastError: `${DELIVERY_UNCONFIRMED}: ${reason}`,
   });
-  return { success: false, error, staged: true };
+}
+
+type FailedSend = Extract<SendOutcome, { ok: false }>;
+
+/** A failure before any send: no key, or the anchor write failed. The row stays PENDING. */
+async function failBeforeSend(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  error: unknown,
+  kind: SendFailureKind,
+): Promise<DeliverResult> {
+  console.error(`[email] ${emailType} failed:`, error);
+  const message = errorText(error);
+  if (staged) await settleRow(staged, emailType, { lastError: message });
+  else await recordFailedEmail(payload, emailType, error);
+  return {
+    success: false,
+    error,
+    staged: staged !== null,
+    failure: { kind, message },
+  };
+}
+
+/** The stop for a refusal that a retry follows, recorded as it arrives; true when staff must hear of it. */
+async function recordRefusal(
+  outcome: FailedSend & { kind: StopClass },
+): Promise<boolean> {
+  const refusedAt = new Date();
+  const recorded = await stopSending(
+    prisma,
+    {
+      ...stopDeadline(outcome.kind, refusedAt, outcome.pauseMs),
+      refusal: errorText(outcome.error),
+      refusedAt,
+    },
+    async () => 0,
+  );
+  return recorded?.alert === true;
+}
+
+/**
+ * A quota or rate refusal: the stop and the row's outcome in one transaction.
+ * The row waits for the deadline with its attempts as they were; a credential
+ * row, which is never replayed, is recorded as not sent. True when staff must
+ * hear of the stop this refusal started.
+ */
+/** A refused row's outcome: credential mail is never replayed, and one Resend may have accepted stays unconfirmed. */
+function stopRowOutcome(
+  emailType: string,
+  outcome: FailedSend,
+  stop: SendingStop,
+  clearAnchor: { firstAttemptAt?: null },
+): Prisma.EmailOutboxUpdateManyMutationInput {
+  const message = errorText(outcome.error);
+  if (!carriesCredential(emailType)) {
+    return {
+      status: "RETRY",
+      nextRetryAt: stop.until,
+      lastError: stoppedError(stop.reason, message),
+      ...clearAnchor,
+    };
+  }
+  return {
+    status: "DEAD_LETTER",
+    lastError: outcome.mayHaveSent
+      ? `${DELIVERY_UNCONFIRMED}: ${message}`
+      : stoppedError(stop.reason, message),
+    ...clearAnchor,
+  };
+}
+
+async function settleStop(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  outcome: FailedSend & { kind: StopClass },
+  clearAnchor: { firstAttemptAt?: null },
+): Promise<boolean> {
+  const refusedAt = new Date();
+  const message = errorText(outcome.error);
+  const stopped = await stopSending(
+    prisma,
+    {
+      ...stopDeadline(outcome.kind, refusedAt, outcome.pauseMs),
+      refusal: message,
+      refusedAt,
+    },
+    async (tx, stop) => {
+      if (!staged) return 0;
+      const { count } = await tx.emailOutbox.updateMany({
+        where: inlineRow(staged.id),
+        data: stopRowOutcome(emailType, outcome, stop, clearAnchor),
+      });
+      return count;
+    },
+  );
+  if (!staged && !carriesCredential(emailType)) {
+    await recordFailedEmail(
+      payload,
+      emailType,
+      outcome.error,
+      stopped?.stop.until,
+    );
+  }
+  return stopped?.alert === true;
+}
+
+/**
+ * Settles a send Resend did not accept: terminal dead-letters, a quota or rate
+ * refusal stops all sending, anything else stays PENDING for the relay. A
+ * definite refusal clears the anchor this call set; a timeout leaves the row.
+ * True when the refusal started a stop staff must hear of.
+ */
+async function settleFailedSend(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  outcome: FailedSend,
+  anchorSet: boolean,
+  budgetMs: number,
+): Promise<boolean> {
+  // A refusal keeps its account stop, whatever an earlier attempt of this message did.
+  if (isStopClass(outcome.kind)) {
+    console.error(`[email] ${emailType} failed:`, outcome.error);
+    const clearAnchor: { firstAttemptAt?: null } =
+      anchorSet && outcome.definite ? { firstAttemptAt: null } : {};
+    return settleStop(
+      staged,
+      payload,
+      emailType,
+      { ...outcome, kind: outcome.kind },
+      clearAnchor,
+    );
+  }
+  if (staged && outcome.mayHaveSent && carriesCredential(emailType)) {
+    await settleUnconfirmed(staged, emailType, outcome.error);
+    return false;
+  }
+  if (isAbort(outcome.error)) {
+    console.warn(
+      `[email] ${emailType} inline send timed out after ${budgetMs} ms; left for the relay`,
+    );
+    if (!staged) await recordFailedEmail(payload, emailType, outcome.error);
+    return false;
+  }
+  console.error(`[email] ${emailType} failed:`, outcome.error);
+  const clearAnchor: { firstAttemptAt?: null } =
+    anchorSet && outcome.definite ? { firstAttemptAt: null } : {};
+  const { kind } = outcome;
+  if (!staged) {
+    await recordFailedEmail(payload, emailType, outcome.error);
+    return false;
+  }
+  // Resend holds an earlier request under this key, so the message may have been delivered.
+  if (kind === "idempotency_mismatch") {
+    await settleRow(staged, emailType, {
+      status: "DEAD_LETTER",
+      lastError: `${IDEMPOTENCY_MISMATCH}: ${errorText(outcome.error)}`,
+    });
+    return false;
+  }
+  await settleRow(staged, emailType, {
+    ...(terminalReason(kind) ? { status: "DEAD_LETTER" as const } : {}),
+    lastError: errorText(outcome.error),
+    ...clearAnchor,
+  });
+  return false;
+}
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The gate for this message: credential mail by its request's rule, everything else by the trial rule and its tier's reserve line. */
+function gateFor(emailType: string, tier: MailTier): Promise<SendingGate> {
+  return carriesCredential(emailType)
+    ? passCredentialGate(prisma, sleep)
+    : passSendingGate(prisma, new Date(), tier);
+}
+
+function tierOf(payload: RenderedEmail, emailType: string): MailTier {
+  return mailTier({
+    emailType,
+    deliveryCategory: payload.deliveryPolicy?.category ?? null,
+  });
+}
+
+/** No call while the message's tier is past its share of the quota: it waits, queued, for the window or for room. */
+async function holdForReserve(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  hold: TierHold,
+): Promise<DeliverResult> {
+  const error = new EmailReservedError(hold);
+  const releaseAt = reserveReleaseAt(hold, new Date());
+  console.warn(`[email] ${emailType} not sent: ${error.message}`);
+  if (staged) {
+    await settleRow(staged, emailType, {
+      nextRetryAt: releaseAt,
+      lastError: reservedError(hold),
+    });
+  } else {
+    await recordFailedEmail(payload, emailType, error, releaseAt);
+  }
+  return { success: false, error, staged: staged !== null };
+}
+
+/** A closed gate's outcome: the stop's, or the reserve's. */
+function holdFor(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  gate: Extract<SendingGate, { open: false }>,
+): Promise<DeliverResult> {
+  return "stop" in gate
+    ? holdForStop(staged, payload, emailType, gate.stop)
+    : holdForReserve(staged, payload, emailType, gate.reserve);
+}
+
+/** No call while sending is stopped: a credential row is recorded as not sent (it is never replayed), other mail waits for the deadline. */
+async function holdForStop(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  stop: SendingStop,
+): Promise<DeliverResult> {
+  const error = new EmailSendingStoppedError(stop);
+  const lastError = stoppedError(
+    stop.reason,
+    `not sent while sending is stopped until ${stop.until.toISOString()}`,
+  );
+  console.warn(`[email] ${emailType} not sent: ${error.message}`);
+  if (staged && carriesCredential(emailType)) {
+    await settleRow(staged, emailType, { status: "DEAD_LETTER", lastError });
+  } else if (staged) {
+    await settleRow(staged, emailType, { nextRetryAt: stop.until, lastError });
+  } else if (!carriesCredential(emailType)) {
+    await recordFailedEmail(payload, emailType, error, stop.until);
+  }
+  return { success: false, error, staged: staged !== null };
+}
+
+/** Passes the sending stop's gate before the first provider call. */
+async function openGate(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+): Promise<
+  { trialUntil: Date | null; probe: boolean } | { result: DeliverResult }
+> {
+  let gate: SendingGate;
+  try {
+    gate = await gateFor(emailType, tierOf(payload, emailType));
+  } catch (error) {
+    return {
+      result: await failBeforeSend(
+        staged,
+        payload,
+        emailType,
+        error,
+        "transient",
+      ),
+    };
+  }
+  if (gate.open) {
+    return { trialUntil: gate.trialUntil, probe: gate.probe === true };
+  }
+  return { result: await holdFor(staged, payload, emailType, gate) };
 }
 
 /**
  * Phase two: one inline send under a time budget, plus one retry for a
- * credential email after a 429, 5xx, timeout or connection error. Success
- * marks the row SENT with the Resend id; a terminal error dead-letters it; a
- * transient error leaves it PENDING with `lastError`; a timeout leaves it
- * PENDING and untouched (the relay finishes the job and the idempotency key
- * makes a late duplicate harmless), except a credential row, which the relay
- * cannot resend and is dead-lettered as unconfirmed. Never throws.
+ * credential email after a 429, 5xx, timeout or connection error. No send
+ * while the account's sending is stopped or the message's tier is past its
+ * reserve line (the row then waits for the window). Success marks the row
+ * SENT with the Resend id; a terminal error dead-letters it; a quota or rate
+ * refusal stops all sending and the row waits for the deadline; a transient
+ * error leaves it PENDING with `lastError`; a timeout leaves it PENDING and
+ * untouched (the relay finishes the job and the idempotency key makes a late
+ * duplicate harmless), except a credential row, which the relay cannot resend
+ * and is dead-lettered as unconfirmed. Never throws, and never reports a
+ * failed send: it returns its `failure` and the caller reports once. The quota
+ * counts each answer carries are recorded; the one write that first crosses a
+ * reserve line reports that, once for the whole account, into `opts.report`
+ * when the caller reports once for its run.
  */
 export async function attempt(
   staged: StagedEmail | null,
   message: RenderedEmail,
   emailType: string,
-  opts: { budgetMs: number },
+  opts: { budgetMs: number; report?: Pick<RunReport, "add"> },
 ): Promise<DeliverResult> {
-  // #1647 — the row is already DEAD_LETTER; the refusal is the intended
-  // outcome, so no send, no row write and no Sentry.
+  // The row is already DEAD_LETTER; the refusal is the intended outcome, so
+  // no send and no row write.
   if (staged?.suppressed) {
     return {
       success: false,
@@ -659,89 +1128,105 @@ export async function attempt(
       staged: staged !== null,
     };
   }
-  const payload = withReplyTo(message);
+  const payload = asSent(message);
   const refused = await recheckRecipient(staged, payload, emailType);
   if (refused) return refused;
   const idempotencyKey =
     staged?.idempotencyKey ?? idempotencyKeyFor(payload, emailType);
-  try {
-    const client = getResendClient();
-    if (!client) throw new EmailNotConfiguredError();
-    // Inline attempts follow staging in the same request, so no window check here.
-    if (staged) {
-      await stampFirstAttempt(prisma.emailOutbox, staged.id, new Date());
-    }
-
-    const { outcome, refused: refusedRetry } = await sendWithRetry({
-      client,
+  const client = getResendClient();
+  if (!client) {
+    return failBeforeSend(
       staged,
       payload,
       emailType,
-      idempotencyKey,
-      budgetMs: opts.budgetMs,
-    });
-    if (refusedRetry) return refusedRetry;
-    if (!outcome.ok) {
-      if (staged && outcome.mayHaveSent && carriesCredential(emailType)) {
-        return settleUnconfirmed(staged, emailType, outcome.error);
-      }
-      throw outcome.error;
-    }
-    const { data } = outcome;
-
-    const resendId = data.data?.id ?? null;
-    console.log(`[email] ${emailType} sent id=${resendId ?? "unknown"}`);
-    if (staged) {
-      await settleRow(staged, emailType, {
-        status: "SENT",
-        sentAt: new Date(),
-        resendId,
-        lastError: null,
-      });
-    }
-    return { success: true, data, staged: staged !== null };
-  } catch (error) {
-    if (isAbort(error)) {
-      // Not a failure and not a page: the row is durable and the relay sends
-      // it; only the request stopped waiting.
-      console.warn(
-        `[email] ${emailType} inline send timed out after ${opts.budgetMs} ms; left for the relay`,
-      );
-      if (!staged) await recordFailedEmail(payload, emailType, error);
-      return { success: false, error, staged: staged !== null };
-    }
-    console.error(`[email] ${emailType} failed:`, error);
-    if (!staged) {
-      await recordFailedEmail(payload, emailType, error);
-      return { success: false, error, staged: false };
-    }
-    const errObj = error instanceof Error ? error : new Error(String(error));
-    const { reason, notConfigured } = reportSendFailure(errObj, emailType);
-    // A missing key is terminal for the page, not for the row: it replays
-    // once the key exists (#1298). A dead key or rejected body never will.
-    await settleRow(
-      staged,
-      emailType,
-      reason && !notConfigured
-        ? { status: "DEAD_LETTER", lastError: errObj.message }
-        : { lastError: errObj.message },
+      new EmailNotConfiguredError(),
+      "not_configured",
     );
-    return { success: false, error, staged: true };
   }
+  const gate = await openGate(staged, payload, emailType);
+  if ("result" in gate) return gate.result;
+  const target: SendTarget = {
+    client,
+    staged,
+    payload,
+    emailType,
+    idempotencyKey,
+    budgetMs: opts.budgetMs,
+    trial: { until: gate.trialUntil },
+    probe: gate.probe,
+    anchor: { at: null, set: false },
+    stopAlert: false,
+  };
+  // Inline attempts follow staging in the same request, so no window check here.
+  const ready = await beforeCall(target);
+  if (!ready.go) {
+    if ("failed" in ready) {
+      // No call is made: a trial claimed for this send is freed for the next sender.
+      if (target.trial.until) await releaseTrial(prisma, target.trial.until);
+      return failBeforeSend(
+        staged,
+        payload,
+        emailType,
+        ready.failed,
+        "transient",
+      );
+    }
+    if ("changed" in ready) {
+      console.warn(`[email] ${emailType} not sent: its outbox row changed`);
+      return {
+        success: false,
+        error: new EmailRowChangedError(),
+        staged: staged !== null,
+      };
+    }
+    return holdFor(staged, payload, emailType, ready.closed);
+  }
+  const { outcome, refused: refusedRetry } = await sendWithRetry(target);
+  // Every answer may carry the quota counts; an accepted message counts without them.
+  await noteSendQuota(
+    prisma,
+    outcome.headers,
+    { accepted: outcome.ok ? 1 : 0, trialUntil: target.trial.until },
+    opts.report,
+  );
+  if (refusedRetry) return refusedRetry;
+  if (!outcome.ok) {
+    const stopAlert =
+      (await settleFailedSend(
+        staged,
+        payload,
+        emailType,
+        outcome,
+        target.anchor.set,
+        opts.budgetMs,
+      )) || target.stopAlert;
+    return {
+      success: false,
+      error: outcome.error,
+      staged: staged !== null,
+      failure: {
+        kind: outcome.kind,
+        message: errorText(outcome.error),
+        ...(stopAlert ? { stopAlert: true as const } : {}),
+      },
+    };
+  }
+  const { data } = outcome;
+  const resendId = data.data?.id ?? null;
+  console.log(`[email] ${emailType} sent id=${resendId ?? "unknown"}`);
+  if (staged) {
+    await settleRow(staged, emailType, {
+      status: "SENT",
+      sentAt: new Date(),
+      resendId,
+      lastError: null,
+    });
+  }
+  return { success: true, data, staged: staged !== null };
 }
 
-/**
- * #1298 — the single send core every sender and job goes through. Never
- * throws: any failure (missing key included) dead-letters the rendered
- * message and returns `{ success: false }`.
- * #1654 — now `stage` + `attempt`: the row exists before the send. A caller
- * that owns a transaction calls the two phases itself, staging inside it and
- * attempting after commit, because an attempt inside the transaction would
- * send before the business write is durable.
- * Mail a stranger can aim, past its per-recipient daily cap, is dropped
- * before staging (`recipient-cap.ts`).
- */
-export async function deliver(
+/** {@link deliver} without its report, for a fan-out that reports once per call. */
+export async function deliverUnreported(
   message: RenderedEmail,
   emailType: string,
   opts: DeliverOptions = {},
@@ -751,7 +1236,18 @@ export async function deliver(
   }
   const staged = await stage(message, emailType, {
     entityRef: opts.entityRef,
+    quiet: true,
   });
+  const result = await deliverStaged(staged, message, emailType, opts);
+  return staged ? result : { ...result, stageFailed: "outbox row not written" };
+}
+
+async function deliverStaged(
+  staged: StagedEmail | null,
+  message: RenderedEmail,
+  emailType: string,
+  opts: DeliverOptions,
+): Promise<DeliverResult> {
   if (opts.deferAttempt && staged) {
     if (staged.suppressed) {
       return {
@@ -772,5 +1268,35 @@ export async function deliver(
   }
   return attempt(staged, message, emailType, {
     budgetMs: opts.budgetMs ?? EMAIL_BUDGET_MS.AUTH,
+    report: opts.report,
   });
+}
+
+/**
+ * The single send core every sender and job goes through: `stage` then
+ * `attempt`, so the row exists before the send. Never throws: any failure
+ * (missing key included) leaves the rendered message on its row and returns
+ * `{ success: false }`, reported once when it is terminal, a missing key or a
+ * quota. A caller that owns a transaction stages inside it and attempts after
+ * commit. Mail a stranger can aim, past its per-recipient daily cap, is dropped
+ * before staging (`recipient-cap.ts`).
+ */
+export async function deliver(
+  message: RenderedEmail,
+  emailType: string,
+  opts: DeliverOptions = {},
+): Promise<DeliverResult> {
+  const report = createRunReport();
+  const result = await deliverUnreported(message, emailType, {
+    ...opts,
+    report,
+  });
+  const failures: SendFailure[] = [];
+  if (!result.success && result.failure) failures.push(result.failure);
+  if (result.stageFailed) {
+    failures.push({ kind: "stage_failed", message: result.stageFailed });
+  }
+  report.addFailures(emailType, failures);
+  report.flush();
+  return result;
 }

@@ -55,7 +55,7 @@ it.each([
   "app/explore/page.tsx",
   "__tests__/payments/x.test.ts",
   "public/logo.svg",
-  ".github/workflows/knip.yml",
+  ".github/workflows/novu-sync.yml",
 ])("skips them for %s", (file) => {
   expect(dbPathPattern().test(file)).toBe(false);
 });

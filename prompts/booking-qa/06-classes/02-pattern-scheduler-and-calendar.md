@@ -8,11 +8,11 @@
 
 Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: false, slots: <atoms>, override: true, initialAllocation: true }` (no `initialAllocation` when the class already has sessions) and a fresh `Idempotency-Key`. After every save: R-03, R-05.
 
-## CL-13 — "Schedule now" opens the pattern scheduler with sensible defaults
+## CL-13 — "Set times" opens the pattern scheduler with sensible defaults
 
 **Steps:**
 
-1. As H2, Offerings → `qa-CL-13` → **Schedule now**.
+1. As H2, Offerings → `qa-CL-13` → **Set times**.
 2. Read the page title, the First possible day, the rows and the preview.
 
 **Expect:**
@@ -158,9 +158,9 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 **Expect:**
 
-- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your published availability in this period can hold <k> of the 12 sessions still to schedule. Schedule <k> now and add the other <12 − k> later from Timings. The class cannot be sold until every session is scheduled."
+- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Only <k> of 12 sessions fit in the free times. Open up more availability, or schedule the ones that fit now. Schedule <k> now and add the other <12 − k> later from Timings. The class cannot be sold until every session is scheduled." With an accepted co-host the first sentence says the time the host and every co-host have open and free.
 - Buttons: **Not now** and **Schedule <k> now**. A class dialog with no partial-save button, or one that says nothing was saved, is a **BUG** (P1).
-- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled".
+- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled · <12 − k> left". The row's action reads **Plan remaining <12 − k>**; on a wide screen it opens on the calendar with the same line. Opening on an empty weekly pattern with no count is a **BUG** (P2).
 - Step 3: the class can't sell. Checkout answers 409 `CLASS_NOT_SCHEDULED`, "This class has not been fully scheduled yet. Enrolment opens once every session is scheduled. You have not been charged." (a 500 here is **ERROR-HANDLING**).
 - Step 4: the second save adds. The booking URL is the same, every session saved in step 2 keeps its date and time, the new sessions fill the rest, and the sessions are numbered 1–12 in date order. A new booking id, a moved or dropped saved session, or a count that restarts at 12 to go is a **BUG** (P1). Nothing can be placed before the first saved session; the tray says so.
 
@@ -180,7 +180,23 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 - Preview: the scheduler sends the class, so H3's busy time is folded in and that Monday reads Busy (record the label); a Monday that reads Free is a **BUG** (P2).
 - Save: 409 `errorCode: "COLLABORATOR_UNAVAILABLE"` (toast "Co-host unavailable") or the conflict copy "A co-host already has a session at one of these times. Pick another time." Nothing written.
 
-**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: the preview row must read "Outside a co-host's hours" and keep the button disabled, and a save sent by hand with `override: true` must still answer 400 "One of these times is outside a co-host's available hours…". Either one passing is a **BUG** (P1).
+**Probe further:** if the preview still promises a clean pattern the server refuses, that is a **BUG**. Is the co-host clash labelled as H3's? **MISSED-OPPORTUNITY** if not. A co-host outside **their** hours: the preview row must read "Outside a co-host's hours" and keep the button disabled, and a save sent by hand with `override: true` must still answer 409 `COHOST_OUTSIDE_HOURS`, "James Anderson's published hours don't cover …" with the session's date and time. A save that goes through is a **BUG** (P1).
+
+## CL-23a — Auto-schedule uses time shared with the co-host
+
+**Setup:** two draft four-session classes of H2's, each once a week over the same dates, with H3 an accepted Co-Instructor on both. H2 publishes an early day H3 does not (host-only time), and each of four later weeks has exactly two free hours both publish.
+
+**Steps:**
+
+1. As H2, open the first draft's Manage timings → calendar view and click **Auto-schedule**.
+2. As H3, remove the second shared hour, still free, in two of the weeks. On the second draft, click **Auto-schedule**, read the offer and dismiss it.
+3. As H3, publish those two hours again. On the second draft, pick the four free shared hours by hand and leave the page open. As H3, remove one of them, then Save as H2.
+
+**Expect:**
+
+- Step 1: all four sessions land in shared time, at the earliest shared hour of each week. Host-only time is never used, and a 400 about a co-host's hours is a **BUG** (P1).
+- Step 2: "Only 2 of 4 sessions fit" with **Schedule 2 now** (`SLOT_SHORTAGE`, `placeableSessions: 2`, `requiredSessions: 4`). Nothing is written until it is accepted.
+- Step 3: 409 `COHOST_OUTSIDE_HOURS`, toast "Outside a co-host's hours" naming H3 and the time. Only that pick leaves the tray, and nothing is written. A toast saying the time "was just taken" is **FALSE-INFO** (P2). The time reads as the grid shows it: with the grid switched to the device's zone, or from the weekly pattern in the class's zone, it carries that zone's label.
 
 ## CL-23b — A draft class's scheduled sessions hold the host's time
 

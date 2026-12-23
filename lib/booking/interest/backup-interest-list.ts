@@ -1,3 +1,4 @@
+import { bookTimeHref } from "@/lib/booking/picked-time";
 import {
   BackupInterestListResponseSchema,
   type BackupInterestEntry,
@@ -29,13 +30,11 @@ export function backupBookHref(entry: {
   windowStart: string;
   windowEnd: string;
 }): string {
-  const page = `/explore/experts/${entry.expertProfileId}`;
-  if (!entry.planId || entry.planKind !== "CONSULTATION") return page;
-  const query = new URLSearchParams({
-    action: "book",
-    plan: entry.planId,
+  if (!entry.planId || entry.planKind !== "CONSULTATION") {
+    return `/explore/experts/${entry.expertProfileId}`;
+  }
+  return bookTimeHref(entry.expertProfileId, entry.planId, {
     startsAt: entry.windowStart,
     endsAt: entry.windowEnd,
   });
-  return `${page}?${query.toString()}`;
 }

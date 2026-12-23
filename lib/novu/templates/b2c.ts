@@ -20,12 +20,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_BOOKED,
     name: "Appointment booked",
     description:
-      "Both parties, once a booking is confirmed; `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a subscription is bought before any session.",
+      "Both parties, once a booking is confirmed; `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
-        "{% if payload.subscribed %}New subscriber{% else %}Booking confirmed{% endif %}",
-      body: "{% if payload.subscribed %}{{payload.consulteeName}} subscribed to {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
+        "{% if payload.subscribed %}New mentorship{% else %}Booking confirmed{% endif %}",
+      body: "{% if payload.subscribed %}{{payload.consulteeName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -157,12 +157,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.EVENT_SEAT_OPENED,
     name: "Event seat opened",
     description:
-      "Learners waiting on a sold-out webinar or class, when a seat frees; with `rejoinText`, a removed learner whose block was lifted.",
+      "Learners waiting on a sold-out webinar or class, when a seat frees; with `datesSet`, on a class whose sessions all got times; with `rejoinText`, a removed learner whose block was lifted.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
-        "{% if payload.rejoinText %}You can come back{% else %}A seat just opened{% endif %}",
-      body: "{% if payload.rejoinText %}{{payload.rejoinText}}{% else %}A seat opened in {{payload.planTitle}}. It may already be gone; first come, first served.{% endif %}",
+        "{% if payload.rejoinText %}You can come back{% elsif payload.datesSet %}The dates are set{% else %}A seat just opened{% endif %}",
+      body: "{% if payload.rejoinText %}{{payload.rejoinText}}{% elsif payload.datesSet %}{{payload.planTitle}} now has its dates and is open for enrolment. Nothing is held for you; first come, first served.{% else %}A seat opened in {{payload.planTitle}}. It may already be gone; first come, first served.{% endif %}",
       redirect: "checkoutUrl",
     },
   },
@@ -174,7 +174,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Schedule change",
-      body: "{% if payload.outcome == 'MOVED' %}{% if payload.movesText %}{{payload.movedCount}} sessions of your {{payload.appointmentType}} for {{payload.planTitle}} moved: {{payload.movesText}}.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% endif %}{% if payload.clash %} You already have a session then.{% endif %}{% if payload.leaveBy %} Keep your seat — nothing to do. Can't make it? Leave with a full refund until {{payload.leaveBy}}.{% endif %}{% elsif payload.outcome == 'PROPOSED' %}A new time was proposed for your {{payload.appointmentType}} for {{payload.planTitle}}: {{payload.newDateTime}} instead of {{payload.oldDateTime}}. Please review it{% if payload.respondBy %} by {{payload.respondBy}}, or the original time stands{% endif %}.{% elsif payload.outcome == 'RELEASED' %}The {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.oldDateTime %} on {{payload.oldDateTime}}{% endif %} was released. You will be told once a new time is set.{% elsif payload.outcome == 'DECLINED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was declined{% if payload.oldDateTime %}; it stays on {{payload.oldDateTime}}{% endif %}.{% elsif payload.outcome == 'EXPIRED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} expired, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% else %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was withdrawn, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% endif %}",
+      body: "{% if payload.outcome == 'MOVED' %}{% if payload.movesText %}{{payload.movedCount}} sessions of your {{payload.appointmentType}} for {{payload.planTitle}} moved: {{payload.movesText}}.{% elsif payload.onlySessions %}One session of your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% endif %}{% if payload.onlySessions %} The other sessions keep their times.{% endif %}{% if payload.clash %} You already have a session then.{% endif %}{% if payload.shareBack %} Can't make it? Keep your seat and take that session's share back until it starts{% unless payload.movesText %} on {{payload.newDateTime}}{% endunless %}.{% endif %}{% if payload.leaveBy %} Keep your seat — nothing to do. Can't make it? Leave with a full refund until {{payload.leaveBy}}.{% endif %}{% elsif payload.outcome == 'PROPOSED' %}A new time was proposed for your {{payload.appointmentType}} for {{payload.planTitle}}: {{payload.newDateTime}} instead of {{payload.oldDateTime}}. Please review it{% if payload.respondBy %} by {{payload.respondBy}}, or the original time stands{% endif %}.{% elsif payload.outcome == 'RELEASED' %}The {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.oldDateTime %} on {{payload.oldDateTime}}{% endif %} was released. You will be told once a new time is set.{% elsif payload.outcome == 'DECLINED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was declined{% if payload.oldDateTime %}; it stays on {{payload.oldDateTime}}{% endif %}.{% elsif payload.outcome == 'EXPIRED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} expired, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% else %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was withdrawn, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -425,33 +425,33 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
 
-  // ── Subscriptions & trials ──────────────────────────────────────────────
+  // ── Mentorships & trials ──────────────────────────────────────────────
   {
     workflowId: W.SUBSCRIPTION_STARTED,
-    name: "Subscription started",
-    description: "The consultee, once the subscription is approved and paid.",
+    name: "Mentorship started",
+    description: "The consultee, once the mentorship is approved and paid.",
     category: "MENTORSHIPS",
     inApp: {
-      subject: "Subscription active",
-      body: "Your subscription to {{payload.planTitle}} with {{payload.consultantName}} is now active.",
+      subject: "Mentorship active",
+      body: "Your mentorship {{payload.planTitle}} with {{payload.consultantName}} is now active.",
       redirect: "dashboardUrl",
     },
   },
   {
     workflowId: W.SUBSCRIPTION_CANCELLED,
-    name: "Subscription cancelled",
+    name: "Mentorship cancelled",
     description: "Both parties.",
     category: "MENTORSHIPS",
     inApp: {
-      subject: "Subscription cancelled",
-      body: "The subscription to {{payload.planTitle}} has been cancelled.",
+      subject: "Mentorship cancelled",
+      body: "The mentorship {{payload.planTitle}} has been cancelled.",
       redirect: "dashboardUrl",
     },
   },
   {
     // The event is the plan's next batch becoming bookable, not a renewal charge; it claims no session was delivered.
     workflowId: W.SUBSCRIPTION_RENEWED,
-    name: "Subscription cycle done",
+    name: "Mentorship cycle done",
     description:
       "The consultee, when the verdict on a plan's last scheduled session leaves a next batch to book.",
     category: "MENTORSHIPS",

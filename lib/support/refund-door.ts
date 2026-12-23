@@ -7,6 +7,8 @@ import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { assertMoneyDoorsOpen } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { GOODWILL_OWED_FIRST } from "@/lib/payments/operations/owed-refund-failure";
+import { RefundValidationError } from "@/lib/payments/operations/refund";
 import { UserRoleEnum } from "@/schemas/user";
 import { refundPurposeSchema } from "@/schemas/refund-purpose";
 import {
@@ -47,13 +49,22 @@ export function rethrowCaseRefusal(error: unknown): never {
   throw error;
 }
 
+/** Decided in the refund's own reservation, before the bank is asked. */
+const isGoodwillOwedFirst = (error: unknown): error is RefundValidationError =>
+  error instanceof RefundValidationError && error.code === GOODWILL_OWED_FIRST;
+
 function refusedBeforeMoney(error: unknown): boolean {
+  if (isGoodwillOwedFirst(error)) return true;
   if (error instanceof CaseActionError) return error.status < 500;
   return error instanceof OpsRefusal && error.httpStatus < 500;
 }
 
 /** A refusal decided before money moved; its FAILED audit row releases the reservation. */
 function rethrowReleasingReservation(error: unknown): never {
+  if (isGoodwillOwedFirst(error))
+    throw new OpsRefusal(error.code, error.message, 409, undefined, {
+      reservedPaise: 0,
+    });
   if (error instanceof CaseActionError)
     throw new OpsRefusal(error.code, error.message, error.status, undefined, {
       reservedPaise: 0,

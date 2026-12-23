@@ -442,7 +442,11 @@ describe("checkout × reschedule acceptance on one host", () => {
 });
 
 describe("allocator × class creation on one host", () => {
-  function create(host: SeededHost, startsAt: Date) {
+  function create(
+    host: SeededHost,
+    startsAt: Date,
+    status: "DRAFT" | "SCHEDULED" = "SCHEDULED",
+  ) {
     sessionUser.current = { id: host.userId };
     return createClass(
       new NextRequest("https://x.test/api/bookings/classes/crud-with-plan", {
@@ -469,7 +473,7 @@ describe("allocator × class creation on one host", () => {
               hoursAllotted: 1,
             },
           ],
-          status: "SCHEDULED",
+          status,
           startDate: startsAt.toISOString(),
         }),
       }),
@@ -491,6 +495,33 @@ describe("allocator × class creation on one host", () => {
         classPlan: { expertProfileId: host.expertProfileId },
       },
     });
+
+  it("a draft holds its typed times against a second draft and a 1:1, and deleting it frees them", async () => {
+    const host = await seedHost();
+    await publishEveryHour(host);
+    const startsAt = futureAt(10, 14);
+    const request = await seedRequest(host, await seedConsultee());
+
+    expect((await create(host, startsAt, "DRAFT")).status).toBe(201);
+    const second = await create(host, startsAt, "DRAFT");
+    expect(second.status).toBe(409);
+    expect((await second.json()).code).toBe("SCHEDULE_CONFLICT");
+    expect(await placeByHand(request.consultationId, startsAt)).toMatchObject({
+      success: false,
+      httpStatus: 409,
+    });
+
+    const { count } = await prisma.class.deleteMany({
+      where: {
+        status: "DRAFT",
+        classPlan: { expertProfileId: host.expertProfileId },
+      },
+    });
+    expect(count).toBe(1);
+    expect(await placeByHand(request.consultationId, startsAt)).toMatchObject({
+      success: true,
+    });
+  }, 45_000);
 
   it("the allocator holding the first session's time: the class is refused 409, uncreated", async () => {
     const host = await seedHost();

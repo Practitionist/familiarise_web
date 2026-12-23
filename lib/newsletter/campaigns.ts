@@ -20,14 +20,7 @@ import {
   listSendableMailingListMembers,
   withLiveMarketingConsent,
 } from "./service";
-
-/** The email type of every campaign message; its outbox row id is the recipient's id. */
-export const CAMPAIGN_EMAIL_TYPE = "NEWSLETTER_BROADCAST";
-
-/** The `EmailOutbox.entityRef` of a campaign's messages. */
-export const CAMPAIGN_REF_PREFIX = "campaign:";
-export const campaignRef = (campaignId: string) =>
-  `${CAMPAIGN_REF_PREFIX}${campaignId}`;
+import { CAMPAIGN_EMAIL_TYPE } from "./campaign-ref";
 
 /** One message's identity: the same subject and bodies are the same campaign. */
 export function campaignContentKey(
@@ -225,6 +218,8 @@ export interface CampaignSummary {
   queued: number;
   sent: number;
   failed: number;
+  /** Perhaps delivered (accepted too long ago to resend, or refused under a used key): never sent again; staff check delivery. */
+  unconfirmed: number;
   skipped: { reason: string; count: number }[];
 }
 
@@ -260,6 +255,7 @@ export async function listRecentCampaigns(): Promise<CampaignSummary[]> {
       queued: total("QUEUED", "STAGED"),
       sent: total("SENT"),
       failed: total("FAILED"),
+      unconfirmed: total("UNCONFIRMED"),
       skipped: own
         .filter((g) => g.status === "SKIPPED")
         .map((g) => ({ reason: g.skipReason ?? "", count: g._count._all })),

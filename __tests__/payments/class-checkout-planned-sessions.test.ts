@@ -343,3 +343,16 @@ describe("a class seat is sold only the session numbers the page showed", () => 
     expectNothingWritten(tx);
   });
 });
+
+it("refuses a class set back to draft after its price was quoted, and seats nobody", async () => {
+  const tx = txWith(PLANNED);
+  const live = await (tx.class.findUnique as jest.Mock)();
+  (tx.class.findUnique as jest.Mock).mockResolvedValue({
+    ...live,
+    status: "DRAFT",
+  });
+  await expect(
+    handleClassCheckout(tx, shown(1, 2, 3, 4), "buyer-1", false),
+  ).rejects.toMatchObject({ code: "PLAN_NOT_PUBLISHED" });
+  expect(tx.appointmentParticipant.createMany).not.toHaveBeenCalled();
+});

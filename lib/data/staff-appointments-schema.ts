@@ -72,6 +72,7 @@ export const STAFF_APPOINTMENT_TYPES = [
   "webinar",
   "class",
   "trial",
+  "extra",
 ] as const;
 export type StaffAppointmentType = (typeof STAFF_APPOINTMENT_TYPES)[number];
 

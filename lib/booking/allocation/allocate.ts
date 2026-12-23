@@ -13,6 +13,7 @@ import {
   AllocationConflictError,
   AllocationError,
   AllocationIdempotencyMismatchError,
+  CohostOutsideHoursError,
   PickedTimesBookedError,
   SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
@@ -110,7 +111,8 @@ export async function allocate(
           }
         : {}),
       ...(error instanceof SlotsTakenError ||
-      error instanceof PickedTimesBookedError
+      error instanceof PickedTimesBookedError ||
+      error instanceof CohostOutsideHoursError
         ? { takenSlotStarts: error.takenSlotStarts }
         : {}),
       ...(error instanceof AllocationRaceError
@@ -120,7 +122,7 @@ export async function allocate(
   }
   // The mode committed or returned its own refusal: every step below isolates
   // its own failure, so the result is returned whatever a notice step does.
-  const { stagedNotices, overageNotice, ...result } = placed;
+  const { stagedNotices, overageNotice, datesSet, ...result } = placed;
   // The bells, any first-placement confirmation and a plan's started email were staged in
   // the write transaction; only the attempt runs after commit, and the relay delivers a miss.
   const bells = (stagedNotices?.bells ?? []).filter(
@@ -145,6 +147,19 @@ export async function allocate(
       reportSentryError(noticeErr, {
         subsystem: "scheduling",
         op: "allocate.notices",
+        level: "warning",
+      });
+    }
+  }
+  if (datesSet?.email) {
+    try {
+      const { finishSeatOpenedNotices } =
+        await import("@/lib/booking/event-waitlist");
+      await finishSeatOpenedNotices(datesSet);
+    } catch (noticeErr) {
+      reportSentryError(noticeErr, {
+        subsystem: "scheduling",
+        op: "allocate.dates-set",
         level: "warning",
       });
     }
@@ -311,6 +326,7 @@ export async function dispatch(
     actorUserId: request.actorUserId,
     checkOnly: request.checkOnly,
     deadline: request.deadline,
+    viewer: request.viewer,
     historyReason: scheduleReason({
       mode:
         request.mode === "auto" || request.mode === "manual"

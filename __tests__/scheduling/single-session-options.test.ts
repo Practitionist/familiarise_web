@@ -243,6 +243,25 @@ describe("a day the event takes no more sessions on", () => {
     expect(hours(byEnd).at(-1)).toBe(9);
   });
 
+  it("offers no time the host has not published when the move has no override", () => {
+    // Published 9:00 to 12:00, so an hour starts from 9:00 to 11:00 only.
+    expect(hours(optionsForDay(day, { ...input, ownHoursOnly: true }))).toEqual(
+      [9, 9.5, 10, 10.5, 11],
+    );
+  });
+
+  it("shows the class's other sessions as booked while one of them moves", () => {
+    const at = (hour: number) => DAY_START + hour * HOUR;
+    const options = optionsForDay(day, {
+      ...input,
+      ownHoursOnly: true,
+      staying: [{ startMs: at(10), endMs: at(11) }],
+    });
+    // 9:00 to 10:00 only touches it.
+    expect(hours(options.filter((o) => o.selectable))).toEqual([9, 11]);
+    expect(options.find((o) => o.startMs === at(10))?.state).toBe("taken");
+  });
+
   it("shows the day in the month as having no free time", () => {
     expect(monthSummary([day], input).get("2026-11-20")).toBe(true);
     expect(

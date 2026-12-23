@@ -119,7 +119,7 @@ The `build` job of `ci.yaml` runs for a release pull request into `prod` and for
 2. `Build the database from the migration history`: runs `prisma migrate deploy` from the pull request's own migrations, with `DATABASE_URL` and `DIRECT_URL` set in the step to the container (`localhost:5432/ci`), and sets the database time zone to UTC.
 3. `Build`: runs `npm run build`. The job's `env:` block holds every value the build reads, all fake: the container's two database URLs, a `.invalid` storage and Redis URL, and a placeholder auth secret. No `.env` file is written.
 
-**Never put a secret or a hosted URL in the `build` job.** It runs pull-request code and its logs are public. Do not reference `secrets.` there and do not paste a Supabase URL into it. The repository database secrets belong to `db-live-drift.yml`, `race-condition-tests.yml` and `db-migrate.yml`, and a `build` job that read them would also prerender against the dev project and fail on every pull request that adds a column. When the build starts needing a new variable, add a fake value to the job's `env:` block; change no application guard to make the build pass.
+**Never put a secret or a hosted URL in the `build` job.** It runs pull-request code and its logs are public. Do not reference `secrets.` there and do not paste a Supabase URL into it. The repository database secrets belong to `db-live-drift.yml` and `db-migrate.yml`, and a `build` job that read them would also prerender against the dev project and fail on every pull request that adds a column. When the build starts needing a new variable, add a fake value to the job's `env:` block; change no application guard to make the build pass.
 
 **Verify the wiring** from the repository root after any edit to `ci.yaml`. Both commands must print nothing:
 
@@ -167,11 +167,11 @@ Prisma bump.
 
 ## The workflow here
 
-A push to `dev` or `prod` that changes `prisma/migrations/**` starts
-`db-migrate.yml`; `workflow_dispatch` starts it by hand, with an optional
-`migration` input naming every pending `_contract` folder. Either way the
-`migrate` job runs in the branch's environment and waits there for the owner's
-approval:
+Every push to `dev` or `prod` starts `db-migrate.yml`; `workflow_dispatch`
+starts it by hand, with an optional `migration` input naming every pending
+`_contract` folder. The `migrate` job runs in the branch's environment and waits
+there for the owner's approval, on a hand-started run and on a push with a
+migration to apply:
 
 | Branch | Environment           | `DIRECT_URL`                                        | `NETLIFY_BUILD_HOOK_URL` | `DATABASE_PROJECT_REF` (variable) |
 | ------ | --------------------- | --------------------------------------------------- | ------------------------ | --------------------------------- |
@@ -192,9 +192,9 @@ approval:
   does not count. Never set `DATABASE_PROJECT_REF` at the repository level.
 - Before the gate, the job runs `check-migrations.ts <base> --files-only`, which
   compares the history with the commit this branch last migrated from. The
-  preflight job finds that commit as the head of the last successful
-  `db-migrate.yml` run on the branch; the first run compares with the previous
-  commit. `--files-only` skips the schema diff, which needs a shadow database.
+  preflight job finds that commit from the branch's earlier runs ("The base"
+  below); the first run compares with the previous commit. `--files-only` skips
+  the schema diff, which needs a shadow database.
 - The gate also reads the target database and refuses one that holds tables but
   no migration history (a `db push` database, or the wrong one), where
   `migrate deploy` would stop with `P3005`. An empty database passes.
@@ -207,31 +207,38 @@ approval:
 
 ### What a merge starts, and what waits
 
+- **No `paths` filter.** GitHub reads only a large diff's first files against
+  `on.push.paths`, so a release could start no run at all. Every push starts
+  one, and the preflight step `Compare prisma/migrations with that commit`
+  decides. It ends the run, through the step `Nothing to migrate`, only when the
+  base is a commit id, an ancestor of the pushed commit, and `git diff` shows no
+  change under `prisma/migrations`. No base, a rewritten history or a failed git
+  command goes on to the approval. A hand-started run never ends early.
 - **One run applies everything pending at its commit.** Each run checks out the
   commit it was started for (`github.sha`) and `migrate deploy` applies every
   folder that commit holds and the database lacks.
 - **Several merges before an approval.** The concurrency group is
-  `db-migrate-<branch>` with `cancel-in-progress: false`. The first run takes
-  the group and waits for approval; the next queues behind it as pending; a
-  third cancels the pending second. Approving the first applies its folders;
-  the third then starts, and its preflight reads every folder added since the
-  last migrated commit, the second's included. With no contract among them it
-  waits, and on approval applies the second's folders and its own. Every folder
-  is applied once, by whichever approved run first holds it. A rejected
-  approval fails that run and applies nothing; the next run covers it.
+  `db-migrate-<branch>` with `cancel-in-progress: false` and `queue: max`. The
+  first run takes the group and waits for approval; later ones, up to 100,
+  queue behind it and none cancels another, so a queued hand-started run
+  survives the pushes after it. Each then starts in turn and compares with the
+  last migrated commit: one with nothing left to apply ends without asking, and
+  one with further folders waits for its own approval. A rejected approval
+  fails that run and applies nothing; every queued run behind it then finds the
+  same folders pending and asks again, so cancel the ones you will not approve.
 - **A `_contract` folder added since the last migrated commit.** The preflight
   job (no environment, no database secret, `contents: read` and `actions: read`)
   runs `scripts/ci/pending-contracts.ts` from the base below to `github.sha`.
   That range covers every push since the last run that migrated, so it finds a
-  contract this push added, one an earlier push added whose run GitHub cancelled
-  in the queue, and one still waiting for its named run when an ordinary folder
+  contract this push added, one an earlier push added whose run did not apply
+  it, and one still waiting for its named run when an ordinary folder
   merges after it. On a hit it writes a notice naming the folders and the
   `migration` input to start the run with, and the `migrate` job is skipped, so
   no approval is requested and nothing pages. The run ends green. The ordinary
   folders wait for the hand-started run, which applies them too. A contract a
   named run applied is behind the base, so it is not found again.
-- **When the base cannot be used.** If the base is `HEAD^1` (no run has migrated yet: none of the newest 30
-  successful runs has a successful `migrate` job), not a commit in the checkout, or not an ancestor of the pushed
+- **When the base cannot be used.** If the base is `HEAD^1` (none of the newest 100 successful runs counts, or a
+  run's jobs could not be read), not a commit in the checkout, or not an ancestor of the pushed
   commit, the range falls back to the pushed commit's first parent, and the
   notice asks for any other pending `_contract` folder. A contract the fallback
   misses reaches the gate, which refuses it after approval, naming the pending
@@ -240,11 +247,12 @@ approval:
   gate, and every `production` and `branch-deploy` build on that database is
   refused by the build check, ordinary folders merged after it included. Merge a
   `_contract` pull request only when the owner is ready to start the named run.
-- **The base.** The applied-history check compares with the head of the newest
-  successful run on the branch whose `migrate` job succeeded, or `HEAD^1` when
-  there is none; a run that ended for a pending contract succeeds without
-  migrating, so it is skipped. The contract check above reads from the same
-  commit.
+- **The base.** The head of the newest successful run on the branch whose
+  `migrate` job succeeded or whose `Nothing to migrate` step ran, or `HEAD^1`
+  when there is none. Counting the second kind keeps the base near the tip:
+  most pushes change no migration. A run that ended for a pending contract
+  counts as neither. The push comparison, the contract check above and the
+  applied-history check all read this commit.
 - **While a run waits, each site keeps its previous build.** The branch build
   that the merge started is refused by its own migrate-status check, so
   `dev.familiarisenow.com` or production keeps serving the build before the
@@ -254,8 +262,7 @@ approval:
   with the code already live, as `expand-contract.md` requires.
 - **A run is started by hand** to retry a failed or rejected run once its cause
   is fixed, to apply a `_contract` folder, or when a push did not start one: a
-  push made with a workflow's `GITHUB_TOKEN` starts no workflow, and a path
-  filter reads only the first 300 changed files of a push.
+  push made with a workflow's `GITHUB_TOKEN` starts no workflow.
 
 ## On failure
 

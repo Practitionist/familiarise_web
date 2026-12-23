@@ -251,7 +251,7 @@ export function RecordingSessions({
                 title: selected.part.title,
                 recordedAt: selected.part.recordedAt,
                 durationInMinutes: selected.part.durationInMinutes,
-                planTitle: `Session ${selected.slot.ordinal}`,
+                planTitle: selected.slot.title,
               }
             : null
         }

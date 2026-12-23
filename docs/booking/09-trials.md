@@ -121,7 +121,9 @@ Valid transitions, as `TRIAL_ALLOWED_FROM` in `lib/booking/transitions.ts` encod
 | `CONVERTED`        | (terminal)               |
 | `CANCELLED`        | (terminal)               |
 
-The table is the shared map. One more edge exists that the map does not hold: `COMPLETED` to `SCHEDULED`. The incident rebook (`reopenBooking` in `lib/booking/incident-rebook.ts`) passes `fromIn: ["COMPLETED"]` to `transitionTrial` and clears `completedAt`, so a trial whose only session a declared platform incident voided can be rebooked and complete a second time. For a paid trial it also clears the earnings hold that the first completion started. Only that door may take the edge; every other caller gets the map above.
+The table is the shared map. `freeTrialPair` (`lib/trials/free-trial-pair.ts`) adds `COMPLETED` to `CANCELLED`: for a trial a platform outage stopped, and for a free trial whose expert's absence is confirmed. It frees the pair for a new trial.
+
+One more edge exists that the map does not hold: `COMPLETED` to `SCHEDULED`. The incident rebook (`reopenBooking` in `lib/booking/incident-rebook.ts`) passes `fromIn: ["COMPLETED"]` to `transitionTrial` and clears `completedAt`, so a trial whose only session a declared platform incident voided can be rebooked and complete a second time. For a paid trial it also clears the earnings hold that the first completion started. Only that door may take the edge; every other caller gets the map above.
 
 The `PATCH /api/trials/[trialId]` route offers a narrower set than the map. It never moves `AWAITING_PAYMENT` to `SCHEDULED` (only the capture webhook confirms a paid hold, so an unpaid hold can never be confirmed by hand), and it answers 409 `USE_CANCEL_ENDPOINT` to `CANCELLED` on a `SCHEDULED` trial, because `DELETE` is the one door that owns the cancel window, the quoted refund, the strike and any open reschedule.
 
@@ -214,6 +216,18 @@ A priced trial is paid for on our own checkout page at `/checkout/plans/trial/[t
 A lost pay link is re-minted from the learner's own read (`remintTrialPayLink` in `lib/trials/pay-link.ts`) while the pay window is open, reusing a live PENDING intent before minting a second order. The persist is a CAS on the payable statuses, so a mint that lands after the sweep cancelled the trial tombstones the orphaned order (`reconcileOrphanedPayLink`).
 
 ---
+
+When there is nothing to pay, the page names the state and leads to one next step (`endedTrialCheckout` in `lib/trials/ended-checkout.ts`):
+
+| State                                                    | Heading                      | Action                                            |
+| -------------------------------------------------------- | ---------------------------- | ------------------------------------------------- |
+| SCHEDULED                                                | Your trial is booked         | View your trial                                   |
+| COMPLETED, CONVERTED                                     | This trial has taken place   | View your trial                                   |
+| Unpaid past its deadline, or cancelled by the expiry job | The payment window closed    | Check trial availability, else Go to dashboard    |
+| CANCELLED for any other reason                           | This trial was cancelled     | Check trial availability, else View trial details |
+| AWAITING_PAYMENT, in time, with no pay link              | The payment link isn't ready | Try again                                         |
+
+"Check trial availability" opens the same expert and mentorship's trial step. It shows only when `trialOfferFor` (`lib/trials/plan-offer.ts`) answers "open": the plan is on public sale with trials on, the expert takes bookings, and the learner has no live or delivered trial with them. The mentorship's own page uses the same answer for its "Book a free 30-minute trial" (or "Book a 30-minute trial for ₹499") action beside "Start mentorship", and says why when it is held or paused. Neither page creates a request, and `POST /api/trials` stays the authority.
 
 ## Rescheduling a trial
 
@@ -348,6 +362,7 @@ Users can disable trial notifications via `NotificationPreference.trialNotificat
 
 ## Deprecated & Superseded Approaches
 
+- **"Trial unavailable" with only "Go to dashboard" for every trial that could not be paid**, a booked one included, and a mentorship page that said "Trial available" with no way to book it.
 - **One trial row per pair (`@@unique([consulteeProfileId, expertProfileId])`), deleted on re-request.** A request after a cancelled trial deleted the earlier row so the insert could pass the unique, leaving its appointment with no trial. Superseded by the partial unique index and a new row per request ([decision record](../decisions/2026-11-15-trial-history-many-per-pair.md)).
 - **A trial request with no time ("the expert will contact you to schedule").** The learner now picks the time on the trial step of the mentorship dialog; `POST /api/trials` requires `slot`.
 - **Charging a paid trial at request against a session-less placeholder, then the consultant accepting it.** A paid trial now holds the learner's picked time as `AWAITING_PAYMENT` and the capture confirms it.

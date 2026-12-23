@@ -21,13 +21,13 @@ import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar"
 import type { CheckoutInput } from "@/schemas/checkout";
 
 /** A scheduled ₹500 webinar whose one session starts `startsInMs` from now. */
-function webinarStarting(startsInMs: number): Tx {
+function webinarStarting(startsInMs: number, status = "SCHEDULED"): Tx {
   const startsAt = new Date(Date.now() + startsInMs);
   return {
     webinar: {
       findUnique: async () => ({
         id: "web-1",
-        status: "SCHEDULED",
+        status,
         webinarPlan: {
           pricePaise: 50_000,
           maxParticipants: 50,
@@ -86,5 +86,17 @@ it("refuses one second after the session started, with a typed refusal and no se
     httpStatus: 409,
     message: "This webinar has started.",
   });
+  expect(mockRecorded).not.toHaveBeenCalled();
+});
+
+it("refuses a webinar set back to draft after its price was quoted", async () => {
+  await expect(
+    handleWebinarCheckout(
+      webinarStarting(60_000, "DRAFT"),
+      input,
+      "buyer-1",
+      false,
+    ),
+  ).rejects.toMatchObject({ code: "PLAN_NOT_PUBLISHED" });
   expect(mockRecorded).not.toHaveBeenCalled();
 });
