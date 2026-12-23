@@ -7,7 +7,15 @@
 // The fake keeps payments and refunds in memory so the drive, the whole-event
 // bite and the sweep all read the same state.
 
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  type Mock,
+  vi,
+} from "vitest";
 type Row = {
   id: string;
   amountPaise: number;
@@ -1372,6 +1380,8 @@ describe("retry-auto-refunds: the owed cohort", () => {
     expect(pages()).toBe(0);
 
     // An hour on, the breaker has closed; the row no longer fails, and its pending page goes.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60 * 60 * 1000 });
+    onTestFinished(() => void vi.useRealTimers());
     resetSentryBudgetState();
     const later = await retryAutoRefunds();
     expect(later.newFailures).toBe(1);

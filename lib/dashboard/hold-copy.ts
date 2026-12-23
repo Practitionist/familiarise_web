@@ -62,6 +62,23 @@ export function payoutBatchConfirmCopy(
       };
 }
 
+/** What approving a payout to `payee` does; while live payouts are off it says nothing is sent. */
+export function payoutApprovalWarning(
+  livePayoutsEnabled: boolean,
+  amount: string,
+  payee: string,
+): string {
+  return livePayoutsEnabled
+    ? `The next payout run sends ${amount} to ${payee}'s bank account. Once sent, it cannot be taken back from here.`
+    : `Bank transfers from the platform aren't switched on yet, so no money is sent now. ${amount} for ${payee} is approved and held, and is sent once transfers go live. Once sent, it cannot be taken back from here.`;
+}
+
+/** What happens to an organisation's payout batch once it is approved. */
+export const approvedBatchCopy = (livePayoutsEnabled: boolean): string =>
+  livePayoutsEnabled
+    ? "An approved batch is paid in the next payout run."
+    : "Bank transfers from the platform aren't switched on yet, so an approved batch is held and is sent once transfers go live.";
+
 /** The org "Paid out (after TDS)" tile's second line. */
 export function paidOutHint(payoutCount: number, tdsPaise: number): string {
   const count = `${payoutCount} payouts`;

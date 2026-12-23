@@ -91,6 +91,7 @@ import {
   readCancelWindowState,
   resolveBookingRefundContext,
 } from "@/lib/booking/cancellation-scope";
+import { deliveredUnjudgedWhere } from "@/lib/booking/class-series";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
@@ -182,10 +183,8 @@ function reportRefundFailure(err: unknown, subsystem: string): void {
 }
 
 /**
- * Which rows this cancel sweeps. #1554 — a booking is ONE Appointment, so a
- * whole-subscription or whole-class cancel ends every occurrence of that one
- * wrapper. The slot sweep and the participant sweep must never disagree about
- * the scope, so both read it from here (#1383).
+ * Which rows this cancel sweeps: a booking is one Appointment, so a cancel ends that wrapper's seats and sessions.
+ * The slot sweep starts from the same scope and leaves out only a class's delivered sessions.
  */
 function cancelSweepScope(appointment: { id: string }) {
   return { appointmentId: appointment.id };
@@ -949,6 +948,13 @@ export async function POST(
 
     // One scope for both sweeps below, resolved before the transaction opens.
     const sweepScope = cancelSweepScope(appointment);
+    // A class seat keeps paying for a session that has ended, so that session stays and waits for its verdict.
+    const sessionScope = {
+      ...sweepScope,
+      ...(appointment.class && {
+        NOT: deliveredUnjudgedWhere(cancellationData.cancelledAt),
+      }),
+    };
 
     // Cancellable from-states: never COMPLETED (history), never CANCELLED
     // (idempotency — a double-cancel must not re-run refunds), never
@@ -1328,7 +1334,7 @@ export async function POST(
               ) {
                 const cancelledSessions =
                   await tx.appointmentOccurrence.findMany({
-                    where: { appointmentId, ...LIVE_SLOT_WHERE },
+                    where: { ...sessionScope, ...LIVE_SLOT_WHERE },
                     select: { id: true },
                   });
                 await recordExpertStrike(tx, {
@@ -1382,7 +1388,7 @@ export async function POST(
                   : null;
               const slotsCancelled = await transitionOccurrenceCompletion(tx, {
                 ...auditMeta,
-                where: sweepScope,
+                where: sessionScope,
                 to: "CANCELLED",
                 // The tombstone is half of the soft-cancel: without it the row
                 // still occupies the consultant's calendar for every reader that
