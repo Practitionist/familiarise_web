@@ -48,6 +48,7 @@ import {
   recordSendingStop,
   stopSending,
 } from "../../lib/email/sending-stop";
+import { scopedRelayStore } from "./harness-email-relay";
 
 const MINUTE = 60_000;
 // Real time: the inline send reads the clock itself.
@@ -69,36 +70,7 @@ afterEach(() => prisma.emailSendingStop.deleteMany());
 
 /** The relay's reads and writes, limited to one test's recipients, with the probe's reads counted. */
 function scoped(domain: string) {
-  const scope = (where: Prisma.EmailOutboxWhereInput | undefined) => ({
-    AND: [where ?? {}, { recipient: { endsWith: domain } }],
-  });
-  const store: FailedEmailStore = {
-    user: prisma.user,
-    emailSuppression: prisma.emailSuppression,
-    emailSendingStop: prisma.emailSendingStop,
-    $queryRaw: prisma.$queryRaw.bind(prisma),
-    $transaction: (fn) =>
-      prisma.$transaction((tx) =>
-        fn({
-          $queryRaw: tx.$queryRaw.bind(tx),
-          emailOutbox: {
-            updateMany: (args) =>
-              tx.emailOutbox.updateMany({ ...args, where: scope(args.where) }),
-          },
-          emailBatchOutbox: tx.emailBatchOutbox,
-        }),
-      ),
-    emailOutbox: {
-      findMany: (args) =>
-        prisma.emailOutbox.findMany({ ...args, where: scope(args.where) }),
-      updateMany: (args) =>
-        prisma.emailOutbox.updateMany({ ...args, where: scope(args.where) }),
-    },
-    emailBatchOutbox: {
-      findMany: async () => [],
-      updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
-    },
-  };
+  const { store, scope } = scopedRelayStore(domain);
   const reads = { count: 0 };
   const counted =
     <A, R>(read: (args: A) => Promise<R>) =>
@@ -154,6 +126,7 @@ async function seed(
     const created = await prisma.emailOutbox.create({
       data: {
         recipient: `${row.name}@${domain}`,
+        fromAddress: "Familiarise <notifications@mail.familiarise.test>",
         subject: row.name,
         htmlBody: "<p>hi</p>",
         emailType: row.emailType,
@@ -1024,6 +997,7 @@ describe("an erasure that commits while a send waits at the gate", () => {
     const visitor = `visitor@erase-${randomUUID()}.test`;
     const row = await prisma.emailOutbox.create({
       data: {
+        fromAddress: "Familiarise <contact@mail.test>",
         recipient: `support-${randomUUID()}@mail.test`,
         replyTo: visitor,
         subject: "[Contact] my story",
@@ -2018,4 +1992,74 @@ describe("what a send counts against the quota", () => {
       }),
     ).toEqual({ dailyUsed: 50 });
   });
+});
+
+describe("a credential email Resend refused", () => {
+  const rateLimited = () => ({
+    ...refused("rate_limit_exceeded"),
+    headers: { "retry-after": "1" },
+  });
+  const stopLands = () =>
+    prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "DAILY_QUOTA",
+        refusal: "daily_quota_exceeded: reached",
+        refusedAt: new Date(),
+        until: RESET,
+      }),
+    );
+  const suppressionLands = (email: string) =>
+    prisma.emailSuppression.create({ data: { email, reason: "COMPLAINT" } });
+
+  it.each([
+    ["a quota", "stopped:", async () => refused("daily_quota_exceeded"), false],
+    [
+      "a pause, and the address is suppressed before the retry",
+      "suppressed:",
+      async (to: string) => {
+        await suppressionLands(to);
+        return rateLimited();
+      },
+      false,
+    ],
+    [
+      "a pause, and sending stops before the retry",
+      "stopped:",
+      async () => {
+        await stopLands();
+        return rateLimited();
+      },
+      false,
+    ],
+    [
+      "nothing: the call timed out and sending stops before the retry",
+      "review:delivery_unconfirmed",
+      async () => {
+        await stopLands();
+        throw new DOMException("aborted", "AbortError");
+      },
+      true,
+    ],
+  ] as const)(
+    "keeps its first-attempt mark only while Resend may have taken it: refused for %s",
+    async (_, lastError, answer, marked) => {
+      const message = {
+        from: "Familiarise <bookings@mail.test>",
+        to: `invitee@${randomUUID()}.test`,
+        subject: "Join",
+        html: "<p>join</p>",
+      };
+      mockInlineSend.mockImplementationOnce(() => answer(message.to));
+      const before = mockInlineSend.mock.calls.length;
+      const staged = await stage(message, "ORG_INVITATION");
+
+      await attempt(staged, message, "ORG_INVITATION", { budgetMs: 1_000 });
+
+      expect(mockInlineSend.mock.calls.length).toBe(before + 1);
+      const row = await read(staged!.id);
+      expect(row).toMatchObject({ status: "DEAD_LETTER" });
+      expect(row.lastError).toMatch(new RegExp(`^${lastError}`));
+      expect(row.firstAttemptAt !== null).toBe(marked);
+    },
+  );
 });

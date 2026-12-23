@@ -8,9 +8,9 @@ last-reviewed: 2026-11-18
 
 # Open GST questions for the accountant
 
-Two questions about GST are open with the chartered accountant (CA). This page states them in neutral terms, says what the code does today so that nobody has to rediscover it, and says plainly that the code does not change until the CA has answered. It takes no position on either question. The full brief, with the worked examples and the sources, is kept in Notion under Familiarise / Tax & CA Working Notes / Tax, Legal & Regulatory Register; this repository holds only the mechanism. The wider list of questions for the CA, such as whether the principal-supplier model holds, is in [the GST principal-supplier decision](../../enterprise/70-design-decisions/26-gst-principal-model.md).
+Three questions about GST are open with the chartered accountant (CA). This page states them in neutral terms, says what the code does today so that nobody has to rediscover it, and says plainly that the code does not change until the CA has answered. It takes no position on any of them. The full brief, with the worked examples and the sources, is kept in Notion under Familiarise / Tax & CA Working Notes / Tax, Legal & Regulatory Register; this repository holds only the mechanism. The wider list of questions for the CA, such as whether the principal-supplier model holds, is in [the GST principal-supplier decision](../../enterprise/70-design-decisions/26-gst-principal-model.md).
 
-Both questions arise only once the platform is registered for GST. While `PLATFORM_GSTIN` is unset the platform charges no GST, issues no tax invoice and no credit note, and refuses the organisation-funded rails ([GST registration and the tax regime](05-gst-registration-and-tax-regime.md)). Referral credits are not part of that switch: while `PLATFORM_GSTIN` is unset, `deriveCheckoutAmount` still applies a learner's eligible credits to paid orders and `reverseCreditsForPayment` still restores them after a refund. Only the GST and the tax documents described below stay inactive until registration.
+All three arise only once the platform is registered for GST. While `PLATFORM_GSTIN` is unset the platform charges no GST, issues no tax invoice and no credit note, and refuses the organisation-funded rails ([GST registration and the tax regime](05-gst-registration-and-tax-regime.md)). Referral credits are not part of that switch: while `PLATFORM_GSTIN` is unset, `deriveCheckoutAmount` still applies a learner's eligible credits to paid orders and `reverseCreditsForPayment` still restores them after a refund. Only the GST and the tax documents described below stay inactive until registration.
 
 ## TP-1: referral credits on the invoice and on a refund
 
@@ -38,9 +38,28 @@ The credit-note cap is enforced by `mintConsumerCreditNote`, which sums earlier 
 - The member's side payment carries GST on the surcharge only (`surchargeTaxPaise` in `lib/payments/billing/overage.ts`), and its own consumer invoice is minted from the member's payment by `handleOverageMemberSuccess`.
 - The numbers for a worked overage are in [worked examples](../50-b2b/05-worked-examples.md), "Example 2: Wipro's learner goes past the cap", and the rules are in [rate cards and overage](../50-b2b/03-rate-cards-and-overage.md).
 
+## TP-3: goodwill refunds the platform pays for itself
+
+**The question.** Support sometimes gives a learner money back as goodwill, on top of anything owed: the sessions were delivered, the expert keeps their full share, and the platform bears the cost. Is that a reduction of the price of the supply, for which a credit note under section 34 may reduce the output tax, or a payment outside the supply, which leaves the invoice and its tax as they are?
+
+**Points the answer has to cover.**
+
+1. Whether a section 34 credit note may be issued at all when nothing in the supply was deficient, and what its reason should say.
+2. If it may not, whether a commercial credit note without tax, or no document, is right.
+3. Whether the answer changes when the goodwill later stands in for a refund that was owed (the plan is cancelled afterwards and the refund is smaller by that amount). Which document covers that part, and on which date?
+4. Whether the platform may treat the cost as a business expense, and whether tax has to be deducted on it.
+5. For a booking an organisation paid for, whether the organisation has to reverse input tax credit on the note.
+
+**Example.** A learner pays ₹7,080 for a plan: ₹6,000 and ₹1,080 GST. All sessions are held. Support gives ₹590 back as goodwill. The expert's share, on ₹6,000, stays whole.
+
+- With a section 34 note, as the code does today, the note is ₹500 plus ₹90 GST, output tax falls by ₹90, and the platform's cost is ₹500.
+- Without one, output tax stays ₹1,080 and the platform's cost is ₹590.
+
+**What the code does today.** `applyRefundCascade` asks for the same credit note as for any refund of that amount (`mintConsumerCreditNote`, `mintRefundCreditNote`), and the goodwill journal debits `GST_PAYABLE` with the note's tax and `PLATFORM_GOODWILL` with the rest. TCS and TDS on the expert's side are not reduced, because their share is not.
+
 ## What happens next
 
-No code changes for TP-1 or TP-2 until the CA answers. When an answer arrives, the owner records it as a decision, and the code, these pages and the finance skill change in the same pull request. Until then, do not "fix" the behaviour above on the strength of a reading of the statute: each point listed here is an open question, and either answer would change a different part of the code.
+No code changes for TP-1, TP-2 or TP-3 until the CA answers. When an answer arrives, the owner records it as a decision, and the code, these pages and the finance skill change in the same pull request. Until then, do not "fix" the behaviour above on the strength of a reading of the statute: each point listed here is an open question, and each answer would change a different part of the code.
 
 ## Where in code
 

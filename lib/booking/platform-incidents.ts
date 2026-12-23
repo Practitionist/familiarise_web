@@ -34,11 +34,13 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
   subscriptionIsOver,
   subscriptionPlanEnd,
+  sessionShareOf,
 } from "./entitlement";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
@@ -51,7 +53,7 @@ import {
   readPlanClose,
   type PlanClose,
 } from "./late-outage";
-import { lockBookingPayments } from "./plan-advances";
+import { goodwillRoomPaise, lockBookingPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
 import { sessionNumberRefunded } from "./session-number-refunds";
 import { releasedSeatsOwed, stampReleasedSeats } from "./released-seat-outage";
@@ -469,7 +471,9 @@ async function stampSettledParentRefunds(
       amountPaise: true,
       createdAt: true,
       paymentIntent: true,
-      ...REFUNDABLE_BALANCE_SELECT,
+      goodwillCoveredPaise: true,
+      refunds: { select: { amountPaise: true, status: true, purpose: true } },
+      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
     },
   });
   if (payments.length === 0) return [];
@@ -551,7 +555,23 @@ async function stampSettledParentRefunds(
   /** Money the closed plan already gave back towards this session comes off its unit. */
   const stillOwedOf = async (h: Held) => {
     const unit = owedOf(h);
-    if (!close || !plan) return unit;
+    if (!plan) return unit;
+    if (!close) {
+      const share = sessionShareOf(
+        h.payment.amountPaise,
+        1,
+        sessionsTotalOf(plan),
+      );
+      await coverWithGoodwill(tx, {
+        paymentId: h.payment.id,
+        owedPaise: share,
+        sendsPaise: unit,
+        goodwillPaise: goodwillRoomPaise(h.payment),
+        key: `outage:${occ.id}`,
+        reason: "a plan session lost to a platform problem",
+      });
+      return unit;
+    }
     const short = await lateOutageShortfall(tx, occ, close, {
       paymentId: h.payment.id,
       sessionsTotal: sessionsTotalOf(plan),

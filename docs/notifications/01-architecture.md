@@ -81,8 +81,8 @@ graph LR
 | - Uses Next.js `after()` (`scheduleAfter`)|  | - `withCronLock` (`SystemJobExecution` lease) |
 |   after HTTP response is sent (or inline |  | - `drain-notification-outbox` (10m @ `:05`)   |
 |   in CLI/cron/Jest).                     |  | - `drain-email-outbox` (15m @ `:05`):        |
-| - Concurrent `Promise.allSettled`:       |  |   reconstructs RFC 8058 `List-Unsubscribe`    |
-|   `attemptTrigger` + `attemptStaged`     |  |   headers via `reconstructUnsubscribeHeaders` |
+| - Concurrent `Promise.allSettled`:       |  |   sends the row's stored request, RFC 8058    |
+|   `attemptTrigger` + `attemptStaged`     |  |   headers and tags as stored, same key        |
 | - Marks `SENT` on 2xx; leaves `PENDING`  |  | - Per-tick aggregated Sentry + `postOpsChat`  |
 |   or `RETRY` (backoff) on failure.       |  |   when rows enter `DEAD_LETTER`; `policy:`    |
 |                                          |  |   skips never alert. Urgent workflows first.  |
@@ -217,7 +217,8 @@ lib/email/
 ├── config.ts             -- SENDERS getters, EMAIL_BUDGET_MS, domain/mailbox helpers
 ├── deliver.ts            -- deliver() = stage() (60s inline lease) + attempt(); getResendClient()
 ├── idempotency.ts        -- idempotencyKeyFor(msg, type, rowId) -> "<TYPE>/failed-email/<rowId>"
-├── unsubscribe.ts        -- HMAC link tokens, RFC 8058 headers & stateless reconstructUnsubscribeHeaders()
+├── unsubscribe.ts        -- HMAC link tokens & RFC 8058 listUnsubscribeHeaders()
+├── wire-request.ts       -- wireRequestOf() (the one send shape) & storedRequestOf(row) for the relay
 ├── preferences.ts        -- loadEmailRecipients() gating on NotificationPreference & routingMode
 ├── suppression.ts        -- EmailSuppression lookup & email normalisation
 ├── delivery-guard.ts     -- Pre-launch EMAIL_DELIVERY_MODE allowlist guard
@@ -249,9 +250,8 @@ lib/email/
 
 1. **Stateless Token Signing (`lib/auth/link-signing.ts`, used by `lib/email/unsubscribe.ts` and `lib/newsletter/tokens.ts`)**:
    - Lifecycle unsubscribe URLs (`/api/notifications/unsubscribe?u=<userId>&c=<category>&t=<token>`, the token signing the user and the category together) and newsletter unsubscribe URLs (`/api/newsletter/unsubscribe?email=<email>&token=<token>`) use timeless HMAC signatures under one link key derived from `BETTER_AUTH_SECRET`, with distinct purposes so tokens never expire in older emails and cannot be replayed across subsystems. Rotating `BETTER_AUTH_SECRET` voids every link already sent.
-2. **Stateless Retry Header Reconstruction (`reconstructUnsubscribeHeaders`)**:
-   - Because `EmailOutbox` stores rendered HTML/text without a separate JSON headers column, `reconstructUnsubscribeHeaders(row)` inspects the persisted message body during `runEmailRetryTick`.
-   - If the body contains a verified `/api/notifications/unsubscribe?u=...&c=...&t=...` link, it rebuilds `List-Unsubscribe` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click` for it (a link without a category gets none); if it contains `/api/newsletter/unsubscribe`, it rebuilds the newsletter one-click headers for `row.recipient`; if `category === null` (mandatory account notices such as suspension/ban), it returns `undefined`.
+2. **Stored headers on retry (`EmailOutbox.headers`, `EmailOutbox.tags`)**:
+   - `stage()` stores the `List-Unsubscribe` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers (and any tags) the inline attempt sends, and `runEmailRetryTick` sends them back as stored through `storedRequestOf(row)` (`lib/email/wire-request.ts`), under the same key. Nothing is rebuilt from the body, so a retry is the same request whether or not the relaying deploy can sign links. A required notice (`category === null`) carries no headers. The 7-day scrub and erasure clear the stored headers with the bodies. Details: `docs/email/README.md`, section 3, item 6.
 3. **Link-Scanner Safe `GET` vs. One-Click `POST`**:
    - **Lifecycle (`/api/notifications/unsubscribe`)**: `GET` performs zero DB writes and returns a `303` redirect to `/email/unsubscribe`; `POST` verifies the HMAC token and sets only the link's category column to `false` on `NotificationPreference`, never `emailEnabled` or `allNotifications`, and makes no vendor call. The bell reads the same column, so that category's in-app notices stop too. Service mail for the booking's or payment's own person carries no link and ignores the switch (`docs/email/README.md`, section 3).
    - **Newsletter (`/api/newsletter/unsubscribe`)**: `GET` performs zero DB writes and renders a self-contained HTML confirmation page with a `<form method="post">`; `POST` executes immediate one-click opt-out (`unsubscribe({ email, token })`), preventing corporate mail link scanners from silently unsubscribing users on prefetch.
@@ -341,7 +341,7 @@ The two relays acquire fail-closed Postgres leases (`withCronLock(..., { failMod
 - `FailedEmail_active_outbox_idx`: `ON "FailedEmail" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`
 - `FailedEmailBatch_active_outbox_idx`: `ON "FailedEmailBatch" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`
 - `NotificationOutbox_active_outbox_idx`: `ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBeforeAt") WHERE "status" IN ('PENDING', 'RETRY')`
-- `FailedEmail_sent_unscrubbed_updatedAt_idx`: `ON "FailedEmail" ("updatedAt") WHERE "status" = 'SENT' AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)`
+- `FailedEmail_sent_unscrubbed_updatedAt_idx`: `ON "EmailOutbox" ("status", "updatedAt") WHERE "htmlBody" <> '' OR "textBody" IS NOT NULL OR "headers" IS NOT NULL`. `status` is a key and not part of the condition, because Prisma sends it as a cast from text and the planner cannot match that to a condition on the enum.
 
 ### Per-Tick Aggregated Telemetry & Sentry Quota Discipline
 
@@ -387,7 +387,7 @@ flowchart LR
 - **Removed Accidental Operational Asymmetries**:
   - **Post-Commit Fire-and-Forget vs. In-Tx SSR**: Replaced mixed staging with `prepareRecipientEmails` outside `tx`, atomic `stage()` + policy-aware `stageBell(tx, ...)` (`60s` inline lease) inside `tx`, and `flushNotificationsAfter` concurrent settlement.
   - **Required notices that rolled back their claim**: `stageSpecRequired` rendered the dunning email inside the claim and threw on a render failure, so a broken template rolled the claim back on every run. It is replaced by the pre-render and the `review:render_failed` trace row (decision 15); `stageToRecipients`, the render-inside-`tx` stager, is deleted.
-  - **24h Body-Hash Key Collisions & Stripped Retry Headers**: Replaced payload hashes with `<EMAIL_TYPE>/failed-email/<row.id>` keys, stateless `reconstructUnsubscribeHeaders(row)`, and a confirmation-only `GET` on the newsletter unsubscribe route (now `/api/newsletter/unsubscribe`).
+  - **24h Body-Hash Key Collisions & Stripped Retry Headers**: Replaced payload hashes with `<EMAIL_TYPE>/failed-email/<row.id>` keys, the stored headers and tags, and a confirmation-only `GET` on the newsletter unsubscribe route (now `/api/newsletter/unsubscribe`). An intermediate design rebuilt headers from the stored body on retry (`reconstructUnsubscribeHeaders`, removed 2026-12-19); a retry then differed from the first attempt whenever the link was missed, which Resend refuses under the same key.
 - **Intentionally Retained Vendor-Plane Split (Novu In-App vs. Direct Resend Email)**:
   - Outbound emails are **not** routed through Novu's email step so transactional notices never depend on a second vendor's multi-tenant queue availability, bypass Novu's per-environment workflow cap across 45+ React Email templates, and preserve native `resend.batch.send` throughput and `EmailEvent` Svix telemetry.
 

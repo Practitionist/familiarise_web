@@ -175,8 +175,10 @@ function dueRow(id: string): EmailOutbox {
   return {
     id,
     recipient: "user@example.com",
-    fromAddress: null,
+    fromAddress: "Familiarise <payments@mail.test>",
     replyTo: null,
+    headers: null,
+    tags: null,
     subject: "Payment Confirmed",
     htmlBody: "<p>Thanks</p>",
     textBody: null,

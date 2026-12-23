@@ -794,8 +794,7 @@ describe("a bucket page that looks wrong is refused", () => {
     expect(mockR2.remove).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       orphansDeleted: 0,
-      orphanPageRefused:
-        "no row names any of the page's 1 old keys (the first page)",
+      orphanPageRefused: "no row names any of the 1 old keys (the first page)",
       checkpoint: "products/p/y/v.mp4",
     });
     expect(jobOutcome(result)).toBe("failure");
@@ -851,7 +850,7 @@ describe("a bucket page that looks wrong is refused", () => {
 
     expect(mockR2.remove).not.toHaveBeenCalled();
     expect(result.orphanPageRefused).toBe(
-      "2 of the page's 3 old keys would be deleted (the first page)",
+      "2 of the 3 old keys would be deleted (the first page)",
     );
   });
 });

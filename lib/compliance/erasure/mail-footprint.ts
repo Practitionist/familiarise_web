@@ -3,7 +3,8 @@
  * transaction: newsletter rows are deleted, the address's pseudonymous newsletter
  * consent is withdrawn (kept as audit evidence like account consent), queued email
  * is dead-lettered and redacted, and every stored copy of the address is replaced
- * or removed. `EmailSuppression` is kept so the address stays unmailable.
+ * or removed, the stored headers included. `EmailSuppression` is kept so the
+ * address stays unmailable.
  *
  * Their sent mail keeps its type, status, times and provider id, and their delivery events keep
  * the event type, the provider's ids and times and a bounce's class: enough for deliverability
@@ -98,6 +99,7 @@ export async function scrubMailFootprintTx(
       subject: REDACTED_ERASED_BODY,
       htmlBody: REDACTED_ERASED_BODY,
       textBody: null,
+      headers: Prisma.DbNull,
     },
   });
   // Every row, settled ones included; the relay and the replay refuse the marker.
@@ -109,6 +111,7 @@ export async function scrubMailFootprintTx(
       subject: REDACTED_ERASED_BODY,
       htmlBody: REDACTED_ERASED_BODY,
       textBody: null,
+      headers: Prisma.DbNull,
     },
   });
   // Newsletter and contact-form mail is anchored on the address itself, and its
@@ -129,6 +132,7 @@ export async function scrubMailFootprintTx(
       subject: REDACTED_ERASED_BODY,
       htmlBody: REDACTED_ERASED_BODY,
       textBody: null,
+      headers: Prisma.DbNull,
     },
   });
   // A contact form replies to the visitor.

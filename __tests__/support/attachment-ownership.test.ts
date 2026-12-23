@@ -443,6 +443,17 @@ it("retries a committed claim when the invocation fails before storage removal",
 
 it("bounds support ownership queries and vendor removals to 100 paths", async () => {
   listedPaths = [PATH, ...Array.from({ length: 200 }, (_, i) => `orphan-${i}`)];
+  const findMany = db.supportCaseAttachment.findMany.getMockImplementation();
+  if (!findMany) throw new Error("missing fixture query");
+  // Every listed path has a row, so all 201 are the database's own deletions.
+  db.supportCaseAttachment.findMany.mockImplementation(async (args) => {
+    const { storagePath, completedAt, deletedAt } = args.where as Where;
+    return typeof storagePath === "object" &&
+      completedAt === undefined &&
+      deletedAt === undefined
+      ? storagePath.in.map((path) => ({ ...attachment!, storagePath: path }))
+      : findMany(args);
+  });
   expect((await reconcileDocumentStorage()).orphanedFilesDeleted).toBe(201);
   const querySizes = db.supportCaseAttachment.findMany.mock.calls.flatMap(
     ([args]) => {
@@ -452,7 +463,7 @@ it("bounds support ownership queries and vendor removals to 100 paths", async ()
         : [];
     },
   );
-  expect(querySizes).toEqual([100, 100, 100, 100, 1, 1]);
+  expect(querySizes).toEqual([100, 100, 1, 100, 100, 100, 100, 1, 1]);
   for (const [args] of db.supportCaseAttachment.updateMany.mock.calls) {
     expect(args.where).toEqual({
       storagePath: { in: listedPaths.slice(0, 100) },
@@ -467,8 +478,14 @@ it("bounds support ownership queries and vendor removals to 100 paths", async ()
   ]);
 });
 
-it("deletes a path with no attachment row", async () => {
+it("deletes a path with no attachment row beside one a row names", async () => {
   attachment = null;
+  listedPaths = [PATH, "kept"];
+  db.supportCaseAttachment.findMany.mockImplementation(async ({ where }) =>
+    (where as Where).storagePath
+      ? []
+      : [{ storagePath: "kept" } as SupportCaseAttachment],
+  );
   expect((await reconcileDocumentStorage()).orphanedFilesDeleted).toBe(1);
   expect(objectPresent).toBe(false);
 });

@@ -69,6 +69,10 @@ import { reportSentryError } from "@/lib/observability/report";
 import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import {
+  coverWithGoodwill,
+  owedWithoutGoodwillPaise,
+} from "@/lib/payments/operations/goodwill-cost";
+import {
   CANCELLED_FOR_ORGANISATION,
   recordActForOrg,
 } from "@/lib/booking/org-actor";
@@ -1224,6 +1228,19 @@ export async function POST(
                   paymentId: paidPayment.id,
                   outageVoidIds: bookingCtx?.outageVoidIds ?? [],
                   quote: quoteInput,
+                });
+              }
+              if (appointment.mentorship && quoteInput && paidPayment) {
+                await coverWithGoodwill(tx, {
+                  paymentId: paidPayment.id,
+                  owedPaise: owedWithoutGoodwillPaise(quoteInput, {
+                    goodwillPaise: paidPayment.goodwillPaise,
+                    removedShortPaise: bookingCtx?.removedShortPaise ?? 0,
+                  }),
+                  sendsPaise: quote?.refundPaise ?? 0,
+                  goodwillPaise: paidPayment.goodwillPaise,
+                  key: `cancel:${appointmentId}`,
+                  reason: "plan cancelled",
                 });
               }
               // Only the door that owns the marker drives it; a payment already
