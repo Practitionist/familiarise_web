@@ -258,7 +258,11 @@ function makeClassEvent(overrides: Record<string, unknown> = {}) {
 
 type SeatRow = { appointmentId: string; role: string; userId: string };
 const prismaDb = prisma as unknown as Record<string, Record<string, Mock>>;
-const lockMocks = async () => await import("../../utils/appointmentlock");
+const lockMocks = async () =>
+  (await import("../../utils/appointmentlock")) as unknown as Record<
+    string,
+    Mock
+  >;
 
 let mockTx: ReturnType<typeof makeMockTx>;
 

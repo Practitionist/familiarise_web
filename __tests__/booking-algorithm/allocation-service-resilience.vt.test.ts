@@ -182,7 +182,7 @@ describe("allocateSlots with a non-UUID event id (fail-closed guard)", () => {
 describe("fetchEventSlots when the page moves on mid-read", () => {
   it("returns the quiet empty result without reporting", async () => {
     const { reportSentryError } =
-      (await import("../../lib/observability/report")) as {
+      (await import("../../lib/observability/report")) as unknown as {
         reportSentryError: Mock;
       };
     reportSentryError.mockClear();
@@ -205,7 +205,7 @@ describe("fetchEventSlots when the page moves on mid-read", () => {
 
   it("reports an un-aborted network failure as expected, then throws", async () => {
     const { reportSentryError } =
-      (await import("../../lib/observability/report")) as {
+      (await import("../../lib/observability/report")) as unknown as {
         reportSentryError: Mock;
       };
     reportSentryError.mockClear();
@@ -226,7 +226,7 @@ describe("fetchEventSlots when the page moves on mid-read", () => {
 
   it("still reports a real fault", async () => {
     const { reportSentryError } =
-      (await import("../../lib/observability/report")) as {
+      (await import("../../lib/observability/report")) as unknown as {
         reportSentryError: Mock;
       };
     reportSentryError.mockClear();

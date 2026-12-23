@@ -14,7 +14,9 @@ type Settlement = Awaited<
     typeof import("../../lib/meetings/settle-attendance").settleOccurrenceAttendance
   >
 >;
-const settle = vi.hoisted(() => vi.fn<Promise<Settlement>, unknown[]>());
+const settle = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<Settlement>>(),
+);
 vi.mock("../../lib/meetings/settle-attendance", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/meetings/settle-attendance")

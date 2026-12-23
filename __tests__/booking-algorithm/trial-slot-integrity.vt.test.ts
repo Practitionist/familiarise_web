@@ -68,7 +68,7 @@ import {
   getClassCapacity,
 } from "../../lib/events/capacity";
 
-const redisMock = (await import("../../lib/redis")) as {
+const redisMock = (await import("../../lib/redis")) as unknown as {
   checkRedisHealth: Mock;
   __test: { client: MockRedis; evalCalls: string[][] };
 };

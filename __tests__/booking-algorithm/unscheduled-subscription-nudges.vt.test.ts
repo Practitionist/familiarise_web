@@ -191,7 +191,7 @@ describe("nudgeUnscheduledSubscriptions", () => {
 
 describe("render failures across the cohort", () => {
   it("are reported once per run, never per plan", async () => {
-    const capture = (await import("@sentry/nextjs")) as {
+    const capture = (await import("@sentry/nextjs")) as unknown as {
       captureException: Mock;
     };
     db.mentorship.findMany.mockImplementation(
