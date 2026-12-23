@@ -37,11 +37,7 @@
  * the paise.
  */
 
-import {
-  noticeReason,
-  outageRefundNote,
-  refundNoticeOverride,
-} from "./refund-cause";
+import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { casMiss } from "@/lib/cron/run-counters";
 import {
   reportSentryError,
@@ -1143,7 +1139,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                   ...notificationScope(payment.organizationId),
                   amount: requested,
                   currency: SETTLEMENT_CURRENCY,
-                  note: outageRefundNote(cause, requested),
+                  note: refundNote(cause, requested),
                   ...(input.customerReason
                     ? { reason: input.customerReason }
                     : {}),

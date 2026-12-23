@@ -38,6 +38,24 @@ export function outageRefundNote(
   return `It includes ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
 }
 
+const LATE_STARTED_SESSION =
+  /^class session (\d+) had started before the payment$/;
+
+/** The reason of a late class payment's refund for one sold session that had started before the money was taken. */
+export const lateStartedSessionReason = (ordinal: number): string =>
+  `class session ${ordinal} had started before the payment`;
+
+/** The sentence a refund's bell and receipt add to say what the money is for, read back from its reason. */
+export function refundNote(
+  reason: string | null | undefined,
+  paidPaise: number,
+): string | undefined {
+  const session = LATE_STARTED_SESSION.exec(reason ?? "")?.[1];
+  return session
+    ? `Session ${session} had already started when your payment went through, so we returned its share. You keep your seat for the rest of the class.`
+    : outageRefundNote(reason, paidPaise);
+}
+
 /** A credit-funded 1:1 cancel restores the credit in full whatever the tier. */
 export function creditCancelRefundReason(
   tierRefundPct: number,
