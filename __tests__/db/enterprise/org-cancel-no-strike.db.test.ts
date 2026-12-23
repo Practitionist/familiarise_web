@@ -39,6 +39,8 @@ interface Booking {
   learnerUserId: string;
   /** What the learner gets back: everything they have not had, whatever the notice. */
   refundPaise: number;
+  /** A 1:1's refund reason, which staff read, says whose cancel it was. */
+  refundNamesSide?: true;
 }
 
 /** A 1:1 two hours ahead, where the learner's own cancel would not be refunded in full. */
@@ -60,6 +62,7 @@ async function oneToOne(
     appointmentId,
     learnerUserId: learner.userId,
     refundPaise: Number(paid.amountPaise),
+    refundNamesSide: true,
   };
 }
 
@@ -136,7 +139,7 @@ async function cancelAs(
     readAppointmentDetail(appointmentId),
     prisma.refund.findMany({
       where: { payment: { appointmentId } },
-      select: { amountPaise: true },
+      select: { amountPaise: true, reason: true },
     }),
     prisma.emailOutbox.findFirstOrThrow({
       where: {
@@ -155,6 +158,7 @@ async function cancelAs(
     status: response.status,
     strikes,
     refundPaise: refunds.reduce((sum, r) => sum + Number(r.amountPaise), 0),
+    refundSide: /, (\w+)-initiated\)$/.exec(refunds[0]?.reason ?? "")?.[1],
     page: detail?.appointment.statusHistory.find(
       (edge) => edge.toStatus === "CANCELLED",
     )?.by,
@@ -174,6 +178,7 @@ const forTheOrganisation = (booking: Booking) => ({
   status: 200,
   strikes: 0,
   refundPaise: booking.refundPaise,
+  refundSide: booking.refundNamesSide && "organisation",
   page: "OTHER",
   bells: ["system"],
   learnerBell: toldAlways(booking.learnerUserId),
@@ -214,6 +219,7 @@ describe.each(Object.keys(BOOKINGS))("a %s", (kind) => {
       status: 200,
       strikes: 1,
       refundPaise: booking.refundPaise,
+      refundSide: booking.refundNamesSide && "consultant",
       page: "CONSULTANT",
       bells: ["consultant"],
       learnerBell: toldAlways(booking.learnerUserId),
