@@ -54,7 +54,15 @@ jest.mock("../../../lib/auth-helpers", () => ({
   ...jest.requireActual("../../../lib/auth-helpers"),
   requireApiAuth: async () => ({ session: { user: { id: mockCaller.id } } }),
 }));
+const mockHostSession: { user: object | null } = { user: null };
+jest.mock("../../../lib/auth-server", () => ({
+  getSession: async () => mockHostSession,
+}));
+jest.mock("../../../lib/maintenance", () => ({
+  getMaintenanceState: async () => ({ phase: "OFF" }),
+}));
 
+import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
 import { POST as join } from "../../../app/api/meetings/[meetingId]/join/route";
 import { POST as extend } from "../../../app/api/meetings/[meetingId]/extend/route";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
@@ -265,7 +273,8 @@ describe("a co-host whose place on the class's team ends", () => {
   });
 });
 
-it("the learner of a cancelled mentorship leaves the open room of its extra", async () => {
+/** A mentorship and the extra its learner is in; an extra of a mentorship copies no seat. */
+async function mentorshipInExtra(room: { closed?: true } = {}) {
   const host = await seedHost();
   const learner = await seedConsultee();
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);
@@ -280,8 +289,32 @@ it("the learner of a cancelled mentorship leaves the open room of its extra", as
     mentorship.appointmentId,
     host,
     [learner.userId],
-    { copies: [] },
+    { copies: [], ...room },
   );
+  return { host, learner, mentorship, extra };
+}
+
+it("an extra's room keeps no learner whose mentorship ended while it was being made", async () => {
+  const { host, mentorship, extra } = await mentorshipInExtra({ closed: true });
+  mockHostSession.user = {
+    id: host.userId,
+    role: "USER",
+    banned: false,
+    expertProfileId: host.expertProfileId,
+  };
+  duringGrant.run = () =>
+    prisma.mentorship.update({
+      where: { id: mentorship.mentorshipId! },
+      data: { status: "CANCELLED" },
+    });
+  await expect(
+    provisionAppointmentMeeting({ id: extra.occurrenceId }),
+  ).resolves.toMatchObject({ ok: true });
+  expect(inRoom(extra.callId)).toEqual([host.userId]);
+});
+
+it("the learner of a cancelled mentorship leaves the open room of its extra", async () => {
+  const { host, learner, mentorship, extra } = await mentorshipInExtra();
   await revokeEndedSeatAccess(mentorship.appointmentId, [learner.userId]);
   expect(inRoom(extra.callId)).toContain(learner.userId);
 
@@ -413,22 +446,7 @@ describe("fifteen more minutes for an extra", () => {
   });
 
   it("is refused while the learner of the mentorship is busy next", async () => {
-    const host = await seedHost();
-    const learner = await seedConsultee();
-    const startsAt = new Date(Date.now() + 48 * HOUR_MS);
-    const mentorship = await seedOneToOne(
-      "subscription",
-      host,
-      learner,
-      { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
-      { status: "APPROVED", isTentative: false },
-    );
-    const extra = await openExtra(
-      mentorship.appointmentId,
-      host,
-      [learner.userId],
-      { copies: [] },
-    );
+    const { host, learner, extra } = await mentorshipInExtra();
     await busyAfter(learner.userId, extra.occurrenceId);
     expect(await extendAs(host, extra.callId)).toMatchObject({
       status: 409,

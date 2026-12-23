@@ -36,6 +36,7 @@ jest.mock("../../lib/stream/access-revocation", () => ({
   persistCollaboratorRevocationInTx: (...args: unknown[]) =>
     mockPersistRevocation(...args),
   revokeCollaboratorAccess: jest.fn(),
+  revokeAccountSeatRooms: jest.fn(async () => undefined),
 }));
 jest.mock("../../lib/stream/collaborator-access", () => ({
   driveCollaboratorRevocation: jest.fn(async () => null),

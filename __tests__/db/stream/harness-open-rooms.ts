@@ -13,7 +13,7 @@ interface OpenRoom {
 
 export const openRooms = new Map<string, OpenRoom>();
 
-/** Runs once inside the next membership grant, after the gate admitted the person. */
+/** Runs once inside the next membership grant or room create, after the gate admitted the person. */
 export const duringGrant = { run: null as null | (() => Promise<unknown>) };
 
 export function openRoomsClient(): object {
@@ -22,7 +22,19 @@ export function openRoomsClient(): object {
     if (!room) throw new Error(`No room ${id} at Stream`);
     return room;
   };
+  const runDuring = async () => {
+    const during = duringGrant.run;
+    duringGrant.run = null;
+    await during?.();
+  };
   const call = (_type: string, id: string) => ({
+    getOrCreate: async (body: { data: { members: { user_id: string }[] } }) => {
+      openRooms.set(id, {
+        members: new Set(body.data.members.map((m) => m.user_id)),
+        blocked: new Set(),
+      });
+      await runDuring();
+    },
     get: async () => ({
       call: { ended_at: null, settings: {}, custom: {}, session: null },
     }),
@@ -37,11 +49,7 @@ export function openRoomsClient(): object {
       for (const { user_id } of change.update_members ?? [])
         members.add(user_id);
       for (const userId of change.remove_members ?? []) members.delete(userId);
-      const during = change.update_members ? duringGrant.run : null;
-      if (during) {
-        duringGrant.run = null;
-        await during();
-      }
+      if (change.update_members) await runDuring();
     },
     kickUser: async ({ user_id, block }: { user_id: string; block?: true }) => {
       const room = roomOf(id);
@@ -82,12 +90,15 @@ async function openRoom(occurrenceId: string, members: string[]) {
   return streamCallId;
 }
 
-/** An extra session of `parentAppointmentId` that began ten minutes ago, its room open with `members` in it. */
+/** An extra session of `parentAppointmentId` that began ten minutes ago, its room open with `members` in it, or not made yet. */
 export async function openExtra(
   parentAppointmentId: string,
   host: SeededHost,
   members: string[],
-  { copies = members }: { copies?: string[] } = {},
+  {
+    copies = members,
+    closed = false,
+  }: { copies?: string[]; closed?: true } = {},
 ) {
   const startsAt = new Date(Date.now() - 10 * 60_000);
   const extra = await prisma.appointment.create({
@@ -114,7 +125,9 @@ export async function openExtra(
     select: { id: true, occurrences: { select: { id: true } } },
   });
   const [{ id: occurrenceId }] = extra.occurrences;
-  const callId = await openRoom(occurrenceId, [host.userId, ...members]);
+  const callId = closed
+    ? `occurrence-${occurrenceId}`
+    : await openRoom(occurrenceId, [host.userId, ...members]);
   return { id: extra.id, occurrenceId, callId };
 }
 
