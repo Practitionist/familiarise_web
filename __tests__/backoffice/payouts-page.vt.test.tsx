@@ -184,7 +184,7 @@ function renderPage(search = "") {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <PayoutsPage />
+      <PayoutsPage livePayoutsEnabled />
     </QueryClientProvider>,
   );
 }

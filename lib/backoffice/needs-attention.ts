@@ -1,7 +1,6 @@
 import {
   TYPED_CONFIRM_WORDS,
   needsTypedConfirmIn,
-  type TypedConfirmWord,
 } from "@/lib/ui/typed-confirm";
 import { Prisma, type PrismaPromise } from "@prisma/client";
 import { z } from "zod";
@@ -85,7 +84,7 @@ export interface ParkedCaptureRefundAction {
   /** What a click does, by the rule the refund door decides with; "waiting" disables the button. */
   step: Exclude<ConsoleRefundStep, "refunded">;
   /** The word the door requires for this capture, judged on its captured amount and currency. */
-  confirmWord?: TypedConfirmWord;
+  confirmWord?: typeof TYPED_CONFIRM_WORDS.refund;
 }
 
 /** Puts a gateway event the retries gave up on back in line. */

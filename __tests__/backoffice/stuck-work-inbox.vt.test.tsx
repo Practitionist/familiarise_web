@@ -25,6 +25,7 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { z } from "zod";
 
 // A rendered test here draws a 25-row page as a table and as cards, opens a dialog over it and
 // walks it by role: about a second alone, and past the default 5 seconds beside other workers.
@@ -231,6 +232,9 @@ import {
   readNeedsAttention,
 } from "@/lib/backoffice/needs-attention";
 import { uncreditedTopUpWhere } from "@/lib/backoffice/queue-predicates";
+import { typedConfirmShape } from "@/lib/backoffice/typed-confirm-door";
+import { parkedCaptureRefundBody } from "@/lib/payments/operations/parked-capture-refund";
+import { systemBacklogSchema } from "@/schemas/backoffice/system-backlog";
 import {
   EMAIL_REPLAY_EXPLANATIONS,
   EMAIL_REPLAY_MAX,
@@ -704,6 +708,69 @@ describe("the tab", () => {
     expect(
       parked.getAllByRole("button", { name: "Refund to source" }).length,
     ).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["at the typed-confirm amount", { amountMinor: 1_500_000 }],
+    ["in another currency", { amountMinor: 5_000, currency: "USD" }],
+  ])(
+    "asks for the word the refund route requires on a parked capture %s, and sends it",
+    async (_case, capture) => {
+      mockDb = {
+        ...mockFull(),
+        parkedCapture: {
+          findMany: mockRows([{ ...mockParked[0], ...capture }], "createdAt"),
+          count: vi.fn(async () => 1),
+        },
+      };
+      mockFetchWithReauth.mockResolvedValue({
+        ok: true,
+        json: async () => ({ result: {} }),
+      });
+      renderBacklog();
+      const parked = await queueCard(
+        /^Captures no booking or invoice can take/,
+      );
+      fireEvent.click(
+        parked.getAllByRole("button", { name: "Refund to source" })[0],
+      );
+      const dialog = within(screen.getByRole("dialog"));
+      fireEvent.change(
+        dialog.getByLabelText("Reason (kept in the audit log)"),
+        { target: { value: "no booking behind this capture" } },
+      );
+      const confirm = dialog.getByRole("button", { name: /^Refund / });
+      expect(confirm).toBeDisabled();
+      fireEvent.change(dialog.getByLabelText(/to confirm/), {
+        target: { value: "REFUND" },
+      });
+      fireEvent.click(confirm);
+      await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+      const sent = z
+        .object({ ...parkedCaptureRefundBody, ...typedConfirmShape })
+        .parse(JSON.parse(mockFetchWithReauth.mock.calls[0][1].body));
+      expect(sent).toMatchObject({
+        gatewayPaymentId: mockParked[0].gatewayPaymentId,
+        confirm: "REFUND",
+      });
+    },
+  );
+
+  it("keeps every field the reader answers", async () => {
+    mockDb = {
+      ...mockFull(),
+      parkedCapture: {
+        findMany: mockRows(
+          [{ ...mockParked[0], amountMinor: 1_500_000 }],
+          "createdAt",
+        ),
+        count: vi.fn(async () => 1),
+      },
+    };
+    const body = JSON.parse(
+      JSON.stringify(await backlogBody("/api/admin/system-jobs/backlog")),
+    );
+    expect(systemBacklogSchema.parse(body)).toEqual(body);
   });
 
   it("shows one line and no queue when nothing is stuck", async () => {

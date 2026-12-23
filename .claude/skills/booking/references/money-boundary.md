@@ -548,14 +548,19 @@ a session through `refundPaidForPaise`, never by its outer key alone: a hand
 refund keeps an `ops:` key and names the session in its record. A class
 seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`): every
 door that names a class session a `PLATFORM_OUTAGE` calls it, since a released seat
-gets no make-up. Any new
+gets no make-up. It prices every seat of a cancelled class too, as released at the
+cancel, and each seat on its own payment: never skip an occurrence because one
+payment was refunded for it (`answeredSeats`). A cancel that prices a session as
+delivered must leave that session's row live, or no later door can find it
+(`deliveredUnjudgedWhere`). Any new
 door that ends a plan on its own terms stores its quote too. The plan-end
 settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
 Never add a refund-key family without teaching `returnsUndeliveredSessionsOf`
 (per session and per seat: `occ:`, `seat-leave:`, `seat-exit:`, `class-end:`) or
 `namesKnownObligation`: a key neither knows counts as an advance on a plan.
-`voidRefundExists` stays per session, so a per-seat family never belongs there.
+`voidRefundExists` stays per session, so a per-seat family never belongs there; a
+class asks `paymentsRefundedForSession`, which answers per payment.
 
 How a gateway failure is classified decides who finishes the job
 (`refundBookingPayment` and `isDefinitiveRefundRefusal`). A **definitive**

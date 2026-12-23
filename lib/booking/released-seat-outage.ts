@@ -1,8 +1,8 @@
 /**
  * A class seat released while the class keeps its sessions keeps paying for the ones it had by then. When one of
  * those is later found lost to a platform problem, the seat is owed its share: once, whichever door names the
- * outage, less money already given back towards it, and never past what was paid. A released seat of a cancelled
- * class follows the same rule.
+ * outage, less money already given back towards it, and never past what was paid. Cancelling the class
+ * releases every seat still on it.
  */
 import type { Prisma } from "@prisma/client";
 
@@ -36,6 +36,10 @@ import {
   moneyOnlyPaise,
   PLAN_REFUND_SELECT,
 } from "./plan-advances";
+import {
+  LIVE_PARTICIPANT_STATUSES,
+  RELEASED_PARTICIPANT_STATUSES,
+} from "./participants";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { seatReleasedAt } from "./seat-history";
@@ -184,6 +188,28 @@ export function releasedSeatOutagePaise(args: {
   );
 }
 
+/** When the class was cancelled, unknown when no history says so; null while it stands. */
+async function classCancellation(
+  tx: Tx,
+  appointmentId: string,
+): Promise<{ at: Date | undefined } | null> {
+  const cancelled = await tx.class.findFirst({
+    where: { appointment: { id: appointmentId }, status: "CANCELLED" },
+    select: { id: true },
+  });
+  if (!cancelled) return null;
+  const row = await tx.bookingStatusHistory.findFirst({
+    where: {
+      entity: "CLASS",
+      entityId: cancelled.id,
+      toStatus: "CANCELLED",
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { createdAt: true },
+  });
+  return { at: row?.createdAt };
+}
+
 /**
  * The released seats still owed for `occ`, just named an outage; a credit seat's share is queued for an operator
  * here, and so is a seat with no recorded release time. The caller holds the class's payments
@@ -193,13 +219,25 @@ export async function releasedSeatsOwed(
   tx: Tx,
   occ: RuinedClassSession,
 ): Promise<ReleasedSeatShare[]> {
+  const cancelled = await classCancellation(tx, occ.appointmentId);
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId: occ.appointmentId,
       role: "LEARNER",
-      status: { in: ["CANCELLED", "REFUNDED"] },
+      status: {
+        in: [
+          ...RELEASED_PARTICIPANT_STATUSES,
+          ...(cancelled ? LIVE_PARTICIPANT_STATUSES : []),
+        ],
+      },
     },
-    select: { id: true, userId: true, paymentId: true, sessionsSold: true },
+    select: {
+      id: true,
+      userId: true,
+      paymentId: true,
+      status: true,
+      sessionsSold: true,
+    },
   });
   if (seats.length === 0) return [];
   const payments = await readSeatPayments(
@@ -241,7 +279,10 @@ export async function releasedSeatsOwed(
   });
   const owed: ReleasedSeatShare[] = [];
   for (const { seat, payment, sold } of bought) {
-    const releasedAt = released.get(seat.id);
+    // A door that cancels the class may leave its seats live: they left with it.
+    const releasedAt = LIVE_PARTICIPANT_STATUSES.includes(seat.status)
+      ? cancelled?.at
+      : released.get(seat.id);
     const share = (amountPaise: number) => ({
       paymentId: payment.id,
       userId: payment.userId,
