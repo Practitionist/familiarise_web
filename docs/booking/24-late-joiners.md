@@ -112,10 +112,9 @@ Hannah runs a one-session webinar on Sat 12 Dec 2026, 11:00 to 12:30 IST, for â‚
 
 ## 5. Where the code departs from the principle
 
-Two places do not follow "the seat's hold time decides" today, and one kind of old row is dated by a fallback.
+One place does not follow "the seat's hold time decides" today, and one kind of old row is dated by a fallback.
 
 - **A late class purchase's referral can bind to an earlier session.** At capture, `firstLiveOccurrenceId` (`lib/referrals/capture.ts`) selects the first live session of the whole appointment by start time, not the first session the buyer's seat holds. A learner who joins after session 1 completed can therefore have their referrer's credit vest against that earlier completed session, before any session they paid for has run. This is a known gap, tracked in issue 3005. Until it is fixed, a referral on a late class purchase can vest earlier than the principle says.
-- **A clash with the session under way refuses a late class buyer.** They are not sold that session, but the capture (`heldSeatRefusal` in `lib/payments/webhooks/handlers.ts`) reads every session that has not ended, so checkout refuses first.
 - **A seat row older than the stamp.** A seat written before `holdStartedAt` existed carries none, and no backfill was run. `seatJoinedAt` dates it by the later of the seat's and the payment's creation times. A seat that was bought again before the stamp existed kept its first attempt's times, so that fallback can count sessions held before its paid purchase. Such rows exist only on data older than the stamp.
 
 ## 6. Where in code
