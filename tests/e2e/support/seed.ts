@@ -1,10 +1,12 @@
 /** Writes the fixture in `people.ts` into an empty, migrated database. */
-import { DayOfWeek, type PrismaClient } from "@prisma/client";
+import { type BookingMode, DayOfWeek, type PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
 
 import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 
 import {
+  APPROVED_PLAN,
+  DECLINED_PLAN,
   EXPERT,
   FREE_PLAN,
   HOURS_EXPERT,
@@ -15,6 +17,8 @@ import {
   MOVING_LEARNER,
   PAID_PLAN,
   PASSWORD,
+  REQUEST_EXPERT,
+  REQUESTING_LEARNER,
 } from "./people";
 
 /** A signed-up, verified, onboarded account with a password and the consents sign-up records. */
@@ -74,13 +78,17 @@ async function verifiedExpert(
   passwordHash: string,
   domainId: string,
   plans: (typeof PAID_PLAN)[],
-  windows = EVERY_DAY,
+  {
+    windows = EVERY_DAY,
+    bookingMode,
+  }: { windows?: typeof EVERY_DAY; bookingMode?: BookingMode } = {},
 ) {
   const user = await person(db, who, passwordHash);
   await db.expertProfile.create({
     data: {
       userId: user.id,
       domainId,
+      bookingMode,
       scheduleType: "WEEKLY",
       headline: "Career coach",
       description: "Helps you decide your next career step.",
@@ -100,7 +108,7 @@ export async function seed(db: PrismaClient): Promise<void> {
   }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
 
-  for (const who of [LEARNER, MOVING_LEARNER]) {
+  for (const who of [LEARNER, MOVING_LEARNER, REQUESTING_LEARNER]) {
     const learner = await person(db, who, passwordHash);
     await db.learnerProfile.create({ data: { userId: learner.id } });
   }
@@ -119,6 +127,14 @@ export async function seed(db: PrismaClient): Promise<void> {
     passwordHash,
     domain.id,
     [HOURS_PLAN],
-    openOn([DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY], 10, 12),
+    { windows: openOn([DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY], 10, 12) },
+  );
+  await verifiedExpert(
+    db,
+    REQUEST_EXPERT,
+    passwordHash,
+    domain.id,
+    [APPROVED_PLAN, DECLINED_PLAN],
+    { bookingMode: "REQUEST" },
   );
 }

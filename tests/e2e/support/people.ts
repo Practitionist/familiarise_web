@@ -49,7 +49,30 @@ export const HOURS_EXPERT = {
 };
 
 export const HOURS_PLAN = {
-  title: "Portfolio review",
+  title: "Goal setting session",
   pricePaise: 100_000,
   durationInHours: 1,
+};
+
+export const REQUESTING_LEARNER = {
+  name: "Dev Learner",
+  email: "dev.learner@e2e.example.invalid",
+};
+
+/** Takes requests only, so every time waits for an answer. */
+export const REQUEST_EXPERT = {
+  name: "Ravi Reviewer",
+  email: "ravi.reviewer@e2e.example.invalid",
+};
+
+export const APPROVED_PLAN = {
+  title: "Portfolio review",
+  pricePaise: 0,
+  durationInHours: 0.5,
+};
+
+export const DECLINED_PLAN = {
+  title: "Mock interview",
+  pricePaise: 0,
+  durationInHours: 0.5,
 };

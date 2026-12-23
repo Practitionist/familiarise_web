@@ -20,17 +20,24 @@ export function expertProfileScreen(page: Page) {
       .getByRole("button", { name: "Next month" })
       .click();
   }
-  async function book(planTitle: string, which: "first" | "last") {
+  /** Takes the day's first free time on next month and opens the review step. */
+  async function pickTime(planTitle: string, freeDay: number) {
     await openNextMonth(planTitle);
     const dialog = dialogFor(planTitle);
-    const freeDays = dialog.getByRole("button", { name: /has free times/ });
-    await (which === "first" ? freeDays.first() : freeDays.last()).click();
+    await dialog
+      .getByRole("button", { name: /has free times/ })
+      .nth(freeDay)
+      .click();
     await dialog
       .getByRole("region", { name: "Times" })
       .getByRole("button", { name: /, free$/ })
       .first()
       .click();
     await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+    return dialog;
+  }
+  async function book(planTitle: string, freeDay: number) {
+    const dialog = await pickTime(planTitle, freeDay);
     await dialog.getByRole("button", { name: "Continue to Checkout" }).click();
   }
   return {
@@ -45,8 +52,15 @@ export function expertProfileScreen(page: Page) {
     heading: (name: string) =>
       page.getByRole("heading", { level: 1, name, exact: true }),
     /** Picks a free time next month, so the booking is always days away, and goes on to pay. */
-    bookFirstFreeTime: (planTitle: string) => book(planTitle, "first"),
+    bookFirstFreeTime: (planTitle: string) => book(planTitle, 0),
     /** The last free day of next month: still days away when this month ends tonight. */
-    bookOnLastFreeDay: (planTitle: string) => book(planTitle, "last"),
+    bookOnLastFreeDay: (planTitle: string) => book(planTitle, -1),
+    /** For an expert who takes requests; `freeDay` keeps two requests on different days. */
+    async requestTime(planTitle: string, freeDay: number) {
+      const dialog = await pickTime(planTitle, freeDay);
+      await dialog.getByRole("button", { name: "Request this time" }).click();
+    },
+    requestSent: (planTitle: string) =>
+      dialogFor(planTitle).getByText("Request sent", { exact: true }),
   };
 }
