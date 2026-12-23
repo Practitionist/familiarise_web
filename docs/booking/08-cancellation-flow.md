@@ -1520,6 +1520,8 @@ The host may cancel an extra session of a class until it starts (`cancelClassExt
 
 Cancelling the class, a ban of its host and a maintenance freeze all go through `transitionClassEvent`, which cancels the extras still ahead in the same transaction. They add nothing to the refund.
 
+A ban of the class's host also cancels the extras still ahead of a class whose sold sessions are already over, one by one, with the ordinary cancel notice (`collectConsultantWork`, `lib/moderation/cancel-user-engagements.ts`). A co-host's ban leaves them alone.
+
 ## Deprecated & Superseded Approaches
 
 1. **Computing the quote after the commit with no durable marker.** Replaced by the in-transaction quote and the refund-owed marker.
