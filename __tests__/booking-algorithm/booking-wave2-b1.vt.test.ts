@@ -1,11 +1,11 @@
 /**
  * Unit tests for Booking Wave 2 B1 backend fixes:
- * - #1688: Co-host busy check at checkout, trials & webhook revival
- * - #1689 / #1691 / #1723: Co-host availability validation, ETag key & CDN suffix matching
- * - #1692: Allocator follow-ups (manual allowPartial, SlotShortageError, requested group-event rejection, reschedule schema guard)
- * - #1690: Cross-midnight session week bucketing, mentorship slotEnd boundary & timezone-aware countWeeks
- * - #1693: Unified SCHEDULING_INTERVAL_MS constant
- * - #1743: Mentorship renewal schema & error classification
+ * - Co-host busy check at checkout, trials & webhook revival
+ * - Co-host availability validation, ETag key & CDN suffix matching
+ * - Allocator follow-ups (manual allowPartial, SlotShortageError, requested group-event rejection, reschedule schema guard)
+ * - Cross-midnight session week bucketing, mentorship slotEnd boundary & timezone-aware countWeeks
+ * - Unified SCHEDULING_INTERVAL_MS constant
+ * - Mentorship renewal schema & error classification
  */
 
 import { describe, expect, it, vi } from "vitest";

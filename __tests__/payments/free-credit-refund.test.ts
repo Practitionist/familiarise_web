@@ -51,7 +51,7 @@ const tx = {
   expertEarnings: {
     update: jest.fn(),
     findMany: jest.fn(async (..._a: unknown[]) => []),
-    // W1c — `reverseFreeCreditSettlement` now writes through a CAS
+    // `reverseFreeCreditSettlement` now writes through a CAS
     // `updateMany` (status-in-WHERE + `refundedSharePaise` pinned to the
     // pre-read) instead of a plain `update`. Without this the free-credit
     // rail throws `updateMany is not a function` on every run.
@@ -213,7 +213,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   tx.refund.findFirst.mockResolvedValue(null);
   tx.refund.create.mockResolvedValue({ id: "refund-row-1" });
-  // W1c — the earnings reversal now lands through the CAS `updateMany`;
+  // The earnings reversal now lands through the CAS `updateMany`;
   // a `{count: 1}` return is what makes the helper report it won.
   tx.expertEarnings.updateMany.mockResolvedValue({ count: 1 });
   tx.organizationEarnings.update.mockResolvedValue({});
@@ -282,7 +282,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
     );
 
     // The payable's source row nets first, so payout math follows the ledger.
-    // W1c — CAS-in-WHERE: the WHERE now pins the source status AND the
+    // CAS-in-WHERE: the WHERE now pins the source status AND the
     // pre-read `refundedSharePaise`, so a concurrent reversal cannot both
     // win, and the value written is absolute rather than an `increment`.
     expect(tx.expertEarnings.updateMany).toHaveBeenCalledWith({
@@ -779,7 +779,7 @@ it("returns only missed, unmade sessions to a live credit seat", async () => {
     59_000,
     "refund-row-1",
   );
-  // W1c — CAS-in-WHERE, same shape as the assertion above.
+  // CAS-in-WHERE, same shape as the assertion above.
   //
   // The `data` carries NO `status`, where the old write restated `"PENDING"` —
   // the row's own current value, so that write was a no-op. The helper only sets

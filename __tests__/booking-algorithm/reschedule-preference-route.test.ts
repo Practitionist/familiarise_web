@@ -77,8 +77,8 @@ const SESSION_ROWS = [
 ];
 
 /**
- * A two-session mentorship; both sessions are released together. #1554 —
- * both rows live on the ONE wrapper.
+ * A two-session mentorship; both sessions are released together — both rows
+ * live on the ONE wrapper.
  */
 function subscriptionAppointment() {
   return {

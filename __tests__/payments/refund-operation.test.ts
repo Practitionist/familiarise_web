@@ -3,7 +3,7 @@
  */
 
 /**
- * C1 — Canonical refund operation tests.
+ * Canonical refund operation tests.
  *
  * Covers `refundPayment()` (app-initiated) and `applyRefundCascade()`
  * (gateway-cron-initiated) in `lib/payments/operations/refund.ts`.
@@ -227,7 +227,7 @@ function txStub() {
         Object.assign(e, data);
         return e;
       }),
-      // W1c — the REFUNDED writers became CAS-in-WHERE: the guard repeats the
+      // The REFUNDED writers became CAS-in-WHERE: the guard repeats the
       // source status AND pins `refundedSharePaise` to the pre-read, so two
       // concurrent reversals cannot both win. This stub EVALUATES that
       // predicate rather than always succeeding, so a lost race returns
@@ -268,7 +268,7 @@ function txStub() {
         Object.assign(e, data);
         return e;
       }),
-      // W1c — same CAS evaluation as the expert twin above, so the org
+      // Same CAS evaluation as the expert twin above, so the org
       // rail cannot double-reverse either if it adopts the pattern.
       updateMany: jest.fn(async ({ where, data }: any) => {
         const e = state.organizationEarnings.get(where.id);

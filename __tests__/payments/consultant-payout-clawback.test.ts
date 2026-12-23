@@ -96,7 +96,7 @@ function makeTx(overrides: { alreadyPosted?: boolean; payout?: unknown } = {}) {
             ? overrides.payout
             : { id: "cpay-1", clawbackInitiatedAt: null },
         ),
-      // W1a — the counter that keeps `ConsultantPayout` in step with its
+      // The counter that keeps `ConsultantPayout` in step with its
       // journal, mirroring `reversePayoutClawback` for the org pair. Without
       // it the outstanding recovery is only a ledger balance, with no counter
       // for the reconciler to compare the journal against.

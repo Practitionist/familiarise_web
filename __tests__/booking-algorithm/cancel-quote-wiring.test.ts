@@ -1,13 +1,13 @@
 /**
  * The cancellation quote has to reach the learner, and it has to give up.
  *
- * R13 — `CancelConfirmationDialog` only fetches the quote when it is handed an
+ * `CancelConfirmationDialog` only fetches the quote when it is handed an
  * `appointmentId`. The expert adapter passed one from the start; the
  * learner adapter never did, so `previewEnabled` was false for the exact side
  * of the booking whose money the quote describes, and every learner saw the
  * generic policy sentence instead of their number.
  *
- * R18 — the fetch had no deadline, and the confirm button is disabled while it
+ * The fetch had no deadline, and the confirm button is disabled while it
  * loads. A hung preview therefore locked someone out of cancelling their own
  * booking behind a spinner that never stopped.
  *

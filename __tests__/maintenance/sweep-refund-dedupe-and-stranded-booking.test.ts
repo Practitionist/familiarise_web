@@ -3,7 +3,7 @@
  */
 
 /**
- * P0-4 — every automatic refund in the two maintenance sweeps carries a
+ * Every automatic refund in the two maintenance sweeps carries a
  * `dedupeKey`, so `Refund`'s unique index is the at-most-once guarantee.
  *
  * Unkeyed, the only guard left was `refundPayment`'s re-derivation of the
@@ -21,7 +21,7 @@
  * same payment for different reasons do not read each other's refund as their
  * own completed work.
  *
- * P0-3 — the paid-but-unallocated 48 h arm refuses a booking parked by a
+ * The paid-but-unallocated 48 h arm refuses a booking parked by a
  * declined reschedule. A reschedule releases a slot IN PLACE
  * (`isTentative: true` + `RESCHEDULED`), and a decline PUTS IT BACK — the
  * restore is withdraw's and expiry's path, so the released rows go back to
@@ -329,7 +329,7 @@ const RELEASED_SLOT = {
 };
 
 // ---------------------------------------------------------------------------
-// P0-4 — the keys
+// The keys
 // ---------------------------------------------------------------------------
 
 describe("P0-4 — every automatic sweep refund is keyed", () => {
@@ -527,7 +527,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
 });
 
 // ---------------------------------------------------------------------------
-// P0-3 — a reschedule-stranded booking is not auto-refunded
+// A reschedule-stranded booking is not auto-refunded
 // ---------------------------------------------------------------------------
 
 describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () => {

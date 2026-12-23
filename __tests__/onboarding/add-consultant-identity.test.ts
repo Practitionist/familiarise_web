@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 /**
- * PR-6 — who may add an expert identity to an onboarded account. The
+ * Who may add an expert identity to an onboarded account. The
  * layout guard, the action and the server core share this one decision.
  */
 

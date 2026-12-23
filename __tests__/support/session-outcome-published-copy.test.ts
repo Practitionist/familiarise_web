@@ -153,7 +153,7 @@ describe("refund policy 8.1, a session lost to a platform outage", () => {
 
   it("puts a plan session back in the plan and moves its end 7 days after a declared incident", () => {
     expect(platformIssues).toContain(
-      "Mentorship: the session goes back in your plan, and after a platform incident we declare, your plan's end date also moves 7 days later.",
+      "Subscription: the session goes back in your plan, and after a platform incident we declare, your plan's end date also moves 7 days later.",
     );
   });
 

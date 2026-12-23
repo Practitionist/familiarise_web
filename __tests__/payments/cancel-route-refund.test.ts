@@ -545,7 +545,7 @@ describe("an expert cancelling always refunds in full", () => {
 
     expect(body.refund.refundPct).toBe(100);
     expect(body.refund.amountRefundedPaise).toBe(GROSS);
-    // D10 — the expert's cancel of a paid booking is one strike, in the cancel's transaction.
+    // The expert's cancel of a paid booking is one strike, in the cancel's transaction.
     expect(txStub.systemEvent.create).toHaveBeenCalledTimes(1);
     expect(txStub.systemEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({

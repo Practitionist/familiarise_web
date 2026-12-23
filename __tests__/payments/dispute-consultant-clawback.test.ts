@@ -232,7 +232,7 @@ function makeTxStub() {
         const row = store.expertEarnings.find((e) => e.id === where.id);
         return row ? { ...row } : null;
       },
-      // W1c — the LOST branch writes through a CAS `updateMany` (source status
+      // The LOST branch writes through a CAS `updateMany` (source status
       // in WHERE, `refundedSharePaise` pinned to the pre-read). This stub
       // EVALUATES that predicate and applies the write, so a landed reversal
       // reports `{count: 1}` and a lost race reports `{count: 0}` — exactly as

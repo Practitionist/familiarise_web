@@ -3,7 +3,7 @@
  */
 
 /**
- * P0 — a reschedule long enough to need more than one atom, and a decline that
+ * A reschedule long enough to need more than one atom, and a decline that
  * no longer strands a paid booking in the refunding sweeps' cohort.
  *
  * Two production defects with the same shape: a count in one unit compared

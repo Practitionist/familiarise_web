@@ -1332,7 +1332,7 @@ describe("lifecycle hygiene wiring", () => {
 
   it("the booked notification carries the session time (#1085)", () => {
     const handlers = read("lib/payments/webhooks/handlers.ts");
-    // B9 — the notification is SKIPPED when no slot exists yet (a
+    // The notification is SKIPPED when no slot exists yet (a
     // mentorship placeholder rendered a blank date placeholder), and when
     // it fires the time is guaranteed present (non-optional chain).
     expect(handlers).toContain(
