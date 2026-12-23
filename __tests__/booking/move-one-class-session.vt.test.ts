@@ -227,15 +227,6 @@ describe("refusals, which write nothing and tell nobody", () => {
       },
     ],
     [
-      "a time outside the host's own hours",
-      () => move([3, tenOf(3, 1)]),
-      {
-        code: "HOST_OUTSIDE_HOURS",
-        message:
-          "Your published hours don't cover Wed 6 Jan, 11:00 AM. Pick another time.",
-      },
-    ],
-    [
       "a time outside a co-host's hours",
       () => move([3, tenOf(3, -1)]),
       {
@@ -399,19 +390,12 @@ describe("once per session", () => {
   });
 });
 
-it("refuses hours the host closed after the picker loaded", async () => {
+it("lands outside the host's own hours: those only warn", async () => {
   const w = world();
-  w.beforeWrite.mockImplementation(() => {
-    const rows = w.coverage.availabilityWindowWeekly.rows;
-    rows.splice(
-      rows.findIndex((row) => row.id === "host-weekly"),
-      1,
-    );
+  await expect(move([3, tenOf(3, 1)])).resolves.toMatchObject({
+    moved: [{ to: tenOf(3, 1) }],
   });
-  await expect(move([3, tenOf(3)])).rejects.toMatchObject({
-    code: "HOST_OUTSIDE_HOURS",
-  });
-  w.expectNothingWritten();
+  expect(rowOf(w, 3)?.startsAt).toEqual(tenOf(3, 1));
 });
 
 it("keeps every session that did not move out of the answer", async () => {

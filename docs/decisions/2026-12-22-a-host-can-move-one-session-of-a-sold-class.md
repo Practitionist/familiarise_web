@@ -14,7 +14,7 @@ A host who could not hold one session of a sold class had two choices: move ever
 1. **The host moves chosen sessions, and learners are told at once** with every old and new time in one notice, by bell and required email. It is not a miss. The session keeps its number, its room and its recordings.
 2. **24 hours at both ends.** The session starts at least 24 hours from now, and so does its new time. Closer than that, the host cancels it and owes a make-up.
 3. **Once per session.** A second change is a cancel and a make-up. A make-up cannot be moved this way. A session the whole-series move already moved may still move once.
-4. **No override.** The new time is inside the published hours of the host and of every accepted co-host, and free for all of them. Two sessions a day at most.
+4. **No override.** The new time is inside the published hours of every accepted co-host, and free for all of them and the host. The host's own hours only warn since [23 December 2026](2026-12-23-how-often-a-host-may-move-an-event.md). Two sessions a day at most.
 5. **All or nothing.** The door takes a list of up to ten sessions, so the notice can name each one. The first screen moves one.
 6. **Only that session's share may be taken back.** A learner who bought before the move and holds the session may give it up until it starts, and keeps the seat. The move does not open the whole-class free leave; leaving the class stays on the platform ladder. A learner who is busy at the new time is told so and never blocks the move.
 7. **An unsold class uses Timings**, as its session cancel does.
