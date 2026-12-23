@@ -16,15 +16,24 @@ vi.mock("../../lib/prisma", () => ({
     $transaction: vi.fn(),
   },
 }));
-vi.mock("../../utils/appointmentlock", async () => ({
-  ...(
-    await vi.importActual<typeof import("../fixtures/lock-mocks.vt")>(
-      "../fixtures/lock-mocks.vt",
-    )
-  ).lockDoubles(),
-  withEventCheckoutLock: vi.fn((_scope: unknown, run: () => unknown) => run()),
-  withAppointmentLock: vi.fn((_id: unknown, run: () => unknown) => run()),
-}));
+vi.mock("../../utils/appointmentlock", async () => {
+  const tiers = {
+    withEventCheckoutLock: vi.fn((_scope: unknown, run: () => unknown) =>
+      run(),
+    ),
+    withAppointmentLock: vi.fn((_id: unknown, run: () => unknown) => run()),
+  };
+  return {
+    ...(
+      await vi.importActual<typeof import("../fixtures/lock-mocks.vt")>(
+        "../fixtures/lock-mocks.vt",
+      )
+    ).lockDoubles(),
+    ...tiers,
+    // The door reads its tiers at once, as the real one gives them.
+    requestLockTiers: () => tiers,
+  };
+});
 vi.mock("../../lib/booking/host-slot-batch", () => ({
   acceptedCohostProfileIds: vi.fn(async () => []),
   hostBatchEntries: vi.fn(() => []),

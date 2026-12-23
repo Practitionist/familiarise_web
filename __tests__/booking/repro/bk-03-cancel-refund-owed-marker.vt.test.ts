@@ -100,22 +100,30 @@ vi.mock("../../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
-vi.mock("../../../utils/appointmentlock", async () => ({
-  ...(
-    await vi.importActual<typeof import("../../fixtures/lock-mocks.vt")>(
-      "../../fixtures/lock-mocks.vt",
-    )
-  ).lockDoubles(),
-  __esModule: true,
-  AppointmentBusyError: class extends Error {},
-  BookingLockUnavailableError: class extends Error {},
-  withAppointmentLock: async (_id: string, fn: () => Promise<unknown>) => fn(),
-  renewAppointmentLock: async () => undefined,
-  withEventCheckoutLock: async (
-    _key: unknown,
-    fn: (renew: () => Promise<void>) => Promise<unknown>,
-  ) => fn(async () => undefined),
-}));
+vi.mock("../../../utils/appointmentlock", async () => {
+  const tiers = {
+    withAppointmentLock: async (_id: string, fn: () => Promise<unknown>) =>
+      fn(),
+    withEventCheckoutLock: async (
+      _key: unknown,
+      fn: (renew: () => Promise<void>) => Promise<unknown>,
+    ) => fn(async () => undefined),
+  };
+  return {
+    ...(
+      await vi.importActual<typeof import("../../fixtures/lock-mocks.vt")>(
+        "../../fixtures/lock-mocks.vt",
+      )
+    ).lockDoubles(),
+    __esModule: true,
+    AppointmentBusyError: class extends Error {},
+    BookingLockUnavailableError: class extends Error {},
+    ...tiers,
+    // The door reads its tiers at once, as the real one gives them.
+    requestLockTiers: () => tiers,
+    renewAppointmentLock: async () => undefined,
+  };
+});
 vi.mock("../../../lib/booking/participants", () => ({
   PAID_PARTICIPANT_STATUSES: undefined,
   __esModule: true,
@@ -243,7 +251,6 @@ vi.mock("../../../lib/email/senders/booking", () => ({
 import { NextRequest } from "next/server";
 import { notifyAppointmentCancelled } from "../../../lib/novu";
 import { POST } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { createMockRevocationRetryTable } from "../../fixtures/stream-mocks.vt";
 
 type Write = { data?: Record<string, unknown> };
 

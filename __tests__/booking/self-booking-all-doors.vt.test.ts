@@ -11,7 +11,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/host-time-locks-free.vt";
-import { requestDoorProfile } from "../fixtures/request-door-db.vt";
 
 vi.mock("../../lib/auth-server", () => ({
   getSession: vi.fn(async function () {

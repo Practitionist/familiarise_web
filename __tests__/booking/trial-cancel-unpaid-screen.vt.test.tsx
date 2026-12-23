@@ -18,6 +18,12 @@ import {
   type ScriptedDelivery,
 } from "../fixtures/sentry-fake-transport";
 
+// A screen runs the browser SDK; without this a jsdom file is given the server build.
+vi.mock("@sentry/nextjs", async () =>
+  vi.importActual(
+    "../../node_modules/@sentry/nextjs/build/cjs/index.client.js",
+  ),
+);
 const mockToast = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", async () =>
   (
@@ -49,11 +55,8 @@ vi.mock("@/components/appointments/consultee/useEventActions", () => ({
 
 type Row = Record<string, unknown>;
 const mockRows: Record<string, Row[]> = vi.hoisted(() => ({}));
-const mockFind = await vi.hoisted(async () => {
-  const { projectRow } = await import("../fixtures/prisma-projection");
-  return (model: string) => (args: Row) =>
-    Promise.resolve((mockRows[model] ?? []).map((r) => projectRow(r, args)));
-});
+const mockFind = (model: string) => (args: Row) =>
+  Promise.resolve((mockRows[model] ?? []).map((r) => projectRow(r, args)));
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

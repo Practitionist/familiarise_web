@@ -20,11 +20,9 @@ vi.mock("../../lib/api/after-safe", () => ({
 }));
 const mockStale = vi.hoisted(() => ({ value: false }));
 vi.mock("../../lib/auth/step-up", () => ({
-  requireFreshSession: async () =>
+  requireFreshSession: () =>
     mockStale.value
-      ? (
-          await vi.importActual<typeof import("next/server")>("next/server")
-        ).NextResponse.json({ code: "STEP_UP_REQUIRED" }, { status: 403 })
+      ? NextResponse.json({ code: "STEP_UP_REQUIRED" }, { status: 403 })
       : null,
 }));
 const mockViewer = vi.hoisted(() => ({ id: "staff-1", role: "STAFF" }));
@@ -175,7 +173,7 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import type { PlatformRole } from "@prisma/client";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
