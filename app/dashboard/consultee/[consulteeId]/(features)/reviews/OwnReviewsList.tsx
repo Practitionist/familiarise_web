@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MessageSquareQuote, Star } from "lucide-react";
 
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
@@ -20,11 +21,10 @@ const STATUS: Record<OwnReviewStatus, { label: string; tone: Tone }> = {
   REMOVED_BY_MODERATION: { label: "Removed by our team", tone: "critical" },
 };
 
-const day = (at: Date) => new Date(at).toLocaleDateString("en-IN");
-
 function ReviewFacts({ review }: Readonly<{ review: OwnReview }>) {
+  const { date } = useZoneClock();
   const facts = [
-    day(review.createdAt),
+    date(review.createdAt),
     review.editedAt ? "Edited" : null,
     review.isAnonymous ? "Shown without your name" : null,
     review.engagement ? REVIEW_ENGAGEMENT_LABEL[review.engagement] : null,

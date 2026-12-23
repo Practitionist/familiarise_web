@@ -236,6 +236,7 @@ function caseStatusFacts(
           refunded: facts.refunded
             ? {
                 paise: facts.refunded.paise,
+                paidPaise: facts.refunded.paidPaise,
                 currency: facts.refunded.currency,
                 at: facts.refunded.at ? iso(toDate(facts.refunded.at)) : null,
               }

@@ -53,30 +53,31 @@ export function classTakesSessions(
 }
 
 /**
- * A learner's own class count: the session numbers their seat was sold, and
- * how many of those are over. Null for a seat that stores no numbers, which is
- * counted by the class's sessions.
+ * A class counted by session number: the numbers the seat was sold, else every
+ * live one. A voided session is never done, and its make-up shares its number.
  */
-export function seatProgress(
+export function classSessionCount(
   sold: readonly number[] | null | undefined,
   rows: readonly { id: string; ordinal?: number }[],
   live: readonly OccurrenceVM[],
   now: Date,
-): { total: number; completed: number } | null {
-  if (!sold?.length) return null;
+): { total: number; completed: number } {
   const numberOf = new Map(rows.map((row) => [row.id, row.ordinal]));
-  const mine = new Set(sold);
+  const keyOf = (s: OccurrenceVM) =>
+    numberOf.get(s.occurrenceId) ?? s.occurrenceId;
+  const mine = new Set<number | string>(
+    sold?.length ? sold : live.map((s) => keyOf(s)),
+  );
   const over = new Set(
     live
-      // A voided session was not given to them; its make-up carries its number.
       .filter(
         (s) =>
           isOccurrenceOver(s, now) &&
           !s.parked &&
           s.completionStatus !== "VOIDED",
       )
-      .map((s) => numberOf.get(s.occurrenceId))
-      .filter((n) => n !== undefined && mine.has(n)),
+      .map((s) => keyOf(s))
+      .filter((n) => mine.has(n)),
   );
   return { total: mine.size, completed: over.size };
 }

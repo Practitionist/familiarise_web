@@ -10,7 +10,11 @@ import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
 import { placeableNow } from "@/lib/booking/entitlement";
 import type { TAppointment, TAppointmentWithSeats } from "@/types/appointment";
 import { deriveBucket } from "./bucket";
-import { classProgress, classTakesSessions } from "./class-progress";
+import {
+  classProgress,
+  classSessionCount,
+  classTakesSessions,
+} from "./class-progress";
 import {
   bucketFactsOf,
   listStatusFacts,
@@ -374,10 +378,12 @@ function mapGroup(
   );
   const { title, counterpart, status } = eventFacts(first, consultantId);
   const live = liveOccurrences(occurrences);
-  // A parked session is over but not done: it waits on ops.
-  const completed = live.filter(
-    (s) => isOccurrenceOver(s, now) && !s.parked,
-  ).length;
+  const counted = classSessionCount(
+    null,
+    children.flatMap((c) => c.occurrences ?? []),
+    live,
+    now,
+  );
   // A class that can still take sessions counts against its plan, so a partly
   // scheduled one shows what is missing.
   const classPlanSessions =
@@ -399,8 +405,12 @@ function mapGroup(
           live,
         })
       : classPlan
-        ? { total: classPlan.total, completed, scheduled: classPlan.scheduled }
-        : { total: live.length, completed };
+        ? {
+            total: classPlan.total,
+            completed: counted.completed,
+            scheduled: classPlan.scheduled,
+          }
+        : counted;
   const target = nextActionableChild(children, now);
   const source = first.mentorship?.bookingSource ?? null;
   const facts = listStatusFacts(first, occurrences, {

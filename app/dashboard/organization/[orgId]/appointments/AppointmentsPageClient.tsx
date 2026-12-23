@@ -24,6 +24,8 @@
  * hydrates without a fetch.
  */
 
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { datedStamp } from "@/lib/time/zone-clock";
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
 import { useMemo, useState } from "react";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
@@ -47,6 +49,7 @@ import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import {
   BOOKING_WORDS,
   bookingStatus,
+  missedSessionOf,
   type OpenRescheduleInput,
 } from "@/lib/appointments/booking-status";
 
@@ -221,6 +224,7 @@ export function rowStatus(stored: AppointmentRow): {
       reschedule: openMove(row),
       parkedSessions: row.parkedSessions,
       planEnded: row.planEnded,
+      missed: missedSessionOf(row.appointmentType, live),
       sessions: {
         live: live.length,
         allTentative: live.length > 0 && live.every((o) => o.isTentative),
@@ -233,24 +237,13 @@ export function rowStatus(stored: AppointmentRow): {
   return { label, tone };
 }
 
-function rowSessionDate(row: AppointmentRow): string {
+function rowSessionDate(row: AppointmentRow, zone: string): string {
   const slot = displaySlot(row.occurrences);
-  if (!slot) return "—";
-  return new Date(slot.startsAt).toLocaleString("en-IN", {
-    // Fixed IST, matching the member view and the compensation page.
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    // The org feed pages back through historical bookings and the adjacent
-    // Booked column carries the year, so omitting it here made sessions a year
-    // apart indistinguishable and read as a bug rather than a choice.
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  // The year stays: the feed pages back through historical bookings.
+  return slot ? datedStamp(slot.startsAt, zone) : "—";
 }
 
-function columns(orgId: string): Column<AppointmentRow>[] {
+function columns(orgId: string, zone: string): Column<AppointmentRow>[] {
   return [
     {
       header: "Type",
@@ -279,7 +272,7 @@ function columns(orgId: string): Column<AppointmentRow>[] {
     { header: "Member", accessor: (r) => getMember(r) },
     {
       header: "Session",
-      accessor: (r) => rowSessionDate(r),
+      accessor: (r) => rowSessionDate(r, zone),
     },
     {
       header: "Status",
@@ -370,7 +363,8 @@ export function AppointmentsPageClient({ orgId }: { orgId: string }) {
   }, [items, status, search]);
 
   const isNarrowed = status !== "all" || search.trim().length > 0;
-  const tableColumns = useMemo(() => columns(orgId), [orgId]);
+  const { zone } = useZoneClock();
+  const tableColumns = useMemo(() => columns(orgId, zone), [orgId, zone]);
 
   const toolbar = (
     <div className="space-y-2">

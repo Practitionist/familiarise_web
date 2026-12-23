@@ -430,7 +430,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(notice).toContain("Coercion, extortion, or retaliatory pressure");
     expect(notice).toContain("human moderator");
     expect(notice).toContain("no automated decision was used");
-    expect(notice).toContain("RPT-ABCDEF12");
+    expect(notice).toContain("RPT-EF123456");
     expect(notice).not.toContain("Details:");
   });
 

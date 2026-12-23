@@ -8,6 +8,10 @@ import React from "react";
 
 const STAR_POSITIONS = [1, 2, 3, 4, 5] as const;
 
+/** One zone for every reader: the page is cached, so server and browser must print one day. */
+const reviewDay = (at: Date | string) =>
+  new Date(at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" });
+
 type ReviewProps = PublicReviewCard & {
   /** The viewer's controls for this review, beside its stars. */
   actions?: React.ReactNode;
@@ -47,7 +51,7 @@ const Review: React.FC<Readonly<ReviewProps>> = ({
               {reviewerName}
             </h4>
             <p className="text-xs text-muted-foreground">
-              {new Date(createdAt).toLocaleDateString("en-IN")}
+              {reviewDay(createdAt)}
               {editedAt && <span className="ml-1.5">· Edited</span>}
               {engagement && (
                 <span className="ml-1.5">
@@ -99,7 +103,7 @@ const Review: React.FC<Readonly<ReviewProps>> = ({
                 : "Response from the expert"}
               {repliedAt && (
                 <span className="ml-1.5 font-normal text-muted-foreground">
-                  · {new Date(repliedAt).toLocaleDateString("en-IN")}
+                  · {reviewDay(repliedAt)}
                 </span>
               )}
             </p>

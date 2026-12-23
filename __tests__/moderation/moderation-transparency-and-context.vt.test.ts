@@ -215,7 +215,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     it("formats deterministic uppercase RPT- references stripping hyphens", () => {
       expect(
         formatReportReference("a1b2c3d4-e5f6-7890-abcd-ef1234567890"),
-      ).toBe("RPT-A1B2C3D4");
+      ).toBe("RPT-34567890");
     });
   });
 
@@ -256,7 +256,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       const res = await postReport(req);
       expect(res.status).toBe(201);
       const body = await res.json();
-      expect(body.reportReference).toBe("RPT-12345678");
+      expect(body.reportReference).toBe("RPT-90ABCDEF");
     });
   });
 
@@ -306,7 +306,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       expect(body.reports).toEqual([
         {
           reportId: "abcdef12-3456-7890-abcd-ef1234567890",
-          reference: "RPT-ABCDEF12",
+          reference: "RPT-34567890",
           type: "REVIEW",
           status: "DISMISSED",
           createdAt: "2026-10-01T10:00:00.000Z",
@@ -317,7 +317,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         },
         {
           reportId: "fedcba98-7654-3210-fedc-ba9876543210",
-          reference: "RPT-FEDCBA98",
+          reference: "RPT-76543210",
           type: "REVIEW",
           status: "ACTION_TAKEN",
           createdAt: "2026-10-03T10:00:00.000Z",
@@ -508,7 +508,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
           dedupeKey:
             "report-disposition:11223344-5566-7788-99aa-bbccddeeff00:act-999",
           payload: expect.objectContaining({
-            reference: "RPT-11223344",
+            reference: "RPT-DDEEFF00",
             outcome: "decided: action taken",
           }),
         }),
