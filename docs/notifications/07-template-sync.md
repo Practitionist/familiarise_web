@@ -58,7 +58,7 @@ appointment,session-media,payment,refund,payout,referral,subscription,mentorship
 1. **Actions → Novu Sync → Run workflow**, branch `dev`, leave **retire** empty. The run for the push that brought the change does the same. It writes nothing and ends red while `subscription` is live.
 2. Read the plan in its summary. Add to the end of the list every other id on a `retire` or `foreign` line (an old per-event workflow, or one made in the Novu dashboard such as the onboarding demo).
 3. Run the workflow again on `dev` with that list in **retire**. The plan shows a `retire` and a `create` for each family. From a terminal: `gh workflow run novu-sync.yml --ref dev -f retire=<the list>`.
-4. The run is done when it ends green: it has checked Novu twice.
+4. The run is done when it ends green, having checked Novu twice, and its plan lists no `foreign` line: the check does not count those.
 
 **Production** (`prod`), only once the release has brought the change to `prod`:
 

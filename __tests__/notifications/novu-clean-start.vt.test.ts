@@ -37,8 +37,11 @@ const liveOf = (dto: CreateWorkflowDto) => ({
   steps: dto.steps.map((s) => ({ ...s, id: "step-1", stepId: "in-app" })),
 });
 
-/** `stale` ids are still served by reads although they are deleted. */
-function fakeNovu(ids: string[], stale: string[] = []) {
+/** `stale` ids are still served by reads, `staleGet` ids by the single read only. */
+function fakeNovu(
+  ids: string[],
+  { stale = [] as string[], staleGet = [] as string[] } = {},
+) {
   const stored = (id: string) => {
     const family = FAMILIES.find((f) => f.id === id);
     return family
@@ -53,7 +56,9 @@ function fakeNovu(ids: string[], stale: string[] = []) {
   const state = { calls: [] as string[], peak: live.size, failCreate: "" };
   const workflows = {
     get: async (id: string) => {
-      const found = served().find((w) => w.workflowId === id);
+      const found =
+        served().find((w) => w.workflowId === id) ??
+        (staleGet.includes(id) && !live.has(id) ? stored(id) : undefined);
       if (!found) throw notFound();
       return { result: found };
     },
@@ -152,9 +157,30 @@ it("is safe to start again after it died between a delete and its create", async
 it("goes on when a stale read still shows a deleted workflow", async () => {
   const fake = fakeNovu(
     FAMILY_IDS.filter((id) => id !== "payment"),
-    ["payment", "subscription"],
+    { stale: ["payment", "subscription"] },
   );
   await run(fake, ["payment", "subscription"]);
 
   expect(fake.state.calls).toEqual(["create payment"]);
+});
+
+it("never makes room for one family by deleting another it has to create again", async () => {
+  const strangers = ["a", "b", "c", "d", "e"];
+  const fake = fakeNovu([
+    ...FAMILY_IDS.filter((id) => id !== "mentorship"),
+    ...strangers,
+  ]);
+
+  await expect(run(fake, ["account"])).rejects.toThrow("over the cap");
+  expect(fake.state.calls).toEqual([]);
+});
+
+it("does not count a delete that found nothing as a freed slot", async () => {
+  const fake = fakeNovu(
+    [...beforeTheRename.filter((id) => id !== "payment"), "a", "b", "c", "d"],
+    { staleGet: ["payment"] },
+  );
+  await run(fake, ["payment", "subscription"]);
+
+  expect(fake.ids()).toContain("mentorship");
 });

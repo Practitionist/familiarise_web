@@ -197,11 +197,12 @@ export async function planSync(
   return plans;
 }
 
+/** `gone` means a delete found nothing, so it freed no slot. */
 export async function apply(
   novu: Pick<Novu, "workflows">,
   p: Plan,
   want?: CreateWorkflowDto,
-) {
+): Promise<"gone" | void> {
   switch (p.action) {
     case "unchanged":
     case "foreign":
@@ -212,6 +213,7 @@ export async function apply(
       } catch (err) {
         // Already gone: an earlier run deleted it and a stale read still showed it.
         if (!isNotFound(err)) throw err;
+        return "gone";
       }
       return;
     case "create":
@@ -278,35 +280,41 @@ export function planNotes(
 }
 
 /**
- * Apply a plan. The cap counts live workflows, so on a full environment one retirement at a
- * time precedes a create: a failed create leaves at most one gone, and a rerun completes it.
+ * Apply a plan. On a full environment one retirement at a time precedes a create, and never one
+ * that is created again: that delete runs only straight before its own create.
  */
 export async function writePlan(novu: Novu, items: PlanItem[]): Promise<void> {
   const pending = items.filter(
     ({ p }) => p.action !== "unchanged" && p.action !== "foreign",
   );
-  const retirements = pending.filter(({ p }) => p.action === "retire");
   const writes = pending.filter(({ p }) => p.action !== "retire");
+  const created = new Set(
+    writes.filter(({ p }) => p.action === "create").map(({ p }) => p.id),
+  );
+  const retirements = pending.filter(({ p }) => p.action === "retire");
+  const replaced = new Map(
+    retirements.filter(({ p }) => created.has(p.id)).map((r) => [r.p.id, r]),
+  );
+  const dropped = retirements.filter(({ p }) => !created.has(p.id));
   let live = (await novu.workflows.list({ limit: 100 })).result.totalCount;
   const run = async (item: PlanItem) => {
     process.stdout.write(`applying ${item.p.action} ${item.p.id} … `);
-    await apply(novu, item.p, item.want);
+    const outcome = await apply(novu, item.p, item.want);
     console.log("done");
-    if (item.p.action === "retire") live -= 1;
     if (item.p.action === "create") live += 1;
+    if (item.p.action === "retire" && outcome !== "gone") live -= 1;
   };
   for (const w of writes) {
     if (w.p.action === "create") {
-      // An id that is created again has its own delete first.
-      const own = retirements.findIndex((r) => r.p.id === w.p.id);
-      if (own >= 0) await run(retirements.splice(own, 1)[0]!);
-      while (live >= WORKFLOW_CAP && retirements.length > 0) {
-        await run(retirements.shift()!);
+      const before = replaced.get(w.p.id);
+      if (before) await run(before);
+      while (live >= WORKFLOW_CAP && dropped.length > 0) {
+        await run(dropped.shift()!);
       }
     }
     await run(w);
   }
-  for (const r of retirements) await run(r);
+  for (const r of dropped) await run(r);
 }
 
 /** The value after `name`, or undefined when the option is absent. */
