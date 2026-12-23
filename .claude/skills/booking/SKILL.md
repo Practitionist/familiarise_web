@@ -19,6 +19,18 @@ The appointment waitlist ("Notify me") and slot backup interest share one lifecy
 | `references/money-boundary.md` | Where booking touches money — the tentative hold, price derivation, refund quotes, funding rails, the earnings healer.                                                       | Changing checkout, a payment hold, a refund amount or rail, or a cancellation quote.                                 |
 | `references/verification.md`   | How to actually prove a booking change works — jest suites, prisma-mocking patterns, the seeded dev-server recipe, the chaos runbook, the standing prohibition on `db push`. | Before claiming a booking, slot, allocation, checkout, refund, or maintenance change is verified.                    |
 
+**Extra sessions.** `EXTRA_SESSION` is a free session on a sold class or
+mentorship: its own `Appointment` with a parent (`extraOf`) and no kind id. A
+reader that finds sessions through a kind never sees one, which keeps money, class
+end and counts right. A reader that starts from a session or an appointment must
+read the parent (`governingBooking`, `withParentPlan` in
+`lib/booking/extra-sessions.ts`), and seats and disputes are read on the parent.
+On a class the host adds one through `addClassExtraSession` and cancels it until
+it starts (`lib/booking/class-extra-session.ts`; the allowance and dates are in
+`extra-session-rules.ts`). A door that confirms or ends a class seat calls
+`syncExtraSeats` in the same transaction, and a class cancel goes through
+`transitionClassEvent`, which cancels the extras still ahead.
+
 ## Doctrine
 
 Seven rules govern every change in this subsystem. Treat any diff that breaks one

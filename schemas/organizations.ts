@@ -670,3 +670,7 @@ export function invitationAcceptBody(
 ): InvitationAcceptBody {
   return grantConsent ? { token, grantConsent: true } : { token };
 }
+
+/** The organisation pages a member leaves from; a refused exit returns to the one it came from. */
+export const LeavePageSchema = z.enum(["my-program", "compensation"]);
+export type LeavePage = z.infer<typeof LeavePageSchema>;

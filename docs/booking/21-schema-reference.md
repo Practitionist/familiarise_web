@@ -69,6 +69,10 @@ The table below lists the window row's indexes.
 | `@@index([expertProfileId])`                   | The per-consultant lookup.              |
 | `@@index([expertProfileId, startsAt, endsAt])` | Range scans by consultant (CA-1, #676). |
 
+## `Appointment.extraOfAppointmentId`
+
+The class or mentorship a free extra session belongs to; null on every other booking. The CHECK `appointment_parent_matches_type` holds the two together: an `EXTRA_SESSION` row has a parent and none of the four kind ids, and no other row has a parent. The foreign key is `RESTRICT`, so a booking that has extras is not deleted. The database can't say that the parent is a class or a mentorship; the door that creates an extra checks it. The number in "Extra 2" is the `ordinal` of the extra's own single session. See [the decision](../decisions/2026-12-23-free-extra-sessions.md).
+
 ## `AppointmentParticipant`
 
 One row per seat on an appointment — introduced by the #1319 wave-5 reset with no backfill, so every writer has populated it from day one. The table below lists its columns.

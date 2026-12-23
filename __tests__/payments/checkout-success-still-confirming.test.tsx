@@ -387,7 +387,7 @@ describe("checkout-success terminal states", () => {
         expect(container.textContent).toContain(
           "We could not show this payment here",
         );
-        expect(container.textContent).toContain("Payment ID: order_1");
+        expect(container.textContent).toContain("Order ID: order_1");
         expect(container.querySelector('a[href="/dashboard"]')).not.toBeNull();
         expect(container.textContent).not.toMatch(
           /failed|not completed|payment received|we have your payment/i,

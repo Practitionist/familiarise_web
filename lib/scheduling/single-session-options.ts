@@ -283,7 +283,7 @@ export interface DayOptionsInput {
   latestStartMs?: number;
   /** Days (`yyyy-MM-dd` in `zone`) on which the event takes no more sessions; no start on them is offered. */
   fullDays?: FullDays;
-  /** A move with no override: times the host has not published are not offered at all. */
+  /** The writer has no override: times the host has not published are not offered at all. */
   ownHoursOnly?: boolean;
   /** Times the event's other sessions keep, which its own grid read shows as free while it moves. */
   staying?: readonly { startMs: number; endMs: number }[];

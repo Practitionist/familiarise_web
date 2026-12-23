@@ -101,6 +101,8 @@ export const BUYER_PAYMENT_DISPLAY_SELECT = {
   receiptUrl: true,
   expiresAt: true,
   createdAt: true,
+  // A refund recorded with the cancel and not sent yet.
+  refundOwedPaise: true,
   consumerInvoice: { select: CONSUMER_INVOICE_SUMMARY_SELECT },
   legs: { select: FUNDING_LEG_SUMMARY_SELECT },
   // Buyer-side only: a withdrawn refund row is an operator's concern.
