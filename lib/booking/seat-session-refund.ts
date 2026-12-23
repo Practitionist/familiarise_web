@@ -86,7 +86,7 @@ export async function refundSeatSession(args: {
       dedupeKey,
       keepSeat: true,
     });
-    return { ...refunded, status: "SUCCEEDED" as const };
+    return { ...refunded, status: refunded.status ?? ("SUCCEEDED" as const) };
   } catch (err) {
     const spent = () =>
       new BookingRuleError(

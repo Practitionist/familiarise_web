@@ -169,6 +169,52 @@ describe("one notice", () => {
   });
 });
 
+describe("no share is promised that the page and the door would refuse", () => {
+  const refund = (dedupeKey: string, amountPaise: number) => ({
+    dedupeKey,
+    amountPaise,
+    status: "SUCCEEDED",
+    metadata: null,
+  });
+  it.each<[string, Row, Row[]]>([
+    [
+      "a payment already refunded in full",
+      { refunds: [refund("ops:x", 400_000)] },
+      [],
+    ],
+    [
+      "a session they already took back",
+      { refunds: [refund("occ:class-session-3:pay:pay-refused", 100_000)] },
+      [],
+    ],
+    [
+      "a session whose refund is owed and not sent yet",
+      { refundOwedKey: "occ:class-session-3:pay:pay-refused" },
+      [],
+    ],
+    [
+      "a payment under an open bank dispute",
+      {},
+      [{ id: "dispute-1", paymentId: "pay-refused", status: "NEEDS_RESPONSE" }],
+    ],
+  ])("to a learner with %s", async (_label, payment, disputes) => {
+    const { tx } = world([
+      paidSeat("learner"),
+      paidSeat("refused", { payment }),
+    ]);
+    tx.dispute.rows.push(...disputes);
+
+    await move([3, tenOf(3)]);
+
+    expect(
+      bells().map(([to, payload]) => [to, payload.shareBack ?? false]),
+    ).toEqual([
+      [["learner"], true],
+      [["refused"], false],
+    ]);
+  });
+});
+
 describe("refusals, which write nothing and tell nobody", () => {
   const nothing = { code: "RETIME_NOT_ALLOWED" };
   it.each([

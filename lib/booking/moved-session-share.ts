@@ -5,8 +5,10 @@
  * own key, so a later cancel, make-up, settlement or class cancel never
  * returns the session number again.
  */
+import type { Prisma } from "@prisma/client";
+
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -45,9 +47,47 @@ export interface MovedSession {
     /** In paise; 0 for a seat paid in credit, whose credit a person returns. */
     amountPaise: number;
     credit: boolean;
-    taken: boolean;
+    /** Null while it may be taken; else where its refund stands. A credit a person returns reads owed. */
+    taken: "refunded" | "pending" | "owed" | null;
   } | null;
 }
+
+/** What a payment got back and still holds, as the offer, the door and the move's notice all read it. */
+const SHARE_MONEY_SELECT = {
+  ...SESSION_RETURNS_SELECT,
+  disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+  refunds: {
+    ...SESSION_RETURNS_SELECT.refunds,
+    select: { ...SESSION_RETURNS_SELECT.refunds.select, status: true },
+  },
+} satisfies Prisma.PaymentSelect;
+
+/** Of these payments, those a bank dispute keeps frozen. */
+async function frozenPayments(
+  db: Pick<PrismaLike, "dispute">,
+  paymentIds: readonly string[],
+): Promise<Set<string>> {
+  if (paymentIds.length === 0) return new Set();
+  const disputes = await db.dispute.findMany({
+    where: {
+      paymentId: { in: [...paymentIds] },
+      ...BOOKING_FROZEN_DISPUTE_WHERE,
+    },
+    select: { paymentId: true },
+  });
+  return new Set(disputes.map((d) => d.paymentId));
+}
+
+/** What one session's share can still return: its price, within what the payment holds; nothing under a dispute. */
+const openSharePaise = (
+  payment: { id: string; amountPaise: number },
+  money: Parameters<typeof refundableBalancePaise>[1],
+  unitPaise: number,
+  frozen: ReadonlySet<string>,
+): number =>
+  frozen.has(payment.id)
+    ? 0
+    : Math.min(unitPaise, refundableBalancePaise(payment.amountPaise, money));
 
 /** The class's live sessions the host moved one by one, with no seat's money. */
 export async function readMovedSessions(
@@ -111,34 +151,35 @@ export async function readSeatMovedSessions(
   });
   const money = await db.payment.findUnique({
     where: { id: payment.id },
-    select: {
-      ...SESSION_RETURNS_SELECT,
-      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
-      refunds: {
-        ...SESSION_RETURNS_SELECT.refunds,
-        select: { ...SESSION_RETURNS_SELECT.refunds.select, status: true },
-      },
-    },
+    select: SHARE_MONEY_SELECT,
   });
   if (!money) return moved.map(plain);
   const credit = isFreeCreditIntent(payment.paymentIntent);
-  const frozen = await bookingIsFrozen(db, { id: payment.id });
-  const openPaise = frozen
-    ? 0
-    : Math.min(
-        Number(ledger.unitPaise),
-        refundableBalancePaise(payment.amountPaise, money),
-      );
+  const openPaise = openSharePaise(
+    payment,
+    money,
+    Number(ledger.unitPaise),
+    await frozenPayments(db, [payment.id]),
+  );
   // What was really sent; an owed refund not sent yet reads as the session's price.
-  const returnedPaise = (ids: readonly string[]) =>
-    money.refunds.reduce(
-      (sum, refund) =>
-        sum +
-        refundPaidForPaise(refund, payment.id, (key) =>
+  const returned = (ids: readonly string[]) => {
+    const sent = money.refunds
+      .map((refund) => ({
+        status: refund.status,
+        paise: refundPaidForPaise(refund, payment.id, (key) =>
           ids.includes(sessionKeyOccurrence(key, payment.id) ?? ""),
         ),
-      0,
-    );
+      }))
+      .filter((refund) => refund.paise > 0);
+    const settled = sent.every((refund) => refund.status === "SUCCEEDED");
+    const sentState = settled ? ("refunded" as const) : ("pending" as const);
+    return {
+      amountPaise:
+        sent.reduce((sum, refund) => sum + refund.paise, 0) ||
+        Number(ledger.unitPaise),
+      taken: sent.length > 0 ? sentState : ("owed" as const),
+    };
+  };
   const now = new Date();
   const sessions: MovedSession[] = [];
   for (const session of moved) {
@@ -157,11 +198,10 @@ export async function readSeatMovedSessions(
       share:
         taken || open
           ? {
-              amountPaise: taken
-                ? returnedPaise(ids) || Number(ledger.unitPaise)
-                : openPaise,
               credit,
-              taken,
+              ...(taken
+                ? returned(ids)
+                : { amountPaise: openPaise, taken: null }),
             }
           : null,
     });
@@ -169,11 +209,11 @@ export async function readSeatMovedSessions(
   return sessions;
 }
 
-/** The seat holders who paid and hold at least one of these sessions, for the move's own notice. */
+/** The seat holders who may take a share of at least one of these sessions back, for the move's own notice. */
 export async function seatsWithShareIn(
   db: Pick<
     PrismaLike,
-    "appointmentOccurrence" | "appointmentParticipant" | "payment"
+    "appointmentOccurrence" | "appointmentParticipant" | "dispute" | "payment"
   >,
   appointmentId: string,
   occurrenceIds: readonly string[],
@@ -197,22 +237,42 @@ export async function seatsWithShareIn(
       paymentIntent: true,
       amountPaise: true,
       originalAmountPaise: true,
+      ...SHARE_MONEY_SELECT,
     },
   });
-  return new Set(
-    seats
-      .filter(
-        (seat) =>
-          sessions.some((s) => seat.sessionsSold.includes(s.ordinal)) &&
-          payments.some(
-            (p) =>
-              (seat.paymentId
-                ? p.id === seat.paymentId
-                : p.userId === seat.userId) && seatCarriesMoney(p),
-          ),
-      )
-      .map((seat) => seat.userId),
+  const carriers = await db.appointmentOccurrence.findMany({
+    where: {
+      appointmentId,
+      ordinal: { in: sessions.map((s) => s.ordinal) },
+    },
+    select: { id: true, ordinal: true },
+  });
+  const frozen = await frozenPayments(
+    db,
+    payments.map((p) => p.id),
   );
+  const mayTake = (seat: (typeof seats)[number]) => {
+    const payment = payments.find((p) =>
+      seat.paymentId ? p.id === seat.paymentId : p.userId === seat.userId,
+    );
+    if (!payment || !seatCarriesMoney(payment)) return false;
+    const held = sessions.filter((s) => seat.sessionsSold.includes(s.ordinal));
+    // A person returns a credit, whatever the payment holds.
+    if (isFreeCreditIntent(payment.paymentIntent)) return held.length > 0;
+    const unitPaise = Math.floor(
+      payment.amountPaise / Math.max(1, seat.sessionsSold.length),
+    );
+    return (
+      openSharePaise(payment, payment, unitPaise, frozen) > 0 &&
+      held.some(({ ordinal }) => {
+        const ids = carriers
+          .filter((c) => c.ordinal === ordinal)
+          .map((c) => c.id);
+        return !paymentReturnsSession(payment, new Set(ids));
+      })
+    );
+  };
+  return new Set(seats.filter(mayTake).map((seat) => seat.userId));
 }
 
 const unavailable = (message: string) =>
@@ -251,7 +311,8 @@ export async function giveUpMovedSession(args: {
         where: { dedupeKey },
         select: { id: true, amountPaise: true, status: true },
       });
-      if (!refund) throw unavailable("This session was already refunded.");
+      if (!refund)
+        throw unavailable("This session's share is already being returned.");
       return {
         refundId: refund.id,
         amountRefundedPaise: Number(refund.amountPaise),

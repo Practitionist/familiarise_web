@@ -204,7 +204,8 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 **Expect:**
 
 - Step 1: the picker offers only times at least 24 hours away. The box shows old → new, that the other sessions stay, and that learners may take this session's share back. After saving, only session 3 changed: same id, number and room, `movedAt` still null, `hostCancelledAt` null, no change to `retimeDeadlineAt`. One history row reads "Host moved this session from …".
-- B1, B2 and B3 each get one bell and one email with the old and new time and a link. B1 and B2 read that the share may be taken back until the session starts; B3 does not. Nobody reads "Leave with a full refund".
+- B1, B2 and B3 each get one bell and one email with the old and new time and a link. B1 and B2 read that the share may be taken back until the session starts; B3 does not. A buyer whose payment is already refunded in full, or under an open bank dispute, gets the notice without that sentence. Nobody reads "Leave with a full refund".
+- Block `GET …/move-sessions` in the browser and reload, as H2 and as B1: a message with **Try again** shows, H2's **Move this session** is greyed, and both come back after the retry.
 - Step 2: the action is greyed with its reason: already moved once, starts in less than 24 hours, a make-up can't be moved. **Cancel this session** still works.
 - Step 3: the first is not listed, the second reads "Outside a co-host's hours", the third "Booked", and the full day lists nothing. None can be picked.
 - Step 4: both repeats answer 200 with the first answer and send nothing. The pair answers 409 `COHOST_OUTSIDE_HOURS` and moves neither.

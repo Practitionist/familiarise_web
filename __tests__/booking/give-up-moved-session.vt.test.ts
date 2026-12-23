@@ -99,7 +99,7 @@ it("offers only the moved session, with its old time and the server's figure", a
       occurrenceId: SESSION,
       ordinal: 3,
       movedFrom: OLD_START,
-      share: { amountPaise: UNIT, credit: false, taken: false },
+      share: { amountPaise: UNIT, credit: false, taken: null },
     },
   ]);
 });
@@ -123,7 +123,39 @@ it("refunds that one share under the session's own key and keeps the seat; a rep
     amountRefundedPaise: UNIT,
   });
   expect(refundBookingPayment).toHaveBeenCalledTimes(1);
-  await expect(offers()).resolves.toMatchObject([{ share: { taken: true } }]);
+  await expect(offers()).resolves.toMatchObject([
+    { share: { taken: "refunded" } },
+  ]);
+});
+
+it("says a refund the bank has not settled is pending, in the door's answer and on the page", async () => {
+  const world = await movedWorld();
+  refundBookingPayment.mockImplementationOnce(async (args) => {
+    (world.tx.payment.rows[0].refunds as Row[]).push({
+      dedupeKey: args.dedupeKey,
+      amountPaise: args.amountPaise,
+      status: "PENDING",
+      metadata: null,
+    });
+    return {
+      refundId: "refund-1",
+      amountRefundedPaise: args.amountPaise,
+      status: "PENDING",
+    };
+  });
+
+  await expect(giveUp()).resolves.toMatchObject({ status: "PENDING" });
+  await expect(offers()).resolves.toMatchObject([
+    { share: { amountPaise: UNIT, taken: "pending" } },
+  ]);
+});
+
+it("says a refund that is owed and not sent is owed", async () => {
+  const world = await movedWorld();
+  world.tx.payment.rows[0].refundOwedKey = `occ:${SESSION}:pay:pay-learner`;
+  await expect(offers()).resolves.toMatchObject([
+    { share: { amountPaise: UNIT, taken: "owed" } },
+  ]);
 });
 
 it("gives at most what is left on the payment, and then reads that amount as returned", async () => {
@@ -140,11 +172,11 @@ it("gives at most what is left on the payment, and then reads that amount as ret
     },
   });
   await expect(offers()).resolves.toMatchObject([
-    { share: { amountPaise: 60_000, taken: false } },
+    { share: { amountPaise: 60_000, taken: null } },
   ]);
   await giveUp({ amountPaise: 60_000 });
   await expect(offers()).resolves.toMatchObject([
-    { share: { amountPaise: 60_000, taken: true } },
+    { share: { amountPaise: 60_000, taken: "refunded" } },
   ]);
 });
 
@@ -235,7 +267,7 @@ describe("no offer, and the door refuses", () => {
     const world = await movedWorld();
     world.tx.dispute.rows.push({
       id: "dispute-1",
-      payment: { id: "pay-learner" },
+      paymentId: "pay-learner",
       status: "NEEDS_RESPONSE",
     });
     await expect(offers()).resolves.toMatchObject([{ share: null }]);
@@ -286,7 +318,7 @@ it("refuses a figure that is no longer the server's, and refunds nothing", async
 it("a seat paid in credit gets one item for a person, whoever asks and however often", async () => {
   const world = await movedWorld(CREDIT);
   await expect(offers()).resolves.toMatchObject([
-    { share: { amountPaise: 0, credit: true, taken: false } },
+    { share: { amountPaise: 0, credit: true, taken: null } },
   ]);
   const credit = { amountPaise: 0, credit: true };
   await expect(giveUp(credit)).resolves.toMatchObject({ rail: "CREDITS" });

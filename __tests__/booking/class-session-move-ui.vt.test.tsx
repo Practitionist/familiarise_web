@@ -8,7 +8,12 @@ import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-type Share = { amountPaise: number; credit: boolean; taken: boolean };
+type Share = {
+  amountPaise: number;
+  credit: boolean;
+  taken: "refunded" | "pending" | "owed" | null;
+};
+let mockReadFails = vi.hoisted(() => false);
 let mockMoved: {
   occurrenceId: string;
   movedFrom: string;
@@ -17,7 +22,7 @@ let mockMoved: {
 const mockFetch = vi.hoisted(() =>
   vi.fn(async function (_url: string, init?: RequestInit) {
     return {
-      ok: true,
+      ok: init?.method === "POST" || !mockReadFails,
       json: async () =>
         init?.method === "POST"
           ? { attendeesWithClash: 0 }
@@ -112,13 +117,18 @@ function Harness({
           ))}
         </div>
       ))}
+      {moves.problem}
       {moves.dialog}
     </>
   );
 }
 const show = (props: React.ComponentProps<typeof Harness> = {}) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
       <Harness {...props} />
     </QueryClientProvider>,
   );
@@ -132,6 +142,7 @@ const posted = () =>
 beforeEach(() => {
   mockFetch.mockClear();
   mockMoved = [];
+  mockReadFails = false;
 });
 
 describe("the host", () => {
@@ -227,6 +238,47 @@ describe("the host", () => {
   });
 });
 
+describe("when the moved sessions can't be read", () => {
+  const tryAgain = () => screen.findByRole("button", { name: "Try again" });
+
+  it("keeps the host's move off and says why, until a retry reads them", async () => {
+    mockReadFails = true;
+    show();
+    const retry = await tryAgain();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Couldn't check which sessions were moved.",
+    );
+    expect(action("s2")?.disabled).toBe(true);
+    expect(action("s2")?.title).toBe(
+      "Couldn't check whether this session was moved before.",
+    );
+
+    mockReadFails = false;
+    fireEvent.click(retry);
+
+    await ready("s2");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("tells the learner instead of dropping their refund, until a retry reads it", async () => {
+    mockReadFails = true;
+    mockMoved = [
+      {
+        occurrenceId: "s2",
+        movedFrom: "2099-03-09T06:00:00.000Z",
+        share: { amountPaise: 100_000, credit: false, taken: null },
+      },
+    ];
+    show({ role: "consultee" });
+    const retry = await tryAgain();
+
+    mockReadFails = false;
+    fireEvent.click(retry);
+
+    await screen.findByRole("button", { name: /Can't make it\?/ });
+  });
+});
+
 describe("the learner", () => {
   const offer = (share: Share | null) => {
     mockMoved = [
@@ -236,7 +288,7 @@ describe("the learner", () => {
   };
 
   it("sees the old time and takes the server's figure back after confirming", async () => {
-    offer({ amountPaise: 100_000, credit: false, taken: false });
+    offer({ amountPaise: 100_000, credit: false, taken: null });
     const button = await screen.findByRole("button", {
       name: /^Can't make it\? Get ₹1,000(\.00)? back$/,
     });
@@ -273,12 +325,14 @@ describe("the learner", () => {
     expect(action("s2")).toBeNull();
   });
 
-  it("reads a share already taken as returned", async () => {
-    offer({ amountPaise: 100_000, credit: false, taken: true });
+  it.each([
+    ["refunded", /₹1,000(\.00)? returned to you/],
+    ["pending", /₹1,000(\.00)? refund on its way/],
+    ["owed", /₹1,000(\.00)? refund due, not sent yet/],
+  ] as const)("reads a share that is %s as just that", async (taken, words) => {
+    offer({ amountPaise: 100_000, credit: false, taken });
     await waitFor(() =>
-      expect(screen.getByTestId("s2").textContent).toMatch(
-        /₹1,000.* returned to you/,
-      ),
+      expect(screen.getByTestId("s2").textContent).toMatch(words),
     );
     expect(action("s2")).toBeNull();
   });

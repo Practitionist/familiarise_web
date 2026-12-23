@@ -1057,7 +1057,11 @@ export function AppointmentDetailClient({
             ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
-          footnote={returnActions.footnote ?? dropActions.footnote}
+          footnote={
+            moveActions.problem ??
+            returnActions.footnote ??
+            dropActions.footnote
+          }
           cancelledNote={classCancelledNote}
           sessionNote={(session) => moveActions.rowNote(session.occurrenceId)}
           storedNumbers={storedNumbers}

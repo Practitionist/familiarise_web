@@ -51,13 +51,19 @@ const MovedSessionsSchema = z.object({
         .object({
           amountPaise: z.number(),
           credit: z.boolean(),
-          taken: z.boolean(),
+          taken: z.enum(["refunded", "pending", "owed"]).nullable(),
         })
         .nullable(),
     }),
   ),
 });
 const MoveAnswerSchema = z.object({ attendeesWithClash: z.number() });
+
+const TAKEN_WORDS = {
+  refunded: "returned to you",
+  pending: "refund on its way",
+  owed: "refund due, not sent yet",
+} as const;
 
 /** What a learner gets back for one session, in words. */
 const shareWords = (share: { amountPaise: number; credit: boolean }) =>
@@ -94,6 +100,8 @@ export function useClassSessionMoves({
   rowActions: (occurrenceId: string) => SessionRowAction[];
   /** "Moved from …" on a session the host moved. */
   rowNote: (occurrenceId: string) => string | null;
+  /** Shown while the moved sessions can't be read, with a retry. */
+  problem: ReactNode;
   dialog: ReactNode;
 } {
   const { toast } = useToast();
@@ -189,8 +197,11 @@ export function useClassSessionMoves({
     const instead = "Cancel it and schedule a make-up instead.";
     if (numbers.get(s.id)?.makeUp) return "A make-up can't be moved.";
     if (movedById.has(s.id)) return `Already moved once. ${instead}`;
-    return toDate(s.startsAt).getTime() < now + RESCHEDULE_LEAD_TIME_MS
-      ? `Starts in less than 24 hours. ${instead}`
+    if (toDate(s.startsAt).getTime() < now + RESCHEDULE_LEAD_TIME_MS) {
+      return `Starts in less than 24 hours. ${instead}`;
+    }
+    return moved.isError
+      ? "Couldn't check whether this session was moved before."
       : undefined;
   };
   const hostActions = (s: ClassSessionRow): SessionRowAction[] => {
@@ -239,7 +250,7 @@ export function useClassSessionMoves({
     if (!row) return null;
     const from = `Moved from ${when(row.movedFrom)}`;
     if (!row.share?.taken) return from;
-    return `${from} · ${row.share.credit ? "Credit for this session is being returned" : `${shareWords(row.share)} returned to you`}`;
+    return `${from} · ${row.share.credit ? "Credit for this session is being returned" : `${shareWords(row.share)} ${TAKEN_WORDS[row.share.taken]}`}`;
   };
 
   const session = upcoming.find((s) => s.id === movingId);
@@ -267,6 +278,26 @@ export function useClassSessionMoves({
   return {
     rowActions,
     rowNote,
+    problem: moved.isError ? (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm"
+      >
+        <p>
+          {role === "consultant"
+            ? "Couldn't check which sessions were moved."
+            : "Couldn't check for moved sessions and what you can get back."}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={moved.isFetching}
+          onClick={() => void moved.refetch()}
+        >
+          Try again
+        </Button>
+      </div>
+    ) : null,
     dialog: (
       <>
         <SessionConfirmDialog

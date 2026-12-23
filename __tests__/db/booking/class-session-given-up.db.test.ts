@@ -40,10 +40,17 @@ refundOnRowsEachTest();
 async function sessionThreeMoved(payment?: { credit: true }) {
   const { host, cls, seat } = await paidClassSeat(EIGHT_SESSIONS_TWO_HELD);
   if (payment?.credit) {
-    await prisma.payment.update({
-      where: { id: seat.paymentId },
-      data: { paymentIntent: `free_${seat.paymentId}`, amountPaise: BigInt(0) },
-    });
+    // A payment's legs must add up to its amount when the transaction commits.
+    await prisma.$transaction([
+      prisma.paymentLeg.deleteMany({ where: { paymentId: seat.paymentId } }),
+      prisma.payment.update({
+        where: { id: seat.paymentId },
+        data: {
+          paymentIntent: `free_${seat.paymentId}`,
+          amountPaise: BigInt(0),
+        },
+      }),
+    ]);
   }
   const session3 = cls.occurrenceIds[2];
   const startsAt = futureAt(20, 9);
