@@ -4,7 +4,8 @@
  * four ₹1,000 sessions, two delivered, ended by a ban. Real Postgres, the real
  * credit return and "No credit owed" writers and the release job.
  */
-import "./harness-guard-mocks";
+import { expect, it, vi } from "vitest";
+import "./harness-guard-mocks.vt";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { closeCreditReturnWithoutCredit } from "../../../lib/payments/operations/credit-plan-return";
@@ -12,18 +13,52 @@ import { recordPartialCreditTx } from "../../../lib/payments/operations/partial-
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { seedHost } from "./harness";
 import { banLearner } from "./harness-ban";
-import { seedClassUnderWay } from "./harness-class-series";
-import { opsAdmin } from "./harness-edges";
-import { queueRows, realWriterEachTest } from "./harness-guard-races";
-import { freeIntentSeat } from "./harness-seat-leave-route";
+import { seedClassUnderWay, soldSessions } from "./harness-class-series.vt";
+import { opsAdmin } from "./harness-edges.vt";
+import { queueRows, realWriterEachTest } from "./harness-guard-races.vt";
+import { spendReferralCredit } from "./harness-seat-leave";
+import { seedSeatBuyer } from "./harness-seats";
 
-realWriterEachTest();
+await realWriterEachTest();
 
-const { restoreSessionCredits } = jest.requireActual<
+const { restoreSessionCredits } = await vi.importActual<
   typeof import("../../../lib/payments/operations/booking-refund")
 >("../../../lib/payments/operations/booking-refund");
 
 const PRICE = 400_000;
+
+/** A confirmed seat for all four sessions, bought twenty days ago with ₹4,000 of referral credit and no money. */
+async function creditSeat(appointmentId: string) {
+  const { userId } = await seedSeatBuyer();
+  const createdAt = new Date(Date.now() - 20 * 86_400_000);
+  const payment = await prisma.payment.create({
+    data: {
+      amountPaise: BigInt(0),
+      originalAmountPaise: BigInt(PRICE),
+      paymentMethod: "NONE",
+      paymentIntent: `free_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      userId,
+      appointmentId,
+      isMockPayment: true,
+      createdAt,
+    },
+  });
+  await prisma.appointmentParticipant.create({
+    data: {
+      appointmentId,
+      userId,
+      role: "LEARNER",
+      status: "CONFIRMED",
+      paymentId: payment.id,
+      ...soldSessions(4),
+      createdAt,
+    },
+  });
+  await spendReferralCredit(userId, payment.id, PRICE);
+  return { userId, paymentId: payment.id };
+}
 
 /** The credit seat, its ban, and the expert's ₹3,200 earning past its hold date. */
 async function bannedCreditSeat() {
@@ -33,7 +68,7 @@ async function bannedCreditSeat() {
     sessions: 4,
     delivered: 2,
   });
-  const seat = await freeIntentSeat(cls.appointmentId, PRICE, PRICE, 4);
+  const seat = await creditSeat(cls.appointmentId);
   await prisma.expertEarnings.create({
     data: {
       expertProfileId: host.expertProfileId,

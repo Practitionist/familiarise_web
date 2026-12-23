@@ -5,7 +5,8 @@
  * cancel, a ban, class end, the refund sweep, the operator's refund and
  * "Nothing owed" doors and the release job.
  */
-import "./harness-guard-mocks";
+import { describe, expect, it } from "vitest";
+import "./harness-guard-mocks.vt";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as refundShare } from "../../../app/api/admin/refunds/unrecorded-share/route";
@@ -17,9 +18,9 @@ import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { banLearner } from "./harness-ban";
-import { hostCancels } from "./harness-class-series";
-import { opsAdmin } from "./harness-edges";
-import { mockRefundAnswers } from "./harness-guard-mocks";
+import { hostCancels } from "./harness-class-series.vt";
+import { opsAdmin } from "./harness-edges.vt";
+import { mockRefundAnswers } from "./harness-guard-mocks.vt";
 import {
   CLASS,
   classSeat,
@@ -33,10 +34,10 @@ import {
   sweepNow,
   UNDELIVERED,
   UNIT,
-} from "./harness-guard-races";
-import { holdNextSessions } from "./harness-release-doors";
+} from "./harness-guard-races.vt";
+import { holdNextSessions } from "./harness-release-doors.vt";
 
-realWriterEachTest();
+await realWriterEachTest();
 
 type Seat = Awaited<ReturnType<typeof classSeat>>;
 
