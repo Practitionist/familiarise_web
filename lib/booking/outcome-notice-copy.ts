@@ -112,7 +112,9 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
         ? "the session goes back to your plan's allowance"
         : "the session goes back to the learner's plan allowance";
     case "trial":
-      return "the session won't count as held";
+      return side === "learner" && input.outcome === "HOST_ABSENT"
+        ? "the session won't count as held, and a free trial can be booked again"
+        : "the session won't count as held";
     case "consultation":
     case "webinar":
       if (side === "host") {
@@ -142,6 +144,11 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
 /** An expert's absence from a plan session: confirming it records a strike and extends a plan still open. */
 const isPlanNoShow = (input: ProposedNoticeInput) =>
   input.outcome === "HOST_ABSENT" && input.booking === "subscription";
+
+/** An expert's absence from a webinar or a trial: confirming it records a strike. */
+const isEventHostMiss = (input: ProposedNoticeInput) =>
+  input.outcome === "HOST_ABSENT" &&
+  (input.booking === "webinar" || input.booking === "trial");
 
 function learnerSilence(input: ProposedNoticeInput): string {
   const close = input.windowClosesWhen;
@@ -175,7 +182,10 @@ function hostSilence(input: ProposedNoticeInput): string {
       ? `${lead} the session is recorded as missed, the plan is not extended, and the miss is added to your reliability record, which only you and our team see.`
       : `${lead} the session goes back to the learner's plan, the plan is extended unless it is cancelled or refunded before the miss is confirmed, and the miss is added to your reliability record, which only you and our team see.`;
   }
-  return `${lead} ${voidRemedy(input, "host")}.`;
+  const remedy = voidRemedy(input, "host");
+  return isEventHostMiss(input)
+    ? `${lead} ${remedy}. The miss is added to your reliability record, which only you and our team see.`
+    : `${lead} ${remedy}.`;
 }
 
 /** The notice both sides get when the sweep proposes a negative verdict. */
