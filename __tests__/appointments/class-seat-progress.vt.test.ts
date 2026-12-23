@@ -116,6 +116,19 @@ it.each(Object.entries(groupOf))(
 );
 
 it.each(Object.entries(groupOf))(
+  "%s does not count a voided session as done while its make-up is owed",
+  (_where, group) => {
+    const voided = [row(2, -48, "VOIDED"), row(4, 48)];
+    expect(group(voided, [2, 4])).toEqual({ total: 2, completed: 0 });
+    // Its make-up, once held, is what completes the number.
+    expect(group([...voided, row(2, -4, "COMPLETED")], [2, 4])).toEqual({
+      total: 2,
+      completed: 1,
+    });
+  },
+);
+
+it.each(Object.entries(groupOf))(
   "%s counts the class's sessions for a seat that stores no numbers",
   (_where, group) => {
     expect(group(BEFORE_MAKE_UP, [])).toEqual({ total: 2, completed: 1 });

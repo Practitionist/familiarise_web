@@ -225,6 +225,7 @@ describe.each(["under the lock", "in the commit"] as const)(
   (phase) => {
     it.each([
       ["a session already held", UNDER_WAY, -24],
+      ["the session under way, which is not sold", UNDER_WAY, -1],
       ["a missed session's first time", WITH_MAKE_UP, 72],
       ["the hour just before a sold session", UNDER_WAY, 47],
       ["the hour just after a sold session", UNDER_WAY, 49],
@@ -238,7 +239,6 @@ describe.each(["under the lock", "in the commit"] as const)(
     it.each([
       ["a sold session", UNDER_WAY, 72.5],
       ["a missed session's make-up", WITH_MAKE_UP, 120],
-      ["the session under way, which capture refuses on", UNDER_WAY, 0],
       ["a session voided ahead of its time", WITH_VOID, 72],
     ])(
       "refuses a class over a clash with %s",

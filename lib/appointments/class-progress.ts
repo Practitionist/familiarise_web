@@ -68,7 +68,13 @@ export function seatProgress(
   const mine = new Set(sold);
   const over = new Set(
     live
-      .filter((s) => isOccurrenceOver(s, now) && !s.parked)
+      // A voided session was not given to them; its make-up carries its number.
+      .filter(
+        (s) =>
+          isOccurrenceOver(s, now) &&
+          !s.parked &&
+          s.completionStatus !== "VOIDED",
+      )
       .map((s) => numberOf.get(s.occurrenceId))
       .filter((n) => n !== undefined && mine.has(n)),
   );

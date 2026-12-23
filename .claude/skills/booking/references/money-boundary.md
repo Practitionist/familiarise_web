@@ -370,7 +370,8 @@ gate a concurrent writer walked through:
 - The buyer's own calendar for a webinar or class seat, under the lock and again
   in the commit (the one that closes the race). `seatSessionsToClear`
   (`lib/payments/checkout/seat-sessions.ts`) names the sessions: those the seat
-  is sold, plus any under way, because capture still refuses on it.
+  is sold. The capture reads the seat's stored
+  `sessionsSold` and asks about the same ones.
   `findConsulteeOverlaps` asks about all of them in one read and returns the ones
   that clash. Checkout must never accept a clash the capture
   (`heldSeatRefusal`) refuses: the buyer would pay and be refunded.
@@ -915,8 +916,16 @@ maintenance, drives the markers, and each marker holds its payment's earnings
 (`RELEASABLE_PAYMENT` waits for `refundOwedKey: null`) until the refund settles
 and reverses the refunded share.
 
+**A class session the learner took back is not charged again.** When a seat ends,
+that session is neither delivered nor remaining: `sessionReturnsBeyondSharePaise`
+(`lib/booking/class-series.ts`) keeps its own refund off the other sessions, at
+most one unit per session number, inside the sizing every releasing door shares.
+
 ## Deprecated & Superseded Approaches
 
+- **A returned session netted against the others.** The seat's share once
+  subtracted a session's own refund even after the class held that session, so
+  the learner paid for it twice.
 - **One calendar check per class session.** Checkout once looped over every
   non-cancelled session, held ones included, at two reads each: a late joiner was
   refused for a session already over, and a long class could run out of time.
