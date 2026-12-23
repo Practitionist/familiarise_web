@@ -37,9 +37,9 @@ Quote every finding verbatim with its route and the element.
 
 ## UX-02 — Expert page and booking dialog
 
-**Steps:** as B2 (signed in) and signed out, open H1's page. Open the consultation dialog (instant), then with H1 in "Review requests first" (03-c) the request dialog, then the trial picker. Read every string. Pick a slot, unpick it, try a taken one.
+**Steps:** as B2 (signed in) and signed out, open H1's page. Open the consultation dialog (instant), then with H1 in "Review requests first" (03-c) the request dialog, then the trial picker. Read every string. Pick a slot, unpick it, try a taken one. Signed out, continue to sign-in with a time picked, open **Sign up**, then press the browser's Back twice.
 
-**Expect:** the dialog names the plan, length, price, zone (zone line), what happens after the click (instant confirm vs request), and the cancellation policy or a link to it.
+**Expect:** the dialog names the plan, length, price, zone (zone line), what happens after the click (instant confirm vs request), and the cancellation policy or a link to it. Sign-in and sign-up both name the picked time with its zone, say it isn't held, and offer **Change time**; Back reopens the dialog on Review with the same time, or says it was just taken.
 
 **Probe further:** "Request" vs "Book" wording when the expert is in request mode; does the dialog say the expert must approve and how long that may take (48 h)? Does the trial picker say whether the trial is free or ₹100 before the click? On the consultation card, the ticked list is the plan's own "What's included" and nothing else: a plan that lists none shows no list. Any item the expert did not enter ("Document verification", "Priority support") is **FALSE-INFO** (P1).
 

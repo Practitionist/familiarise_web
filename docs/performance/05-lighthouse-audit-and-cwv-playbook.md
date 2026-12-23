@@ -176,7 +176,7 @@ Lighthouse identified four deterministic Accessibility and SEO audit failures in
    - Added `cdn.jsdelivr.net`, `picsum.photos`, `fastly.picsum.photos`, `images.unsplash.com`, and `plus.unsplash.com` to `images.remotePatterns` in [`next.config.mjs`](../../next.config.mjs) (resolving the `/_next/image` `400 Bad Request` regression on `/explore/programs` where [`lib/explore/programs.ts`](../../lib/explore/programs.ts) uses `https://picsum.photos/seed/...`).
 3. **Below-the-Fold CSS `content-visibility: auto` Containment (`app/globals.css`, `app/page.tsx`) & Marquee Capping (`TestimonialsSection.tsx`)**:
    - Added `.cv-auto { content-visibility: auto; contain-intrinsic-size: auto 600px; }` in [`app/globals.css`](../../app/globals.css) and wrapped all 12 below-the-fold sections in [`app/page.tsx`](../../app/page.tsx) so Chromium skips initial Style, Layout (`3,851 ms`), and Paint (`2,259 ms`) work for off-screen sections (`y = 1,000px..17,000px`).
-   - Capped `TestimonialsSection` marquee card duplication in [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) from `9×` (`3× × 3×`) to `2×` per row (`[...reviews, ...reviews]`).
+   - Capped `TestimonialsSection` marquee card duplication in [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) from `9×` (`3× × 3×`) to `2×` per row. Both homepage marquees draw their two copies in [`components/home/Marquee.tsx`](../../components/home/Marquee.tsx); the second copy is hidden from assistive technology and the tab order, and one button pauses the motion.
 
 ---
 

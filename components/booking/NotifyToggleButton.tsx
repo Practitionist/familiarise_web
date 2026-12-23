@@ -7,6 +7,8 @@ import { BellOff, BellRing } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { WAITLIST_RETURN_PARAM } from "@/lib/booking/interest/waitlist-return";
+import { authHref } from "@/lib/navigation/auth-return";
 
 /** Throws the server's sentence for a refused request so the toast can show it. */
 export async function assertOk(res: Response): Promise<void> {
@@ -29,6 +31,8 @@ export interface NotifyToggleButtonProps {
   lockWhenActive?: boolean;
   compact?: boolean;
   labels: { join: string; leave: string; signIn: string };
+  /** The event whose list this is; the sign-in link comes back to it by this id. */
+  eventId: string;
   /** What the toast says after a join; a leave always reads `leaveTitle`. */
   joinToast: { title: string; description: string };
   leaveTitle: string;
@@ -48,6 +52,7 @@ export function NotifyToggleButton({
   lockWhenActive = false,
   compact = false,
   labels,
+  eventId,
   joinToast,
   leaveTitle,
   request,
@@ -74,18 +79,19 @@ export function NotifyToggleButton({
   });
 
   if (!signedIn) {
-    const search = searchParams?.toString();
-    const returnTo = `${pathname}${search ? `?${search}` : ""}`;
+    const query = new URLSearchParams(searchParams?.toString());
+    query.set(WAITLIST_RETURN_PARAM, eventId);
+    const returnTo = `${pathname}?${query.toString()}`;
     return (
       <Button asChild variant="outline" {...look}>
-        <Link href={`/auth/signin?callbackUrl=${encodeURIComponent(returnTo)}`}>
+        <Link href={authHref("signin", returnTo)}>
           <BellRing className="mr-1.5 h-4 w-4" />
           {labels.signIn}
         </Link>
       </Button>
     );
   }
-  return (
+  const button = (
     <Button
       variant="outline"
       {...look}
@@ -99,5 +105,17 @@ export function NotifyToggleButton({
       )}
       {active ? labels.leave : labels.join}
     </Button>
+  );
+  // Back from sign-in: joining is still the learner's own press.
+  if (active || searchParams?.get(WAITLIST_RETURN_PARAM) !== eventId) {
+    return button;
+  }
+  return (
+    <div className="space-y-2">
+      <p role="status" className="text-sm font-medium text-foreground">
+        You&apos;re signed in. Press the button to join this waitlist.
+      </p>
+      {button}
+    </div>
   );
 }

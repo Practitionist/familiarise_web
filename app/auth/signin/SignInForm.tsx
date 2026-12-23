@@ -15,6 +15,7 @@ import {
   type AuthErrorField,
 } from "@/lib/labels/auth-errors";
 import { signIn, useSession } from "@/lib/auth-client";
+import { authHref, pickedTimeReturn } from "@/lib/navigation/auth-return";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import { SocialLoginButtons } from "@/components/auth/social-login-buttons";
 import {
@@ -29,6 +30,7 @@ import { useState, useEffect, useMemo, useCallback, Suspense } from "react";
 import { useSignedInRedirect } from "../useSignedInRedirect";
 import { stashPendingVerificationEmail } from "../pending-verification";
 import { AuthFormColumnSkeleton } from "../AuthFormSkeleton";
+import { PickedTimeNotice } from "../PickedTimeNotice";
 
 export function SignInForm() {
   return (
@@ -71,6 +73,11 @@ function SignInContent() {
     [searchParams],
   );
 
+  const picked = useMemo(
+    () => pickedTimeReturn(searchParams.get("returnTo")),
+    [searchParams],
+  );
+
   // A fixed marker set by the revoked-session redirect; it carries no data.
   const wasRevokedElsewhere = searchParams.get("reason") === "session-revoked";
 
@@ -97,12 +104,8 @@ function SignInContent() {
   const onboardingUrl = callbackUrl
     ? `/form/onboarding?callbackUrl=${encodeURIComponent(callbackUrl)}`
     : "/form/onboarding";
-  const signUpUrl = callbackUrl
-    ? `/auth/signup?callbackUrl=${encodeURIComponent(callbackUrl)}`
-    : "/auth/signup";
-  const signInUrl = callbackUrl
-    ? `/auth/signin?callbackUrl=${encodeURIComponent(callbackUrl)}`
-    : "/auth/signin";
+  const signUpUrl = authHref("signup", callbackUrl, picked?.href);
+  const signInUrl = authHref("signin", callbackUrl, picked?.href);
 
   const signedInTarget = useCallback(
     (user: { onboardingCompleted?: boolean | null }) =>
@@ -373,7 +376,8 @@ function SignInContent() {
           Sign in to your account
         </h1>
         {/* A guest bounced from checkout must see their selection survived. */}
-        {isPurchaseReturn && (
+        {picked && <PickedTimeNotice picked={picked} />}
+        {isPurchaseReturn && !picked && (
           <div className="mb-4 rounded-md border border-emerald-600/60 bg-emerald-900/30 p-3">
             <p className="text-sm text-emerald-300">
               You&apos;re almost there — sign in to continue your booking. Your
