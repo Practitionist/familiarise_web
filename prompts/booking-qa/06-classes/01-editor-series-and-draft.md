@@ -4,7 +4,7 @@
 **Personas:** H2 (IST) host; H3 (America/New_York) for the DST series; H4 (Asia/Kathmandu); B2 (Europe/London) and B3 (America/Los_Angeles) to read the public page; OH for the org catalog door.
 **Docs under test:** decision 4 and 7 of `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/class-pattern.ts` (`seriesStartsFrom`, `projectPattern`); `app/api/bookings/classes/crud-with-plan/route.ts`; `schemas/plans.ts` (`ClassPlanSchema`); `docs/booking/16-recurring-events-journey.md` §2b and §3b-i.
 
-The class editor is `/dashboard/consultant/[cid]/offerings/class/new` (or `…/class/[planId]/edit`), reached from Sell → Group programs → Classes. "Pricing & cadence" holds Price, Duration (months), Sessions per week, Session duration (hours) ("Hours per session, in 30-minute steps, up to 4."), Max participants and the waitlist. "Sessions" ("You set the session times after saving, on the next screen. Learners can enrol once every session has a time.") has no calendar; it holds **Let learners join until session N** and **Share past recordings with members who join late**.
+The class editor is `/dashboard/consultant/[cid]/offerings/class/new` (or `…/class/[planId]/edit`), reached from Sell → Group programs → Classes. "Pricing & cadence" holds Price, Duration (months), Sessions per week, Session duration (hours) ("Hours per session, in 30-minute steps, up to 4."), Max participants and the waitlist. "Sessions" ("You set the session times after saving, on the next screen. Learners can enrol once every session has a time.") has no calendar; it holds **Let learners join until session N** and **Share past recordings with members who join late**. An organisation's form (Catalog → New class) differs: it starts with a required **First session**, and its class is created with every session dated.
 
 **Series rule (code):** total sessions N = sessions a week × months × 4. The editor asks for no date: a save opens Manage timings, where the weekly pattern sets the times (CL-13 on). The class POST still takes a `startDate` from other callers: from its weekday and time, read in the host's profile zone, `seriesStartsFrom` lays out a weekly pattern: 2 a week → day 0 and day 0 + 3; 3 a week → every other day; then N starts on the host's wall clock. A start that isn't on the UTC half hour is **skipped**, not moved.
 
@@ -176,13 +176,11 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 
 **Expect:** 409 `USE_CANCEL_ROUTE`, "Cancel a class through its cancel action, not an update." No change.
 
-## CL-12 — The org catalog creates a class as a draft with the cadence rules
+## CL-12 — An organisation's class keeps what the form asks for
 
 **Steps:**
 
-1. As OH, `POST /api/organizations/[LearnPro id]/catalog` with `kind: "CLASS"`, OX as expert, `sessionsPerWeek: 2`, `sessionDurationInHours: 1`, `durationInMonths: 1`.
-2. Repeat with `sessionsPerWeek: 2.5` and `sessionDurationInHours: 0.75`.
+1. As OH, Catalog → pick OX → New class: 2 sessions a week, 1 hour, 1 month, two curriculum items with session outcomes, support level Priority, and a first session OX has free. Publish.
+2. As OH, `POST /api/bookings/classes/crud-with-plan` with `organizationId` = LearnPro, OX as expert, `sessionsPerWeek: 2.5` and `sessionDurationInHours: 0.75`.
 
-**Expect:** 1 → 201; `ClassPlan.totalSessions = 8`; a `Class` row `DRAFT` with no sessions and `schedulingTimezone` = OX's zone. 2 → 400 (cadence schema). OX sees "Set times" on the class.
-
-**Probe further:** can OH schedule it (host-org operator), or only OX? Host-org operators allocate only inside published availability (`override` is expert and staff only), so OH's pattern save with `override: true` should be stripped. Try it and record.
+**Expect:** 1 → `ClassPlan.totalSessions = 8`; a `Class` row `SCHEDULED` with 8 sessions on OX's calendar and `schedulingTimezone` = OX's zone; the curriculum, outcomes and support level on the public page. 2 → 400 (cadence schema).

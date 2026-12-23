@@ -51,7 +51,12 @@ beforeEach(() => {
 
 function renderGrid(
   eventType: UnifiedCalendarProps["eventType"],
-  offer: { placeableSessions: number; requiredSessions: number; mode: string },
+  offer: {
+    placeableSessions: number;
+    requiredSessions: number;
+    mode: string;
+    reason?: string;
+  },
 ) {
   allocation.partialOffer = offer;
   render(
@@ -88,6 +93,19 @@ describe("a mentorship", () => {
 });
 
 describe("a class", () => {
+  it("says whose hours were the limit in the search's own words", () => {
+    const reason =
+      "Only 3 of 4 sessions fit in the time the host and every co-host have open and free.";
+    const dialog = renderGrid("class", {
+      placeableSessions: 3,
+      requiredSessions: 4,
+      mode: "auto",
+      reason,
+    });
+    expect(dialog).toHaveTextContent(`${reason} Schedule 3 now`);
+    expect(dialog).not.toHaveTextContent("Your published availability");
+  });
+
   it("is offered the sessions the open hours hold, placed with the partial save", () => {
     const dialog = renderGrid("class", {
       placeableSessions: 25,

@@ -376,7 +376,7 @@ export function RequestedSlotsDialog({
   };
 
   // Validation must have run AND passed; a failed or absent validation used
-  // to leave "Set these times" clickable (#1705, #1716).
+  // to leave "Set these times" clickable.
   const canConfirm =
     validationResult !== null && !error && !loading && !confirming && !blocked;
 

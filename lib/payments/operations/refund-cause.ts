@@ -3,8 +3,13 @@ import type {
   RequiredOverride,
 } from "@/lib/notifications/required-notices";
 
-/** Refund reasons keep the cancellation cause, which every later refund notice reads back. */
-export type CancelSide = "consultant" | "consultee" | "staff";
+/**
+ * Refund reasons keep the cancellation cause, which every later refund notice reads back.
+ * `organisation` is the one that owns the plan, cancelling for the host's side.
+ */
+export type CancelSide = "consultant" | "consultee" | "organisation" | "staff";
+
+const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
 
 /** Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can be told apart. */
 export function cancelRefundReason(
@@ -123,7 +128,7 @@ export function refundNoticeKind(
     reason.startsWith("cancellation (") ||
     reason.startsWith("trial cancellation (")
   ) {
-    if (reason.endsWith(", consultant-initiated)")) {
+    if (HOST_SIDE_CANCEL.test(reason)) {
       return "REFUND_FROM_HOST_CANCEL";
     }
     if (reason.endsWith(", staff-initiated)")) {

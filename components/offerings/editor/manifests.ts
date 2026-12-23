@@ -359,11 +359,6 @@ const trialSection: SectionSpec = {
   ],
 };
 
-/** Field names only the personal (sole-owner) plan routes persist. */
-export const TRIAL_FIELD_NAMES: readonly string[] = trialSection.fields.map(
-  (f) => f.name,
-);
-
 export const CONSULTATION_MANIFEST: OfferingManifest = {
   type: "consultation",
   noun: "consultation",
@@ -464,7 +459,7 @@ export const WEBINAR_MANIFEST: OfferingManifest = {
           durationName: "durationInHours",
           label: "Scheduled for",
           description:
-            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
+            "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
           required: true,
           span: 6,
         },
@@ -630,3 +625,35 @@ export const OFFERING_MANIFESTS = {
   webinar: WEBINAR_MANIFEST,
   class: CLASS_MANIFEST,
 } as const;
+
+/**
+ * An organisation's class form. Organisations have no page to set the times on,
+ * so it asks for the first session and the class is dated when it is created.
+ */
+export function withFirstSession(manifest: OfferingManifest): OfferingManifest {
+  return {
+    ...manifest,
+    sections: manifest.sections.map((section) =>
+      section.id === "sessions"
+        ? {
+            ...section,
+            description:
+              "Pick the first session; the rest follow the cadence above.",
+            fields: [
+              {
+                name: "schedulingStartDate",
+                kind: "sessionTime",
+                durationName: "sessionDurationInHours",
+                label: "First session",
+                description:
+                  "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
+                required: true,
+                span: 6,
+              },
+              ...section.fields,
+            ],
+          }
+        : section,
+    ),
+  };
+}
