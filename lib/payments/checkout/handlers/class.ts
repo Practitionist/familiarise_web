@@ -13,7 +13,10 @@ import {
   classSessionsSold,
   sameSessionNumbers,
 } from "@/lib/booking/class-enrolment";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  assertEventPublished,
+  BookingRuleError,
+} from "@/lib/booking/booking-rule-error";
 import {
   assertClassEnrolmentOpen,
   alreadyHeldSeatError,
@@ -74,6 +77,7 @@ export async function handleClassCheckout(
   if (!classInstance) {
     throw new Error("Class not found");
   }
+  assertEventPublished(classInstance.status, "This class");
 
   const plan = classInstance.classPlan;
   const consultantUserId = plan.expertProfile?.userId;
