@@ -1,22 +1,31 @@
 /** Writes the fixture in `people.ts` into an empty, migrated database. */
 import { type BookingMode, DayOfWeek, type PrismaClient } from "@prisma/client";
 import bcrypt from "bcrypt";
+import { symmetricEncrypt } from "better-auth/crypto";
 
 import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 
+import { AUTH_SECRET } from "./local-env";
 import {
   APPROVED_PLAN,
+  ASKING_LEARNER,
+  CLASS_HOST,
+  CLASS_LEARNER,
   DECLINED_PLAN,
   EXPERT,
+  FREE_CLASS,
   FREE_PLAN,
   FREE_WEBINAR,
   HOURS_EXPERT,
   HOURS_PLAN,
+  INVITEE,
   LEARNER,
   MOVABLE_PLAN,
   MOVING_EXPERT,
   MOVING_LEARNER,
   NOTICES_LEARNER,
+  ORG_OWNER,
+  ORGANISATION,
   PAID_PLAN,
   PASSWORD,
   PROFILE_EXPERT,
@@ -29,6 +38,7 @@ import {
   UNONBOARDED_LEARNER,
   WEBINAR_HOST,
   WEBINAR_LEARNER,
+  STAFF,
 } from "./people";
 
 /** A verified account with a password and the consents sign-up records, onboarded unless told otherwise. */
@@ -66,6 +76,29 @@ async function person(
     await db.consentArtifact.create({ data });
   }
   return user;
+}
+
+/** A staff account with its authenticator enrolled, stored the way Better Auth stores it. */
+async function seedStaff(
+  db: PrismaClient,
+  who: typeof STAFF,
+  passwordHash: string,
+) {
+  const user = await person(db, who, passwordHash);
+  await db.user.update({
+    where: { id: user.id },
+    data: { role: "STAFF", twoFactorEnabled: true },
+  });
+  await db.staffProfile.create({ data: { userId: user.id } });
+  const encrypt = (data: string) =>
+    symmetricEncrypt({ key: AUTH_SECRET, data });
+  await db.twoFactor.create({
+    data: {
+      userId: user.id,
+      secret: await encrypt(who.totpSecret),
+      backupCodes: await encrypt("[]"),
+    },
+  });
 }
 
 /** The same local hours in India on each of these days. */
@@ -166,11 +199,54 @@ async function freeWebinar(
   });
 }
 
+/** A published class with every session placed, a week apart from next week at 18:00 in India. */
+async function freeClass(
+  db: PrismaClient,
+  host: { id: string; userId: string },
+) {
+  const first = new Date();
+  first.setUTCHours(12, 30, 0, 0);
+  const hourMs = 60 * 60 * 1000;
+  const sessions = Array.from({ length: FREE_CLASS.totalSessions }, (_, i) => {
+    const startsAt = new Date(first.getTime() + (i + 1) * 7 * 24 * hourMs);
+    return {
+      ordinal: i + 1,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + hourMs),
+      expertProfileId: host.id,
+    };
+  });
+  const plan = await db.classPlan.create({
+    data: {
+      ...FREE_CLASS,
+      description: "Practise speaking to a room, a little every week.",
+      expertProfileId: host.id,
+    },
+  });
+  await db.appointment.create({
+    data: {
+      appointmentType: "CLASS",
+      class: {
+        create: {
+          classPlanId: plan.id,
+          schedulingPeriodStartsAt: sessions[0].startsAt,
+          schedulingPeriodEndsAt: sessions.at(-1)?.endsAt,
+        },
+      },
+      occurrences: { create: sessions },
+      participants: {
+        create: { userId: host.userId, role: "EXPERT", status: "CONFIRMED" },
+      },
+    },
+  });
+}
+
 export async function seed(db: PrismaClient): Promise<void> {
   if (!PASSWORD) {
     throw new Error("E2E_PASSWORD is unset: use scripts/dev/e2e-local.sh.");
   }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
+  await seedStaff(db, STAFF, passwordHash);
 
   const learner = async (who: { name: string; email: string }) => {
     const user = await person(db, who, passwordHash);
@@ -184,10 +260,25 @@ export async function seed(db: PrismaClient): Promise<void> {
     TRIAL_LEARNER,
     NOTICES_LEARNER,
     WEBINAR_LEARNER,
+    CLASS_LEARNER,
+    INVITEE,
+    ASKING_LEARNER,
   ]) {
     await learner(who);
   }
   await person(db, UNONBOARDED_LEARNER, passwordHash, { onboarded: false });
+
+  // A sponsor-only organisation, which needs no feature flag.
+  const owner = await learner(ORG_OWNER);
+  await db.organization.create({
+    data: {
+      ...ORGANISATION,
+      status: "ACTIVE",
+      canSponsor: true,
+      canHost: false,
+      orgMemberships: { create: { userId: owner.id, role: "OWNER" } },
+    },
+  });
 
   const domain = await db.expertiseDomain.create({ data: { name: "Career" } });
   await verifiedExpert(db, EXPERT, passwordHash, domain.id, [
@@ -222,5 +313,9 @@ export async function seed(db: PrismaClient): Promise<void> {
   await freeWebinar(
     db,
     await verifiedExpert(db, WEBINAR_HOST, passwordHash, domain.id, []),
+  );
+  await freeClass(
+    db,
+    await verifiedExpert(db, CLASS_HOST, passwordHash, domain.id, []),
   );
 }

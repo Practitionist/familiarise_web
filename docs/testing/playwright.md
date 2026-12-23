@@ -19,19 +19,23 @@ The browser may only reach `localhost`; any other request is aborted (`tests/e2e
 
 ## The journeys
 
-| Spec                                    | What the person does                                                             | What is read in Postgres                                           |
-| --------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `sign-in.spec.ts`                       | Types a wrong password, then the right one.                                      | No session after the first, one after the second.                  |
-| `book-a-session.spec.ts`                | Explores, opens an expert, picks a time, signs in, sees the total.               | No consultation of that plan and no new payment exists yet.        |
-| `cancel-a-free-booking.spec.ts`         | Books a free session, cancels it, then the expert looks.                         | `CANCELLED` by the learner, no refund. Both dashboards list it so. |
-| `reschedule-a-booking.spec.ts`          | Books a free session, then moves it to Saturday 9:00 pm.                         | One request, accepted by itself, and one session at the new time.  |
-| `change-weekly-hours.spec.ts`           | An expert moves Monday and removes Wednesday; a learner sees only the new hours. | One weekly window: Monday, 15:00 to 17:00.                         |
-| `decide-on-requests.spec.ts`            | A learner asks for two sessions; the expert approves one and declines the other. | One booked, one released, nothing charged.                         |
-| `sign-up-and-onboard.spec.ts`           | Signs up; a verified newcomer onboards as a learner.                             | A waiting code and no session; then the learner profile and dates. |
-| `book-a-free-trial.spec.ts`             | Books a mentorship's free trial and returns to the profile.                      | One `SCHEDULED` trial at zero price, with no payment.              |
-| `turn-a-notification-off.spec.ts`       | Turns one notification off and signs in again elsewhere.                         | That one preference is off and the rest are on.                    |
-| `edit-the-public-profile.spec.ts`       | An expert rewrites their headline and summary; a visitor reads.                  | The new words, and the expert still `VERIFIED`.                    |
-| `take-and-leave-a-webinar-seat.spec.ts` | Takes a free webinar seat, finds it and leaves it.                               | The seat `CONFIRMED`, then `CANCELLED`, with no refund.            |
+| Spec                                        | What the person does                                                             | What is read in Postgres                                           |
+| ------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `sign-in.spec.ts`                           | Types a wrong password, then the right one.                                      | No session after the first, one after the second.                  |
+| `book-a-session.spec.ts`                    | Explores, opens an expert, picks a time, signs in, sees the total.               | No consultation of that plan and no new payment exists yet.        |
+| `cancel-a-free-booking.spec.ts`             | Books a free session, cancels it, then the expert looks.                         | `CANCELLED` by the learner, no refund. Both dashboards list it so. |
+| `reschedule-a-booking.spec.ts`              | Books a free session, then moves it to Saturday 9:00 pm.                         | One request, accepted by itself, and one session at the new time.  |
+| `change-weekly-hours.spec.ts`               | An expert moves Monday and removes Wednesday; a learner sees only the new hours. | One weekly window: Monday, 15:00 to 17:00.                         |
+| `decide-on-requests.spec.ts`                | A learner asks for two sessions; the expert approves one and declines the other. | One booked, one released, nothing charged.                         |
+| `sign-up-and-onboard.spec.ts`               | Signs up; a verified newcomer onboards as a learner.                             | A waiting code and no session; then the learner profile and dates. |
+| `book-a-free-trial.spec.ts`                 | Books a mentorship's free trial and returns to the profile.                      | One `SCHEDULED` trial at zero price, with no payment.              |
+| `turn-a-notification-off.spec.ts`           | Turns one notification off and signs in again elsewhere.                         | That one preference is off and the rest are on.                    |
+| `edit-the-public-profile.spec.ts`           | An expert rewrites their headline and summary; a visitor reads.                  | The new words, and the expert still `VERIFIED`.                    |
+| `take-and-leave-a-webinar-seat.spec.ts`     | Takes a free webinar seat, finds it and leaves it.                               | The seat `CONFIRMED`, then `CANCELLED`, with no refund.            |
+| `join-a-free-class.spec.ts`                 | Takes a free class seat and finds its sessions.                                  | A confirmed seat for every session, on a zero-amount payment.      |
+| `accept-an-organisation-invitation.spec.ts` | An owner invites a person, who signs in and accepts.                             | An `ACTIVE` membership and an `ACCEPTED` invitation.               |
+| `support-case-answered.spec.ts`             | Opens a support case; staff reply; reads the answer.                             | The case, its two messages and its assignee.                       |
+| `back-office-access.spec.ts`                | Staff open the back office; others are refused.                                  | The learner is not an operator; a session only after the code.     |
 
 ## Running them
 

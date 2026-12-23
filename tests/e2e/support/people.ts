@@ -1,7 +1,20 @@
-/** The fixture the journeys run against: each learner, expert and plan they use. */
+/** The fixture the journeys run against: the accounts, plans and organisation they use. */
 
 // Every account's password, minted by `scripts/dev/e2e-local.sh` for one run.
 export const PASSWORD = process.env.E2E_PASSWORD ?? "";
+
+/** Signs in with the password, then a code from the authenticator seeded with this secret. */
+export const STAFF = {
+  name: "Sam Staff",
+  email: "sam.staff@e2e.example.invalid",
+  totpSecret: "e2eonlystaffauthenticatorsecret1",
+};
+
+// Only the support journey opens a case for this learner.
+export const ASKING_LEARNER = {
+  name: "Asha Asker",
+  email: "asha.asker@e2e.example.invalid",
+};
 
 export const LEARNER = {
   name: "Leela Learner",
@@ -142,4 +155,34 @@ export const FREE_WEBINAR = {
   pricePaise: 0,
   durationInHours: 1,
   maxParticipants: 20,
+};
+
+export const CLASS_LEARNER = {
+  name: "Cyrus Classmate",
+  email: "cyrus.classmate@e2e.example.invalid",
+};
+
+/** Hosts the free class, and nothing else. */
+export const CLASS_HOST = {
+  name: "Hema Host",
+  email: "hema.host@e2e.example.invalid",
+};
+
+export const FREE_CLASS = {
+  title: "Public speaking circle",
+  pricePaise: 0,
+  totalSessions: 4,
+};
+
+// The invitation journey's own organisation, its owner and the person who is invited.
+export const ORGANISATION = { name: "Northwind Labs", slug: "northwind-labs" };
+
+export const ORG_OWNER = {
+  name: "Omar Owner",
+  email: "omar.owner@e2e.example.invalid",
+};
+
+export const INVITEE = {
+  name: "Ines Invitee",
+  email: "ines.invitee@e2e.example.invalid",
 };

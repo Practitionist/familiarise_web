@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 export function checkoutScreen(page: Page) {
   return {
     summary: page.getByRole("region", { name: "Consultation Pricing" }),
+    classSummary: page.getByRole("region", { name: "Class Pricing" }),
     planTitle: (title: string) =>
       page.getByText(title, { exact: true }).first(),
     payButton: page.getByRole("button", { name: "Pay with Razorpay" }),

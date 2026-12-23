@@ -10,7 +10,7 @@ export function expertProfileScreen(page: Page) {
   const day = (weekday: string) =>
     page
       .getByRole("dialog")
-      .getByRole("button", { name: new RegExp(`^${weekday}\\b`) })
+      .getByRole("button", { name: new RegExp(String.raw`^${weekday}\b`) })
       .nth(1);
   const trialDialog = (expertName: string) =>
     page.getByRole("dialog", { name: `Book a trial with ${expertName}` });
