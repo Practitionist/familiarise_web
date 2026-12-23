@@ -94,6 +94,7 @@ vi.mock("../../lib/auth-helpers", () => ({
 }));
 
 vi.mock("../../lib/rate-limit", () => ({
+  orgWebhookLimiter: undefined,
   __esModule: true,
   applyRateLimit: vi.fn().mockResolvedValue(null),
 }));
