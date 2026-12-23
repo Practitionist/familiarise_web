@@ -336,6 +336,15 @@ export const EVENT_ALLOWED_FROM: Record<
   CANCELLED: ["DRAFT", "SCHEDULED"],
 };
 
+/** Whether the cancel route can still cancel a booking whose request or event is in this status; it never cancels a trial. */
+export function isCancellableBooking(status: {
+  request?: AppointmentStatus | null;
+  event?: ScheduledEventStatus | null;
+}): boolean {
+  if (status.request) return CANCELLABLE_FROM.includes(status.request);
+  return !!status.event && EVENT_ALLOWED_FROM.CANCELLED.includes(status.event);
+}
+
 // Publishing is the only way out of DRAFT, and it is one-way: withdrawing a
 // published offering is `archivedAt`, not a trip back to DRAFT, so anything
 // that was ever buyable keeps a stable public identity.

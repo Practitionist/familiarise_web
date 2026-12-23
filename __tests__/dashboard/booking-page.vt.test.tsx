@@ -99,6 +99,7 @@ const opsView: BookingOpsView = {
   type: "MENTORSHIP",
   classId: null,
   mentorshipId: "plan-1",
+  cancellable: true,
   sessions: [
     {
       id: "s1",

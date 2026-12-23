@@ -318,8 +318,8 @@ it("shows each payout id in full with a copy button, on Payouts and on Organisat
         }}
         viewerId="admin-1"
       >
-        <PayoutsList />
-        <OrgPayoutsTab />
+        <PayoutsList livePayoutsEnabled />
+        <OrgPayoutsTab livePayoutsEnabled />
       </BackofficeCapabilityProvider>
     </QueryClientProvider>,
   );

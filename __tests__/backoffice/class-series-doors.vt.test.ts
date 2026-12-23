@@ -69,6 +69,15 @@ vi.mock("../../lib/backoffice/money-limit", async () =>
     )
   ).moneyBudgetModule(),
 );
+vi.mock("../../lib/maintenance-edge", () => ({
+  getMaintenanceState: async () => ({ phase: "OFF" }),
+}));
+vi.mock("../../lib/booking/platform-cancel", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/platform-cancel")>(
+    "../../lib/booking/platform-cancel",
+  )),
+  platformCancelCharges: vi.fn(async () => []),
+}));
 vi.mock("../../lib/backoffice/class-doors", async () => ({
   ...(await vi.importActual<typeof import("../../lib/backoffice/class-doors")>(
     "../../lib/backoffice/class-doors",
