@@ -117,12 +117,14 @@ vi.mock("../../../utils/appointmentlock", async () => ({
   ) => fn(async () => undefined),
 }));
 vi.mock("../../../lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   __esModule: true,
   liveParticipant: () => ({}),
   paidParticipant: () => ({}),
   transitionParticipant: async () => 1,
 }));
 vi.mock("../../../lib/booking/transitions", () => ({
+  RESCHEDULE_OPEN_STATUSES: undefined,
   __esModule: true,
   CANCELLABLE_FROM: ["SCHEDULED"],
   EVENT_ALLOWED_FROM: { CANCELLED: [] },
@@ -143,6 +145,7 @@ vi.mock("../../../lib/booking/reschedule-decline", () => ({
   declineOpenReschedules: async () => undefined,
 }));
 vi.mock("../../../lib/booking/cancellation-scope", () => ({
+  LIVE_SLOT_WHERE: undefined,
   __esModule: true,
   readCancelWindowState: async () => "BEFORE",
   resolveBookingRefundContext: async () => ({
