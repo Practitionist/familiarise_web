@@ -4,8 +4,9 @@
  * its share, once, whatever comes first. Real Postgres. A ₹8,000 seat, eight ₹1,000 sessions, two held, the rest
  * ahead, so the cancel returns ₹6,000 and the outage of session 2 makes it ₹7,000.
  */
-import "./harness-guard-mocks";
-import "./harness-incident-walk";
+import { expect, it, vi } from "vitest";
+import "./harness-cancel-route.vt";
+import "./harness-incident-walk.vt";
 import prisma from "../../../lib/prisma";
 import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
@@ -26,8 +27,8 @@ import {
   hostCancels,
   seatClassBuyer,
   type ClassShape,
-} from "./harness-class-series";
-import { refundDoor } from "./harness-edges";
+} from "./harness-class-series.vt";
+import { refundDoor } from "./harness-edges.vt";
 import { declareOver, incidentOver } from "./harness-incident";
 import { payFromWallet } from "./harness-outage-plan";
 import { payInCredit } from "./harness-plan-sessions";
@@ -35,8 +36,8 @@ import {
   paidClassSeat,
   plainRefund,
   sessionHeldDaysAgo,
-} from "./harness-release-doors";
-import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+} from "./harness-release-doors.vt";
+import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds.vt";
 import { leaveAsShown } from "./harness-seat-leave";
 import { seedUser } from "../seed";
 
@@ -317,7 +318,7 @@ it("a void after the cancel is stamped settled at its make-up deadline with noth
 });
 
 it("a seat an organisation paid for gets the share back in its wallet", async () => {
-  const writer = jest.requireActual<
+  const writer = await vi.importActual<
     typeof import("../../../lib/payments/operations/booking-refund")
   >("../../../lib/payments/operations/booking-refund");
   refundDoor.refundBookingPayment.mockImplementation(

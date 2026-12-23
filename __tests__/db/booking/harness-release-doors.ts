@@ -297,10 +297,8 @@ export async function declareIncident(from: Date, to: Date, userId: string) {
         failed: (_id, error) => failures.push(error),
       },
     );
-  const complete = await walk();
-  // Failures first: they say why a walk is incomplete.
+  expect(await walk()).toBe(true);
   expect(failures).toEqual([]);
-  expect(complete).toBe(true);
   return { incidentId: incident.id, walk };
 }
 

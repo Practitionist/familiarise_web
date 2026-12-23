@@ -3,8 +3,9 @@
  * says nothing about another's. Real Postgres. A class of ₹8,000 seats, eight ₹1,000 sessions, two held; Ada leaves
  * (₹6,000 back), staff then rule session 2 cut short, and Ben and Cy stay. And a ₹1,000 webinar with two seats.
  */
-import "./harness-guard-mocks";
-import "./harness-incident-walk";
+import { expect, it } from "vitest";
+import "./harness-cancel-route.vt";
+import "./harness-incident-walk.vt";
 import prisma from "../../../lib/prisma";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import {
@@ -21,14 +22,14 @@ import {
   hostCancels,
   seatClassBuyer,
   type ClassShape,
-} from "./harness-class-series";
+} from "./harness-class-series.vt";
 import { declareOver } from "./harness-incident";
 import {
   paidClassSeat,
   plainRefund,
   sessionHeldDaysAgo,
-} from "./harness-release-doors";
-import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+} from "./harness-release-doors.vt";
+import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds.vt";
 import { leaveAsShown } from "./harness-seat-leave";
 import { seedWebinar } from "./harness-seats";
 import { seedUser } from "../seed";
