@@ -10,6 +10,8 @@ export const APP_PORT = 3100;
 export const APP_URL = `http://localhost:${APP_PORT}`;
 export const REDIS_REST_PORT = 8079;
 export const REDIS_REST_TOKEN = "e2e-local-token";
+/** Signs the app's sessions and encrypts the seeded two-factor secrets. */
+export const AUTH_SECRET = "e2e-only-not-a-secret-never-deploy-this";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const DATABASE_KEYS = [
@@ -89,7 +91,7 @@ export function localAppEnv(
     NEXT_PUBLIC_APP_URL: APP_URL,
     BETTER_AUTH_URL: APP_URL,
     BETTER_AUTH_TRUSTED_ORIGINS: APP_URL,
-    BETTER_AUTH_SECRET: "e2e-only-not-a-secret-never-deploy-this",
+    BETTER_AUTH_SECRET: AUTH_SECRET,
     NEXT_TELEMETRY_DISABLED: "1",
     // The type check has its own job; the build here skips it.
     CI_LEAN_BUILD: "true",
