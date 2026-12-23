@@ -186,9 +186,10 @@ export async function trialCancelWindowRefusal(
   db: PrismaLike = prisma,
 ): Promise<Refusal | null> {
   if (!appointmentId) return null;
-  return cancelWindowRefusal(await readCancelWindowState(db, appointmentId), {
-    appointmentId,
-  });
+  return cancelWindowRefusal(
+    await readCancelWindowState(db, { appointmentId, classId: null }),
+    { appointmentId },
+  );
 }
 
 /**
