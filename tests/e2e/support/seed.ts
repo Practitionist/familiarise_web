@@ -19,6 +19,9 @@ import {
   PASSWORD,
   REQUEST_EXPERT,
   REQUESTING_LEARNER,
+  TRIAL_EXPERT,
+  TRIAL_LEARNER,
+  TRIAL_PLAN,
   UNONBOARDED_LEARNER,
 } from "./people";
 
@@ -85,7 +88,12 @@ async function verifiedExpert(
   {
     windows = EVERY_DAY,
     bookingMode,
-  }: { windows?: typeof EVERY_DAY; bookingMode?: BookingMode } = {},
+    mentorshipPlans = [],
+  }: {
+    windows?: typeof EVERY_DAY;
+    bookingMode?: BookingMode;
+    mentorshipPlans?: (typeof TRIAL_PLAN)[];
+  } = {},
 ) {
   const user = await person(db, who, passwordHash);
   await db.expertProfile.create({
@@ -101,6 +109,7 @@ async function verifiedExpert(
       isVerified: true,
       verificationStatus: "VERIFIED",
       consultationPlans: { create: plans },
+      mentorshipPlans: { create: mentorshipPlans },
       availabilityWindowsWeekly: { create: windows },
     },
   });
@@ -112,7 +121,12 @@ export async function seed(db: PrismaClient): Promise<void> {
   }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
 
-  for (const who of [LEARNER, MOVING_LEARNER, REQUESTING_LEARNER]) {
+  for (const who of [
+    LEARNER,
+    MOVING_LEARNER,
+    REQUESTING_LEARNER,
+    TRIAL_LEARNER,
+  ]) {
     const learner = await person(db, who, passwordHash);
     await db.learnerProfile.create({ data: { userId: learner.id } });
   }
@@ -142,4 +156,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     [APPROVED_PLAN, DECLINED_PLAN],
     { bookingMode: "REQUEST" },
   );
+  await verifiedExpert(db, TRIAL_EXPERT, passwordHash, domain.id, [], {
+    mentorshipPlans: [TRIAL_PLAN],
+  });
 }

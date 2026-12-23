@@ -88,3 +88,22 @@ export const UNONBOARDED_LEARNER = {
   name: "Omar Onboarding",
   email: "omar.onboarding@e2e.example.invalid",
 };
+
+// The trial journey's own pair: one trial holds a pair, so no other journey may share it.
+export const TRIAL_LEARNER = {
+  name: "Tanvi Tryout",
+  email: "tanvi.tryout@e2e.example.invalid",
+};
+
+export const TRIAL_EXPERT = {
+  name: "Tara Trialist",
+  email: "tara.trialist@e2e.example.invalid",
+};
+
+export const TRIAL_PLAN = {
+  title: "Leadership mentorship",
+  pricePaise: 400_000,
+  trialEnabled: true,
+  trialDurationMinutes: 30,
+  trialPricePaise: 0,
+};
