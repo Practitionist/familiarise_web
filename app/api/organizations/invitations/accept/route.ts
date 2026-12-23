@@ -467,7 +467,7 @@ export async function POST(req: NextRequest) {
       data: {
         userId,
         organizationId: inv.organizationId,
-        status: "ACTIVE",
+        status: "SUSPENDED",
         ...roleData,
       },
     });

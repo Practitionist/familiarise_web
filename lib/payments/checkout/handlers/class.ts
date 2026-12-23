@@ -178,7 +178,7 @@ export async function handleClassCheckout(
     userId,
     status: _skipPayment ? "CONFIRMED" : "HELD",
     kind: "CLASS",
-    data: { sessionsPurchased: enrolment.remaining, sessionsSold },
+    data: { sessionsSold },
   });
 
   // The rows the seat was sold, an owed miss standing for its make-up.
