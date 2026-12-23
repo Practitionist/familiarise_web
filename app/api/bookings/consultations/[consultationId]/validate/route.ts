@@ -212,7 +212,7 @@ export async function POST(
         conflictDetails,
         viewer,
         resolveFallbackType: (message) =>
-          message.includes("subscription") ? "Subscription" : "Consultation",
+          message.includes("mentorship") ? "Subscription" : "Consultation",
       });
 
       return NextResponse.json({ data: result });

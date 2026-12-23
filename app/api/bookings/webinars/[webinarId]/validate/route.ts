@@ -159,7 +159,7 @@ export async function POST(
         conflictDetails,
         viewer,
         resolveFallbackType: (message) =>
-          message.includes("subscription")
+          message.includes("mentorship")
             ? "Subscription"
             : message.includes("webinar")
               ? "Webinar"
