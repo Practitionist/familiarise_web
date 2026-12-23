@@ -68,6 +68,10 @@ const SET_NULL = relations(
 
 const NEW_KEYS = [...RESTRICT.slice(0, 3), ...RESTRICT.slice(-6), ...SET_NULL];
 
+/** Vitest reads `$child.$column` in a title as one path, so the two are joined here. */
+const named = (rows: Relation[]) =>
+  rows.map((row) => ({ ...row, name: `${row.child}${row.column}` }));
+
 const refusal = (run: Promise<unknown>) =>
   run.then(
     () => null,
@@ -75,8 +79,8 @@ const refusal = (run: Promise<unknown>) =>
   );
 
 describe("baseline accepted foreign keys", () => {
-  it.each(NEW_KEYS)(
-    "$child.$column refuses an id that names no $parent row",
+  it.each(named(NEW_KEYS))(
+    "$name refuses an id that names no $parent row",
     async ({ child, column }) => {
       const error = await inRolledBackTransaction((tx) =>
         refusal(fkInsert(tx, child, { [column]: randomUUID() })),
@@ -106,8 +110,8 @@ describe("baseline accepted foreign keys", () => {
     },
   );
 
-  it.each(SET_NULL)(
-    "deleting the $parent clears $child.$column",
+  it.each(named(SET_NULL))(
+    "deleting the $parent clears $name",
     async ({ parent, child, column }) => {
       const remaining = await inRolledBackTransaction(async (tx) => {
         const parentId = await fkInsert(tx, parent, {});
