@@ -6,12 +6,12 @@
 
 Familiarise is a marketplace where people book time with experts. An expert publishes offerings and opens availability, a learner pays and books, and the platform runs the session, takes a platform fee (20% by default) and pays the expert out. It also sells recordings and digital files, and it lets an organisation sponsor its members' learning. Learners can book from anywhere; experts are paid in INR to an Indian bank account.
 
-An expert can publish five kinds of offering: a one-off consultation, a subscription (a fixed number of sessions over a term), a webinar (a seat at one broadcast), a class (a seat in a series of sessions) and a free trial session that can convert into a purchase. The architecture is described in [Platform Architecture](docs/start-here/04-platform-architecture.md).
+An expert can publish five kinds of offering: a one-off consultation, a mentorship (a fixed number of sessions over a term), a webinar (a seat at one broadcast), a class (a seat in a series of sessions) and a free trial session that can convert into a purchase. The architecture is described in [Platform Architecture](docs/start-here/04-platform-architecture.md).
 
 ### Who is it for?
 
-- **Experts (consultants)** are mentors, coaches, instructors and industry professionals who want to sell their time, courses and files. They set availability, receive requests, run sessions over video and chat, and track earnings and payouts.
-- **Learners (consultees)** are career changers, students and working professionals who book sessions, join webinars and classes, buy recordings and digital products, and review what they bought.
+- **Experts (experts)** are mentors, coaches, instructors and industry professionals who want to sell their time, courses and files. They set availability, receive requests, run sessions over video and chat, and track earnings and payouts.
+- **Learners (learners)** are career changers, students and working professionals who book sessions, join webinars and classes, buy recordings and digital products, and review what they bought.
 - **Organisations** sponsor members' bookings through licensed seats or a credit pool, a prepaid wallet and consolidated invoices, and can sign members in through their own single sign-on. See the [enterprise docs](docs/enterprise/README.md).
 - **Staff and admins** run the back office: support cases, moderation, refunds, disputes, payouts, compliance filings and system jobs.
 
@@ -20,7 +20,7 @@ An expert can publish five kinds of offering: a one-off consultation, a subscrip
 | Feature                             | Description                                                                                                                                        |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Consultations and trials**        | One-off sessions, and free trial sessions that can convert into a paid plan.                                                                       |
-| **Subscriptions**                   | A fixed number of sessions over a term, booked against the expert's availability.                                                                  |
+| **Mentorships**                   | A fixed number of sessions over a term, booked against the expert's availability.                                                                  |
 | **Classes and webinars**            | Seats in scheduled group sessions; a full webinar or class is simply sold out.                                                                     |
 | **Scheduling**                      | Timezone-aware booking from the expert's weekly or custom availability, with reschedules and cancellations.                                        |
 | **Video and chat**                  | Live meetings and direct messages through Stream, with optional recording ([chat and video HLD](docs/start-here/06-chat-and-video-system-hld.md)). |
@@ -96,7 +96,7 @@ Tags:
 | Digital-product bundles, and digital products inside a package                                           | OPTIONAL      | After packages                                                                  | [#3082](https://github.com/Practitionist/familiarise_web/issues/3082) |
 | Curated kits that combine items from several experts                                                     | OPTIONAL (P3) | After Membership                                                                | [#3507](https://github.com/Practitionist/familiarise_web/issues/3507) |
 | Hide the "Async Review" offering label, which no product sells                                           | OPTIONAL      | Any time                                                                        | [#3508](https://github.com/Practitionist/familiarise_web/issues/3508) |
-| Rename the old meaning of "subscription" to "mentorship" across code and docs                            | TODO (P3)     | In pull requests of 150 files or fewer                                          | [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) |
+| Rename the old meaning of "mentorship" to "mentorship" across code and docs                            | TODO (P3)     | In pull requests of 150 files or fewer                                          | [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) |
 
 The words have fixed meanings:
 
@@ -105,7 +105,7 @@ The words have fixed meanings:
 - **Membership:** the learner's paid plan.
 - **Expert Pro:** the expert's paid plan.
 - **Subscription:** only the billing word in copy and on invoices. `BillingSubscription`, the organisation licence, keeps its name.
-- **Subscriptions** in the Key Features table is the old meaning, a fixed number of sessions over a term, which [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) renames to mentorship.
+- **Mentorships** in the Key Features table is the old meaning, a fixed number of sessions over a term, which [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) renames to mentorship.
 
 ## Repo versus Notion
 
@@ -207,7 +207,7 @@ Production has its own database; deploy previews, the `dev` branch deploy, local
 - **`PLATFORM_GSTIN`:** the platform's GSTIN, issued after GST registration. Leave it empty at launch and until then: the platform launches unregistered with individual buyers, and organisations buy only after registration. The GST jobs record a config skip meanwhile, which the health check treats as expected. Set it only after registration.
 - **`PLATFORM_LUT_NUMBER` and `PLATFORM_LUT_VALID_TILL`:** the Letter of Undertaking for zero-rated exports, with the date as `YYYY-MM-DD`. Without both, exports are taxed at 18% IGST. Launch needs neither: the owner decided on 11 December 2026 to launch in India with every buyer taxed as a buyer in India, so no sale is an export (planned; today's code still reads them).
 - **`CLEARTAX_API_KEY`, `CLEARTAX_GSP_TOKEN` and `CLEARTAX_ENV`:** from ClearTax. The e-invoice uploader stays dormant until all of them and `PLATFORM_GSTIN` are set.
-- **`PAN_ENCRYPTION_KEY` and `ERASURE_SALT`** (secrets): generate each with `openssl rand -hex 32`. The PAN key has no previous slot and no re-encrypt script, so changing it leaves every stored consultant PAN unreadable. The salt only changes future pseudonyms when rotated.
+- **`PAN_ENCRYPTION_KEY` and `ERASURE_SALT`** (secrets): generate each with `openssl rand -hex 32`. The PAN key has no previous slot and no re-encrypt script, so changing it leaves every stored expert PAN unreadable. The salt only changes future pseudonyms when rotated.
 
 ### Video and chat (Stream)
 
@@ -276,7 +276,7 @@ Taking the platform from sandbox to real money is a short ordered list of owner 
 8. **Unpause the eight Better Stack Telemetry alerts after the go-live data reset and once every money gauge reads zero.** They were created paused because seeded and QA money rows would fire them, and the digest cannot see them, so tick each one off. See [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks) and the [Better Stack setup guide](docs/maintenance/00-betterstack-setup.md).
 9. **Buy the Better Stack responder seat** (phone and SMS paging) and the Telemetry bundle, then add phone and SMS to the four money backlog alerts. Also in [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks).
 10. **Buy static egress for RazorpayX (QuotaGuard) at the first live payout.** Live RazorpayX APIs answer only allowlisted IPs and Netlify has none, so every payout call refuses without `RAZORPAYX_EGRESS_PROXY_URL`. See the "Static egress" item in [2.1 Pre-flip checks](docs/finance/70-operations/07-go-live-checklist.md#21-pre-flip-checks).
-11. **Flip RazorpayX payouts with a canary.** The canary is one consultant payout of at least ₹250; the platform creates no smaller one. Freeze or hold first: leave no other consultant payout approved, keep every organisation payout unapproved or on hold, and have every other admin agree not to create or approve a payout batch until the window closes. Keep the automatic-approval limit at its starting ₹0, so every batch and instant payout waits for an admin, and confirm RazorpayX's own approval workflow is off for API payouts. Then turn live payouts on: set `ENABLE_LIVE_PAYOUTS=true` and redeploy. Watch the canary reach `COMPLETED`, then close the window on a list of every payout created or changed in it, on both rails, whatever its status; only the canary may have moved. After that, release the rest; the owner raises the limit later, with no redeploy. See [2.3 Flip, canary, rollback](docs/finance/70-operations/07-go-live-checklist.md#23-flip-canary-rollback) and [Part 2](docs/finance/70-operations/07-go-live-checklist.md#part-2-paying-out-real-money-razorpayx).
+11. **Flip RazorpayX payouts with a canary.** The canary is one expert payout of at least ₹250; the platform creates no smaller one. Freeze or hold first: leave no other expert payout approved, keep every organisation payout unapproved or on hold, and have every other admin agree not to create or approve a payout batch until the window closes. Keep the automatic-approval limit at its starting ₹0, so every batch and instant payout waits for an admin, and confirm RazorpayX's own approval workflow is off for API payouts. Then turn live payouts on: set `ENABLE_LIVE_PAYOUTS=true` and redeploy. Watch the canary reach `COMPLETED`, then close the window on a list of every payout created or changed in it, on both rails, whatever its status; only the canary may have moved. After that, release the rest; the owner raises the limit later, with no redeploy. See [2.3 Flip, canary, rollback](docs/finance/70-operations/07-go-live-checklist.md#23-flip-canary-rollback) and [Part 2](docs/finance/70-operations/07-go-live-checklist.md#part-2-paying-out-real-money-razorpayx).
 12. **Publish the grievance officer and customer-care contacts before 1 January 2027.** The amended E-Commerce Rules need the officer's name and an email, landline and mobile for both contacts, whatever the launch date. The values and the pages to check are in step 16 of the [go-live skill](.claude/skills/go-live/SKILL.md).
 13. **Optional: show the company details in the footer again.** The footer shows only the copyright line with the operating company's name; the CIN, registered office and contact email are on `/grievance` and the terms, privacy and refund pages. To add them back under the copyright line, revert the commit "copy(footer): drop the CIN and registered-office line from the footer" (`git log --grep 'drop the CIN'`). See step 17 of the [go-live skill](.claude/skills/go-live/SKILL.md).
 
@@ -285,7 +285,7 @@ Taking the platform from sandbox to real money is a short ordered list of owner 
 These constraints explain why the product statement says experts are paid in INR to an Indian bank account. They are deliberate, and removing a refusal would create a statutory failure rather than a feature.
 
 - **Learners can pay from anywhere.** International cards are accepted, Razorpay converts at the buyer's bank, and the platform settles in INR only. Enforcement is described in [the gateway page](docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
-- **Experts must be able to receive INR in India.** TDS is withheld under Section 194-O, which applies only to residents. Paying a non-resident would need Section 195 withholding, treaty relief and a Form 15CA/15CB filing per remittance, none of which exists, and RazorpayX cannot pay a foreign bank account. `processSinglePayout` therefore refuses a non-resident payee, and consultant onboarding says so. See [TDS withholding](docs/finance/40-payouts/06-tds-withholding.md).
+- **Experts must be able to receive INR in India.** TDS is withheld under Section 194-O, which applies only to residents. Paying a non-resident would need Section 195 withholding, treaty relief and a Form 15CA/15CB filing per remittance, none of which exists, and RazorpayX cannot pay a foreign bank account. `processSinglePayout` therefore refuses a non-resident payee, and expert onboarding says so. See [TDS withholding](docs/finance/40-payouts/06-tds-withholding.md).
 - **Tax invoices need `PLATFORM_GSTIN`** (step 3), and zero-rated exports need a valid Letter of Undertaking, otherwise they are taxed at 18% IGST (launch sells only to buyers taxed as buyers in India, so no export is planned at launch).
 
 ## Docker Commands

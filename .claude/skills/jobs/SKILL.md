@@ -139,7 +139,7 @@ Do not describe the entire worker as deadline-bounded or its backlog as drained.
 When extracting these phases, retain the same deadline closure and ordered fresh
 payment allowance; keep earlier staged markers available for the delivery phase.
 
-Raw SQL must follow Prisma's physical `@map`/`@@map` identifiers; the subscription
+Raw SQL must follow Prisma's physical `@map`/`@@map` identifiers; the mentorship
 status column is `requestStatus`. Derive disposable SQL fixture identifiers from
 the generated schema metadata, and verify query planning read-only before making
 production capacity claims.

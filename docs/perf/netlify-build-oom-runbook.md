@@ -50,7 +50,7 @@ other way — proven below.
 | `experimental.enablePrerenderSourceMaps: false` | Static phase | Drops source-map retention during prerender (Next memory guide) |
 | `widenClientFileUpload: false` (Sentry, #1792) | Finalize phase | Skips holding full client source-map set in memory |
 | `webpackMemoryOptimizations: true` | Compile | Already on |
-| On-demand ISR (no `generateStaticParams` + `revalidate`) | Build total | Page skips build-time prerender; generated on first request, then cached. Crawler-safe on the Netlify v5 plugin (blocking render, sitemap-listed). Repo precedent: `explore/experts/[consultantId]`, `explore/enterprise/organisations/[orgSlug]` |
+| On-demand ISR (no `generateStaticParams` + `revalidate`) | Build total | Page skips build-time prerender; generated on first request, then cached. Crawler-safe on the Netlify v5 plugin (blocking render, sitemap-listed). Repo precedent: `explore/experts/[expertId]`, `explore/enterprise/organisations/[orgSlug]` |
 
 ## Chronology (#1795)
 

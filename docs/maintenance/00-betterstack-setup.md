@@ -673,7 +673,7 @@ Better Stack adds a second "did not run" signal. When `BETTERSTACK_HEARTBEAT_URL
 2. Check the organization's active-monitor allowance before enabling it. An
    active monitor in another project may already consume the included slot.
    Preserve that project's monitoring; do not create an extra monitor for a drill
-   or change the subscription as part of this procedure.
+   or change the mentorship as part of this procedure.
 3. Enable and unmute the existing monitor through an authenticated operator
    session or the documented cron-monitor API. A source `monitor_config` upsert
    configures the schedule; it does not prove the monitor is enabled. A generic

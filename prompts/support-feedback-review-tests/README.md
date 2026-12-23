@@ -20,10 +20,10 @@ The suite was distilled from a seven-lane campaign run on 2026-10-09. Each lane 
 
 | Persona | Seed account | Used for |
 | --- | --- | --- |
-| Customer (consultee) A | Picked by query in lane 01: role CONSULTEE, onboarding completed, a rateable held occurrence | Main support journey, ratings, reviews |
-| Customer B and C | Two more consultees picked the same way | Separate per-route rate-limit budgets, callback and tag cases |
-| Race customer | One more consultee with an eligible session, found in lane 01 | Concurrent first-save races |
-| Expert (consultant) | A consultant below the publish gate and one with at least five rated clients, found in lane 01 | Receiving reviews, reply, report, score gate |
+| Customer (learner) A | Picked by query in lane 01: role LEARNER, onboarding completed, a rateable held occurrence | Main support journey, ratings, reviews |
+| Customer B and C | Two more learners picked the same way | Separate per-route rate-limit budgets, callback and tag cases |
+| Race customer | One more learner with an eligible session, found in lane 01 | Concurrent first-save races |
+| Expert (expert) | An expert below the publish gate and one with at least five rated clients, found in lane 01 | Receiving reviews, reply, report, score gate |
 | Organisation owner | The owner of an organisation that has appointments, found in lane 01 | Organisation triage, feedback summary, disputes tab |
 | Staff | A staff operator from the roster | Inbox, replies, moderation queue |
 | Admin | An admin operator from the roster | Admin-only gates, dispute reads, removals |

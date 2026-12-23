@@ -166,14 +166,14 @@ Sentry's free Developer plan permits one active cron monitor per organization;
 additional cron monitors require a paid plan with available pay-as-you-go
 capacity. A monitor activation error about a new seat can therefore be an
 allowance problem, even though the disabled monitor already exists. Verify the
-current subscription and reserve capacity, or use an approved independent
+current mentorship and reserve capacity, or use an approved independent
 absence monitor. Disable another application's monitor only after its owner
 explicitly authorizes its retirement. Choosing a provider still requires a controlled
 missed-run exercise and human receipt before closing the operating gate.
 
 References: [Monitors migration](https://www.sentry.help/en/articles/15007504-monitors-alerts-guide-and-faq),
 [Developer cron limit](https://www.sentry.help/en/articles/13963931-how-do-i-can-i-get-more-crons-on-a-developer-plan)
-and [subscription controls](https://www.sentry.help/en/articles/13965037-can-i-set-up-an-on-demand-pay-as-you-go-budget-for-my-free-developer-plan).
+and [mentorship controls](https://www.sentry.help/en/articles/13965037-can-i-set-up-an-on-demand-pay-as-you-go-budget-for-my-free-developer-plan).
 
 Email routing and email timing are separate gates. Familiarise's owner-approved
 Sentry project digest minimum/maximum is 60/60 seconds; the cron alert retains its

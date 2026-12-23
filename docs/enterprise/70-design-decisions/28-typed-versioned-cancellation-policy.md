@@ -18,7 +18,7 @@ The first is that nothing was ever stored in it but the platform defaults. The f
 
 The second is that every reader had to defend itself. Six call sites read the column, each through `parsePolicySnapshot()`, which validated an untyped `Prisma.JsonValue` at runtime and returned null when the shape did not match. A malformed row and an absent row were indistinguishable at the call site, so each reader independently fell back to the defaults. Six copies of one fallback is six chances to disagree about what a booking with no terms means.
 
-The third is that the subscription placeholder never carried a snapshot at all. Checkout wrote one for consultations and the allocator wrote one for each allocated session, but the placeholder appointment that actually carries a subscription's money was created without terms. `resolveBookingRefundContext` compensated with a fallback that reached across to "any session row's snapshot" — a workaround whose only reason to exist was the gap in the writer.
+The third is that the mentorship placeholder never carried a snapshot at all. Checkout wrote one for consultations and the allocator wrote one for each allocated session, but the placeholder appointment that actually carries a mentorship's money was created without terms. `resolveBookingRefundContext` compensated with a fallback that reached across to "any session row's snapshot" — a workaround whose only reason to exist was the gap in the writer.
 
 Separately, #1500 needed an answer to a money question the snapshot model had no room for: what a partial refund tier means for a booking funded entirely with referral credit, where the credits rail can restore the whole credit or none of it and nothing in between.
 
@@ -26,7 +26,7 @@ Separately, #1500 needed an answer to a money question the snapshot model had no
 
 Refund terms become typed, versioned, immutable rows, and the Json column is frozen.
 
-1. `CancellationPolicy` is one published version of a policy. It carries its scope — `organizationId` null for the platform default, otherwise the owning organisation — a `version`, a `CancellationPolicyStatus` of `ACTIVE` or `ARCHIVED`, the percentage a consultant-initiated cancellation settles at, and an optional copy of the organisation's prose at publication time for the support trail. `CancellationPolicyTier` holds the rungs: a notice threshold in hours and a refund percentage. Both percentages are stored in basis points, per ADR 02.
+1. `CancellationPolicy` is one published version of a policy. It carries its scope — `organizationId` null for the platform default, otherwise the owning organisation — a `version`, a `CancellationPolicyStatus` of `ACTIVE` or `ARCHIVED`, the percentage an expert-initiated cancellation settles at, and an optional copy of the organisation's prose at publication time for the support trail. `CancellationPolicyTier` holds the rungs: a notice threshold in hours and a refund percentage. Both percentages are stored in basis points, per ADR 02.
 
 2. `Appointment.cancellationPolicyId` is a nullable FK at `onDelete: SetNull`. Null means the platform ladder, which is also what a booking sold before this change reads as, and the two are deliberately indistinguishable. `SetNull` rather than `Cascade` because a booking must survive its organisation being torn down; losing the pointer degrades to the platform ladder rather than deleting money history.
 

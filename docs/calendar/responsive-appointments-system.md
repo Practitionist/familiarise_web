@@ -1,6 +1,6 @@
 # Responsive Appointments System
 
-This document describes the comprehensive responsive design system implemented for the consultee appointments dashboard. The system provides an optimal viewing experience across all device sizes from mobile phones to large desktop monitors.
+This document describes the comprehensive responsive design system implemented for the learner appointments dashboard. The system provides an optimal viewing experience across all device sizes from mobile phones to large desktop monitors.
 
 ## 🌟 Overview
 
@@ -294,7 +294,7 @@ function AppointmentsPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
         <Overview
           consultations={consultations}
-          subscriptions={subscriptions}
+          mentorships={mentorships}
           webinars={webinars}
           classes={classes}
         />
@@ -352,7 +352,7 @@ function AppointmentsPage() {
 ### Performance Improvements
 
 - **Virtual Scrolling**: Handle thousands of appointments efficiently
-- **Image Optimization**: Lazy load and optimize consultant avatars
+- **Image Optimization**: Lazy load and optimize expert avatars
 - **Caching Strategy**: Implement intelligent data caching
 - **Offline Support**: Basic offline viewing capabilities
 

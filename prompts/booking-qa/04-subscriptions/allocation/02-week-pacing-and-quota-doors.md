@@ -1,8 +1,8 @@
-# 04-e · Subscriptions: plan-week pacing and the weekly cap at every door
+# 04-e · Mentorships: plan-week pacing and the weekly cap at every door
 
 **Needs:** SU-35 (B2's plan with week 1 placed), SU-37 (B3's plan), F-PL1 months plan. Some cases shift clocks with owner-approved SQL (see `_shared/personas-and-fixtures.md` §4). Preview OK.
 **Personas:** H1 (IST), B2 (London), B3 (LA), B1 (IST).
-**Docs under test:** `lib/booking/entitlement.ts` (`subscriptionEntitlement`: "a consultant may schedule a week ahead, never further"), decision 7 ("Quotas are per day, per plan week and per plan total"), `lib/booking/session-return-rules.ts`.
+**Docs under test:** `lib/booking/entitlement.ts` (`mentorshipEntitlement`: "an expert may schedule a week ahead, never further"), decision 7 ("Quotas are per day, per plan week and per plan total"), `lib/booking/session-return-rules.ts`.
 
 **The pacing rule:** the open plan week is the current one, or the next one once the current week is full. Nothing further ahead. `nextBatch` = min(room left in that week, sessions left in the plan). Weeks never roll over: a week that ends with room left loses it (refunded at plan end).
 
@@ -21,10 +21,10 @@
 
 **Expect:**
 
-- Step 1: the row menu and the Sessions card header on the booking page both offer **Schedule remaining sessions**, leading to `/dashboard/consultant/[cid]/requests/[sid]/allocate?type=subscription`, while week-1 sessions are still upcoming; the booking reads Confirmed and H1 keeps Join (never "Awaiting scheduling"). B2's side shows nothing new. Heading "Week 2 of 4 · pick 3 for <week 2 range> · 3 of 12 booked". Week 2 cells are pickable; week 3 cells paint "Outside this booking's dates" or "Limit reached".
+- Step 1: the row menu and the Sessions card header on the booking page both offer **Schedule remaining sessions**, leading to `/dashboard/expert/[cid]/requests/[sid]/allocate?type=mentorship`, while week-1 sessions are still upcoming; the booking reads Confirmed and H1 keeps Join (never "Awaiting scheduling"). B2's side shows nothing new. Heading "Week 2 of 4 · pick 3 for <week 2 range> · 3 of 12 booked". Week 2 cells are pickable; week 3 cells paint "Outside this booking's dates" or "Limit reached".
 - Step 2: 200; R-06 shows week 1 = 3, week 2 = 3.
 - Step 3: heading "Week 2 of 4 is set · next opens <first day of week 3> · 6 of 12 booked". Week 3 click → toast refusing it. With both weeks full, **Schedule remaining sessions** is gone from the row menu and the booking page; if it still shows and leads to this "is set" page, **BUG** (P2).
-- Step 4: 400 `VALIDATION_ERROR`, "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
+- Step 4: 400 `VALIDATION_ERROR`, "A mentorship is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
 
 **Cross-check:** B2 sees 6 sessions across two weeks. The Requests row for B2 no longer asks for action (record its state).
 
@@ -125,7 +125,7 @@ COMMIT;
 - 9 plan weeks hold room for 18 sessions but 16 were sold. The buyer can't use week 9 fully. Is "Week 1 of 9" explained? Does H1's last week say "pick 2" when only `remaining` is left?
 - Search the page for "Month" (SU-10).
 
-## SU-56 — Weekly cap at the consultee's reschedule door
+## SU-56 — Weekly cap at the learner's reschedule door
 
 **Why it matters:** a buyer must not be able to move a session into a full week.
 
@@ -178,19 +178,19 @@ COMMIT;
 
 **Probe further:** the plan now has 5 weeks for 12 sessions. Does B2's detail page show the new end date? Is "Your plan is extended by 7 days" true on every surface?
 
-## SU-59 — No make-up or free rebook door for an ordinary subscription session
+## SU-59 — No make-up or free rebook door for an ordinary mentorship session
 
 **Why it matters:** every door that places time must respect the cap; doors that shouldn't exist must not.
 
 **Steps:**
 
-1. As H1, look at a subscription session's menu for "Make-up", "Cancel this session" or "Rebook". Record what exists.
+1. As H1, look at a mentorship session's menu for "Make-up", "Cancel this session" or "Rebook". Record what exists.
 2. As H1, `POST /api/appointments/[B2 aid]/occurrences/[occ]/make-up` with a valid body shape copied from a class (06), and `…/occurrences/[occ]/cancel`.
-3. As B2, open `/dashboard/consultee/[B2 uid]/appointments/[aid]/rebook`.
+3. As B2, open `/dashboard/learner/[B2 uid]/appointments/[aid]/rebook`.
 
 **Expect:**
 
-- UI: no make-up or per-session cancel for subscriptions.
+- UI: no make-up or per-session cancel for mentorships.
 - API: both POSTs refused with a typed 4xx (these doors are class-only); record status, code and copy. No rows written.
 - Rebook page: "There is nothing to rebook here" (the free rebook exists only for an outage-voided session with an open remedy).
 
@@ -202,7 +202,7 @@ COMMIT;
 
 **Steps:**
 
-1. R-08 for `qa-SU` subscriptions plus the plans bought in this folder.
+1. R-08 for `qa-SU` mentorships plus the plans bought in this folder.
 2. Run R-06 (both queries) for each.
 3. Run R-05 for H1, H2 and H4.
 

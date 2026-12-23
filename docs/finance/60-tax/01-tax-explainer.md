@@ -87,5 +87,5 @@ If the platform pays a micro or small enterprise late, the platform cannot deduc
 ## Deprecated & Superseded Approaches
 
 - **The facilitator framing with GST TCS.** Older tax notes describe the platform as a facilitator that collects 0.5 percent TCS and files a monthly GSTR-8. The principal-supplier decision replaced that, and no TCS code exists. Do not build a GSTR-8 builder.
-- **"Consultant TDS is 10 percent above ₹50,000."** That is section 194J and was how earlier documents described consultant tax. The platform withholds under 194-O.
+- **"Expert TDS is 10 percent above ₹50,000."** That is section 194J and was how earlier documents described expert tax. The platform withholds under 194-O.
 - **"Every domestic order carries 18 percent GST."** Checkout used to charge 18 percent whether or not the platform was registered. It now charges GST only while `PLATFORM_GSTIN` holds a valid GSTIN.

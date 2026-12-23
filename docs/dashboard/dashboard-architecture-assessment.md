@@ -6,7 +6,7 @@
 
 > Perspective: Senior Product Manager + Senior UI/UX Designer
 > Date: 2026-03-23
-> Scope: Admin, Staff, Consultant, Consultee dashboards + Enterprise dashboard design
+> Scope: Admin, Staff, Expert, Learner dashboards + Enterprise dashboard design
 
 ---
 
@@ -17,7 +17,7 @@
 3. [Admin Dashboard Audit](#3-admin-dashboard-audit)
 4. [Staff Dashboard Audit](#4-staff-dashboard-audit)
 5. [Admin vs Staff Overlap Analysis](#5-admin-vs-staff-overlap-analysis)
-6. [Consultant & Consultee Dashboard Notes](#6-consultant--consultee-dashboard-notes)
+6. [Expert & Learner Dashboard Notes](#6-consultant--consultee-dashboard-notes)
 7. [Improvement Recommendations (Non-Enterprise)](#7-improvement-recommendations-non-enterprise)
 8. [The Enterprise Dashboard Question: Separate vs Upgrade?](#8-the-enterprise-dashboard-question-separate-vs-upgrade)
 9. [Enterprise Organization Dashboard Design](#9-enterprise-organization-dashboard-design)
@@ -31,13 +31,13 @@ After a thorough code-level audit of all four dashboards, here are the five most
 
 1. **Admin and Staff dashboards are ~75% duplicated.** 13 out of 18 staff pages are clones of admin pages (tickets, feedback, users, payments, refunds, disputes, subscriptions, invoices, payouts, waitlists, announcements, system-jobs, maintenance). This is a maintenance nightmare — bug fixes need to happen in two places.
 
-2. **Staff uses a completely different sidebar component** than admin and consultant. Admin/consultant use the shared `DashboardSidebar` with sectioned navigation. Staff has a custom collapsible sidebar with flat navigation and tooltips. This creates inconsistent UX and duplicated component logic.
+2. **Staff uses a completely different sidebar component** than admin and expert. Admin/expert use the shared `DashboardSidebar` with sectioned navigation. Staff has a custom collapsible sidebar with flat navigation and tooltips. This creates inconsistent UX and duplicated component logic.
 
 3. **Staff has access to system-level operations it shouldn't.** System Jobs (manual cron triggers) and Maintenance Mode controls are admin-only operations currently exposed to all staff members. The `AdminLevel` enum (SUPER_ADMIN, ADMIN, MODERATOR) exists in the schema but is completely unused in the UI.
 
-4. **Analytics is effectively non-existent.** Admin analytics is just 4 stat cards with counts. Staff "Metrics" is the same. Consultant analytics is a "Coming Soon" placeholder. No charting library, no time-series data, no trends, no comparisons. For a SaaS platform, this is a critical gap.
+4. **Analytics is effectively non-existent.** Admin analytics is just 4 stat cards with counts. Staff "Metrics" is the same. Expert analytics is a "Coming Soon" placeholder. No charting library, no time-series data, no trends, no comparisons. For a SaaS platform, this is a critical gap.
 
-5. **Enterprise needs a NEW dashboard (Option C: Hybrid), not a retrofitted consultant dashboard.** The org admin's job (manage team, control billing, track progress) is fundamentally different from a consultant's job (teach, schedule, earn). Forcing these into one interface will compromise both.
+5. **Enterprise needs a NEW dashboard (Option C: Hybrid), not a retrofitted expert dashboard.** The org admin's job (manage team, control billing, track progress) is fundamentally different from an expert's job (teach, schedule, earn). Forcing these into one interface will compromise both.
 
 ---
 
@@ -53,7 +53,7 @@ After a thorough code-level audit of all four dashboards, here are the five most
 │              │              │                │                     │
 ▼              ▼              ▼                ▼                     │
 ┌──────────┐ ┌──────────┐ ┌──────────────┐ ┌──────────────┐        │
-│  ADMIN   │ │  STAFF   │ │  CONSULTANT  │ │  CONSULTEE   │        │
+│  ADMIN   │ │  STAFF   │ │  EXPERT  │ │  LEARNER   │        │
 │          │ │          │ │              │ │              │        │
 │ Sectioned│ │ CUSTOM   │ │ Sectioned    │ │ TOP NAV      │        │
 │ Sidebar  │ │ Flat     │ │ Sidebar      │ │ (no sidebar) │        │
@@ -80,14 +80,14 @@ ADMIN (DashboardSidebar - shared)       STAFF (Custom sidebar)
 │ ── Payments ─────────── │             │ ◉ Content Moderation  ← UNIQUE
 │   ◉ All Payments        │             │ ◉ Appointments        ← UNIQUE
 │   ◉ Approval Payments   │             │ ◉ Waitlists             │
-│   ◉ Subscriptions       │             │ ◉ Payments              │
+│   ◉ Mentorships       │             │ ◉ Payments              │
 │   ◉ Refunds             │             │ ◉ Payouts               │
 │   ◉ Disputes            │             │ ◉ Invoices              │
 │ ── Payouts ──────────── │             │ ◉ Refunds               │
 │   ◉ Pending Approval    │             │ ◉ Disputes              │
-│   ◉ Processing          │             │ ◉ Subscriptions         │
+│   ◉ Processing          │             │ ◉ Mentorships         │
 │   ◉ Completed           │             │ ◉ Metrics               │
-│   ◉ Consultant Earnings │             │ ◉ System Jobs         ← SHOULDN'T BE HERE
+│   ◉ Expert Earnings │             │ ◉ System Jobs         ← SHOULDN'T BE HERE
 │ ◉ Invoices              │             │ ◉ Maintenance         ← SHOULDN'T BE HERE
 │ ◉ Analytics             │             │ ◉ Settings              │
 │ ◉ Users                 │             └─────────────────────────┘
@@ -97,7 +97,7 @@ ADMIN (DashboardSidebar - shared)       STAFF (Custom sidebar)
 │   ◉ Maintenance         │
 └─────────────────────────┘
 
-CONSULTANT (DashboardSidebar - shared)  CONSULTEE (Top nav - different)
+EXPERT (DashboardSidebar - shared)  LEARNER (Top nav - different)
 ┌─────────────────────────┐             ┌──────────────────────────────────────────┐
 │ ◉ Home                  │             │ Home │ Appts │ Waitlists │ Resources │  │
 │ ◉ Chats                 │             │ Messages │ Payments │ Referrals │ Support│
@@ -121,12 +121,12 @@ CONSULTANT (DashboardSidebar - shared)  CONSULTEE (Top nav - different)
 | Technology             | Usage                                           | Status                     |
 | ---------------------- | ----------------------------------------------- | -------------------------- |
 | React Query (TanStack) | Data fetching, caching, pagination              | Solid                      |
-| DashboardShell         | Mobile sidebar drawer + desktop fixed layout    | Shared (admin, consultant) |
-| DashboardSidebar       | Sectioned nav with role-based colors, 40+ icons | Shared (admin, consultant) |
+| DashboardShell         | Mobile sidebar drawer + desktop fixed layout    | Shared (admin, expert) |
+| DashboardSidebar       | Sectioned nav with role-based colors, 40+ icons | Shared (admin, expert) |
 | DashboardNavbar        | Top bar with notifications + user dropdown      | Shared                     |
 | StatCard               | 5 variants, trend indicators                    | Used everywhere            |
 | Framer Motion          | Page transitions, skeleton loading              | Used everywhere            |
-| Stream.io              | Video + Chat                                    | Consultant only            |
+| Stream.io              | Video + Chat                                    | Expert only            |
 | Novu                   | Notifications                                   | All dashboards             |
 | Charts/Visualization   | **NONE**                                        | Critical gap               |
 
@@ -144,8 +144,8 @@ NAV_SECTIONS (8 sections, 16 pages):
 [unnamed]     → Overview (home)
 [unnamed]     → Announcements
 "Support"     → Support Tickets, User Feedback
-"Payments"    → All Payments, Approval Payments, Subscriptions, Refunds, Disputes
-"Payouts"     → Pending Approval, Processing, Completed, Consultant Earnings
+"Payments"    → All Payments, Approval Payments, Mentorships, Refunds, Disputes
+"Payouts"     → Pending Approval, Processing, Completed, Expert Earnings
 [unnamed]     → Invoices, Analytics, Users    ← PROBLEM: 3 unrelated pages dumped together
 [unnamed]     → Waitlists                      ← PROBLEM: alone in its own section
 "System"      → System Jobs, Maintenance
@@ -161,7 +161,7 @@ NAV_SECTIONS (8 sections, 16 pages):
 | User Feedback         | Fully implemented           | Good      | Star ratings, status workflow, detail dialogs.                                                                                                              |
 | All Payments          | Fully implemented           | Good      | Multi-filter, pagination (20/page), gateway/status/type filters.                                                                                            |
 | Approval Payments     | Fully implemented           | Good      | Pending payment approval workflow.                                                                                                                          |
-| Subscriptions         | Fully implemented           | Adequate  | Basic subscription management.                                                                                                                              |
+| Mentorships         | Fully implemented           | Adequate  | Basic mentorship management.                                                                                                                              |
 | Refunds               | Fully implemented           | Good      | Status tracking, gateway filter, linked to original payment.                                                                                                |
 | Disputes              | Fully implemented           | Very Good | Urgency flags, deadline tracking, 3-day warning banner. Best financial page.                                                                                |
 | Payouts (4 sub-pages) | Fully implemented           | Good      | Multi-stage workflow (pending → processing → completed). Summary cards.                                                                                     |
@@ -228,7 +228,7 @@ System Jobs, Maintenance, Settings
 | Invoices               | Fully implemented       | Adequate | Same as admin.                                                                                                                                                                    |
 | Refunds                | Fully implemented       | Good     | Same as admin.                                                                                                                                                                    |
 | Disputes               | Fully implemented       | Good     | Same as admin.                                                                                                                                                                    |
-| Subscriptions          | Fully implemented       | Adequate | Same as admin.                                                                                                                                                                    |
+| Mentorships          | Fully implemented       | Adequate | Same as admin.                                                                                                                                                                    |
 | Metrics                | Implemented but shallow | Poor     | Same problem as admin analytics — just stat cards.                                                                                                                                |
 | **System Jobs**        | **Fully implemented**   | **N/A**  | **Should NOT be accessible to staff. This triggers background cron jobs and cleanup tasks. A staff member should never need this.**                                               |
 | **Maintenance**        | **Fully implemented**   | **N/A**  | **Should NOT be accessible to staff. Toggling maintenance mode can take the entire platform offline. This is a super-admin operation.**                                           |
@@ -270,7 +270,7 @@ Appointments                 ✗        ✓       Admin MISSING — should have 
 Waitlists                    ✓        ✓       DUPLICATED
 Payments (All)               ✓        ✓       DUPLICATED (admin has 5 sub-pages)
 Approval Payments            ✓        ✗       Admin only (correct)
-Subscriptions                ✓        ✓       DUPLICATED
+Mentorships                ✓        ✓       DUPLICATED
 Refunds                      ✓        ✓       DUPLICATED
 Disputes                     ✓        ✓       DUPLICATED
 Payouts                      ✓        ✓       DUPLICATED (admin has 4 sub-pages)
@@ -329,29 +329,29 @@ CURRENT (wrong):                        IDEAL:
 
 ---
 
-## 6. Consultant & Consultee Dashboard Notes
+## 6. Expert & Learner Dashboard Notes
 
 These are well-structured and not the focus of this assessment, but a few notes:
 
-### Consultant Dashboard — What Works
+### Expert Dashboard — What Works
 
 - Clean 4-section navigation (Primary, Services, Content, Finance) — good information architecture
 - Verification overlay blocks access until profile is verified (except settings page) — smart pattern
 - Stream.io integration is properly memoized to prevent re-initialization on tab switches
 - Earnings page with collaborator revenue-split display is sophisticated
 
-### Consultant Dashboard — Issues
+### Expert Dashboard — Issues
 
 | Issue                                | Severity | Description                                                                                                                                                                      |
 | ------------------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Analytics is "Coming Soon"**       | High     | Consultants have no visibility into their performance — bookings over time, revenue trends, popular services, consultee demographics. This is core to the consultant experience. |
-| **No calendar view**                 | Medium   | Appointments page shows a list, but consultants think in terms of their calendar. A calendar view (week/month) would be the natural way to see their schedule.                   |
-| **Earnings has no visualization**    | Medium   | Just a table. A consultant wants to see "Am I earning more this month?" at a glance — a simple line chart would answer this instantly.                                           |
-| **No way to see consultee feedback** | Medium   | Consultant reviews exist in the schema but there's no dedicated page for consultants to view and respond to their reviews.                                                       |
+| **Analytics is "Coming Soon"**       | High     | Experts have no visibility into their performance — bookings over time, revenue trends, popular services, learner demographics. This is core to the expert experience. |
+| **No calendar view**                 | Medium   | Appointments page shows a list, but experts think in terms of their calendar. A calendar view (week/month) would be the natural way to see their schedule.                   |
+| **Earnings has no visualization**    | Medium   | Just a table. An expert wants to see "Am I earning more this month?" at a glance — a simple line chart would answer this instantly.                                           |
+| **No way to see learner feedback** | Medium   | Expert reviews exist in the schema but there's no dedicated page for experts to view and respond to their reviews.                                                       |
 
-### Consultant Dashboard — The Scope of the Home Counts
+### Expert Dashboard — The Scope of the Home Counts
 
-Every number on the consultant Home page is a personal (B2C) number, and that
+Every number on the expert Home page is a personal (B2C) number, and that
 is a deliberate consequence of ADR 19: the dashboards are split by the org-ness
 of the underlying work, and the work belongs to whoever hosts the plan. A
 booking on a plan no org hosts is personal even when a sponsor org paid for it
@@ -365,16 +365,16 @@ The Pending Requests badge is part of that family. It is a `count()` rather than
 the length of the list beside it, because the list is capped and a capped list
 made the badge disagree with the "Needs you" card inches below it (#1101), and
 as of #1345 it is built from the very predicates that "Needs you" uses:
-`pendingConsultationWhere` and `pendingSubscriptionWhere` are exported from
+`pendingConsultationWhere` and `pendingMentorshipWhere` are exported from
 `lib/data/needs-you.ts` and called with the personal scope. Sharing the builder
 rather than re-typing the filter is what keeps the two numbers identical for a
-consultant who also delivers through an organisation; before that change the
+expert who also delivers through an organisation; before that change the
 badge counted every `PENDING` request with no org filter at all, so one screen
 could show three different totals for the same cohort. The third of those
 totals was the mini request list, which relied on the list API's implicit
 default; it now sends `orgScope=personal` explicitly, because that default only
 resolves to personal for non-privileged callers and left an ADMIN or STAFF
-consultant looking at an unfiltered list.
+expert looking at an unfiltered list.
 
 Two exceptions are intentional and should not be "fixed". The payout figures in
 the Financial Summary are deliberately global, because payouts settle one
@@ -382,9 +382,9 @@ instrument across every context. The preview list under the badge keeps a
 ninety-day bound that the badge does not, because a stale request is still worth
 counting even when it is no longer worth showing.
 
-### Consultee Dashboard — Notes
+### Learner Dashboard — Notes
 
-- Uses a completely different navigation pattern (top nav instead of sidebar). This is actually correct UX — consultees have fewer features and a top nav is less intimidating.
+- Uses a completely different navigation pattern (top nav instead of sidebar). This is actually correct UX — learners have fewer features and a top nav is less intimidating.
 - Well-organized for its scope (appointments, waitlists, resources, messages, payments, referrals, support).
 - Resources page for accessing plan materials is a nice touch.
 
@@ -422,7 +422,7 @@ ADMIN (management):
 ├── Payments (all, approval)
 ├── Refunds
 ├── Disputes
-├── Subscriptions
+├── Mentorships
 ├── Invoices
 ├── Payouts
 ├── Analytics
@@ -476,18 +476,18 @@ CURRENT:                                PROPOSED:
 "Payments"                                ├── Waitlists           ← MOVE here
   ├── All Payments                        ├── Content Moderation  ← ADD (from staff)
   ├── Approval Payments                   └── Announcements
-  ├── Subscriptions                     "Support"
+  ├── Mentorships                     "Support"
   ├── Refunds                             ├── Support Tickets
   └── Disputes                            └── User Feedback
 "Payouts"                               "People"
   ├── Pending Approval                    └── Users
   ├── Processing                        "Finance"
   ├── Completed                           ├── Payments            ← SINGLE page with tabs
-  └── Consultant Earnings                 ├── Payouts             ← SINGLE page with tabs
+  └── Expert Earnings                 ├── Payouts             ← SINGLE page with tabs
 [unnamed]                                 ├── Refunds
   ├── Invoices                            ├── Disputes
   ├── Analytics                           ├── Invoices
-  └── Users                               └── Subscriptions
+  └── Users                               └── Mentorships
 [unnamed]                               "Insights"
   └── Waitlists                           └── Analytics
 "System"                                "System" (SUPER_ADMIN only)
@@ -515,7 +515,7 @@ Admin should see at minimum:
 - Today's scheduled sessions (count + list)
 - Completion rate (% of scheduled sessions that actually happened)
 - Cancellation trends
-- Top consultants by session count
+- Top experts by session count
 
 ### Priority 3: Medium (Do Within First 3 Months)
 
@@ -529,16 +529,16 @@ Minimum charts needed:
 
 - Revenue over time (line chart, 30/90/365 day views)
 - User signups over time (area chart)
-- Sessions by type (bar chart: consultation vs subscription vs webinar vs class)
+- Sessions by type (bar chart: consultation vs mentorship vs webinar vs class)
 - Payment gateway distribution (pie/donut chart)
 - Payout trends (line chart)
 
-**Consultant Analytics (currently "Coming Soon"):**
+**Expert Analytics (currently "Coming Soon"):**
 
 - Earnings over time (line chart)
 - Bookings by service type (bar chart)
 - Rating trend (line chart)
-- Consultee retention (returning vs new)
+- Learner retention (returning vs new)
 
 #### 7.8 Add Global Search to Admin Dashboard
 
@@ -594,48 +594,48 @@ A completely new dashboard at `/dashboard/organization/[orgId]/` with its own la
 ```
 Pros:
 + Clean separation of concerns
-+ Doesn't touch existing consultant code
++ Doesn't touch existing expert code
 + Can be designed from scratch for org admin needs
 + Easy to feature-flag (entire route group)
 
 Cons:
 - More code to maintain (5th dashboard)
-- Can't reuse consultant-specific components (recordings, scheduling)
-- Org consultants might need to switch between consultant dashboard and org dashboard
+- Can't reuse expert-specific components (recordings, scheduling)
+- Org experts might need to switch between expert dashboard and org dashboard
 - Yet another sidebar/layout pattern to maintain
 ```
 
-#### Option B: Upgrade Consultant Dashboard
+#### Option B: Upgrade Expert Dashboard
 
-Add organization features to the existing consultant dashboard. If a consultant belongs to an org, they see extra nav items.
+Add organization features to the existing expert dashboard. If an expert belongs to an org, they see extra nav items.
 
 ```
 Pros:
 + Single dashboard — no context switching
-+ Reuses all existing consultant components
++ Reuses all existing expert components
 + Less code to maintain
 
 Cons:
 - Mixes two very different user needs (teach vs manage)
 - Nav becomes bloated (14 items + 8 org items = 22 items)
-- Permission logic becomes complex (org admin ≠ consultant)
-- Not all org admins are consultants (HR might be org admin)
+- Permission logic becomes complex (org admin ≠ expert)
+- Not all org admins are experts (HR might be org admin)
 - Forces non-teaching org roles into a teaching-oriented UI
 ```
 
-#### Option C: Hybrid — Separate Org Dashboard, with Consultant Dashboard "Org Aware" (RECOMMENDED)
+#### Option C: Hybrid — Separate Org Dashboard, with Expert Dashboard "Org Aware" (RECOMMENDED)
 
 Two changes:
 
 1. A NEW Organization Dashboard for org admin work (team management, billing, analytics, settings)
-2. The existing Consultant Dashboard gets subtle "org context" (org badge, org-branded header, link to org dashboard)
+2. The existing Expert Dashboard gets subtle "org context" (org badge, org-branded header, link to org dashboard)
 
 ```
 Pros:
 + Clean UX — each dashboard serves one primary job
-+ Org admins who are also consultants can switch between dashboards
++ Org admins who are also experts can switch between dashboards
 + Non-teaching org roles (HR, L&D manager) have their own appropriate UI
-+ Consultant dashboard stays focused and clean
++ Expert dashboard stays focused and clean
 + Reuses shared components (DashboardShell, DashboardSidebar, StatCard)
 
 Cons:
@@ -645,9 +645,9 @@ Cons:
 
 ### Why Option C Wins
 
-The fundamental insight is that **an org admin and a consultant have different jobs**:
+The fundamental insight is that **an org admin and an expert have different jobs**:
 
-|                          | Org Admin's Job                                                     | Consultant's Job                                            |
+|                          | Org Admin's Job                                                     | Expert's Job                                            |
 | ------------------------ | ------------------------------------------------------------------- | ----------------------------------------------------------- |
 | **Primary goal**         | Manage team access, control spending, track ROI                     | Teach, schedule, earn                                       |
 | **Key actions**          | Invite members, review analytics, approve purchases, manage billing | Create plans, accept bookings, join calls, review documents |
@@ -656,21 +656,21 @@ The fundamental insight is that **an org admin and a consultant have different j
 
 Forcing these into one interface means:
 
-- A consultant sees org management items they rarely need (noise)
+- An expert sees org management items they rarely need (noise)
 - An HR manager using the org dashboard is forced into a teaching-oriented UI they don't understand
-- Permission logic becomes "is this person an org admin AND a consultant?" — complex
+- Permission logic becomes "is this person an org admin AND an expert?" — complex
 
 **Option C keeps each interface focused on its primary user's job.**
 
 ### The Dashboard Switcher
 
-For users who have multiple roles (e.g., a consultant who is also an org admin), add a simple dashboard switcher:
+For users who have multiple roles (e.g., an expert who is also an org admin), add a simple dashboard switcher:
 
 ```
 ┌─────────────────────────────────────────────────────────┐
 │  🔄 Dashboard Switcher (in DashboardNavbar)             │
 │                                                         │
-│  Current: Consultant Dashboard                          │
+│  Current: Expert Dashboard                          │
 │  ─────────────────────────                              │
 │  → Switch to: ABC Corp (Org Admin)                      │
 │  → Switch to: Admin Dashboard (if platform admin)       │
@@ -953,7 +953,7 @@ After enterprise, the platform will have 5 dashboard contexts. Here's how they c
 │          │          │              │              │                      │
 ▼          ▼          ▼              ▼              ▼                      │
 ┌────────┐┌────────┐┌────────────┐┌────────────┐┌──────────────────────┐  │
-│INTERNAL││CONSULT-││ CONSULTEE  ││ORGANIZATION││ DASHBOARD SWITCHER   │  │
+│INTERNAL││CONSULT-││ LEARNER  ││ORGANIZATION││ DASHBOARD SWITCHER   │  │
 │(admin +││ANT     ││            ││            ││                      │  │
 │ staff) ││        ││ Top nav    ││ Sectioned  ││ Shows all dashboards │  │
 │        ││Sectioned││ 8 items   ││ sidebar    ││ user has access to.  │  │
@@ -961,7 +961,7 @@ After enterprise, the platform will have 5 dashboard contexts. Here's how they c
 │sidebar ││14 items ││ Personal  ││ Org admin  ││ DashboardNavbar.     │  │
 │~15 items││        ││ learning  ││ focused    ││                      │  │
 │        ││Teaching ││ journey   ││            ││ Example:             │  │
-│Platform││focused  ││           ││ Team,      ││ "Consultant Dashboard"│  │
+│Platform││focused  ││           ││ Team,      ││ "Expert Dashboard"│  │
 │ops     ││        ││           ││ billing,   ││ "ABC Corp (Admin)"    │  │
 │focused ││        ││           ││ analytics  ││ "Admin Dashboard"     │  │
 └────────┘└────────┘└────────────┘└────────────┘└──────────────────────┘  │
@@ -979,7 +979,7 @@ After enterprise, the platform will have 5 dashboard contexts. Here's how they c
 ### 10.2 Shared Component Reuse Map
 
 ```
-Component                       Admin  Staff  Consultant  Consultee  Org
+Component                       Admin  Staff  Expert  Learner  Org
 ────────────────────────────── ────── ────── ────────── ────────── ───
 DashboardShell                   ✓      ✗→✓      ✓          ✗        ✓
 DashboardSidebar                 ✓      ✗→✓      ✓          ✗        ✓
@@ -1002,12 +1002,12 @@ A user might have access to multiple dashboards. The dashboard switcher shows al
 ```
 User Role(s)                    Dashboards They Can Access
 ────────────────────────────── ──────────────────────────────────────────
-Individual Consultee            Consultee
-Individual Consultant           Consultant
-Consultant + Org Member         Consultant + Organization (MEMBER view)
-Consultant + Org Admin          Consultant + Organization (ADMIN view)
-Org Owner (non-consultant)      Organization (OWNER view)
-Org Member (non-consultant)     Organization (MEMBER view) + Consultee
+Individual Learner            Learner
+Individual Expert           Expert
+Expert + Org Member         Expert + Organization (MEMBER view)
+Expert + Org Admin          Expert + Organization (ADMIN view)
+Org Owner (non-expert)      Organization (OWNER view)
+Org Member (non-expert)     Organization (MEMBER view) + Learner
 Platform Staff (MODERATOR)      Internal (limited)
 Platform Staff (ADMIN)          Internal (full)
 Platform SUPER_ADMIN            Internal (full) + can view any dashboard
@@ -1022,8 +1022,8 @@ Dashboard        Sidebar Color   Badge Color     Status
 ──────────────── ──────────────  ──────────────  ──────
 Admin/Internal   Red (bg-red-*)  Red             Existing
 Staff            Amber           Amber           Existing (needs migration)
-Consultant       Emerald         Emerald         Existing
-Consultee        Blue            Blue            Existing
+Expert       Emerald         Emerald         Existing
+Learner        Blue            Blue            Existing
 Organization     Purple          Purple          NEW (proposed)
 ```
 
@@ -1042,7 +1042,7 @@ PHASE 2 (Month 1 post-launch — 2-4 weeks):
 ├── Consolidate Payments (5 items → 1 tabbed page)
 ├── Consolidate Payouts (4 items → 1 tabbed page)
 ├── Add Recharts for admin analytics (revenue, users, sessions)
-└── Implement consultant analytics (replace "Coming Soon")
+└── Implement expert analytics (replace "Coming Soon")
 
 PHASE 3 (Month 2-3 — when first enterprise customer appears):
 ├── Merge admin + staff into unified Internal Dashboard with AdminLevel gating
@@ -1069,7 +1069,7 @@ PHASE 4 (Month 3-6 — as enterprise grows):
 | `components/dashboard/DashboardSidebar.tsx`                             | Add collapsible support (currently only in staff's custom version) | P1       |
 | `components/dashboard/DashboardNavbar.tsx`                              | Add dashboard switcher dropdown                                    | P3       |
 | `app/dashboard/admin/analytics/page.tsx`                                | Replace stat-only page with Recharts visualizations                | P2       |
-| `app/dashboard/consultant/[consultantId]/(features)/analytics/page.tsx` | Replace "Coming Soon" with real analytics                          | P2       |
+| `app/dashboard/expert/[expertId]/(features)/analytics/page.tsx` | Replace "Coming Soon" with real analytics                          | P2       |
 | `app/dashboard/organization/`                                           | NEW directory — entire org dashboard                               | P3-P4    |
 | `components/dashboard/shared/`                                          | Add more shared components (Moderation, Appointments)              | P1-P2    |
 

@@ -29,7 +29,7 @@ enum OrgPlanVisibility {
 ```
 
 ```prisma
-// on ConsultationPlan / SubscriptionPlan / WebinarPlan / ClassPlan
+// on ConsultationPlan / MentorshipPlan / WebinarPlan / ClassPlan
 visibility OrgPlanVisibility @default(PUBLIC)
 ```
 
@@ -46,8 +46,8 @@ export const MARKETPLACE_VISIBILITY: OrgPlanVisibility[] = [
 Every public plan-list surface composes `marketplaceVisibilityWhere()` (or the
 shared `buildPlanWhereClause`) into its `where` so an `ORG_ONLY` plan never
 leaks to `/explore/**`. The filter is applied in the `/api/plans/*` list routes
-(consultations, subscriptions, webinars, classes), `plan-filters.ts`'s
-`buildPlanWhereClause` (webinars + classes), and the consultant-detail GET
+(consultations, mentorships, webinars, classes), `plan-filters.ts`'s
+`buildPlanWhereClause` (webinars + classes), and the expert-detail GET
 (narrows included plans for non-privileged viewers). **Org-internal** catalog
 endpoints (operators viewing their own org's plans) MUST NOT use this filter —
 they accept `ORG_ONLY` for the viewer's own org by design. Routing every public
@@ -66,10 +66,10 @@ A third change closed a back door the list filters never covered: the four plan
 DETAIL pages are reached by primary key, not by listing, and filtered on
 nothing at all, so an `ORG_ONLY` plan was fully readable by anyone holding its
 id and an archived plan still rendered a page with a live booking button.
-`isPlanViewable()` now gates all four. Consultation and subscription detail
+`isPlanViewable()` now gates all four. Consultation and mentorship detail
 pages were added at the same time, giving all four types parity. The by-id
 plan APIs apply the same rule: the webinar and class GETs through
-`planDetailResponse`, and the consultation and subscription GETs through
+`planDetailResponse`, and the consultation and mentorship GETs through
 `canViewPlanDetail`, so an archived or draft plan answers 404 to everyone but
 its expert, who can still preview it.
 
@@ -168,7 +168,7 @@ When `canHost = true` and the org has ACTIVE experts, the org's name appears as
 a badge on each expert's marketplace card. The explore query resolves the badge
 by joining `OrgMembership(status = ACTIVE, role = EXPERT)` ordered by
 `createdAt ASC` so a multi-org expert surfaces a deterministic primary org. The
-`ConsultantProfile.isIndependent` flag (true when a profile has no active EXPERT
+`ExpertProfile.isIndependent` flag (true when a profile has no active EXPERT
 membership) decides whether the "hosted by &lt;org&gt;" badge renders at all.
 The explore query itself is part of the marketplace surface and lives outside
 the `/api/organizations` tree.

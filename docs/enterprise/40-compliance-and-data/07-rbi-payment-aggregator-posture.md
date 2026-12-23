@@ -33,7 +33,7 @@ regular account. There are **no** Razorpay Route linked accounts, no
 `transfers.create` calls on the Razorpay side, and no split-settlement
 configuration anywhere in `lib/payments/` (the only `transfers.create` in the
 codebase is Stripe Connect, used by a different rail). Disbursements to
-consultants and host organisations run through RazorpayX Payouts
+experts and host organisations run through RazorpayX Payouts
 (`lib/payments/payouts/razorpay-payouts.ts`), which moves money **out of the
 platform's own RazorpayX account** after the fact; nothing about that flow
 holds customer money in trust. Organisation wallet top-ups are pre-payments to
@@ -46,14 +46,14 @@ Under the principal model, Familiarise contracts in its own name on both
 sides: it bills buyers (organisations or consumers) as the supplier of record
 — which is why GST tax invoices issue from the platform, and why
 refund/chargeback liability sits with the platform first — and it purchases
-the consulting services wholesale from its consultants, paying them as its
+the consulting services wholesale from its experts, paying them as its
 own payables through RazorpayX. A principal is not an intermediary: no PA
 authorisation is required, no nodal or escrow account structure applies, and
 the Route eligibility questions never arise because Route is not used.
 
-One deliberate caveat on the tax sentence above: **withholding on consultant
+One deliberate caveat on the tax sentence above: **withholding on expert
 payouts is its own classification question and is NOT settled by
-supplier-of-record status.** The consultant rail applies 194-O semantics by
+supplier-of-record status.** The expert rail applies 194-O semantics by
 default (`TDS_ENGINE` unset reads as `194O` in `resolveDueTds`,
 `lib/payments/payouts/consultant-tds.ts`); `TDS_ENGINE=LEGACY` would restore
 only the old ₹50,000 threshold. Either way the payout path records section
@@ -69,8 +69,8 @@ quarterly filing/reporting mechanics rather than the withholding itself.
 ## The three conditions that keep this true
 
 First, the **terms of service must say the platform acts as principal** for
-both buyer and consultant relationships. If the copy ever drifts to
-"we connect you with independent consultants and pass your payment to them",
+both buyer and expert relationships. If the copy ever drifts to
+"we connect you with independent experts and pass your payment to them",
 the de facto PA analysis flips, and the platform would need either RBI PA
 authorisation (with escrow discipline and net-worth requirements) or
 settlements routed through an authorised PA — most practically by adopting
@@ -82,8 +82,8 @@ in the double-entry ledger as credits to customer accounts against CASH, which
 is consistent; finance should preserve that treatment in statutory books too.
 
 Third, **no product surface may introduce pass-through collection** — any
-feature that lets a buyer pay a consultant directly through us as a conduit
-(supplier-of-record = consultant, platform takes only a fee) reintroduces the
+feature that lets a buyer pay an expert directly through us as a conduit
+(supplier-of-record = expert, platform takes only a fee) reintroduces the
 deemed-PA pattern and should be escalated before build, not after launch.
 
 ## Related obligations that exist regardless of classification

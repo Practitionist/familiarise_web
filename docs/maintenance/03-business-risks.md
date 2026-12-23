@@ -56,7 +56,7 @@
 
 **What happens**:
 
-1. Consultant and consultee are in a Stream.io video call
+1. Expert and learner are in a Stream.io video call
 2. Admin activates OFFLINE mode
 3. Video call continues (Stream infrastructure is external)
 4. User tries to share a document or take notes -> API calls fail
@@ -117,7 +117,7 @@
 | Cancelled valid payments         | INR 500-5,000 per user                       | Re-process payments + customer support (1 hour/case)  |
 | Missed call completion           | INR 0 direct                                 | Manual status update (15 min/case)                    |
 | Schema mismatch on checkout      | INR 500-5,000 per user                       | Manual reconciliation (1-2 hours)                     |
-| Incorrect payouts                | INR 1,000-50,000+ total                      | Manual reversal + consultant communication (4+ hours) |
+| Incorrect payouts                | INR 1,000-50,000+ total                      | Manual reversal + expert communication (4+ hours) |
 
 **Key insight**: Most risks are mitigated by keeping maintenance windows short (<1 hour) and running them during low-traffic periods (e.g., 2-4 AM IST on weekdays).
 

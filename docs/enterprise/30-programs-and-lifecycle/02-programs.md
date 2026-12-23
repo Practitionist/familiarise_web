@@ -61,7 +61,7 @@ The cap on a `LicensedSeatConfig` is denominated in engagements, where one engag
 | 4-hour CONSULTATION  | 1 (price cap polices the duration) | checkout        |
 | WEBINAR (any length) | 1                                  | checkout        |
 | 8-week CLASS         | 8 (one per class day enrolment)    | checkout        |
-| 12-call MENTORSHIP   | 1 per consultant allocation (lazy) | slot allocation |
+| 12-call MENTORSHIP   | 1 per expert allocation (lazy) | slot allocation |
 
 The term **engagement** was picked to avoid collision with BetterAuth
 `Session` and Stream's `Meeting` (which is a video-call record,
@@ -87,7 +87,7 @@ flowchart TD
 
 The counter increment + ledger twin are written atomically in one transaction; see [concurrency & idempotency](01-concurrency-and-idempotency.md). `CREDIT_POOL` programs apply the same shape with the cap in paise — the meter is `consumedPaise` against `creditBudgetPaise`. The pre-checkout preview (`lib/payments/billing/overage-preview.ts`, route `GET /api/organizations/[orgId]/checkout/overage-preview`) is **advisory only** — it reuses the same `computeOverageForBooking` mapper over the assignment's _current_ usage so preview and the checkout recorder can't drift, then the authoritative `OverageEvent` is persisted at checkout. The `base`/`surcharge` split lives on the `OverageEvent` (`marginalPaise == basePaise + surchargePaise + GST on the surcharge`); the CHARGE_MEMBER timeout wall (14 days → `FAILED`) is the [timeout cron](01-concurrency-and-idempotency.md).
 
-> **MENTORSHIP lazy debit.** MENTORSHIP engagements debit at slot-allocation time (`recordSubscriptionAllocationCap` in `lib/booking/allocation/commit/subscription-cap.ts`). A `CREDIT_POOL` subscription meters each allocation batch per session: sessions × one session's share of the plan payment (₹12,000 for 12 sessions meters ₹1,000 a session), so the per-engagement price cap and the pool budget see one session at a time. When a batch crosses the cap, `settleSubscriptionAllocationOverage` in the same file settles it through `recordOverageAtCheckout`, the same path checkout uses, so that batch gets its own `OverageEvent` (keyed by its `UsageLedgerEntry` id) and its own side-payment or accrual leg.
+> **MENTORSHIP lazy debit.** MENTORSHIP engagements debit at slot-allocation time (`recordMentorshipAllocationCap` in `lib/booking/allocation/commit/subscription-cap.ts`). A `CREDIT_POOL` mentorship meters each allocation batch per session: sessions × one session's share of the plan payment (₹12,000 for 12 sessions meters ₹1,000 a session), so the per-engagement price cap and the pool budget see one session at a time. When a batch crosses the cap, `settleMentorshipAllocationOverage` in the same file settles it through `recordOverageAtCheckout`, the same path checkout uses, so that batch gets its own `OverageEvent` (keyed by its `UsageLedgerEntry` id) and its own side-payment or accrual leg.
 
 ### The `OverageEvent` charge-status machine
 
@@ -405,7 +405,7 @@ transitioned to `REVERSED` only on that final exhaustion, and only while
 still uncollected (an already-`CHARGED` overage needs a real refund /
 credit note, not a silent status flip).
 
-A ratio refund of a `CREDIT_POOL` subscription's plan payment reverses
+A ratio refund of a `CREDIT_POOL` mentorship's plan payment reverses
 refund ÷ plan of the credit metered so far, and later allocations join the
 same sale (owner decision D32).
 

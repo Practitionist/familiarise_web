@@ -9,8 +9,8 @@
 > The prefetching that actually ships today:
 >
 > - **Personal dashboards:** layout-level idle `router.prefetch` of `/home`
->   (+ `/appointments` for consultants) via `schedulePrefetch`
->   (`consultee/[consulteeId]/layout.tsx`, `consultant/[consultantId]/layout.tsx`).
+>   (+ `/appointments` for experts) via `schedulePrefetch`
+>   (`learner/[learnerId]/layout.tsx`, `expert/[expertId]/layout.tsx`).
 > - **Admin/staff:** `prefetchPaths` on `OperatorDashboardShell`
 >   (`AdminShell`, `StaffShell`) → `usePrefetchNavPaths`.
 > - **Org / org-workspace:** `usePrefetchNavPaths` in their shells
@@ -23,7 +23,7 @@
 
 ## Overview
 
-This document outlines the enhanced prefetching strategy implemented for both consultant and consultee dashboards, providing lightning-fast navigation and improved user experience.
+This document outlines the enhanced prefetching strategy implemented for both expert and learner dashboards, providing lightning-fast navigation and improved user experience.
 
 ## Architecture Overview
 
@@ -31,15 +31,15 @@ This document outlines the enhanced prefetching strategy implemented for both co
 
 ```
 hooks/
-├── useConsultantPrefetchDashboard.ts   # Consultant-specific prefetching
-└── useConsulteePrefetchDashboard.ts   # Consultee-specific prefetching
+├── useExpertPrefetchDashboard.ts   # Expert-specific prefetching
+└── useLearnerPrefetchDashboard.ts   # Learner-specific prefetching
 
 app/dashboard/
-├── consultant/[consultantId]/
-│   ├── layout.tsx                     # Uses consultant prefetching
+├── expert/[expertId]/
+│   ├── layout.tsx                     # Uses expert prefetching
 │   └── page.tsx                       # Redirect with loading state
-└── consultee/[consulteeId]/
-    ├── layout.tsx                     # Uses consultee prefetching
+└── learner/[learnerId]/
+    ├── layout.tsx                     # Uses learner prefetching
     └── page.tsx                       # Redirect with loading state
 ```
 
@@ -60,26 +60,26 @@ app/dashboard/
 ### 3. **Priority-Based Prefetching Strategy**
 
 ```typescript
-// Consultant Dashboard Priorities
-Priority 1 (0ms): Dashboard data, appointments, consultant details, help/FAQ
+// Expert Dashboard Priorities
+Priority 1 (0ms): Dashboard data, appointments, expert details, help/FAQ
 Priority 2 (500ms): Requests, planner
 
-// Consultee Dashboard Priorities
-Priority 1 (0ms): Events data, consultee profile
+// Learner Dashboard Priorities
+Priority 1 (0ms): Events data, learner profile
 Priority 2 (500ms): Feedback, support tickets, messages, settings
 ```
 
-## Consultant Dashboard Implementation
+## Expert Dashboard Implementation
 
 ### Data Structure
 
-The consultant dashboard prefetches:
+The expert dashboard prefetches:
 
-- **Dashboard Overview**: `/api/dashboard/consultant/{id}`
+- **Dashboard Overview**: `/api/dashboard/expert/{id}`
 - **Appointments**: `/api/scheduling/appointments?expertProfileId={id}`
-- **Consultant Details**: `/api/user/consultants/{id}`
-- **Requests**: `/api/bookings/*` (self-fetched by the tab; the `/api/dashboard/consultant/{id}/requests` endpoint was deleted)
-- **Planner**: `/api/dashboard/consultant/{id}/planner`
+- **Expert Details**: `/api/user/experts/{id}`
+- **Requests**: `/api/bookings/*` (self-fetched by the tab; the `/api/dashboard/expert/{id}/requests` endpoint was deleted)
+- **Planner**: `/api/dashboard/expert/{id}/planner`
 - **Help/FAQ**: Static import from questions file
 
 ### Navigation Items
@@ -99,33 +99,33 @@ const NAV_ITEMS = [
 ### Usage Example
 
 ```typescript
-// In consultant layout
-import { usePrefetchDashboard } from "@/hooks/useConsultantPrefetchDashboard";
+// In expert layout
+import { usePrefetchDashboard } from "@/hooks/useExpertPrefetchDashboard";
 
-const { prefetchAllConsultantData, prefetchOnTabHover } = usePrefetchDashboard({
-  consultantId,
+const { prefetchAllExpertData, prefetchOnTabHover } = usePrefetchDashboard({
+  expertId,
 });
 
 // Auto-prefetch on mount
 useEffect(() => {
-  if (consultantId) {
-    prefetchAllConsultantData();
+  if (expertId) {
+    prefetchAllExpertData();
   }
-}, [consultantId, prefetchAllConsultantData]);
+}, [expertId, prefetchAllExpertData]);
 ```
 
-## Consultee Dashboard Implementation
+## Learner Dashboard Implementation
 
 ### Data Structure
 
-The consultee dashboard prefetches:
+The learner dashboard prefetches:
 
-- **Events Data**: `/api/dashboard/consultee/{id}/events`
-- **Consultee Profile**: `/api/user/consultees/{id}`
+- **Events Data**: `/api/dashboard/learner/{id}/events`
+- **Learner Profile**: `/api/user/learners/{id}`
 - **User Details**: `/api/user/{userId}`
 - **Feedback**: `/api/user/feedbacks`
 - **Support Tickets**: `/api/user/support-tickets`
-- **Messages**: `/api/dashboard/consultee/{id}/messages` (with 404 fallback)
+- **Messages**: `/api/dashboard/learner/{id}/messages` (with 404 fallback)
 - **Settings**: Same as profile data
 
 ### Navigation Items
@@ -145,24 +145,24 @@ const NAV_ITEMS = [
 ### Usage Example
 
 ```typescript
-// In consultee layout
-import { useConsulteePrefetchDashboard } from "@/hooks/useConsulteePrefetchDashboard";
+// In learner layout
+import { useLearnerPrefetchDashboard } from "@/hooks/useLearnerPrefetchDashboard";
 
-const { prefetchAllConsulteeData, prefetchUserData, prefetchOnTabHover } =
-  useConsulteePrefetchDashboard({ consulteeId });
+const { prefetchAllLearnerData, prefetchUserData, prefetchOnTabHover } =
+  useLearnerPrefetchDashboard({ learnerId });
 
 // Auto-prefetch on mount
 useEffect(() => {
-  if (consulteeId) {
-    prefetchAllConsulteeData();
+  if (learnerId) {
+    prefetchAllLearnerData();
     prefetchUserData(userId);
   }
-}, [consulteeId, userId, prefetchAllConsulteeData, prefetchUserData]);
+}, [learnerId, userId, prefetchAllLearnerData, prefetchUserData]);
 ```
 
 ## Smart Hover Prefetching
 
-### Consultant Hover Logic
+### Expert Hover Logic
 
 ```typescript
 switch (tabType) {
@@ -183,7 +183,7 @@ switch (tabType) {
 }
 ```
 
-### Consultee Hover Logic
+### Learner Hover Logic
 
 ```typescript
 switch (tabType) {
@@ -216,9 +216,9 @@ switch (tabType) {
 ```typescript
 // Critical routes are prefetched on component mount
 const criticalRoutes = [
-  `/dashboard/consultant/${consultantId}/home`,
-  `/dashboard/consultant/${consultantId}/appointments`,
-  `/dashboard/consultant/${consultantId}/chats`,
+  `/dashboard/expert/${expertId}/home`,
+  `/dashboard/expert/${expertId}/appointments`,
+  `/dashboard/expert/${expertId}/chats`,
 ];
 
 criticalRoutes.forEach((route) => {
@@ -231,7 +231,7 @@ criticalRoutes.forEach((route) => {
 ```typescript
 const handleNavHover = (path: string) => {
   // Prefetch the route
-  router.prefetch(`/dashboard/consultant/${consultantId}/${path}`);
+  router.prefetch(`/dashboard/expert/${expertId}/${path}`);
 
   // Prefetch data for the tab
   prefetchOnTabHover(path);
@@ -246,7 +246,7 @@ Prevents excessive prefetching on rapid hover events:
 
 ```typescript
 const throttledPrefetch = (fn: () => void) => {
-  const key = `hover-${tabType}-${consulteeId}`;
+  const key = `hover-${tabType}-${learnerId}`;
   if (prefetchedRef.current.has(key)) return;
 
   prefetchedRef.current.add(key);
@@ -312,11 +312,11 @@ useEffect(() => {
 ### Example Structure
 
 ```typescript
-const createConsultantQueries = (consultantId: string) => ({
+const createExpertQueries = (expertId: string) => ({
   dashboard: {
-    queryKey: ["consultant-dashboard", consultantId],
+    queryKey: ["consultant-dashboard", expertId],
     queryFn: async () => {
-      const response = await fetch(`/api/dashboard/consultant/${consultantId}`);
+      const response = await fetch(`/api/dashboard/expert/${expertId}`);
       if (!response.ok)
         throw new Error(`Dashboard fetch failed: ${response.statusText}`);
       const data = await response.json();
@@ -361,7 +361,7 @@ Handle missing endpoints gracefully:
 // Messages API might not exist yet
 queryFn: async () => {
   const response = await fetch(
-    `/api/dashboard/consultee/${consulteeId}/messages`,
+    `/api/dashboard/learner/${learnerId}/messages`,
   );
   if (!response.ok) {
     if (response.status === 404) return []; // Fallback for missing API
@@ -379,7 +379,7 @@ Both dashboards have improved loading states:
 
 ```typescript
 // Page-level loading during redirects
-if (isRedirecting || !consulteeId) {
+if (isRedirecting || !learnerId) {
   return (
     <div className="bg-slate-50 min-h-screen flex flex-col">
       {/* Skeleton nav matching actual layout */}
@@ -410,13 +410,13 @@ if (isLoading) {
 
 ## Expected Performance Impact
 
-### Consultant Dashboard
+### Expert Dashboard
 
 - **60-80% faster** navigation between home, appointments, planner
 - **Instant loading** of frequently accessed tabs
 - **Reduced API calls** through intelligent caching
 
-### Consultee Dashboard
+### Learner Dashboard
 
 - **70-85% faster** navigation between events-related tabs
 - **Immediate feedback** display when hovering over feedback tab
@@ -445,7 +445,7 @@ if (isLoading) {
 ```typescript
 // Measure prefetch effectiveness
 performance.mark("prefetch-start");
-await prefetchAllConsultantData();
+await prefetchAllExpertData();
 performance.mark("prefetch-end");
 performance.measure("prefetch-duration", "prefetch-start", "prefetch-end");
 ```
@@ -457,7 +457,7 @@ performance.measure("prefetch-duration", "prefetch-start", "prefetch-end");
 ```typescript
 // Future: Server Components with prefetched data
 export async function generateStaticParams() {
-  // Pre-generate common consultant/consultee IDs
+  // Pre-generate common expert/learner IDs
 }
 ```
 
@@ -489,8 +489,8 @@ Track prefetch effectiveness and user navigation patterns to further optimize th
 
 ## Migration Checklist
 
-- ✅ **Consultant dashboard** - Converted to React Query + new prefetching
-- ✅ **Consultee dashboard** - Converted to React Query + new prefetching
+- ✅ **Expert dashboard** - Converted to React Query + new prefetching
+- ✅ **Learner dashboard** - Converted to React Query + new prefetching
 - ✅ **Role-specific hooks** - Separated concerns for better maintainability
 - ✅ **Enhanced loading states** - Better skeleton UIs and loading feedback
 - ✅ **Route + data prefetching** - Hybrid approach for complete optimization

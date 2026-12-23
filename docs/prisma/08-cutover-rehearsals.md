@@ -345,7 +345,7 @@ role both defaulting to `Asia/Kolkata`.
 | The `createdAt` of seeded rows, read through Prisma                                                 | `02:41`                               | `08:11`: five and a half hours late, because the adapter relabels every offset as `+00:00` |
 
 The answers that do **not** differ: `readPendingAges`, `readJobRunMetrics`,
-`getConsultantMonthlyEarnings`, `getOrgAnalytics` and the `demand` view all return
+`getExpertMonthlyEarnings`, `getOrgAnalytics` and the `demand` view all return
 identical results in both sessions. They are the readers rewritten to compare epoch
 seconds (`lib/db/sql-instants.ts`).
 

@@ -242,7 +242,7 @@ Each section also lists:
 
 - **Schema:** `OrgMembership.role` (7-role ladder: OWNER → MAINTAINER → BILLING_ADMIN → MANAGER → EXPERT → SUPPORT → LEARNER). `OrgRole` enum.
 - **Code paths:** [`lib/auth-helpers.ts:requireOrgAccess`](../../../lib/auth-helpers.ts) with a key from the permission matrix in [`lib/auth/org-permissions.ts`](../../../lib/auth/org-permissions.ts). Role-transition reconciliation in [`lib/api/organizations/membership-transitions.ts`](../../../lib/api/organizations/membership-transitions.ts).
-- **Why:** Role rank decides not just permission but profile reconciliation — LEARNER lazy-creates `LearnerProfile`, EXPERT lazy-creates `ConsultantProfile`. The bridge ensures consultant earnings and consultee bookings work the moment a role flip commits.
+- **Why:** Role rank decides not just permission but profile reconciliation — LEARNER lazy-creates `LearnerProfile`, EXPERT lazy-creates `ExpertProfile`. The bridge ensures expert earnings and learner bookings work the moment a role flip commits.
 - **Future work:** none open.
 
 ### C.2 Invitations — ✅ Wired (incl. `member.added` outbound webhook)
@@ -250,12 +250,12 @@ Each section also lists:
 - **Schema:** BetterAuth `Invitation` table bridged to `OrgMembership` at accept time. `OrgDomainClaim` (`@@unique([organizationId, domain])` + partial unique index on `domain WHERE verifiedAt IS NOT NULL`) for SSO auto-join.
 - **Code paths:** [`app/api/organizations/[orgId]/invitations/route.ts`](../../../app/api/organizations/[orgId]/invitations/route.ts) and [`app/api/organizations/invitations/accept/route.ts`](../../../app/api/organizations/invitations/accept/route.ts). `HostInvitableMemberRoleSchema` extends the standard list with EXPERT when the org is `canHost=true` (`#729`). Accepting an invitation completes inline onboarding (`#1867`), re-verifies capability against the invited role (`#1726`), and fires the **`member.added`** outbound webhook (`enqueueOutboundWebhookEvent`).
 - **Org dashboard surface:** `/members?tab=invitations`
-- **Why:** Self-service add of EXPERT is gated to canHost orgs at the schema and accept level so a sponsor-only org cannot accidentally onboard a consultant, and `member.added` keeps downstream customer directories in sync.
+- **Why:** Self-service add of EXPERT is gated to canHost orgs at the schema and accept level so a sponsor-only org cannot accidentally onboard an expert, and `member.added` keeps downstream customer directories in sync.
 - **Future work:** none open.
 
 ### C.3 OrgWorkspace (cross-org operator) — ✅ Wired
 
-- **Schema:** `OrgWorkspaceProfile` (1:1 with `User`, mirrors `ConsultantProfile`/`StaffProfile`). Preference columns: `defaultLandingOrganizationId`, `locale` (stored, not read yet) and the unread `notificationRoutingMode`. Workspace white-label branding (a banner, a custom domain, hiding platform branding) is not modelled; per-org branding lives on `OrgBrandingProfile`.
+- **Schema:** `OrgWorkspaceProfile` (1:1 with `User`, mirrors `ExpertProfile`/`StaffProfile`). Preference columns: `defaultLandingOrganizationId`, `locale` (stored, not read yet) and the unread `notificationRoutingMode`. Workspace white-label branding (a banner, a custom domain, hiding platform branding) is not modelled; per-org branding lives on `OrgBrandingProfile`.
 - **Code paths:** [`app/dashboard/org-workspace/`](../../../app/dashboard/org-workspace) — 6 pages.
 - **Why:** A single human can operate multiple orgs (consultancy with several clients). The workspace profile lets the session carry the operator's preferences across the orgs they have access to, without polluting `OrgMembership` (which is per-org).
 - **Future work:** none open.
@@ -325,7 +325,7 @@ Each section also lists:
 ### E.2 Stream DM (direct message) channels — 🔴 Skipped
 
 - **Code paths:** [`actions/stream/chat/channel.action.ts:createDirectMessageChannel`](../../../actions/stream/chat/channel.action.ts).
-- **Why:** DMs are private 1:1 communication. Tagging them with org context creates a surveillance surface (org admins could query "DMs my members had with consultants"). Org-tagged consultation channels already cover the legitimate audit need.
+- **Why:** DMs are private 1:1 communication. Tagging them with org context creates a surveillance surface (org admins could query "DMs my members had with experts"). Org-tagged consultation channels already cover the legitimate audit need.
 - **Future work:** none. Reopen only if a customer with a documented compliance requirement asks.
 
 ### E.3 Stream video / Meeting — ✅ Wired (C.4)
@@ -345,7 +345,7 @@ See A.4. Recording retention runs daily in [`lib/stream/recording-retention.ts`]
 
 ### F.2 TDS — ✅ Wired (Section default + reversal)
 
-- **Schema:** TDS columns on `OrganizationPayout` / `ConsultantPayout` (`tdsSectionApplied`, `tdsAmountPaise`, `mustPayByAt`, `form15caPartCRef`, etc.); `TDSRecord` for Form 26Q (now also carrying signed `isReversal` rows for refund reversals); the richer `TdsAdjustment` consolidation model is still schema-only (#778 §D).
+- **Schema:** TDS columns on `OrganizationPayout` / `ExpertPayout` (`tdsSectionApplied`, `tdsAmountPaise`, `mustPayByAt`, `form15caPartCRef`, etc.); `TDSRecord` for Form 26Q (now also carrying signed `isReversal` rows for refund reversals); the richer `TdsAdjustment` consolidation model is still schema-only (#778 §D).
 - **Code paths:** [`lib/compliance/tds.ts`](../../../lib/compliance/tds.ts) — `computeTdsForPayout` (pure; `DEFAULT_SECTION = "194O"`); refund reversals go through `recordTdsReversal` in [`lib/payments/tax/tds-service.ts`](../../../lib/payments/tax/tds-service.ts), which writes the negative `TDSRecord` (capped, filed-aware FY/quarter, #813).
 - **Why:** Section selection (194J vs 194O vs 194C) currently defaults to 194O, and full derivation including expert-status checks is `#713`; refund reversals write a negative line for the next quarter's revised return, and the admin TDS surface is gated by `ENABLE_TDS_ADMIN_VIEW`. The withholding _rates_ are current under the Income-tax Act 2025 (in force 1 April 2026, which consolidated the 194-series and §195 into a single **Section 393**), so the `194O`/`194J`/`194C` labels remain correct as internal classification keys. What changes is the filing boundary: a deduction dated on or after 1 April 2026 must be filed citing the §393 payment code (Form 140 / 144, formerly 26Q / 27Q), not the legacy section string, and the no-PAN 5% rate now derives from §397(2) rather than a 194-O-internal carve-out. Authoritative: [docs/finance/60-tax/03-tds-rules-and-returns.md](../../finance/60-tax/03-tds-rules-and-returns.md).
 - **Future work:** Section selection logic (`#713`); FVU export for `TdsAdjustment` (#778 §F deferred); Form 140 (formerly 26Q) quarterly filing (parked).

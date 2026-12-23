@@ -163,33 +163,33 @@ At 100K rows, each count takes 100-500ms. The Metrics page becomes unusable (2-6
 
 ---
 
-### B2-2: Heavy Nested Includes on Consultant Listings (MEDIUM-HIGH)
+### B2-2: Heavy Nested Includes on Expert Listings (MEDIUM-HIGH)
 
 **Files**:
 
-- `lib/data/explore-experts.ts` (lines 13-39) — `consultantListInclude` object
-- `app/api/user/consultants/route.ts` (line 192) — uses the include
+- `lib/data/explore-experts.ts` (lines 13-39) — `expertListInclude` object
+- `app/api/user/experts/route.ts` (line 192) — uses the include
 
-**Problem**: Every consultant list query fetches per consultant:
+**Problem**: Every expert list query fetches per expert:
 
 - User profile (1 query)
 - Domain + SubDomains (2 queries)
 - Tags (1 query)
 - 10 reviews (1 query, `take: 10`)
-- 5 subscription plans (1 query, `take: 5`)
+- 5 mentorship plans (1 query, `take: 5`)
 
-For a page of 10 consultants = ~60 queries. The `include` pattern causes N+1 at the ORM level.
+For a page of 10 experts = ~60 queries. The `include` pattern causes N+1 at the ORM level.
 
 **Approaches**:
 
 | Approach                                     | Effort  | Impact                                            | Selected?          |
 | -------------------------------------------- | ------- | ------------------------------------------------- | ------------------ |
 | **A: Use `select` instead of `include`**     | 2 hours | Fetch only needed fields, reduce payload 60-70%   | **Yes (now)**      |
-| B: Lazy-load reviews/plans via separate API  | 3 hours | Consultant list loads fast, details load on click | Yes (consider)     |
-| C: Denormalize rating into ConsultantProfile | 1 hour  | Eliminate review queries entirely for list view   | Yes (high impact)  |
-| D: Full-text search via Supabase pg_trgm     | 4 hours | Replace Prisma queries with optimized search      | At 50K consultants |
+| B: Lazy-load reviews/plans via separate API  | 3 hours | Expert list loads fast, details load on click | Yes (consider)     |
+| C: Denormalize rating into ExpertProfile | 1 hour  | Eliminate review queries entirely for list view   | Yes (high impact)  |
+| D: Full-text search via Supabase pg_trgm     | 4 hours | Replace Prisma queries with optimized search      | At 50K experts |
 
-**Quick win**: Add `@@avg_rating Float?` to `ConsultantProfile` model, update on each new review. Eliminates loading 10 reviews per consultant just to compute average.
+**Quick win**: Add `@@avg_rating Float?` to `ExpertProfile` model, update on each new review. Eliminates loading 10 reviews per expert just to compute average.
 
 ---
 
@@ -197,17 +197,17 @@ For a page of 10 consultants = ~60 queries. The `include` pattern causes N+1 at 
 
 **File**: `scripts/payouts/create-payout-batch.ts` (lines 97-205)
 
-**Problem**: Loop with 3-4 sequential DB calls per consultant:
+**Problem**: Loop with 3-4 sequential DB calls per expert:
 
 ```typescript
-for (const consultant of eligibleConsultants) {
+for (const expert of eligibleExperts) {
   const account = await prisma.payoutAccount.findFirst(...)  // DB call 1
   const profile = await prisma.expertProfile.findUnique(...) // DB call 2
   await prisma.$transaction(...)  // DB call 3
 }
 ```
 
-At 100 consultants = 300+ sequential DB round trips (~3-5 seconds). At 1,000 consultants = timeout.
+At 100 experts = 300+ sequential DB round trips (~3-5 seconds). At 1,000 experts = timeout.
 
 **Approaches**:
 
@@ -215,7 +215,7 @@ At 100 consultants = 300+ sequential DB round trips (~3-5 seconds). At 1,000 con
 | ---------------------------------------------------- | ------- | -------------------------------------------- | ------------------- |
 | **A: Batch-fetch accounts and profiles before loop** | 2 hours | Reduce to ~3 DB calls total + N transactions | **Yes (now)**       |
 | B: Use `createMany` with a single transaction        | 3 hours | Single DB call for all payouts               | More complex        |
-| C: Move to background job with chunking              | 4 hours | Process 50 at a time with delay              | At 500+ consultants |
+| C: Move to background job with chunking              | 4 hours | Process 50 at a time with delay              | At 500+ experts |
 
 ---
 
@@ -224,7 +224,7 @@ At 100 consultants = 300+ sequential DB round trips (~3-5 seconds). At 1,000 con
 **Files**:
 
 - `app/api/stream/search-consultees/route.ts` (lines 51-176) — loads ALL consultations, subscriptions, webinars, classes with nested includes, **no pagination**
-- `app/api/collaborators/[consultantProfileId]/availability/route.ts` — three unbounded queries (route deleted in #1580 C-P1-8; nothing fetched it)
+- `app/api/collaborators/[expertProfileId]/availability/route.ts` — three unbounded queries (route deleted in #1580 C-P1-8; nothing fetched it)
 
 **Fix**: Add `take: 100` to all `findMany()` calls. Add cursor-based pagination for endpoints returning lists.
 
@@ -694,7 +694,7 @@ Based on the codebase audit, these columns are frequently queried/filtered but l
 @@index([role])
 @@index([createdAt])
 
-// ConsultantProfile model
+// ExpertProfile model
 @@index([isActive])
 @@index([isVerified, isActive])
 
@@ -722,7 +722,7 @@ npx prisma migrate deploy
 | Query                                                         | Before (10K rows) | After (with index) |
 | ------------------------------------------------------------- | ----------------- | ------------------ |
 | `payment.count({ where: { status } })`                        | ~50ms             | ~2ms               |
-| `consultation.findMany({ where: { status, consultantId } })`  | ~30ms             | ~3ms               |
+| `consultation.findMany({ where: { status, expertId } })`  | ~30ms             | ~3ms               |
 | `webhookEvent.findMany({ where: { createdAt < threshold } })` | ~100ms            | ~5ms               |
 | `user.count({ where: { createdAt > date } })`                 | ~40ms             | ~2ms               |
 
@@ -765,7 +765,7 @@ npx prisma migrate deploy
 
 **Code changes needed**:
 
-- [ ] Implement Redis caching for consultant listings (5-min TTL)
+- [ ] Implement Redis caching for expert listings (5-min TTL)
 - [ ] Cache count() results for admin dashboards
 - [ ] Batch payout processing (B2-3)
 - [x] Critical crons moved from GitHub Actions to the Netlify ticker (Vercel Cron is the later clock)
@@ -789,8 +789,8 @@ npx prisma migrate deploy
 **Code changes needed**:
 
 - [ ] Read/write splitting with Prisma (read replica for GET, primary for writes)
-- [ ] Full Redis caching layer (consultant profiles, availability, plan details)
-- [ ] CDN caching strategy (cache consultant pages at edge)
+- [ ] Full Redis caching layer (expert profiles, availability, plan details)
+- [ ] CDN caching strategy (cache expert pages at edge)
 - [ ] Database table partitioning for WebhookEvent, Payment tables
 - [ ] Consider moving from Prisma to Drizzle for 700ms cold start improvement
 - [ ] Implement Inngest for complex background workflows
@@ -876,7 +876,7 @@ npx prisma migrate deploy
 | 10  | Stream token caching           | 30 min  | Reduce crypto overhead     |
 | 11  | Maintenance state caching      | 30 min  | Reduce Redis calls         |
 | 12  | Stagger cron schedules         | 30 min  | Prevent connection storms  |
-| 13  | Denormalize avg rating         | 2 hours | Faster consultant listings |
+| 13  | Denormalize avg rating         | 2 hours | Faster expert listings |
 
 ### At 10K Users
 
@@ -896,7 +896,7 @@ npx prisma migrate deploy
 | 20  | Table partitioning (WebhookEvent, Payment) | 4 hours | Prevent table bloat slowdown |
 | 21  | Evaluate Prisma → Drizzle migration        | 1 week  | 700ms cold start improvement |
 | 22  | Self-host Novu                             | 1 day   | Eliminate $250/month         |
-| 23  | Edge caching for consultant pages          | 1 day   | Sub-100ms page loads         |
+| 23  | Edge caching for expert pages          | 1 day   | Sub-100ms page loads         |
 
 ---
 

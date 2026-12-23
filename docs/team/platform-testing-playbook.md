@@ -22,7 +22,7 @@
 
 ## What Is Familiarise?
 
-Familiarise is an **expert consultation marketplace** — think of it as "Shopify for Knowledge Businesses." It connects professionals (consultants) who have expertise with people (consultees) who need that expertise, through live video sessions, recurring mentorship, group webinars, and multi-week courses.
+Familiarise is an **expert consultation marketplace** — think of it as "Shopify for Knowledge Businesses." It connects professionals (experts) who have expertise with people (learners) who need that expertise, through live video sessions, recurring mentorship, group webinars, and multi-week courses.
 
 Unlike competitors that just provide a booking link + Zoom, Familiarise has **built-in HD video calls, real-time chat, session recording, document review, automatic scheduling, and Indian payment processing (UPI via Razorpay)** — all in one platform.
 
@@ -79,19 +79,19 @@ graph TB
     subgraph "Role Hierarchy"
         ADMIN["ADMIN<br/>Full platform control<br/>Configuration, maintenance,<br/>tax management"]
         STAFF["STAFF<br/>Day-to-day operations<br/>Payments, moderation,<br/>support, payouts"]
-        CONSULTANT["CONSULTANT<br/>Service provider<br/>Creates services, manages<br/>appointments, earns money"]
+        EXPERT["EXPERT<br/>Service provider<br/>Creates services, manages<br/>appointments, earns money"]
         LEARNER["LEARNER<br/>Service consumer<br/>Books sessions, attends<br/>calls, leaves reviews"]
     end
 
     ADMIN --> STAFF
-    STAFF --> CONSULTANT
+    STAFF --> EXPERT
     STAFF --> LEARNER
 ```
 
 | Role           | Who They Are                       | What They Can Do                                                                 |
 | -------------- | ---------------------------------- | -------------------------------------------------------------------------------- |
-| **Consultee**  | A client/learner seeking expertise | Browse experts, book sessions, join video calls, leave reviews, manage referrals |
-| **Consultant** | A professional offering expertise  | Create services, set availability, conduct sessions, earn money, manage payouts  |
+| **Learner**  | A client/learner seeking expertise | Browse experts, book sessions, join video calls, leave reviews, manage referrals |
+| **Expert** | A professional offering expertise  | Create services, set availability, conduct sessions, earn money, manage payouts  |
 | **Staff**      | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets                  |
 | **Admin**      | Platform owner/super admin         | Everything staff can do + configuration, maintenance mode, tax, system jobs      |
 
@@ -100,19 +100,19 @@ graph TB
 ```mermaid
 graph LR
     subgraph "Service Types"
-        C["1:1 Consultation<br/>Single session<br/>One consultant + one consultee<br/>30-120 minutes"]
-        S["Subscription<br/>Recurring monthly<br/>N calls per week<br/>MRR for consultants"]
+        C["1:1 Consultation<br/>Single session<br/>One expert + one learner<br/>30-120 minutes"]
+        S["Subscription<br/>Recurring monthly<br/>N calls per week<br/>MRR for experts"]
         W["Webinar<br/>One-to-many broadcast<br/>Up to 100+ participants<br/>Single event"]
         CL["Class<br/>Multi-week cohort<br/>Structured curriculum<br/>4-16 week programs"]
     end
 ```
 
-| Feature              | Consultation               | Subscription          | Webinar                    | Class                     |
+| Feature              | Consultation               | Mentorship          | Webinar                    | Class                     |
 | -------------------- | -------------------------- | --------------------- | -------------------------- | ------------------------- |
 | **Format**           | 1-on-1                     | 1-on-1 recurring      | 1-to-many                  | Group, multi-session      |
 | **Duration**         | Single session             | Monthly (1-12 months) | Single event               | 4-16 weeks                |
-| **Participants**     | 2 (consultant + consultee) | 2                     | Up to 100+                 | Up to N (configurable)    |
-| **Pricing**          | Per session                | Monthly subscription  | Per attendee               | Per enrollment            |
+| **Participants**     | 2 (expert + learner) | 2                     | Up to 100+                 | Up to N (configurable)    |
+| **Pricing**          | Per session                | Monthly mentorship  | Per attendee               | Per enrollment            |
 | **Trial**            | No                         | Yes (30 or 60 min)    | No                         | No                        |
 | **Collaborators**    | No                         | No                    | Yes (co-hosts, moderators) | Yes (co-instructors, TAs) |
 | **Recording**        | Optional                   | Optional              | Optional                   | Optional                  |
@@ -176,12 +176,12 @@ graph LR
 
 You'll need accounts for each role to test features:
 
-1. **Consultee account:** Sign up normally at `/auth/signup` and select "I'm looking for expert help"
-2. **Consultant account:** Sign up at `/auth/signup` and select "I'm an expert" — you'll go through the onboarding flow
+1. **Learner account:** Sign up normally at `/auth/signup` and select "I'm looking for expert help"
+2. **Expert account:** Sign up at `/auth/signup` and select "I'm an expert" — you'll go through the onboarding flow
 3. **Staff account:** Ask the team lead to create one for you, or update the `role` field in the database
 4. **Admin account:** Same as staff — must be manually set in the database
 
-**Tip:** Use different email addresses for each role. A pattern like `yourname+consultee@gmail.com`, `yourname+consultant@gmail.com` etc. works great (Gmail ignores the `+` part).
+**Tip:** Use different email addresses for each role. A pattern like `yourname+learner@gmail.com`, `yourname+expert@gmail.com` etc. works great (Gmail ignores the `+` part).
 
 ---
 
@@ -203,7 +203,7 @@ You'll need accounts for each role to test features:
 2. Enter email, password, and name
 3. Click "Sign Up"
 4. On `/auth/verify-email`, type the 6-digit code from the email (there is no link to click)
-5. You are signed in and sent to `/form/onboarding`, where you choose Consultee, Consultant or Organization
+5. You are signed in and sent to `/form/onboarding`, where you choose Learner, Expert or Organization
 6. An invited user, or one who joined through SSO, goes to `/onboarding/gate` (date of birth, 18+, and consent) instead of the wizard
 
 **What to look for:** Successful account creation, the code accepted, correct role assignment after onboarding, proper redirect.
@@ -232,24 +232,24 @@ You'll need accounts for each role to test features:
 4. Click the link, enter new password
 5. Try logging in with the new password
 
-### Consultant Onboarding
+### Expert Onboarding
 
-**What:** Multi-step form that new consultants must complete before they can list services.
+**What:** Multi-step form that new experts must complete before they can list services.
 
 **Where:** `/form/onboarding`
 
-**Who:** New consultants only
+**Who:** New experts only
 
 ```mermaid
 graph TD
-    A[Sign Up as Consultant] --> B[Step 1: Basic Info<br/>Name, phone, timezone]
+    A[Sign Up as Expert] --> B[Step 1: Basic Info<br/>Name, phone, timezone]
     B --> C[Step 2: Professional Background<br/>Headline, bio, experience years]
     C --> D[Step 3: Expertise<br/>Domain, subdomain, tags]
     D --> E[Step 4: Work Experience<br/>Past roles, companies]
     E --> F[Step 5: Education<br/>Degrees, institutions]
     F --> G[Step 6: Certifications<br/>Professional certs]
     G --> H[Step 7: Availability Setup<br/>Weekly slots or custom]
-    H --> I[Step 8: Create First Service<br/>Consultation, subscription, etc.]
+    H --> I[Step 8: Create First Service<br/>Consultation, mentorship, etc.]
     I --> J[Step 9: Payout Setup<br/>Bank account, UPI, Stripe]
     J --> K[Step 10: Tax Info<br/>PAN, GSTIN for India]
     K --> L[Profile Complete!<br/>Redirect to Dashboard]
@@ -257,43 +257,43 @@ graph TD
 
 **How to test:**
 
-1. Sign up as a consultant
+1. Sign up as an expert
 2. Walk through each step — try both filling everything and skipping optional fields
 3. After completion, check that:
    - Your profile appears at `/explore/experts`
-   - Your dashboard loads at `/dashboard/consultant/[id]/home`
+   - Your dashboard loads at `/dashboard/expert/[id]/home`
    - Your availability shows correctly
 
 ---
 
-## 3.2 Consultant Features
+## 3.2 Expert Features
 
 ### Profile Management
 
-**What:** Consultants manage their public-facing profile that consultees see.
+**What:** Experts manage their public-facing profile that learners see.
 
-**Where:** `/dashboard/consultant/[id]/settings`
+**Where:** `/dashboard/expert/[id]/settings`
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
-1. Go to Settings in your consultant dashboard
+1. Go to Settings in your expert dashboard
 2. Update your bio, headline, expertise areas
 3. Upload a profile image
 4. Add social links (LinkedIn, GitHub, Twitter, website)
-5. Visit your public profile at `/explore/experts/[consultantId]` to see the changes
+5. Visit your public profile at `/explore/experts/[expertId]` to see the changes
 6. Check that your verification status badge shows correctly
 
 **What to look for:** Changes reflect on public profile, image uploads work, social links are clickable.
 
 ### Service Creation (Planner)
 
-**What:** Consultants create the services they want to offer. This is the core feature.
+**What:** Experts create the services they want to offer. This is the core feature.
 
-**Where:** `/dashboard/consultant/[id]/sell/sessions` and `sell/programs`
+**Where:** `/dashboard/expert/[id]/sell/sessions` and `sell/programs`
 
-**Who:** Consultant
+**Who:** Expert
 
 ```mermaid
 graph TD
@@ -319,13 +319,13 @@ graph TD
 4. Upload materials (optional PDF/docs)
 5. Save and verify it appears in your planner list
 
-**Subscription:**
+**Mentorship:**
 
-1. Go to Planner → Create Subscription
+1. Go to Planner → Create Mentorship
 2. Fill in: title, monthly price, calls per week, session duration
-3. Enable a trial (30 min or 60 min) — this lets consultees try the service first (free or paid, per the plan's trial price)
+3. Enable a trial (30 min or 60 min) — this lets learners try the service first (free or paid, per the plan's trial price)
 4. Set plan duration (1 month, 3 months, etc.)
-5. Add subscription content/curriculum
+5. Add mentorship content/curriculum
 6. Save
 
 **Webinar:**
@@ -348,11 +348,11 @@ graph TD
 
 ### Availability & Scheduling
 
-**What:** Consultants set when they're available for bookings. Two modes: weekly recurring slots and custom one-off slots.
+**What:** Experts set when they're available for bookings. Two modes: weekly recurring slots and custom one-off slots.
 
-**Where:** `/dashboard/consultant/[id]/availability`
+**Where:** `/dashboard/expert/[id]/availability`
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
@@ -365,21 +365,21 @@ graph TD
 **What to look for:**
 
 - Overlap detection (can't create conflicting slots)
-- Slots appear correctly on your public profile for consultees to book
+- Slots appear correctly on your public profile for learners to book
 - Timezone conversion is accurate
 
 ### Appointment Management
 
 **What:** View and manage all your sessions — past, present, and upcoming.
 
-**Where:** `/dashboard/consultant/[id]/appointments`
+**Where:** `/dashboard/expert/[id]/appointments`
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
 1. Navigate to Appointments
-2. You'll see tabs for each service type: Consultations, Subscriptions, Webinars, Classes
+2. You'll see tabs for each service type: Consultations, Mentorships, Webinars, Classes
 3. Click on any appointment to see details:
    - Participant info
    - Session status
@@ -390,55 +390,55 @@ graph TD
 
 ### Requests & Approvals
 
-**What:** When a consultee wants to book a consultation or subscription, they can send a request. The consultant reviews and approves/rejects it. Only after approval does the consultee pay.
+**What:** When a learner wants to book a consultation or mentorship, they can send a request. The expert reviews and approves/rejects it. Only after approval does the learner pay.
 
-**Where:** `/dashboard/consultant/[id]/requests`
+**Where:** `/dashboard/expert/[id]/requests`
 
-**Who:** Consultant
+**Who:** Expert
 
 ```mermaid
 sequenceDiagram
-    participant Consultee
+    participant Learner
     participant Platform
-    participant Consultant
+    participant Expert
 
-    Consultee->>Platform: Request consultation
-    Platform->>Consultant: Notification: New request!
-    Consultant->>Platform: Review request + notes
+    Learner->>Platform: Request consultation
+    Platform->>Expert: Notification: New request!
+    Expert->>Platform: Review request + notes
     alt Approved
-        Consultant->>Platform: Approve request
-        Platform->>Consultee: "Approved! Please pay to confirm"
-        Consultee->>Platform: Makes payment
-        Platform->>Consultant: "Payment received, session confirmed"
+        Expert->>Platform: Approve request
+        Platform->>Learner: "Approved! Please pay to confirm"
+        Learner->>Platform: Makes payment
+        Platform->>Expert: "Payment received, session confirmed"
         Platform->>Platform: Create appointment & slots
     else Rejected
-        Consultant->>Platform: Reject request (with reason)
-        Platform->>Consultee: "Request declined: [reason]"
+        Expert->>Platform: Reject request (with reason)
+        Platform->>Learner: "Request declined: [reason]"
     end
 ```
 
 **How to test:**
 
-1. From a consultee account, request a consultation with your consultant account
-2. Switch to consultant account → go to Requests
+1. From a learner account, request a consultation with your expert account
+2. Switch to expert account → go to Requests
 3. You should see the pending request
 4. Try approving it and see the status change to "Approved - Pending Payment"
-5. Switch to consultee account, make the payment
+5. Switch to learner account, make the payment
 6. Verify the appointment is created
 
 ### Earnings & Revenue
 
 **What:** Track all money earned from sessions, with breakdowns by service type and status.
 
-**Where:** `/dashboard/consultant/[id]/earnings`
+**Where:** `/dashboard/expert/[id]/earnings`
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
 1. After completing a paid session, check the Earnings page
 2. You should see the breakdown:
-   - Gross amount (what the consultee paid)
+   - Gross amount (what the learner paid)
    - Platform commission (10-20%)
    - Your net earnings
    - Status: PENDING → HELD → READY → PAID
@@ -449,9 +449,9 @@ sequenceDiagram
 
 **What:** Configure how you receive your money — bank transfer, UPI, or Stripe Connect.
 
-**Where:** `/dashboard/consultant/[id]/settings` → Payout section
+**Where:** `/dashboard/expert/[id]/settings` → Payout section
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
@@ -462,11 +462,11 @@ sequenceDiagram
 
 ### Tax Information
 
-**What:** Indian consultants must provide PAN for TDS (Tax Deducted at Source) compliance. The platform deducts 10% TDS (or 20% without PAN) under Section 194J.
+**What:** Indian experts must provide PAN for TDS (Tax Deducted at Source) compliance. The platform deducts 10% TDS (or 20% without PAN) under Section 194J.
 
-**Where:** `/dashboard/consultant/[id]/settings` → Tax section
+**Where:** `/dashboard/expert/[id]/settings` → Tax section
 
-**Who:** Consultant (India only)
+**Who:** Expert (India only)
 
 **How to test:**
 
@@ -479,9 +479,9 @@ sequenceDiagram
 
 **What:** Session recordings are automatically saved when enabled. Stream holds the file for 14 days; the `transfer-recordings` job (every 6 hours) copies it to Cloudflare R2, where it stays until the platform retention window ends.
 
-**Where:** `/dashboard/consultant/[id]/recordings`
+**Where:** `/dashboard/expert/[id]/recordings`
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
@@ -492,16 +492,16 @@ sequenceDiagram
 
 ### Chat
 
-**What:** Real-time messaging with consultees using Stream.io Chat SDK.
+**What:** Real-time messaging with learners using Stream.io Chat SDK.
 
-**Where:** `/dashboard/consultant/[id]/chats`
+**Where:** `/dashboard/expert/[id]/chats`
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
 1. Go to Chats
-2. Select a conversation with a consultee
+2. Select a conversation with a learner
 3. Send a text message
 4. Confirm the composer has no attachment/paperclip button, and a dropped or pasted file is rejected
 5. Open a chat tied to an appointment and confirm the composer shows "Share files under Documents for this session", linking to that appointment's Documents tab
@@ -509,16 +509,16 @@ sequenceDiagram
 
 ### Collaborations
 
-**What:** Invite other consultants to co-host webinars or co-instruct classes, with revenue sharing.
+**What:** Invite other experts to co-host webinars or co-instruct classes, with revenue sharing.
 
-**Where:** `/dashboard/consultant/[id]/collaborations`
+**Where:** `/dashboard/expert/[id]/collaborations`
 
-**Who:** Consultant
+**Who:** Expert
 
 ```mermaid
 graph TD
-    A[Consultant A creates Webinar] --> B[Invites Consultant B as Co-Host]
-    B --> C[Consultant B receives invitation]
+    A[Expert A creates Webinar] --> B[Invites Expert B as Co-Host]
+    B --> C[Expert B receives invitation]
     C -->|Accept| D[Collaborator Active]
     C -->|Decline| E[Invitation Declined]
     D --> F[Revenue Split Configured<br/>e.g., 70% Owner / 30% Co-Host]
@@ -529,9 +529,9 @@ graph TD
 
 1. Create a webinar or class
 2. Open the saved plan in the offering editor → Collaborators tab → Invite
-3. Search for another consultant, assign a role (Co-Host, Moderator, Guest Speaker, etc.)
+3. Search for another expert, assign a role (Co-Host, Moderator, Guest Speaker, etc.)
 4. Set the revenue share (a whole percent from 1 to 90) and review the invitation
-5. Switch to the other consultant's account — they should see the invitation
+5. Switch to the other expert's account — they should see the invitation
 6. Accept the invitation (the accept confirms the role and share shown)
 7. After a seat is paid for, check that its earnings are split between the owner and the collaborator; a seat paid for after the collaborator is removed must not include them
 
@@ -542,11 +542,11 @@ graph TD
 
 ### Referral Codes
 
-**What:** Consultants can generate referral codes to share. When someone signs up using the code, both parties earn credits.
+**What:** Experts can generate referral codes to share. When someone signs up using the code, both parties earn credits.
 
-**Where:** `/dashboard/consultant/[id]/referrals`
+**Where:** `/dashboard/expert/[id]/referrals`
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
@@ -559,27 +559,27 @@ graph TD
 
 ### Trial Sessions
 
-**What:** Trial sessions for subscription plans (free or paid via trialPricePaise). A consultant-consultee pair holds at most one live or delivered trial; after a cancelled one the learner may request again, and both trials stay listed.
+**What:** Trial sessions for mentorship plans (free or paid via trialPricePaise). An expert-consultee pair holds at most one live or delivered trial; after a cancelled one the learner may request again, and both trials stay listed.
 
-**Where:** `/dashboard/consultant/[id]/trials`
+**Where:** `/dashboard/expert/[id]/trials`
 
-**Who:** Consultant
+**Who:** Expert
 
 **How to test:**
 
-1. Enable a trial on a subscription plan (30 or 60 minutes)
-2. From a consultee account, request a trial
-3. From consultant account, go to Trials → approve the trial
+1. Enable a trial on a mentorship plan (30 or 60 minutes)
+2. From a learner account, request a trial
+3. From expert account, go to Trials → approve the trial
 4. Conduct the trial session
-5. Check conversion tracking: did the consultee subscribe after the trial?
+5. Check conversion tracking: did the learner subscribe after the trial?
 
 ---
 
-## 3.3 Consultee Features
+## 3.3 Learner Features
 
 ### Browsing & Searching Experts
 
-**What:** The marketplace where consultees discover and explore consultant profiles.
+**What:** The marketplace where learners discover and explore expert profiles.
 
 **Where:** `/explore/experts`
 
@@ -591,17 +591,17 @@ graph TD
 2. Browse the expert directory
 3. Use filters: domain (tech, business, etc.), subdomain, tags
 4. Sort by rating, experience, or price
-5. Click on a consultant card to view their full profile
+5. Click on an expert card to view their full profile
 
-### Viewing Consultant Profiles
+### Viewing Expert Profiles
 
-**Where:** `/explore/experts/[consultantId]`
+**Where:** `/explore/experts/[expertId]`
 
 **Who:** Anyone (public)
 
 **How to test:**
 
-1. Click on any consultant from the directory
+1. Click on any expert from the directory
 2. Check that you see:
    - Bio, headline, experience
    - Ratings and reviews
@@ -617,14 +617,14 @@ graph TD
 
 ```mermaid
 graph TD
-    A[Browse Experts] --> B[Select Consultant]
+    A[Browse Experts] --> B[Select Expert]
     B --> C[Choose Service Plan]
     C --> D[Select Available Time Slot]
     D --> E[Add Notes/Message]
     E --> F{Request or Direct Checkout?}
-    F -->|Request| G[Send Request to Consultant]
-    G --> H[Consultant Approves]
-    H --> I[Consultee Pays]
+    F -->|Request| G[Send Request to Expert]
+    G --> H[Expert Approves]
+    H --> I[Learner Pays]
     F -->|Direct| I
     I --> J{Apply Discount?}
     J -->|Yes| K[Enter Discount Code or Referral Credit]
@@ -642,19 +642,19 @@ graph TD
 
 **How to test:**
 
-1. Log in as consultee
-2. Go to `/explore/experts` → select a consultant
+1. Log in as learner
+2. Go to `/explore/experts` → select an expert
 3. Click on a consultation plan
 4. Select an available time slot
 5. Add a note (optional)
 6. Submit the request (or proceed to checkout directly)
-7. If request workflow: switch to consultant account, approve request, switch back
+7. If request workflow: switch to expert account, approve request, switch back
 8. Complete payment (Razorpay for India, Stripe for international)
 9. Check:
-   - Payment appears in consultee's payment history
-   - Appointment appears in both consultant and consultee dashboards
+   - Payment appears in learner's payment history
+   - Appointment appears in both expert and learner dashboards
    - Confirmation email received
-   - Earnings record created for consultant
+   - Earnings record created for expert
 
 ### Joining Video Sessions
 
@@ -662,7 +662,7 @@ graph TD
 
 **Where:** Accessible from appointment detail page, or via the meeting link
 
-**Who:** Consultee (and Consultant)
+**Who:** Learner (and Expert)
 
 **How to test:**
 
@@ -677,11 +677,11 @@ graph TD
 
 ### Leaving Reviews
 
-**What:** After a session, consultees can rate and review the consultant.
+**What:** After a session, learners can rate and review the expert.
 
 **Where:** Post-session prompt, or from appointment history
 
-**Who:** Consultee
+**Who:** Learner
 
 **How to test:**
 
@@ -689,11 +689,11 @@ graph TD
 2. Rate 1-5 stars
 3. Write a review comment
 4. Submit
-5. Check that the review appears on the consultant's public profile
+5. Check that the review appears on the expert's public profile
 
 ### Payment History & Invoices
 
-**Where:** `/dashboard/consultee/[id]/payments`
+**Where:** `/dashboard/learner/[id]/payments`
 
 **How to test:**
 
@@ -703,7 +703,7 @@ graph TD
 
 ### Referral Credits
 
-**Where:** `/dashboard/consultee/[id]/referrals`
+**Where:** `/dashboard/learner/[id]/referrals`
 
 **How to test:**
 
@@ -714,11 +714,11 @@ graph TD
 
 ### Resources & Materials
 
-**Where:** `/dashboard/consultee/[id]/library?tab=documents`
+**Where:** `/dashboard/learner/[id]/library?tab=documents`
 
 **How to test:**
 
-1. Book a session with a consultant who has uploaded materials
+1. Book a session with an expert who has uploaded materials
 2. After booking, open Library › Documents (the plan materials table)
 3. You should see downloadable files (PDFs, documents, etc.)
 4. Try downloading a resource
@@ -763,9 +763,9 @@ graph LR
 
 ### Chat Messaging
 
-**What:** Persistent text messaging between consultants and consultees, powered by Stream.io Chat.
+**What:** Persistent text messaging between experts and learners, powered by Stream.io Chat.
 
-**Where:** `/dashboard/consultant/[id]/chats` or `/dashboard/consultee/[id]/messages`
+**Where:** `/dashboard/expert/[id]/chats` or `/dashboard/learner/[id]/messages`
 
 **Features:**
 
@@ -779,7 +779,7 @@ graph LR
 
 **How to test:**
 
-1. As a consultee, book a session with a consultant
+1. As a learner, book a session with an expert
 2. Go to Messages/Chats
 3. Find the conversation channel
 4. Send a text message — it should appear instantly on both sides
@@ -795,7 +795,7 @@ graph LR
 
 ```mermaid
 graph TD
-    A[Consultee selects plan & slot] --> B[Checkout page loads]
+    A[Learner selects plan & slot] --> B[Checkout page loads]
     B --> C{Discount code?}
     C -->|Yes| D[Validate code<br/>Apply % or flat discount]
     C -->|No| E[Show full price]
@@ -821,8 +821,8 @@ graph TD
 
 | Gateway      | Region        | Payment Methods                              | When Used                       |
 | ------------ | ------------- | -------------------------------------------- | ------------------------------- |
-| **Razorpay** | India         | UPI, debit/credit cards, netbanking, wallets | Indian consultees paying in INR |
-| **Stripe**   | International | Credit/debit cards, ACH, SEPA                | Non-Indian consultees           |
+| **Razorpay** | India         | UPI, debit/credit cards, netbanking, wallets | Indian learners paying in INR |
+| **Stripe**   | International | Credit/debit cards, ACH, SEPA                | Non-Indian learners           |
 
 ### Payment States
 
@@ -839,7 +839,7 @@ stateDiagram-v2
 
 ### Refund Process
 
-**What:** When a session is cancelled or disputed, consultees can receive refunds.
+**What:** When a session is cancelled or disputed, learners can receive refunds.
 
 **Where:** Staff/Admin dashboard → Refunds
 
@@ -850,7 +850,7 @@ graph TD
     C -->|Yes| D[Initiate refund via gateway]
     D --> E[Gateway processes refund]
     E --> F{Successful?}
-    F -->|Yes| G[Refund SUCCEEDED<br/>Earnings reversed<br/>Consultee notified]
+    F -->|Yes| G[Refund SUCCEEDED<br/>Earnings reversed<br/>Learner notified]
     F -->|No| H[Refund FAILED<br/>Retry or manual handling]
     C -->|No| I[Refund CANCELLED<br/>Reason documented]
 ```
@@ -861,8 +861,8 @@ graph TD
 2. From staff dashboard → Refunds → initiate a refund
 3. Check that:
    - Refund status updates (PENDING → SUCCEEDED)
-   - Consultee's payment record shows the refund
-   - Consultant's earnings are adjusted (REFUNDED status)
+   - Learner's payment record shows the refund
+   - Expert's earnings are adjusted (REFUNDED status)
 
 ### Dispute Handling
 
@@ -921,11 +921,11 @@ stateDiagram-v2
 
 | Line Item                                 | Amount   |
 | ----------------------------------------- | -------- |
-| Consultee pays                            | ₹1,000   |
+| Learner pays                            | ₹1,000   |
 | Platform commission (10-20%)              | ₹100-200 |
-| Consultant gross earnings                 | ₹800-900 |
+| Expert gross earnings                 | ₹800-900 |
 | TDS deduction (10% with PAN, 20% without) | ₹80-180  |
-| Net payout to consultant                  | ₹720-820 |
+| Net payout to expert                  | ₹720-820 |
 
 ### Payout Process
 
@@ -941,13 +941,13 @@ graph TD
     F --> I{Successful?}
     G --> I
     H --> I
-    I -->|Yes| J[Status: COMPLETED<br/>Consultant notified]
+    I -->|Yes| J[Status: COMPLETED<br/>Expert notified]
     I -->|No| K[Status: FAILED<br/>Retry or manual]
 ```
 
 **How to test:**
 
-1. Complete a paid session as a consultant
+1. Complete a paid session as an expert
 2. Wait for earnings to appear (PENDING)
 3. From staff dashboard → Payouts:
    - Create a payout batch
@@ -1012,7 +1012,7 @@ graph TD
 
 **Sub-features:**
 
-- **Profile Verification** (its own page, `users.verify`): review consultant profiles and approve, reject or ask for more, with a reason for the audit log that the applicant does not see.
+- **Profile Verification** (its own page, `users.verify`): review expert profiles and approve, reject or ask for more, with a reason for the audit log that the applicant does not see.
 - **Report Management:** the Reports tab lists pending reports, oldest first; a row opens the report's own page. A decision is one choice and one reason, required for everything except Dismiss, and each writes an audit row. Suspend, Ban, Lift ban and removing a public review are ADMIN only; the suspension length is asked only after Suspend is picked. "Decide and next" opens the next open report.
 - **Review Moderation:** a reported review is a report of type Review. Its page shows the review, whether it was removed and by whom, and earlier actions on it; an admin removes it with a reason. An anonymous review shows its author to staff, labelled "Anonymous to the public".
 - **Tab counts:** Reports and Products each show their open count, and the two add up to the sidebar badge.
@@ -1034,7 +1034,7 @@ graph TD
 - Check that no row shows a link or an object key, and that nothing plays from this page
 - Upload sessions show as two lists: live uploads, oldest first, and uploads settled in the last 7 days, newest first; each pages on its own, and the "For" filter narrows both
 - Open the page while a row belongs to an organisation, then check that organisation's audit log shows one "Platform operator read recording metadata" entry for the view
-- Do the same with only a product file of an organisation's product in view (the "For" filter set to product file): that organisation's log shows the entry; a consultant's own product file adds none
+- Do the same with only a product file of an organisation's product in view (the "For" filter set to product file): that organisation's log shows the entry; an expert's own product file adds none
 
 ### Support Tickets
 
@@ -1140,8 +1140,8 @@ These pages are accessible without logging in:
 | Page             | URL                                     | Purpose                                                  |
 | ---------------- | --------------------------------------- | -------------------------------------------------------- |
 | Landing page     | `/`                                     | Homepage with hero, features, experts, testimonials, FAQ |
-| Expert directory | `/explore/experts`                      | Browse all consultants                                   |
-| Expert profile   | `/explore/experts/[id]`                 | View individual consultant                               |
+| Expert directory | `/explore/experts`                      | Browse all experts                                   |
+| Expert profile   | `/explore/experts/[id]`                 | View individual expert                               |
 | Programs         | `/explore/programs`                     | Browse webinars and classes                              |
 | Webinar detail   | `/explore/programs/plans/webinars/[id]` | View webinar details                                     |
 | Class detail     | `/explore/programs/plans/classes/[id]`  | View class details                                       |
@@ -1163,44 +1163,44 @@ These pages are accessible without logging in:
 
 ```mermaid
 graph TD
-    A["1. DISCOVER<br/>Consultee browses experts<br/>/explore/experts"] --> B["2. SELECT<br/>Chooses consultant + plan"]
+    A["1. DISCOVER<br/>Learner browses experts<br/>/explore/experts"] --> B["2. SELECT<br/>Chooses expert + plan"]
     B --> C["3. BOOK<br/>Selects time slot"]
-    C --> D["4. REQUEST (optional)<br/>Sends request to consultant<br/>or proceeds to checkout"]
+    C --> D["4. REQUEST (optional)<br/>Sends request to expert<br/>or proceeds to checkout"]
     D --> E["5. PAY<br/>Razorpay/Stripe checkout"]
     E --> F["6. CONFIRM<br/>Appointment created<br/>Email sent to both"]
     F --> G["7. REMIND<br/>24h + 1h before session<br/>reminders sent"]
     G --> H["8. SESSION<br/>Video call via Stream.io<br/>Recording if enabled"]
-    H --> I["9. REVIEW<br/>Consultee rates & reviews<br/>the session"]
-    I --> J["10. EARN<br/>Consultant earnings created<br/>PENDING status"]
+    H --> I["9. REVIEW<br/>Learner rates & reviews<br/>the session"]
+    I --> J["10. EARN<br/>Expert earnings created<br/>PENDING status"]
     J --> K["11. HOLD<br/>Dispute protection window"]
-    K --> L["12. PAYOUT<br/>Money sent to consultant<br/>bank/UPI"]
+    K --> L["12. PAYOUT<br/>Money sent to expert<br/>bank/UPI"]
 ```
 
 ## Document Review Workflow
 
 ```mermaid
 graph TD
-    A[Consultee uploads document<br/>Resume, code, legal doc, etc.] --> B[Status: PENDING]
-    B --> C[Consultant sees document<br/>in their dashboard]
-    C --> D[Consultant starts review<br/>Status: IN_REVIEW]
+    A[Learner uploads document<br/>Resume, code, legal doc, etc.] --> B[Status: PENDING]
+    B --> C[Expert sees document<br/>in their dashboard]
+    C --> D[Expert starts review<br/>Status: IN_REVIEW]
     D --> E{Decision}
     E -->|Looks good| F[Status: APPROVED]
     E -->|Has issues| G[Status: NEEDS_REVISION<br/>Feedback provided]
     E -->|Not acceptable| H[Status: REJECTED<br/>Reason provided]
-    G --> I[Consultee revises<br/>and resubmits]
+    G --> I[Learner revises<br/>and resubmits]
     I --> B
 ```
 
-## Trial to Subscription Conversion
+## Trial to Mentorship Conversion
 
 ```mermaid
 graph TD
-    A[Consultant enables a trial<br/>on subscription plan] --> B[Consultee requests trial]
-    B --> C[Consultant approves trial<br/>Status: SCHEDULED]
+    A[Expert enables a trial<br/>on mentorship plan] --> B[Learner requests trial]
+    B --> C[Expert approves trial<br/>Status: SCHEDULED]
     C --> D[Trial session conducted<br/>30 or 60 minutes]
     D --> E[Status: COMPLETED]
-    E --> F{Consultee subscribes?}
-    F -->|Yes| G[Status: CONVERTED<br/>Paid subscription starts]
+    E --> F{Learner subscribes?}
+    F -->|Yes| G[Status: CONVERTED<br/>Paid mentorship starts]
     F -->|No| H[Trial ends<br/>No conversion]
 ```
 
@@ -1224,14 +1224,14 @@ graph TD
 
 Use these checklists to systematically test every feature. Check off each item as you verify it works.
 
-## Consultee Testing Checklist
+## Learner Testing Checklist
 
-- [ ] Sign up as consultee
-- [ ] Complete consultee onboarding
+- [ ] Sign up as learner
+- [ ] Complete learner onboarding
 - [ ] Browse expert directory (`/explore/experts`)
 - [ ] Filter experts by domain/tags
-- [ ] View a consultant's public profile
-- [ ] See consultant's available slots
+- [ ] View an expert's public profile
+- [ ] See expert's available slots
 - [ ] Book a consultation (full checkout)
 - [ ] Apply a discount code at checkout
 - [ ] Apply referral credits at checkout
@@ -1245,7 +1245,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Confirm the composer has no attachment button and rejects dropped or pasted files
 - [ ] Leave a review after session
 - [ ] Upload a document for review
-- [ ] Subscribe to a subscription plan
+- [ ] Subscribe to a mentorship plan
 - [ ] Request a trial session
 - [ ] Register for a webinar
 - [ ] Enroll in a class
@@ -1258,14 +1258,14 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Change password
 - [ ] Update profile settings
 
-## Consultant Testing Checklist
+## Expert Testing Checklist
 
-- [ ] Sign up as consultant
+- [ ] Sign up as expert
 - [ ] Complete full onboarding flow (10 steps)
 - [ ] Update profile (bio, headline, social links)
 - [ ] Upload profile image
 - [ ] Create a consultation plan
-- [ ] Create a subscription plan (with trial enabled)
+- [ ] Create a mentorship plan (with trial enabled)
 - [ ] Create a webinar
 - [ ] Create a class with curriculum
 - [ ] Set weekly availability slots
@@ -1276,7 +1276,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Receive and reject a request (with reason)
 - [ ] Conduct a video session
 - [ ] Enable and check session recording
-- [ ] Review a document uploaded by consultee
+- [ ] Review a document uploaded by learner
 - [ ] Upload materials to a plan
 - [ ] Invite a collaborator to a webinar
 - [ ] Set revenue split with collaborator
@@ -1289,7 +1289,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Customize referral code
 - [ ] Approve a trial session request
 - [ ] Check trial conversion tracking
-- [ ] Use Chat to message a consultee
+- [ ] Use Chat to message a learner
 - [ ] View recordings
 - [ ] View analytics
 
@@ -1305,7 +1305,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] On Payouts, check that no Approve, Reject, Earnings or Organisations is offered
 - [ ] View moderation reports
 - [ ] Take moderation action (warn, remove, suspend)
-- [ ] Verify a consultant profile
+- [ ] Verify an expert profile
 - [ ] Reject a profile with feedback
 - [ ] Moderate a review
 - [ ] Handle a support ticket
@@ -1352,7 +1352,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Submit dispute evidence
 - [ ] On the Earnings tab of Payouts, check that every row names the buyer and the booking, and that the names match the payment in the database
 - [ ] More than 15 minutes after signing in, Cancel whole series on a class: after you type CANCEL the app asks you to sign in again, then cancels without asking for the word a second time
-- [ ] Approve a consultant payout you created yourself; at ₹10,000 or more the dialog shows a red banner and keeps Approve off until you type APPROVE, and nothing on the page mentions a second admin
+- [ ] Approve an expert payout you created yourself; at ₹10,000 or more the dialog shows a red banner and keeps Approve off until you type APPROVE, and nothing on the page mentions a second admin
 - [ ] Check each typed word holds its confirm off until typed: REFUND on a refund or support refund approval of ₹10,000 or more and on a large parked capture's "Refund to source", CANCEL on Cancel booking and Cancel whole series, OFFLINE on Start offline mode, APPROVE on a fee schedule; each dialog's banner says what happens and whether it can be undone
 - [ ] On a class series page, "Refund missed session" asks for REFUND and "Cancel for host" asks for CANCEL whatever the amount; on System health › Incidents, "Declare" and "Settle now" ask for REFUND; Set outcome on a class or webinar session asks for REFUND for an outcome that voids it and says how many paid seats are refunded and how many are left for a person; "Expire and refund" on an unbooked plan asks for no word (one learner)
 - [ ] On the Organisations tab of Payouts, check the line on which payouts need your approval names the amount and the days, and that the Approve dialog says only who approved it for the organisation, or created it as a member, cannot approve it; co-approve a payout you started from the back office after typing APPROVE
@@ -1363,15 +1363,15 @@ Use these checklists to systematically test every feature. Check off each item a
 
 ## Cross-Role Scenarios
 
-- [ ] Consultee books → Consultant receives → Session happens → Review left → Earnings appear → Payout processed
-- [ ] Consultee applies discount code → Price reduces correctly → Payment processes correctly
-- [ ] Consultant creates webinar → Consultee registers → Webinar fills up → Another consultee sees it as sold out
-- [ ] Consultant invites collaborator → Collaborator accepts → Session conducted → Revenue splits correctly
-- [ ] Consultee requests trial → Consultant approves → Trial happens → Consultee converts to paid subscription
-- [ ] Consultee uploads document → Consultant reviews → Marks as "Needs Revision" → Consultee resubmits → Consultant approves
-- [ ] Consultee reports a review → Staff reviews report → Takes action → Reporter notified
-- [ ] Payment fails → Error page shown → No booking created → Consultee can retry
-- [ ] Refund processed → Consultant earnings reversed → Consultee receives money back
+- [ ] Learner books → Expert receives → Session happens → Review left → Earnings appear → Payout processed
+- [ ] Learner applies discount code → Price reduces correctly → Payment processes correctly
+- [ ] Expert creates webinar → Learner registers → Webinar fills up → Another learner sees it as sold out
+- [ ] Expert invites collaborator → Collaborator accepts → Session conducted → Revenue splits correctly
+- [ ] Learner requests trial → Expert approves → Trial happens → Learner converts to paid mentorship
+- [ ] Learner uploads document → Expert reviews → Marks as "Needs Revision" → Learner resubmits → Expert approves
+- [ ] Learner reports a review → Staff reviews report → Takes action → Reporter notified
+- [ ] Payment fails → Error page shown → No booking created → Learner can retry
+- [ ] Refund processed → Expert earnings reversed → Learner receives money back
 - [ ] Recording is copied from Stream to R2 by the next `transfer-recordings` run and plays through the in-app player
 
 ---
@@ -1382,23 +1382,23 @@ Use these checklists to systematically test every feature. Check off each item a
 
 ```mermaid
 erDiagram
-    USER ||--o| CONSULTANT_PROFILE : "has (if consultant)"
-    USER ||--o| CONSULTEE_PROFILE : "has (if consultee)"
+    USER ||--o| EXPERT_PROFILE : "has (if expert)"
+    USER ||--o| LEARNER_PROFILE : "has (if learner)"
     USER ||--o| STAFF_PROFILE : "has (if staff)"
     USER ||--o| ADMIN_PROFILE : "has (if admin)"
 
-    CONSULTANT_PROFILE ||--o{ CONSULTATION_PLAN : creates
-    CONSULTANT_PROFILE ||--o{ SUBSCRIPTION_PLAN : creates
-    CONSULTANT_PROFILE ||--o{ WEBINAR_PLAN : creates
-    CONSULTANT_PROFILE ||--o{ CLASS_PLAN : creates
+    EXPERT_PROFILE ||--o{ CONSULTATION_PLAN : creates
+    EXPERT_PROFILE ||--o{ MENTORSHIP_PLAN : creates
+    EXPERT_PROFILE ||--o{ WEBINAR_PLAN : creates
+    EXPERT_PROFILE ||--o{ CLASS_PLAN : creates
 
     CONSULTATION_PLAN ||--o{ CONSULTATION_BOOKING : "booked as"
-    SUBSCRIPTION_PLAN ||--o{ SUBSCRIPTION_BOOKING : "booked as"
+    MENTORSHIP_PLAN ||--o{ MENTORSHIP_BOOKING : "booked as"
     WEBINAR_PLAN ||--o{ WEBINAR_BOOKING : "booked as"
     CLASS_PLAN ||--o{ CLASS_BOOKING : "booked as"
 
     CONSULTATION_BOOKING ||--|| APPOINTMENT : creates
-    SUBSCRIPTION_BOOKING ||--|| APPOINTMENT : creates
+    MENTORSHIP_BOOKING ||--|| APPOINTMENT : creates
     WEBINAR_BOOKING ||--|| APPOINTMENT : creates
     CLASS_BOOKING ||--|| APPOINTMENT : creates
 
@@ -1411,8 +1411,8 @@ erDiagram
     PAYMENT ||--o| REFUND : "may have"
     PAYMENT ||--o| DISPUTE : "may have"
 
-    CONSULTANT_PROFILE ||--o{ CONSULTANT_EARNINGS : earns
-    CONSULTANT_EARNINGS ||--o| PAYOUT : "paid via"
+    EXPERT_PROFILE ||--o{ EXPERT_EARNINGS : earns
+    EXPERT_EARNINGS ||--o| PAYOUT : "paid via"
 
     WEBINAR_PLAN ||--o{ COLLABORATOR : "has collaborators"
     CLASS_PLAN ||--o{ COLLABORATOR : "has collaborators"
@@ -1429,14 +1429,14 @@ erDiagram
 | **Payment**              | PENDING → SUCCEEDED / FAILED / EXPIRED                                            | Payment processing lifecycle              |
 | **Refund**               | PENDING → SUCCEEDED / FAILED / CANCELLED                                          | Refund processing                         |
 | **Dispute**              | NEEDS_RESPONSE → UNDER_REVIEW → WON / LOST / CHARGE_REFUNDED                      | Chargeback lifecycle                      |
-| **Earnings**             | PENDING → HELD → READY → PAID / REFUNDED                                          | Consultant money lifecycle                |
+| **Earnings**             | PENDING → HELD → READY → PAID / REFUNDED                                          | Expert money lifecycle                |
 | **Payout**               | PENDING → APPROVED → PROCESSING → COMPLETED / FAILED                              | Money transfer to bank                    |
 | **Request**              | PENDING → APPROVED → SCHEDULED → COMPLETED / REJECTED / CANCELLED / EXPIRED       | Booking request lifecycle                 |
 | **Trial**                | PENDING → SCHEDULED → COMPLETED → CONVERTED / CANCELLED / REJECTED                | Trial lifecycle                           |
 | **Window interest**      | WAITING → NOTIFIED → BOOKED / EXPIRED                                             | "Notify me if this time opens" (1:1 only) |
 | **Document Review**      | PENDING → IN_REVIEW → APPROVED / REJECTED / NEEDS_REVISION                        | Document review workflow                  |
 | **Recording**            | RECORDING → PROCESSING → READY → TRANSFERRING → AVAILABLE / FAILED / EXPIRED      | Recording storage lifecycle               |
-| **Profile Verification** | PENDING → APPROVED / REJECTED / NEEDS_INFO                                        | Consultant verification                   |
+| **Profile Verification** | PENDING → APPROVED / REJECTED / NEEDS_INFO                                        | Expert verification                   |
 | **Moderation Report**    | PENDING → UNDER_REVIEW → DISMISSED / ACTION_TAKEN / ESCALATED                     | Content moderation                        |
 | **Support Ticket**       | OPEN → IN_PROGRESS → RESOLVED / CLOSED                                            | Support workflow                          |
 | **Collaborator**         | PENDING → ACCEPTED / DECLINED / EXPIRED / REMOVED; ACCEPTED → REMOVED / WITHDRAWN | Collaboration invitation                  |
@@ -1448,10 +1448,10 @@ erDiagram
 | Term                | Meaning                                                                                              |
 | ------------------- | ---------------------------------------------------------------------------------------------------- |
 | **GMV**             | Gross Merchandise Value — total value of all transactions on the platform                            |
-| **MAC**             | Monthly Active Consultants — consultants who complete at least 1 session per month                   |
+| **MAC**             | Monthly Active Experts — experts who complete at least 1 session per month                   |
 | **MRR**             | Monthly Recurring Revenue — revenue from subscriptions that recur each month                         |
 | **Commission**      | Platform fee (10-20% of each transaction)                                                            |
-| **TDS**             | Tax Deducted at Source — Indian tax law requiring 10% deduction on consultant payouts (Section 194J) |
+| **TDS**             | Tax Deducted at Source — Indian tax law requiring 10% deduction on expert payouts (Section 194J) |
 | **PAN**             | Permanent Account Number — Indian tax ID required for TDS compliance                                 |
 | **GST**             | Goods and Services Tax — 18% tax on services in India                                                |
 | **UPI**             | Unified Payments Interface — instant payment system in India (0% gateway fee!)                       |
@@ -1470,11 +1470,11 @@ erDiagram
 | **RBAC**            | Role-Based Access Control — different features visible based on user role                            |
 | **UTC**             | Coordinated Universal Time — all time slots stored in UTC, converted to local time for display       |
 | **Hold Period**     | Time between payment and payout eligibility (dispute protection window)                              |
-| **Consultee**       | A user who books sessions (the buyer/client)                                                         |
-| **Consultant**      | A user who provides sessions (the expert/seller)                                                     |
-| **Plan**            | A service offering created by a consultant (has pricing, description, etc.)                          |
-| **Slot**            | A time window when a consultant is available for booking                                             |
-| **Appointment**     | A confirmed booking between consultant and consultee                                                 |
+| **Learner**       | A user who books sessions (the buyer/client)                                                         |
+| **Expert**      | A user who provides sessions (the expert/seller)                                                     |
+| **Plan**            | A service offering created by an expert (has pricing, description, etc.)                          |
+| **Slot**            | A time window when an expert is available for booking                                             |
+| **Appointment**     | A confirmed booking between expert and learner                                                 |
 | **Payout Batch**    | A group of payouts processed together (usually monthly)                                              |
 
 ---

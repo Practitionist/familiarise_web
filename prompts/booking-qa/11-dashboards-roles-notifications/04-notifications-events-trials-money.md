@@ -2,7 +2,7 @@
 
 **Needs:** the journeys in 05-webinars, 06-classes, 07-trials and 08-money; run each case right after the matching step. `[local]` where money moves; `[sweep]` cases are NEEDS-OWNER-RUN off production.
 **Personas:** H1, H2 (IST), H3 (co-host), B1, B2, B3, DR, B4.
-**Docs under test:** as 11-c, plus `lib/booking/class-sessions.ts` (class bells), `lib/booking/event-retime.ts`, `lib/booking/class-retime.ts`, `lib/booking/event-waitlist.ts`, `lib/booking/backup-interest.ts`, `lib/trials/refund-bell.ts`, `emails/booking/ClassSessionEmail.tsx`, `emails/booking/TrialAndSubscriptionEmail.tsx`.
+**Docs under test:** as 11-c, plus `lib/booking/class-sessions.ts` (class bells), `lib/booking/event-retime.ts`, `lib/booking/class-retime.ts`, `lib/booking/event-waitlist.ts`, `lib/booking/backup-interest.ts`, `lib/trials/refund-bell.ts`, `emails/booking/ClassSessionEmail.tsx`, `emails/booking/TrialAndMentorshipEmail.tsx`.
 
 Use the notification block and N-3 from `03-notifications-consultations-subscriptions.md` for every case.
 
@@ -82,10 +82,10 @@ Use the notification block and N-3 from `03-notifications-consultations-subscrip
 **Probe further:**
 
 - The paid hold's email says "free trial" for a ₹100 trial. **FALSE-INFO** (P2).
-- `TRIAL_SESSION_REQUESTED` ("<B> requested a free trial session …", email "New trial request: …") is described as "when a consultee asks for a free trial", but trials are buyer-picked and confirm at once. Does it still fire? For a paid trial, "free" is false.
+- `TRIAL_SESSION_REQUESTED` ("<B> requested a free trial session …", email "New trial request: …") is described as "when a learner asks for a free trial", but trials are buyer-picked and confirm at once. Does it still fire? For a paid trial, "free" is false.
 - `TRIAL_REFUNDED` says "<H1> couldn't take your <plan> trial, so it is refunded in full." Its description is "declined or not answered within 48 h". If it fires when the **learner** cancelled or a late capture was refunded, the reason is false. Record every trigger you see.
 
-## DB-57 — A trial converts to a subscription `[local]`
+## DB-57 — A trial converts to a mentorship `[local]`
 
 **Trigger:** TR-38 (the learner buys the same expert's plan within 30 days of the completed trial).
 
@@ -111,7 +111,7 @@ Use the notification block and N-3 from `03-notifications-consultations-subscrip
 
 **Expect:**
 
-- `REFUND_REQUESTED` to the consultant and ops: "A refund of <amount> was requested …" with a readable reason (never a uuid; `lib/novu/humanize.ts` scrubs ids).
+- `REFUND_REQUESTED` to the expert and ops: "A refund of <amount> was requested …" with a readable reason (never a uuid; `lib/novu/humanize.ts` scrubs ids).
 - `REFUND_PROCESSED` to the payer.
 - `REFUND_FAILED` to the payer: "Refund needs attention" / "The refund of <amount> could not be completed. Our team will retry it — please contact support if it has not arrived in a few days." Home item "We couldn't return <amount>" / "Our team re-issues failed refunds by hand. Open the charge to follow up."
 

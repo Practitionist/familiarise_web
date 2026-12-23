@@ -20,10 +20,10 @@ separate things.
 
 ## The eight concepts
 
-**Availability window.** The hours a consultant offers, never booked
+**Availability window.** The hours an expert offers, never booked
 directly. Implemented by `AvailabilityWindowWeekly` (recurring, with a frozen
 `utcOffsetMinutes` — the #503 DST fragility lives here) and
-`AvailabilityWindowCustom` (one-off). Consultants create and edit these; the
+`AvailabilityWindowCustom` (one-off). Experts create and edit these; the
 scheduling engine only reads them.
 
 **Bookable interval** (transient). A computed, plan-duration-sized cut of
@@ -44,9 +44,9 @@ underneath it — the reset deleted that layer. `AppointmentParticipant` is the
 only participant list; the old implicit slot↔user join table is gone.
 
 **Appointment.** The polymorphic wrapper grouping one or more appointment
-occurrences under exactly one of consultation, subscription, webinar, class,
+occurrences under exactly one of consultation, mentorship, webinar, class,
 or trial, and — since the 2026-09-12 decision — exactly one purchase per
-appointment (`Appointment.subscriptionId` and `Appointment.classId` are
+appointment (`Appointment.mentorshipId` and `Appointment.classId` are
 `@unique`; the old multi-purchase "siblings" payload is gone). Tentative-
 created at checkout, confirmed by the payment webhook, auto-completed by
 cron.
@@ -68,7 +68,7 @@ once `Meeting.attendanceSettledAt` is set.
 **Trial.** A trial booking (`Trial`, `TrialStatus`), optionally
 org-attributed via `organizationId` — pure attribution for conversion
 analytics. The org attribution itself carries no referral or money logic; a
-paid trial charges the consultee directly, never the org.
+paid trial charges the learner directly, never the org.
 
 **Auth session.** Better Auth's `Session` model and the `useSession` hook.
 Nothing to do with scheduling, untouched by #1554, and nothing else may ever
@@ -90,7 +90,7 @@ The plan fields `sessionDurationInHours`, `totalSessions` and
 `sessionsPerWeek` mean _occurrences per plan_ — they are appointment-adjacent
 counts, not video calls and not auth sessions. The first two predate this
 glossary and are kept under the schema freeze; `sessionsPerWeek` joined them
-via ADR 24, which unified `SubscriptionPlan.callsPerWeek` and
+via ADR 24, which unified `MentorshipPlan.callsPerWeek` and
 `ClassPlan.meetingsPerWeek` under one name (#1011). This document is their
 disambiguation, and they are not renamed by #1554 because they are plan-shape
 fields, not the retired scheduling identifiers.
@@ -98,7 +98,7 @@ fields, not the retired scheduling identifiers.
 "Enterprise referrals" is not a feature. The phrase has been used loosely for
 three unrelated real things: trial attribution (`Trial.organizationId`), the
 deliberate rule that personal referral credits are force-disabled on
-org-funded bookings (`fundingSource !== "PERSONAL"`), and B2C consultant
+org-funded bookings (`fundingSource !== "PERSONAL"`), and B2C expert
 qualification events. The June 2026 decision: retire the phrase; org-level
 acquisition incentives, if ever wanted, are a new post-launch-schema
 subsystem.
@@ -118,8 +118,8 @@ This table is the one place that maps the names the code used before the reset t
 | `TrialSession`, `TrialSessionStatus`, `trialSessionPaid`                       | `Trial`, `TrialStatus`, `trialPaid`                                         |                                                                                     |
 | `AppointmentFeedback.slotOfAppointmentId`                                      | `AppointmentFeedback.appointmentOccurrenceId` (nullable)                    | NULL means the rating is about the whole booking.                                   |
 | `RescheduleProposedSlot`, `releasedSlotIds`                                    | `RescheduleProposedTime`, `releasedOccurrenceIds`                           |                                                                                     |
-| `ConsultantReview.ratedSessionAt`                                              | `ratedOccurrenceAt`                                                         |                                                                                     |
-| `SessionType`, `ConsultantProfile.sessionTypes`                                | `OfferingFormat`, `offeringFormats`                                         |                                                                                     |
+| `ExpertReview.ratedSessionAt`                                              | `ratedOccurrenceAt`                                                         |                                                                                     |
+| `SessionType`, `ExpertProfile.sessionTypes`                                | `OfferingFormat`, `offeringFormats`                                         |                                                                                     |
 | `Feedback`, `FeedbackStatus`                                                   | `PlatformFeedback`, `PlatformFeedbackStatus`                                | Product feedback about the platform.                                                |
 | `Collaborator.canApprovePayment/canViewAnalytics/canEditEvent/canSeeAttendees` | `Collaborator.tier` (`PRESENTER`, `CREW`)                                   | Only `canSeeAttendees` was ever enforced.                                           |
 | `ErasureRequest.pendingStreamRevocations` (never shipped)                      | `StreamRevocationOutbox`                                                    | A typed outbox row per failed revocation.                                           |

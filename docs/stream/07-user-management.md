@@ -207,7 +207,7 @@ Stream Chat provides the following standard roles:
 
 ### Channel-Scoped Moderation
 
-Consultants are mapped to the plain `user` role globally and instead receive a channel-scoped `channel_moderator` grant on their own host channels at creation time. This gives a host moderation authority over the channels they own without granting global admin permissions or moderation rights over unrelated peer direct-message channels.
+Experts are mapped to the plain `user` role globally and instead receive a channel-scoped `channel_moderator` grant on their own host channels at creation time. This gives a host moderation authority over the channels they own without granting global admin permissions or moderation rights over unrelated peer direct-message channels.
 
 ---
 
@@ -267,7 +267,7 @@ users.forEach((user) => {
 
 **Features:**
 
-- **Relationship Detection:** Checks if users have existing appointments or subscriptions
+- **Relationship Detection:** Checks if users have existing appointments or mentorships
 - **Smart Sorting:** Connected users appear first, then sorted alphabetically
 - **System User Exclusion:** Automatically filters out system users
 - **Case-Insensitive Search:** Matches name or email regardless of case
@@ -284,7 +284,7 @@ NOT: [
 **Relationship Types Checked:**
 
 1. **Consultations:** APPROVED or SCHEDULED status
-2. **Subscriptions:** APPROVED or SCHEDULED, with valid end dates
+2. **Mentorships:** APPROVED or SCHEDULED, with valid end dates
 3. **Shared Appointments:** Users in the same webinar or class slots
 
 **Performance:**

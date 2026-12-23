@@ -8,7 +8,7 @@ last-reviewed: 2026-06-05
 
 # Scenarios & worked examples — every permutation
 
-**What this covers:** the full cross-product of the enterprise axes — **capability** (`canSponsor` × `canHost`), **funding source**, **program type**, **overage behaviour**, **payout recipient** — what each combination means, which are valid, and then **detailed end-to-end playthroughs** (a startup, Wipro, LearnPro, a consulting firm, IIT Madras, a solo consultant, and a product company on the credit-pool money-meter — §5.10a) showing every leg, posting, and settlement — followed by the **v2 lifecycle & money-safety scenarios** (§5.11–§5.16: cycle rollover, surcharge + circuit-breaker overage, dunning, wallet floor, contract supersession, SSO break-glass). This is the doc to read once you understand the parts ([organization-types](../00-foundations/02-organization-types.md)–[ledger-integrity](../../finance/20-ledger/06-integrity-and-reconciliation.md), plus [contract-lifecycle](../30-programs-and-lifecycle/07-contract-lifecycle.md)/[cycle-engine-and-rollover](../30-programs-and-lifecycle/08-cycle-engine-and-rollover.md)) and want to see them compose.
+**What this covers:** the full cross-product of the enterprise axes — **capability** (`canSponsor` × `canHost`), **funding source**, **program type**, **overage behaviour**, **payout recipient** — what each combination means, which are valid, and then **detailed end-to-end playthroughs** (a startup, Wipro, LearnPro, a consulting firm, IIT Madras, a solo expert, and a product company on the credit-pool money-meter — §5.10a) showing every leg, posting, and settlement — followed by the **v2 lifecycle & money-safety scenarios** (§5.11–§5.16: cycle rollover, surcharge + circuit-breaker overage, dunning, wallet floor, contract supersession, SSO break-glass). This is the doc to read once you understand the parts ([organization-types](../00-foundations/02-organization-types.md)–[ledger-integrity](../../finance/20-ledger/06-integrity-and-reconciliation.md), plus [contract-lifecycle](../30-programs-and-lifecycle/07-contract-lifecycle.md)/[cycle-engine-and-rollover](../30-programs-and-lifecycle/08-cycle-engine-and-rollover.md)) and want to see them compose.
 
 > Every steady-state example uses the seed cohort (`prisma/seedFiles/14a-create-organizations.ts`) so the numbers are real and reproducible. The v2 scenarios (§5.11–§5.15) are **time-based** — they only fire when a cron advances state past a `periodEnd` / `dueDate`, which the static seed hasn't yet hit; each one says explicitly whether it's seed-grounded or a hypothetical with exact field values. Postings are transcribed from [ledger & postings §4](../../finance/20-ledger/04-postings.md); read that first if a `Dr/Cr` block is unfamiliar. ₹ amounts are paise in code (₹1 = 100 paise).
 
@@ -118,9 +118,9 @@ INVOICE_PAID  invoicepaid:<invoiceId>
 
 - `PaymentLeg(source=LICENSE, amountPaise=0)`.
 - `recordBookingUtilization` writes a `UsageLedgerEntry(engagementsConsumed=1)` and atomically increments `ProgramAssignment.engagementsUsed` (3 → 4).
-- **No `BOOKING` journal txn** — `postLedgerTxn` is skipped because the funding total is 0 (correct: nothing moved). The consultant is paid from the pooled seat revenue at settlement, not per booking.
+- **No `BOOKING` journal txn** — `postLedgerTxn` is skipped because the funding total is 0 (correct: nothing moved). The expert is paid from the pooled seat revenue at settlement, not per booking.
 
-**An overage booking (the 13th).** `engagementsUsed (12) + 1 > 12` and `overageBehavior = CHARGE_ORG`. Price ₹4,000. Wipro is `canHost=false` and the expert is a marketplace consultant, so there's **no `ORG_PAYABLE`** leg — the org-share bps fold into the platform/consultant split:
+**An overage booking (the 13th).** `engagementsUsed (12) + 1 > 12` and `overageBehavior = CHARGE_ORG`. Price ₹4,000. Wipro is `canHost=false` and the expert is a marketplace expert, so there's **no `ORG_PAYABLE`** leg — the org-share bps fold into the platform/expert split:
 
 ```
 BOOKING  booking:<paymentId>
@@ -140,7 +140,7 @@ BOOKING  booking:<paymentId>
 
 **Setup:** an org on `LICENSE` funding with a `LICENSED_SEAT` program where `coveredEngagementsPerCycle = null` (unlimited), `cycle = ANNUAL`, flat fee paid once via subscription invoice. `overageBehavior = BLOCK` is moot (no cap).
 
-**Every booking** posts `PaymentLeg(source=LICENSE, amountPaise=0)` + a `UsageLedgerEntry` — **no money, no `BOOKING` txn, no cap**. Platform + consultant economics settle from the flat-fee revenue at the subscription level. This is why "PREPAID_UNLIMITED" was never a separate funding model — it's just `LICENSED_SEAT` with a null cap ([funding-and-programs](../00-foundations/03-funding-and-programs.md)). Together with covered LICENSED_SEAT bookings (§5.2) and pure PERSONAL (§5.1), this is one of the cases where the money journal **legitimately skips a posting** — nothing moved.
+**Every booking** posts `PaymentLeg(source=LICENSE, amountPaise=0)` + a `UsageLedgerEntry` — **no money, no `BOOKING` txn, no cap**. Platform + expert economics settle from the flat-fee revenue at the subscription level. This is why "PREPAID_UNLIMITED" was never a separate funding model — it's just `LICENSED_SEAT` with a null cap ([funding-and-programs](../00-foundations/03-funding-and-programs.md)). Together with covered LICENSED_SEAT bookings (§5.2) and pure PERSONAL (§5.1), this is one of the cases where the money journal **legitimately skips a posting** — nothing moved.
 
 ### 5.4 LearnPro Academy — HOST · marketplace learner pays (the provider)
 
@@ -156,13 +156,13 @@ BOOKING  booking:<paymentId>
      Cr EXPERT_PAYABLE(expert)   160000   (80%)
 ```
 
-LearnPro's 10% → `OrganizationEarnings`; the expert's 80% → `ConsultantEarnings`. Settlement: `ORG_PAYOUT` to LearnPro, `PAYOUT` to the expert, each withholding TDS. **`PayoutRecipient = SELF`** — the expert is paid directly (contrast §5.5).
+LearnPro's 10% → `OrganizationEarnings`; the expert's 80% → `ExpertEarnings`. Settlement: `ORG_PAYOUT` to LearnPro, `PAYOUT` to the expert, each withholding TDS. **`PayoutRecipient = SELF`** — the expert is paid directly (contrast §5.5).
 
 > **Time-scoped rate cards:** if LearnPro bumps its card to 10/20/70 at month 3 (`bumpRateCard()`), earnings already created keep settling at their snapshot (`expertBpsApplied = 8000`) — the bump never rewrites history ([booking-to-earnings §2](../../finance/50-b2b/03-rate-cards-and-overage.md)).
 
-### 5.5 Acme Advisory — HOST · salaried consultants (consulting firm as provider)
+### 5.5 Acme Advisory — HOST · salaried experts (consulting firm as provider)
 
-**Setup:** a boutique consulting firm. `canSponsor=false, canHost=true`. Custom `RateCard` **15/10/75** with each consultant's `OrgMembership.payoutRecipient = ORGANIZATION` (salaried). The consultant-share leg is booked to the **org**, collapsing the three-way split into platform + org.
+**Setup:** a boutique consulting firm. `canSponsor=false, canHost=true`. Custom `RateCard` **15/10/75** with each expert's `OrgMembership.payoutRecipient = ORGANIZATION` (salaried). The expert-share leg is booked to the **org**, collapsing the three-way split into platform + org.
 
 **A booking** (₹10,000 senior-advisor session):
 
@@ -170,10 +170,10 @@ LearnPro's 10% → `OrganizationEarnings`; the expert's 80% → `ConsultantEarni
 BOOKING  booking:<paymentId>
   Dr CASH(platform)              1000000
      Cr PLATFORM_FEE              150000   (15%)
-     Cr ORG_PAYABLE(acme)        850000   (85% = org 10% + consultant 75%, since payoutRecipient=ORGANIZATION)
+     Cr ORG_PAYABLE(acme)        850000   (85% = org 10% + expert 75%, since payoutRecipient=ORGANIZATION)
 ```
 
-- **No `EXPERT_PAYABLE`** leg — the firm collects the consultant's share and pays the advisor through payroll, off-platform.
+- **No `EXPERT_PAYABLE`** leg — the firm collects the expert's share and pays the advisor through payroll, off-platform.
 - `OrganizationEarnings` carries the full 85%; one `ORG_PAYOUT` settles it.
 
 This is the canonical agency / consulting-firm shape: the platform deals with the firm, the firm deals with its people. Set `payoutRecipient = ORGANIZATION` at expert approval ([expert-lifecycle](../30-programs-and-lifecycle/03-expert-lifecycle.md)).
@@ -245,23 +245,23 @@ The cap-check + counter increment are atomic ([concurrency-and-idempotency](../3
 
 ### 5.8 Multi-collaborator booking
 
-A webinar co-hosted by two experts at **different** HOST orgs (LearnPro + Acme). Each collaborator's `revenueShareBps` slices the consultant pool; each org accrues its own `OrganizationEarnings` (one row per `(paymentId, organizationId)`).
+A webinar co-hosted by two experts at **different** HOST orgs (LearnPro + Acme). Each collaborator's `revenueShareBps` slices the expert pool; each org accrues its own `OrganizationEarnings` (one row per `(paymentId, organizationId)`).
 
 > **Coverage gap (#773):** the per-collaborator HOST-org settlement writes the earnings rows, but the **balanced `BOOKING` journal txn is deferred** for multi-collaborator payments (single-consultant bookings post inline). Reconcile counts these as `earningsPaymentsWithoutBookingTxn` (informational, not a finding) until #773 lands the multi-leg posting. See [booking-to-earnings §3](../../finance/50-b2b/03-rate-cards-and-overage.md) and [ledger-integrity §2](../../finance/20-ledger/06-integrity-and-reconciliation.md).
 
-### 5.9 Arjun (solo consultant) — pure marketplace, the org-layer no-op
+### 5.9 Arjun (solo expert) — pure marketplace, the org-layer no-op
 
 **Setup (seed):** `canSponsor=false, canHost=true` convenience org (`arjun-anderson-coaching-…`), but a booking against Arjun by a marketplace learner (no org context) takes the **marketplace** path:
 
 - `Payment.organizationId = null`; `PaymentLeg(source=CARD)` → `Dr CASH`.
-- `ConsultantEarnings` at the default split; **no `OrganizationEarnings`, no `BookingUtilization`** (no program), no wallet.
-- Arjun's payout runs via the consultant pipeline (`payout:<id>`).
+- `ExpertEarnings` at the default split; **no `OrganizationEarnings`, no `BookingUtilization`** (no program), no wallet.
+- Arjun's payout runs via the expert pipeline (`payout:<id>`).
 
 This scenario exists to assert the **enterprise layer must not interfere with the marketplace flow**: every `lib/` enterprise primitive checks "is there an org?" before writing, and settlement short-circuits at `resolveOrgShare() === null`.
 
 ### 5.10 Rate-card math (integer paise, no float drift)
 
-Default card `platform=1000, org=1000, consultant=8000` bps; gross ₹10,000 = `1000000` paise:
+Default card `platform=1000, org=1000, expert=8000` bps; gross ₹10,000 = `1000000` paise:
 
 ```
 platformFeePaise     = 1000000 * 1000 / 10000 = 100000
@@ -457,7 +457,7 @@ Four seeded organizations cover every major org shape; use this map as a quick c
 | `wipro`                     | SPONSOR    | INVOICE | LICENSED_SEAT (200 seats, 12/cycle) | PO ₹50,00,000; seat ₹25,000/yr    |
 | `iit-madras`                | HYBRID     | WALLET  | CREDIT_POOL (10,000/mo)             | wallet ₹14,70,000 (3×₹5L − 6×₹5K) |
 | `learnpro-academy`          | HOST       | —       | —                                   | 10/10/80 rate card                |
-| `arjun-anderson-coaching-…` | HOST       | —       | —                                   | solo consultant, dynamic slug     |
+| `arjun-anderson-coaching-…` | HOST       | —       | —                                   | solo expert, dynamic slug     |
 
 Sign in as the non-operator seed users (`SEED_PASSWORD`, default: the seed default in `prisma/seedFiles/1a-create-users.ts`; ADMIN and STAFF use `SEED_OPERATOR_PASSWORD`) to walk these live — see [design-partner-customer-set](03-design-partner-customer-set.md).
 

@@ -22,7 +22,7 @@ Two first-party cookies carry attribution for 30 days, which equals the default 
 | Cookie    | Set by                                                                                                                          | Contents                                                                                      | Used for                                                   |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `fam_ref` | `app/r/[code]/route.ts`                                                                                                         | The consumer referral code, validated against `^[A-Za-z0-9_-]{3,32}$` and an active code row. | Onboarding reads it and calls `POST /api/referrals/apply`. |
-| `fam_via` | The `rememberExpertVia` step of `middleware.ts`, on `/explore/experts/*`, `/explore/programs/plans/*` and `/explore/products/*` | `<consultantProfileId>.<issued-at seconds>.<HMAC>`, checked at the edge for shape only.       | Checkout verifies the HMAC and the 30-day age.             |
+| `fam_via` | The `rememberExpertVia` step of `middleware.ts`, on `/explore/experts/*`, `/explore/programs/plans/*` and `/explore/products/*` | `<expertProfileId>.<issued-at seconds>.<HMAC>`, checked at the edge for shape only.       | Checkout verifies the HMAC and the 30-day age.             |
 
 The HMAC key is derived from `BETTER_AUTH_SECRET` with a fixed purpose string, so the token cannot be reused as any other credential. A token is rejected when it is malformed, forged, older than 30 days, or issued more than five minutes in the future. An expert obtains a freshly signed link from `GET /api/referrals/expert-link`.
 
@@ -103,7 +103,7 @@ An expert referral qualifies when a referred expert receives a first paid sale t
 3. A free expert-yearly slot on the referrer's code, or the reason is `REFERRER_YEARLY_CAP`.
 4. A budget claim of `expertReferralBudgetPaise`, which stands for the take the waived sessions forgo.
 
-On success the referral vests and a `ConsultantFeeWaiver` row is created for the referred expert with reason `REFERRED_EXPERT`, and another for the referring expert with reason `REFERRING_EXPERT` when the referrer has a profile. Each waiver carries `expertWaiverSessions` sessions and expires after `expertWaiverDays`.
+On success the referral vests and an `ExpertFeeWaiver` row is created for the referred expert with reason `REFERRED_EXPERT`, and another for the referring expert with reason `REFERRING_EXPERT` when the referrer has a profile. Each waiver carries `expertWaiverSessions` sessions and expires after `expertWaiverDays`.
 
 ### Shared payer
 

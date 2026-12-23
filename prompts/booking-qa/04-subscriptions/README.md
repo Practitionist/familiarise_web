@@ -1,4 +1,4 @@
-# 04 · Subscriptions (`SU-`)
+# 04 · Mentorships (`SU-`)
 
 1:1 plans sold as N weeks (or legacy N months) × S sessions a week: the plan editor and its publish-time feasibility gate, checkout with the room hint and `NOT_PLACEABLE`, scheduling one plan week at a time (auto and manual, partial weeks), the weekly cap at every door, single-session moves and returns, cancelling the plan, plan end, renewal, and an expert who runs out of hours.
 
@@ -40,5 +40,5 @@ Grid mechanics (02 `HM-`), trials and trial conversion (07 `TR-`), refund and ea
 ## Salvaged from the old suite
 
 - `e2e-booking-agent-003` (auto-allocate edge cases): the "period too tight" and "auto spreads within the weekly cap" ideas became SU-35, SU-36 and SU-45 (now plan-week rules, not period rules). Its webinar and class parts are 05/06 material.
-- `e2e-booking-agent-012` (partial allocation): Phase 1 (refusal carries `placeableSessions`) → SU-45; Phase 2 (`allowPartial` places what fits) → SU-45; Phase 3 (only the host may choose partial) → SU-46; Phase 5 (consultee is told) → SU-45/SU-49. Phase 4's "manual ignores `allowPartial`" is no longer true: SU-47 tests the new behaviour. The co-host phases belong to 05/06.
+- `e2e-booking-agent-012` (partial allocation): Phase 1 (refusal carries `placeableSessions`) → SU-45; Phase 2 (`allowPartial` places what fits) → SU-45; Phase 3 (only the host may choose partial) → SU-46; Phase 5 (learner is told) → SU-45/SU-49. Phase 4's "manual ignores `allowPartial`" is no longer true: SU-47 tests the new behaviour. The co-host phases belong to 05/06.
 - `e2e-booking-agent-020` (return a session): Phase 1 → SU-68; Phase 2 → SU-69. The strike phases moved to SU-74 (expert cancel) and 03/11.

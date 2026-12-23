@@ -67,8 +67,8 @@ Whether a person may open the video room for a booking is decided by three indep
 
 | Constant                    | Value      | Who it applies to                                                         |
 | --------------------------- | ---------- | ------------------------------------------------------------------------- |
-| `CONSULTEE_JOIN_WINDOW_MS`  | 10 minutes | Learners, on every consultee and organization-member surface.             |
-| `CONSULTANT_JOIN_WINDOW_MS` | 15 minutes | Hosts, so that they can be in the room before the first attendee arrives. |
+| `LEARNER_JOIN_WINDOW_MS`  | 10 minutes | Learners, on every learner and organization-member surface.             |
+| `EXPERT_JOIN_WINDOW_MS` | 15 minutes | Hosts, so that they can be in the room before the first attendee arrives. |
 
 Both constants are exported from `lib/appointments/occurrences.ts` and every caller imports one of them. Declaring the value locally is what #1270 removed: six surfaces had each written their own, landing on four different answers, so the same booking opened at four different times depending on which page the user happened to be looking at. The planner in particular gave a host a ten-minute window while the appointments list beside it gave the same host fifteen.
 
@@ -76,7 +76,7 @@ An `ended` session is not merely one whose clock has run out. When the host clos
 
 ### Is the booking confirmed?
 
-An open window is a statement about the clock, not about the booking. `isConfirmedStatus(status)` is the second half of the gate, and it admits only `APPROVED`, `SCHEDULED` and `IN_PROGRESS`. It therefore refuses a booking still at `APPROVED_PENDING_PAYMENT` or `AWAITING_PAYMENT`, where the slot is held but nobody has paid, and it refuses the terminal states, where the session has already been closed out or called off. Both sides of a booking use the same predicate, which is what #1270 restored: the consultee adapter had always required it while the consultant adapter tested only that the row was not in the cancelled bucket, and the consultant home tab tested nothing at all.
+An open window is a statement about the clock, not about the booking. `isConfirmedStatus(status)` is the second half of the gate, and it admits only `APPROVED`, `SCHEDULED` and `IN_PROGRESS`. It therefore refuses a booking still at `APPROVED_PENDING_PAYMENT` or `AWAITING_PAYMENT`, where the slot is held but nobody has paid, and it refuses the terminal states, where the session has already been closed out or called off. Both sides of a booking use the same predicate, which is what #1270 restored: the learner adapter had always required it while the expert adapter tested only that the row was not in the cancelled bucket, and the expert home tab tested nothing at all.
 
 ### Is the surface allowed to hand over a join handler?
 
@@ -86,7 +86,7 @@ The third question is asked by the adapter, not by the shared helpers. A read-on
 
 `NEXT_PUBLIC_ENABLE_DEV_TOOLS` is the single flag that opens the force-join backdoor, and it is opt-in: `.env.sample` ships it as `"false"`. Keying the backdoor off `NODE_ENV` instead means it is open on every local run whether or not the developer asked for it, which is why #1270 standardised the surfaces that did so.
 
-The backdoor is always **additive**. It adds a separately labelled "Join (Dev)" affordance in the places where the real Join is absent; it never relaxes, re-labels or un-disables the real one. The consultant home tab used to do exactly that — the dev arm _was_ the gate — with the side effect that every genuine Join on a development build was mislabelled as a dev join.
+The backdoor is always **additive**. It adds a separately labelled "Join (Dev)" affordance in the places where the real Join is absent; it never relaxes, re-labels or un-disables the real one. The expert home tab used to do exactly that — the dev arm _was_ the gate — with the side effect that every genuine Join on a development build was mislabelled as a dev join.
 
 ## Week Boundaries (Sunday-Saturday)
 
@@ -159,7 +159,7 @@ Always use `ScheduleCalculationService.countWeeks()`.
 | ------------ | ----------------------------------------------------------------------------- | --------------------------------------------------- |
 | Consultation | `Math.ceil(durationInHours / 0.5)`                                            | 1.5h = 3 slots                                      |
 | Webinar      | `Math.ceil(durationInHours / 0.5)`                                            | 2h = 4 slots                                        |
-| Subscription | `countWeeks(start, end) * sessionsPerWeek * Math.ceil(sessionDuration / 0.5)` | 5 weeks, 2/week, 1h sessions = 5 × 2 × 2 = 20 slots |
+| Mentorship | `countWeeks(start, end) * sessionsPerWeek * Math.ceil(sessionDuration / 0.5)` | 5 weeks, 2/week, 1h sessions = 5 × 2 × 2 = 20 slots |
 | Class        | `countWeeks(start, end) * sessionsPerWeek * Math.ceil(sessionDuration / 0.5)` | Same formula                                        |
 
 ## Consecutive Slot Validation
@@ -199,7 +199,7 @@ These two helpers are the canonical bucketing keys for every daily and weekly li
 
 Groups slots by `dayKey(startTime, timeZone)`. Returns `Map<string, TimeSlot[]>`.
 
-Used by: daily call limits (subscription), session count (class), completed-calls counting.
+Used by: daily call limits (mentorship), session count (class), completed-calls counting.
 
 The browser's copy of this grouping, `groupSlotsByDay(slots, timeZone, slotsPerSession)` in `lib/scheduling/intervalSelectionValidation.ts`, takes the session length so that a pick that runs past local midnight stays whole. `sessionDayKeys` cuts each run of back-to-back half-hour atoms into sessions of `slotsPerSession` atoms from the run's first atom and keys every atom of a session to the zone day on which the session starts. A 90-minute session picked from 23:30 to 01:00 in the scheduling zone is therefore one session on the day it starts: it counts once against the per-day limits, passes the consecutive check, deselects as a whole (`hooks/scheduling/useScheduling.ts`), and is counted once on its start day in the week header's "N fit" (`lib/scheduling/calendarUtils.ts`, `lib/scheduling/week-grid-model.ts`). The server buckets by session start in the same way.
 
@@ -262,11 +262,11 @@ This prevents division-by-zero, infinite loops, and negative slot counts in `cal
 
 ## Availability windows are contiguous, and validation is a union (#1320)
 
-A consultant's published availability is stored as one `AvailabilityWindowWeekly` row per contiguous window, up to the twelve-hour bound that `isValidTimeRange` enforces on a single row, beyond which the fold starts a new row and the booking still spans both through the union check described below. Every save path merges exactly-adjacent same-day rows before writing, so an entry of "3:30–4:30" followed by "4:30–5:30" lands as one "3:30–5:30" row, and a one-off script folds rows that already exist. The booking generator merges consecutive available atoms regardless of which row produced them, and checkout validates a booking window by requiring that every thirty-minute atom of the window falls inside some published row, weekly or custom, rather than inside the single row the client named. The named row id still proves ownership and catches a soft-deleted profile, but it is no longer the boundary of what can be booked. This is what makes a two-hour plan bookable inside a two-hour block that the expert page draws as one, which was not the case while the generator and checkout were row-bound.
+An expert's published availability is stored as one `AvailabilityWindowWeekly` row per contiguous window, up to the twelve-hour bound that `isValidTimeRange` enforces on a single row, beyond which the fold starts a new row and the booking still spans both through the union check described below. Every save path merges exactly-adjacent same-day rows before writing, so an entry of "3:30–4:30" followed by "4:30–5:30" lands as one "3:30–5:30" row, and a one-off script folds rows that already exist. The booking generator merges consecutive available atoms regardless of which row produced them, and checkout validates a booking window by requiring that every thirty-minute atom of the window falls inside some published row, weekly or custom, rather than inside the single row the client named. The named row id still proves ownership and catches a soft-deleted profile, but it is no longer the boundary of what can be booked. This is what makes a two-hour plan bookable inside a two-hour block that the expert page draws as one, which was not the case while the generator and checkout were row-bound.
 
 ## Projecting a weekly row onto real dates
 
-A weekly availability row is a rule, not an event: it says that the consultant is free on a named local day between two wall-clock times in a named IANA zone, and the concrete instants it produces have to be computed for whatever date range a surface is drawing. The rule lives in the row's five local columns (`timezone`, `localStartDay`, `localStartMinutes`, `localEndMinutes`, `localEndDay`), and the instants are materialised one local date at a time through the zone's own DST rules.
+A weekly availability row is a rule, not an event: it says that the expert is free on a named local day between two wall-clock times in a named IANA zone, and the concrete instants it produces have to be computed for whatever date range a surface is drawing. The rule lives in the row's five local columns (`timezone`, `localStartDay`, `localStartMinutes`, `localEndMinutes`, `localEndDay`), and the instants are materialised one local date at a time through the zone's own DST rules.
 
 `utils/schedule/weekly-projection.ts` is the one place that does it. `weeklyRowIntervalsInRange(row, rangeStart, rangeEnd)` walks the local dates covering the range, starting one day early so an overnight occurrence that began before the window keeps its tail, and for each date whose weekday is `localStartDay` resolves the local start and end to UTC. A New York Monday 09:00–12:00 row is therefore 14:00Z–17:00Z on 2 March 2026 and 13:00Z–16:00Z on 9 March, the day after the clocks change. A local time that does not exist on a spring-forward date is skipped for that date, and a time that occurs twice on a fall-back date takes its first occurrence. `isInstantWithinWeeklyRow` asks whether one occurrence contains a window, and `createWeeklyCoverage` answers the same question for many windows by projecting each UTC week once. The module imports only `date-fns-tz` and a type from Prisma, so the grid, the allocator, the jsdom tests and the client bundle all share it.
 
@@ -278,7 +278,7 @@ Merging is the last step, and its rule is exact adjacency. `mergeConsecutiveSlot
 
 ## Projecting a custom row onto the allocator's days
 
-A custom availability row is not a rule but an absolute instant range, `startsAt` to `endsAt`, and nothing bounds it to one day: rows coalesce on adjacency or overlap, so a consultant who publishes back-to-back days ends up with one row that spans all of them. Checkout and the validator test each thirty-minute atom for containment in some row, so a long row is fine for them. The availability grid (`availability-with-allocation`) passes every overlapping row to `processCustomSlots`, which clips it to the requested range, and keys each atom by the viewer day its own start falls on, so a Friday-to-Monday row paints Friday evening, Saturday, Sunday and Monday morning. The allocator's auto search does care, because it walks the scheduling period one day at a time and needs to know which availability each day can offer.
+A custom availability row is not a rule but an absolute instant range, `startsAt` to `endsAt`, and nothing bounds it to one day: rows coalesce on adjacency or overlap, so an expert who publishes back-to-back days ends up with one row that spans all of them. Checkout and the validator test each thirty-minute atom for containment in some row, so a long row is fine for them. The availability grid (`availability-with-allocation`) passes every overlapping row to `processCustomSlots`, which clips it to the requested range, and keys each atom by the viewer day its own start falls on, so a Friday-to-Monday row paints Friday evening, Saturday, Sunday and Monday morning. The allocator's auto search does care, because it walks the scheduling period one day at a time and needs to know which availability each day can offer.
 
 `customRowDaySlices` (`lib/booking/allocation/search/recurrence.ts`) answers that by cutting a row into one slice per calendar day of the plan's `schedulingTimezone` (the zone its daily and weekly caps are counted in, `Asia/Kolkata` when the plan has none). Each slice runs from that day's first instant to the next day's first instant (`dayStartInstant`, the exclusive bounds `dayRangeBounds` in `lib/time/grid-zone.ts` returns), clipped to the row's own start and end. A row inside one zone day is returned whole without the cut search. The cuts are rounded up to the UTC half-hour lattice, so an atom belongs to the day its start falls on: in Kathmandu (+05:45) Sunday begins at 18:15Z on Saturday, and the 18:00Z–18:30Z atom, which starts at 23:45 on Saturday, stays in Saturday's slice instead of falling between two. A London fall-back Sunday is a single 25-hour slice (≤ 25 h holds in every inhabited zone), which is why the per-row ceiling `MAX_CANDIDATE_STARTS_PER_ROW` is 50.
 
@@ -289,4 +289,4 @@ A custom availability row is not a rule but an absolute instant range, `startsAt
 - **Dropping custom rows longer than 24 hours from the grid.** The grid route discarded any custom row over 24 hours as "unreasonable", so a coalesced multi-day row drew an empty grid while the allocator placed sessions in it. The cap is gone; the range clip bounds the work.
 - **Matching a custom row on its start day only.** `matchCustomSlotToDay` offered a custom row only on the UTC day of its `startsAt`, and the row walk stopped after 48 starts, so a multi-day row offered its first 24 hours and nothing else, and a row that began before the scheduling period offered nothing at all. Replaced by `customRowDaySlices` above.
 - **`splitSlotsByDay` for display.** It cut each generated block into half-open segments at the viewer's local midnight, which pushed :45-zone viewers off the half-hour lattice. Deleted; windows are keyed by their own start's viewer day.
-- **`mergeConsecutiveSlotsForDisplay`** (`app/explore/experts/[consultantId]/utils/mergeSlots.ts`), the expert page's own merge for its old availability card. Only a test still imported it once the single-time picker replaced the card; deleted with that test.
+- **`mergeConsecutiveSlotsForDisplay`** (`app/explore/experts/[expertId]/utils/mergeSlots.ts`), the expert page's own merge for its old availability card. Only a test still imported it once the single-time picker replaced the card; deleted with that test.

@@ -86,7 +86,7 @@ The enterprise-critical `event` names are:
 - `dpdp.sweeper.counted` / `dpdp.sweeper.deleted` — retention sweep
 - `msme.alert.logged` / `msme.alert.sent` — MSME 43B(h) deadline alert
 
-### Subscription cron
+### Mentorship cron
 
 - `subs.invoice.claimed` — an individual subscription was claimed for
   billing (atomic `updateMany`)
@@ -162,7 +162,7 @@ you have 30 days of traffic data.
 
 The money alerts (webhook backlog, ledger reconciler and wallet drift, signature failures, payout crashes, cycle-engine and renewal stalls, overage, dunning, wallet floor and MSME) are mapped to their conditions and runbooks in [money runbooks](../../finance/70-operations/05-money-runbooks.md#alerts-that-lead-to-a-runbook). The rows below are the platform alerts that are not about money, plus the subscription cron crash, which is a money alert remediated by money runbook 7.
 
-Every row here represents a condition where money integrity, subscription continuity, or cycle correctness is at risk; each cell links to the runbook section that contains the remediation steps.
+Every row here represents a condition where money integrity, mentorship continuity, or cycle correctness is at risk; each cell links to the runbook section that contains the remediation steps.
 
 | Alert                   | Condition                                                                                                                   | Runbook                                                             |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -208,7 +208,7 @@ Keep each dashboard **single-responsibility**:
 
 2. **Ops dashboard**
    - Webhook backlog size
-   - Subscription cron last run + row count
+   - Mentorship cron last run + row count
    - DPDP sweeper last run
    - MSME alerts last run + rows alerted
 
@@ -252,7 +252,7 @@ for CI.
   limiting.
 - **Individual webhook retries** — Razorpay will retry up to 24h, and
   the dedup layer handles it. Alert only on aggregate backlog.
-- **Cancelled subscriptions** — user action; the funnel analytics team
+- **Cancelled mentorships** — user action; the funnel analytics team
   owns this, not the SRE on-call.
 
 This list grows over time. When in doubt, add the metric to the info

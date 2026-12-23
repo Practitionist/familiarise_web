@@ -130,7 +130,7 @@ One platform schedule applies, evaluated by the daily `expire-recordings` job (`
 | Session type              | Deleted after                                                 |
 | ------------------------- | ------------------------------------------------------------- |
 | 1:1 consultation or trial | 90 days after the session                                     |
-| Subscription              | 90 days after the subscription ends (kept while it is active) |
+| Mentorship              | 90 days after the mentorship ends (kept while it is active) |
 | Webinar                   | 365 days after the session                                    |
 | Class                     | 365 days after the class's final session                      |
 
@@ -197,7 +197,7 @@ erDiagram
   }
 ```
 
-No curriculum-position column is needed: `AppointmentOccurrence.ordinal` is the position, and `ClassContent.order` or `SubscriptionContent.order` supplies the slot title. Content order is not constrained to be contiguous or unique, so the title is best-effort and falls back to "Session k". A batch is labelled by its start date ("Batch that started 3 Oct"); no label column exists.
+No curriculum-position column is needed: `AppointmentOccurrence.ordinal` is the position, and `ClassContent.order` or `MentorshipContent.order` supplies the slot title. Content order is not constrained to be contiguous or unique, so the title is best-effort and falls back to "Session k". A batch is labelled by its start date ("Batch that started 3 Oct"); no label column exists.
 
 ## Shared-run and multi-batch access
 
@@ -314,7 +314,7 @@ sequenceDiagram
 
 | Session type                          | Who may play                                                                                                                                     |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1:1 consultation, subscription, trial | Only that appointment's participants. Never plan-wide, never sellable.                                                                           |
+| 1:1 consultation, mentorship, trial | Only that appointment's participants. Never plan-wide, never sellable.                                                                           |
 | Webinar                               | Attendees the room admits to that run; the pinned run's recordings; catch-up from another run only when the plan shares recordings.              |
 | Class                                 | Enrolled members of the batch; the pinned batch's recordings; catch-up from another batch for sessions their batch lacks; late-join rules apply. |
 
@@ -337,7 +337,7 @@ The owner and accepted co-presenters always have access, a platform `ADMIN` has 
 
 ## The Recording details page
 
-One route per appointment serves 1:1, multi-session and catch-up cases: `.../appointments/[appointmentId]/recordings`, with `?slot=<ordinal>&r=<recordingId>` selecting a slot and part. Routes exist in the consultant, consultee and organisation trees. The appointment hub shows a snapshot card (sessions recorded of total, latest, "Kept until") that links here. Playback links are minted by each Play click and never cached.
+One route per appointment serves 1:1, multi-session and catch-up cases: `.../appointments/[appointmentId]/recordings`, with `?slot=<ordinal>&r=<recordingId>` selecting a slot and part. Routes exist in the expert, learner and organisation trees. The appointment hub shows a snapshot card (sessions recorded of total, latest, "Kept until") that links here. Playback links are minted by each Play click and never cached.
 
 ### The session timeline
 
@@ -362,8 +362,8 @@ SESSION          RECORDING                              LENGTH
 **Card header.**
 
 - The title reads "<plan> · <expert>", with "Open booking" on the right.
-- The subline depends on the booking type: a class reads "Your batch <start> – <end> · n sessions" for a learner and "Batch <start> – <end> · n sessions" for a host, a subscription reads "Started <date> · n sessions", and a consultation, trial or webinar shows the session date (`timelineSubline`).
-- The header carries one retention line, phrased by type (`retentionText`): "Available until <date>", "Kept while your subscription is active, then 90 days" ("Kept while the subscription is active, then 90 days" for a host), or for a running class "Kept until 1 year after the last session".
+- The subline depends on the booking type: a class reads "Your batch <start> – <end> · n sessions" for a learner and "Batch <start> – <end> · n sessions" for a host, a mentorship reads "Started <date> · n sessions", and a consultation, trial or webinar shows the session date (`timelineSubline`).
+- The header carries one retention line, phrased by type (`retentionText`): "Available until <date>", "Kept while your mentorship is active, then 90 days" ("Kept while the mentorship is active, then 90 days" for a host), or for a running class "Kept until 1 year after the last session".
 - A row shows its own retention only when it differs from the header or ends within 30 days (`rowRetention`).
 
 **Rows.** There is one row per session of the viewer's own booking, in session order. The columns are Session (number and the viewer's own date), Recording (title plus a state badge), Length and Play. Parts expand under the same columns, and Play on the parent row starts part 1. A removed part appears as a "Part k of n · Removed by … on <date>" row among its siblings. When every part of a session is gone, the session row reads "Removed by <name> on <date>" for a single remover. When different people removed the parts, it names all of them without a date, for example "Removed by LearnPro Academy and Angela Anderson", and each part row keeps its own remover and date.
@@ -391,7 +391,7 @@ SESSION          RECORDING                              LENGTH
 | Booking type        | Rows                                                                                                                           |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Consultation, trial | One row                                                                                                                        |
-| Subscription        | Many rows, one per session; the header says "Started <date>"                                                                   |
+| Mentorship        | Many rows, one per session; the header says "Started <date>"                                                                   |
 | Webinar             | The run's session; a shared row from a pinned run; a catch-up row only when the plan shares recordings                         |
 | Class               | Shared rows from a pinned batch, catch-up rows always when the viewer's batch lacks the session, plus "Before you joined" rows |
 
@@ -408,7 +408,7 @@ SESSION          RECORDING                              LENGTH
 ```ts
 type Slot = {
   ordinal: number;
-  title: string; // ClassContent/SubscriptionContent title or "Session k"
+  title: string; // ClassContent/MentorshipContent title or "Session k"
   startsAt: string;
   state:
     | "recorded"
@@ -457,7 +457,7 @@ type Slot = {
 | `GET /api/appointments/:id/recordings`                            | `{ appointmentId, kind, title, batchLabel, viewerRole, audience, sharedAcrossRuns, instanceId, slots: Slot[] }`; `audience` is `one_to_one`, `run` or `batch`; `instanceId` is the Class or Webinar |
 | `GET /api/stream/recordings/:recordingId`                         | Playback URL minted per request under the slot rule; metadata also carries `removedAt` and `removalReason`                                                                                          |
 | `PATCH`, `DELETE /api/stream/recordings/:recordingId`             | Rename and delete follow the session-content rule (see below); `DELETE` writes `EXPERT_DELETED`, `ORG_ACTION` for an organisation, or `SUPPORT_ACTION` for an operator                              |
-| `GET /api/dashboard/{consultant,consultee}/:profileId/recordings` | `LibraryPage`: `{ groups: { session, files, timeline, summary? }[], total, page, pageSize, facets? }`; see the library response below                                                               |
+| `GET /api/dashboard/{expert,learner}/:profileId/recordings` | `LibraryPage`: `{ groups: { session, files, timeline, summary? }[], total, page, pageSize, facets? }`; see the library response below                                                               |
 | `GET /api/organizations/:orgId/recordings?scope=mine\|everyone`   | The same `LibraryPage`; `everyone` needs `operations.read` and returns counts only                                                                                                                  |
 
 **The library response.** Each group is one booking. `session` carries the booking's identity, `sessionCount`, `expertName` and `counterpartName`, and `timeline` carries the header summary: `{ sessionCount, firstSessionAt, lastSessionAt, retention, moreUpcoming }`, where `retention` is a date, "while active", or the running-subscription or running-class phrasing. `files` holds one `LibraryRecording` per session shown:
@@ -506,7 +506,7 @@ The slot view carries the expert and 1:1 learner names, read once per page, so t
 
 The library builds each booking's view with the same core as its Recording details page, so a row there always plays there. `loadRecordingViews` reads the newest 200 candidate bookings, decides in memory which of them render, and paginates only the groups that render, so `total` and `pages` always match what the pages show. The 200 bound applies to candidate bookings, not to rendered groups: a viewer with more than 200 candidate bookings sees the newest 200 that render. The catch-up query admits only ended runs of sharing plans that have a playable recording. The organisation `everyone` view sums recordings in one read.
 
-All six library routes (documents and recordings, for consultant, consultee and organisation) run their read inside `timedLibraryRead` (`lib/library/timed-read.ts`), which logs one `[Library:SLOW_READ]` line when a read takes longer than 10 s, or while it is still running at 20 s, whichever comes first, and never more than once per read.
+All six library routes (documents and recordings, for expert, learner and organisation) run their read inside `timedLibraryRead` (`lib/library/timed-read.ts`), which logs one `[Library:SLOW_READ]` line when a read takes longer than 10 s, or while it is still running at 20 s, whichever comes first, and never more than once per read.
 
 When the URL carries no filters, each of the six library pages seeds page 1 on the server (`seedLibraryPage` in `lib/library/library-seed.ts`) so the list renders without a client round trip. A filtered URL, and an operator inspecting another profile, fetch on the client. The earlier plan-level and per-profile recording list routes no longer exist.
 
@@ -516,7 +516,7 @@ The recording playback, manage, start, stop and sync routes and the recording li
 
 ### Performance
 
-- **Statement budget.** A library page costs a fixed number of statements, independent of how many bookings it shows, because the loader batches every relation arm. It skips arms for booking kinds that are not on the page, and retention labels walk each subscription renewal chain once per call.
+- **Statement budget.** A library page costs a fixed number of statements, independent of how many bookings it shows, because the loader batches every relation arm. It skips arms for booking kinds that are not on the page, and retention labels walk each mentorship renewal chain once per call.
 - **Round-trip cost.** With `PG_POOL_MAX=1` every statement is serial, and one round trip costs about 95 ms from the function to the database, so cost tracks statement count rather than query speed. The per-booking loop this loader replaced issued about 495 statements for one learner's page (about 20 s locally, and a gateway timeout on the deploy preview), while the batched loader issues about 40.
 - **Late-join floor.** The loader reads a learner's late-join floor from the seat row it already loads, takes the booking kinds from the library's candidates, and skips host-only and catch-up relations the viewer cannot use.
 - **Pattern.** Do not call a per-booking resolver in a loop. Load every input for the page in one batched read, then run the pure core over the rows in memory. Catch-up playback access likewise reuses the loaded views and plays a recording only when its id is among the parts the learner's catch-up slot lists, with no further read.
@@ -527,7 +527,7 @@ The recording playback, manage, start, stop and sync routes and the recording li
 
 The tab, the search and the page are in the URL (`?tab`, `?q`, `?page`). There are two tabs: **Needs attention**, which the page opens on, and **All**. A recording needs attention (`needsAttentionWhere`) when it is `FAILED`, when it is `READY` or `TRANSFERRING` and Stream's copy expires within 3 days, or when it is not yet copied and at least 10 of its 12 copy attempts are used. An upload needs attention (`uploadNeedsAttentionWhere`) when it was `REJECTED` in the last 7 days, or is still `OPEN` or `ASSEMBLED` past its expiry. On either tab an upload session is listed only while it is live (`OPEN` or `ASSEMBLED`) or changed in the last 7 days (`listedUploadWhere`). The search matches a booking id, the `pay_` or `order_` id of a payment on the booking, a plan title, or the name or email of someone on the booking (`searchWhere` in `lib/data/staff-appointment-filters.ts`); an upload for a product has no session, so a search never lists it.
 
-The page plays nothing and shows no recording's object key or link; stored errors have links and paths cut out (`redactLocations`). Each read of the list is audited before the route answers, and a failed audit write fails the read with a 500: `auditOperatorRecordingAccess` takes the distinct organisations of the rows in view (a recording's, a session-recording upload's booking, and a product-file upload's product through `productAsset.product.organizationId`) and writes one `OrgAuditLog` row per organisation in one `createMany` (`STREAM_RECORDING_ACCESSED`, details `view: "list"`, `surface: "backoffice.recordings"`, no recording id), plus one "read recording metadata" event to the platform trail. A page with no organisation's row, for example only a consultant's own product files, writes only the platform event. The refused-pages panel is not a tenant's data and writes no tenant row. Playback stays on the audited route. The one exception to "no key" is the refused-pages panel below, which lists bucket objects that no row names.
+The page plays nothing and shows no recording's object key or link; stored errors have links and paths cut out (`redactLocations`). Each read of the list is audited before the route answers, and a failed audit write fails the read with a 500: `auditOperatorRecordingAccess` takes the distinct organisations of the rows in view (a recording's, a session-recording upload's booking, and a product-file upload's product through `productAsset.product.organizationId`) and writes one `OrgAuditLog` row per organisation in one `createMany` (`STREAM_RECORDING_ACCESSED`, details `view: "list"`, `surface: "backoffice.recordings"`, no recording id), plus one "read recording metadata" event to the platform trail. A page with no organisation's row, for example only an expert's own product files, writes only the platform event. The refused-pages panel is not a tenant's data and writes no tenant row. Playback stays on the audited route. The one exception to "no key" is the refused-pages panel below, which lists bucket objects that no row names.
 
 ### The recordings sweep reports a refused page
 
@@ -560,11 +560,11 @@ Recordings live in the private R2 bucket and are served by per-request presigned
 - **`resolveRecordingViewer` and `readRecordingSlots`.** They resolved the viewer and read slots once per booking, so a learner page issued hundreds of serial statements and hit the platform timeout. Superseded by the pure core plus `loadRecordingViews`; delete any remaining caller.
 
 - **Plan-wide class access.** A viewer with an entitled seat on any batch could play every batch of a class plan (`lib/stream/recording-attendee-scope.ts`, applied in the playback route), and the webinar arm let one share flag widen access to every run. Superseded by the slot-aware catch-up rule; delete the plan-wide arm.
-- **Each other run as its own library card.** The consultee resources route listed other runs and batches as separate cards linked to appointments the learner could not open, tripling lists for multi-batch plans. Superseded by one grouped list of the learner's own slots with catch-up rows.
-- **Three different cross-run rules.** The list, the consultee API (pinned to the own batch) and playback disagreed. Superseded by one rule shared by all three.
+- **Each other run as its own library card.** The learner resources route listed other runs and batches as separate cards linked to appointments the learner could not open, tripling lists for multi-batch plans. Superseded by one grouped list of the learner's own slots with catch-up rows.
+- **Three different cross-run rules.** The list, the learner API (pinned to the own batch) and playback disagreed. Superseded by one rule shared by all three.
 - **"Session N" labels from the still-joinable list.** Past recordings never matched a session, so labels were wrong or missing. Superseded by `AppointmentOccurrence.ordinal` and "Part k of n".
 - **Per-plan storage tiers and the manual transfer route, and Supabase as a recording destination.** Replaced by automatic R2 transfer and one platform retention schedule (see [13](./13-recording-webhooks.md)).
-- **Plan-level and per-profile recording lists.** `/api/consultants/:id/recordings`, `/api/consultees/:id/recordings` and `/api/plans/{classes,webinars}/:id/recordings` each applied their own cross-run rule. They are deleted along with `lib/stream/session-recordings.ts` and `lib/stream/recording-attendee-scope.ts`.
+- **Plan-level and per-profile recording lists.** `/api/experts/:id/recordings`, `/api/learners/:id/recordings` and `/api/plans/{classes,webinars}/:id/recordings` each applied their own cross-run rule. They are deleted along with `lib/stream/session-recordings.ts` and `lib/stream/recording-attendee-scope.ts`.
 - **A re-check after unpublishing.** The delete route used to re-read purchases once after unpublishing, which a purchase landing after that read still beat. Superseded by a purchase predicate in the `EXPIRED` claim, which went with the replay sale.
 - **Recording objects surviving a hard delete.** The cascade removed rows but not R2 objects. Superseded by post-commit asset deletion.
 - **Erasure deleting a selected snapshot before expiring the row.** A concurrent transfer could publish a new pointer that erasure then cleared without deleting its object. Superseded by conditional expiration that returns the current pointers before vendor deletion.
@@ -573,7 +573,7 @@ Recordings live in the private R2 bucket and are served by per-request presigned
 - **`lib/stream/late-join-recordings.ts`.** A separate late-join helper. The late-join rule now lives in the `loadRecordingViews` loader and the slot core; delete any import of the old module.
 - **`RecordingTable` and per-row `catchUpFrom`, `notice` and `sessionLabel` fields.** The Library's flat session table and its text fields. Superseded by `RecordingTimeline` and the `LibraryRecording` state fields.
 - **Catch-up dated by the source batch's start.** Superseded by the source session's own recording date.
-- **A trial kept as long as its converted subscription.** Superseded by the 1:1 rule: 90 days after the session.
+- **A trial kept as long as its converted mentorship.** Superseded by the 1:1 rule: 90 days after the session.
 - **Deleting only the R2 object and the preview clip.** The row was marked `EXPIRED` while Stream's copy stayed playable for up to 14 days and the thumbnail stayed public. Superseded by `lib/stream/recording-stream-delete.ts` and a purge that clears the thumbnail; the row keeps its Stream ids until the vendor confirms.
 - **A full refund leaving 1:1 replay access on.** Entitlement was matched by profile id alone. Superseded by `paymentRevoked`; a partially refunded booking keeps access. The recordings list (`lib/api/scope/list-recordings.ts`) applies the same `isFullyRefundedPurchase` predicate and returns no thumbnail for such a booking. It read `paymentIntent` so the credit-funded case was caught too. Superseded by `playbackAccess`, because that predicate looked only at the recording's own run while playback also counts the viewer's seats on other runs.
 - **Expiring every lapsed `READY` row.** One blanket `updateMany` expired a row even when its Stream lookup had failed, and 200 lookups ran at once, which is what produced the 429s. Superseded by bounded lookups and expiry on a confirmed absence only.

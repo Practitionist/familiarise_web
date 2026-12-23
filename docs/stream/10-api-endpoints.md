@@ -159,7 +159,7 @@ Ends a Stream call for everyone (host-only). Calls `call.end()` on Stream inside
 
 **Location:** `/app/api/meetings/[meetingId]/end/route.ts`
 
-**Authentication:** Required (Host only — plan owner, assigned occurrence consultant, or accepted co-presenter)
+**Authentication:** Required (Host only — plan owner, assigned occurrence expert, or accepted co-presenter)
 
 **Response (Success - 200):** `callId` is the id that now represents the room, which is the rotated id after a pre-start `ended_early`.
 
@@ -211,7 +211,7 @@ Transitions a 1-to-Many backstage session (`WEBINAR` or `CLASS`) to live via `ca
 
 ### POST /api/meetings/[meetingId]/extend
 
-Grants the host one free `+15 minutes` (`900s`) room extension per `Meeting` when neither the consultant, co-presenters, presenter collaborators, nor active participants hold a conflicting confirmed booking within `[startsAt, max(roomEndsAt, now) + 15m]`. The booked `AppointmentOccurrence.endsAt` never moves. One CAS `prisma.meeting.updateMany` increments `Meeting.extendedSeconds` and `Meeting.extensionsUsed` (its `WHERE` requires `endedAt: null`, `extensionsUsed` equal to the value read and below `MAX_MEETING_EXTENSIONS`, and the occurrence still `SCHEDULED`, without an outcome, and not deleted). Only then, outside any transaction, the route mirrors the extension to Stream: `max_duration_seconds = max(existing, derived room cap)` and `custom = { ...existing, sessionEndsAt, sessionBaseEndsAt, extendedSeconds, extensionsUsed }`. Every Stream value is derived from Postgres, so a retry converges instead of adding time.
+Grants the host one free `+15 minutes` (`900s`) room extension per `Meeting` when neither the expert, co-presenters, presenter collaborators, nor active participants hold a conflicting confirmed booking within `[startsAt, max(roomEndsAt, now) + 15m]`. The booked `AppointmentOccurrence.endsAt` never moves. One CAS `prisma.meeting.updateMany` increments `Meeting.extendedSeconds` and `Meeting.extensionsUsed` (its `WHERE` requires `endedAt: null`, `extensionsUsed` equal to the value read and below `MAX_MEETING_EXTENSIONS`, and the occurrence still `SCHEDULED`, without an outcome, and not deleted). Only then, outside any transaction, the route mirrors the extension to Stream: `max_duration_seconds = max(existing, derived room cap)` and `custom = { ...existing, sessionEndsAt, sessionBaseEndsAt, extendedSeconds, extensionsUsed }`. Every Stream value is derived from Postgres, so a retry converges instead of adding time.
 
 - **Rate Limit**: `meetingControlLimiter` (10 per minute per user).
 - **Retry**: When `extensionsUsed` is already at the maximum, the route re-mirrors to Stream. It answers `200` if Stream was behind and `409` with `alreadyExtended: true` if it was already in sync.
@@ -268,7 +268,7 @@ Creates a new Stream Chat channel for events or custom purposes.
 ```typescript
 {
   channelType: "team" | "messaging",
-  eventType: "webinar" | "class" | "consultation" | "subscription",
+  eventType: "webinar" | "class" | "consultation" | "mentorship",
   eventId: string,
   createdById: string
 }
@@ -499,7 +499,7 @@ console.log(result);
       "name": "John Doe",
       "email": "john.doe@example.com",
       "image": "https://avatar.com/john.jpg",
-      "role": "CONSULTANT"
+      "role": "EXPERT"
     },
     {
       "id": "user-456",
@@ -533,7 +533,7 @@ const result = await response.json();
       "name": "Jane Wilson",
       "email": "jane@example.com",
       "image": "https://avatar.com/jane.jpg",
-      "role": "CONSULTANT",
+      "role": "EXPERT",
       "hasRelationship": true
     },
     {
@@ -634,23 +634,23 @@ Provides comprehensive debugging information about a user's Stream Chat connecti
     status: string,
     consultationPlanId: string,
     consultationPlanTitle: string,
-    consultantId: string,
-    consulteeId: string
+    expertId: string,
+    learnerId: string
   }>,
-  subscriptions: Array<{
+  mentorships: Array<{
     id: string,
     status: string,
-    subscriptionPlanId: string,
-    subscriptionPlanTitle: string,
-    consultantId: string,
-    consulteeId: string
+    mentorshipPlanId: string,
+    mentorshipPlanTitle: string,
+    expertId: string,
+    learnerId: string
   }>,
   webinars: Array<{
     id: string,
     status: string,
     webinarPlanId: string,
     webinarPlanTitle: string,
-    consultantId: string,
+    expertId: string,
     participantIds: string[],
     appointmentParticipantIds: string[],
     participantBreakdown: {
@@ -663,7 +663,7 @@ Provides comprehensive debugging information about a user's Stream Chat connecti
     status: string,
     classPlanId: string,
     classPlanTitle: string,
-    consultantId: string,
+    expertId: string,
     participantIds: string[],
     appointmentParticipantIds: string[],
     participantBreakdown: {
@@ -703,7 +703,7 @@ console.log(result);
     "id": "user-123",
     "name": "John Doe",
     "email": "john@example.com",
-    "role": "CONSULTANT",
+    "role": "EXPERT",
     "expertProfileId": "consultant-456",
     "learnerProfileId": null
   },
@@ -728,18 +728,18 @@ console.log(result);
       "status": "APPROVED",
       "consultationPlanId": "plan-123",
       "consultationPlanTitle": "Career Coaching Session",
-      "consultantId": "user-123",
-      "consulteeId": "user-456"
+      "expertId": "user-123",
+      "learnerId": "user-456"
     }
   ],
-  "subscriptions": [],
+  "mentorships": [],
   "webinars": [
     {
       "id": "webinar-789",
       "status": "ACTIVE",
       "webinarPlanId": "plan-789",
       "webinarPlanTitle": "Advanced React Workshop",
-      "consultantId": "user-123",
+      "expertId": "user-123",
       "participantIds": ["user-456", "user-789", "user-012"],
       "appointmentParticipantIds": ["user-789", "user-012"],
       "participantBreakdown": {
@@ -812,8 +812,8 @@ Actions wrapper.
 ### POST /api/stream/recordings/sync
 
 This separate, session-authenticated recovery endpoint mirrors recordings for
-the caller's recent sessions. It accepts optional `consultantCursor` and
-`consulteeCursor`, pages 25 meetings per identity, applies request rate limiting,
+the caller's recent sessions. It accepts optional `expertCursor` and
+`learnerCursor`, pages 25 meetings per identity, applies request rate limiting,
 and sends no recording-ready notices. It returns rows and per-identity next
 cursors. It does not run the principal-deletion job. Automatic missed-webhook
 recovery belongs to `reconcile-orphaned-recordings` in the daily window.

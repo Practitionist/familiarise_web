@@ -1,4 +1,4 @@
-# 04-h · Subscriptions: plan end, renewal and an expert who runs out of time
+# 04-h · Mentorships: plan end, renewal and an expert who runs out of time
 
 **Needs:** purchases from 04-c; owner-approved clock shifts; background jobs for the `[sweep]` cases (`auto-complete-appointments`, `settle-cancelled-sessions`, `retry-auto-refunds`, `expire-stale-requests`). On a preview the jobs answer 409 `JOB_RUN_PRODUCTION_ONLY`: set the precondition, then mark **NEEDS-OWNER-RUN** with the job name and the verification SQL given here. 12 (`SW-`) owns sweep depth (batching, retries, checkpoints).
 **Personas:** B2 (London), B3 (LA), B1 (IST), H1 (IST), H2 (IST), ST.
@@ -19,7 +19,7 @@
 **Expect:**
 
 - Step 1 (plan ended, not settled): the state line reads "Plan ended · <T − D> sessions were not held." The allocate heading reads "Plan ended on <last day> · <D> of 12 booked". Clicking **Auto-schedule this week** now → 400 with `errorCode: "PERIOD_ENDED"`, "This plan's scheduling period has ended, so no more sessions can be placed. Sessions that were never held are refunded when the plan settles." (A manual replay may answer with the plan-week copy instead; record it.)
-- After the job: `Subscription.status = COMPLETED` (history reason `PLAN_ENDED`); `Payment.refundOwedKey = plan-end:<sid>:pay:<pid>` stamped, then cleared when the refund lands; refund = min(⌊P × (T − D) ÷ T⌋ − R, refundable balance). Example: P = 150000, T = 12, D = 2, R = 0 → ₹1,250.00.
+- After the job: `Mentorship.status = COMPLETED` (history reason `PLAN_ENDED`); `Payment.refundOwedKey = plan-end:<sid>:pay:<pid>` stamped, then cleared when the refund lands; refund = min(⌊P × (T − D) ÷ T⌋ − R, refundable balance). Example: P = 150000, T = 12, D = 2, R = 0 → ₹1,250.00.
 - State line after: "Plan ended · 10 sessions were not held. ₹1,250 refunded." (or "… refund on its way." while `PENDING`).
 
 **Verification SQL (NEEDS-OWNER-RUN):** R-06 for the plan; R-04 for the placeholder appointment (`refundOwedKey`, the `Refund` row, earnings `refundedSharePaise`).
@@ -50,7 +50,7 @@
 **Steps:**
 
 1. On SU-78's plan before settlement, as B2 and as H2, look for any offer of extra weeks, "extend", "keep going", or a choice between weeks and a refund.
-2. Search every subscription page you visited in this folder for "Regular time", "same time every week", "Extend the period".
+2. Search every mentorship page you visited in this folder for "Regular time", "same time every week", "Extend the period".
 3. The `PlanEndChoice` and `RegularTime` tables no longer exist in the baseline schema, so there is no SQL count to run; confirm in the schema that neither is back (NEEDS A PERSON if this case should check something else).
 
 **Expect:**
@@ -58,7 +58,7 @@
 - UI: no extend offer, no Regular time controls, no "Extend the period" copy (the `PERIOD_ENDED` copy no longer says it).
 - SQL: zero rows in both (no code writes them).
 
-**Probe further:** if any copy promises an extension, report **FALSE-INFO** (P1). Note for the owner that `Subscription.planEndChoice`, `regularTimes`, `lastRolledAt`, `rollPausedAt` exist with no reader or writer.
+**Probe further:** if any copy promises an extension, report **FALSE-INFO** (P1). Note for the owner that `Mentorship.planEndChoice`, `regularTimes`, `lastRolledAt`, `rollPausedAt` exist with no reader or writer.
 
 ## SU-81 — Paid but never scheduled for 48 hours: full refund [sweep]
 
@@ -73,8 +73,8 @@
 
 **Expect:**
 
-- After: `Subscription.status = EXPIRED`; a full refund P through the refund-owed marker; B1 and H1 notified (R-07).
-- Verification SQL: R-03 graph, R-04 money, R-07 outbox for the subscription id.
+- After: `Mentorship.status = EXPIRED`; a full refund P through the refund-owed marker; B1 and H1 notified (R-07).
+- Verification SQL: R-03 graph, R-04 money, R-07 outbox for the mentorship id.
 
 **Probe further:** between the deadline and the sweep tick, the pages still say "has until <past time>". **FALSE-INFO** (P3) if the past deadline is shown without "passed".
 
@@ -82,7 +82,7 @@
 
 **Why it matters:** decision 9: a plan that ever had a confirmed session waits for plan-end settlement instead of a mid-plan refund.
 
-**Setup:** two `APPROVED` subscriptions with no live session (the shape is rare; create it with owner-approved SQL on two fresh purchases):
+**Setup:** two `APPROVED` mentorships with no live session (the shape is rare; create it with owner-approved SQL on two fresh purchases):
 
 - A: never had a confirmed occurrence and no reschedule request ever. Set `status = 'APPROVED'`, `updatedAt = now() - interval '31 days'`.
 - B: had one confirmed occurrence, now `CANCELLED` (e.g. returned) or tombstoned. Same `status` and `updatedAt`.
@@ -103,23 +103,23 @@
 
 **Steps:**
 
-1. As the buyer, find the renewal entry points: the detail page nudge ("1 session left in your subscription with <expert>. Renew now to keep your momentum going." / "You've completed all sessions in this subscription with <expert>. Renew to continue working together.", button **Renew now**), the detail page button **Renew Subscription**, Home ("1 session left in <title>" / "All sessions completed in <title>", CTA **Renew subscription**).
+1. As the buyer, find the renewal entry points: the detail page nudge ("1 session left in your mentorship with <expert>. Renew now to keep your momentum going." / "You've completed all sessions in this mentorship with <expert>. Renew to continue working together.", button **Renew now**), the detail page button **Renew Mentorship**, Home ("1 session left in <title>" / "All sessions completed in <title>", CTA **Renew mentorship**).
 2. Follow one to checkout. Read the banner. Pay (mock) [local].
 3. Try to renew the same prior plan again.
-4. Try to renew a `PENDING` plan by editing `renewsSubscriptionId` in the URL.
+4. Try to renew a `PENDING` plan by editing `renewsMentorshipId` in the URL.
 
 **Expect:**
 
-- Step 2: banner "Renewing your existing subscription — your new period will start immediately after your current subscription ends". New `Subscription` with `renewedFromSubscriptionId` = the prior id, `schedulingPeriodStartsAt` ≥ prior `planEndsAt`, its own frozen terms and `planEndsAt`.
-- Step 3: 409 `ALREADY_RENEWED`, "This subscription has already been renewed."
-- Step 4: 400 `INVALID_RENEWAL_SOURCE`, "The subscription being renewed was not found or cannot be renewed."
+- Step 2: banner "Renewing your existing mentorship — your new period will start immediately after your current mentorship ends". New `Mentorship` with `renewedFromMentorshipId` = the prior id, `schedulingPeriodStartsAt` ≥ prior `planEndsAt`, its own frozen terms and `planEndsAt`.
+- Step 3: 409 `ALREADY_RENEWED`, "This mentorship has already been renewed."
+- Step 4: 400 `INVALID_RENEWAL_SOURCE`, "The mentorship being renewed was not found or cannot be renewed."
 - The double-buy guard (SU-29) doesn't fire for a renewal.
 
 **Cross-check:** H1 sees the renewal as a new request whose cycle 1 starts at the prior plan's end. The renew buttons disappear from the prior plan once a live renewal exists.
 
 **Probe further:**
 
-- Three spellings of one action: "Renew now", "Renew Subscription", "Renew subscription". **COPY** (P3).
+- Three spellings of one action: "Renew now", "Renew Mentorship", "Renew mentorship". **COPY** (P3).
 - The nudge says "You've completed all sessions" for a plan that ended with sessions **not held** (SU-78)? That would be **FALSE-INFO** (P2); check the detail page of SU-78's plan.
 - Does the renewal checkout run the room hint (SU-27) for its own first week, which is in the future?
 

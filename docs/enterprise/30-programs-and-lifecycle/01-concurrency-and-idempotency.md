@@ -10,7 +10,7 @@ last-reviewed: 2026-06-05
 
 This document covers the atomic patterns that keep enterprise mutations correct under concurrency, and the idempotency keys that let every side-effect survive a duplicate call. It merges the former concurrency-and-locking and idempotency-keys documents into one reference.
 
-The layer leans on Prisma transactions plus a few conditional `updateMany` compare-and-set writes for its hottest mutations. These are point mutations on rows whose identity is already known, so a Redis lock would add latency for no safety gain, and the enterprise write paths therefore take none. Two clarifications, because an earlier revision of this page overstated both (corrected in #1132): the CAS writes go through the Prisma ORM rather than `$executeRaw`, and Redis locks _are_ used elsewhere in the codebase — every cron wraps in `withCronLock`, and the booking checkout takes slot, consultee and event locks. ADR 13 describes those as its Layer 4. Money idempotency is anchored by `LedgerTransaction.idempotencyKey @unique` together with a handful of other unique constraints.
+The layer leans on Prisma transactions plus a few conditional `updateMany` compare-and-set writes for its hottest mutations. These are point mutations on rows whose identity is already known, so a Redis lock would add latency for no safety gain, and the enterprise write paths therefore take none. Two clarifications, because an earlier revision of this page overstated both (corrected in #1132): the CAS writes go through the Prisma ORM rather than `$executeRaw`, and Redis locks _are_ used elsewhere in the codebase — every cron wraps in `withCronLock`, and the booking checkout takes slot, learner and event locks. ADR 13 describes those as its Layer 4. Money idempotency is anchored by `LedgerTransaction.idempotencyKey @unique` together with a handful of other unique constraints.
 
 ## How this band fits together
 
@@ -118,7 +118,7 @@ Every cash event posts through `postLedgerTxn`, which is idempotent on a structu
 | invoice paid      | `invoicepaid:<invoiceId>`        |
 | top-up refund     | `topup-refund:<gatewayRefundId>` |
 | booking refund    | `refund:<refundId>`              |
-| consultant payout | `payout:<payoutId>`              |
+| expert payout | `payout:<payoutId>`              |
 | host-org payout   | `orgpayout:<payoutId>`           |
 
 ## Webhooks

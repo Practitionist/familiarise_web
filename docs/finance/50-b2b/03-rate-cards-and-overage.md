@@ -54,27 +54,27 @@ Which of these a settling booking can reach depends on one setting. Settlement a
 
 ```
 platformFee     = floor(gross x platformBps / 10000)
-consultantShare = floor(gross x expertBps / 10000)
-orgShare        = gross - platformFee - consultantShare
+expertShare = floor(gross x expertBps / 10000)
+orgShare        = gross - platformFee - expertShare
 ```
 
-For a salaried expert the organisation absorbs the consultant slice, and the persisted basis points say so (`orgBps + expertBps`, `expertBps = 0`). If a malformed card ever yields a negative organisation share, the split clamps it to zero and gives the remainder to the expert, and reports to Sentry; the CHECK above makes that unreachable for a card created today.
+For a salaried expert the organisation absorbs the expert slice, and the persisted basis points say so (`orgBps + expertBps`, `expertBps = 0`). If a malformed card ever yields a negative organisation share, the split clamps it to zero and gives the remainder to the expert, and reports to Sentry; the CHECK above makes that unreachable for a card created today.
 
 Worked example, LearnPro Academy (seeded card 10 / 10 / 80) on a ₹8,000 session (800,000 paise):
 
 ```
 platformFee     = floor(800,000 x 1000 / 10000) =  80,000   (10 %)
-consultantShare = floor(800,000 x 8000 / 10000) = 640,000   (80 %)
+expertShare = floor(800,000 x 8000 / 10000) = 640,000   (80 %)
 orgShare        = 800,000 - 80,000 - 640,000    =  80,000   (the organisation's 10 %)
 ```
 
 On ₹8,001 (800,100 paise) the floors give 80,010 and 640,080, and the organisation takes 800,100 - 80,010 - 640,080 = 80,010. The remainder lands on the organisation, never lost.
 
-The independent-expert path takes the stamped fee instead: Grace Anderson, an independent marketplace consultant, on the same ₹8,000 session at the 20 % fallback keeps 640,000 paise (₹6,400) and the platform recognises 160,000 paise (₹1,600), with no organisation leg.
+The independent-expert path takes the stamped fee instead: Grace Anderson, an independent marketplace expert, on the same ₹8,000 session at the 20 % fallback keeps 640,000 paise (₹6,400) and the platform recognises 160,000 paise (₹1,600), with no organisation leg.
 
 **Cross-organisation bookings.** When the buyer organisation differs from the host (`Payment.organizationId` is not `hostOrganizationId`), the buyer's rail funds the debit and the host's card sets the split. Each collaborator on a multi-expert event resolves their own host organisation's card without the seller's contract scope, so one tenant's contract never selects another tenant's card.
 
-**The earnings rows are caches.** `ConsultantEarnings` and `OrganizationEarnings` carry the amounts and the applied basis points, so payout reads one row instead of re-summing the journal. The reconciler asserts that the cached amounts equal the booking journal's `PLATFORM_FEE`, `EXPERT_PAYABLE` and `ORG_PAYABLE` credits (`EARNINGS_LEDGER_DRIFT`). `OrganizationEarnings` is unique on `(paymentId, organizationId, expertProfileId, role, cycleOrdinal)`, which lets several experts of one host organisation earn from one group session and gives each recurring subscription cycle its own row.
+**The earnings rows are caches.** `ExpertEarnings` and `OrganizationEarnings` carry the amounts and the applied basis points, so payout reads one row instead of re-summing the journal. The reconciler asserts that the cached amounts equal the booking journal's `PLATFORM_FEE`, `EXPERT_PAYABLE` and `ORG_PAYABLE` credits (`EARNINGS_LEDGER_DRIFT`). `OrganizationEarnings` is unique on `(paymentId, organizationId, expertProfileId, role, cycleOrdinal)`, which lets several experts of one host organisation earn from one group session and gives each recurring subscription cycle its own row.
 
 ## Overage: when a booking passes the cap
 
@@ -149,7 +149,7 @@ A `PENDING` member overage counts toward the per-cycle ceiling, so two jobs reti
 ## Deprecated & Superseded Approaches
 
 1. **A flat 20 % platform fee as the marketplace rule.** The fee is the approved schedule's rate, stamped at checkout; 20 % is only the fallback. The `PLATFORM_FEE_PERCENTAGE` constant is read only for that fallback and for legacy rows with no stamp.
-2. **Float revenue-share columns** (`sharePercentage`, `revenueSharePercentage`). Splits are integer basis points; `ConsultantEarnings.shareBps` carries a collaborator's share.
+2. **Float revenue-share columns** (`sharePercentage`, `revenueSharePercentage`). Splits are integer basis points; `ExpertEarnings.shareBps` carries a collaborator's share.
 3. **A synchronous split-leg co-pay** (one payment with an organisation-covered leg plus a learner card leg) for member overage. It is not implemented; the member pays a separate child payment while the parent's earnings are held.
 4. **Refusing `CHARGE_MEMBER` on a wallet rail.** It is supported through the wallet carve above; any guard or document saying otherwise is stale.
 5. **Mutable rate cards that settlement reads live.** A retroactive change would restate posted bookings; cards are time-scoped and snapshotted.

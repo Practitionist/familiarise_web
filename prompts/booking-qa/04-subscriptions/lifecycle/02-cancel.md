@@ -1,12 +1,12 @@
-# 04-g · Subscriptions: cancelling a whole plan
+# 04-g · Mentorships: cancelling a whole plan
 
 **Needs:** purchases from 04-c/04-d. **[local]** for refunds to complete (mock payments); on a preview the cancel commits and the refund row stays `PENDING` or fails at the gateway (record which). Owner-approved clock shifts.
 **Personas:** B1 (IST), B2 (London), B3 (LA), B4/DR (Wipro), H1 (IST), ST.
-**Docs under test:** `docs/booking/08-cancellation-flow.md` ("How the amount is computed", "Refund Quote Binding and Durability"), `lib/payments/operations/cancellation-policy.ts` (`quoteBookingRefund`, subscription arm `quoteUnusedSessions`), `lib/booking/session-window.ts`.
+**Docs under test:** `docs/booking/08-cancellation-flow.md` ("How the amount is computed", "Refund Quote Binding and Durability"), `lib/payments/operations/cancellation-policy.ts` (`quoteBookingRefund`, mentorship arm `quoteUnusedSessions`), `lib/booking/session-window.ts`.
 
 Money depth (credit notes, GST, earnings reversal maths, gateway failures) is 08's (`MO-`). Here we check that each cancel journey quotes the right number, charges the number it quoted, and that every dashboard agrees.
 
-**The subscription refund rule (code):** every session the plan sold is in one of four groups: delivered (refunds 0), scheduled (refunds at its own notice tier), never scheduled (infinite notice → 100%), or removed by a support refund (already paid back). Platform tiers: ≥ 24 h → 100%, 2–24 h → 50%, < 2 h → 0%; an expert or platform cancel → 100% for every undelivered session.
+**The mentorship refund rule (code):** every session the plan sold is in one of four groups: delivered (refunds 0), scheduled (refunds at its own notice tier), never scheduled (infinite notice → 100%), or removed by a support refund (already paid back). Platform tiers: ≥ 24 h → 100%, 2–24 h → 50%, < 2 h → 0%; an expert or platform cancel → 100% for every undelivered session.
 
 refund = Σ over tiers ⌊ P × n_tier × pct_tier ÷ (sessionsTotal × 100) ⌋, minus anything already refunded on single sessions, clamped to the refundable balance. The dialog's percentage is that refund ÷ the undelivered share.
 
@@ -31,11 +31,11 @@ The cancel journey: plan menu → cancel → `CancelConfirmationDialog` (it call
 
 - Preview: refund = P (all 12 sessions never scheduled → 100%), `refundPct` 100.
 - Dialog: "You paid ₹<P>" and a refund line naming the card rail and the full amount (record exact text). Buttons "Keep booking" / "Cancel and refund".
-- API: cancel → 200 with a `refund` object (record fields). DB: `Subscription.status = CANCELLED`, `cancelledAt`, `cancelledBy` = B1; placeholder appointment kept (never deleted); R-04: one `Refund` for P, reason naming the cancel, `dedupeKey = cancel:<aid>:<pid>`; `Payment.refundOwedKey` cleared after the refund lands; earnings `REFUNDED` or reversed in full.
+- API: cancel → 200 with a `refund` object (record fields). DB: `Mentorship.status = CANCELLED`, `cancelledAt`, `cancelledBy` = B1; placeholder appointment kept (never deleted); R-04: one `Refund` for P, reason naming the cancel, `dedupeKey = cancel:<aid>:<pid>`; `Payment.refundOwedKey` cleared after the refund lands; earnings `REFUNDED` or reversed in full.
 - Toast: "A refund of ₹<P> (100%) is on its way back to you."
 - H1: the request disappears from Requests; a bell and an email that B1 cancelled (R-07).
 
-**Cross-check:** consultee Payments (refund row), consultant Earnings (reversal), staff refunds console. Both parties see `Cancelled`.
+**Cross-check:** learner Payments (refund row), expert Earnings (reversal), staff refunds console. Both parties see `Cancelled`.
 
 **Probe further:**
 
@@ -94,7 +94,7 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 **Expect:**
 
 - Dialog: "<client> gets a full refund of ₹<amount>. Cancelling a paid booking counts against your reliability." with amount = ⌊P × 10 ÷ 12⌋ (all 10 undelivered at 100%).
-- DB: refund as quoted; `Subscription` `CANCELLED`, `cancelledBy` = H1. A strike for H1: `SystemEvent` with `correlationId = 'expert-reliability:<H1 cid>'`, one new row (record `context.strike`).
+- DB: refund as quoted; `Mentorship` `CANCELLED`, `cancelledBy` = H1. A strike for H1: `SystemEvent` with `correlationId = 'expert-reliability:<H1 cid>'`, one new row (record `context.strike`).
 - The buyer gets a bell and an email.
 
 **Cross-check:** buyer's Payments and booking; H1's Earnings; staff. The buyer's copy says the expert cancelled (not "you cancelled").

@@ -1,6 +1,6 @@
 # Booking System
 
-The booking system handles slot allocation and validation for all five event types: consultations, subscriptions, webinars, classes, and trials. It supports three allocation modes (auto, manual, requested) with a three-layer validation pipeline.
+The booking system handles slot allocation and validation for all five event types: consultations, mentorships, webinars, classes, and trials. It supports three allocation modes (auto, manual, requested) with a three-layer validation pipeline.
 
 ```mermaid
 graph TD
@@ -31,7 +31,7 @@ graph TD
 
 - **30-minute atomic slots** -- all scheduling is built on 30-min intervals (48 per day)
 - **5 event types** -- consultation (one-time, 1:1), subscription (recurring, 1:1), webinar (one-time, 1:many), class (recurring, 1:many), trial (one-time, 1:1, free)
-- **3 allocation modes** -- auto (system finds slots), manual (user selects), requested (consultee pre-selects, consultant approves)
+- **3 allocation modes** -- auto (system finds slots), manual (user selects), requested (learner pre-selects, expert approves)
 - **3 validation layers** -- Zod schemas (input format) -> ScheduleValidationService (business rules) -> Prisma (DB constraints)
 - **Sunday-to-Saturday weeks** -- `ScheduleCalculationService.countWeeks()` is the single source of truth
 - **`isTentative` flag** -- marks slots pending payment or reschedule. A lapsed payment hold (30 minutes for a 1:1 checkout) is released by the abandoned-payments sweep, and the backstop sweep releases a slot still unpaid 24 hours after its last write (`TENTATIVE_EXPIRATION_HOURS = 24`) unless one of [its exclusions](./13-cron-jobs-and-background-tasks.md#b-cleanup-tentative-slots) applies; a released slot is `CANCELLED` with `deletedAt` set, never deleted. Users can self-release via `DELETE /api/checkout/pending/[paymentId]`
@@ -93,7 +93,7 @@ Auto-allocation itself has no client-side engine: the client submits `isAuto: tr
 | `allocationMessages.ts`          | Single catalog of user-facing allocation messages, bucketed by the event's scheduling timezone          |
 | `availabilityPolling.ts`         | Pure poll-decision logic for the availability heatmap (60s interval; polling, not push, by design)      |
 | `calendarUtils.ts`               | Calendar cell status, slot selection validation and session grouping                                    |
-| `schedulingTimezone.ts`          | Resolves the scheduling timezone stamped on a Subscription/Class, from the consultant's `User.timezone` |
+| `schedulingTimezone.ts`          | Resolves the scheduling timezone stamped on a Mentorship/Class, from the expert's `User.timezone` |
 | `intervalSelectionValidation.ts` | Pure client-side selection rules for the Allocate Slots calendar, unit-testable apart from the hook     |
 | `slot-status-tokens.ts`          | Single colour vocabulary for slot availability states, shared by every calendar/grid surface            |
 | `slot-picker-focus.ts`           | Where the slot picker should be scrolled/focused when it opens, for every surface that places slots     |
@@ -102,7 +102,7 @@ Auto-allocation itself has no client-side engine: the client submits `isAuto: tr
 
 ### Frontend Components (`components/scheduling/`)
 
-`UnifiedCalendar.tsx` (wrapped by `SafeUnifiedCalendar.tsx` for lazy-loading and error handling) is the shared week-grid calendar; `TimePicker.tsx` and `SlotStatusLegend.tsx` build on it, and `slot-picker-policy.ts` describes the four surfaces that place slots on a consultant's calendar as data rather than as boolean props.
+`UnifiedCalendar.tsx` (wrapped by `SafeUnifiedCalendar.tsx` for lazy-loading and error handling) is the shared week-grid calendar; `TimePicker.tsx` and `SlotStatusLegend.tsx` build on it, and `slot-picker-policy.ts` describes the four surfaces that place slots on an expert's calendar as data rather than as boolean props.
 
 ### API Routes (`app/api/bookings/`)
 
@@ -110,8 +110,8 @@ Auto-allocation itself has no client-side engine: the client submits `isAuto: tr
 | ------------------------------------------- | ------ | --------------------------- |
 | `/api/bookings/consultations/{id}/allocate` | PATCH  | Allocate consultation slots |
 | `/api/bookings/consultations/{id}/validate` | POST   | Validate consultation slots |
-| `/api/bookings/subscriptions/{id}/allocate` | PATCH  | Allocate subscription slots |
-| `/api/bookings/subscriptions/{id}/validate` | POST   | Validate subscription slots |
+| `/api/bookings/mentorships/{id}/allocate` | PATCH  | Allocate mentorship slots |
+| `/api/bookings/mentorships/{id}/validate` | POST   | Validate mentorship slots |
 | `/api/bookings/webinars/{id}/allocate`      | PATCH  | Allocate webinar slots      |
 | `/api/bookings/webinars/{id}/validate`      | POST   | Validate webinar slots      |
 | `/api/bookings/classes/{id}/allocate`       | PATCH  | Allocate class slots        |
@@ -180,7 +180,7 @@ Then reference these as needed:
 
 - **Payments**: [../finance/README.md](../finance/README.md) -- Payment architecture, checkout flows, refunds, payouts
 - **Notifications**: [../notifications/README.md](../notifications/README.md) -- Novu workflows triggered by booking events
-- **Agent-run booking QA suite**: `prompts/booking-qa/` -- exhaustive QA prompts for every booking journey (consultations, subscriptions, webinars, classes, trials, money, concurrency, time zones, dashboards, sweeps, copy and accessibility), run with the Chrome DevTools and Supabase MCPs; start at its `README.md`
+- **Agent-run booking QA suite**: `prompts/booking-qa/` -- exhaustive QA prompts for every booking journey (consultations, mentorships, webinars, classes, trials, money, concurrency, time zones, dashboards, sweeps, copy and accessibility), run with the Chrome DevTools and Supabase MCPs; start at its `README.md`
 - **Booking-specific Claude Code skills**: `.claude/skills/booking/` -- doctrine and workflow skills for agents working in this subsystem
 - **Distributed Locking**: [../upstash/redis/locking/00_README.md](../upstash/redis/locking/00_README.md) -- Redis locking deep dive
 - **Cron Setup**: [../guides/cron-setup.md](../guides/cron-setup.md) -- Deployment-specific cron configuration

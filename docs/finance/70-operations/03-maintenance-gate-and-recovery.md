@@ -50,14 +50,14 @@ The tables below describe the money patterns in `WRITE_BLOCKED_IN_DEGRADED`. Val
 | ----------------------------------------------------------------------------- | ------------------- | ----------------------------------- |
 | `/api/checkout`                                                               | yes                 | yes                                 |
 | `/api/payments/disputes`                                                      | yes                 | yes                                 |
-| `/api/consultant/payouts/instant`                                             | yes                 | yes                                 |
+| `/api/expert/payouts/instant`                                             | yes                 | yes                                 |
 | `/api/payments/*/recover`                                                     | yes                 | yes                                 |
 | `/api/overage/*/order`                                                        | yes                 | yes                                 |
 | `/api/digital-products/*/purchase`                                            | yes                 | yes                                 |
 | `/api/digital-products/*/claim`                                               | yes                 | yes                                 |
 | `/api/digital-products/purchases/*/verify`                                    | yes                 | yes                                 |
 | `/api/incidents/remedies/*/rebook` (replaces a pending refund with a booking) | yes                 | yes                                 |
-| `/api/consultant/payout-accounts`                                             | yes                 | yes                                 |
+| `/api/expert/payout-accounts`                                             | yes                 | yes                                 |
 
 #### Admin money doors
 

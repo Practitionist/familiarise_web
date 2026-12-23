@@ -125,7 +125,7 @@ which is how staff onboarding calls `createUser` and step-up calls
 
 | Class                                  | Lifetime                                            |
 | -------------------------------------- | --------------------------------------------------- |
-| Consumer, consultant, org member       | 30 days, sliding (`updateAge` 1 day)                |
+| Consumer, expert, org member       | 30 days, sliding (`updateAge` 1 day)                |
 | Enrolled operator (STAFF, ADMIN + 2FA) | 12 h absolute from the original authentication      |
 | Any operator, idle                     | Ends after 2 h without a read                       |
 | Unenrolled operator                    | 1 h absolute, long enough to enrol                  |
@@ -524,7 +524,7 @@ sequenceDiagram
   G-->>B: result
 ```
 
-- **Proof.** Consumers and consultants give their password; social-only
+- **Proof.** Consumers and experts give their password; social-only
   accounts (`NO_PASSWORD`, 409) are told to sign in again. Operators give the
   password plus a TOTP code (`TOTP_REQUIRED` without one), or sign in again
   with a passkey, which mints a session that is fresh by creation. Failures
@@ -535,7 +535,7 @@ sequenceDiagram
   `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`,
   `/passkey/generate-register-options`. App routes (`requireFreshSession`):
   self-deletion (`DELETE /api/user/[id]`), an ADMIN's edit of another user
-  (`PUT` and `PATCH /api/user/[id]`, audited), consultant payout account and
+  (`PUT` and `PATCH /api/user/[id]`, audited), expert payout account and
   instant payout writes, org payout account, expert payout routing and payout
   writes, back-office payout processing and refunds. Back office
   (`withOpsAction({ stepUp: true })`): team member create, suspend,

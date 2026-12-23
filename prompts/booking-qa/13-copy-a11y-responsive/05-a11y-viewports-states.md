@@ -46,7 +46,7 @@
 
 ## UX-91 — Dialogs: focus in, focus trapped, focus back
 
-**Steps:** for each dialog: consultation cancel, subscription cancel, seat leave, trial cancel, expert cancel, re-time, series move, session cancel, make-up, partial allocation, convert weekly hours, booking dialog on the expert page:
+**Steps:** for each dialog: consultation cancel, mentorship cancel, seat leave, trial cancel, expert cancel, re-time, series move, session cancel, make-up, partial allocation, convert weekly hours, booking dialog on the expert page:
 
 1. Open it by keyboard. Note the first focused element.
 2. Tab past the last control (trap?). Shift+Tab past the first.
@@ -75,7 +75,7 @@
 
 ## UX-94 — Grid states: colour as the only signal
 
-**Steps:** on the allocate grid and the consultee reschedule grid, with each painted state present (HM-19's legend), take a screenshot in greyscale (CSS `filter: grayscale(1)` via `evaluate_script`) and read whether each state is still distinguishable. Read each cell's name in the tree.
+**Steps:** on the allocate grid and the learner reschedule grid, with each painted state present (HM-19's legend), take a screenshot in greyscale (CSS `filter: grayscale(1)` via `evaluate_script`) and read whether each state is still distinguishable. Read each cell's name in the tree.
 
 **Expect:** each state differs by more than hue (pattern, icon, text, border), and each cell's accessible name includes its state.
 
@@ -91,7 +91,7 @@
 
 ## UX-96 — Four viewports, every booking page
 
-**Steps:** at each viewport, open: expert page and dialog, each checkout, allocate, Manage timings (grid and pattern), both reschedule pages, cancel dialogs, re-time and series move dialogs, appointment detail (both sides), inbox, consultee Home and Payments, org appointments.
+**Steps:** at each viewport, open: expert page and dialog, each checkout, allocate, Manage timings (grid and pattern), both reschedule pages, cancel dialogs, re-time and series move dialogs, appointment detail (both sides), inbox, learner Home and Payments, org appointments.
 
 **Expect:** no horizontal scroll except the week grid (the single-time picker stacks its month above its times); sticky actions visible; dialogs fit (scroll inside, never off-screen); tray docks right at ≥ 1280 px and under the grid below; phone allocate shows the desktop notice and "Auto-schedule this week"; phone reschedule shows the day list (HM-43).
 

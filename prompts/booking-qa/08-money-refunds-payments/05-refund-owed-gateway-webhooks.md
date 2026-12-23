@@ -231,7 +231,7 @@ WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the i
 
 **Probe further:** the retry button: does it reuse the same `clientIdempotencyKey`?
 
-## MO-70 — A gateway-captured subscription purchase confirms, first purchase and renewal `[local]`
+## MO-70 — A gateway-captured mentorship purchase confirms, first purchase and renewal `[local]`
 
 **Why it matters:** a mock payment skips capture validation, so only a real capture proves that a subscription's order notes match what the webhook expects; a mismatch parks a charged sale for an operator.
 
@@ -239,16 +239,16 @@ WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the i
 
 **Steps:** for each row, copy the notes from the order the app actually minted (read them from the created order at the gateway, or from the stored payment row's source; never hand-write them) into a signed `payment.captured` for that order with a fresh event id (`qa-MO-70-1`, `qa-MO-70-2`), and post it.
 
-**What this proves and what it doesn't:** it proves the capture handler confirms a subscription when the payment entity carries the order's notes. It proves nothing about the real payload: a real `payment.captured` hands the handler the payment entity's notes, `order.paid` the order's, and the browser return reads the notes from a gateway fetch of the payment, so a recipe that copies the order's notes supplies exactly what is in question. MO-72 covers the real payload; never record a pass here as a pass for it.
+**What this proves and what it doesn't:** it proves the capture handler confirms a mentorship when the payment entity carries the order's notes. It proves nothing about the real payload: a real `payment.captured` hands the handler the payment entity's notes, `order.paid` the order's, and the browser return reads the notes from a gateway fetch of the payment, so a recipe that copies the order's notes supplies exactly what is in question. MO-72 covers the real payload; never record a pass here as a pass for it.
 
 **Expect:** the delivery answers `200`. For each payment:
 
-- `paymentStatus = SUCCEEDED`, `description` carrying no `REQUIRES_MANUAL_RECOVERY` text, and its `appointmentId` still the plan's placeholder appointment made at checkout (the capture creates no second subscription or appointment).
+- `paymentStatus = SUCCEEDED`, `description` carrying no `REQUIRES_MANUAL_RECOVERY` text, and its `appointmentId` still the plan's placeholder appointment made at checkout (the capture creates no second mentorship or appointment).
 - The buyer's `AppointmentParticipant` on that appointment `CONFIRMED` (it was `HELD`).
-- The `Subscription` still `PENDING` with no sessions placed: the capture moves no plan status, and the plan now waits in the expert's Requests for its first cycle to be allocated.
-- Renewal row only: a new `Subscription` whose `renewedFromSubscriptionId` is the predecessor's id, with its own `schedulingPeriodStartsAt` and `schedulingPeriodEndsAt`; the predecessor row is not changed by the capture.
+- The `Mentorship` still `PENDING` with no sessions placed: the capture moves no plan status, and the plan now waits in the expert's Requests for its first cycle to be allocated.
+- Renewal row only: a new `Mentorship` whose `renewedFromMentorshipId` is the predecessor's id, with its own `schedulingPeriodStartsAt` and `schedulingPeriodEndsAt`; the predecessor row is not changed by the capture.
 - Exactly one `LedgerTransaction` with `idempotencyKey = 'booking:<paymentId>'`.
-- One `ConsultantEarnings` row per sold cycle, `cycleOrdinal` 0 to N−1 with no gaps, where N is the sold `sessionsTotal` divided by the sold `sessionsPerWeek` (the subscription's own columns, or its plan's where those are null), rounded up (16 sessions at 2 a week is 8 rows, 0 to 7); every row's `holdUntil` null; `grossAmountPaise` summed over the rows equals the payment's `originalAmount` for a one-expert plan.
+- One `ExpertEarnings` row per sold cycle, `cycleOrdinal` 0 to N−1 with no gaps, where N is the sold `sessionsTotal` divided by the sold `sessionsPerWeek` (the mentorship's own columns, or its plan's where those are null), rounded up (16 sessions at 2 a week is 8 rows, 0 to 7); every row's `holdUntil` null; `grossAmountPaise` summed over the rows equals the payment's `originalAmount` for a one-expert plan.
 
 Run MQ-1 for each, and the MO-63 count query read as journals 1, earnings N, legs 1, then:
 
@@ -270,7 +270,7 @@ FROM "ExpertEarnings" WHERE "paymentId" = :pid;
 
 **What this proves and what it doesn't:** as MO-70, the copied notes carry the `trialId` the handler needs, so this proves the handler and nothing about the payment entity a real capture delivers. MO-72 covers the real payload.
 
-**Expect:** the delivery answers `200`; `paymentStatus = SUCCEEDED` with no `REQUIRES_MANUAL_RECOVERY` description; the `Trial` `SCHEDULED` with `paymentId` set to this payment and `pendingPaymentUrl` and `paymentDueAt` null; its occurrence non-tentative; one `LedgerTransaction` with `idempotencyKey = 'booking:<paymentId>'`; one `ConsultantEarnings` row (record its `holdUntil`, MO-48).
+**Expect:** the delivery answers `200`; `paymentStatus = SUCCEEDED` with no `REQUIRES_MANUAL_RECOVERY` description; the `Trial` `SCHEDULED` with `paymentId` set to this payment and `pendingPaymentUrl` and `paymentDueAt` null; its occurrence non-tentative; one `LedgerTransaction` with `idempotencyKey = 'booking:<paymentId>'`; one `ExpertEarnings` row (record its `holdUntil`, MO-48).
 
 **Probe further:** on `dev` before the fix for issue #2962 the expected result is the parked state, and the report must say which of these it saw: (a) parked: the trial still `AWAITING_PAYMENT` with its tentative occurrence, the payment `SUCCEEDED` with a `REQUIRES_MANUAL_RECOVERY` description, one `unapplied:<paymentId>` journal, no `booking:` journal and no earnings; (b) no trial or appointment for the payment; (c) no journals at all. Only (a) is the known parked state. Retire the event id at cleanup as in MO-63.
 
@@ -286,7 +286,7 @@ FROM "ExpertEarnings" WHERE "paymentId" = :pid;
 2. Read which door confirmed: neither door writes a record saying it won. The payment's `capturedAt` is stamped by the transaction that confirmed. The browser return writes a `SystemEvent` (message `client-side payment confirmation`, `correlationId` = the order id) just before it runs the handler; the webhook door writes its `WebhookEvent` (`eventId` = `<event type>:<entity id>:<gateway event id>`) before its handler runs and sets `processedAt` when the handler finishes. A door whose start record is later than `capturedAt` lost. If both start before `capturedAt`, the rows cannot name the winner: record "undecided" with all four times (`SystemEvent.createdAt`, `WebhookEvent.receivedAt`, `capturedAt`, `processedAt`). Without a tunnel the browser return is the only door; say so.
 3. Read the payment entity's notes and the order's notes from the gateway (test dashboard, or the Razorpay MCP's `fetch_payment` and `fetch_order`), and the `payment.captured` `WebhookEvent.payload` notes if one arrived. Put the two notes objects side by side in the report as evidence; never copy one into the other or post a delivery built from them.
 
-**Expect:** when the payment entity's notes match the order's: the subscription rows as MO-70's Expect and the trial row as MO-71's Expect, with the same pre-fix control on `dev`. When the payment entity's notes are empty or lack the fields the order carries, the expected result depends on PR #2969 (a capture on a booking that already exists, identified from the app's own rows); until it is merged, grade nothing for that branch: record the state found, using MO-70's and MO-71's (a)/(b)/(c) wording, and the door that produced it. Either way: one `booking:` journal at most, and the second door to arrive changes nothing.
+**Expect:** when the payment entity's notes match the order's: the mentorship rows as MO-70's Expect and the trial row as MO-71's Expect, with the same pre-fix control on `dev`. When the payment entity's notes are empty or lack the fields the order carries, the expected result depends on PR #2969 (a capture on a booking that already exists, identified from the app's own rows); until it is merged, grade nothing for that branch: record the state found, using MO-70's and MO-71's (a)/(b)/(c) wording, and the door that produced it. Either way: one `booking:` journal at most, and the second door to arrive changes nothing.
 
 **Probe further:** the buyer's success page while the plan or trial is parked: does it say "confirming your booking" forever, or tell them anything true? These are real gateway events; leave their `WebhookEvent` rows as they are at cleanup.
 

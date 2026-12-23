@@ -13,8 +13,8 @@ order: 5
 
 Every booking snapshots its cancellation terms at purchase, so open the appointment and choose Cancel to see a live preview of your exact refund before confirming. As a guide, the platform default ladder is: 24 hours or more before — 100%; 2 to under 24 hours — 50%; under 2 hours — 0%. Organisation and program-specific policies may set different tiers, and the policy attached to your booking governs.
 
-- Subscription: cancel anytime; the current period is not refunded, access continues till it ends.
-- Consultant-initiated cancellations always refund in full.
+- Mentorship: cancel anytime; the current period is not refunded, access continues till it ends.
+- Expert-initiated cancellations always refund in full.
 
 ## No-shows
 

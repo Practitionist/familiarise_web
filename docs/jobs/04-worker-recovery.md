@@ -106,7 +106,7 @@ check; provider-side token expiry and revocation remain the provider's contract.
 
 ## Expiry and refund responsibility
 
-A pending consultation and an approved unallocated subscription can both have a
+A pending consultation and an approved unallocated mentorship can both have a
 successful payment when they expire. Their winning transaction records EXPIRED,
 history and the full remaining refund obligation using the existing payment
 marker and arm-specific idempotency key. Failure to stage the complete marker

@@ -37,7 +37,7 @@ Both chat surfaces belong to STAFF and ADMIN (`lib/auth/backoffice-permissions.t
 5. a trial booking, which has no chat (409 `CHAT_DISABLED`);
 6. a booking with no canonical channel, or only a collaborator channel (404 `CHAT_NOT_FOUND`).
 
-The canonical channel is the booking's 1:1 DM for consultations and subscriptions, or its cohort channel for webinars and classes (`resolveCanonicalMeetingChannel()` in `lib/meetings/mirror-room-chat.ts`). A moderation report on its own never unlocks a chat. Staff first open a case from the report (see below), then grant on the case.
+The canonical channel is the booking's 1:1 DM for consultations and mentorships, or its cohort channel for webinars and classes (`resolveCanonicalMeetingChannel()` in `lib/meetings/mirror-room-chat.ts`). A moderation report on its own never unlocks a chat. Staff first open a case from the report (see below), then grant on the case.
 
 ## Bases, kinds and durations
 
@@ -55,7 +55,7 @@ No grant can be extended. Staff open a new grant with a new reason. The database
 `scopeFor()` decides `scopeUserIds`:
 
 - **1:1 DM.** Always both members of the pair. A target outside the pair is refused (400 `TARGET_NOT_PARTY`).
-- **Group channel.** The reporter (the case requester, if they are a party) plus the targets staff pick at grant time. Every target must be a live party: a delivering party (the plan's consultant, confirmed consultant participants, accepted PRESENTER collaborators; crew never counts) or a live attendee (`deliveringPartiesByAppointment()` in `lib/support/evidence-parties.ts`). If the reporter is an attendee and picks nobody, the delivering parties are used. Otherwise an empty pick is refused (400 `TARGETS_REQUIRED`). At most 20 targets.
+- **Group channel.** The reporter (the case requester, if they are a party) plus the targets staff pick at grant time. Every target must be a live party: a delivering party (the plan's expert, confirmed expert participants, accepted PRESENTER collaborators; crew never counts) or a live attendee (`deliveringPartiesByAppointment()` in `lib/support/evidence-parties.ts`). If the reporter is an attendee and picks nobody, the delivering parties are used. Otherwise an empty pick is refused (400 `TARGETS_REQUIRED`). At most 20 targets.
 - **Time window.** Messages from `appointment.createdAt` minus 7 days (`CHAT_DM_LEAD_IN_MS`) onwards, for both DM and group grants. There is no end bound; the grant's expiry bounds access instead.
 
 ## Grant states

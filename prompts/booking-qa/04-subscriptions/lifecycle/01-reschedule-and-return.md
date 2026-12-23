@@ -1,12 +1,12 @@
-# 04-f · Subscriptions: moving and returning single sessions
+# 04-f · Mentorships: moving and returning single sessions
 
 **Needs:** B2's plan (SU-23, weeks 1–2 placed by SU-51) and B3's plan (SU-37). Sessions must start at least 24 h ahead; shift with owner-approved SQL when needed (keep UTC half hours). Preview OK.
 **Personas:** B2 (Europe/London), B3 (America/Los_Angeles), H1 (IST), B1 and ST for authz.
 **Docs under test:** `docs/booking/07-rescheduling-flow.md`, `lib/booking/release-weeks.ts`, `lib/booking/reschedule-caps.ts`, `lib/booking/session-return-rules.ts`, `lib/booking/session-return.ts`, decision 9 (late release forfeits).
 
-The reschedule mechanics shared with consultations (proposal lifecycle, expiry, idempotency replay) are 03's (`CO-`) and 09's (`CC-`). Here we test what is specific to a subscription: one plan week per release, per-session caps for the buyer, a per-booking cap for the expert, the 24-hour rule, and returning a session to the plan.
+The reschedule mechanics shared with consultations (proposal lifecycle, expiry, idempotency replay) are 03's (`CO-`) and 09's (`CC-`). Here we test what is specific to a mentorship: one plan week per release, per-session caps for the buyer, a per-booking cap for the expert, the 24-hour rule, and returning a session to the plan.
 
-Entry points: consultee `/dashboard/consultee/[uid]/appointments/[aid]` → **Reschedule** (or `…/[aid]/reschedule`); consultant `/dashboard/consultant/[cid]/appointments/[aid]/reschedule`; consultee **Return to plan** on each upcoming session of the detail page.
+Entry points: learner `/dashboard/learner/[uid]/appointments/[aid]` → **Reschedule** (or `…/[aid]/reschedule`); expert `/dashboard/expert/[cid]/appointments/[aid]/reschedule`; learner **Return to plan** on each upcoming session of the detail page.
 
 After every move: R-03 (occurrences and `RescheduleRequest`), R-05, R-06.
 
@@ -22,7 +22,7 @@ After every move: R-03 (occurrences and `RescheduleRequest`), R-05, R-06.
 
 **Expect:**
 
-- Step 2: `POST /api/appointments/[aid]/reschedule` (with `slotIds` and `proposedSlots`, and an `Idempotency-Key`) → 2xx. DB: a `RescheduleRequest` `initiatorRole = CONSULTEE`, open, `openForAppointmentId` = the appointment, `releasedSessions` = `[{ ordinal, startsAt }]` of the moved session, `originStatus = APPROVED`. The old occurrence is `isTentative = true`, `completionStatus = RESCHEDULED`.
+- Step 2: `POST /api/appointments/[aid]/reschedule` (with `slotIds` and `proposedSlots`, and an `Idempotency-Key`) → 2xx. DB: a `RescheduleRequest` `initiatorRole = LEARNER`, open, `openForAppointmentId` = the appointment, `releasedSessions` = `[{ ordinal, startsAt }]` of the moved session, `originStatus = APPROVED`. The old occurrence is `isTentative = true`, `completionStatus = RESCHEDULED`.
 - Step 3: accept → the session sits at the new time with the same `ordinal`; the request is `ACCEPTED`, `resolvedAt` set, `openForAppointmentId` null. R-06 week counts unchanged.
 
 **Cross-check:** H1 sees the proposal in IST, B2 in London. Both bells; R-07 outbox for both. B2's list shows the new time.
@@ -106,7 +106,7 @@ After every move: R-03 (occurrences and `RescheduleRequest`), R-05, R-06.
 
 ## SU-66 — Expert cap: two reschedules per booking, for the whole plan
 
-**Why it matters:** a subscription is one booking. The expert's cap is 2 for all 12 sessions together.
+**Why it matters:** a mentorship is one booking. The expert's cap is 2 for all 12 sessions together.
 
 **Steps:**
 
@@ -140,7 +140,7 @@ After every move: R-03 (occurrences and `RescheduleRequest`), R-05, R-06.
 
 **Cross-check:** after step 3, H1's allocate page asks for 1 session in that week; B3's detail page explains the session needs a new time (record copy).
 
-**Probe further:** does a parked subscription session escalate like a parked consultation (7 days → refund)? The parked-consultation sweep is consultation-only; record what happens to the subscription (12 `SW-` owns the sweep).
+**Probe further:** does a parked mentorship session escalate like a parked consultation (7 days → refund)? The parked-consultation sweep is consultation-only; record what happens to the mentorship (12 `SW-` owns the sweep).
 
 ## SU-68 — Return a session to the plan
 
@@ -158,7 +158,7 @@ After every move: R-03 (occurrences and `RescheduleRequest`), R-05, R-06.
 
 - Dialog title "Return this session to your plan?", body "This session goes back into your plan to book again. Your plan is extended by 7 days. You can do this twice per plan."
 - API: `POST /api/appointments/[aid]/occurrences/[occ]/return` (with an `Idempotency-Key`) → 200 `{ occurrenceId, sessionsReturned: 1, planEndsAt }`.
-- DB: the occurrence `CANCELLED` (not deleted), a history row with reason `RETURNED_TO_PLAN`; `Subscription.sessionsReturned = 1`; `planEndsAt` = old + 7 days. No `Refund`, no payment change (R-04 unchanged).
+- DB: the occurrence `CANCELLED` (not deleted), a history row with reason `RETURNED_TO_PLAN`; `Mentorship.sessionsReturned = 1`; `planEndsAt` = old + 7 days. No `Refund`, no payment change (R-04 unchanged).
 - H1: one bell and one email (an `APPOINTMENT_CANCELLED`-type outbox row saying the client returned it to their plan). The allocate page shows room for 1 in that week, and one more plan week in the heading.
 
 **Cross-check:** B3's detail shows the new plan end in LA time. H1's Appointments no longer lists the session.
@@ -212,13 +212,13 @@ After every move: R-03 (occurrences and `RescheduleRequest`), R-05, R-06.
 **Steps:**
 
 1. As H1, open B2's appointment. List the session-level and booking-level actions.
-2. Look for any single-session cancel. Try `POST /api/appointments/[aid]/occurrences/[occ]/cancel` (class door) for a subscription session.
+2. Look for any single-session cancel. Try `POST /api/appointments/[aid]/occurrences/[occ]/cancel` (class door) for a mentorship session.
 3. Read the expert's options inside 24 hours of a session.
 
 **Expect:**
 
 - UI: **Reschedule** (capped at 2 per booking, SU-66) and **Cancel booking** (whole plan). No per-session cancel.
-- API: the class cancel door refuses a subscription session with a typed 4xx (record it).
+- API: the class cancel door refuses a mentorship session with a typed 4xx (record it).
 - Inside 24 h: Reschedule refuses (`RESCHEDULE_WINDOW`); the only remaining action is the whole-plan cancel. A missed session is handled after the fact by the session-outcome sweep (no-show, void by staff), not by the expert.
 
 **Probe further:** is there any copy telling H1 what to do if they can't make one session ("message your client", "contact support")? Report the gap as **MISSED-OPPORTUNITY** (P1 for the expert journey), with the exact options you found.

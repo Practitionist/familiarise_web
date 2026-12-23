@@ -51,7 +51,7 @@ Use this when an environment must hold only what the code holds: every workflow 
 
 A run that creates anything deletes nothing until Novu has accepted a create. It creates one id that is not live first; when there is none, it creates a throwaway workflow, `sync-plan-probe`, and deletes it again. Only then does it delete what the code no longer has, and then delete and create each named family in turn. A `foreign` line for `sync-plan-probe` means a run died before deleting it; the next run that needs a throwaway removes it first.
 
-The list is every family id plus `subscription`. It is the same for both environments:
+The list is every family id plus `mentorship`. It is the same for both environments:
 
 ```text
 appointment,session-media,payment,refund,payout,referral,subscription,mentorship,trial,support-ticket,feedback,account,collaborator,platform,org-billing,org-membership,org-program

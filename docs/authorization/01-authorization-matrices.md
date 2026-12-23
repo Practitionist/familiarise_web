@@ -27,8 +27,8 @@ request.
 | 3   | `PlatformRole` × `BackofficeSurface` | 5 × 49      | `User.role`          | [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
 
 A fourth axis exists and is **not** in this folder: the session count, which is
-a property of one _purchased subscription_ and is owned by
-`subscriptionEntitlement()` in [`lib/booking/entitlement.ts`](../../lib/booking/entitlement.ts)
+a property of one _purchased mentorship_ and is owned by
+`mentorshipEntitlement()` in [`lib/booking/entitlement.ts`](../../lib/booking/entitlement.ts)
 (#1766). There is no plan-entitlement matrix; §6 says why a session cap must not
 become one.
 
@@ -162,7 +162,7 @@ A route is on the matrix when its first line is `requireBackofficeSurface(key)`,
 | `/api/admin/payments`, `/api/admin/payments/[paymentId]`                                            | `payments.read`        | ADMIN or STAFF | Same people as before. Both answer an allowlist: no payer hashes, idempotency keys or refund-owed notes.                                                                                                  |
 | `/api/admin/refunds` (`GET`)                                                                        | `refunds.read`         | ADMIN or STAFF | Same people as before. The list sends no gateway metadata or failure text. `POST` stays on `refunds.manage` (ADMIN).                                                                                      |
 | `/api/admin/disputes`, `/api/admin/disputes/[disputeId]` (`GET`)                                    | `disputes.read`        | ADMIN or STAFF | Same people as before. The buyer's email, evidence and the evidence pack still need `disputes.manage` (ADMIN).                                                                                            |
-| `/api/admin/subscriptions` (`GET`)                                                                  | `subscriptions.read`   | ADMIN or STAFF | Same people as before. `?limit` is clamped to 100.                                                                                                                                                        |
+| `/api/admin/mentorships` (`GET`)                                                                  | `mentorships.read`   | ADMIN or STAFF | Same people as before. `?limit` is clamped to 100.                                                                                                                                                        |
 | `/api/admin/compliance/tds-return`                                                                  | `tds.read`             | ADMIN          | Same people as before.                                                                                                                                                                                    |
 | `/api/admin/compliance/gst-register`, `erasure-requests/[id]/process` and `/reject`                 | `compliance.manage`    | ADMIN          | Same people as before. A refusal is a 403 with `code: "FORBIDDEN"`.                                                                                                                                       |
 | `/api/admin/settlements/lines`                                                                      | `payouts.read`         | ADMIN or STAFF | Same people as before; the key now names the grant.                                                                                                                                                       |
@@ -264,21 +264,21 @@ statements are wired for the plugin's own endpoints, and those endpoints are
 all in `disabledPaths` (lib/auth.ts), so nothing reachable over HTTP consults
 them; our own guards read our own maps. That separation is the mitigation.
 
-### The deliberate non-merge: session caps belong to the subscription
+### The deliberate non-merge: session caps belong to the mentorship
 
 This is the one that gets re-proposed roughly once a quarter, so it is worth
 stating with its consequence.
 
-A **B2C session cap belongs to a purchased subscription, not to a plan.**
-One person may hold three subscriptions from three different
+A **B2C session cap belongs to a purchased mentorship, not to a plan.**
+One person may hold three mentorships from three different
 experts, each with its own `sessionsTotal`, its own cycle and its own expiry.
-`subscriptionEntitlement()` in `lib/booking/entitlement.ts` is the ONE counter
+`mentorshipEntitlement()` in `lib/booking/entitlement.ts` is the ONE counter
 every surface reads (#1766): it freezes `sessionsTotal` at purchase and derives
 cycles from it.
 
 Add a per-plan session limit anywhere else and there are two answers to _"how
 many sessions are left"_. That is not a style disagreement — **two answers is
-how an allocator oversells a subscription.** The allocator writes to one
+how an allocator oversells a mentorship.** The allocator writes to one
 counter; the gate reads the other, and the two numbers are not comparable.
 Every session limit routes through the counter.
 

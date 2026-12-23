@@ -306,7 +306,7 @@ Stream provides default channel types. For Familiarise, configure:
 **Use Cases:**
 
 - Direct consultations
-- 1-on-1 subscription chats
+- 1-on-1 mentorship chats
 - Private conversations
 
 #### team (Group Channels)
@@ -341,7 +341,7 @@ Every account, platform `ADMIN` and `STAFF` included, receives the standard Stre
 | ------------ | ------------------ | ---------------------------------------- | ---------------------------------------- |
 | `ADMIN`      | `user`             | —                                        | Read and send messages in joined threads |
 | `STAFF`      | `user`             | —                                        | Read and send messages in joined threads |
-| `CONSULTANT` | `user`             | `channel_moderator`                      | Moderate own group channels; standard DM |
+| `EXPERT` | `user`             | `channel_moderator`                      | Moderate own group channels; standard DM |
 | `LEARNER`    | `user`             | —                                        | Read and send messages in joined threads |
 | `USER`       | `user`             | —                                        | Standard permissions                     |
 

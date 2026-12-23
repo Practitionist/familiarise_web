@@ -4,7 +4,7 @@
 **Personas:** H1, H2, H3, OX (LearnPro expert, payout SELF), OH (LearnPro owner), OS, AD, ST.
 **Docs under test:** `lib/payments/payouts/{constants,earnings-hold,earnings-hold-ops}.ts`, `scripts/earnings/release-earnings.ts`, `docs/booking/` money pages.
 
-Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payment `platformFeeBps`), hold after the anchor 48 h for consultations and webinars, 24 h for classes, 168 h for subscriptions; anchor = later of capture and the last live session's end; +3 days for a new expert (first paid earning < 30 days old or lifetime share < ₹10,000). LearnPro's rate card is platform 10 % / org 10 % / consultant 80 % (seed).
+Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payment `platformFeeBps`), hold after the anchor 48 h for consultations and webinars, 24 h for classes, 168 h for subscriptions; anchor = later of capture and the last live session's end; +3 days for a new expert (first paid earning < 30 days old or lifetime share < ₹10,000). LearnPro's rate card is platform 10 % / org 10 % / expert 80 % (seed).
 
 ## MO-43 — LearnPro-hosted booking: three shares that add up `[local]`
 
@@ -17,9 +17,9 @@ Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payme
 **Expect:**
 
 - `Payment.hostOrganizationId` = LearnPro.
-- `OrganizationEarnings`: one row; `platformBpsApplied = 1000`, `orgBpsApplied = 1000`, `consultantBpsApplied = 8000` (or the rate card in force; record `rateCardIdApplied`); `platformFeePaise + orgSharePaise + consultantSharePaise = grossAmountPaise`.
-- OX is payout `SELF`: record whether OX also has a `ConsultantEarnings` row for the 80 % and that the expert share is not counted twice (org row + consultant row must not both pay OX).
-- `holdUntil` = session end + 48 h on the `OrganizationEarnings` row. A `ConsultantEarnings` row for OX, if one exists, adds 3 days when OX counts as a new expert (first paid earning younger than 30 days or lifetime share under ₹10,000; record which).
+- `OrganizationEarnings`: one row; `platformBpsApplied = 1000`, `orgBpsApplied = 1000`, `expertBpsApplied = 8000` (or the rate card in force; record `rateCardIdApplied`); `platformFeePaise + orgSharePaise + expertSharePaise = grossAmountPaise`.
+- OX is payout `SELF`: record whether OX also has an `ExpertEarnings` row for the 80 % and that the expert share is not counted twice (org row + expert row must not both pay OX).
+- `holdUntil` = session end + 48 h on the `OrganizationEarnings` row. An `ExpertEarnings` row for OX, if one exists, adds 3 days when OX counts as a new expert (first paid earning younger than 30 days or lifetime share under ₹10,000; record which).
 
 **Cross-check:** OH sees LearnPro's 10 %; OX sees their 80 %; neither sees the other's private split unless the page says why. Times in IST.
 
@@ -33,7 +33,7 @@ Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payme
 
 **Steps:** cancel as B1; MQ-3 again.
 
-**Expect:** `OrganizationEarnings.refundedAmountPaise` = 50 % of the org row's gross share split (record exactly how the 50 % divides across platform, org and expert); `ConsultantEarnings.refundedSharePaise` moved by the expert's half; nothing pays out more than the remaining net.
+**Expect:** `OrganizationEarnings.refundedAmountPaise` = 50 % of the org row's gross share split (record exactly how the 50 % divides across platform, org and expert); `ExpertEarnings.refundedSharePaise` moved by the expert's half; nothing pays out more than the remaining net.
 
 **Cross-check:** OH's compensation and OX's Earnings both show the partial reversal.
 
@@ -47,7 +47,7 @@ Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payme
 
 **Steps:** MQ-1 and R-04 earnings.
 
-**Expect:** `ConsultantEarnings` exists with the same fee basis as MO-01 (record `platformFeeBps`); `holdUntil` rule the same. Record whether Wipro's licence price differs from the list price and which one `grossAmount` uses.
+**Expect:** `ExpertEarnings` exists with the same fee basis as MO-01 (record `platformFeeBps`); `holdUntil` rule the same. Record whether Wipro's licence price differs from the list price and which one `grossAmount` uses.
 
 **Probe further:** H1's Earnings: is the booking labelled as sponsored? Is that useful to the expert or noise?
 
@@ -59,7 +59,7 @@ Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payme
 
 **Steps:** B1 reschedules it to a later day with a free time (CO-46 path, auto-confirm). Read `holdUntil` again. Then H1 reschedules it earlier (CO-60); read `holdUntil` while the proposal is open, then B1 accepts and read again.
 
-**Expect:** while a proposal is open, `holdUntil` = max(released session end + 7 days, latest proposed end) + 48 h. Once a move is confirmed (auto-confirm or accept), `holdUntil` = new session end + 48 h, on the consultant and the organisation earnings alike (plus the new-expert days if H1 is new; never before capture + 48 h). A hold left at old end + 7 days + 48 h after a confirmed move is a BUG P2 (payout a week late); a hold before the new end + 48 h is a BUG P1 (money released before delivery). A withdrawn, expired or declined proposal puts it back to old end + 48 h.
+**Expect:** while a proposal is open, `holdUntil` = max(released session end + 7 days, latest proposed end) + 48 h. Once a move is confirmed (auto-confirm or accept), `holdUntil` = new session end + 48 h, on the expert and the organisation earnings alike (plus the new-expert days if H1 is new; never before capture + 48 h). A hold left at old end + 7 days + 48 h after a confirmed move is a BUG P2 (payout a week late); a hold before the new end + 48 h is a BUG P1 (money released before delivery). A withdrawn, expired or declined proposal puts it back to old end + 48 h.
 
 **Probe further:** H1's Earnings "next release" date follows the move?
 
@@ -134,13 +134,13 @@ New when `first_paid` is null or after `now() - interval '30 days'`, or `lifetim
 
 **Steps:** R-04 earnings (`role`, `shareBps` per row).
 
-**Expect:** one `OWNER` row for H2 and one `COLLABORATOR` row for H3; `shareBps` sum to 10,000 of the expert share; each row's `consultantSharePaise` matches its bps; platform fee taken once. A refund (seat leave) reverses both rows in proportion.
+**Expect:** one `OWNER` row for H2 and one `COLLABORATOR` row for H3; `shareBps` sum to 10,000 of the expert share; each row's `expertSharePaise` matches its bps; platform fee taken once. A refund (seat leave) reverses both rows in proportion.
 
 **Cross-check:** H3's Earnings lists the webinar as co-host income.
 
 **Probe further:** if the co-host is removed after the sale, what happens to their row?
 
-## MO-52 — The consultee and expert see the same refund, in their own words
+## MO-52 — The learner and expert see the same refund, in their own words
 
 **Why it matters:** both parties talk to support about the same money.
 
@@ -158,7 +158,7 @@ New when `first_paid` is null or after `now() - interval '30 days'`, or `lifetim
 
 **Steps:** R-04 earnings for both.
 
-**Expect:** free: no `ConsultantEarnings` or a ₹0 row (record); credits: an earning on the full price with the normal fee. If credits pay the expert nothing, report it as an open question for the owner, not a bug.
+**Expect:** free: no `ExpertEarnings` or a ₹0 row (record); credits: an earning on the full price with the normal fee. If credits pay the expert nothing, report it as an open question for the owner, not a bug.
 
 **Probe further:** H1's Earnings shows ₹0 rows as noise?
 

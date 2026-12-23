@@ -1,16 +1,16 @@
-# 04-d · Subscriptions: scheduling the first plan week, partial weeks and warnings
+# 04-d · Mentorships: scheduling the first plan week, partial weeks and warnings
 
 **Needs:** SU-23 (B2 holds H1's 4-week plan, `PENDING`, paid). F-AV1, F-BUSY. Preview OK for allocation itself (the purchase needed local).
 **Personas:** H1 (IST) allocating; B2 (Europe/London) viewing; B1 (IST) and ST for the authz probe.
 **Docs under test:** `docs/booking/16-recurring-events-journey.md` §4, `docs/booking/23-allocator-objective-earliest-fit.md`, `docs/calendar/allocate-heatmap-ux.md`, `lib/booking/allocation/refusal-copy.ts`, `lib/booking/entitlement.ts` (`subscriptionEntitlement`, `subscriptionCycleHeading`), `utils/scheduling-engine/sessionCaps.ts`.
 
-The allocate page is `/dashboard/consultant/[H1 cid]/requests/[rid]/allocate`, reached from Requests → **Schedule cycle 1**. Grid mechanics (hover preview, whole-session blocks, keyboard) are 02's (`HM-`). Here we test the **plan rules**: one plan week at a time, at most `sessionsPerWeek` in it, at most **1 a day** (in H1's zone), lead time 15 minutes for a paid plan, nothing after `planEndsAt`.
+The allocate page is `/dashboard/expert/[H1 cid]/requests/[rid]/allocate`, reached from Requests → **Schedule cycle 1**. Grid mechanics (hover preview, whole-session blocks, keyboard) are 02's (`HM-`). Here we test the **plan rules**: one plan week at a time, at most `sessionsPerWeek` in it, at most **1 a day** (in H1's zone), lead time 15 minutes for a paid plan, nothing after `planEndsAt`.
 
 **How refusals come back:** the allocate route answers `{ error, errorCode, … }` (the key is `errorCode`, not `code` as on most other routes; note it once in the copy log). The plan-week checks are validator tags turned into plain copy: the HTTP answer is **400 with `errorCode: "VALIDATION_ERROR"`** and `error` set to the copy below. The tag (`PLAN_WEEK_FULL`, `OUTSIDE_PLAN_WEEK`, `PLAN_TOTAL_REACHED`, `DAILY_LIMIT`, `WEEKLY_LIMIT`, `TOO_SOON`, `CONFLICT`, `OUTSIDE_AVAILABILITY`) appears only in server logs and Sentry. A time taken between check and write is **409 `errorCode: "SLOT_TAKEN"`** ("One of these times was just booked. Pick another time and try again."). In the cases below, "400 `VALIDATION_ERROR`" means `errorCode`.
 
 | Tag | Copy (verbatim) |
 | --- | --- |
-| `OUTSIDE_PLAN_WEEK` | A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar. |
+| `OUTSIDE_PLAN_WEEK` | A mentorship is scheduled one plan week at a time. Pick times inside the open week shown on the calendar. |
 | `PLAN_WEEK_FULL` | That's more sessions than this plan week has room for. Remove a time, or place it next week. |
 | `PLAN_TOTAL_REACHED` | Every session this plan includes already has a time. Remove a time to place a new one. |
 | `DAILY_LIMIT` | These times put too many sessions on one day. Spread them across more days. |
@@ -36,11 +36,11 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 **Expect:**
 
 - UI before: heading "Week 1 of 4 · pick 3 for <day0> – <day0 + 6> · 0 of 12 booked" (date format per locale).
-- API: `PATCH /api/bookings/subscriptions/[sid]/allocate` with `isAuto: true` and an `Idempotency-Key` → 200.
+- API: `PATCH /api/bookings/mentorships/[sid]/allocate` with `isAuto: true` and an `Idempotency-Key` → 200.
 - DB:
   - 3 occurrences, `isTentative = false`, `completionStatus = SCHEDULED`, `endsAt − startsAt = 60 min`, all inside `[schedulingPeriodStartsAt, day0 + 7 IST days)`, no two on the same IST day, at least 15 minutes after the request time.
   - Spacing: no two on adjacent IST days if H1's hours allow it. Example: day0 Wednesday → Wed, Fri, Mon (Thu and Sat are next to a pick; Sun is closed). Each at the earliest free time that day (09:00 IST unless today's lead pushes it later).
-  - `Subscription.status` `PENDING → APPROVED`; a `BookingStatusHistory` row for it.
+  - `Mentorship.status` `PENDING → APPROVED`; a `BookingStatusHistory` row for it.
 - UI after: heading "Week 2 of 4 · pick 3 for <day0 + 7> – <day0 + 13> · 3 of 12 booked" (week 1 full, so week 2 is open).
 
 **Cross-check:** B2's Appointments lists 3 sessions in London time (09:00 IST shows as 03:30, the same date); B2's bell and an outbox row "sessions scheduled". H1's Home no longer shows "Schedule cycle 1". Requests row gone or changed (record). R-07 outbox for B2.
@@ -83,7 +83,7 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 **Expect:**
 
 - UI: tooltip before the third pick: "Pick 1 session more." After three: "Save the picked times." Saving shows "Saving…" then a success toast.
-- DB: 3 occurrences at exactly the picked starts (10:00 IST = 04:30Z), 60 minutes each. `Subscription.status = APPROVED`.
+- DB: 3 occurrences at exactly the picked starts (10:00 IST = 04:30Z), 60 minutes each. `Mentorship.status = APPROVED`.
 
 **Cross-check:** B3 (LA) sees each session at 20:30 the **previous** calendar day (04:30Z − 8 h). Report whether B3's list makes the date shift obvious (weekday shown?).
 
@@ -106,7 +106,7 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 **Expect:**
 
 - UI: Save disabled, tooltip "Remove 1 session — 3 sessions needed."
-- API: 400 `VALIDATION_ERROR`. Record which copy wins: "This subscription takes 3 sessions. Pick no more than that." (count check) or "That's more sessions than this plan week has room for. Remove a time, or place it next week." (`PLAN_WEEK_FULL`). Either is correct; no rows written.
+- API: 400 `VALIDATION_ERROR`. Record which copy wins: "This mentorship takes 3 sessions. Pick no more than that." (count check) or "That's more sessions than this plan week has room for. Remove a time, or place it next week." (`PLAN_WEEK_FULL`). Either is correct; no rows written.
 
 **Probe further:** two different sentences for one rule. Note both in the copy log.
 
@@ -134,7 +134,7 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 **Expect:**
 
 - UI: week 2 cells paint "Outside this booking's dates" or "Limit reached"; clicking one shows a toast that names the open week.
-- API: 400 `VALIDATION_ERROR`, "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
+- API: 400 `VALIDATION_ERROR`, "A mentorship is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
 
 **Probe further:** does the context row say which week is open, with dates? If the toast says only "Limit reached", is that the right word for "not yet open"? **COPY**.
 
@@ -178,7 +178,7 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 
 1. As B3 (the buyer), replay the allocate PATCH on their own plan.
 2. As ST, the same.
-3. As H2 (another consultant), the same.
+3. As H2 (another expert), the same.
 4. As B3, with `allowPartial: true` and `override: true` in the body.
 
 **Expect:**
@@ -230,10 +230,10 @@ Make sure B2's plan week 1 (its `schedulingPeriodStartsAt` IST day to +6) contai
 - First PATCH (no `allowPartial`): 400 with `errorCode: "SLOT_SHORTAGE"`, `placeableSessions: 2`, `requiredSessions: 3`, `error` "Only 2 of 3 sessions fit in the free times. Open up more availability, or schedule the ones that fit now."
 - Dialog title "Only 2 of 3 sessions fit". Body "Your published availability in this period can hold 2 sessions. Schedule those now and leave the remaining 1 pending? The client is told how many are booked, and you can schedule the rest later." Buttons **Not now** and **Schedule 2 now**.
 - After **Not now**: no occurrences (R-03).
-- After **Schedule 2 now**: PATCH with `allowPartial: true` → 200 `{ partial: true, placedSessions: 2, requiredSessions: 3, unplacedSessions: 1 }`. DB: 2 occurrences of 150 minutes on the two free evenings (18:00 IST = 12:30Z), `Subscription.status = APPROVED`. R-05 zero rows; neither overlaps the blocking booking.
+- After **Schedule 2 now**: PATCH with `allowPartial: true` → 200 `{ partial: true, placedSessions: 2, requiredSessions: 3, unplacedSessions: 1 }`. DB: 2 occurrences of 150 minutes on the two free evenings (18:00 IST = 12:30Z), `Mentorship.status = APPROVED`. R-05 zero rows; neither overlaps the blocking booking.
 - Heading: "Week 1 of 4 · pick 1 for <week 1 range> · 2 of 12 booked".
 
-**Cross-check:** B2 sees 2 sessions at 12:30 London. B2's bell and an outbox row for `appointment-partially-scheduled` (R-07); H2 gets none (they saw the dialog). Consultee booking says how many of this week's 3 are booked (record the copy).
+**Cross-check:** B2 sees 2 sessions at 12:30 London. B2's bell and an outbox row for `appointment-partially-scheduled` (R-07); H2 gets none (they saw the dialog). Learner booking says how many of this week's 3 are booked (record the copy).
 
 **Probe further (report anything odd):**
 
@@ -252,7 +252,7 @@ Make sure B2's plan week 1 (its `schedulingPeriodStartsAt` IST day to +6) contai
 
 **Expect:** B2 → 403 `ALLOCATE_FORBIDDEN`. OH → the flag is dropped (`canOverride` false for host-org), so 400 `SLOT_SHORTAGE` rather than a partial 200. Record OH as BLOCKED if no such plan exists.
 
-**Probe further:** does any consultee page offer "schedule what fits"? It shouldn't.
+**Probe further:** does any learner page offer "schedule what fits"? It shouldn't.
 
 ## SU-47 — Manual partial through the API
 
@@ -268,7 +268,7 @@ Make sure B2's plan week 1 (its `schedulingPeriodStartsAt` IST day to +6) contai
 
 **Expect:**
 
-- Step 2: 400 `errorCode: "SLOT_SHORTAGE"`, "This subscription takes 3 sessions; you picked 2 sessions." (count words per `sessionsLabel`), `placeableSessions: 2`.
+- Step 2: 400 `errorCode: "SLOT_SHORTAGE"`, "This mentorship takes 3 sessions; you picked 2 sessions." (count words per `sessionsLabel`), `placeableSessions: 2`.
 - Step 3: 200 `partial: true, placedSessions: 2, unplacedSessions: 1`.
 
 **Probe further:** the UI can't reach the manual partial dialog because Save is disabled below the full count. If the dialog's manual text ("You picked times for 2 sessions…") is unreachable, say so; either the dialog branch is dead code or Save should allow it.

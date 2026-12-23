@@ -68,7 +68,7 @@ A window is a cost, not a default. Use it only for the steps this file names. Ev
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** A renamed model keeps its table through `@@map("<old table>")`. Examples on `dev`: `ConsulteeProfile` is `LearnerProfile`, `Subscription` is `Mentorship`, `SubscriptionPlan` is `MentorshipPlan`, `FailedEmail` is `EmailOutbox`, and `NewsletterSubscriber` is `NewsletterMailingListMember`. The database does not change. A schema-to-schema `prisma migrate diff` between `dev` and the branch prints an empty migration, so no `db push` ships with the rename. Raw SQL, the sidecars in `prisma/sql/` and every `@@map` string keep the old name, because the shared database still has it. The maps are removed at the cutover, when a new project is built from a baseline that uses the real names (`docs/decisions/2026-12-08-domain-vocabulary-rename.md`). The data is disposable, so nothing has to run `ALTER TABLE … RENAME`.
+**Here.** A renamed model keeps its table through `@@map("<old table>")`. Examples on `dev`: `LearnerProfile` is `LearnerProfile`, `Subscription` is `Mentorship`, `SubscriptionPlan` is `MentorshipPlan`, `FailedEmail` is `EmailOutbox`, and `NewsletterSubscriber` is `NewsletterMailingListMember`. The database does not change. A schema-to-schema `prisma migrate diff` between `dev` and the branch prints an empty migration, so no `db push` ships with the rename. Raw SQL, the sidecars in `prisma/sql/` and every `@@map` string keep the old name, because the shared database still has it. The maps are removed at the cutover, when a new project is built from a baseline that uses the real names (`docs/decisions/2026-12-08-domain-vocabulary-rename.md`). The data is disposable, so nothing has to run `ALTER TABLE … RENAME`.
 
 **With live data.** There are two honest end states, and the first is often the right one.
 
@@ -102,7 +102,7 @@ DROP VIEW "FailedEmail";
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** A renamed field keeps its column through `@map("<old column>")`. Examples: `Payment.amountPaise` is `@map("amount")`, `BillingAccount.walletBalancePaise` is `@map("walletBalance")`, and the four `learnerProfileId` foreign keys (on `User`, `OrgMembership`, `ConsultantReview` and `Trial`) are `@map("consulteeProfileId")`. Raw queries alias the old column to the new field name (`u."consulteeProfileId" AS "learnerProfileId"` in `lib/digital-products/review-reminders.ts`). The default index and foreign-key names that Prisma derives from the column keep the old column name through the map, so the schema diff stays empty.
+**Here.** A renamed field keeps its column through `@map("<old column>")`. Examples: `Payment.amountPaise` is `@map("amount")`, `BillingAccount.walletBalancePaise` is `@map("walletBalance")`, and the four `learnerProfileId` foreign keys (on `User`, `OrgMembership`, `ExpertReview` and `Trial`) are `@map("learnerProfileId")`. Raw queries alias the old column to the new field name (`u."learnerProfileId" AS "learnerProfileId"` in `lib/digital-products/review-reminders.ts`). The default index and foreign-key names that Prisma derives from the column keep the old column name through the map, so the schema diff stays empty.
 
 **With live data.** `@map` alone is the first step and may be the last. If the column must really change, a column has no view-style alias, so the shape is the five movements of `expand-contract.md` with a database-side mirror so that no writer can put the two columns out of step. The sequence for `Payment.amount` becoming `Payment.amountPaise`:
 
@@ -157,7 +157,7 @@ COMMIT;
 
 ## 4. Renaming relation fields, relation names, indexes and constraints
 
-**Here.** A relation field has no column. `User.consulteeProfile` became `learnerProfile` and the relation name `ConsulteeMembership` became `LearnerMembership` with no DDL at all. Indexes and foreign-key constraints that Prisma names from a table or column keep their old names through the maps.
+**Here.** A relation field has no column. `User.learnerProfile` became `learnerProfile` and the relation name `LearnerMembership` became `LearnerMembership` with no DDL at all. Indexes and foreign-key constraints that Prisma names from a table or column keep their old names through the maps.
 
 **With live data.** A relation field or relation name is a code change only: deploy it. An index or constraint rename is metadata, and no application code names an index, but check the sidecars and raw SQL for `ON CONFLICT ON CONSTRAINT` and index names first. When the maps are finally removed, `prisma migrate diff` proposes a rename for each default-named index and foreign key. Review those in the generated SQL and keep them as renames, never as drop and create.
 
@@ -182,12 +182,12 @@ COMMIT;
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** `LEARNER @map("CONSULTEE")` appears in four enums (`ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`); `PlatformRole` lost the value in the role split, which the baseline builds from empty. The stored value stays `CONSULTEE`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'CONSULTEE'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.vt.test.ts` pins that each of the four enums names `LEARNER`, stores `CONSULTEE` and has no `CONSULTEE` member in the client. The read direction bites too: a raw `SELECT` returns the stored label, so comparing it with a Prisma read of the same column never matches. `MeetingEndReason` stores `call_ended` for `CALL_ENDED`, and the outcome sweep's room fence maps the raw label back with `endReasonFromStored` before it compares (`__tests__/schema/baseline-accepted-structural.vt.test.ts` pins every label).
+**Here.** `LEARNER @map("LEARNER")` appears in four enums (`ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`); `PlatformRole` lost the value in the role split, which the baseline builds from empty. The stored value stays `LEARNER`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'LEARNER'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.vt.test.ts` pins that each of the four enums names `LEARNER`, stores `LEARNER` and has no `LEARNER` member in the client. The read direction bites too: a raw `SELECT` returns the stored label, so comparing it with a Prisma read of the same column never matches. `MeetingEndReason` stores `call_ended` for `CALL_ENDED`, and the outcome sweep's room fence maps the raw label back with `endReasonFromStored` before it compares (`__tests__/schema/baseline-accepted-structural.vt.test.ts` pins every label).
 
-**With live data.** `ALTER TYPE … RENAME VALUE` is instant and takes no table lock (tested), but it changes the stored spelling for old and new code at once, so an old instance writing `'CONSULTEE'` fails with an invalid-value error. PostgreSQL has no way to remove a value, so a real value change is a sequence:
+**With live data.** `ALTER TYPE … RENAME VALUE` is instant and takes no table lock (tested), but it changes the stored spelling for old and new code at once, so an old instance writing `'LEARNER'` fails with an invalid-value error. PostgreSQL has no way to remove a value, so a real value change is a sequence:
 
 1. **Expand.** `ALTER TYPE "UserRole" ADD VALUE 'LEARNER'` (the database name of `PlatformRole`, because of its `@@map`; SQL always uses the mapped name). The new value cannot be used until the transaction that added it commits (manual), so this is its own migration file. It takes no table lock (tested).
-2. **Dual-read, then dual-write.** First deploy code that reads both (`role IN ('CONSULTEE','LEARNER')`), and wait until no instance that reads only the old value is running. Only then deploy code that writes the new value.
+2. **Dual-read, then dual-write.** First deploy code that reads both (`role IN ('LEARNER','LEARNER')`), and wait until no instance that reads only the old value is running. Only then deploy code that writes the new value.
 3. **Backfill.** Update each column in batches, with the old value in the `WHERE` so a concurrent writer is never overwritten. Once the last writer of the old value is drained, run the backfill again and check that no row holds the old value. Six columns hold the five enums here (`User.role` and `OnboardingDraft.role` share one).
 4. **Switch reads** to the new value only. Rebuild every partial index or `CHECK` whose predicate names the old label (entry 12 and entry 11).
 5. **Contract.** Usually never: the old label stays in the type, unused. Removing it means recreating the type under `ACCESS EXCLUSIVE` for every table that uses it (`prisma-mechanics.md`), which is rarely worth it.
@@ -196,7 +196,7 @@ If the whole point is the spelling in code and on the wire, `@map` on the value 
 
 Two places also store the value outside the enum column. Entry 15 covers JSON payloads, and entry 17 covers old mobile builds that compare the JSON string.
 
-**Rollback.** The test is not whether the forward backfill started but whether any writer has written the new value. Step 2 starts writing it, so from step 2 on a row may hold it: a probe showed an old-only reader seeing 2 of 3 rows after one new-value write with no backfill at all. So after ANY new-value write, reverse in this order: stop the writers of the new value, keep the dual readers, run the reverse backfill in batches (`SET role = 'CONSULTEE' WHERE role = 'LEARNER'`, with the new value in the `WHERE`), verify that `SELECT count(*) FROM "users" WHERE role = 'LEARNER'` and the same for every column that holds the enum returns 0, and only then revert the readers to the old value. After that reverse backfill the old-only reader saw all 3 rows in the probe. The added label cannot be removed, which is harmless.
+**Rollback.** The test is not whether the forward backfill started but whether any writer has written the new value. Step 2 starts writing it, so from step 2 on a row may hold it: a probe showed an old-only reader seeing 2 of 3 rows after one new-value write with no backfill at all. So after ANY new-value write, reverse in this order: stop the writers of the new value, keep the dual readers, run the reverse backfill in batches (`SET role = 'LEARNER' WHERE role = 'LEARNER'`, with the new value in the `WHERE`), verify that `SELECT count(*) FROM "users" WHERE role = 'LEARNER'` and the same for every column that holds the enum returns 0, and only then revert the readers to the old value. After that reverse backfill the old-only reader saw all 3 rows in the probe. The added label cannot be removed, which is harmless.
 
 ## 7. Money fields
 
@@ -531,7 +531,7 @@ Two rules hold in every phase. Never null, regenerate or rewrite an issued token
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** The schema audit decisions drop what no one reads: the replay-resale model `RecordingPurchase` and 14 listing columns on `Recording`, 11 dead tax columns on `ConsultantProfile` (including the cleartext `panNumber`), the 22 `currency` columns on INR-only models, `lutValidUntil` and others. They land in the cutover baseline, so the new database simply has no such object. The audit also records two freeze-list drops that were wrong and are **kept**.
+**Here.** The schema audit decisions drop what no one reads: the replay-resale model `RecordingPurchase` and 14 listing columns on `Recording`, 11 dead tax columns on `ExpertProfile` (including the cleartext `panNumber`), the 22 `currency` columns on INR-only models, `lutValidUntil` and others. They land in the cutover baseline, so the new database simply has no such object. The audit also records two freeze-list drops that were wrong and are **kept**.
 
 **With live data.** Dropping is three separate releases, never one (`change-catalog.md`, "Removing things").
 
@@ -638,9 +638,9 @@ To replace an index, including a partial index whose predicate must change (a pr
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-This is the lesson of the learner-role rename, and it is the one a type checker cannot see. A `NotificationOutbox` row staged before the deploy keeps `uploadedByRole: "CONSULTEE"` in its `payload`. The relay forwards the payload as stored, and the synced Novu template for `document-uploaded` (`lib/novu/templates/b2c.ts`) compares `payload.uploadedByRole == 'LEARNER'`. So an old row does not fail: it renders the notice with the expert named as the uploader. Nothing errors, so nothing alerts.
+This is the lesson of the learner-role rename, and it is the one a type checker cannot see. A `NotificationOutbox` row staged before the deploy keeps `uploadedByRole: "LEARNER"` in its `payload`. The relay forwards the payload as stored, and the synced Novu template for `document-uploaded` (`lib/novu/templates/b2c.ts`) compares `payload.uploadedByRole == 'LEARNER'`. So an old row does not fail: it renders the notice with the expert named as the uploader. Nothing errors, so nothing alerts.
 
-**Here.** The pull request that renamed the role value lists owner steps to run after the deploy and before the Novu sync: a count, then one update of exactly the pending rows (the steps are in the notifications skill, "Before the learner role sync"). They are **pending until the owner verifies the rewrite and the sync**; this file does not record them as done. The fleet is paused before launch, so such rows would not have drained by themselves. A second case: an onboarding draft saved before the deploy carries `role: "CONSULTEE"` in its JSON, so `ONBOARDING_DRAFT_PAYLOAD_VERSION` in `utils/onboarding-draft.ts` moved from 1 to 2 and the reader quarantines older drafts instead of restoring them.
+**Here.** The pull request that renamed the role value lists owner steps to run after the deploy and before the Novu sync: a count, then one update of exactly the pending rows (the steps are in the notifications skill, "Before the learner role sync"). They are **pending until the owner verifies the rewrite and the sync**; this file does not record them as done. The fleet is paused before launch, so such rows would not have drained by themselves. A second case: an onboarding draft saved before the deploy carries `role: "LEARNER"` in its JSON, so `ONBOARDING_DRAFT_PAYLOAD_VERSION` in `utils/onboarding-draft.ts` moved from 1 to 2 and the reader quarantines older drafts instead of restoring them.
 
 **With live data**, treat every stored JSON value and every vendor-side template as a **reader** that has to accept both spellings during the change.
 
@@ -654,12 +654,12 @@ WITH batch AS (
   SELECT id FROM "NotificationOutbox"
   WHERE "workflowId" = 'document-uploaded'
     AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
-    AND payload ->> 'uploadedByRole' = 'CONSULTEE'
+    AND payload ->> 'uploadedByRole' = 'LEARNER'
   ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED)
 UPDATE "NotificationOutbox" n
 SET payload = jsonb_set(n.payload, '{uploadedByRole}', '"LEARNER"')
 FROM batch
-WHERE n.id = batch.id AND n.payload ->> 'uploadedByRole' = 'CONSULTEE';
+WHERE n.id = batch.id AND n.payload ->> 'uploadedByRole' = 'LEARNER';
 ```
 
 Repeat until it reports 0 rows. A zero is not proof, because `SKIP LOCKED` returns nothing when every candidate row is momentarily locked. After the last writer and relay of the old value is drained, count the rows that still match **without** `SKIP LOCKED`, rewrite any that remain, and compare the total with the earlier count before removing the tolerant template. `SENT` rows are never re-sent, so they are left alone, and `transactionId`, the dedupe key, is a stored column and does not change.
@@ -689,14 +689,14 @@ Redis holds no shape caches here (it is for rate limits, maintenance state and s
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** The rule for renames B and C is no alias and no redirect: a JSON or query key that mirrors a renamed schema field, an enum value or a model moves in the same pull request, with its route, its schema and every caller. The reason is that the platform has no live traffic. Each pull request posts an old-to-new table for the mobile repository. Examples: `price` became `pricePaise`, `consulteeProfileId` became `learnerProfileId`, and the role value `"CONSULTEE"` became `"LEARNER"` in every response that carries a role. A browser tab opened before the deploy keeps its old bundle until it reloads. A request that still sends the old billing-account key is refused with 400.
+**Here.** The rule for renames B and C is no alias and no redirect: a JSON or query key that mirrors a renamed schema field, an enum value or a model moves in the same pull request, with its route, its schema and every caller. The reason is that the platform has no live traffic. Each pull request posts an old-to-new table for the mobile repository. Examples: `price` became `pricePaise`, `learnerProfileId` became `learnerProfileId`, and the role value `"LEARNER"` became `"LEARNER"` in every response that carries a role. A browser tab opened before the deploy keeps its old bundle until it reloads. A request that still sends the old billing-account key is refused with 400.
 
 **With live data** an installed mobile build cannot be updated by a deploy. It keeps sending the old key and comparing the old value for as long as its users do not update, which is weeks. A rename without an alias is then an outage for those users. There are five tools; use the lightest that fits.
 
 1. **Accept both on input.** A Zod preprocess maps the old key to the new one for the life of the old clients. This is the stored-body reader above, applied to live requests.
 2. **Emit both on output** for a deprecation window: the new key and, beside it, the old key with the same value. Remove the old key when telemetry shows the old clients are below a threshold you chose.
 3. **Version the route** (`/api/v2/…`) when the shape changes too much to carry both. Old clients stay on v1, which is frozen except for security fixes.
-4. **Branch on a client version header.** The server picks a serializer per version. This is the way to keep emitting `"CONSULTEE"` to old builds and `"LEARNER"` to new ones when a value, not a key, changed.
+4. **Branch on a client version header.** The server picks a serializer per version. This is the way to keep emitting `"LEARNER"` to old builds and `"LEARNER"` to new ones when a value, not a key, changed.
 5. **Set a minimum supported version and refuse older builds with a clear status** after a long grace period, once the first four have run long enough.
 
 Nothing in this repository reads a client version today (a search of `lib`, `app`, `docs` and `middleware.ts` for a version header or a minimum-version gate finds none), so options 2 to 5 are **(planned)** and need telemetry first: count requests per client version before choosing a window. The mobile backend's direct database reads add a second coupling. A column rename (entry 3) or a value change (entry 6) changes what it reads without any request changing, so its schema sync is part of the contract step, not a follow-up.
@@ -713,7 +713,7 @@ Until the cutover of December 2026 every row of the production-bound database wa
 | Field and foreign-key renames (rename B groups 1, 2a, 2b, 3 and 5; rename C word 2 pull request 3) | `@map` to the old column; no DDL                                                                                                                            | Same                                                                                       | 3, 4, 7.1       |
 | `Paise` renames, group 4 (earnings, payouts, tax records)                                          | **(planned)**: seven columns, no `@map`; the baseline declares the final names                                                                              | Same                                                                                       | 7.1             |
 | Enum type renames (`PlatformRole`, `OrgRole`, the newsletter enums)                                | `@@map` to the old type                                                                                                                                     | Same                                                                                       | 5               |
-| Enum value rename `CONSULTEE` to `LEARNER`                                                         | `@map` on the value; stored value kept; the owner's one-time rewrite of pending notice rows and the template sync are pending until the owner verifies them | Nothing real was waiting to drain, because the fleet is paused before launch               | 6, 15           |
+| Enum value rename `LEARNER` to `LEARNER`                                                         | `@map` on the value; stored value kept; the owner's one-time rewrite of pending notice rows and the template sync are pending until the owner verifies them | Nothing real was waiting to drain, because the fleet is paused before launch               | 6, 15           |
 | `creditBudgetPerCycle` from `Int` rupees to `BigInt` paise                                         | **(planned)**: a column in the baseline                                                                                                                     | An empty table                                                                             | 7.2             |
 | `timestamp` to `timestamptz(3)`, true dates to `date`                                              | **(planned)**: the baseline declares the final types; the in-place `ALTER` was rejected                                                                     | The database is rebuilt, so there is no rewrite and no lock                                | 8               |
 | Ids to UUIDv7, the `uuidv7()` sidecar, and the invitation token                                    | **(planned)**: reseed with `uuid(7)` defaults and `@db.Uuid`; format-agnostic code is on `dev`                                                              | Ids cannot be cast, and no external system holds a real id                                 | 9, 9.1, 9.2     |
