@@ -1,7 +1,7 @@
 /**
  * CSP reports bypass every Sentry SDK hook and each one is a billable error
  * event, so a report-only policy must not carry a report directive. Reads
- * `next.config.mjs` as source for the reason given in remove-console-config.test.ts.
+ * `next.config.mjs` as source for the reason given in remove-console-config.vt.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";

@@ -53,7 +53,7 @@ vi.mock("@sentry/nextjs", () => ({
 // webinar/class GET pulls in lib/data/plan-details, which wraps its export
 // in React's `cache()` at module load time (RSC-only, absent in the test
 // React build) — boundary-mock it the same way
-// __tests__/plans/plan-detail-pages-gated.test.ts does. Only GET (untouched
+// __tests__/plans/plan-detail-pages-gated.vt.test.ts does. Only GET (untouched
 // here) uses it.
 vi.mock("../../lib/data/plan-details", () => ({
   fetchWebinarPlanDetail: vi.fn(),
