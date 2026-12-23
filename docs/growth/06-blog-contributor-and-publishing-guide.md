@@ -7,37 +7,49 @@ last-reviewed: 2026-12-23
 
 # Blog: contributor and publishing guide
 
-The blog is a set of files in this repository. There is no CMS, no admin page and no organisation scoping: an article goes through a pull request, and Git history is the audit trail.
+The blog is a set of files in this repository. There is no CMS, no editor in the app and no organisation scoping: an article goes through a pull request, and Git history is the audit trail. Experts send articles through a form in their dashboard, and staff review them in the console.
 
 ## Who does what
 
-1. An expert sends plain Markdown or a document through an existing channel, such as email. They need no GitHub account.
-2. Staff edit it and check facts, author and links. The expert corrects.
-3. A maintainer (or Claude) opens a pull request into `dev`. The tests fail on a bad header, a missing image or a stale diagram.
+1. An approved expert opens **Write for the blog** in their dashboard and sends a title, summary, category and topic, one `.docx` or `.md` file, up to five images, sources and a two-line bio, and ticks the two confirmations. They need no GitHub account.
+2. Staff open **Blog submissions** in the console, download the files, check facts, author and links, and request changes, approve or decline.
+3. A maintainer (or Claude) turns the approved file into an article and opens a pull request into `dev`. The tests fail on a bad header, a missing image or a stale diagram.
 4. The owner reads it on the deploy preview.
 5. Setting `draft: false` and releasing to `prod` publishes it.
+6. Staff enter the live address in the console, which marks the submission Published and tells the expert.
 
-Look at admin pages again when staff who do not use GitHub publish often enough that waiting for a maintainer is the bottleneck. Admin pages would need a database, permissions, an editor and moderation, and organisation-owned articles would add tenant rules.
+An article written by the team, or sent by someone who is not an expert on Familiarise, starts at step 3.
 
-## Submission template
+## Submissions
 
-Send this to the expert to copy.
+| Status            | Meaning                                             | What can happen next                                                |
+| ----------------- | --------------------------------------------------- | ------------------------------------------------------------------- |
+| In review         | Waiting for staff                                   | Changes requested, approved or declined; the expert may withdraw    |
+| Changes requested | The expert has staff's feedback                     | The expert sends a new version or withdraws                         |
+| Approved          | Accepted, not yet on the blog                       | Published                                                           |
+| Declined          | Refused, with a reason the expert reads             | Nothing                                                             |
+| Published         | Live at the recorded `/blog/...` address            | Nothing                                                             |
 
-```text
-Title:
-One-sentence description (who it helps and how):
-Tags (two or three):
-Your name as it should appear, a two-line bio, and your Familiarise profile link:
+- An expert may hold three submissions that are In review or Changes requested. Withdrawing deletes the submission and its files.
+- After the third answered request for changes, the next decision is to approve or decline.
+- Every change except a submission itself sends the expert one bell and one email (`lib/blog-submissions/status-notice.ts`). Both are sent whatever their notification settings say.
 
-Body (plain Markdown or a document, about 400 to 800 words):
-- the problem, in the reader's words
-- the steps or the argument, with one worked example
-- what the reader should do next
+### Who may approve
 
-Sources: a link for every fact, figure or rule.
-Images: your own or licensed, each with a one-line description.
-I wrote this, I may publish it, and it names no client or employer without permission: yes / no
-```
+Staff and admins review, request changes, decline and mark published. An article with financial, tax, legal or health advice can be approved only by an admin. The finance category and the expert's "Contains financial, tax, legal or health advice" box set this; staff can set it too, and only an admin can clear it.
+
+### Staff steps from Approved to live
+
+1. In **Blog submissions**, filter by Approved and open the submission.
+2. Ask a maintainer, or Claude, to turn it into an article. The procedure is in the growth skill (`.claude/skills/growth/SKILL.md`, "Turn an approved submission into an article").
+3. After the release that publishes it, open the article on the live site, copy its path, enter it under **Publish** and press **Mark published**.
+
+### How long files are kept
+
+- A file uploaded and never submitted is deleted after 7 days.
+- A declined submission and its files are deleted 180 days after the decision.
+- Every other submission stays until the expert withdraws it or erases their account. Both deadlines run in the `sweep-verification` job.
+- **Erasing an account deletes its submissions and files, but not a published article**, which is a file in this repository. Remove it with a pull request (the article, its images and the author in `lib/blog/authors.ts`) and release.
 
 ## The file
 
@@ -102,3 +114,4 @@ To correct a published article, edit it and set `updated` to that day. Say what 
 ## Deprecated & Superseded Approaches
 
 - **A headless CMS (Directus).** Removed before any article was published: files in the repository need no second service, account or webhook.
+- **Experts emailing their article with a copied template.** Replaced by the dashboard form.
