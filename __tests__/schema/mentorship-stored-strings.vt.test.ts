@@ -19,17 +19,17 @@ describe("strings that outlive a deploy keep the old spelling", () => {
   });
 });
 
-describe("copy that prints a stored type keeps the buyer word", () => {
-  it("names a mentorship booking Subscription until the wording sweep", () => {
+describe("copy that prints a stored type uses the buyer word", () => {
+  it("names a mentorship booking Mentorship", () => {
     const appointment = {
       appointmentType: "MENTORSHIP",
       mentorship: { mentorshipPlan: { title: "Interview prep" } },
     };
     expect(getAppointmentTypeAndPlan(appointment as never)).toBe(
-      "Subscription - Interview prep",
+      "Mentorship - Interview prep",
     );
-    expect(planTypeTitle("MENTORSHIP")).toBe("Subscription");
-    expect(planTypeWord("MENTORSHIP")).toBe("subscription");
+    expect(planTypeTitle("MENTORSHIP")).toBe("Mentorship");
+    expect(planTypeWord("MENTORSHIP")).toBe("mentorship");
     expect(planTypeTitle("CONSULTATION")).toBe("Consultation");
     expect(planTypeWord("WEBINAR")).toBe("webinar");
   });

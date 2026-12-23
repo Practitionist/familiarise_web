@@ -249,7 +249,7 @@ export async function resolveAppointmentNotificationContext(
 }
 
 const emailAppointmentTypeSchema = z
-  .enum(["consultation", "subscription", "webinar", "class", "trial"])
+  .enum(["consultation", "mentorship", "webinar", "class", "trial"])
   .catch("consultation");
 
 export async function preparePaymentSuccessEmail(
@@ -318,7 +318,7 @@ export type Booker = Pick<PaymentWithUser, "userId"> & {
   paidBy?: string | null;
 };
 
-/** A subscription bought before any session exists: only its expert hears of it, to schedule them. */
+/** A mentorship bought before any session exists: only its expert hears of it, to schedule them. */
 function isPlanPurchase(
   appointment: AppointmentForEmails,
   appointmentType: string,
