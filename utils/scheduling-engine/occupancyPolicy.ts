@@ -53,7 +53,7 @@ export const OCCUPYING_OCCURRENCE_WHERE = {
  * A draft webinar or class holds time only through a session the allocator confirmed, the rows the
  * overlap constraint arbitrates; its tentative sessions hold nothing until publishing re-checks them.
  */
-const DRAFT_EVENT_HOLDS_THROUGH = {
+const HOLDS_THROUGH_CONFIRMED_SESSION = {
   some: { isTentative: false, ...OCCUPYING_OCCURRENCE_WHERE },
 } satisfies Prisma.AppointmentOccurrenceListRelationFilter;
 
@@ -107,7 +107,7 @@ export function buildOccupiedAppointmentFilter(
           : {}),
         status: ScheduledEventStatus.DRAFT,
       },
-      occurrences: DRAFT_EVENT_HOLDS_THROUGH,
+      occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
     },
     {
       class: {
@@ -116,7 +116,31 @@ export function buildOccupiedAppointmentFilter(
           : {}),
         status: ScheduledEventStatus.DRAFT,
       },
-      occurrences: DRAFT_EVENT_HOLDS_THROUGH,
+      occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
+    },
+    // An extra holds its time through its own session: it may run after its class or mentorship has completed.
+    {
+      ...(consultantProfileId
+        ? {
+            extraOf: {
+              is: {
+                OR: [
+                  {
+                    class: {
+                      classPlan: { expertProfileId: consultantProfileId },
+                    },
+                  },
+                  {
+                    mentorship: {
+                      mentorshipPlan: { expertProfileId: consultantProfileId },
+                    },
+                  },
+                ],
+              },
+            },
+          }
+        : { extraOf: { isNot: null } }),
+      occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
     },
   ];
 
@@ -231,6 +255,11 @@ export function buildCohostCommitmentFilter(
   return [
     { webinar: { webinarPlan: { collaborators: acceptedSeat } } },
     { class: { classPlan: { collaborators: acceptedSeat } } },
+    {
+      extraOf: {
+        is: { class: { classPlan: { collaborators: acceptedSeat } } },
+      },
+    },
   ];
 }
 
