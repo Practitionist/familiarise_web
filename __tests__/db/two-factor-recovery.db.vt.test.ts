@@ -228,7 +228,8 @@ const opsRows = (targetId: string) =>
     orderBy: { createdAt: "asc" },
   });
 
-beforeAll(assertDisposableDatabase);
+// Wrapped: Vitest reads a hook function's parameters as fixtures.
+beforeAll(() => assertDisposableDatabase());
 beforeEach(() => {
   vi.clearAllMocks();
   scheduled.length = 0;
