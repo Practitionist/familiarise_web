@@ -37,7 +37,7 @@ import {
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: "Find experts and mentors | Familiarise",
+  title: "Find experts | Familiarise",
   description:
     "Browse vetted experts across technology, business, design and more. Compare ratings, experience and prices, then book a session.",
   alternates: { canonical: "/explore/experts" },
