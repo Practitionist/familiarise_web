@@ -25,7 +25,6 @@ import {
   getAnchorTime,
   isDeadOccurrence,
   isDeliberateEnd,
-  isOccurrenceOver,
   liveOccurrences,
   occurrencesOfAppointment,
 } from "./occurrences";

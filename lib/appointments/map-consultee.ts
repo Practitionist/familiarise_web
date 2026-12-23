@@ -23,7 +23,6 @@ import {
   getAnchorTime,
   isDeadOccurrence,
   isDeliberateEnd,
-  isOccurrenceOver,
   liveOccurrences,
   occurrencesOfAppointment,
 } from "./occurrences";
@@ -50,7 +49,6 @@ import {
   type AppointmentVM,
   type PersonVM,
   type OccurrenceLike,
-  type OccurrenceVM,
 } from "./view-model";
 
 interface ConsulteeCollaboratorLike {
