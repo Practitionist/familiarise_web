@@ -13,7 +13,7 @@ vi.mock("stream-chat-react", () => ({
   Attachment: () => null,
   useChatContext: () => ({
     client: { userID: "me", on: () => ({ unsubscribe: () => {} }) },
-    channel: { cid: "messaging:dm-me-them" },
+    channel: { cid: "messaging:dm-me-them", getConfig: () => ({}) },
   }),
   useMessageContext: () => ({
     message: context.message,
