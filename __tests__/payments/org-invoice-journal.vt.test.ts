@@ -50,7 +50,9 @@ const net = (postings: Posting[], kind: string) =>
       0,
     );
 
-beforeEach(() => mockPost.mockReset());
+beforeEach(() => {
+  mockPost.mockReset();
+});
 
 describe("org invoice issue journal", () => {
   it("books receivable, fee and GST at issue", async () => {

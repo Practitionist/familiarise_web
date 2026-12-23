@@ -249,7 +249,6 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import { PATCH as tenantPatch } from "../../app/api/organizations/[orgId]/payouts/[payoutId]/route";
 import { POST as approve } from "../../app/api/admin/org-payouts/[id]/approve/route";
 import { POST as hold } from "../../app/api/admin/org-payouts/[id]/hold/route";

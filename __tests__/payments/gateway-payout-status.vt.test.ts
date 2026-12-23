@@ -145,7 +145,9 @@ describe("recordGatewayPayoutStatus", () => {
 });
 
 describe("recordStatusRead", () => {
-  beforeEach(() => mockExecuteRaw.mockReset());
+  beforeEach(() => {
+    mockExecuteRaw.mockReset();
+  });
 
   it("records the raw answer, so a documented status the classifier holds (scheduled) is still stored", async () => {
     mockExecuteRaw.mockResolvedValue(1);

@@ -530,7 +530,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
   });
 
   it("4. Sponsored seat: an organisation pays for a ₹10,000 class seat and each party still pays the stamped 20% fee on their own slice", async () => {
-    useRealFeeModule();
+    await useRealFeeModule();
 
     const { tx, createdConsultantRows } = createEarningsTestHarness({
       collaborators: [

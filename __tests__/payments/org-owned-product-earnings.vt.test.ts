@@ -123,7 +123,7 @@ vi.mock("../../lib/prisma", () => {
   };
 });
 
-import prisma, { type Tx } from "@/lib/prisma";
+import { type Tx } from "@/lib/prisma";
 import { resolveEffectiveRateCard } from "@/lib/api/organizations/rate-card";
 import {
   createEarningsFromPayment,

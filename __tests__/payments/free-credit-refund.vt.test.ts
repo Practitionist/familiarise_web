@@ -189,7 +189,6 @@ import {
 } from "../../lib/payments/operations/booking-refund";
 import {
   CREDIT_FUNDED,
-  creditRailTxBase,
   creditStillConsumed,
 } from "../fixtures/credit-rail-tx.vt";
 

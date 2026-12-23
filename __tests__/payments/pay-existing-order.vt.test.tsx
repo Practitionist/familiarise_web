@@ -166,7 +166,7 @@ describe("PayExistingOrder return", () => {
     process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
     let handler: ((r: Record<string, string>) => Promise<void>) | undefined;
     Object.assign(window, {
-      Razorpay: vi.fn((options: { handler: typeof handler }) => {
+      Razorpay: vi.fn(function (options: { handler: typeof handler }) {
         handler = options.handler;
         return { on: vi.fn(), open: vi.fn() };
       }),
@@ -222,7 +222,7 @@ describe("PayExistingOrder after a captured payment", () => {
       process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
       let handler: ((r: Record<string, string>) => Promise<void>) | undefined;
       Object.assign(window, {
-        Razorpay: vi.fn((options: { handler: typeof handler }) => {
+        Razorpay: vi.fn(function (options: { handler: typeof handler }) {
           handler = options.handler;
           return { on: vi.fn(), open: vi.fn() };
         }),
