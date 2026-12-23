@@ -4,7 +4,16 @@ import bcrypt from "bcrypt";
 
 import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 
-import { EXPERT, FREE_PLAN, LEARNER, PAID_PLAN, PASSWORD } from "./people";
+import {
+  EXPERT,
+  FREE_PLAN,
+  FREE_WEBINAR,
+  HOST,
+  LEARNER,
+  PAID_PLAN,
+  PASSWORD,
+  SEAT_LEARNER,
+} from "./people";
 
 /** A signed-up, verified, onboarded account with a password and the consents sign-up records. */
 async function person(
@@ -38,6 +47,51 @@ async function person(
     await db.consentArtifact.create({ data });
   }
   return user;
+}
+
+/** A published webinar with one session ten days out, which its host is already seated on. */
+async function scheduledWebinar(
+  db: PrismaClient,
+  host: { userId: string; expertProfileId: string },
+) {
+  const startsAt = new Date();
+  startsAt.setUTCDate(startsAt.getUTCDate() + 10);
+  startsAt.setUTCHours(12, 0, 0, 0);
+  const endsAt = new Date(
+    startsAt.getTime() + FREE_WEBINAR.durationInHours * 60 * 60 * 1000,
+  );
+  await db.webinarPlan.create({
+    data: {
+      ...FREE_WEBINAR,
+      expertProfileId: host.expertProfileId,
+      webinars: {
+        create: {
+          status: "SCHEDULED",
+          appointment: {
+            create: {
+              appointmentType: "WEBINAR",
+              occurrences: {
+                create: {
+                  ordinal: 1,
+                  startsAt,
+                  endsAt,
+                  isTentative: false,
+                  expertProfileId: host.expertProfileId,
+                },
+              },
+              participants: {
+                create: {
+                  userId: host.userId,
+                  role: "EXPERT",
+                  status: "CONFIRMED",
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
 }
 
 export async function seed(db: PrismaClient): Promise<void> {
@@ -82,5 +136,24 @@ export async function seed(db: PrismaClient): Promise<void> {
         })),
       },
     },
+  });
+
+  const seatLearner = await person(db, SEAT_LEARNER, passwordHash);
+  await db.learnerProfile.create({ data: { userId: seatLearner.id } });
+
+  const host = await person(db, HOST, passwordHash);
+  const hostProfile = await db.expertProfile.create({
+    data: {
+      userId: host.id,
+      domainId: domain.id,
+      scheduleType: "WEEKLY",
+      headline: "Portfolio mentor",
+      isVerified: true,
+      verificationStatus: "VERIFIED",
+    },
+  });
+  await scheduledWebinar(db, {
+    userId: host.id,
+    expertProfileId: hostProfile.id,
   });
 }
