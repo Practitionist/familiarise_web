@@ -80,10 +80,14 @@ export async function scrubDigitalProductsTx(
   return [...onSale, ...reviewed.map((r) => r.product)];
 }
 
-/** Deletes every object a product has in R2; returns only once a fresh listing of its prefix is empty. */
-async function emptyProductPrefix(
+/**
+ * Deletes every object a product has in R2; returns only once a fresh listing of its prefix is empty.
+ * A `deadline` bounds every listing and delete, and the call rejects when it fires.
+ */
+export async function emptyProductPrefix(
   bucket: string,
   productId: string,
+  deadline?: AbortSignal,
 ): Promise<void> {
   const prefix = `${DIGITAL_PRODUCT_KEY_PREFIX}${productId}/`;
   let refused: unknown;
@@ -95,7 +99,7 @@ async function emptyProductPrefix(
       prefix,
       maxKeys: PURGE_PAGE,
       startAfter,
-      signal: AbortSignal.timeout(R2_TIMEOUT_MS),
+      signal: deadline ?? AbortSignal.timeout(R2_TIMEOUT_MS),
     });
     if (keys.length === 0) {
       if (refused) throw refused;
@@ -105,7 +109,7 @@ async function emptyProductPrefix(
       const deleted = await Promise.allSettled(
         keys
           .slice(i, i + DELETE_CONCURRENCY)
-          .map((key) => deleteR2Object({ key, bucket })),
+          .map((key) => deleteR2Object({ key, bucket, signal: deadline })),
       );
       for (const result of deleted) {
         if (result.status === "rejected") refused ??= result.reason;

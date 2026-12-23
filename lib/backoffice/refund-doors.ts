@@ -255,7 +255,12 @@ export async function assertSessionRefundable(args: {
 }): Promise<void> {
   const prior = await prisma.refund.findUnique({
     where: { dedupeKey: args.dedupeKey },
-    select: { paymentId: true, amountPaise: true, status: true },
+    select: {
+      paymentId: true,
+      amountPaise: true,
+      status: true,
+      purpose: true,
+    },
   });
   if (!prior || prior.status === "FAILED" || prior.status === "CANCELLED") {
     await assertSessionOnPayment(
@@ -361,6 +366,7 @@ export async function refundUnderKeyOr(
       paymentId: true,
       amountPaise: true,
       status: true,
+      purpose: true,
       metadata: true,
       payment: { select: { paymentIntent: true } },
     },

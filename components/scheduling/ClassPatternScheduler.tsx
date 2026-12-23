@@ -236,6 +236,7 @@ export function ClassPatternScheduler({
                 slots: sessionAtoms(starts, sessionMinutes),
                 // Waives the host's own published hours, never a co-host's.
                 override: true,
+                displayZone: zone,
                 ...(hasSessions ? {} : { initialAllocation: true }),
               }),
             });

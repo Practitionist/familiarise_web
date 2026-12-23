@@ -56,7 +56,7 @@ COMMIT;
 
 **Expect:**
 
-- UI (H1): Requests badge "Next cycle open"; action **Schedule the next 3**; state line "Week done · the next 3 to be scheduled." The booking page shows that one banner action and no second "Schedule remaining sessions" button. In Appointments the plan is filed under Past (every placed session is over) and its row menu offers **Schedule remaining sessions**.
+- UI (H1): Requests badge "Next cycle open"; action **Schedule the next 3**; state line "Week done. Schedule the next 3." (the learner reads "Week done. <expert> is placing the next 3."). After a week in which no session was held (all returned or dropped) the line starts at "Schedule the next 3."; "Week done" there is **FALSE-INFO** (P3). The booking page shows that one banner action and no second "Schedule remaining sessions" button. In Appointments the plan is filed under Past (every placed session is over) and its row menu offers **Schedule remaining sessions**.
 - UI (allocate): heading "Week 2 of 4 · pick 3 for <range> · 3 of 12 booked".
 - UI (B3): the booking shows 3 completed sessions and that the next week is waiting on the expert (record copy).
 

@@ -151,7 +151,9 @@ it never starts another charge or invents an automatic refund policy.
 The capture locks the payable invoice without clearing its current order
 reference. A mismatched late capture preserves a newer checkout; gateway
 settlement clears it only after capture accounting. Bank settlement retains it
-for gateway inspection.
+for gateway inspection. An order whose parked captures were all refunded in full
+stays `paid` at the gateway and holds nothing; on a PAID invoice the job retires
+it, and on an unpaid one the next `/pay` replaces it.
 
 Durably parked captures raise an operator finding and HTTP 207 without labeling
 a handled liability as a failed worker. Read/transaction failures still fail the

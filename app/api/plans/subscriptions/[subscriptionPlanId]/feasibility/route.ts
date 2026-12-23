@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { malformedIdResponse } from "@/lib/api/parse";
 import { getSession } from "@/lib/auth-server";
 import prisma from "@/lib/prisma";
 import {
@@ -20,7 +21,7 @@ import {
   resolvePlanStart,
   resolvePriorPlanEnd,
 } from "@/lib/payments/checkout/renewal";
-import { ownOpenSubscriptionIdsForCheckout } from "@/lib/payments/checkout/own-open-order";
+import { ownPlansAtCheckout } from "@/lib/payments/checkout/subscription-demand";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
@@ -69,10 +70,10 @@ async function renewalStartFor(
  *
  * What a buyer is told at checkout about the expert's room for this plan over
  * its first weeks, counting today's bookings and other sold plans' unplaced
- * sessions, never the viewer's own open checkout for this plan: a notice when
- * some week can't hold the cadence, and whether
- * checkout will refuse because the first week holds nothing (409
- * `NOT_PLACEABLE` at the checkout itself). Counts only, never times or other
+ * sessions, never the viewer's own hold or purchase of this plan: a notice when
+ * some week can't hold the cadence, and whether checkout will refuse because
+ * they already have the plan (409 `SUBSCRIPTION_ALREADY_ACTIVE`) or the first
+ * week holds nothing (409 `NOT_PLACEABLE`). Counts only, never times or other
  * buyers' bookings. With `renewsSubscriptionId` it also returns the start
  * checkout will store; a subscription the viewer cannot renew answers exactly like no renewal.
  */
@@ -99,6 +100,8 @@ export async function GET(
 
   try {
     const { subscriptionPlanId } = await params;
+    const malformed = malformedIdResponse(subscriptionPlanId);
+    if (malformed) return malformed;
     const plan = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       select: {
@@ -123,18 +126,25 @@ export async function GET(
     }
 
     const now = Date.now();
-    const startsAtMs = query.data.startsAt
+    const renewalStartsAt = await renewalStartFor(
+      session.user.id,
+      subscriptionPlanId,
+      query.data,
+      new Date(now),
+    );
+    // A renewal is judged from its own start, with the plan it renews left out of the demand, as checkout judges it.
+    const requestedStartMs = query.data.startsAt
       ? Date.parse(query.data.startsAt)
       : now;
+    const startsAtMs = renewalStartsAt
+      ? Date.parse(renewalStartsAt)
+      : requestedStartMs;
     const zone = resolveSchedulingTimezone(plan.expertProfile?.user?.timezone);
-    const ownOpenSubscriptionIds = await ownOpenSubscriptionIdsForCheckout(
-      session.user.id,
-      {
-        planId: subscriptionPlanId,
-        schedulingPeriodStartsAt: query.data.startsAt,
-        renewsSubscriptionId: query.data.renewsSubscriptionId,
-      },
-    );
+    const own = await ownPlansAtCheckout(prisma, {
+      userId: session.user.id,
+      planId: subscriptionPlanId,
+      renewsSubscriptionId: query.data.renewsSubscriptionId,
+    });
     const report = await assessExpertFeasibility(prisma, {
       expertProfileId: plan.expertProfileId,
       zone,
@@ -147,17 +157,9 @@ export async function GET(
       ),
       weeks: PLAN_FEASIBILITY_WEEKS,
       countBookings: true,
-      // The checkout gate's count, so the notice and the refusal agree: checkout
-      // resumes or releases the buyer's own open order before it counts demand.
-      planDemand: { excludeSubscriptionIds: ownOpenSubscriptionIds },
+      // The checkout gate's count, so the notice and the refusal agree.
+      planDemand: { excludeSubscriptionIds: own.subscriptionIds },
     });
-
-    const renewalStartsAt = await renewalStartFor(
-      session.user.id,
-      subscriptionPlanId,
-      query.data,
-      new Date(now),
-    );
 
     return NextResponse.json(
       {
@@ -171,6 +173,8 @@ export async function GET(
           plan.expertProfileId,
           session.user.id,
         ),
+        // The checkout's own SUBSCRIPTION_ALREADY_ACTIVE sentence for a plan they paid for.
+        alreadyHeld: own.alreadyHeld,
         // The zone checkout cuts the first cycle in, so the buyer sees the same dates.
         zone,
         renewalStartsAt,

@@ -14,7 +14,7 @@ export const CAMPAIGNS_QUERY_KEY = ["admin-newsletter-campaigns"];
 /** While a campaign is sending, its counts are re-read once a minute. */
 const SENDING_REFRESH_MS = 60_000;
 
-/** The latest campaigns: each one's status and its recipients queued, sent, skipped by reason and failed. */
+/** The latest campaigns: each one's status and its recipients queued, sent, skipped by reason, failed and unconfirmed. */
 export function NewsletterCampaigns() {
   const campaigns = useQuery({
     queryKey: CAMPAIGNS_QUERY_KEY,
@@ -63,6 +63,12 @@ export function NewsletterCampaigns() {
             </li>
           ))}
         </ul>
+      )}
+      {list.some((campaign) => campaign.unconfirmed > 0) && (
+        <p className="text-sm text-muted-foreground">
+          An unconfirmed message may have been delivered, so it is not sent
+          again. Check its delivery in Resend before mailing that person.
+        </p>
       )}
     </section>
   );

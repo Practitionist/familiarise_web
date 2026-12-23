@@ -28,6 +28,7 @@ import { PaymentError } from "@/lib/payments/core/types";
 import { applyRateLimit, moneyOpsLimiter } from "@/lib/rate-limit";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { orderCapturesRefundedInFull } from "@/lib/payments/webhooks/unapplied-capture";
 
 const GATEWAY_BUDGET_MS = 20_000;
 const GATEWAY_CALL_TIMEOUT_MS = 5_000;
@@ -484,6 +485,7 @@ async function inspectStoredOrder(args: {
               gatewayPaymentId: holding.paymentId,
               gatewayOrderId: orderId,
               capturedPaise: holding.amountPaise,
+              captureTime: { kind: "payment_started", at: holding.startedAt },
               notesOrganizationId: orgId,
             });
             if (result.kind === "PAID") {
@@ -558,7 +560,11 @@ async function inspectStoredOrder(args: {
       ),
     };
   }
-  if (order.status === "paid") {
+  // A paid order can never be paid again; it is replaced only once its parked capture went back in full.
+  if (
+    order.status === "paid" &&
+    !(await orderCapturesRefundedInFull(prisma, orderId))
+  ) {
     return {
       response: NextResponse.json(
         {

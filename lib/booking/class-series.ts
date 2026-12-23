@@ -81,7 +81,12 @@ export interface SeatLedger {
   /** Held sessions under way right now: delivered for a leave, refundable for a host cancel. */
   inProgressHeld: number;
   /** Live sessions the seat holds that have not started, earliest first. */
-  remaining: { startsAt: Date; movedAt: Date | null }[];
+  remaining: {
+    startsAt: Date;
+    movedAt: Date | null;
+    /** It is the make-up of a session a platform problem voided. */
+    replacesOutage: boolean;
+  }[];
   neverScheduled: number;
   /** Sessions sold to the seat that no row ever placed: not delivered, live or missed, by distinct ordinal. */
   unplaced: number;
@@ -161,6 +166,11 @@ export function seatLedgerFrom(args: {
       (o) => o.ordinal,
     ),
   );
+  const outageOrdinals = new Set(
+    held
+      .filter((o) => !!o.voidedAt && o.outcome === "PLATFORM_OUTAGE")
+      .map((o) => o.ordinal),
+  );
   const heldCount =
     sold?.size || args.sessionsPurchased || Math.min(N, ordinals.size) || N;
   const deliveredHeld = Math.min(delivered.length, heldCount);
@@ -174,6 +184,7 @@ export function seatLedgerFrom(args: {
     remaining: remaining.map((o) => ({
       startsAt: o.startsAt,
       movedAt: o.movedAt,
+      replacesOutage: outageOrdinals.has(o.ordinal),
     })),
     neverScheduled: Math.max(
       0,
@@ -527,13 +538,17 @@ export const DISPUTE_LOST_KEY_PREFIX = "dispute-lost:";
 /** The admin whole-event refund's key prefix; each seat's key is `admin-event-refund:<eventId>:pay:<paymentId>`. */
 export const ADMIN_EVENT_REFUND_KEY_PREFIX = "admin-event-refund:";
 
-/** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right, class-end settlement, a seat a lost payment dispute ended, and the admin whole-event refund, which pays every session not yet delivered. */
+/** A released seat's share an operator refunded from the row that left it to a person; each key is `seat-share:<row event id>:pay:<paymentId>`. */
+export const SEAT_SHARE_REFUND_KEY_PREFIX = "seat-share:";
+
+/** Seat doors whose refund returns sessions of this payment: a leave (the re-time free leave included), the exit right, class-end settlement, a seat a lost payment dispute ended, the admin whole-event refund, which pays every session not yet delivered, and a released seat's share refunded from its row. */
 const SEAT_REFUND_KEY_PREFIXES = [
   "seat-leave:",
   "seat-exit:",
   CLASS_END_REFUND_KEY_PREFIX,
   DISPUTE_LOST_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
 ] as const;
 
 /** Per-payment refund keys end in `:pay:<paymentId>`; an incident key names no payment. */
@@ -552,57 +567,6 @@ export function returnsUndeliveredSessionsOf(
   return (
     PAYMENT_KEYED_PREFIXES.some((prefix) => key.startsWith(prefix)) &&
     key.endsWith(`:pay:${paymentId}`)
-  );
-}
-
-/** Whether a refund on `paymentId` returns sessions of it: the one dedupe-key predicate. */
-function returnsSessionsOf(dedupeKey: string | null, paymentId: string) {
-  if (!dedupeKey) return false;
-  if (dedupeKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)) return true;
-  return returnsUndeliveredSessionsOf(dedupeKey, paymentId);
-}
-
-/**
- * What each payment already got back for sessions it will not be delivered:
- * per session (`occ:*`, `incident:*`) and per seat (`seat-leave:*`,
- * `seat-exit:*`, `class-end:*`, `dispute-lost:*`, `admin-event-refund:*`),
- * under those keys or recorded on a hand refund as settling or paying them
- * ({@link refundPaidForPaise}), in one read whatever the count.
- */
-async function occurrenceRefundsByPayment(
-  db: Pick<Tx, "refund">,
-  paymentIds: readonly string[],
-): Promise<Map<string, number>> {
-  const totals = new Map(paymentIds.map((id) => [id, 0]));
-  if (totals.size === 0) return totals;
-  const rows = await db.refund.findMany({
-    where: {
-      paymentId: { in: [...totals.keys()] },
-      status: { in: ["SUCCEEDED", "PENDING"] },
-    },
-    select: {
-      paymentId: true,
-      dedupeKey: true,
-      amountPaise: true,
-      metadata: true,
-    },
-  });
-  for (const r of rows) {
-    const paid = refundPaidForPaise(r, r.paymentId, (key) =>
-      returnsSessionsOf(key, r.paymentId),
-    );
-    totals.set(r.paymentId, (totals.get(r.paymentId) ?? 0) + paid);
-  }
-  return totals;
-}
-
-/** {@link occurrenceRefundsByPayment} for one payment. */
-export async function occurrenceRefundsPaise(
-  db: Pick<Tx, "refund">,
-  paymentId: string,
-): Promise<number> {
-  return (
-    (await occurrenceRefundsByPayment(db, [paymentId])).get(paymentId) ?? 0
   );
 }
 

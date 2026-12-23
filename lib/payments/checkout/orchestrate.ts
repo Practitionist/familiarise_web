@@ -78,6 +78,7 @@ import {
 import { asSeatPaymentConflict } from "@/lib/payments/checkout/seats";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
+import { assertShownTotalStillHolds } from "@/lib/payments/checkout/shown-total";
 import { revalidateInsideLock } from "@/lib/payments/checkout/revalidate";
 import {
   assertWithinInvoiceCreditLimit,
@@ -85,10 +86,7 @@ import {
   resolveOrgFunding,
 } from "@/lib/payments/checkout/org-funding";
 import { commitCheckout } from "@/lib/payments/checkout/commit";
-import {
-  assertSubscriptionDemandRoom,
-  resolveSubscriptionPurchase,
-} from "@/lib/payments/checkout/subscription-demand";
+import { assertNewSaleStands } from "@/lib/payments/checkout/new-sale";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -236,6 +234,20 @@ export async function handleCheckout(
       creditsApplied,
       subscriptionSchedulingPeriod,
     } = priced;
+
+    // Before any lock, order or release: a refused price mints and frees nothing. The rail
+    // cannot change under the lock, so the pre-lock funding decides whether the buyer pays.
+    assertShownTotalStillHolds({
+      amountPaise: amount,
+      currency,
+      discountDropped: priced.discountDropped,
+      shownTotalPaise: validatedData.shownTotalPaise,
+      orgSponsored:
+        !!programAssignmentId &&
+        (fundingSource === "WALLET" ||
+          fundingSource === "INVOICE" ||
+          fundingSource === "LICENSE"),
+    });
 
     // A buyer-paid supply gets a consumer tax invoice, which must carry the
     // buyer's state; org rails and a free order with no credit get none.
@@ -460,6 +472,16 @@ export async function handleCheckout(
             expectedClassSessions: validatedData.classSessionsShown,
           })
         : { reusable: null, supersede: [] };
+    // A refused checkout changes nothing: the new sale is judged while the orders it replaces still stand.
+    if (!reusableOrder) {
+      await assertNewSaleStands({
+        data: validatedData,
+        userId,
+        priced,
+        target: openOrderTarget,
+        replacedPaymentIds: supersededOrders.map((s) => s.id),
+      });
+    }
     if (supersededOrders.length > 0) {
       // #1463 — expiring the payment is only half of it; the hold it minted has
       // to come off the calendar in the same transaction or this buyer's next
@@ -569,22 +591,6 @@ export async function handleCheckout(
       }
     };
     await renewOrAbort(perAttemptTtl);
-
-    // A full expert is refused before any gateway order exists; the commit
-    // re-checks under the same lock. No transaction is open here.
-    if (appointmentType === "MENTORSHIP") {
-      const purchase = await resolveSubscriptionPurchase(
-        prisma,
-        validatedData,
-        priced.learnerProfileId,
-        subscriptionSchedulingPeriod,
-      );
-      await assertSubscriptionDemandRoom(
-        prisma,
-        purchase,
-        priced.learnerProfileId,
-      );
-    }
 
     // #1861 L1 — one deadline for the gateway's capture window and the
     // PENDING row, so a Serializable retry cannot push the row past the order.
@@ -951,7 +957,6 @@ export async function handleCheckout(
       const rolledBack =
         isRolledBackTransaction(dbError) ||
         dbError instanceof CheckoutDeadlineError;
-      console.error("Failed to create payment record:", dbError);
       // Classification for Sentry tagging ONLY — deliberately NOT the same
       // list `preservedMessages` below uses for the rethrow decision, so
       // adding a tagging-only pattern here can never change which message
@@ -1014,6 +1019,11 @@ export async function handleCheckout(
             // "ended" match "unintended", tagging real faults as routine.
             new RegExp(`\\b${msg}\\b`, "i").test(dbError.message),
           ));
+      // A modelled refusal is an answer to the buyer, logged below error level.
+      (isModelledOutcome ? console.warn : console.error)(
+        "Failed to create payment record:",
+        dbError,
+      );
       if (!rolledBack) {
         reportSentryError(dbError, {
           subsystem: "payments",

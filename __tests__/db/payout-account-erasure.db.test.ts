@@ -29,9 +29,9 @@ jest.mock("../../lib/auth-server", () => ({
 jest.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-jest.mock("../../lib/email/senders/security", () => ({
-  sendSecurityNoticeEmail: async () => undefined,
-}));
+jest.mock("../../lib/email/render", () =>
+  jest.requireActual("./booking/harness-edges").markupEmailMock(),
+);
 jest.mock("../../lib/redis", () => ({
   ...jest.requireActual("../../lib/redis"),
   acquireLock: async () => "token",

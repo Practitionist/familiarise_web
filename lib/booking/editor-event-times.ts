@@ -12,6 +12,7 @@ import {
 import {
   assertCollaboratorsAvailableForWindows,
   assertConsultantAvailableForWindows,
+  cohostHoursSentence,
   CollaboratorUnavailableError,
   type CollaboratorWindow,
   ConsultantScheduleConflictError,
@@ -30,7 +31,6 @@ import {
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 
 import { BookingRuleError } from "./booking-rule-error";
-import { cohostHoursRefusal } from "./class-sessions";
 import { recordParticipants } from "./participants";
 
 interface EditorTimes {
@@ -73,7 +73,10 @@ export async function assertEditorTimesFree(
     windows,
   });
   if (closed) {
-    throw cohostHoursRefusal(closed, await hostZone(tx, host.profileId));
+    throw new BookingRuleError(
+      "COHOST_OUTSIDE_HOURS",
+      cohostHoursSentence(closed, await hostZone(tx, host.profileId)),
+    );
   }
 }
 

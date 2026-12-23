@@ -1,18 +1,118 @@
-// #1298 — Resend failures that no retry can fix. Each entry is a reason slug
-// the Sentry fingerprint groups on, so a dead key pages once, not per email.
-const TERMINAL_PATTERNS: ReadonlyArray<[reason: string, pattern: RegExp]> = [
+/**
+ * What a Resend error means for the message, read from its structured `name`
+ * and status code. `terminal:<slug>`: no retry can fix it; the slug is the
+ * Sentry fingerprint, so a dead key pages once, not per email.
+ */
+export type ResendErrorClass =
+  | "quota_daily"
+  | "quota_monthly"
+  | "rate_limited"
+  | "unknown_rate_limit"
+  | "in_flight"
+  | "idempotency_mismatch"
+  | `terminal:${string}`
+  | "transient";
+
+/** A refusal that answers every later call the same way, so it stops all sending for a while. */
+export type StopClass =
+  "quota_daily" | "quota_monthly" | "rate_limited" | "unknown_rate_limit";
+
+/** A Resend error body as the SDK resolves it; a thrown error never reaches here. */
+export interface ResendErrorBody {
+  name?: string | null;
+  statusCode?: number | null;
+  message?: string | null;
+}
+
+const NAMED_CLASSES: ReadonlyMap<string, ResendErrorClass> = new Map([
+  ["daily_quota_exceeded", "quota_daily"],
+  ["monthly_quota_exceeded", "quota_monthly"],
+  ["rate_limit_exceeded", "rate_limited"],
+  ["concurrent_idempotent_requests", "in_flight"],
+  ["invalid_idempotent_request", "idempotency_mismatch"],
+  ["application_error", "transient"],
+  ["internal_server_error", "transient"],
+  ["service_unavailable", "transient"],
+  ["dns_lookup_failed", "transient"],
+]);
+
+const TERMINAL_NAMES: ReadonlySet<string> = new Set([
+  "validation_error",
+  "missing_api_key",
+  "invalid_api_key",
+  "restricted_api_key",
+  "suspended_api_key",
+  "invalid_permission",
+  "invalid_access",
+  "invalid_from_address",
+  "invalid_idempotency_key",
+  "invalid_parameter",
+  "invalid_attachment",
+  "invalid_region",
+  "missing_required_field",
+  "missing_required_parameter",
+  "not_found",
+  "method_not_allowed",
+  "security_error",
+]);
+
+// Resend names many causes `validation_error`; these keep a dead key, an
+// unverified domain and a bad sender on fingerprints of their own.
+const VALIDATION_SLUGS: ReadonlyArray<[slug: string, pattern: RegExp]> = [
   ["invalid_api_key", /api key is invalid/i],
   ["domain_not_verified", /domain is not verified/i],
   ["not_verified", /not verified/i],
-  ["validation_error", /validation_error/i],
-  ["invalid_from_address", /invalid_from_address/i],
   ["invalid_from", /invalid `from`/i],
-  ["restricted_api_key", /restricted_api_key/i],
-  ["invalid_idempotency_key", /invalid_idempotency_key/i],
-  ["invalid_idempotent_request", /invalid_idempotent_request/i],
-  ["invalid_parameter", /invalid_parameter/i],
-  ["missing_required_field", /missing_required_field/i],
 ];
+
+function terminalSlug(name: string, message: string): string {
+  if (name !== "validation_error") return name;
+  const hit = VALIDATION_SLUGS.find(([, pattern]) => pattern.test(message));
+  return hit ? hit[0] : name;
+}
+
+/**
+ * The one classification every send path uses. An unlisted name falls back on
+ * its status code: a 429 pauses sending, any other 4xx is final for staff.
+ */
+export function classifyResendError(error: ResendErrorBody): ResendErrorClass {
+  const name = error.name ?? "";
+  const named = NAMED_CLASSES.get(name);
+  if (named) return named;
+  if (TERMINAL_NAMES.has(name)) {
+    return `terminal:${terminalSlug(name, error.message ?? "")}`;
+  }
+  const status = error.statusCode ?? null;
+  if (status === 429) return "unknown_rate_limit";
+  if (status !== null && status >= 400 && status < 500) {
+    const slug = name || `http_${status}`;
+    return `terminal:${slug}`;
+  }
+  return "transient";
+}
+
+/**
+ * Resend answered and refused, so it did not accept the message: any 4xx with
+ * a body except a 409, which says a request under the same key came first.
+ */
+export function isDefiniteRefusal(error: ResendErrorBody): boolean {
+  const status = error.statusCode ?? null;
+  return status !== null && status >= 400 && status < 500 && status !== 409;
+}
+
+export function isStopClass(kind: string): kind is StopClass {
+  return (
+    kind === "quota_daily" ||
+    kind === "quota_monthly" ||
+    kind === "rate_limited" ||
+    kind === "unknown_rate_limit"
+  );
+}
+
+/** The fingerprint slug of a failure no retry fixes. */
+export function terminalReason(kind: string): string | null {
+  return kind.startsWith("terminal:") ? kind.slice("terminal:".length) : null;
+}
 
 /** `name: message` for a Resend error body, so the name survives into lastError. */
 export function resendErrorText(error: {
@@ -23,28 +123,17 @@ export function resendErrorText(error: {
   return error.name ? `${error.name}: ${message}` : message;
 }
 
-/** The reason slug for a terminal Resend error, or null when a retry may help. */
-export function terminalSendReason(
-  message: string | null | undefined,
-): string | null {
-  if (!message) return null;
-  const hit = TERMINAL_PATTERNS.find(([, pattern]) => pattern.test(message));
-  return hit ? hit[0] : null;
-}
-
-export function isTerminalSendError(
-  message: string | null | undefined,
-): boolean {
-  return terminalSendReason(message) !== null;
-}
-
 // Their body carries a live single-use code or link, so the outbox stores it
 // redacted and the relay never replays it; the user requests a fresh one.
-const CREDENTIAL_EMAIL_TYPES: ReadonlySet<string> = new Set([
+export const CREDENTIAL_EMAIL_TYPES: readonly string[] = [
   "EMAIL_VERIFICATION",
   "PASSWORD_RESET",
   "STAFF_INVITE",
-]);
+  "TWO_FACTOR_RECOVERY",
+];
+const CREDENTIAL_EMAIL_TYPE_SET: ReadonlySet<string> = new Set(
+  CREDENTIAL_EMAIL_TYPES,
+);
 
 export const REDACTED_CREDENTIAL_BODY =
   "[redacted: this email carried a single-use credential]";
@@ -54,5 +143,5 @@ export const REDACTED_ERASED_BODY =
   "[redacted: the recipient's account was erased]";
 
 export function carriesCredential(emailType: string): boolean {
-  return CREDENTIAL_EMAIL_TYPES.has(emailType);
+  return CREDENTIAL_EMAIL_TYPE_SET.has(emailType);
 }

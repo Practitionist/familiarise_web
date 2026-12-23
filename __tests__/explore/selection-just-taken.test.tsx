@@ -99,11 +99,13 @@ const plan = (id: string, title: string) => ({
 });
 
 const mockBook = jest.fn();
+const mockRefreshSlots = jest.fn();
 
 function Dialog({
   mode = "INSTANT",
   deferSelection = false,
-}: Readonly<{ mode?: BookingMode; deferSelection?: boolean }>) {
+  zone = "UTC",
+}: Readonly<{ mode?: BookingMode; deferSelection?: boolean; zone?: string }>) {
   const [selectedPlanId, setSelected] = React.useState("plan-a");
   // The page's selection lives in the URL, which Next applies in a later render.
   const setSelectedPlanId = React.useCallback(
@@ -128,8 +130,9 @@ function Dialog({
         ],
       }}
       handleConsultationBooking={mockBook}
+      onRefreshSlots={mockRefreshSlots}
       displayZone={{
-        zone: "UTC",
+        zone,
         usingDeviceZone: false,
         canSwitch: false,
         toggle: () => undefined,
@@ -151,6 +154,7 @@ beforeEach(() => {
   mockPush.mockReset();
   window.history.replaceState(null, "", "/");
   mockBook.mockReset();
+  mockRefreshSlots.mockReset();
   jest.useFakeTimers();
   jest.setSystemTime(new Date("2026-11-02T09:00:00.000Z"));
   mockMonth = { "2026-11-04": atoms() };
@@ -199,9 +203,7 @@ it("books the second card's plan, and reads a held time as taken", async () => {
   });
   render(<Dialog mode="REQUEST" />);
   bookNow(1);
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   fireEvent.click(time(/^11:00 am to 11:30 am, free/));
   fireEvent.click(continueToReview());
   fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
@@ -224,15 +226,46 @@ it("books the second card's plan, and reads a held time as taken", async () => {
   expect(continueToReview()).toBeDisabled();
 });
 
+it("a sent request is confirmed inside the dialog and the times are read again", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    status: 201,
+    headers: { get: () => "application/json" },
+    json: async () => ({ id: "c-1" }),
+  });
+  render(<Dialog mode="REQUEST" />);
+  bookNow(1);
+  fireEvent.click(time(/^11:00 am to 11:30 am, free/));
+  fireEvent.click(continueToReview());
+  fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
+
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() =>
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      /Request sent.*4 Nov, 11:00 am – 11:30 am.*You pay only once they confirm/,
+    ),
+  );
+  expect(mockRefreshSlots).toHaveBeenCalledTimes(1);
+  expect(
+    within(dialog).queryByRole("button", { name: /^11:00 am/ }),
+  ).toBeNull();
+  expect(screen.queryByRole("list", { name: "Booking progress" })).toBeNull();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // Opened again, the dialog starts over.
+  bookNow(1);
+  expect(screen.queryByText("Request sent")).toBeNull();
+  expect(continueToReview()).toBeDisabled();
+});
+
 it("checkout's choose-another-time link opens that plan's dialog with nothing picked", () => {
   mockSearch = new URL(
     chooseAnotherTimeHref("cp-1", "plan-b"),
     "https://x.test",
   ).searchParams;
   render(<Dialog />);
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   expect(time(/^11:00 am to 11:30 am, free/)).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -266,9 +299,7 @@ it.each([
       mockSession = { user: { id: "buyer-1", role: "consultee" } };
       act(() => rerender(<Dialog />));
     }
-    expect(
-      screen.getByRole("heading", { name: /Book B Consultation/ }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
     expect(continueToReview()).toBeDisabled();
     expect(mockBook).not.toHaveBeenCalled();
   },
@@ -306,9 +337,7 @@ it("a time requested from the recovery link survives the sign-in round trip", ()
   fireEvent.click(continueToReview());
   fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
   returnFromSignIn(unmount, "REQUEST");
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   expect(time(/^10:00 am to 10:30 am, free/)).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -322,9 +351,7 @@ it("a Notify me pressed on the recovery link survives the sign-in round trip", (
   fireEvent.click(screen.getByRole("button", { name: /taken time/ }));
   fireEvent.click(screen.getByRole("button", { name: "Notify me" }));
   returnFromSignIn(unmount, "INSTANT");
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   expect(mockToast).toHaveBeenCalledWith(
     expect.objectContaining({
       description: "Press Notify me on the time you wanted.",
@@ -341,9 +368,7 @@ it("a link naming another expert's plan opens no dialog", () => {
     "https://x.test",
   ).searchParams;
   render(<Dialog />);
-  expect(
-    screen.queryByRole("heading", { name: /Book . Consultation/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: /^Book [AB]$/ })).toBeNull();
 });
 
 it("a waitlist notice link opens its plan's dialog on that time, ready for checkout", () => {
@@ -356,9 +381,7 @@ it("a waitlist notice link opens its plan's dialog on that time, ready for check
   });
   mockSearch = new URL(href, "https://x.test").searchParams;
   render(<Dialog />);
-  expect(
-    screen.getByRole("heading", { name: /Book B Consultation/ }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   expect(time(/^11:00 am to 11:30 am, free/)).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -392,6 +415,17 @@ describe("the booking dialog's steps", () => {
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
+  it("the zone line names the picked time's offset, not today's", () => {
+    // New York leaves daylight saving between today and the picked Wednesday.
+    jest.setSystemTime(new Date("2026-11-01T05:00:00.000Z"));
+    render(<Dialog zone="America/New_York" />);
+    bookNow(0);
+    const line = screen.getByTestId("zone-switch");
+    expect(line).toHaveTextContent("Times shown in EDT (UTC-04:00)");
+    fireEvent.click(time(/^5:00 am to 5:30 am, free/));
+    expect(line).toHaveTextContent("Times shown in EST (UTC-05:00)");
+  });
+
   it("Review shows the plan, the time in the viewer's zone and the price, then books", () => {
     render(<Dialog />);
     bookNow(1);
@@ -405,7 +439,7 @@ describe("the booking dialog's steps", () => {
     const summary = screen.getByRole("region", { name: "Booking summary" });
     expect(summary).toHaveTextContent("B");
     expect(summary).toHaveTextContent("₹500");
-    expect(summary).toHaveTextContent(/Wed,? 4 Nov, 11:00 am to 11:30 am/);
+    expect(summary).toHaveTextContent(/Wed,? 4 Nov, 11:00 am – 11:30 am/);
     expect(summary).toHaveTextContent("Times in UTC");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(currentStep()).toMatch(/Time$/);
@@ -439,7 +473,7 @@ describe("the booking dialog's steps", () => {
     expect(currentStep()).toMatch(/Review$/);
     expect(
       screen.getByRole("region", { name: "Booking summary" }),
-    ).toHaveTextContent(/11:00 am to 11:30 am/);
+    ).toHaveTextContent(/11:00 am – 11:30 am/);
     expect(
       screen.getByRole("button", { name: "Continue to Checkout" }),
     ).toBeEnabled();
@@ -459,7 +493,7 @@ it("a waitlist link keeps its time when the page applies the plan a render later
   act(() => jest.runOnlyPendingTimers());
   expect(
     screen.getByRole("region", { name: "Booking summary" }),
-  ).toHaveTextContent(/11:00 am to 11:30 am/);
+  ).toHaveTextContent(/11:00 am – 11:30 am/);
   fireEvent.click(screen.getByRole("button", { name: "Continue to Checkout" }));
   expect(mockBook).toHaveBeenCalledWith(
     "plan-b",

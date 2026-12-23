@@ -866,6 +866,52 @@ async function recoverDebtOnPayout(
 const RETRY_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
 const RETRY_CANDIDATES_PER_RUN = 50;
 
+/**
+ * The earnings each failed payout released that its retry can still take, by that payout's id, and only where they
+ * reach the smallest payout. The run's pick and the mint's transaction both read it, so neither can be looser.
+ */
+async function retryableEarnings(
+  db: PrismaLike,
+  where: Prisma.ExpertEarningsWhereInput,
+): Promise<Map<string, { earningIds: string[]; amountPaise: number }>> {
+  const rows = await db.expertEarnings.findMany({
+    where: {
+      releasedFromPayoutId: { not: null },
+      ...where,
+      ...BATCHABLE_EARNINGS,
+    },
+    select: {
+      id: true,
+      releasedFromPayoutId: true,
+      expertSharePaise: true,
+      refundedSharePaise: true,
+    },
+  });
+  const byPayout = new Map<
+    string,
+    { earningIds: string[]; amountPaise: number }
+  >();
+  for (const row of rows) {
+    if (!row.releasedFromPayoutId) continue;
+    const released = byPayout.get(row.releasedFromPayoutId) ?? {
+      earningIds: [],
+      amountPaise: 0,
+    };
+    released.earningIds.push(row.id);
+    released.amountPaise += Math.max(
+      row.expertSharePaise - row.refundedSharePaise,
+      0,
+    );
+    byPayout.set(row.releasedFromPayoutId, released);
+  }
+  for (const [payoutId, { amountPaise }] of byPayout) {
+    if (amountPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) {
+      byPayout.delete(payoutId);
+    }
+  }
+  return byPayout;
+}
+
 /** A failed payout RazorpayX itself failed transiently, still without a retry, and its earliest retry time has passed. */
 function transientRetryDueWhere(now: Date): Prisma.ExpertPayoutWhereInput {
   return {
@@ -887,7 +933,7 @@ export interface TransientRetryRun {
   minted: number;
   /** Candidates whose transaction failed and rolled back; reported once per run, and the run went on. */
   failed: number;
-  /** Due failures no successor was minted for: their earnings were taken, are below the minimum, or the account or the expert cannot be paid now. */
+  /** Picked failures no successor was minted for: something changed between the pick and their transaction. */
   skipped: number;
   /** The stop switch was on, so the step minted nothing more. */
   stopped: boolean;
@@ -906,40 +952,45 @@ export async function mintTransientRetries(opts: {
   now?: Date;
 }): Promise<TransientRetryRun> {
   const now = opts.now ?? new Date();
-  // One statement picks only failures a retry can still take (the transaction re-reads `transientRetryDueWhere`): due, within a week,
-  // the expert not paused, the account still the verified default out of any hold, released earnings waiting.
-  const [firstDelayMs, secondDelayMs] = TRANSIENT_RETRY_DELAYS_MS;
-  const due = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT p."id"::text AS "id"
-    FROM "ExpertPayout" p
-    JOIN "PayoutAccount" a ON a."id" = p."payoutAccountId"
-    JOIN "ExpertProfile" x ON x."id" = p."expertProfileId"
-    WHERE p."failureClass" = 'TRANSIENT'
-      AND p."status" IN ('FAILED', 'REVERSED')
-      AND p."processedAt" IS NULL
-      AND p."providerPayoutId" IS NOT NULL
-      AND p."failureCode" IS NOT NULL
-      AND p."failedAt" >= ${new Date(now.getTime() - RETRY_LOOKBACK_MS)}::timestamptz
-      AND ((p."attempt" = 1 AND p."failedAt" <= ${new Date(now.getTime() - firstDelayMs)}::timestamptz)
-        OR (p."attempt" = 2 AND p."failedAt" <= ${new Date(now.getTime() - secondDelayMs)}::timestamptz))
-      AND NOT EXISTS (SELECT 1 FROM "ExpertPayout" s WHERE s."retryOfPayoutId" = p."id")
-      AND x."payoutsPausedAt" IS NULL
-      AND a."isVerified" AND a."isDefault" AND a."payoutsFrozenAt" IS NULL
-      AND (a."payoutsAllowedFromAt" IS NULL OR a."payoutsAllowedFromAt" <= ${now}::timestamptz)
-      AND EXISTS (
-        SELECT 1 FROM "ExpertEarnings" e
-        WHERE e."releasedFromPayoutId" = p."id"
-          AND e."expertProfileId" = p."expertProfileId"
-          AND e."status" = 'READY'
-          AND e."payoutId" IS NULL)
-    ORDER BY p."failedAt", p."id"
-    LIMIT ${RETRY_CANDIDATES_PER_RUN}`;
+  const since = new Date(now.getTime() - RETRY_LOOKBACK_MS);
   const run: TransientRetryRun = {
     minted: 0,
     failed: 0,
     skipped: 0,
     stopped: false,
   };
+  // Everything the transaction refuses is left out before the limit, so failures that cannot be retried never fill it.
+  const retryable = await retryableEarnings(prisma, {
+    expertProfile: {
+      payoutsPausedAt: null,
+      payouts: {
+        some: { ...transientRetryDueWhere(now), failedAt: { gte: since } },
+      },
+    },
+  });
+  if (retryable.size === 0) return run;
+  // Of those: due, within a week, the expert not paused, the account still the verified default out of any hold.
+  const [firstDelayMs, secondDelayMs] = TRANSIENT_RETRY_DELAYS_MS;
+  const due = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT p."id"::text AS "id"
+    FROM "ExpertPayout" p
+    JOIN "PayoutAccount" a ON a."id" = p."payoutAccountId"
+    JOIN "ExpertProfile" x ON x."id" = p."expertProfileId"
+    WHERE p."id" = ANY(${[...retryable.keys()]}::uuid[])
+      AND p."failureClass" = 'TRANSIENT'
+      AND p."status" IN ('FAILED', 'REVERSED')
+      AND p."processedAt" IS NULL
+      AND p."providerPayoutId" IS NOT NULL
+      AND p."failureCode" IS NOT NULL
+      AND p."failedAt" >= ${since}::timestamptz
+      AND ((p."attempt" = 1 AND p."failedAt" <= ${new Date(now.getTime() - firstDelayMs)}::timestamptz)
+        OR (p."attempt" = 2 AND p."failedAt" <= ${new Date(now.getTime() - secondDelayMs)}::timestamptz))
+      AND NOT EXISTS (SELECT 1 FROM "ExpertPayout" s WHERE s."retryOfPayoutId" = p."id")
+      AND x."payoutsPausedAt" IS NULL
+      AND a."isVerified" AND a."isDefault" AND a."payoutsFrozenAt" IS NULL
+      AND (a."payoutsAllowedFromAt" IS NULL OR a."payoutsAllowedFromAt" <= ${now}::timestamptz)
+    ORDER BY p."failedAt", p."id"
+    LIMIT ${RETRY_CANDIDATES_PER_RUN}`;
   // One candidate that fails rolls back alone: the rest, and both senders after this step, still run.
   const failures = createRunFailureReporter("payments");
   try {
@@ -1017,19 +1068,14 @@ async function mintTransientRetryTx(
     return "skipped";
   }
   // The earnings this failure released and no other payout has taken since.
-  const released = await tx.expertEarnings.findMany({
-    where: {
+  const released = (
+    await retryableEarnings(tx, {
       expertProfileId: failed.expertProfileId,
       releasedFromPayoutId: failed.id,
-      ...BATCHABLE_EARNINGS,
-    },
-    select: { id: true, expertSharePaise: true, refundedSharePaise: true },
-  });
-  const amountPaise = released.reduce(
-    (sum, e) => sum + Math.max(e.expertSharePaise - e.refundedSharePaise, 0),
-    0,
-  );
-  if (amountPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) return "skipped";
+    })
+  ).get(failed.id);
+  if (!released) return "skipped";
+  const { earningIds, amountPaise } = released;
 
   // Approval carries over: the successor holds only earnings its predecessor was approved with, net of refunds since.
   const successor = await tx.expertPayout.create({
@@ -1056,15 +1102,15 @@ async function mintTransientRetryTx(
     expertProfileId: failed.expertProfileId,
     payoutId: successor.id,
     amountPaise,
-    earningIds: released.map((e) => e.id),
+    earningIds,
   });
   const linked = await tx.expertEarnings.updateMany({
-    where: { id: { in: released.map((e) => e.id) }, ...BATCHABLE_EARNINGS },
+    where: { id: { in: earningIds }, ...BATCHABLE_EARNINGS },
     data: { payoutId: successor.id, status: EarningStatus.BATCHED },
   });
-  if (linked.count !== released.length) {
+  if (linked.count !== earningIds.length) {
     throw new Error(
-      `Retry linking race: expected ${released.length} earnings, linked ${linked.count} for payout ${failed.id}. Rolling back.`,
+      `Retry linking race: expected ${earningIds.length} earnings, linked ${linked.count} for payout ${failed.id}. Rolling back.`,
     );
   }
   return "minted";

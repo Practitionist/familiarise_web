@@ -63,3 +63,6 @@ jobs:
 
       - name: Unit tests (changed since prod)
         run: node_modules/.bin/jest --changedSince=origin/prod --passWithNoTests --coverage=false
+
+      - name: Unit tests, Vitest (changed since prod)
+        run: node_modules/.bin/vitest run --changed=origin/prod --passWithNoTests

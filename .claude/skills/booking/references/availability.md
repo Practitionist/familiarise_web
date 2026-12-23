@@ -563,6 +563,18 @@ blocks an allocation even though its slot is still tentative. It was previously 
 a class scheduled through the allocator could land on a time a co-host was
 already busy (AE-2, #784).
 
+Beside it, automatic and manual allocation re-read each co-host's published
+hours in the write transaction (`assertInsideCohostHours`, same file) and refuse
+with 409 `COHOST_OUTSIDE_HOURS`, naming the co-host and the session's time and
+carrying its start in `takenSlotStarts`, so the grid drops that pick alone. The
+pre-write check gives the same answer. The automatic search never picks such a
+time: `loadCohostBlockedStarts` (`lib/collaborators/availability.ts`) hands it
+every half-hour a co-host has not published or is busy at, read once per run,
+inside the search budget, and only when the plan has a co-host. A page that
+shows times in another zone than the saved one sends it as `displayZone`, and
+the refusal names the time in it, labelled. Too little shared time is a
+`SLOT_SHORTAGE` with the true `placeableSessions`.
+
 ## 7. Grid states, and how they are painted
 
 `lib/scheduling/interval-status-tokens.ts` is the single status vocabulary the
@@ -763,6 +775,9 @@ stores the selected type only, and the unselected type's note says so.
   grid's "Only N of M sessions fit" dialog placed nothing for a class and
   pointed to Availability. An unsold class is now added to, so it gets the
   mentorship's offer.
+- **An automatic search blind to co-hosts, and a write that re-read only their
+  bookings.** Auto-schedule picked host-only time and was refused; hours a
+  co-host removed between the check and the write were booked into.
 - **Moves that checked a co-host's busy time only.** The class series move, the
   make-up and the webinar move accepted a time a co-host had not published, and
   their pickers showed it as "Open" or "Outside your hours". Both now follow

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { AuthFormSkeleton } from "@/app/auth/AuthFormSkeleton";
+import { RecoveryPanel } from "@/app/auth/two-factor/RecoveryPanel";
 import { GlobeIcon } from "@/components/auth/auth-icons";
 import { useRetryAfterCapture } from "@/components/auth/useRetryAfterCapture";
 import { Button } from "@/components/ui/button";
@@ -115,6 +116,14 @@ function TwoFactorChallenge() {
     }
   };
 
+  const endChallenge = () => {
+    const copy = humanizeAuthError("signin", {
+      code: "INVALID_TWO_FACTOR_COOKIE",
+    });
+    setChallengeEnded(true);
+    setError(`${copy.title}. ${copy.description}`);
+  };
+
   const ready = useBackupCode ? code.trim().length > 0 : code.length === 6;
 
   return (
@@ -194,6 +203,7 @@ function TwoFactorChallenge() {
                 ? "Use my authenticator app instead"
                 : "Lost your authenticator? Use a backup code"}
             </button>
+            <RecoveryPanel onChallengeEnded={endChallenge} />
             <Link
               href={signInHref}
               className="text-zinc-400 underline-offset-4 hover:text-white hover:underline"

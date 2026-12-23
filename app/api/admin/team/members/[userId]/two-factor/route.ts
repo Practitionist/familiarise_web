@@ -4,17 +4,19 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import { stampSessionEnds } from "@/lib/auth/session-access-log";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
+import { singleUseTokensOf } from "@/lib/auth/account-lifecycle";
 import { sendOperatorSetupLink } from "@/lib/auth/operators";
-import { sendSecurityEventEmail } from "@/lib/auth/security-email";
+import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 
 /**
  * DELETE /api/admin/team/members/{userId}/two-factor — reset an operator's
  * 2FA after a lost authenticator and spent backup codes.
  *
  * ADMIN-only (`users.moderate`), never on oneself. In one transaction it
- * deletes the TwoFactor row, passkeys and pending verification tokens, clears
+ * deletes the TwoFactor row, passkeys, pending verification tokens and emailed codes, clears
  * `twoFactorEnabled`, replaces the password with an unusable value and ends
- * every session; after commit the operator is
+ * every session and stages the operator's security notice; after commit the operator is
  * emailed a set-password link. Re-enrolment therefore needs the mailbox, not
  * the old password, which may be what was compromised.
  */
@@ -32,7 +34,7 @@ export const DELETE = withOpsAction(
       if (userId === actor.userId) {
         throw new OpsRefusal(
           "SELF_RESET_FORBIDDEN",
-          "Ask another administrator to reset your two-factor authentication.",
+          "You cannot reset your own two-factor here. Ask another administrator to reset it, or sign out, sign in again and choose 'Can't use your authenticator or backup codes?'. No recovery link is sent for 48 hours after a password change.",
           403,
         );
       }
@@ -63,14 +65,15 @@ export const DELETE = withOpsAction(
         );
       }
 
-      const removed = await tx.twoFactor.deleteMany({ where: { userId } });
-      const passkeys = await tx.passkey.deleteMany({ where: { userId } });
-      const tokens = await tx.verification.deleteMany({
-        where: { value: userId },
-      });
+      // First, so the User row's lock makes a recovery link or passkey being saved meanwhile wait.
       await tx.user.update({
         where: { id: userId },
         data: { twoFactorEnabled: false },
+      });
+      const removed = await tx.twoFactor.deleteMany({ where: { userId } });
+      const passkeys = await tx.passkey.deleteMany({ where: { userId } });
+      const tokens = await tx.verification.deleteMany({
+        where: singleUseTokensOf(target),
       });
       // Not a bcrypt hash, so bcrypt.compare rejects every password without
       // spending hashing time inside the transaction.
@@ -80,6 +83,9 @@ export const DELETE = withOpsAction(
         data: { password },
       });
       const { revoked, ended } = await revokeAllUserSessions(tx, userId);
+      const notice = await stageSecurityEvent(tx, userId, {
+        kind: "two-factor-reset-by-admin",
+      });
 
       return {
         target: { kind: "User", id: userId },
@@ -99,9 +105,7 @@ export const DELETE = withOpsAction(
           await stampSessionEnds(ended);
           const results = await Promise.allSettled([
             sendOperatorSetupLink(target.email),
-            sendSecurityEventEmail(target, {
-              kind: "two-factor-reset-by-admin",
-            }),
+            flushNotificationsAfter(notice, "two-factor-reset"),
           ]);
           const failures = results.flatMap((r) =>
             r.status === "rejected" ? [r.reason] : [],
