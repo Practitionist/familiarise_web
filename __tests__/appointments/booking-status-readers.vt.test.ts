@@ -7,7 +7,6 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { projectRow } from "../fixtures/prisma-projection";
 import {
   NOW,
   later,

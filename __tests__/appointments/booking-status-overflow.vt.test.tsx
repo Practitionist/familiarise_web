@@ -9,7 +9,6 @@ import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { projectRow } from "../fixtures/prisma-projection";
 import {
   NOW,
   storedConsultation,

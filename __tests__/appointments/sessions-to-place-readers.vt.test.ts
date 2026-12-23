@@ -4,7 +4,6 @@
  * selects, so a column the count reads and a reader leaves out fails here.
  */
 import { describe, expect, it, vi } from "vitest";
-import { projectRow } from "../fixtures/prisma-projection";
 import {
   THIS_WEEK_1,
   THIS_WEEK_2,
