@@ -42,6 +42,7 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 - [02-money-system-hld.md](./start-here/02-money-system-hld.md) - Money system high-level design: pricing, capture, legs, ledger, earnings, payouts, refunds and policy decisions
 - [03-booking-and-money-machinery.md](./start-here/03-booking-and-money-machinery.md) - Canonical worked guide: the seeded cast, the entity model, numeric permutation walk-throughs and end-to-end examples, with pointers to the scoping matrices and the 20 ledger permutations
 - [11-files-and-media-hld.md](./start-here/11-files-and-media-hld.md) - Files and media high-level design: the storage rule and map, four files followed end to end, the shared upload blocks, the erasure fan-out and the steps only the owner can do
+- [13-from-a-push-to-production.md](./start-here/13-from-a-push-to-production.md) - The first-day page: what runs from a push to the release, what blocks a merge, the two approval workflows, the scheduled checks and the hidden steps
 
 ---
 
