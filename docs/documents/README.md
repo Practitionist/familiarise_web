@@ -220,13 +220,13 @@ Worked example: a class plan with 4 sessions and batches A and B can hold 25 who
 
 What enforces each rule:
 
-| Rule                                                                       | Enforcer                                                                                                                                  |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| A scope only on a class or webinar plan                                    | The handler answers 400 `MATERIAL_SCOPE_UNSUPPORTED` before storage is touched; the CHECK `PlanMaterial_single_plan_fk_check` repeats it  |
-| The batch belongs to this plan and is not deleted; the ordinal is in range | `assertScopeOnPlan` in `app/api/plans/shared/materials-handler.ts`, on `tx` under the plan row lock, answers 400 `MATERIAL_SCOPE_INVALID` |
-| 25 whole-offering files, 10 per session scope                              | The count of that scope's rows under the same lock; `MATERIAL_LIMIT_REACHED` or `SESSION_MATERIAL_LIMIT_REACHED` (409)                    |
-| A batch implies its plan column and an ordinal                             | The CHECK `PlanMaterial_single_plan_fk_check` in `prisma/sql/check-constraints.sql`                                                       |
-| A deleted batch takes its files with it                                    | `onDelete: Cascade` on `PlanMaterial.class` and `PlanMaterial.webinar`; `reconcile-document-storage` removes the objects after 7 days     |
+| Rule                                                                       | Enforcer                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A scope only on a class or webinar plan                                    | The handler answers 400 `MATERIAL_SCOPE_UNSUPPORTED` before storage is touched; the CHECK `PlanMaterial_single_plan_fk_check` repeats it                                                                                                 |
+| The batch belongs to this plan and is not deleted; the ordinal is in range | `assertScopeOnPlan` in `app/api/plans/shared/materials-handler.ts`, on `tx` under the plan row lock, answers 400 `MATERIAL_SCOPE_INVALID`                                                                                                |
+| 25 whole-offering files, 10 per session scope                              | The count of that scope's rows under the same lock; `MATERIAL_LIMIT_REACHED` or `SESSION_MATERIAL_LIMIT_REACHED` (409)                                                                                                                   |
+| A batch implies its plan column and an ordinal                             | The CHECK `PlanMaterial_single_plan_fk_check` in `prisma/sql/check-constraints.sql`                                                                                                                                                      |
+| A deleted batch takes its files with it                                    | `onDelete: Cascade` on `PlanMaterial.class` and `PlanMaterial.webinar`; `reconcile-document-storage` removes the objects after 7 days, unless it [refuses the bucket](../storage/01-storage-map-and-buckets.md#the-private-bucket-sweep) |
 
 ### Who may open a material
 

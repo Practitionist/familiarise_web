@@ -221,6 +221,7 @@ const PAYMENT_ID = "pay-1";
 function orgFundedPayment(intent: string) {
   return {
     id: PAYMENT_ID,
+    refunds: [],
     amountPaise: 100_000,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
@@ -510,7 +511,11 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     expect(mockNotifyRefundProcessed).toHaveBeenCalledTimes(1);
     const [userId, payload, opts] = mockNotifyRefundProcessed.mock.calls[0];
     expect(userId).toBe("user-1");
-    expect(payload).toMatchObject({ amount: 100_000, currency: "INR" });
+    expect(payload).toMatchObject({
+      amount: 100_000,
+      currency: "INR",
+      returnedTo: "ORGANISATION",
+    });
     expect(opts).toMatchObject({
       entityRef: `payment:${PAYMENT_ID}`,
       tx: expect.anything(),

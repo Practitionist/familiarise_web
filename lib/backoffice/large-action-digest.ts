@@ -16,7 +16,7 @@ import {
 import { LARGE_ACTION_DIGEST_EMAIL_TYPE } from "@/lib/email/delivery-policy";
 import { loadEmailRecipients } from "@/lib/email/preferences";
 import { prepareRecipientEmails } from "@/lib/email/send-to-recipients";
-import { reportSentryError } from "@/lib/observability/report";
+import { createRunReport, type SendFailure } from "@/lib/email/send-report";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import prisma from "@/lib/prisma";
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "@/lib/support/staff-refund-limits";
@@ -46,6 +46,13 @@ function paiseAt(side: Json, key: string): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** The object at `key` of one side of an ops-log row, else null. */
+function sideAt(side: Json, key: string): Json {
+  return side && typeof side === "object" && !Array.isArray(side)
+    ? (side[key] ?? null)
+    : null;
+}
+
 function difference(minuend: number | null, subtrahend: number | null) {
   return minuend === null || subtrahend === null ? null : minuend - subtrahend;
 }
@@ -58,7 +65,22 @@ interface MoneyDoor {
   /** A refund over the STAFF per-payment limit is listed even under the large-action threshold. */
   refund?: true;
   amount: (row: LogSides) => number | null;
+  /** How much of `amount` had not reached the payer when the row was written; absent where the row does not say. */
+  pending?: (row: LogSides) => number | null;
 }
+
+/**
+ * A whole-event refund sends some seats at once and owes the rest to the refund sweep, so its amount is what the
+ * action committed. A row without `committedPaise` shows only what it sent.
+ */
+const eventRefundDoor = (summaryOf: (row: LogSides) => Json) =>
+  ({
+    refund: true,
+    amount: (row) =>
+      paiseAt(summaryOf(row), "committedPaise") ??
+      paiseAt(summaryOf(row), "refundedPaise"),
+    pending: (row) => paiseAt(summaryOf(row), "committedPendingPaise"),
+  }) satisfies Omit<MoneyDoor, "label">;
 
 /** Each money door's action, and where its ops-log row records the money it moved or committed. */
 const MONEY_DOORS: Record<string, MoneyDoor> = {
@@ -72,6 +94,15 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     refund: true,
     amount: afterKey("amountRefundedPaise"),
   },
+  "refund.unrecorded-share": {
+    label: "Refund left to a person",
+    refund: true,
+    amount: afterKey("amountRefundedPaise"),
+    pending: (row) =>
+      sideAt(row.after, "status") === "PENDING"
+        ? paiseAt(row.after, "amountRefundedPaise")
+        : null,
+  },
   "support.refund.review": {
     label: "Support refund",
     refund: true,
@@ -84,40 +115,32 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
   },
   "class.cancel-series": {
     label: "Class series cancelled",
-    refund: true,
-    amount: (row) => {
-      const after = row.after;
-      return after && typeof after === "object" && !Array.isArray(after)
-        ? paiseAt(after.eventRefund ?? null, "refundedPaise")
-        : null;
-    },
+    ...eventRefundDoor((row) => sideAt(row.after, "eventRefund")),
   },
   "refund.event": {
     label: "Whole class or webinar refunded",
-    refund: true,
-    amount: afterKey("refundedPaise"),
+    ...eventRefundDoor((row) => row.after),
   },
   "refund.parked-capture": {
     label: "Parked capture refunded to source",
     refund: true,
     // The digest counts INR only; a capture in another currency is in the audit log.
-    amount: (row) => {
-      const after = row.after;
-      const inr =
-        after && typeof after === "object" && !Array.isArray(after)
-          ? after.currency === "INR"
-          : false;
-      return inr ? paiseAt(after, "amountMinor") : null;
-    },
+    amount: (row) =>
+      sideAt(row.after, "currency") === "INR"
+        ? paiseAt(row.after, "amountMinor")
+        : null,
   },
   "wallet.refund_remaining": {
     label: "Wallet balance refunded",
     refund: true,
+    // The balance moves only once Razorpay settles a refund, so it stands in only for a row without `committedPaise`.
     amount: (row) =>
+      paiseAt(row.after, "committedPaise") ??
       difference(
         paiseAt(row.after, "startingBalancePaise"),
         paiseAt(row.after, "balanceAfterPaise"),
       ),
+    pending: afterKey("committedPendingPaise"),
   },
   "payout.approve": {
     label: "Consultant payout approved",
@@ -234,12 +257,19 @@ export function previousIstDay(now: Date): {
   return { key: istDateKey(start), start, end };
 }
 
-/** What a gateway door recorded, in words; nothing for a success or a door that records none. */
-function outcomeOf(after: Json): string | null {
-  if (!after || typeof after !== "object" || Array.isArray(after)) return null;
-  if (after.status === "FAILED") return "failed";
-  if (after.status === "REQUESTED") return "outcome not recorded";
-  return null;
+/** What a gateway door recorded, in words; nothing for a success with nothing pending or a door that records none. */
+function outcomeOf(
+  row: { action: string } & LogSides,
+  paise: number,
+): string | null {
+  const status = sideAt(row.after, "status");
+  if (status === "FAILED") return "failed";
+  if (status === "REQUESTED") return "outcome not recorded";
+  const pending = MONEY_DOORS[row.action].pending?.(row) ?? 0;
+  if (pending <= 0) return null;
+  return pending >= paise
+    ? "still pending"
+    : `${formatCurrencyAmount(pending, "INR")} of it still pending`;
 }
 
 /** The day's large money actions from the ops log, oldest first. */
@@ -279,7 +309,7 @@ export async function readLargeActions(day: {
         operator: `${row.actor?.name ?? "A removed operator"}, ${row.actorRole.toLowerCase()}`,
         target: `${row.targetKind} ${row.targetId}`,
         reason: row.reason.slice(0, 200),
-        outcome: outcomeOf(row.after),
+        outcome: outcomeOf(row, paise),
       },
     ];
   });
@@ -377,8 +407,10 @@ async function sendLargeActionDigest(
   let firstError: unknown = null;
   const owedRows: { row: StagedEmail; message: RenderedEmail }[] = [];
   for (const message of prepared.messages) {
+    // Counted here and reported once for the run.
     const row = await stage(message, LARGE_ACTION_DIGEST_EMAIL_TYPE, {
       entityRef,
+      quiet: true,
     });
     if (row) owedRows.push({ row, message });
     else {
@@ -386,6 +418,9 @@ async function sendLargeActionDigest(
       firstError ??= new Error("Large-action digest could not be staged");
     }
   }
+  // One report for the run: messages not rendered or staged, failed sends, and a quota line a send crossed.
+  const report = createRunReport();
+  const sendFailures: SendFailure[] = [];
   for (const { row, message } of owedRows) {
     const outcome = await attempt(
       row,
@@ -393,19 +428,24 @@ async function sendLargeActionDigest(
       LARGE_ACTION_DIGEST_EMAIL_TYPE,
       {
         budgetMs: EMAIL_BUDGET_MS.JOB,
+        report,
       },
     );
     if (outcome.success) result.sent += 1;
+    else if (outcome.failure) sendFailures.push(outcome.failure);
   }
   if (result.failed > 0) {
-    reportSentryError(
-      firstError ?? new Error("Large-action digest could not be rendered"),
-      {
-        subsystem: "jobs",
-        op: LARGE_ACTION_DIGEST_JOB,
-        extra: { day: day.key, failed: result.failed },
-      },
-    );
+    const first =
+      firstError ?? new Error("Large-action digest could not be rendered");
+    report.add({
+      message: `${LARGE_ACTION_DIGEST_JOB}: ${result.failed} digest(s) not rendered or staged: ${first instanceof Error ? first.message : String(first)}`,
+      fingerprint: [LARGE_ACTION_DIGEST_JOB, "not_staged"],
+      emailType: LARGE_ACTION_DIGEST_EMAIL_TYPE,
+      rank: 5,
+      extra: { day: day.key, failed: result.failed },
+    });
   }
+  report.addFailures(LARGE_ACTION_DIGEST_EMAIL_TYPE, sendFailures);
+  report.flush();
   return result;
 }

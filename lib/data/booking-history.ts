@@ -37,6 +37,7 @@
 
 import { movedFromReason } from "@/lib/booking/session-move-record";
 import { formatForViewer, UTC_ZONE } from "@/lib/time/viewer-zone";
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { scheduleReasonWords } from "@/lib/booking/allocation/schedule-choice";
 import type {
   BookingHistoryEntity,
@@ -368,6 +369,9 @@ const isOutcome = (value: string): value is OccurrenceOutcome =>
 
 /** A scheduling or outcome token reads as words; any other reason is already copy. */
 function scheduleReasonCopy(reason: string | null): string | null {
+  if (reason === CANCELLED_FOR_ORGANISATION) {
+    return "Cancelled for the organisation";
+  }
   const words = scheduleReasonWords(reason);
   if (words) return words;
   const movedFrom = movedFromReason(reason);

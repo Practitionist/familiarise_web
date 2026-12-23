@@ -70,6 +70,10 @@ jest.mock("@/lib/email/deliver", () => ({
   attempt: (staged: { id: string }) => mockCampaignAttempt(staged),
 }));
 jest.mock("@/lib/prisma", () => {
+  const { fakeStopStore } = jest.requireActual<
+    typeof import("../fixtures/sending-stop-store")
+  >("../fixtures/sending-stop-store");
+  const stop = fakeStopStore();
   const openRows = (where: {
     campaignId: string;
     status: string | { in: string[] };
@@ -82,7 +86,10 @@ jest.mock("@/lib/prisma", () => {
   };
   const db = {
     emailOutbox: {
-      findMany: async ({ take }: { take: number }) => mockDb.due.slice(0, take),
+      // The due read; the read of rows settled without a send (it names a status) finds none.
+      findMany: async ({ where, take }: { where: object; take: number }) =>
+        "status" in where ? [] : mockDb.due.slice(0, take),
+      findFirst: async () => mockDb.due[0] ?? null,
       updateMany: async (args: {
         where: { id: string; status?: unknown };
         data: { status?: string };
@@ -95,7 +102,8 @@ jest.mock("@/lib/prisma", () => {
     },
     emailSuppression: { findUnique: async () => null },
     emailBatchOutbox: {
-      findMany: async () => mockDb.batches,
+      findMany: async ({ where }: { where: object }) =>
+        "status" in where ? [] : mockDb.batches,
       updateMany: async (args: { data: { status?: string } }) => {
         if (args.data.status === "SENT") mockDb.batches = [];
         return { count: 1 };
@@ -140,7 +148,11 @@ jest.mock("@/lib/prisma", () => {
         return { count: 1 };
       },
     },
-    $queryRaw: async () => [{ status: "SUBSCRIBED" }],
+    emailSendingStop: stop.emailSendingStop,
+    $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) =>
+      sql.join("?").includes("NewsletterMailingListMember")
+        ? [{ status: "SUBSCRIBED" }]
+        : stop.$queryRaw(sql, ...values),
     /** The outcome copy: every staged recipient of the campaign has been sent. */
     $executeRaw: async (_sql: unknown, ...values: unknown[]) => {
       for (const row of mockDb.recipients.values()) {
@@ -163,8 +175,10 @@ function dueRow(id: string): EmailOutbox {
   return {
     id,
     recipient: "user@example.com",
-    fromAddress: null,
+    fromAddress: "Familiarise <payments@mail.test>",
     replyTo: null,
+    headers: null,
+    tags: null,
     subject: "Payment Confirmed",
     htmlBody: "<p>Thanks</p>",
     textBody: null,

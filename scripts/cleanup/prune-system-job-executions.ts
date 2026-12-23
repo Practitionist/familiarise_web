@@ -154,7 +154,13 @@ async function pruneMessagingRetentionPages(
           { sentAt: null, updatedAt: { lt: scrubBefore } },
         ],
       },
-      { OR: [{ htmlBody: { not: "" } }, { textBody: { not: null } }] },
+      {
+        OR: [
+          { htmlBody: { not: "" } },
+          { textBody: { not: null } },
+          { headers: { not: Prisma.DbNull } },
+        ],
+      },
     ],
   };
   const scrubEmailBatchWhere: Prisma.EmailBatchOutboxWhereInput = {
@@ -205,12 +211,12 @@ async function pruneMessagingRetentionPages(
         take,
       }),
     async (ids) => ({
-      // Preserve the retention clock on legacy rows without sentAt.
+      // Preserve the retention clock on legacy rows without sentAt; a stored header can name the address.
       count: await prisma.$executeRaw(Prisma.sql`
-        UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL
+        UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL, "headers" = NULL
         WHERE "id" IN (${Prisma.join(ids)}) AND "status" = 'SENT'
           AND COALESCE("sentAt", "updatedAt") < ${scrubBefore}
-          AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)
+          AND ("htmlBody" <> '' OR "textBody" IS NOT NULL OR "headers" IS NOT NULL)
       `),
     }),
   );

@@ -14,6 +14,7 @@ const mockFindMany = jest.fn();
 
 jest.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -97,7 +98,7 @@ it("suspended: null category, delivered although email is switched off", async (
       headers: undefined,
     }),
     "ACCOUNT_SUSPENDED",
-    { entityRef: "user:user_1", budgetMs: 5_000 },
+    expect.objectContaining({ entityRef: "user:user_1", budgetMs: 5_000 }),
   );
 });
 

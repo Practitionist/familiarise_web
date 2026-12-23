@@ -73,7 +73,10 @@ import {
 
 import { getSession } from "@/lib/auth-server";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
-import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
+import {
+  assertExpertStandsInTx,
+  holdOrgPlanHostInTx,
+} from "@/lib/booking/expert-standing";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
 import { apiError } from "@/lib/errors/api-error";
 import { isRefusal } from "@/lib/errors/refusal";
@@ -429,9 +432,6 @@ export async function POST(req: NextRequest) {
 
     // The named row is not looked up: an Availability save gives every row a
     // new id, and the picked time is checked against the published hours below.
-    const requestNotes =
-      `Request for approval - Slot: ${startTime.toISOString()} to ${endTime.toISOString()}. ` +
-      `Availability slot: ${availabilityWindowWeeklyId ? `Weekly ID: ${availabilityWindowWeeklyId}` : `Custom ID: ${availabilityWindowCustomId}`}`;
 
     // DISTRIBUTED LOCKS: serialize on the LEARNER first, then the slot
     // atoms. Order matters: direct checkout takes consultee → slot atoms
@@ -607,6 +607,11 @@ export async function POST(req: NextRequest) {
             });
             // Standing, mode, cap and availability are read on this transaction, after
             // every lock, so the insert below commits against what they saw.
+            await holdOrgPlanHostInTx(
+              tx,
+              consultationPlan,
+              "This consultation",
+            );
             const standing = await assertExpertStandsInTx(
               tx,
               consultantProfileId,
@@ -718,7 +723,6 @@ export async function POST(req: NextRequest) {
                 consultationPlanId: consultationPlanId,
                 requestedById: learnerProfile.id,
                 status: AppointmentStatus.PENDING,
-                requestNotes: requestNotes,
                 requestIdempotencyKey: idempotencyKey,
                 requestFingerprint: idempotencyKey
                   ? requestFingerprintOf(asked)

@@ -287,6 +287,10 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "This booking has ended",
     description: null,
   },
+  [ErrorTypes.CHECKOUT_HOLD_EXPIRED]: {
+    title: "Your reserved time ran out",
+    description: null,
+  },
   [ErrorTypes.DISCOUNT_NOT_APPLICABLE]: {
     title: "This discount code isn't valid here",
     description: null,

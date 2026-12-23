@@ -250,9 +250,13 @@ beforeEach(() => {
 });
 
 const cancel = () =>
-  POST(new NextRequest("http://localhost/x", { method: "POST" }), {
-    params: Promise.resolve({ appointmentId: APPT }),
-  });
+  POST(
+    new NextRequest("http://localhost/x", {
+      method: "POST",
+      body: JSON.stringify({ expectedRefundPaise: QUOTED_PAISE }),
+    }),
+    { params: Promise.resolve({ appointmentId: APPT }) },
+  );
 
 describe("cancel route: refund owed durability", () => {
   it("stamps an owed marker with the quoted amount inside the cancel tx", async () => {

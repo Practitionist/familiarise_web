@@ -34,7 +34,6 @@ Previews run almost everything. Codes that need money (`REFUND_QUOTE_CHANGED`, s
 - `NOT_PLACEABLE` is both a checkout refusal and a reschedule success outcome (UX-62); `IDEMPOTENCY_KEY_REUSED` vs `IDEMPOTENCY_KEY_REUSE`; `USE_CANCEL_ENDPOINT` vs `USE_CANCEL_ROUTE`.
 - Developer text in server sentences that may surface: "Use POST /api/appointments/{appointmentId}/cancel instead." (UX-37), "(1 confirmed slot(s) exist)" (UX-50), "(expected 2 held, found 1)" (UX-51), "pass `personal` or a specific orgId" (DB-22), "Window 1: times must be whole minutes from 0 to 1439" (UX-73), "(canSponsor=false)" (UX-72).
 - "Times start on the hour or half hour" / "Pick a start time on the hour or half hour." is false for :15/:45 zones (UX-45, UX-63).
-- "You already have this plan with N sessions left — schedule those first." asks the buyer to do the expert's job (UX-66).
 - "All sessions selected … Click 'Allocate' to confirm." is a red toast for a success, naming a button called Save (UX-04).
 - The proposal card titles `SESSION_NOT_CANCELLABLE` "This session can no longer be rescheduled" (UX-39); the inbox calls a length mismatch "changed elsewhere" (UX-24).
 - Pattern-scheduler row controls are named "Day 1", "Time 1" (UX-90).

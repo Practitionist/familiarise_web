@@ -88,7 +88,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Session refunded",
-      body: "A missed session of {{payload.planTitle}} was not made up, so {% if payload.refundStarted %}your {{payload.amount}} refund has started and usually reaches you in 5–7 working days{% else %}{{payload.amount}} is on its way back to you{% endif %}.",
+      body: "A missed session of {{payload.planTitle}} was not made up, so {% if payload.returnedTo == 'ORGANISATION' %}{{payload.amount}} went back to your sponsoring organisation's balance{% elsif payload.returnedTo == 'CREDITS' %}your credits have been restored{% elsif payload.refundStarted %}your {{payload.amount}} refund has started and usually reaches you in 5–7 working days{% else %}{{payload.amount}} is on its way back to you{% endif %}.",
       redirect: "dashboardUrl",
     },
   },
@@ -291,8 +291,9 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     description: "The payer, once the gateway confirms the refund.",
     category: "PAYMENTS",
     inApp: {
-      subject: "Refund on its way",
-      body: "Your refund of {{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} has been processed.{% if payload.note %} {{payload.note}}{% endif %} Banks usually post it within 5–7 working days.",
+      subject:
+        "{% if payload.returnedTo == 'ORGANISATION' %}Refunded to your organisation{% elsif payload.returnedTo == 'CREDITS' %}Credits restored{% else %}Refund on its way{% endif %}",
+      body: "{% if payload.returnedTo == 'ORGANISATION' %}{{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} went back to your organisation's balance.{% if payload.note %} {{payload.note}}{% endif %} You were not charged, so nothing will reach your bank account.{% elsif payload.returnedTo == 'CREDITS' %}{{payload.amountFormatted}} in credits is back on your account.{% if payload.note %} {{payload.note}}{% endif %}{% else %}Your refund of {{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} has been processed.{% if payload.note %} {{payload.note}}{% endif %} Banks usually post it within 5–7 working days.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -513,7 +514,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.TRIAL_REFUNDED,
     name: "Trial refunded",
     description:
-      "The learner, when the expert cancels a paid trial and its money moved.",
+      "The learner, when the expert or staff cancel a paid trial and the refund is still with the gateway.",
     category: "TRIALS",
     inApp: {
       subject:

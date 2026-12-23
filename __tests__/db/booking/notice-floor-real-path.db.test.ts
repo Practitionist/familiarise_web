@@ -131,7 +131,7 @@ describe("reschedule notice floor, end to end", () => {
       cancel,
       `http://localhost/api/appointments/${booking.appointmentId}/cancel`,
       booking.appointmentId,
-      { reason: "SCHEDULE_CONFLICT" },
+      { reason: "SCHEDULE_CONFLICT", expectedRefundPaise: 25_000 },
     );
     expect(res.status).toBe(200);
     const body = await res.json();

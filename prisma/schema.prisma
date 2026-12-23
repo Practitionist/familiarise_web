@@ -591,6 +591,10 @@ model SupportFinancialRecommendation {
   /// Subscription sessions this remedy removes from the plan when approved
   /// (Subscription.sessionsRefunded); null = a money-only remedy.
   sessionsRemoved Int?
+  /// The voided sessions those are, when staff name them; at most `sessionsRemoved`.
+  coveredOccurrenceIds String[] @default([]) @db.Uuid
+  /// What a money-only remedy on a plan is for; null on any other.
+  purpose         RefundPurpose?
   /// An approval withdrawn because its refund never went live (null or FAILED).
   voidedAt        DateTime?   @db.Timestamptz(3)
   voidedById      String? @db.Uuid
@@ -2891,6 +2895,7 @@ enum LedgerAccountKind {
   WALLET // an org's prepaid balance (a liability we owe the org)
   PLATFORM_FEE // platform revenue
   PLATFORM_PROMO // contra-revenue: platform-funded grants/comps + referral credits
+  PLATFORM_GOODWILL // contra-revenue: refunds support gave as goodwill, less what later covered money owed
   REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
   DISCOUNT // contra-revenue: discount given to the buyer (#771 AF-3 booking posting)
   EXPERT_PAYABLE // owed to a consultant
@@ -4698,6 +4703,8 @@ enum CampaignRecipientStatus {
   SENT
   SKIPPED
   FAILED
+  /// The provider may have delivered it: too long ago to resend, or refused under a used key. Never resent; staff review it.
+  UNCONFIRMED
 }
 
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window
@@ -6133,7 +6140,7 @@ model Payment {
   // Hard delete remains possible only while no money row references this.
   deletedAt            DateTime?      @db.Timestamptz(3)
   expiresAt            DateTime?      @db.Timestamptz(3) // For tracking payment intent expiration
-  capturedAt           DateTime?      @db.Timestamptz(3) // capture time; the 48 h allocate-or-refund clock (null → createdAt)
+  capturedAt           DateTime?      @db.Timestamptz(3) // the capture handler's clock, stamped up to the tx timeout before commit, so never a watermark; the 48 h allocate-or-refund clock (null → createdAt)
   isMockPayment        Boolean        @default(false) // a development mock order; read via isDevelopmentMockPayment, which ignores it on a NONE row
 
   // The country the sale was taxed in (ISO 3166-1 alpha-2); every consumer sale written now is IN, older rows may differ.
@@ -6164,6 +6171,8 @@ model Payment {
   refundOwedReason            String?
   refundOwedAt                DateTime?                    @db.Timestamptz(3)
   refundOwedAttempts          Int                          @default(0)
+  // Goodwill that later stood in for money a close owed and could no longer send; the shares are reversed for it.
+  goodwillCoveredPaise        BigInt                       @default(0)
   // The sweep's next drive after a failed one (backoff); null = due now.
   refundOwedNextAt            DateTime? @db.Timestamptz(3)
   // HMACs of the payer's UPI address and phone from the capture webhook; never the raw values.
@@ -6375,6 +6384,8 @@ model Refund {
   metadata             Json? // Additional gateway-specific metadata; parsed through refundMetadataSchema (schemas/refund-metadata.ts)
   /// Whether this refund ended the booking seat, decided once in the transaction that settled it SUCCEEDED; null until then, or when no booking door asked.
   endsSeat             Boolean?
+  /// What a person said a money refund on a plan was for, when no session came off it. Null counts as PART_OF_OWED.
+  purpose              RefundPurpose?
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   paymentId String @db.Uuid
@@ -6411,6 +6422,11 @@ model Refund {
   // Finance date-range exports + reconcile-cron age scans.
   @@index([createdAt])
   @@index([status, lastReconciledAt, id])
+}
+
+enum RefundPurpose {
+  PART_OF_OWED // an advance: taken off what the plan owes later
+  GOODWILL // on top: never taken off a later refund
 }
 
 enum RefundStatus {
@@ -6672,6 +6688,8 @@ enum EarningReversalCause {
   REFUND
   CREDIT_RETURN
   CHARGEBACK
+  /// A close whose refund goodwill had already used up; it names no refund and no dispute.
+  GOODWILL_COVERED
 }
 
 /// One reason an earning is frozen. An earning is HELD iff it has an active
@@ -8441,6 +8459,10 @@ model EmailOutbox {
   deliveryCategory NotificationCategory?
   /// Set once, immediately before the first provider call; anchors the idempotency window.
   firstAttemptAt   DateTime?             @db.Timestamptz(3)
+  /// The headers sent to Resend, replayed as stored; cleared with the bodies.
+  headers          Json?
+  /// The Resend tags sent with the message, replayed as stored.
+  tags             Json?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -8554,6 +8576,59 @@ enum EmailSuppressionReason {
   HARD_BOUNCE
   COMPLAINT
   MANUAL
+}
+
+/// The provider account's sending state, one row per account: the refusal that stops every send
+/// until `until` (null while sending runs), and the quota used and limit per window, which hold
+/// lower mail tiers early. Past `until`, one sender sets `trialUntil` to claim the trial send.
+model EmailSendingStop {
+  provider              String                  @id
+  reason                EmailSendingStopReason?
+  refusal               String?                 @db.Text
+  refusedAt             DateTime?               @db.Timestamptz(3)
+  until                 DateTime?               @db.Timestamptz(3)
+  /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
+  trialUntil            DateTime?               @db.Timestamptz(3)
+  /// The other stop: usage reached the limit in force. Its own deadline, beside the refusal's in `until`; a reading or a limit with room lifts it alone.
+  limitReason           EmailSendingStopReason?
+  limitUntil            DateTime?               @db.Timestamptz(3)
+  /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
+  alertedAt             DateTime?               @db.Timestamptz(3)
+  /// The Resend quota per window: within a window only a usage read lowers used; the limit is the one in force, and a null limit holds nothing.
+  dailyUsed             Int?
+  dailyLimit            Int?
+  dailyResetsAt         DateTime?               @db.Timestamptz(3)
+  monthlyUsed           Int?
+  monthlyLimit          Int?
+  monthlyResetsAt       DateTime?               @db.Timestamptz(3)
+  /// When the month's count was last recorded, or one message last claimed the right to ask while its reset is unknown (one an hour).
+  monthlyCheckedAt      DateTime?               @db.Timestamptz(3)
+  /// The limits Resend's usage read gave; in force while that read is under 24 hours old.
+  dailyReadLimit        Int?
+  monthlyReadLimit      Int?
+  /// The limits an admin set on System health; in force when no current read gives them.
+  dailyPlanLimit        Int?
+  monthlyPlanLimit      Int?
+  /// Whether the limits in force are the read's (else the admin's).
+  limitsFromRead        Boolean                 @default(false)
+  /// When an admin last set the plan limits, and the audit row that names who.
+  planLimitSetAt        DateTime?               @db.Timestamptz(3)
+  planLimitOpsActionId  String?                 @db.Uuid
+  /// The last successful usage read.
+  usageReadAt           DateTime?               @db.Timestamptz(3)
+  /// The window (its reset instant) whose first reserve line was already announced.
+  dailyLineAlertedFor   DateTime?               @db.Timestamptz(3)
+  monthlyLineAlertedFor DateTime?               @db.Timestamptz(3)
+  /// Set by the write that crossed a window's first reserve line.
+  reserveAlertedAt      DateTime?               @db.Timestamptz(3)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                @updatedAt @db.Timestamptz(3)
+}
+
+enum EmailSendingStopReason {
+  DAILY_QUOTA
+  MONTHLY_QUOTA
+  RATE_LIMIT
 }
 
 /// WebAuthn credentials (@better-auth/passkey). Operators only for now: a
@@ -8995,8 +9070,12 @@ model ChatChannel {
   /// The read-only state last applied at Stream (`chat_channel_frozen_has_reason`).
   frozenAt          DateTime?         @db.Timestamptz(3)
   frozenReason      ChatFrozenReason?
-  /// The Stream channel was hard-deleted; a new booking revives the row.
+  /// Stream confirmed the hard delete of the channel and its messages; a new booking revives the row.
   purgedAt          DateTime?         @db.Timestamptz(3)
+  /// The latest hard delete attempt, until one is confirmed; written before Stream is asked to delete.
+  purgeStartedAt    DateTime?         @db.Timestamptz(3)
+  /// The Stream task that hard delete waits on.
+  purgeTaskId       String?           @db.Text
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)

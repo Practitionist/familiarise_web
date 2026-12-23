@@ -20,10 +20,11 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
 
 // The raw gateway-only refund must never be reached from this job again.
 const refundPayment = jest.fn();
+const mockFindDeduped = jest.fn(async (): Promise<unknown> => null);
 jest.mock("../../lib/payments/operations/refund", () => ({
   __esModule: true,
   refundPayment: (...a: unknown[]) => refundPayment(...(a as [never])),
-  findDedupedRefund: async () => null,
+  findDedupedRefund: () => mockFindDeduped(),
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
@@ -87,7 +88,10 @@ jest.mock("../../lib/prisma", () => {
     // The claim writes the expert's reliability strike.
     systemEvent: { create: jest.fn().mockResolvedValue({}) },
     // The claim stamps the owed refund; the drive clears it by CAS.
-    payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    payment: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: jest.fn(),
+    },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
     expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
@@ -719,23 +723,27 @@ describe("consultant no-show refunds", () => {
     const started =
       "Your ₹1,500.00 refund has started and usually reaches you in 5–7 working days.";
     const onItsWay = "A refund of ₹1,500.00 is on its way";
+    const toSponsor =
+      "The amount has been returned to the sponsoring organisation's balance.";
     it.each([
+      // An organisation-funded booking: the money goes back to the sponsor, not to a bank.
+      ["returned to the sponsor", "SUCCEEDED", 0, toSponsor, "INTERNAL"],
       // The gateway took the ₹1,500 refund but has not settled it: its settlement sends the notice.
-      ["still PENDING at the gateway", "PENDING", 0, started],
+      ["still PENDING at the gateway", "PENDING", 0, started, "GATEWAY"],
       // The refund door's settle already sent it.
-      ["SUCCEEDED in the refund door", "SUCCEEDED", 0, onItsWay],
+      ["SUCCEEDED in the refund door", "SUCCEEDED", 0, onItsWay, "GATEWAY"],
       // No settlement status came back, so no settle path announces it.
-      ["answered with no settlement status", undefined, 1, onItsWay],
+      ["answered with no settlement status", undefined, 1, onItsWay, "GATEWAY"],
     ] as const)(
       "a refund %s: the claim's own processed notices and its cancellation line say what is true",
-      async (_case, status, ownNotices, refundText) => {
+      async (_case, status, ownNotices, refundText, rail) => {
         (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
           proposedClaimRow({ id: "pay-1" }),
         );
         refundBookingPayment.mockResolvedValue({
           refundId: "rf-1",
           amountRefundedPaise: 150_000,
-          rail: "GATEWAY",
+          rail,
           ...(status ? { status } : {}),
         });
 
@@ -750,6 +758,32 @@ describe("consultant no-show refunds", () => {
           expect.anything(),
         );
       },
+    );
+  });
+
+  it("a replayed organisation-funded refund still names the sponsor, by the payment's own intent", async () => {
+    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+      proposedClaimRow({ id: "pay-1" }),
+    );
+    // An earlier drive made the refund, so the answer carries no rail.
+    mockFindDeduped.mockResolvedValueOnce({
+      refundId: "rf-1",
+      amountRefundedPaise: 150_000,
+      status: "SUCCEEDED",
+    });
+    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
+      paymentIntent: "org_wallet_1_a",
+    });
+
+    await confirmOcc1();
+
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+    expect(mockSendCancelledEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        refundText:
+          "The amount has been returned to the sponsoring organisation's balance.",
+      }),
+      expect.anything(),
     );
   });
 

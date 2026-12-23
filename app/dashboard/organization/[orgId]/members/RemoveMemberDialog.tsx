@@ -12,11 +12,13 @@ import {
 } from "@/lib/fetch-helpers";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
 import {
+  HostedSessionSchema,
   REMOVAL_OBLIGATION_KEYS,
   REMOVAL_OBLIGATION_RESOLUTION,
   describeRemovalObligations,
-  type RemovalObligationItem,
+  refusedSessions,
 } from "@/lib/enterprise/removal-obligations";
+import { HostedSessionsList } from "./HostedSessionsList";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,7 +40,9 @@ const ObligationsResponseSchema = z.object({
       label: z.string(),
     }),
   ),
+  sessions: z.array(HostedSessionSchema),
 });
+type Obligations = z.infer<typeof ObligationsResponseSchema>;
 
 const obligationsKey = (orgId: string, memberId: string) =>
   ["org-members", orgId, "remove-obligations", memberId] as const;
@@ -46,17 +50,16 @@ const obligationsKey = (orgId: string, memberId: string) =>
 async function fetchObligations(
   orgId: string,
   memberId: string,
-): Promise<RemovalObligationItem[]> {
+): Promise<Obligations> {
   const res = await fetch(
     `/api/organizations/${orgId}/members/${memberId}/obligations`,
     { cache: "no-store" },
   );
-  const body = await parseJsonResponse(
+  return parseJsonResponse(
     res,
     ObligationsResponseSchema,
     "Couldn't check this member's open items",
   );
-  return body.items;
 }
 
 async function deleteMember(orgId: string, memberId: string, force: boolean) {
@@ -88,11 +91,9 @@ function refusalCounts(err: ApiResponseError): Record<string, number> {
 }
 
 /**
- * #1854 — Remove member, with the removal guard's obligations shown before
- * the confirm. A non-OWNER cannot confirm while any are open; an OWNER can
- * force past them (#779 §C) after typing the member's email. The server guard
- * stays the authority: a refusal that lands anyway (a race) shows its own
- * message and counts here.
+ * Remove member, with what the removal guard refuses on shown before the
+ * confirm. Sessions the expert hosts stop everyone; an OWNER may force past the
+ * rest after typing the member's email. A refusal that lands anyway shows here.
  */
 export function RemoveMemberDialog({
   orgId,
@@ -118,12 +119,14 @@ export function RemoveMemberDialog({
     enabled: member !== null,
     staleTime: 0,
   });
-  const items = obligations.data ?? [];
+  const items = obligations.data?.items ?? [];
+  const sessions = obligations.data?.sessions ?? [];
   const blocked = items.length > 0;
+  const mayForce = canForce && sessions.length === 0;
   const confirmWord = member?.user.email ?? "";
 
   const remove = useMutation({
-    mutationFn: () => deleteMember(orgId, memberId, blocked && canForce),
+    mutationFn: () => deleteMember(orgId, memberId, blocked && mayForce),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["org-members", orgId] });
       onClose();
@@ -131,22 +134,27 @@ export function RemoveMemberDialog({
     onError: (err: Error) => {
       setError(err.message);
       // A race: something opened after the read. Show what the guard counted.
-      if (
-        err instanceof ApiResponseError &&
+      if (!(err instanceof ApiResponseError)) return;
+      const known = queryClient.getQueryData<Obligations>(
+        obligationsKey(orgId, memberId),
+      );
+      const refused: Partial<Obligations> =
         err.code === "MEMBER_HAS_OBLIGATIONS"
-      ) {
-        queryClient.setQueryData(
-          obligationsKey(orgId, memberId),
-          describeRemovalObligations(refusalCounts(err)),
-        );
-      }
+          ? { items: describeRemovalObligations(refusalCounts(err)) }
+          : { sessions: refusedSessions(err.body) };
+      queryClient.setQueryData<Obligations>(obligationsKey(orgId, memberId), {
+        items: known?.items ?? [],
+        sessions: known?.sessions ?? [],
+        ...refused,
+      });
     },
   });
 
   const confirmDisabled =
     remove.isPending ||
     obligations.isPending ||
-    (blocked && (!canForce || typed !== confirmWord));
+    sessions.length > 0 ||
+    (blocked && (!mayForce || typed !== confirmWord));
 
   return (
     <ResponsiveModal
@@ -175,6 +183,7 @@ export function RemoveMemberDialog({
             removal will still be refused if any are open.
           </p>
         )}
+        <HostedSessionsList orgId={orgId} sessions={sessions} />
         {blocked && (
           <div className="space-y-3 rounded-md border bg-muted/40 p-3 text-sm">
             <p className="font-medium text-foreground">
@@ -192,20 +201,21 @@ export function RemoveMemberDialog({
                 </li>
               ))}
             </ul>
-            {canForce ? (
+            {mayForce && (
               <p className="text-muted-foreground">
                 As an Owner you can remove them anyway. Their live seats end
                 now, everything else stays open, and the audit log records what
                 was left.
               </p>
-            ) : (
+            )}
+            {!canForce && (
               <p className="text-muted-foreground">
                 Resolve these first, or ask an Owner to remove them anyway.
               </p>
             )}
           </div>
         )}
-        {blocked && canForce && (
+        {blocked && mayForce && (
           <div className="space-y-1.5">
             <Label htmlFor={typedId}>
               Type{" "}
@@ -246,7 +256,7 @@ export function RemoveMemberDialog({
           >
             {remove.isPending && "Removing…"}
             {!remove.isPending &&
-              (blocked && canForce ? "Remove anyway" : "Remove member")}
+              (blocked && mayForce ? "Remove anyway" : "Remove member")}
           </Button>
         </ResponsiveModalFooter>
       </ResponsiveModalContent>

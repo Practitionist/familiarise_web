@@ -506,7 +506,9 @@ sequenceDiagram
   Accept-->>Person: org context and onboarding gate
 ```
 
-The dashboard's Add People and bulk import tools create invitations; the recipient must accept. The old `POST /api/organizations/[orgId]/members`
+The dashboard's Add People and bulk import tools create invitations; the recipient must accept. The invitation email carries the link, so it is
+credential mail: stored without the link, sent within the request (an import continues in the dialog, 20 s a request), at most 30 a rolling
+day per organisation, and sent again from the Invitations panel with a new expiry, the same link, or a new link once the old one has expired (`docs/email/README.md`). The old `POST /api/organizations/[orgId]/members`
 direct creation endpoint returns HTTP 405 `USE_INVITATIONS`. It must not be described as a current onboarding option. SSO JIT is the other
 creation channel because the approved organization IdP is an explicit identity-provisioning authority.
 
@@ -533,8 +535,9 @@ SSO, or change org status. It is intentionally “operator blind”: a numeric r
 
 Removing a member first queries obligations. Active program assignments and upcoming sessions or unsettled money can block ordinary removal. An
 OWNER may use the force path after the UI asks them to confirm the member email; live assignments are closed/canceled and the audit row records
-the forced action and what obligations it overrode. Removal changes status to `REMOVED`; it preserves the row and the user's personal profile.
-SUSPENDED members keep already booked sessions and can see their own allowed past/upcoming org context, but cannot start normal new work.
+the forced action and what obligations it overrode. No role forces past sessions an expert still hosts on the organization's plans: those
+bookings are cancelled or finished first, for a suspension too, and the expert's plans there then come off sale. Removal changes status to `REMOVED`; it preserves the row and the user's personal profile.
+SUSPENDED learners keep already booked sessions, and suspended members can see their own allowed past/upcoming org context, but cannot start normal new work.
 `ERASED` is a privacy tombstone state; erasure scrubs identifiers while maintaining the financial/audit trail.
 
 The membership guard, role transition helper, invitation acceptance route, and membership PATCH route are the enforcement points. The UX copy and

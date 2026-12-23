@@ -71,9 +71,11 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import {
   assertCollaboratorsAvailableForWindows,
+  cohostHoursSentence,
   CollaboratorUnavailableError,
   findWindowOutsideCohostHours,
   findWindowOutsideHours,
+  publishedHoursSentence,
 } from "@/lib/collaborators/availability";
 import { BookingRuleError } from "./booking-rule-error";
 import {
@@ -873,26 +875,13 @@ export async function verifyCohostsFreeForMove(
     windows,
   });
   if (closed) {
-    throw outsideHoursRefusal(
+    throw new BookingRuleError(
       "COHOST_OUTSIDE_HOURS",
-      `${closed.name}'s`,
-      closed.window.startsAt,
-      args.viewer,
+      cohostHoursSentence(closed, args.viewer ?? UTC_VIEWER),
+      409,
     );
   }
 }
-
-const outsideHoursRefusal = (
-  code: "COHOST_OUTSIDE_HOURS" | "HOST_OUTSIDE_HOURS",
-  whose: string,
-  startsAt: Date,
-  viewer: ViewerZone = UTC_VIEWER,
-) =>
-  new BookingRuleError(
-    code,
-    `${whose} published hours don't cover ${formatForViewer(startsAt, viewer, "EEE d MMM, h:mm a")}. Pick another time.`,
-    409,
-  );
 
 /** The host has published every one of `windows`, else HOST_OUTSIDE_HOURS: for a move with no override. */
 export async function verifyWithinHostHours(
@@ -903,11 +892,10 @@ export async function verifyWithinHostHours(
 ): Promise<void> {
   const closed = await findWindowOutsideHours(tx, expertProfileId, windows);
   if (closed) {
-    throw outsideHoursRefusal(
+    throw new BookingRuleError(
       "HOST_OUTSIDE_HOURS",
-      "Your",
-      closed.startsAt,
-      viewer,
+      publishedHoursSentence("Your", closed.startsAt, viewer ?? UTC_VIEWER),
+      409,
     );
   }
 }

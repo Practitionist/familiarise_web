@@ -1,5 +1,6 @@
 import type { ErasureStatus, ErasureVendor, Prisma } from "@prisma/client";
 import type { Db, PrismaLike, Tx } from "@/lib/prisma";
+import type { RunReport } from "@/lib/email/send-report";
 import { OUTBOX_OWED } from "@/lib/outbox/status";
 import { sendNotice, stageCompletionNoticeTx } from "./notices";
 
@@ -36,13 +37,15 @@ export const SETTLED_ERASURE_WHERE = {
 /**
  * Completes an IN_PROGRESS request in one conditional write that also requires
  * every outbox step to be SENT, and stages the completion notice with it; returns
- * false while any step is still owed. The notice is sent after the commit.
+ * false while any step is still owed. The notice is sent after the commit; a
+ * sweep passes its `report` so its notices reach Sentry once per run.
  */
 export async function completeErasureRequestIfSettled(
   db: Db,
   erasureRequestId: string,
   now: Date,
   notes?: string,
+  report?: RunReport,
 ): Promise<boolean> {
   const done = await db.$transaction(async (tx) => {
     const request = await tx.erasureRequest.findUnique({
@@ -71,7 +74,7 @@ export async function completeErasureRequestIfSettled(
     return { notice };
   });
   if (!done) return false;
-  await sendNotice(done.notice);
+  await sendNotice(done.notice, report);
   return true;
 }
 

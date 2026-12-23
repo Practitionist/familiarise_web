@@ -28,14 +28,17 @@ jest.mock("../../lib/auth-client", () => ({
 }));
 jest.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifyFeedbackReceived: jest.fn(),
+  notifyFeedbackReceived: jest.fn(async () => []),
 }));
 
 const create = jest.fn();
+const mockTx = {
+  platformFeedback: { create: (...a: unknown[]) => create(...a) },
+};
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    platformFeedback: { create: (...a: unknown[]) => create(...a) },
+    $transaction: (run: (tx: unknown) => unknown) => run(mockTx),
     user: { findMany: jest.fn(async () => []) },
   },
 }));

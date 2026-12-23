@@ -24,6 +24,7 @@ import { requireFreshSession } from "@/lib/auth/step-up";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readJsonBody } from "@/lib/api/parse";
+import { timeZoneSchema } from "@/schemas/common/time-zone";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
@@ -191,12 +192,29 @@ export async function PUT(
       );
     }
 
+    // The form sends "" while no zone is chosen: the stored one stays.
+    const parsedTimezone = currentTimezone
+      ? timeZoneSchema.safeParse(currentTimezone)
+      : null;
+    if (parsedTimezone && !parsedTimezone.success) {
+      return NextResponse.json(
+        {
+          error:
+            parsedTimezone.error.issues[0]?.message ??
+            "Choose a valid time zone",
+          code: "VALIDATION",
+          field: "currentTimezone",
+        },
+        { status: 400 },
+      );
+    }
+
     const data = {
       name: emptyToUndefined(name),
       image: emptyToUndefined(image),
       phone: parsedPhone.data,
       address: emptyToUndefined(address),
-      timezone: emptyToUndefined(currentTimezone),
+      timezone: parsedTimezone?.data,
       dateOfBirth: parsedDateOfBirth?.data,
       gender: parseEnumOrUndefined(gender, Gender),
       city: emptyToUndefined(city),

@@ -327,8 +327,14 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
       ],
       ["every session held", { sessionsCompleted: 4 }, 0, 0],
       [
-        "already taken off the plan and refunded by support",
+        "another session taken off the plan and refunded by support",
         { sessionsRefunded: 1 },
+        1_000,
+        1,
+      ],
+      [
+        "every session not held taken off and refunded by support",
+        { sessionsRefunded: 3, sessionsCompleted: 1 },
         0,
         0,
       ],

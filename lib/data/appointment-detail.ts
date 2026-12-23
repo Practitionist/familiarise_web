@@ -18,6 +18,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
 import {
   isPublicExpertProfile,
@@ -153,10 +154,14 @@ const collaboratorsInclude = {
 export type HistoryActorSide = "CONSULTANT" | "REQUESTER" | "OTHER" | null;
 
 function historyActorSide(
-  actorUserId: string | null,
+  {
+    actorUserId,
+    reason,
+  }: { actorUserId: string | null; reason: string | null },
   sides: { requester: string | null; hosts: (string | undefined)[] },
 ): HistoryActorSide {
   if (!actorUserId) return null;
+  if (reason === CANCELLED_FOR_ORGANISATION) return "OTHER";
   if (actorUserId === sides.requester) return "REQUESTER";
   if (sides.hosts.includes(actorUserId)) return "CONSULTANT";
   return "OTHER";
@@ -280,6 +285,8 @@ async function loadAppointmentDetail(appointmentId: string) {
           expiresAt: true,
           initiatorRole: true,
           initiatedById: true,
+          // A whole-booking move parks a sold plan at PENDING; progress still counts it sold.
+          originStatus: true,
           proposedTimes: {
             orderBy: { startsAt: "asc" },
             select: { startsAt: true, endsAt: true },
@@ -431,7 +438,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       statusHistory: appointment.statusHistory.map(
         ({ actorUserId, ...edge }) => ({
           ...edge,
-          by: historyActorSide(actorUserId, sides),
+          by: historyActorSide({ actorUserId, reason: edge.reason }, sides),
         }),
       ),
     }),

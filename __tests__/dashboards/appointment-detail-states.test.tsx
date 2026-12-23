@@ -540,3 +540,13 @@ describe("consultee · a consultation whose one session has ended", () => {
     expect(html).toContain("Report a problem with this session");
   });
 });
+
+describe("consultee · a cancelled plan that never had a session", () => {
+  it("says the booking has ended, not that sessions are still to be scheduled", () => {
+    viewerId = "u-rachel";
+    currentDetail = subscriptionDetail({ status: "CANCELLED", sessions: 0 });
+    const html = render("consultee");
+    expect(html).toContain("This booking has ended, so it has no sessions.");
+    expect(html).not.toContain("No sessions scheduled yet.");
+  });
+});

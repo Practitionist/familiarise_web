@@ -229,6 +229,7 @@ jest.mock("../../lib/prisma", () => {
         {
           id: "pay-1",
           ...state.payment,
+          goodwillCoveredPaise: 0,
           currency: "INR",
           userId: "u-1",
           refunds: state.refunds,
@@ -247,6 +248,8 @@ jest.mock("../../lib/prisma", () => {
       findFirst: async () => null,
       create: (...a: unknown[]) => systemEventCreate(...a),
     },
+    // The payment lock a plan's close takes before it reads the refunds.
+    $queryRaw: async () => [],
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   };
   return { __esModule: true, default: db };
@@ -587,7 +590,13 @@ describe("a plan that ends after a dispute: 24 sessions for 2,400,000 paise, 5 d
   }) =>
     planEndMarker(
       "sub-1",
-      { id: "pay-1", amountPaise: 2_400_000, refunds: [], disputes: [dispute] },
+      {
+        id: "pay-1",
+        amountPaise: 2_400_000,
+        goodwillCoveredPaise: 0,
+        refunds: [],
+        disputes: [dispute],
+      },
       19,
       24,
     )?.amountPaise ?? 0;

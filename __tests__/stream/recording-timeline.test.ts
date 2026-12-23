@@ -104,7 +104,7 @@ describe("recordings timeline", () => {
           removers: ["org", "expert"],
         }),
         slot(9, "cancelled"),
-        slot(4, "processing"),
+        slot(4, "preparing"),
         slot(5, "expired"),
         slot(6, "before_you_joined"),
         slot(7, "upcoming"),

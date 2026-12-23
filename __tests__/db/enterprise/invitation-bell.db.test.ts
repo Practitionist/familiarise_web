@@ -39,6 +39,7 @@ async function world(tx: Tx) {
         role: "OWNER",
       },
       origin: "https://app.test",
+      emailLimit: "record",
     });
 }
 

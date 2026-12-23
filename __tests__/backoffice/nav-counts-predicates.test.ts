@@ -101,7 +101,8 @@ describe("nav badges reuse their page's predicate", () => {
   });
 
   it("the failed-emails queue on System health lists the emails that gave up", () => {
-    // Holds and policy/suppression refusals are expected outcomes, not dead letters.
+    // Holds, policy/suppression refusals, credential mail a sending stop kept and an
+    // invitation over its organisation's daily limit are expected outcomes.
     expect(DEAD_LETTER_EMAIL_WHERE).toEqual({
       status: "DEAD_LETTER",
       OR: [
@@ -111,6 +112,8 @@ describe("nav badges reuse their page's predicate", () => {
           NOT: [
             { lastError: { startsWith: "policy:" } },
             { lastError: { startsWith: "suppressed:" } },
+            { lastError: { startsWith: "stopped:" } },
+            { lastError: { startsWith: "capped:" } },
           ],
         },
       ],

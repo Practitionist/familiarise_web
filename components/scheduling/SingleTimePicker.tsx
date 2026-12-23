@@ -46,6 +46,7 @@ import { cn } from "@/utils/tailwind";
 import { noLengthFreeInMonths } from "@/lib/scheduling/no-free-time";
 import { MonthGrid } from "./MonthGrid";
 import { PICKER_TOKENS, type PickerTheme } from "./single-time-theme";
+import { timeRangeParts } from "@/lib/time/time-range";
 
 export interface SingleTimeValue {
   startsAt: string;
@@ -138,6 +139,22 @@ const SHORT_DAY = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
   day: "numeric",
   month: "short",
 });
+
+/** "9:30 am to 10:30 am", for a label that is read out. */
+function timeInWords(
+  { startMs, endMs }: Readonly<{ startMs: number; endMs: number }>,
+  zone: string,
+): string {
+  const { from, to } = timeRangeParts(
+    new Date(startMs),
+    new Date(endMs),
+    zone,
+    {
+      clock: "grid",
+    },
+  );
+  return `${from} to ${to}`;
+}
 
 const keyToDay = (key: string) => {
   const [year, month, day] = key.split("-").map(Number);
@@ -710,7 +727,7 @@ export function SingleTimePicker({
                     {ghost && (
                       <div
                         data-just-taken="true"
-                        aria-label={`${formatClockTime(new Date(ghost.startMs), { zone })} to ${formatClockTime(new Date(ghost.endMs), { zone })}, just taken`}
+                        aria-label={`${timeInWords(ghost, zone)}, just taken`}
                         className={cn(
                           "flex min-h-11 items-center justify-between rounded-lg border px-3 py-2 text-sm line-through",
                           tokens.timeUnavailable,
@@ -728,9 +745,6 @@ export function SingleTimePicker({
                       const start = formatClockTime(new Date(option.startMs), {
                         zone,
                       });
-                      const end = formatClockTime(new Date(option.endMs), {
-                        zone,
-                      });
                       const tag = VISIBLE_TAG[audience]?.[option.state];
                       return (
                         <div key={option.startMs} className="space-y-1">
@@ -738,7 +752,7 @@ export function SingleTimePicker({
                             type="button"
                             aria-pressed={selected}
                             aria-disabled={!option.selectable || undefined}
-                            aria-label={`${start} to ${end}, ${STATE_WORDS[audience][option.state]}`}
+                            aria-label={`${timeInWords(option, zone)}, ${STATE_WORDS[audience][option.state]}`}
                             data-state={option.state}
                             onClick={() => pick(option)}
                             className={timeClass(option, selected)}
@@ -792,9 +806,6 @@ export function SingleTimePicker({
                           new Date(option.startMs),
                           { zone },
                         );
-                        const end = formatClockTime(new Date(option.endMs), {
-                          zone,
-                        });
                         const takenSlot: SingleTimeValue = {
                           startsAt: new Date(option.startMs).toISOString(),
                           endsAt: new Date(option.endMs).toISOString(),
@@ -810,7 +821,7 @@ export function SingleTimePicker({
                             )}
                           >
                             <span>
-                              {start} to {end}
+                              {timeInWords(option, zone)}
                               <span className="sr-only">
                                 , {STATE_WORDS.buyer[option.state]}
                               </span>
