@@ -22,8 +22,9 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 /**
  * GET /api/dashboard/consultee/[consulteeId]/pending-payments
  * Fetch pending payments for this consultee from two sources:
- * 1. Consultations/subscriptions with APPROVED_PENDING_PAYMENT status (awaiting checkout)
- * 2. Payment records with paymentStatus PENDING (checkout initiated, awaiting gateway confirmation)
+ * 1. Consultations/subscriptions with APPROVED_PENDING_PAYMENT status and trials awaiting payment
+ * 2. Payment records with paymentStatus PENDING (checkout initiated, awaiting gateway confirmation),
+ *    unless source 1 already lists their booking
  * Alongside, `lapsedPayLinks`: requests whose pay-link lapsed in the last 7 d (#1675),
  * and `failedRefunds`: recent refunds the gateway rejected (#1527 Needs you).
  */
@@ -188,6 +189,7 @@ export async function GET(
         },
         select: {
           id: true,
+          appointmentId: true,
           amountPaise: true,
           expiresAt: true,
           createdAt: true,
@@ -372,9 +374,27 @@ export async function GET(
       }),
     ];
 
+    // #1703 D2 — a lapsed link is not payable; the sweep voids the row on the
+    // same deadline, so drop it here rather than offer a dead paymentUrl.
+    const now = Date.now();
+    const payableApprovalItems = approvalPendingItems.filter(
+      (item) => new Date(item.expiresAt).getTime() > now,
+    );
+
+    // The approval item is the one entry of its booking: it has the pay link and the
+    // booking's own cancel, and its order never holds referral credit.
+    const approvalAppointments = new Set(
+      payableApprovalItems.map((item) => item.appointmentId),
+    );
+    const openCheckouts = pendingGatewayPayments.filter(
+      (payment) =>
+        !payment.appointmentId ||
+        !approvalAppointments.has(payment.appointmentId),
+    );
+
     // Transform gateway-pending payments
     const readAt = new Date();
-    const gatewayPendingItems = pendingGatewayPayments.map((payment) => {
+    const gatewayPendingItems = openCheckouts.map((payment) => {
       const apt = payment.appointment;
       const planTitle =
         apt?.consultation?.consultationPlan?.title ??
@@ -419,13 +439,6 @@ export async function GET(
         source: "gateway_pending" as const,
       };
     });
-
-    // #1703 D2 — a lapsed link is not payable; the sweep voids the row on the
-    // same deadline, so drop it here rather than offer a dead paymentUrl.
-    const now = Date.now();
-    const payableApprovalItems = approvalPendingItems.filter(
-      (item) => new Date(item.expiresAt).getTime() > now,
-    );
 
     // Merge and sort: expiring soon first, then by date (newest first)
     const pendingPayments = [
