@@ -56,7 +56,7 @@ describe("#1688 — buildConsultantOccupancyWhere includes co-host commitments",
     const cohostOr =
       (reachesConsultant[2] as { OR?: Array<Record<string, unknown>> })?.OR ??
       [];
-    expect(cohostOr).toHaveLength(2);
+    expect(cohostOr).toHaveLength(3);
     expect(
       cohostOr.some(
         (branch) =>

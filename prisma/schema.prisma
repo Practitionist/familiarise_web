@@ -4813,6 +4813,12 @@ model Appointment {
 
   trial Trial?
 
+  /// The class or mentorship an EXTRA_SESSION belongs to; null on every other booking
+  /// (`appointment_parent_matches_type`). Restrict: a booking with extras is never hard-deleted.
+  extraOf              Appointment?  @relation("ExtraSessions", fields: [extraOfAppointmentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  extraOfAppointmentId String?       @db.Uuid
+  extras               Appointment[] @relation("ExtraSessions")
+
   payments          Payment[]
   documents         AppointmentDocument[]
   // #appt-support — per-appointment support conversations + private CSAT.
@@ -4873,6 +4879,7 @@ model Appointment {
   // #1499 — the org policy editor asks "how many bookings cite this version" and the
   // SetNull on teardown scans by policy id.
   @@index([cancellationPolicyId])
+  @@index([extraOfAppointmentId])
 }
 
 /// #1319 A9 / #1554 — the ONLY participant list: role, per-seat status, and which
@@ -5033,6 +5040,8 @@ enum AppointmentsType {
   WEBINAR
   CLASS
   TRIAL
+  /// A free session its host adds to a sold class or mentorship; never part of what was sold.
+  EXTRA_SESSION
 }
 
 /// #1499 — the refund policy that governed a booking, as typed versioned rows.
