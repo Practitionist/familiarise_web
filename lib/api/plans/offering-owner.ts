@@ -169,12 +169,11 @@ export async function recordOrgOfferingInTx(
       category: "CATALOG",
       action: AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_CREATED,
       description: `${kind === "WEBINAR" ? "Webinar" : "Class"} plan "${plan.title}" added to the catalog`,
-      // Stored rows spell the expert's key this way.
       details: {
         planId: plan.id,
         kind,
         visibility: "ORG_AND_PUBLIC",
-        expertProfileId: expertProfileId,
+        expertProfileId,
       },
     },
   });

@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * A ledger finding is stored in the report's JSON: its details name the earning
- * `consultantEarningsId`, the spelling earlier reports carry.
+ * `expertEarningsId`.
  */
 
 jest.mock("@sentry/nextjs", () => ({
@@ -72,7 +72,7 @@ jest.mock("../../lib/prisma", () => ({
 
 import { runReconcileLedgers } from "../../scripts/reconcile/reconcile-ledgers";
 
-it("stores a reversed earning's id under consultantEarningsId", async () => {
+it("stores a reversed earning's id under expertEarningsId", async () => {
   await runReconcileLedgers({ scope: "full" });
   const findings = update.mock.calls.flatMap(
     ([arg]) => arg.data?.findings ?? [],
@@ -80,6 +80,6 @@ it("stores a reversed earning's id under consultantEarningsId", async () => {
   const finding = findings.find(
     (f) => f.kind === "REVERSED_EARNING_WITHOUT_REFUND_TXN",
   );
-  expect(finding?.details).toMatchObject({ consultantEarningsId: "earn_1" });
-  expect(finding?.details).not.toHaveProperty("expertEarningsId");
+  expect(finding?.details).toMatchObject({ expertEarningsId: "earn_1" });
+  expect(finding?.details).not.toHaveProperty("consultantEarningsId");
 });

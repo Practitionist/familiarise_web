@@ -177,7 +177,7 @@ describe("an organisation creates an offering its expert delivers", () => {
       details: {
         planId: plan.id,
         kind: "WEBINAR",
-        consultantProfileId: org.host.expertProfileId,
+        expertProfileId: org.host.expertProfileId,
       },
     });
     const listed = await listCatalog(
