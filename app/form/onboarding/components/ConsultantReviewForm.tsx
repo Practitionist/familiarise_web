@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
-import { formatDate, formatTime } from "@/utils/dateTimeUtils";
+import { timeRangeParts } from "@/lib/time/time-range";
+import { formatDate } from "@/utils/dateTimeUtils";
 import { minutesToTimeString } from "@/utils/scheduling-engine/slotTimeUtils";
 import {
   weeklyRowLocalColumns,
@@ -61,9 +62,8 @@ const ConsultantReviewForm: React.FC<Props> = ({
     startsAt: string;
     endsAt: string;
   }): boolean => {
-    const startTime = formatTime(slot.startsAt, "12h");
-    const endTime = formatTime(slot.endsAt, "12h");
-    return startTime !== endTime;
+    // Instants, not clock times: a whole day and the repeated hour end on the clock they start on.
+    return new Date(slot.startsAt) < new Date(slot.endsAt);
   };
 
   const renderSchedule = () => {
@@ -154,10 +154,11 @@ const ConsultantReviewForm: React.FC<Props> = ({
                   .filter(isValidCustomSlot)
                   .map((slot, index) => {
                     const startDate = formatDate(slot.startsAt, true, zone);
-                    const endDate = formatDate(slot.endsAt, true, zone);
-                    const startTime = formatTime(slot.startsAt, "12h", zone);
-                    const endTime = formatTime(slot.endsAt, "12h", zone);
-                    const isSameDay = startDate === endDate;
+                    const { from, to } = timeRangeParts(
+                      new Date(slot.startsAt),
+                      new Date(slot.endsAt),
+                      zone,
+                    );
 
                     return (
                       <div
@@ -165,14 +166,9 @@ const ConsultantReviewForm: React.FC<Props> = ({
                         className="px-3 py-2 bg-background border rounded-lg text-sm"
                       >
                         <span className="font-medium">{startDate}</span>{" "}
-                        <span className="text-muted-foreground">
-                          {startTime}
-                        </span>
+                        <span className="text-muted-foreground">{from}</span>
                         {" to "}
-                        {!isSameDay && (
-                          <span className="font-medium">{endDate} </span>
-                        )}
-                        <span className="text-muted-foreground">{endTime}</span>
+                        <span className="text-muted-foreground">{to}</span>
                       </div>
                     );
                   })}

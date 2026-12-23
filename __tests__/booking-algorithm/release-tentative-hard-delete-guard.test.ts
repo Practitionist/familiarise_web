@@ -125,6 +125,34 @@ describe("re-plan hard delete (interim guard)", () => {
     },
   );
 
+  describe("a reschedule that released every session", () => {
+    const released = {
+      isTentative: true,
+      completionStatus: "RESCHEDULED",
+    };
+    const move = (tx: ReturnType<typeof txWith>, eventType: "consultation") =>
+      deleteExistingAppointments(tx as unknown as Tx, eventType, "e-1", true);
+
+    it("keeps an unpaid booking and hands it back, with its old batch key cleared", async () => {
+      const tx = txWith([row(released)]);
+      const result = await move(tx, "consultation");
+      expect(tx.appointment.deleteMany).not.toHaveBeenCalled();
+      expect(result.reusableAppointmentId).toBe("apt-1");
+      expect(result.deletedAppointmentIds).toEqual(["apt-1"]);
+      expect(tx.appointment.updateMany).toHaveBeenCalledWith({
+        where: { id: "apt-1", payments: { none: {} } },
+        data: { allocationIdempotencyKey: null },
+      });
+    });
+
+    it("leaves the batch key while another session stays", async () => {
+      const tx = txWith([row(released), row({ id: "kept", ordinal: 2 })]);
+      const result = await move(tx, "consultation");
+      expect(result.reusableAppointmentId).toBe("apt-1");
+      expect(tx.appointment.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
   it("refuses to delete a session that carries an incident remedy", async () => {
     const tx = txWith([row({ _count: { incidentRemedies: 1 } })]);
     const refusal = await deleteExistingAppointments(
