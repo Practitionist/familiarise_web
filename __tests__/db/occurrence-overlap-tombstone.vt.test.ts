@@ -5,6 +5,7 @@
  * re-booking a cancelled time 409 at commit. The sidecar is the schema here,
  * and the live-swap script must build the identical predicate.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import path from "path";
 

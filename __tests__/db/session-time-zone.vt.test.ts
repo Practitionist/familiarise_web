@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 
 import { Client, Pool, type PoolConfig } from "pg";
@@ -324,13 +325,14 @@ describe("lib/prisma.ts", () => {
 
   async function adapterConfig(databaseUrl: string): Promise<PoolConfig> {
     process.env.DATABASE_URL = databaseUrl;
-    const PrismaPg = jest.fn();
-    await jest.isolateModulesAsync(async () => {
+    const PrismaPg = vi.fn();
+    await vi.resetModules(); await (async () => {
       jest.doMock("@prisma/adapter-pg", () => ({ PrismaPg }));
       jest.doMock("@prisma/client", () => ({
         PrismaClient: jest.fn(() => ({ $on: jest.fn(), $extends: jest.fn() })),
       }));
       await import("../../lib/prisma");
+    })()prisma");
     });
     // lib/prisma.ts hands the adapter a built pg Pool; its options are the config it was built from.
     const pool: { options: PoolConfig } | undefined =
