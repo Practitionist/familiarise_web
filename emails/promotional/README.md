@@ -91,11 +91,11 @@ emails/promotional/
 
 ### Expert Initial Emails:
 
-| Version | Best For                                        | Tone          | Key Message                  |
-| ------- | ----------------------------------------------- | ------------- | ---------------------------- |
+| Version | Best For                                    | Tone          | Key Message                  |
+| ------- | ------------------------------------------- | ------------- | ---------------------------- |
 | v1      | Professional experts, established practices | Professional  | Complete platform features   |
-| v2      | Early adopters, tech-savvy                      | Collaborative | Build together, transparency |
-| v3      | High earners paying platform fees               | Value-focused | Save money, keep revenue     |
+| v2      | Early adopters, tech-savvy                  | Collaborative | Build together, transparency |
+| v3      | High earners paying platform fees           | Value-focused | Save money, keep revenue     |
 
 ### Learner Initial Emails:
 

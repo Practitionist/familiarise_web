@@ -230,12 +230,10 @@ export async function GET() {
           type: "trial" as const,
           title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
           consultantName:
-            trial.mentorshipPlan?.expertProfile?.user?.name ||
-            "Unknown Expert",
+            trial.mentorshipPlan?.expertProfile?.user?.name || "Unknown Expert",
           consultantEmail:
             trial.mentorshipPlan?.expertProfile?.user?.email || "",
-          consulteeName:
-            trial.learnerProfile?.user?.name || "Unknown Learner",
+          consulteeName: trial.learnerProfile?.user?.name || "Unknown Learner",
           consulteeEmail: trial.learnerProfile?.user?.email || "",
           amountPaise: Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
           currency: SETTLEMENT_CURRENCY,

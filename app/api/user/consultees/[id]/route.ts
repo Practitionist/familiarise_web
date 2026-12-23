@@ -35,9 +35,7 @@ export async function GET(
     const isOwner = checkOwnership(session, id, "consultee");
     const fullRead = isOwner || session.user.role === "ADMIN";
     if (!fullRead && !isPrivileged(session.user.role)) {
-      return forbiddenResponse(
-        "You can only access your own learner profile",
-      );
+      return forbiddenResponse("You can only access your own learner profile");
     }
 
     const consultee = fullRead
@@ -107,9 +105,7 @@ export async function PATCH(
 
     // The owner only; operators read a learner's profile but never edit it.
     if (!checkOwnership(session, id, "consultee")) {
-      return forbiddenResponse(
-        "You can only update your own learner profile",
-      );
+      return forbiddenResponse("You can only update your own learner profile");
     }
 
     const read = await readJsonBody(req);
@@ -194,9 +190,7 @@ export async function DELETE(
       select: { userId: true },
     });
     if (!owner || owner.userId !== session.user.id) {
-      return forbiddenResponse(
-        "You can only delete your own learner profile",
-      );
+      return forbiddenResponse("You can only delete your own learner profile");
     }
 
     const active = await checkConsulteeActiveBookings(id, owner.userId);

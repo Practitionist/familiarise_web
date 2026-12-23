@@ -27,10 +27,7 @@ export async function GET(
     });
 
     if (!consultant) {
-      return NextResponse.json(
-        { error: "Expert not found" },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: "Expert not found" }, { status: 404 });
     }
     // Only the owner may read their booking-load pre-flight; the count leaks
     // how busy an expert is.

@@ -197,9 +197,7 @@ export async function POST(
             conflictDetails,
             viewer,
             resolveFallbackType: (message) =>
-              message.includes("mentorship")
-                ? "Subscription"
-                : "Consultation",
+              message.includes("mentorship") ? "Subscription" : "Consultation",
           });
 
       const result: ValidationResult = {

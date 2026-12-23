@@ -149,8 +149,8 @@ export function DocumentAndRecordingEmail({
 
       {kind === "RECORDING_REMOVED" ? (
         <Text style={paragraph}>
-          <strong>{actorName ?? "Your expert"}</strong> removed the
-          recording <strong>{fileName}</strong> from your session.
+          <strong>{actorName ?? "Your expert"}</strong> removed the recording{" "}
+          <strong>{fileName}</strong> from your session.
         </Text>
       ) : null}
 

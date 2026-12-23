@@ -16,7 +16,9 @@ export const MAX_CLASS_SESSIONS_PER_DAY = 2;
 
 /** The per-day cap that applies to an event type. Consultations and webinars
  * are single-session events and never reach a per-day-cap check. */
-export function maxSessionsPerDayFor(eventType: "subscription" | "class"): number {
+export function maxSessionsPerDayFor(
+  eventType: "subscription" | "class",
+): number {
   return eventType === "class"
     ? MAX_CLASS_SESSIONS_PER_DAY
     : MAX_SUBSCRIPTION_SESSIONS_PER_DAY;

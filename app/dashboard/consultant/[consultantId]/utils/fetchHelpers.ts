@@ -9,9 +9,7 @@ export async function fetchConsultantData(
       cache: "no-store",
     });
     if (!response.ok) {
-      throw new Error(
-        `Failed to fetch expert data: ${response.statusText}`,
-      );
+      throw new Error(`Failed to fetch expert data: ${response.statusText}`);
     }
     const data: ApiResponse<TConsultantProfile> = await response.json();
     return data.data;

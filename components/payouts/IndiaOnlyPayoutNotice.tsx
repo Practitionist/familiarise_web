@@ -56,8 +56,8 @@ export function IndiaOnlyPayoutNotice({
         accepted and settled in INR. To be paid, though, you need an Indian bank
         account: we withhold TDS under Section 194-O, which applies to
         residents, and our payout rail only reaches Indian accounts. Support for
-        non-resident experts is not built yet, so if you cannot receive INR
-        into an Indian account, please hold off until we announce it.
+        non-resident experts is not built yet, so if you cannot receive INR into
+        an Indian account, please hold off until we announce it.
       </AlertDescription>
     </Alert>
   );

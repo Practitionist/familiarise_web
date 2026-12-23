@@ -12,9 +12,7 @@ import {
 } from "./plan-content";
 
 export async function createWebinarPlans(consultants: UserWithProfiles[]) {
-  console.log(
-    `Creating webinar plans for ${consultants.length} experts...`,
-  );
+  console.log(`Creating webinar plans for ${consultants.length} experts...`);
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
     if (!consultant.expertProfile) {

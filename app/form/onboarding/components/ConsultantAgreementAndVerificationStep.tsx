@@ -177,10 +177,9 @@ export default function ConsultantAgreementAndVerificationStep({
             Profile Verification
           </AlertTitle>
           <AlertDescription className="text-muted-foreground">
-            We verify all expert profiles before they appear in the
-            directory. You can add your LinkedIn URL and documents now, or
-            finish this later from your dashboard — your profile is saved either
-            way.
+            We verify all expert profiles before they appear in the directory.
+            You can add your LinkedIn URL and documents now, or finish this
+            later from your dashboard — your profile is saved either way.
           </AlertDescription>
         </Alert>
 
@@ -303,8 +302,7 @@ export default function ConsultantAgreementAndVerificationStep({
             complete
           </li>
           <li>
-            Once verified, your profile will be visible in the expert
-            directory
+            Once verified, your profile will be visible in the expert directory
           </li>
         </ol>
         <p className="text-xs text-muted-foreground mt-2">

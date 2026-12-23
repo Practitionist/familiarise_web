@@ -35,11 +35,7 @@ export const POST = withOpsAction(
         select: { id: true },
       });
       if (!profile) {
-        throw new OpsRefusal(
-          "NOT_FOUND",
-          "This user is not an expert.",
-          404,
-        );
+        throw new OpsRefusal("NOT_FOUND", "This user is not an expert.", 404);
       }
       await lockExpertPayoutDefault(tx, profile.id);
       const taxInfo = await tx.expertTaxInfo.findUnique({

@@ -94,7 +94,12 @@ async function runTest() {
       // Simulate network delay before lock acquisition
       await new Promise((resolve) => setTimeout(resolve, networkDelay));
 
-      lock = await lockSlotBooking(consultantId, slot.start, thirtyAfter(slot.start), 15000);
+      lock = await lockSlotBooking(
+        consultantId,
+        slot.start,
+        thirtyAfter(slot.start),
+        15000,
+      );
 
       // Check if slot already booked using SHARED registry
       const slotKey = `${consultantId}:${slot.start}`;

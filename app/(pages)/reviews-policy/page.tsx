@@ -64,8 +64,8 @@ export default function ReviewsPolicyPage() {
               </h2>
               <p>
                 You can review an expert after a session with them that took
-                place: a one-to-one consultation, a session of a mentorship,
-                or a completed trial, free or paid. For a class or a webinar you
+                place: a one-to-one consultation, a session of a mentorship, or
+                a completed trial, free or paid. For a class or a webinar you
                 also need a seat you booked through checkout.
               </p>
               <p>

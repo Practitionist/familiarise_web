@@ -29,7 +29,7 @@ async function testConcurrentLockAcquisition() {
   const slotTime = new Date("2025-12-01T10:30:00.000Z").toISOString();
 
   console.log("📋 Test Configuration:");
-  console.log(`   Expert ID: ${consultantId}`);
+  console.log(`   Consultant ID: ${consultantId}`);
   console.log(`   Slot Time: ${slotTime}`);
   console.log(`   Concurrent Attempts: 3`);
   console.log("\n" + "-".repeat(62) + "\n");

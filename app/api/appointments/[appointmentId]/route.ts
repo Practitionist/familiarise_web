@@ -185,8 +185,7 @@ export async function PATCH(
               consultantName:
                 consultation.consultationPlan.expertProfile.user?.name ??
                 "Consultant",
-              consulteeName:
-                consultation.requestedBy.user.name ?? "A learner",
+              consulteeName: consultation.requestedBy.user.name ?? "A learner",
               planTitle: consultation.consultationPlan.title,
               appointmentType: "Consultation",
               reviewUrl: dashboardUrl,
@@ -286,8 +285,7 @@ export async function PATCH(
               consultantName:
                 subscription.mentorshipPlan.expertProfile.user?.name ??
                 "Consultant",
-              consulteeName:
-                subscription.requestedBy.user.name ?? "A learner",
+              consulteeName: subscription.requestedBy.user.name ?? "A learner",
               planTitle: subscription.mentorshipPlan.title,
               appointmentType: "mentorship",
               reviewUrl: dashboardUrl,

@@ -267,9 +267,7 @@ async function reconcilePayoutStatusUnlocked(
       console.log(`   Provider: ${payout.provider}`);
       console.log(`   Provider Payout ID: ${payout.providerPayoutId}`);
       console.log(`   Current Status: ${payout.status}`);
-      console.log(
-        `   Expert: ${payout.expertProfile.user.name || "Unknown"}`,
-      );
+      console.log(`   Expert: ${payout.expertProfile.user.name || "Unknown"}`);
       console.log(
         `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amountPaise / 100).toFixed(2)}`,
       );
@@ -384,9 +382,7 @@ async function reconcilePayoutStatusUnlocked(
           completedCount++;
         } else if (mappedStatus === PayoutStatus.FAILED) {
           failedCount++;
-          console.log(
-            `   ⚠️ Payout failed - expert may need notification!`,
-          );
+          console.log(`   ⚠️ Payout failed - expert may need notification!`);
         }
       } else {
         console.log(`   Status unchanged (${mappedStatus})`);

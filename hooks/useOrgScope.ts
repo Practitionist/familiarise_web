@@ -31,9 +31,7 @@ import { useSession } from "@/lib/auth-client";
 import { useServerSessionFacts } from "@/components/dashboard/ServerUserId";
 
 export type Scope =
-  | { kind: "personal" }
-  | { kind: "org"; orgId: string }
-  | { kind: "all" };
+  { kind: "personal" } | { kind: "org"; orgId: string } | { kind: "all" };
 
 export interface UseOrgScopeResult {
   scope: Scope;

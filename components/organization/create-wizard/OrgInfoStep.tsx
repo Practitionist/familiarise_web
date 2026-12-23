@@ -133,9 +133,9 @@ export function OrgInfoStep({
               <div>
                 <p className="text-sm font-medium">Host experts</p>
                 <p className="text-xs text-zinc-500">
-                  The organization hosts experts who deliver sessions.
-                  Enables the payout account and rate cards. Admin verification
-                  required before the first booking.
+                  The organization hosts experts who deliver sessions. Enables
+                  the payout account and rate cards. Admin verification required
+                  before the first booking.
                 </p>
               </div>
             </label>

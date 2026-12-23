@@ -12,9 +12,7 @@ import {
 } from "./plan-content";
 
 export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
-  console.log(
-    `Creating mentorship plans for ${consultants.length} experts...`,
-  );
+  console.log(`Creating mentorship plans for ${consultants.length} experts...`);
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
     if (!consultant.expertProfile) {

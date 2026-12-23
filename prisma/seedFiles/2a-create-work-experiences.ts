@@ -17,9 +17,7 @@ import {
 export async function createWorkExperiences(
   consultants: UserWithProfiles[],
 ): Promise<void> {
-  console.log(
-    `Creating work experiences for ${consultants.length} experts...`,
-  );
+  console.log(`Creating work experiences for ${consultants.length} experts...`);
 
   for (const consultant of consultants) {
     if (!consultant.expertProfile) continue;

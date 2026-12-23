@@ -224,8 +224,7 @@ export default function ConsultantVerificationForm({
             complete
           </li>
           <li>
-            Once verified, your profile will be visible in the expert
-            directory
+            Once verified, your profile will be visible in the expert directory
           </li>
         </ol>
         <p className="text-xs text-muted-foreground mt-2">

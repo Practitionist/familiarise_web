@@ -73,8 +73,7 @@ const TIME_OF_DAY_SCORE: Record<
   AFTERNOON: (hour) => (hour >= 12 && hour < 17 ? FULL_MATCH : 0),
   // 17:00-23:59 is what anyone means by "evenings"; 00:00-04:59 is the tail
   // that keeps the band total without being what was asked for.
-  EVENING: (hour) =>
-    hour >= 17 ? FULL_MATCH : hour < 5 ? PARTIAL_MATCH : 0,
+  EVENING: (hour) => (hour >= 17 ? FULL_MATCH : hour < 5 ? PARTIAL_MATCH : 0),
 };
 
 const WEEKEND_DAYS = new Set([0, 6]);
@@ -144,7 +143,10 @@ export function scoreCandidateStart(
 
   // One Intl round-trip for both axes; this runs per candidate, per row, under
   // the allocation lock.
-  const { hour, weekday } = ScheduleCalculationService.zonedClock(start, timeZone);
+  const { hour, weekday } = ScheduleCalculationService.zonedClock(
+    start,
+    timeZone,
+  );
 
   let score = 0;
 

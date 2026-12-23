@@ -14,9 +14,7 @@ import {
 export async function createCertifications(
   consultants: UserWithProfiles[],
 ): Promise<void> {
-  console.log(
-    `Creating certifications for ${consultants.length} experts...`,
-  );
+  console.log(`Creating certifications for ${consultants.length} experts...`);
 
   for (const consultant of consultants) {
     if (!consultant.expertProfile) continue;

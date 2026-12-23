@@ -187,9 +187,7 @@ export class SubscriptionService {
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(
-          errorData.error || "Failed to delete mentorship plan",
-        );
+        throw new Error(errorData.error || "Failed to delete mentorship plan");
       }
 
       return true;
