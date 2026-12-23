@@ -56,6 +56,7 @@ import {
   countOwedDriveFailure,
   reportFailedSessionRefund,
   FAILED_HAND_REFUND,
+  isGoodwillOwedKey,
   MAX_REFUND_OWED_ATTEMPTS,
   nextAttempt,
   restoreOwedOnFailedRefund,
@@ -1308,6 +1309,9 @@ async function refundUpToBalance(
       ...(amountPaise === null ? {} : { amountPaise }),
       dedupeKey: marker.key,
       owedMarker: { key: marker.key, amountPaise: marker.amountPaise },
+      ...(isGoodwillOwedKey(marker.key)
+        ? { purpose: "GOODWILL" as const }
+        : {}),
       reason: marker.reason,
       initiatedByUserId: opts.initiatedByUserId ?? null,
       // One session's refund never ends the seat, however it is sent; an incident's ends it only when it returns everything left.

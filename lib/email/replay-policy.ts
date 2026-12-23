@@ -42,12 +42,14 @@ export const IDEMPOTENCY_MISMATCH = "review:idempotency_mismatch";
 /**
  * Expected outcomes, not failures: they never page and never count as dead
  * letters. `stopped:` is credential mail not sent while sending was stopped;
- * staff hear of the stop once, not of each message.
+ * staff hear of the stop once, not of each message. `capped:` is an
+ * organisation invitation over its organisation's daily email limit.
  */
 export const EXPECTED_REFUSAL_PREFIXES = [
   "policy:",
   "suppressed:",
   "stopped:",
+  "capped:",
 ] as const;
 
 /** Why an operator may not requeue this row as-is; null when a replay is safe. */

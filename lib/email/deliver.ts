@@ -7,6 +7,7 @@ import {
 } from "resend";
 import type { EmailSuppressionReason, Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
+import { jobEnvironment } from "@/lib/cron/run-outcome";
 import { EMAIL_BUDGET_MS, supportEmail } from "./config";
 import {
   REDACTED_CREDENTIAL_BODY,
@@ -165,11 +166,23 @@ export function getResendClient(): Resend | null {
   return resendClient;
 }
 
-// Customers reply to a real mailbox unless the sender chose its own (the
-// contact inquiry keeps the visitor's address). Idempotent, so stage and
-// attempt derive the same row and the same key from the same message.
-function withReplyTo(message: RenderedEmail): RenderedEmail {
-  return { ...message, replyTo: message.replyTo ?? supportEmail() };
+const ENVIRONMENT_TAG = "environment";
+
+/** Which deployment made the mail, in the letters, digits, `_` and `-` Resend takes in a tag. */
+function environmentTag(): Tag {
+  const value = jobEnvironment().replace(/[^A-Za-z0-9_-]/g, "-");
+  return { name: ENVIRONMENT_TAG, value: value || "unknown" };
+}
+
+// Customers reply to a real mailbox unless the sender chose its own, and every message names its
+// environment. Idempotent, so stage and attempt derive the same row and key from one message.
+function asSent(message: RenderedEmail): RenderedEmail {
+  const own = (message.tags ?? []).filter((t) => t.name !== ENVIRONMENT_TAG);
+  return {
+    ...message,
+    replyTo: message.replyTo ?? supportEmail(),
+    tags: [...own, environmentTag()],
+  };
 }
 
 /** The headers and tags of the request a row sends; absent ones stay null. */
@@ -203,7 +216,7 @@ export async function recordFailedEmail(
   sendError: unknown,
   retryAt: Date = new Date(),
 ): Promise<void> {
-  const payload = withReplyTo(message);
+  const payload = asSent(message);
   try {
     await prisma.emailOutbox.create({
       data: {
@@ -240,7 +253,7 @@ export async function stage(
   emailType: string,
   opts: StageOptions = {},
 ): Promise<StagedEmail | null> {
-  const payload = withReplyTo(message);
+  const payload = asSent(message);
   const db = opts.tx ?? prisma;
   const write = async (): Promise<StagedEmail> => {
     const heldDomain = heldRecipientDomain(recipientsOf(payload));
@@ -349,7 +362,7 @@ export async function screenForStaging(
   emailType: string,
   db?: SuppressionReader,
 ): Promise<ScreenedEmail[]> {
-  const payloads = messages.map(withReplyTo);
+  const payloads = messages.map(asSent);
   const heldDomains = payloads.map((payload) =>
     heldRecipientDomain(recipientsOf(payload)),
   );
@@ -375,7 +388,7 @@ export async function stageScreened(
   entityRef: string,
 ): Promise<StagedEmail[]> {
   if (screened.length === 0) return [];
-  const payloads = screened.map(({ message }) => withReplyTo(message));
+  const payloads = screened.map(({ message }) => asSent(message));
   const rows = await tx.emailOutbox.createManyAndReturn({
     data: payloads.map((payload, i) =>
       stagedRowData(payload, emailType, screened[i].verdict, entityRef),
@@ -515,7 +528,7 @@ const CREDENTIAL_RETRY_MAX_WAIT_MS = 3_000;
 const CREDENTIAL_RETRY_WAIT_MS = 1_000;
 
 /** A credential send Resend may have accepted: dead-lettered, never replayed. */
-const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
+export const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
 
 // `mayHaveSent`: the call timed out, or Resend was still processing the same key.
 // `definite`: Resend answered with a refusal, so it did not accept the message.
@@ -715,6 +728,21 @@ export class EmailRowChangedError extends Error {
   }
 }
 
+/** Resend took nothing, so the row goes back to unstarted before the retry's own check: whatever ends it now, it does not read as possibly delivered. Best-effort. */
+async function clearRefusedAnchor(target: SendTarget): Promise<void> {
+  const { staged, anchor, emailType } = target;
+  if (!staged || !anchor.set) return;
+  try {
+    const { count } = await prisma.emailOutbox.updateMany({
+      where: { ...inlineRow(staged.id), firstAttemptAt: anchor.at },
+      data: { firstAttemptAt: null },
+    });
+    if (count === 1) target.anchor = { at: null, set: false };
+  } catch (error) {
+    console.error(`[email] ${emailType} anchor not cleared:`, error);
+  }
+}
+
 /** One send, then one retry for a credential email; `refused` when the recheck before it stopped it. */
 async function sendWithRetry(
   target: SendTarget,
@@ -731,6 +759,7 @@ async function sendWithRetry(
     target.stopAlert ||= await recordRefusal({ ...first, kind: first.kind });
     target.trial.until = null;
   }
+  if (first.definite) await clearRefusedAnchor(target);
   const waitMs = first.retryWaitMs ?? CREDENTIAL_RETRY_WAIT_MS;
   console.warn(`[email] ${emailType} send failed; retrying in ${waitMs} ms`);
   await sleep(waitMs);
@@ -852,6 +881,7 @@ function stopRowOutcome(
     lastError: outcome.mayHaveSent
       ? `${DELIVERY_UNCONFIRMED}: ${message}`
       : stoppedError(stop.reason, message),
+    ...clearAnchor,
   };
 }
 
@@ -1098,7 +1128,7 @@ export async function attempt(
       staged: staged !== null,
     };
   }
-  const payload = withReplyTo(message);
+  const payload = asSent(message);
   const refused = await recheckRecipient(staged, payload, emailType);
   if (refused) return refused;
   const idempotencyKey =

@@ -50,6 +50,10 @@ import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-retu
 import { isPriceFreePayment } from "@/lib/payments/funding-rail";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
+import {
+  coverWithGoodwill,
+  owedWithoutGoodwillPaise,
+} from "@/lib/payments/operations/goodwill-cost";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { reportSentryError } from "@/lib/observability/report";
 import {
@@ -490,8 +494,14 @@ async function quoteModerationRefund(
     tx,
   );
   const paid = bookingCtx.paidPayment;
-  if (!paid) return { bookingCtx, owed: null, creditReturnNeedsReview: false };
-  const quote = quoteBookingRefund({
+  if (!paid)
+    return {
+      bookingCtx,
+      owed: null,
+      creditReturnNeedsReview: false,
+      covers: null,
+    };
+  const quoteInput = {
     policy: bookingCtx.policy,
     hoursUntilNextSession: bookingCtx.hoursUntilNextSession,
     slotsTotal: bookingCtx.slotsTotal,
@@ -509,7 +519,8 @@ async function quoteModerationRefund(
       paid.amountPaise === 0 && paid.paymentIntent.startsWith("free_"),
     grossPaise: paid.amountPaise,
     refundablePaise: paid.refundablePaise,
-  });
+  };
+  const quote = quoteBookingRefund(quoteInput);
   // A credit plan with delivered sessions restores whole or not at all, so its
   // undelivered share goes to a human unless no credit is still consumed.
   const creditReturnNeedsReview =
@@ -523,7 +534,18 @@ async function quoteModerationRefund(
       owed = moderationRefundOwed(appointmentId, paid.id, quote.refundPaise);
     }
   }
-  return { bookingCtx, owed, creditReturnNeedsReview };
+  const covers = {
+    paymentId: paid.id,
+    owedPaise: owedWithoutGoodwillPaise(quoteInput, {
+      goodwillPaise: paid.goodwillPaise,
+      removedShortPaise: bookingCtx.removedShortPaise,
+    }),
+    sendsPaise: quote.refundPaise,
+    goodwillPaise: paid.goodwillPaise,
+    key: `moderation:${appointmentId}`,
+    reason: MODERATION_REASON,
+  };
+  return { bookingCtx, owed, creditReturnNeedsReview, covers };
 }
 
 /** What the cancel commit stamped, and what its caller settles after it. */
@@ -610,6 +632,8 @@ async function casCancelExclusiveEngagement(
         }
         return null;
       }
+      if (kind === "subscription" && refund?.covers)
+        await coverWithGoodwill(tx, refund.covers);
       // The refund the ban owes commits with the cancel; one another door
       // already owes is reported instead (first writer wins).
       const held = refund?.owed ? await stampOwedOrHeld(tx, refund.owed) : null;

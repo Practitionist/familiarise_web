@@ -54,14 +54,29 @@ afterAll(async () => {
   });
 });
 
+/** A random hour months back that no other suite's session overlaps, so an incident declared on it reaches one plan. */
+async function freeHour(): Promise<Date> {
+  for (;;) {
+    const hit = new Date(
+      Date.now() -
+        Math.floor((40 + Math.random() * 300) * 24) * HOUR_MS -
+        Math.floor(Math.random() * 3_000_000),
+    );
+    // The class suites hold their past sessions at 03:00 UTC.
+    if ([2, 3].includes(hit.getUTCHours())) continue;
+    const taken = await prisma.appointmentOccurrence.count({
+      where: {
+        startsAt: { lt: new Date(hit.getTime() + 2 * HOUR_MS) },
+        endsAt: { gt: new Date(hit.getTime() - HOUR_MS) },
+      },
+    });
+    if (taken === 0) return hit;
+  }
+}
+
 /** The plan with both placed sessions held and two never placed; the first session is the incident's. */
 export async function seedHalfHeldPlan(planEndsAt: Date) {
-  // A random hour months back, so no other suite's incident or session overlaps it.
-  const hit = new Date(
-    Date.now() -
-      Math.floor((40 + Math.random() * 300) * 24) * HOUR_MS -
-      Math.floor(Math.random() * 3_000_000),
-  );
+  const hit = await freeHour();
   const plan = await seedLivePlan([hit, new Date(hit.getTime() + 7 * DAY_MS)]);
   seeded.push(plan.mentorshipId);
   await prisma.mentorship.update({

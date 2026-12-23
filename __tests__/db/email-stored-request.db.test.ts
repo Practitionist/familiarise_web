@@ -25,6 +25,7 @@ import {
 } from "../../lib/email/unsubscribe";
 import { scopedRelayStore } from "./harness-email-relay";
 import { seedUser } from "./seed";
+import { jobEnvironment } from "../../lib/cron/run-outcome";
 
 const OLD_KEY = process.env.RESEND_API_KEY;
 beforeAll(() => {
@@ -84,6 +85,8 @@ async function inlineThenRelay(message: RenderedEmail, emailType: string) {
   return { id: staged.id, request };
 }
 
+const environment = { name: "environment", value: jobEnvironment() };
+
 describe("the stored request", () => {
   it("is written in the caller's transaction as JSON, and goes with it on a rollback", async () => {
     const to = `tx@${randomUUID()}.stored.test`;
@@ -97,7 +100,7 @@ describe("the stored request", () => {
     expect(await stored(staged!.id)).toEqual({
       status: "PENDING",
       headers,
-      tags,
+      tags: [...tags, environment],
     });
 
     let rolledBack: string | undefined;
@@ -126,7 +129,7 @@ describe("the stored request", () => {
 
     expect(request).toMatchObject({
       headers: message.headers,
-      tags: message.tags,
+      tags: [...message.tags, environment],
     });
   });
 
@@ -146,7 +149,11 @@ describe("the stored request", () => {
       "APPOINTMENT_REMINDER",
     );
 
-    expect(await stored(id)).toEqual({ status: "SENT", headers, tags: null });
+    expect(await stored(id)).toEqual({
+      status: "SENT",
+      headers,
+      tags: [environment],
+    });
   });
 
   it("relays a co-presenter's required notice with no headers", async () => {
@@ -162,7 +169,7 @@ describe("the stored request", () => {
     expect(await stored(id)).toEqual({
       status: "SENT",
       headers: null,
-      tags: null,
+      tags: [environment],
     });
   });
 });

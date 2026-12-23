@@ -79,6 +79,7 @@ import {
   emailPolicyRefusal,
   type EmailPolicyReader,
 } from "@/lib/email/delivery-policy";
+import { DELIVERY_UNCONFIRMED } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import {
   confirmDispatch,
@@ -778,7 +779,10 @@ async function settleWithoutSend(
     if (
       await settleEmail(prisma, row, {
         status: "DEAD_LETTER",
-        lastError: `not replayed: ${row.emailType} carried a single-use credential`,
+        // A started send that nothing settled may have been delivered.
+        lastError: row.firstAttemptAt
+          ? `${DELIVERY_UNCONFIRMED}: ${row.emailType} was started and its result never recorded`
+          : `not replayed: ${row.emailType} carried a single-use credential`,
       })
     ) {
       result.deadLettered += 1;

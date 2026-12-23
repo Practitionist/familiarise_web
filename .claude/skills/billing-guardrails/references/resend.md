@@ -16,6 +16,7 @@ The repo assumes the Free plan until launch (`docs/notifications/05-pre-producti
 - Failed sends are retried by the `drain-email-outbox` ticker target every 15 minutes with 20 rows per run, paced for the provider; `EmailOutbox`, `EmailBatchOutbox` and `EmailSuppression` carry idempotency and suppression.
 - The ingest-canary and Sentry-quota alerts also send through Resend, so a capped Resend silences the alarm that reports a Sentry outage. The alert fails open.
 - The `large-action-digest` job sends at most one email per active ADMIN a day, and none on a day with no large money action; its `EmailOutbox` row per admin and day keeps a re-run from sending again.
+- An organisation's member import sends one invitation email per person from the same account quota. Each organisation sends at most 30 invitation emails in any rolling 24 hours (`ORG_INVITATION_DAILY_EMAILS`, `lib/enterprise/invitation-email.ts`, a code constant); the rest are issued and wait as Not sent in its Invitations panel. On Free two organisations' imports can still spend most of the day's 100, so Resend moves to Pro before any organisation imports members at scale.
 
 ## 4. Guardrails to set
 
