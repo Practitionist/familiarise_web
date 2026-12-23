@@ -188,9 +188,9 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 
 | Area                          | Files                                                                                                                                                                     |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Availability writes           | `app/api/user/experts/[id]/route.ts` (the page's whole-schedule save), `utils/onboarding-server.ts`, `app/api/scheduling/availability/weekly/zone/route.ts`           |
+| Availability writes           | `app/api/user/experts/[id]/route.ts` (the page's whole-schedule save), `utils/onboarding-server.ts`, `app/api/scheduling/availability/weekly/zone/route.ts`               |
 | Availability row reads        | `app/api/scheduling/availability/weekly/route.ts`, `weekly/[id]/route.ts`, `custom/[id]/route.ts` (GET only)                                                              |
-| Public availability           | `app/api/scheduling/availability-with-allocation/[expertId]/route.ts` (the only public grid since the bespoke `availability/[expertId]` route was deleted)        |
+| Public availability           | `app/api/scheduling/availability-with-allocation/[expertId]/route.ts` (the only public grid since the bespoke `availability/[expertId]` route was deleted)                |
 | Checkout                      | `lib/payments/checkout/`, `schemas/checkout.ts`                                                                                                                           |
 | Status transitions (CAS)      | `lib/booking/transitions.ts`                                                                                                                                              |
 | Availability union check      | `utils/scheduling-engine/availabilityCoverage.ts`                                                                                                                         |
@@ -205,7 +205,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 | Frontend hooks                | `hooks/scheduling/useScheduling.ts`, `hooks/scheduling/useCalendarData.ts`                                                                                                |
 | Frontend selection/validation | `lib/scheduling/intervalSelectionValidation.ts`, `lib/scheduling/allocationAlgorithms.ts` (manual/requested pre-submission only), `lib/scheduling/availabilityPolling.ts` |
 | Stream cleanup                | `actions/stream/chat/event-channel.action.ts`                                                                                                                             |
-| Appointments page             | `app/dashboard/expert/[expertId]/(features)/appointments/page.tsx`                                                                                                |
-| Onboarding                    | `app/form/onboarding/components/ExpertAvailabilityStep.tsx`                                                                                                           |
+| Appointments page             | `app/dashboard/expert/[expertId]/(features)/appointments/page.tsx`                                                                                                        |
+| Onboarding                    | `app/form/onboarding/components/ExpertAvailabilityStep.tsx`                                                                                                               |
 
 See `docs/booking/README.md` for the full source map and `docs/booking/00-architecture-decisions.md` / `docs/booking/05-troubleshooting-and-changelog.md` for the history behind these rules.

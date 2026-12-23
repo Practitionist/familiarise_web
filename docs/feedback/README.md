@@ -15,7 +15,7 @@ The table below lists the files the feedback rail is built from.
 | File                                                      | Purpose                                                                                                                       |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `app/api/appointments/[appointmentId]/feedback/route.ts`  | `GET` the caller's ratings for an appointment or its whole booking, `POST` one rating for one call                            |
-| `app/api/organizations/[orgId]/feedback-summary/route.ts` | The organisation's aggregate, per expert, floored and suppressed                                                          |
+| `app/api/organizations/[orgId]/feedback-summary/route.ts` | The organisation's aggregate, per expert, floored and suppressed                                                              |
 | `lib/enterprise/quality-thresholds.ts`                    | `ORG_QUALITY_MIN_RESPONDENTS`, `ORG_QUALITY_MIN_RESPONDENTS_FOR_COMMENTS`, `applyCohortSuppression`, `suppressNarrowerWindow` |
 | `lib/data/appointment-detail.ts`                          | `appointmentRaterRole`, which side of the session a user is on                                                                |
 | `lib/reviews.ts`                                          | `heldOccurrence`, the shared "did this session happen, and were you there" predicate                                          |

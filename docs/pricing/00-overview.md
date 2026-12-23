@@ -106,7 +106,7 @@ When an expert sells under a hosting organisation, the split is set by the organ
 | Welcome discount and credit cap           | `lib/referrals/attribution.ts`, `lib/referrals/promo-math.ts`                                                                                                          |
 | Fee schedule, waiver, attribution         | `lib/payments/pricing/platform-fee.ts`, `ExpertCustomerRelationship`                                                                                                   |
 | Host-organisation rate card               | `lib/api/organizations/rate-card.ts`                                                                                                                                   |
-| Price floors and suggested defaults       | `lib/payments/pricing/price-bounds.ts`, called by the consultation and mentorship plan routes under `app/api/plans/`                                                 |
+| Price floors and suggested defaults       | `lib/payments/pricing/price-bounds.ts`, called by the consultation and mentorship plan routes under `app/api/plans/`                                                   |
 | The checkout page for all four plan types | `PlanCheckoutShell` and the per-type adapters in `app/checkout/plans/` (`adapters/`, `components/`), with `DiscountCodeField` for the code input and its inline errors |
 | Buyer payment detail (discount amounts)   | `paymentDiscountBreakdown()` in `lib/appointments/payment-display.ts`                                                                                                  |
 

@@ -74,11 +74,7 @@ const plan = await prisma.consultationPlan.findUnique({
 });
 if (!plan) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-const isOwner = checkOwnership(
-  auth.session,
-  plan.expertProfileId,
-  "expert",
-);
+const isOwner = checkOwnership(auth.session, plan.expertProfileId, "expert");
 if (!isOwner && !isPrivileged(auth.session.user.role)) {
   return forbiddenResponse();
 }

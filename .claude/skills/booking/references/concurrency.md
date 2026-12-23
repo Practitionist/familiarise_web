@@ -32,17 +32,17 @@ Every distributed lock key in this subsystem is minted in
 `utils/appointmentlock.ts` and nowhere else, because two names for one atom is
 no lock at all.
 
-| Atom                                     | Key shape                                            | Minted by                                 |
-| ---------------------------------------- | ---------------------------------------------------- | ----------------------------------------- |
-| 30 minutes of one expert's calendar  | `slot-booking:<expertProfileId>:<atomStartISO>`  | `tryLockSlotBatch` / `lockSlotBatch`      |
-| One learner's booking activity         | `consultee-booking:<learnerUserId>`                | `lockLearnerBooking`                    |
-| One sellable event or plan               | `event-checkout:<appointmentType>:<eventOrPlanId>`   | `lockEventCheckout`                       |
-| One expert's allocation pool         | `auto-allocate:<expertProfileId>`                | `lockAutoAllocate`                        |
-| One expert's requests and plan sales | `request-cap:<expertProfileId>`                  | `lockRequestCap`, `lockExpertPlanSales`   |
-| One consultation approval                | `consultation-approval:<consultationId>`             | `lockConsultationApproval`                |
-| One mentorship approval                | `subscription-approval:<mentorshipId>`             | `lockMentorshipApproval`                |
-| One pay-link mint                        | `approval-payment-mint:<kind>:<id>`, kind lowercased | `lockApprovalPaymentMint`                 |
-| One appointment's lifecycle              | `appointment-lock:<appointmentId>`                   | `lockAppointment` / `withAppointmentLock` |
+| Atom                                 | Key shape                                            | Minted by                                 |
+| ------------------------------------ | ---------------------------------------------------- | ----------------------------------------- |
+| 30 minutes of one expert's calendar  | `slot-booking:<expertProfileId>:<atomStartISO>`      | `tryLockSlotBatch` / `lockSlotBatch`      |
+| One learner's booking activity       | `consultee-booking:<learnerUserId>`                  | `lockLearnerBooking`                      |
+| One sellable event or plan           | `event-checkout:<appointmentType>:<eventOrPlanId>`   | `lockEventCheckout`                       |
+| One expert's allocation pool         | `auto-allocate:<expertProfileId>`                    | `lockAutoAllocate`                        |
+| One expert's requests and plan sales | `request-cap:<expertProfileId>`                      | `lockRequestCap`, `lockExpertPlanSales`   |
+| One consultation approval            | `consultation-approval:<consultationId>`             | `lockConsultationApproval`                |
+| One mentorship approval              | `subscription-approval:<mentorshipId>`               | `lockMentorshipApproval`                  |
+| One pay-link mint                    | `approval-payment-mint:<kind>:<id>`, kind lowercased | `lockApprovalPaymentMint`                 |
+| One appointment's lifecycle          | `appointment-lock:<appointmentId>`                   | `lockAppointment` / `withAppointmentLock` |
 
 Every path acquires in one global order, coarse to fine, so the families form
 a total order that cannot cycle. The locks are Redis try-locks with bounded

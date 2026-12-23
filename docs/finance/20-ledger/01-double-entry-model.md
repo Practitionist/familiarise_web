@@ -21,7 +21,7 @@ Every movement of money on the platform is recorded as one balanced transaction 
 
 | Thing               | Role                                                                                                                                             |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `LedgerAccount`     | A bucket, scoped to the platform, an organisation or an expert. Its id is its scope: `<kind>\|<org or _>\|<expertProfileId or _>\|INR`.       |
+| `LedgerAccount`     | A bucket, scoped to the platform, an organisation or an expert. Its id is its scope: `<kind>\|<org or _>\|<expertProfileId or _>\|INR`.          |
 | `LedgerTransaction` | One balanced event. `idempotencyKey` is unique and names the flow (`booking:<paymentId>`), and `kind` is the typed `LedgerTransactionKind` enum. |
 | `LedgerEntry`       | One line: an account, a direction and a positive amount. `LedgerEntry.transactionId` is `onDelete: Restrict`.                                    |
 

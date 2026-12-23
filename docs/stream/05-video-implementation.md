@@ -57,12 +57,12 @@ $$\text{Active Session Envelope} = [\,\text{startsAt} - 15\text{m},\; \text{room
 
 The room end is `AppointmentOccurrence.endsAt + Meeting.extendedSeconds` (`resolveRoomEndsAt` in `lib/meetings/duration-cap.ts`). The booked `endsAt` itself is never moved by an extension.
 
-| Parameter                                  | Constant / Source                                        | Value                         | Behavioral Rule                                                                                                        |
-| ------------------------------------------ | -------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Parameter                                  | Constant / Source                                  | Value                         | Behavioral Rule                                                                                                        |
+| ------------------------------------------ | -------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | **Early Join Window (`T - 15m`)**          | `LEARNER_JOIN_WINDOW_MS` / `EXPERT_JOIN_WINDOW_MS` | `900_000 ms` (15m)            | symmetric for both hosts and participants; prior requests receive HTTP `403` (`code: "TOO_EARLY"`).                    |
-| **Room End (`roomEndsAt`)**                | `endsAt + Meeting.extendedSeconds`                       | Booked end or `+15m`          | `extendedSeconds` grows by 900 when a host triggers `POST /api/meetings/[meetingId]/extend`; `endsAt` does not move.   |
-| **Rejoin & Overrun Grace (`T + 30m`)**     | `REJOIN_GRACE_MS` / `CALL_DURATION_GRACE_MS`             | `1_800_000 ms` (30m)          | Keeps dashboard `Join` buttons active, permits WebRTC reconnection after Wi-Fi drops, and bounds host room reopens.    |
-| **SFU Hard Wall (`max_duration_seconds`)** | `resolveRoomCapSeconds`                                  | `clamp(room + 45m, 45m, 12h)` | Enforced server-side by Stream SFU (`75m` for a 30m `TRIAL`, `105m` for a 60m `CONSULTATION`, `+900s` on host extend). |
+| **Room End (`roomEndsAt`)**                | `endsAt + Meeting.extendedSeconds`                 | Booked end or `+15m`          | `extendedSeconds` grows by 900 when a host triggers `POST /api/meetings/[meetingId]/extend`; `endsAt` does not move.   |
+| **Rejoin & Overrun Grace (`T + 30m`)**     | `REJOIN_GRACE_MS` / `CALL_DURATION_GRACE_MS`       | `1_800_000 ms` (30m)          | Keeps dashboard `Join` buttons active, permits WebRTC reconnection after Wi-Fi drops, and bounds host room reopens.    |
+| **SFU Hard Wall (`max_duration_seconds`)** | `resolveRoomCapSeconds`                            | `clamp(room + 45m, 45m, 12h)` | Enforced server-side by Stream SFU (`75m` for a 30m `TRIAL`, `105m` for a 60m `CONSULTATION`, `+900s` on host extend). |
 
 The same room end is used by the join gate and the `canReopen` window (`meetingPolicyRefusal`, `resolveMeetingAccess` in `lib/meetings/access.ts`), the reopen route, the outcome sweep's live-overrun deferral, and the orphan reconciler. The booked end remains the reference for the outcome classifier, reminders, money, and recording retention. The dashboard and calendar join buttons keep the booked end because their 30-minute grace already covers a 15-minute extension.
 

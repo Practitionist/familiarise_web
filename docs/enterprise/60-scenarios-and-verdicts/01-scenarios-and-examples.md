@@ -457,7 +457,7 @@ Four seeded organizations cover every major org shape; use this map as a quick c
 | `wipro`                     | SPONSOR    | INVOICE | LICENSED_SEAT (200 seats, 12/cycle) | PO ₹50,00,000; seat ₹25,000/yr    |
 | `iit-madras`                | HYBRID     | WALLET  | CREDIT_POOL (10,000/mo)             | wallet ₹14,70,000 (3×₹5L − 6×₹5K) |
 | `learnpro-academy`          | HOST       | —       | —                                   | 10/10/80 rate card                |
-| `arjun-anderson-coaching-…` | HOST       | —       | —                                   | solo expert, dynamic slug     |
+| `arjun-anderson-coaching-…` | HOST       | —       | —                                   | solo expert, dynamic slug         |
 
 Sign in as the non-operator seed users (`SEED_PASSWORD`, default: the seed default in `prisma/seedFiles/1a-create-users.ts`; ADMIN and STAFF use `SEED_OPERATOR_PASSWORD`) to walk these live — see [design-partner-customer-set](03-design-partner-customer-set.md).
 

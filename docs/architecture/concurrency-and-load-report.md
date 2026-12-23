@@ -97,7 +97,7 @@ These rate-limit rules run at the Netlify edge before the request reaches the Ne
 
 | Endpoint                                     | Limit        | Window   | Key     |
 | -------------------------------------------- | ------------ | -------- | ------- |
-| `GET /api/user/experts`                  | 60 requests  | 1 minute | IP      |
+| `GET /api/user/experts`                      | 60 requests  | 1 minute | IP      |
 | `GET /api/trials/check-eligibility`          | 100 requests | 1 hour   | IP      |
 | `POST /api/newsletter/subscribe`             | 30 requests  | 1 hour   | IP      |
 | `GET /api/scheduling/availability/*`         | 60 requests  | 1 minute | IP      |

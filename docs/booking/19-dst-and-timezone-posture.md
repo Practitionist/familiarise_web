@@ -13,7 +13,7 @@ projects from them alone:
 | Column                                  | Meaning                                                                                |
 | --------------------------------------- | -------------------------------------------------------------------------------------- |
 | `timezone`                              | The IANA zone the hours are kept in, for example `America/New_York`.                   |
-| `localStartDay`                         | The expert's local weekday the window starts on.                                   |
+| `localStartDay`                         | The expert's local weekday the window starts on.                                       |
 | `localStartMinutes` / `localEndMinutes` | Minutes after local midnight (0–1439).                                                 |
 | `localEndDay`                           | The local weekday the window ends on; differs from the start day for an overnight row. |
 

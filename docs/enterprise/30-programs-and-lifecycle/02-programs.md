@@ -61,7 +61,7 @@ The cap on a `LicensedSeatConfig` is denominated in engagements, where one engag
 | 4-hour CONSULTATION  | 1 (price cap polices the duration) | checkout        |
 | WEBINAR (any length) | 1                                  | checkout        |
 | 8-week CLASS         | 8 (one per class day enrolment)    | checkout        |
-| 12-call MENTORSHIP   | 1 per expert allocation (lazy) | slot allocation |
+| 12-call MENTORSHIP   | 1 per expert allocation (lazy)     | slot allocation |
 
 The term **engagement** was picked to avoid collision with BetterAuth
 `Session` and Stream's `Meeting` (which is a video-call record,

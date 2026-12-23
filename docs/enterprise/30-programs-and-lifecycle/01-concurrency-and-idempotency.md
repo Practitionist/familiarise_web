@@ -111,15 +111,15 @@ The governing rule is that every side-effect entry point derives its idempotency
 
 Every cash event posts through `postLedgerTxn`, which is idempotent on a structured, unique key. A repeat call is a no-op that returns `{ created: false }`; a racing duplicate hits the `@unique` `P2002`, aborts its transaction, and the retry lands on the fast path (see [ledger & postings §2](../../finance/20-ledger/04-postings.md)). The keys each money flow derives are listed below.
 
-| Flow              | Key                              |
-| ----------------- | -------------------------------- |
-| top-up            | `topup:<providerOrderId>`        |
-| booking           | `booking:<paymentId>`            |
-| invoice paid      | `invoicepaid:<invoiceId>`        |
-| top-up refund     | `topup-refund:<gatewayRefundId>` |
-| booking refund    | `refund:<refundId>`              |
-| expert payout | `payout:<payoutId>`              |
-| host-org payout   | `orgpayout:<payoutId>`           |
+| Flow            | Key                              |
+| --------------- | -------------------------------- |
+| top-up          | `topup:<providerOrderId>`        |
+| booking         | `booking:<paymentId>`            |
+| invoice paid    | `invoicepaid:<invoiceId>`        |
+| top-up refund   | `topup-refund:<gatewayRefundId>` |
+| booking refund  | `refund:<refundId>`              |
+| expert payout   | `payout:<payoutId>`              |
+| host-org payout | `orgpayout:<payoutId>`           |
 
 ## Webhooks
 

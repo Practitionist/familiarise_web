@@ -360,9 +360,7 @@ Handle missing endpoints gracefully:
 ```typescript
 // Messages API might not exist yet
 queryFn: async () => {
-  const response = await fetch(
-    `/api/dashboard/learner/${learnerId}/messages`,
-  );
+  const response = await fetch(`/api/dashboard/learner/${learnerId}/messages`);
   if (!response.ok) {
     if (response.status === 404) return []; // Fallback for missing API
     throw new Error(`Messages fetch failed: ${response.statusText}`);

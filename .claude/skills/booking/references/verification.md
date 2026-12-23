@@ -319,7 +319,7 @@ invariant (no two time-holding rows overlap per host profile or per buyer):
 | Suite                                    | What it pins                                                          |
 | ---------------------------------------- | --------------------------------------------------------------------- |
 | `allocator-races.db.test.ts`             | The allocator against checkout, webinar publish and itself            |
-| `subscription-period-races.db.test.ts`   | Mentorship-period allocation against concurrent buyer checkouts     |
+| `subscription-period-races.db.test.ts`   | Mentorship-period allocation against concurrent buyer checkouts       |
 | `host-time-races.db.test.ts`             | Host-time writers against the allocator and the request door          |
 | `makeup-vs-holds.db.test.ts`             | A class make-up against every hold kind                               |
 | `event-retime.db.test.ts`                | Webinar re-time, attendee clashes and the free leave                  |

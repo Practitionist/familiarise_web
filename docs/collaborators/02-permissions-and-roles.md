@@ -91,7 +91,7 @@ A collaborator who loses the standing above after joining is taken off every tea
 | A permanent ban                                             | `lib/moderation/side-effects.ts` (`USER_BANNED`)             | The staff member     |
 | A profile un-verified by moderation                         | `lib/moderation/side-effects.ts` (`PROFILE_UNVERIFIED`)      | The staff member     |
 | Erasure, admin-processed or self-service                    | `lib/compliance/erasure/scrub-user.ts`                       | null                 |
-| The expert deactivates or deletes their own profile         | `app/api/user/experts/[id]/route.ts`                     | The expert           |
+| The expert deactivates or deletes their own profile         | `app/api/user/experts/[id]/route.ts`                         | The expert           |
 | Removal from an organisation, for that organisation's plans | `endOrgCollaborations` in `lib/enterprise/member-removal.ts` | Whoever removed them |
 
 A suspension with an end date is not on the list. The account cannot sign in while it runs and keeps its place on every team, so the terms it agreed survive a sanction that expires.

@@ -45,12 +45,12 @@ Off production, use a QA operator (`qa-admin-2@qa.familiarise.invalid` as ADMIN,
 
 Seeded org shapes (`prisma/seedFiles/14a-create-organizations.ts`):
 
-| Org             | Shape           | Funding                         | Use for                            |
-| --------------- | --------------- | ------------------------------- | ---------------------------------- |
-| Wipro           | pure SPONSOR    | INVOICE (LICENSED_SEAT program) | invoice-funded booking tests       |
-| LearnPro Agency | pure HOST       | WALLET (CREDIT_POOL program)    | **org-wallet refund tests (#835)** |
-| IIT Madras      | HYBRID          | WALLET + payout account         | 3-way split, clawback tests        |
-| Rahul           | solo expert | —                               | plain B2C control group            |
+| Org             | Shape        | Funding                         | Use for                            |
+| --------------- | ------------ | ------------------------------- | ---------------------------------- |
+| Wipro           | pure SPONSOR | INVOICE (LICENSED_SEAT program) | invoice-funded booking tests       |
+| LearnPro Agency | pure HOST    | WALLET (CREDIT_POOL program)    | **org-wallet refund tests (#835)** |
+| IIT Madras      | HYBRID       | WALLET + payout account         | 3-way split, clawback tests        |
+| Rahul           | solo expert  | —                               | plain B2C control group            |
 
 Find concrete emails per role:
 
@@ -140,7 +140,7 @@ scripts:process-payouts` locally with RazorpayX test creds).
 | 1   | Run with ≥1 APPROVED payout                          | GH outputs `processed/succeeded/failed/success`; payout PROCESSING with `providerPayoutId`; **TDS fields** (`tdsAmountPaise`, `netAmountPaise`, `tdsRateAppliedBps`, `tdsFinancialYear`) populated (0 below ₹50K cumulative unless `TDS_ENGINE=194O`)                                                                                                      |
 | 2   | Two concurrent runs (dispatch twice fast)            | each payout disbursed ONCE — loser's CAS claim skips (`skipped`, not failed); gateway sees one `X-Payout-Idempotency: payout_<id>`                                                                                                                                                                                                                         |
 | 3   | Redis down / lock held with APPROVED payouts waiting | run exits **1** with `::error::` (silent-skip guard) — never a green no-op                                                                                                                                                                                                                                                                                 |
-| 4   | Org payouts PENDING                                  | advanced→PROCESSING only when `ENABLE_LIVE_PAYOUTS=true`; errors reported but don't block expert disbursement                                                                                                                                                                                                                                          |
+| 4   | Org payouts PENDING                                  | advanced→PROCESSING only when `ENABLE_LIVE_PAYOUTS=true`; errors reported but don't block expert disbursement                                                                                                                                                                                                                                              |
 | 5   | Env regression                                       | Razorpay API calls must succeed with `RAZORPAYX_KEY_SECRET` or `RAZORPAY_SECRET` resolved — the payouts client reads `RAZORPAYX_KEY_SECRET`, falling back to `RAZORPAY_SECRET`, and the job-level credential gate alone passing is NOT sufficient (handle-stuck/reconcile jobs gate on `RAZORPAY_SECRET`, which can pass while the client secret is empty) |
 
 ### 2.4 Regression — checkout & webhooks (unchanged behavior to re-verify)

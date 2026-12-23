@@ -35,13 +35,13 @@ Key characteristics:
 | ------------------------- | ------------------ | -------- | --------------------------------------------------------------------------- |
 | `id`                      | `String` (cuid)    | auto     | Primary key                                                                 |
 | `status`                  | `TrialStatus`      | none     | Written at request: `SCHEDULED` (free) or `AWAITING_PAYMENT` (paid)         |
-| `notes`                   | `String?` (Text)   | null     | Learner's questions or goals for the trial                                |
+| `notes`                   | `String?` (Text)   | null     | Learner's questions or goals for the trial                                  |
 | `learnerProfileId`        | `String`           | required | FK to LearnerProfile                                                        |
-| `expertProfileId`         | `String`           | required | FK to ExpertProfile                                                     |
-| `mentorshipPlanId`        | `String`           | required | FK to MentorshipPlan (must have trial enabled)                            |
+| `expertProfileId`         | `String`           | required | FK to ExpertProfile                                                         |
+| `mentorshipPlanId`        | `String`           | required | FK to MentorshipPlan (must have trial enabled)                              |
 | `agreedPricePaise`        | `BigInt?`          | null     | Trial price agreed at request; null reads the plan (rows before the column) |
 | `appointmentId`           | `String?` (unique) | null     | FK to Appointment, created with the trial and its picked session at request |
-| `convertedToMentorshipId` | `String?` (unique) | null     | FK to Mentorship (set when CONVERTED)                                     |
+| `convertedToMentorshipId` | `String?` (unique) | null     | FK to Mentorship (set when CONVERTED)                                       |
 | `requestedAt`             | `DateTime`         | `now()`  | When the trial was requested                                                |
 | `completedAt`             | `DateTime?`        | null     | When the session was completed                                              |
 | `createdAt`               | `DateTime`         | `now()`  | Record creation timestamp                                                   |
@@ -53,7 +53,7 @@ Key characteristics:
 | ------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------- |
 | `trial_one_blocking_per_pair_key` (sidecar, `prisma/sql/check-constraints.sql`) | Partial unique | At most one `AWAITING_PAYMENT`, `SCHEDULED`, `COMPLETED` or `CONVERTED` trial per pair |
 | `appointmentId @unique`                                                         | Unique         | One-to-one relationship with Appointment                                               |
-| `convertedToMentorshipId @unique`                                               | Unique         | One-to-one relationship with Mentorship                                              |
+| `convertedToMentorshipId @unique`                                               | Unique         | One-to-one relationship with Mentorship                                                |
 
 The index's status list is `TRIAL_REQUEST_BLOCKING_STATUSES` in `lib/trials/eligibility.ts`, and the two must stay equal. Only `CANCELLED` frees the pair, and it is terminal, so a row enters the blocking set only at insert; no transition can make the index refuse a status change. `__tests__/db/booking/trial-history.db.test.ts` runs every status against the index.
 
@@ -66,7 +66,7 @@ Learner X requests a paid trial with expert Y and never pays; the expire-unpaid-
 | Index                                 | Purpose                                     |
 | ------------------------------------- | ------------------------------------------- |
 | `[learnerProfileId, expertProfileId]` | Read a pair's trials (eligibility, history) |
-| `expertProfileId`                     | Filter trials by expert                 |
+| `expertProfileId`                     | Filter trials by expert                     |
 | `mentorshipPlanId`                    | Filter trials by plan                       |
 
 ### TrialStatus Enum
@@ -76,7 +76,7 @@ Learner X requests a paid trial with expert Y and never pays; the expire-unpaid-
 | `AWAITING_PAYMENT` | A paid trial holding its picked time until the capture confirms it |
 | `SCHEDULED`        | Time confirmed (free at request, paid at capture)                  |
 | `COMPLETED`        | Trial session finished                                             |
-| `CONVERTED`        | Learner subscribed after trial                                   |
+| `CONVERTED`        | Learner subscribed after trial                                     |
 | `CANCELLED`        | Cancelled by either party, or lapsed unpaid                        |
 
 ---
@@ -252,9 +252,9 @@ A free trial is booked for Friday 10:00. On Monday the learner moves it to Satur
 | -------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | **Payment**          | Per plan's `trialPricePaise` (0 = free, the default); a priced trial holds its time until captured | Required (via checkout)                   |
 | **Duration**         | Fixed per plan (`trialDurationMinutes`, 30 or 60 min, default 30)                                  | Variable (`durationInHours`, 0.5-4h)      |
-| **Locks**            | Learner lock + shared `slot-booking:` atoms (`lockTrialPick`)                                    | Learner lock + shared atoms             |
+| **Locks**            | Learner lock + shared `slot-booking:` atoms (`lockTrialPick`)                                      | Learner lock + shared atoms               |
 | **Uniqueness**       | At most one live or delivered trial per pair; ended trials stay as history                         | Multiple allowed                          |
-| **Conversion**       | Leads to Mentorship (`convertedToMentorshipId`)                                                  | Standalone                                |
+| **Conversion**       | Leads to Mentorship (`convertedToMentorshipId`)                                                    | Standalone                                |
 | **Status field**     | `status` (TrialStatus enum)                                                                        | `status` (AppointmentStatus enum)         |
 | **Appointment type** | `TRIAL`                                                                                            | `CONSULTATION`                            |
 | **Booking flow**     | The learner picks; free confirms at once, paid at capture                                          | Direct checkout or request-based          |
@@ -326,14 +326,14 @@ Trial events trigger Novu workflows defined in `lib/novu/workflows.ts`. All tria
 
 **Payload type** (`TrialPayload`):
 
-| Field            | Type      | Description                     |
-| ---------------- | --------- | ------------------------------- |
-| `expertName` | `string`  | Expert display name         |
-| `learnerName`  | `string`  | Learner display name          |
-| `planTitle`      | `string`  | Mentorship plan title         |
-| `dateTime`       | `string?` | Scheduled time (ISO format)     |
-| `status`         | `string`  | Current trial status            |
-| `dashboardUrl`   | `string`  | Link to relevant dashboard page |
+| Field          | Type      | Description                     |
+| -------------- | --------- | ------------------------------- |
+| `expertName`   | `string`  | Expert display name             |
+| `learnerName`  | `string`  | Learner display name            |
+| `planTitle`    | `string`  | Mentorship plan title           |
+| `dateTime`     | `string?` | Scheduled time (ISO format)     |
+| `status`       | `string`  | Current trial status            |
+| `dashboardUrl` | `string`  | Link to relevant dashboard page |
 
 A paid trial's confirmation reaches both parties through the capture's booked emails. A trial reschedule uses the shared `appointment-rescheduled` family. Its bell is staged on the move's transaction through the outbox and goes only to the party who did not make the move (`stageTrialMovedBells` in `lib/booking/trial-reschedule.ts`), and its notices name the trial's parties through `rescheduleParties` (`lib/booking/reschedule-outcome-notice.ts`). A paid trial whose payment is captured after its held session started is cancelled by the capture, and both parties get the existing `trial-session-cancelled` notice, staged with the release and sent after commit (`stageTrialPaidAfterStartNotice` in `lib/payments/webhooks/handlers.ts`).
 
@@ -353,7 +353,7 @@ Users can disable trial notifications via `NotificationPreference.trialNotificat
 | `GET`    | `/api/trials/[trialId]/cancel/preview`      | Yes (session)               | Refund quote for cancelling the trial now, for the caller's side                                                                              |
 | `POST`   | `/api/appointments/[id]/reschedule`         | Yes (session, party)        | Move the trial once per side to a named window (see "Rescheduling a trial")                                                                   |
 | `POST`   | `/api/appointments/[id]/reschedule/respond` | Yes (session, counterparty) | Accept or decline the other side's proposed trial time                                                                                        |
-| `GET`    | `/api/trials/check-eligibility`             | Yes (session)               | Check if learner can request a trial                                                                                                        |
+| `GET`    | `/api/trials/check-eligibility`             | Yes (session)               | Check if learner can request a trial                                                                                                          |
 | `GET`    | `/api/trials/stats`                         | Yes (session + ownership)   | Trial session statistics (own profile only)                                                                                                   |
 
 **Note**: `/api/trials/stats` was previously in `PUBLIC_API_PREFIXES` (no auth required). It now requires authentication and enforces an ownership check -- users can only view stats for their own expert profile.

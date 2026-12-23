@@ -33,10 +33,10 @@ latency. "Wall" is the median of five runs after the connection was warm.
 
 | Phase                                            | Statements | Wall (median) | Notes                                                         |
 | ------------------------------------------------ | ---------- | ------------- | ------------------------------------------------------------- |
-| Org-admin membership gate (detail path only)     | 1          | 33 ms         | Skipped on the public path and for the owning expert.     |
+| Org-admin membership gate (detail path only)     | 1          | 33 ms         | Skipped on the public path and for the owning expert.         |
 | Profile + weekly + custom availability read      | 3          | 59 ms         | Prisma splits the two relations into their own statements.    |
-| Occupancy, public path (`appointment.findMany`)  | 5          | 80 ms         | The grid a learner or a trial browser sees.                 |
-| Occupancy, detail path (tooltips + participants) | 15         | 145 ms        | The expert Allocate-Slots calendar.                       |
+| Occupancy, public path (`appointment.findMany`)  | 5          | 80 ms         | The grid a learner or a trial browser sees.                   |
+| Occupancy, detail path (tooltips + participants) | 15         | 145 ms        | The expert Allocate-Slots calendar.                           |
 | **Total, public poll**                           | **8**      | **~140 ms**   | Anonymous browsing; no session read at all.                   |
 | **Total, detail poll**                           | **18**     | **~205 ms**   | Plus the membership gate when an org admin is allocating.     |
 | New change-marker read (this PR)                 | 1          | 32 ms         | One statement, and 32 ms is essentially the round-trip floor. |

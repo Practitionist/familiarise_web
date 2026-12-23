@@ -6,13 +6,13 @@
 
 The table below maps the words people use to the canonical names in [the glossary](../enterprise/00-foundations/06-scheduling-glossary.md); the feedback row hangs off the third line. For every booking shape and organisation relationship multiplied out, see [grid F](../support/09-org-scopes-and-visibility.md#support-beside-feedback-and-reviews).
 
-| What people say           | Canonical name         | Model                                    | What it is                                                                                  |
-| ------------------------- | ---------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------- |
-| "slot" on the calendar    | availability window    | `AvailabilityWindowWeekly` / `...Custom` | The hours an expert offers; never booked directly and never rated                        |
-| "slot" in the picker      | bookable interval      | transient `AvailabilityInterval`         | A computed cut of availability that exists only until checkout                              |
-| "the session", "the call" | appointment occurrence | `AppointmentOccurrence`                  | One held call row with `startsAt`, `endsAt`, `ordinal` and `completionStatus`               |
+| What people say           | Canonical name         | Model                                    | What it is                                                                                |
+| ------------------------- | ---------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| "slot" on the calendar    | availability window    | `AvailabilityWindowWeekly` / `...Custom` | The hours an expert offers; never booked directly and never rated                         |
+| "slot" in the picker      | bookable interval      | transient `AvailabilityInterval`         | A computed cut of availability that exists only until checkout                            |
+| "the session", "the call" | appointment occurrence | `AppointmentOccurrence`                  | One held call row with `startsAt`, `endsAt`, `ordinal` and `completionStatus`             |
 | "the booking"             | appointment            | `Appointment`                            | The purchase wrapper around exactly one consultation, mentorship, webinar, class or trial |
-| "the video call"          | meeting                | `Meeting`                                | The Stream record for one appointment occurrence, created lazily at Start Call              |
+| "the video call"          | meeting                | `Meeting`                                | The Stream record for one appointment occurrence, created lazily at Start Call            |
 
 A rating is about a conversation, so `AppointmentFeedback.appointmentOccurrenceId` points straight at the occurrence being rated — there is no run-anchor grouping to resolve any more, because the reset deleted the thirty-minute atom rows an occurrence used to be assembled from. The column is nullable: `NULL` means the rating is about the whole appointment rather than one call, which is the shape a mentorship or class purchase needs when nobody rates each individual meeting separately. Both levels are enforced by one `NULLS NOT DISTINCT` sidecar unique, `appointment_feedback_level_key`, on `(appointmentId, appointmentOccurrenceId, userId)` — it treats two `NULL` occurrence ids for the same appointment and user as the same row, which is exactly the "one whole-appointment rating per person" rule, and treats two different occurrence ids as different rows, which is the "one rating per call per person" rule.
 

@@ -68,7 +68,7 @@ Custom pricing. Includes:
 | Limiter                                           | Endpoint                                                         | Window   | Key       | Layer      |
 | ------------------------------------------------- | ---------------------------------------------------------------- | -------- | --------- | ---------- |
 | BetterAuth `rateLimit` (`lib/auth/rate-limit.ts`) | `/api/auth/*` (e.g. `/sign-in/email` 30/15 min, default 100/min) | per path | IP + path | BetterAuth |
-| `searchLimiter`                                   | GET `/api/user/experts`                                      | 60/min   | IP        | Edge       |
+| `searchLimiter`                                   | GET `/api/user/experts`                                          | 60/min   | IP        | Edge       |
 | `eligibilityLimiter`                              | GET `/api/trials/check-eligibility`                              | 20/min   | IP        | Edge       |
 | `newsletterLimiter`                               | POST `/api/newsletter`                                           | 3/hr     | IP        | Edge       |
 | `availabilityLimiter`                             | GET `/api/scheduling/availability/[id]`                          | 30/min   | IP        | Edge       |
@@ -82,10 +82,10 @@ Custom pricing. Includes:
 
 ### Commands Per User Per Month (blended average: ~55–60 cmds/MAU)
 
-| User type                                  | Key actions                                                                      | Commands/month |
-| ------------------------------------------ | -------------------------------------------------------------------------------- | -------------- |
-| Active learner (7 visits, 1–2 bookings)  | Browse (42) + availability (28) + login (2) + booking lock (5) + maintenance (2) | ~80 cmds       |
-| Active expert (4–5 visits, no booking) | Browse (16) + logins (8) + maintenance (2)                                       | ~26 cmds       |
+| User type                               | Key actions                                                                      | Commands/month |
+| --------------------------------------- | -------------------------------------------------------------------------------- | -------------- |
+| Active learner (7 visits, 1–2 bookings) | Browse (42) + availability (28) + login (2) + booking lock (5) + maintenance (2) | ~80 cmds       |
+| Active expert (4–5 visits, no booking)  | Browse (16) + logins (8) + maintenance (2)                                       | ~26 cmds       |
 
 **Maintenance mode** (`getMaintenanceState()`): 2 Redis GETs per call, in-memory cached for 30 seconds per edge instance. Net Redis hits: ~1 per 10–20 middleware invocations.
 

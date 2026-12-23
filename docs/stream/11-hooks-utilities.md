@@ -259,13 +259,13 @@ The `useUserData` hook fetches comprehensive user details including profile and 
 
 #### Return Values
 
-| Property         | Type                                              | Description                      |
-| ---------------- | ------------------------------------------------- | -------------------------------- |
-| `userDetails`    | `User \| null`                                    | Core user object with auth data  |
-| `profileDetails` | `TExpertProfile \| TLearnerProfile \| null` | Role-specific profile data       |
-| `reviews`        | `ExpertReview[]`                              | Reviews array (experts only) |
-| `isLoading`      | `boolean`                                         | Loading state indicator          |
-| `error`          | `Error \| null`                                   | Error object if fetch failed     |
+| Property         | Type                                        | Description                     |
+| ---------------- | ------------------------------------------- | ------------------------------- |
+| `userDetails`    | `User \| null`                              | Core user object with auth data |
+| `profileDetails` | `TExpertProfile \| TLearnerProfile \| null` | Role-specific profile data      |
+| `reviews`        | `ExpertReview[]`                            | Reviews array (experts only)    |
+| `isLoading`      | `boolean`                                   | Loading state indicator         |
+| `error`          | `Error \| null`                             | Error object if fetch failed    |
 
 #### Implementation
 

@@ -20,7 +20,7 @@ The constants live in `lib/enterprise/quality-thresholds.ts`. The table below st
 
 | Constant                                   | Value | Gates                                                                                                                                 |
 | ------------------------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `ORG_QUALITY_MIN_RESPONDENTS`              | 5     | Any average, and any count, reported to an organisation, for the total, the window, and each expert cohort                        |
+| `ORG_QUALITY_MIN_RESPONDENTS`              | 5     | Any average, and any count, reported to an organisation, for the total, the window, and each expert cohort                            |
 | `ORG_QUALITY_MIN_RESPONDENTS_FOR_COMMENTS` | 10    | Free-text, if any organisation surface ever returned it. None does today; the constant exists so the two floors are visibly different |
 
 These are Microsoft Viva Glint's published defaults, the closest thing this problem has to an industry standard: five respondents before a score is reported and ten before free text is, with a secondary suppression rule on top. Culture Amp reports five. Qualtrics merges too-small groups into the next smallest rather than showing them. Ours was three, chosen when the underlying rows were one per _booking_. Once feedback became one row per _call_, three rows stopped being three people: one member rating three sessions of a mentorship cleared the floor alone, and the average handed back was their own rating. Respondents are therefore counted as distinct `userId`s, never as rows.

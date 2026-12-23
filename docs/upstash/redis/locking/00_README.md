@@ -137,10 +137,7 @@ import {
   extendLock,
 } from "@/utils/appointmentlock";
 
-export async function processLongOperation(
-  expertId: string,
-  slotTime: string,
-) {
+export async function processLongOperation(expertId: string, slotTime: string) {
   const lock = await lockSlotBooking(expertId, slotTime, 60000); // 60s TTL
 
   // Set up heartbeat to extend lock every 20 seconds
@@ -170,17 +167,17 @@ export async function processLongOperation(
 
 ### Lock Types
 
-| Lock Type                  | Default TTL                                                                                                | Use Case                                     |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| **Slot Booking**           | 60 seconds                                                                                                 | Prevent double-booking consultations         |
-| **Consultation Approval**  | 60 seconds                                                                                                 | Payment link generation                      |
-| **Mentorship Approval**  | 60 seconds                                                                                                 | Mentorship processing                      |
-| **Event Checkout**         | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | Webinar/class/mentorship checkout          |
-| **Event Slot (Semaphore)** | 5 minutes                                                                                                  | Multi-participant events                     |
-| **Auto-Allocate**          | 30 seconds (`ALLOCATION_GRANT_TTL_MS`: the request budget plus 8 s; expert-level)                      | Auto-allocation serialization per expert |
-| **Payout Batch Creation**  | 2 minutes (`lock:payout_batch_creation`)                                                                   | Cron — create payout batches                 |
-| **Payout Processing**      | 5 minutes (`lock:payout_processing`)                                                                       | Cron — process approved payouts              |
-| **Org Payout Batch**       | 60 seconds (`org:{orgId}:payout-batch`)                                                                    | Per-org payout batch creation                |
+| Lock Type                  | Default TTL                                                                                                | Use Case                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| **Slot Booking**           | 60 seconds                                                                                                 | Prevent double-booking consultations     |
+| **Consultation Approval**  | 60 seconds                                                                                                 | Payment link generation                  |
+| **Mentorship Approval**    | 60 seconds                                                                                                 | Mentorship processing                    |
+| **Event Checkout**         | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | Webinar/class/mentorship checkout        |
+| **Event Slot (Semaphore)** | 5 minutes                                                                                                  | Multi-participant events                 |
+| **Auto-Allocate**          | 30 seconds (`ALLOCATION_GRANT_TTL_MS`: the request budget plus 8 s; expert-level)                          | Auto-allocation serialization per expert |
+| **Payout Batch Creation**  | 2 minutes (`lock:payout_batch_creation`)                                                                   | Cron — create payout batches             |
+| **Payout Processing**      | 5 minutes (`lock:payout_processing`)                                                                       | Cron — process approved payouts          |
+| **Org Payout Batch**       | 60 seconds (`org:{orgId}:payout-batch`)                                                                    | Per-org payout batch creation            |
 
 ### Core Features
 

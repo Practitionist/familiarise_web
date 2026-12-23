@@ -15,8 +15,8 @@ require `SEED_WITH_STAFF=true`.
 
 | Role                       | What they are                                     | Email                               | Password                 |
 | -------------------------- | ------------------------------------------------- | ----------------------------------- | ------------------------ |
-| **Learner**              | A customer who books sessions                     | `patrick.anderson@outlook.com`      | seed default             |
-| **Expert**             | An expert who sells & runs sessions               | `aarav.anderson@gmail.com`          | seed default             |
+| **Learner**                | A customer who books sessions                     | `patrick.anderson@outlook.com`      | seed default             |
+| **Expert**                 | An expert who sells & runs sessions               | `aarav.anderson@gmail.com`          | seed default             |
 | **Org admin (Enterprise)** | Runs the **Wipro** company workspace              | `tour-owner@familiarise.dev`        | seed default             |
 | **Sponsored employee**     | A Wipro learner who books on the company's budget | `priya.anderson@yahoo.com`          | seed default             |
 | **Platform Admin**         | Familiarise back-office (money, verification)     | `qa-admin-2@qa.familiarise.invalid` | `SEED_OPERATOR_PASSWORD` |
@@ -140,29 +140,29 @@ Mostly visible through Admin → Payments/Invoices, Expert → Earnings, and Org
 
 ## 🗺️ Coverage matrix (so nothing's missed)
 
-| Subsystem                                                         | Where to show it    | Role(s)               |
-| ----------------------------------------------------------------- | ------------------- | --------------------- |
-| Explore / search / detail pages                                   | Phase 1             | Public                |
-| Booking (consult/mentorship/webinar/class/trial)                | Phases 2–3          | Learner, Expert |
-| Slot allocation (auto / manual / requested)                       | Phase 3 (Requests)  | Expert            |
-| Heat-map / event planner                                          | Phases 3, 7         | Expert            |
-| Reschedule / cancel / notify me                                   | Phases 2, 3, 7      | Learner, Expert |
-| Checkout & payments (Razorpay/Stripe, wallet, discounts, credits) | Phase 2             | Learner             |
-| Earnings / payouts / TDS / UTR                                    | Phases 3, 6         | Expert, Admin     |
-| Refunds / disputes / credit notes                                 | Phases 5, 6         | Admin                 |
-| Invoices / GST                                                    | Phases 4, 5         | Org admin, Admin      |
-| Ledger / reconciliation                                           | Phase 6             | Admin                 |
-| Enterprise (orgs, programs, contracts, rate cards, sponsorship)   | Phase 4             | Org admin             |
-| Wallet top-ups / billing account                                  | Phase 4             | Org admin             |
-| SSO / webhooks / audit / analytics                                | Phase 4             | Org admin             |
-| Onboarding                                                        | start of Phases 2–4 | all                   |
-| Settings (availability, profile, payout account)                  | Phase 3             | Expert            |
-| Documents upload / review                                         | Phases 2, 3         | Learner, Expert |
-| Meetings (video) / recordings                                     | Phases 2, 7         | Learner, Expert |
-| Chat & notifications                                              | Phase 2             | Learner             |
-| Referrals / discounts                                             | Phase 2             | Learner             |
-| Moderation / verification                                         | Phase 5             | Admin                 |
-| Admin & Staff dashboards                                          | Phase 5             | Admin, Staff          |
+| Subsystem                                                         | Where to show it    | Role(s)          |
+| ----------------------------------------------------------------- | ------------------- | ---------------- |
+| Explore / search / detail pages                                   | Phase 1             | Public           |
+| Booking (consult/mentorship/webinar/class/trial)                  | Phases 2–3          | Learner, Expert  |
+| Slot allocation (auto / manual / requested)                       | Phase 3 (Requests)  | Expert           |
+| Heat-map / event planner                                          | Phases 3, 7         | Expert           |
+| Reschedule / cancel / notify me                                   | Phases 2, 3, 7      | Learner, Expert  |
+| Checkout & payments (Razorpay/Stripe, wallet, discounts, credits) | Phase 2             | Learner          |
+| Earnings / payouts / TDS / UTR                                    | Phases 3, 6         | Expert, Admin    |
+| Refunds / disputes / credit notes                                 | Phases 5, 6         | Admin            |
+| Invoices / GST                                                    | Phases 4, 5         | Org admin, Admin |
+| Ledger / reconciliation                                           | Phase 6             | Admin            |
+| Enterprise (orgs, programs, contracts, rate cards, sponsorship)   | Phase 4             | Org admin        |
+| Wallet top-ups / billing account                                  | Phase 4             | Org admin        |
+| SSO / webhooks / audit / analytics                                | Phase 4             | Org admin        |
+| Onboarding                                                        | start of Phases 2–4 | all              |
+| Settings (availability, profile, payout account)                  | Phase 3             | Expert           |
+| Documents upload / review                                         | Phases 2, 3         | Learner, Expert  |
+| Meetings (video) / recordings                                     | Phases 2, 7         | Learner, Expert  |
+| Chat & notifications                                              | Phase 2             | Learner          |
+| Referrals / discounts                                             | Phase 2             | Learner          |
+| Moderation / verification                                         | Phase 5             | Admin            |
+| Admin & Staff dashboards                                          | Phase 5             | Admin, Staff     |
 
 ---
 

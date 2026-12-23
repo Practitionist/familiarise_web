@@ -92,12 +92,12 @@ The seeder runs in numbered phases. Booking-relevant phases:
 
 | Phase | Script                            | What It Creates                                                                                |
 | ----- | --------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 1     | `1a-create-users`                 | Expert and learner user accounts with profiles                                           |
+| 1     | `1a-create-users`                 | Expert and learner user accounts with profiles                                                 |
 | 4a    | `4a-create-consultation-plans`    | Consultation plans with duration and pricing                                                   |
-| 4b    | `4b-create-subscription-plans`    | Mentorship plans with `sessionsPerWeek`, `sessionDurationInHours`, `durationInMonths`        |
+| 4b    | `4b-create-subscription-plans`    | Mentorship plans with `sessionsPerWeek`, `sessionDurationInHours`, `durationInMonths`          |
 | 4c    | `4c-create-webinar-plans`         | Webinar plans with duration                                                                    |
 | 4d    | `4d-create-class-plans`           | Class plans with `sessionsPerWeek` and class contents                                          |
-| 5a    | `5a-create-slots-of-availability` | Weekly and custom availability slots for experts                                           |
+| 5a    | `5a-create-slots-of-availability` | Weekly and custom availability slots for experts                                               |
 | 6a    | `6a-create-appointments`          | Appointments with slot records across all event types                                          |
 | 8b    | `8b-create-payments`              | Payment records linked to appointments; its own paid past sessions become `COMPLETED` / `HELD` |
 
@@ -176,7 +176,7 @@ Prisma Studio lets you browse all tables, filter by fields like `isTentative`, `
 | -------------------- | -------------------------------------------------------- | -------------------------------------- |
 | Input                | No slots needed                                          | Explicit ISO string array              |
 | Strategy             | Finds earliest available consecutive slots               | Validates provided slots against rules |
-| Mentorship         | Distributes across weeks optimally                       | Validates slot count and weekly limits |
+| Mentorship           | Distributes across weeks optimally                       | Validates slot count and weekly limits |
 | Reschedule detection | Checks for existing tentative slots                      | Replaces all existing appointments     |
 | Validation           | Runs `ScheduleValidationService.validate` on found slots | Runs validation on provided slots      |
 
@@ -225,9 +225,9 @@ npx jest --coverage
 | `slotValidationService.test.ts`  | `ScheduleValidationService.validate` -- future slot checks (5-second buffer), weekly/custom schedule matching, scheduling period boundaries, conflict detection, event-specific rules (consultation: consecutive and exact length, may cross midnight, webinar: consecutive, class: weekly limits + session grouping), 30-minute fixed slot duration                          |
 | `allocationAlgorithms.test.ts`   | `AllocationAlgorithms` -- `manualAllocate` (validation, business rules) and `allocateRequestedSlots` (requested slot validation and delegation; formerly `preAllocate`). Auto mode is not covered here: the client auto-allocator was deleted in #997/#1132, and the server's picks are tested in `slotAllocationService.test.ts` and `preference-scored-allocation.test.ts`. |
 | `rescheduleCancel.test.ts`       | Reschedule and cancel API routes -- authentication (401), 404 handling, 24-hour policy enforcement, per-type slot marking (CONSULTATION/MENTORSHIP/WEBINAR/CLASS), partial vs entire reschedule, `CancelAppointmentSchema` validation, cancellation data recording, `cleanupTentativeSlots` script                                                                            |
-| `mentorshipValidation.test.ts` | `MentorshipValidationService` -- week key format consistency (Bug A fix), appointment-per-call counting (Bug B fix), weekly limit enforcement (Bug C fix), scheduling period validation, weekly info generation, `getAvailableWeeksForMentorship`, `canScheduleInWeek`, incomplete proposed call detection, `excludeAppointmentIds`                                       |
+| `mentorshipValidation.test.ts`   | `MentorshipValidationService` -- week key format consistency (Bug A fix), appointment-per-call counting (Bug B fix), weekly limit enforcement (Bug C fix), scheduling period validation, weekly info generation, `getAvailableWeeksForMentorship`, `canScheduleInWeek`, incomplete proposed call detection, `excludeAppointmentIds`                                           |
 | `calendarUtils.test.ts`          | Calendar utilities -- `slotsOverlap`, `getSlotStatus` (booking detection, partial booking, conflicts), `formatSlotsForAPI`, `validateSelectedSlots` (all event types), `groupSlotsByWeek`, `validateSlotDistribution`, `validateDayBasedConsecutiveSlots`, `calculateCallProgress`, `getAppointmentTitle`/`getAppointmentUser`                                                |
-| `booking.mockData.ts`            | Shared mock data factories -- `makeTimeSlot`, `makeConsecutiveTimeSlots`, `makeWeekOfAvailability`, `makeMentorshipPlan`/`makeMentorship`, `makeAppointmentWithSlots`, `makeMockPrisma`, `makeExpertData`, `makeWeeklyAvailabilitySlot`/`makeCustomAvailabilitySlot`                                                                                                  |
+| `booking.mockData.ts`            | Shared mock data factories -- `makeTimeSlot`, `makeConsecutiveTimeSlots`, `makeWeekOfAvailability`, `makeMentorshipPlan`/`makeMentorship`, `makeAppointmentWithSlots`, `makeMockPrisma`, `makeExpertData`, `makeWeeklyAvailabilitySlot`/`makeCustomAvailabilitySlot`                                                                                                          |
 
 ### Test Count
 
@@ -255,7 +255,7 @@ curl -X GET http://localhost:3000/api/cleanup/{job-name} \
 | `/api/cleanup/tentative-occurrences`             | `0 */2 * * *` (every 2h)         | Deletes tentative slots older than 24 hours with no successful payment     |
 | `/api/cleanup/stale-pending-consultations`       | `30 * * * *` (hourly at :30)     | Cleans up consultations stuck in `PENDING` state                           |
 | `/api/cleanup/invalid-appointments`              | `0 * * * *` (hourly)             | Detects and removes duplicate or invalid appointment records               |
-| `/api/cleanup/expire-stale-requests`             | `0 1 * * *` (daily at 01:00 UTC) | Expires unanswered consultation/mentorship requests                      |
+| `/api/cleanup/expire-stale-requests`             | `0 1 * * *` (daily at 01:00 UTC) | Expires unanswered consultation/mentorship requests                        |
 | `/api/cleanup/reconcile-occurrence-availability` | `15 * * * *` (hourly at :15)     | Reconciles slot availability after payment state changes                   |
 | `/api/cleanup/approval-payments`                 | See cron config                  | Processes approval-based (pay-later) payment flows                         |
 | `/api/cleanup/abandoned-payments`                | See cron config                  | Cleans up abandoned payment intents                                        |

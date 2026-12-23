@@ -10,11 +10,11 @@ This is **production-impacting**: a cold 1-month query measured **~28s**, which 
 
 `GET /api/scheduling/availability-with-allocation/{id}?startDateInUtc=…&endDateInUtc=…&timezone=Asia/Calcutta`
 
-| Window width | Time |
-|---|---|
-| 1 week | ~0.30 s |
-| 2 weeks | ~0.34 s |
-| 1 month (cold, single request) | **~28 s** |
+| Window width                              | Time                                     |
+| ----------------------------------------- | ---------------------------------------- |
+| 1 week                                    | ~0.30 s                                  |
+| 2 weeks                                   | ~0.34 s                                  |
+| 1 month (cold, single request)            | **~28 s**                                |
 | 1 month (× concurrent duplicate requests) | **~132 s**, with `429 Too Many Requests` |
 
 Narrow windows are fine; cost explodes with width. The allocation dialog opened for a 1-month "Basic Mentorship" (8 required slots = 4× 1-hour calls) and never finished loading the calendar while two identical month-wide requests were in flight.
@@ -51,4 +51,4 @@ Compounding factor: the allocation component fires the wide request **twice conc
 
 ## Notes
 
-Found while validating the mentorship allocation flow end-to-end. The booking/allocation *correctness* is fine (the request correctly appears for the expert as Pending with 8 required slots); the problem is purely performance/scalability of the availability endpoint over wide windows. Related to the dashboard list-query perf issue. Environment: branch `fix/testsprite-infra`.
+Found while validating the mentorship allocation flow end-to-end. The booking/allocation _correctness_ is fine (the request correctly appears for the expert as Pending with 8 required slots); the problem is purely performance/scalability of the availability endpoint over wide windows. Related to the dashboard list-query perf issue. Environment: branch `fix/testsprite-infra`.

@@ -99,12 +99,12 @@ IIT Madras (the seeded hybrid organization) sponsors and hosts a class taught by
 
 Three sibling rails hang off a booking, and each answers a different question. A **rating** is about a conversation, a **review** is about a person, and a **case** is about a problem.
 
-| Rail                      | Model                                          | Visibility                                                                                                             | Reference                                   |
-| ------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Private per-call feedback | `AppointmentFeedback`                          | The rater sees score and note; the rated party sees the score; an organization sees an aggregate above a cohort floor. | [feedback](../feedback/README.md)           |
+| Rail                      | Model                                  | Visibility                                                                                                             | Reference                                   |
+| ------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Private per-call feedback | `AppointmentFeedback`                  | The rater sees score and note; the rated party sees the score; an organization sees an aggregate above a cohort floor. | [feedback](../feedback/README.md)           |
 | Public review             | `ExpertReview`, `ExpertReviewRevision` | Public on the expert's profile; staff moderate through `ModerationAction`.                                             | [reviews](../reviews/README.md)             |
-| Support case              | `SupportCase` and related rows                 | As in the scopes above.                                                                                                | This folder                                 |
-| Support CSAT              | `SupportCase.csatRating`                       | Staff reporting only.                                                                                                  | [case lifecycle](02-case-lifecycle.md#csat) |
+| Support case              | `SupportCase` and related rows         | As in the scopes above.                                                                                                | This folder                                 |
+| Support CSAT              | `SupportCase.csatRating`               | Staff reporting only.                                                                                                  | [case lifecycle](02-case-lifecycle.md#csat) |
 
 A moderation action on a review or a rating can be appealed through a support case (`MODERATION_APPEAL`), reviewed by a different operator; see [decisions and appeals](03-decisions-appeals-and-supersede.md#appeals).
 

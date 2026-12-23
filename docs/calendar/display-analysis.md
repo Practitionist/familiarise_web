@@ -209,14 +209,15 @@ if (allowedStart || allowedEnd) {
 - **Slots Created**: 52 (should be ~2-3!)
 
 **Invalid Slots Breakdown**:
-| Category | Count | Examples |
-|----------|-------|----------|
-| Total Slots | 52 | - |
-| Sunday Slots | 26 | Aug 17, 24, 31; Sep 7, 14, 21, 28; Oct 5, 12... |
-| Before Start | 1 | Aug 17 @ 09:00 (0.5 days before) |
-| After End | 48 | Aug 31 - Feb 10, 2026 (up to 167 days after!) |
-| Within Period | **3** | Aug 19, 24, 26 ✅ |
-| **Valid Slots** | **2-3** | Only Aug 19 & 26 (Tuesdays) are valid |
+
+| Category        | Count   | Examples                                        |
+| --------------- | ------- | ----------------------------------------------- |
+| Total Slots     | 52      | -                                               |
+| Sunday Slots    | 26      | Aug 17, 24, 31; Sep 7, 14, 21, 28; Oct 5, 12... |
+| Before Start    | 1       | Aug 17 @ 09:00 (0.5 days before)                |
+| After End       | 48      | Aug 31 - Feb 10, 2026 (up to 167 days after!)   |
+| Within Period   | **3**   | Aug 19, 24, 26 ✅                               |
+| **Valid Slots** | **2-3** | Only Aug 19 & 26 (Tuesdays) are valid           |
 
 ---
 

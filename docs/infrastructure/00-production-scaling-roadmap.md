@@ -182,12 +182,12 @@ For a page of 10 experts = ~60 queries. The `include` pattern causes N+1 at the 
 
 **Approaches**:
 
-| Approach                                     | Effort  | Impact                                            | Selected?          |
-| -------------------------------------------- | ------- | ------------------------------------------------- | ------------------ |
-| **A: Use `select` instead of `include`**     | 2 hours | Fetch only needed fields, reduce payload 60-70%   | **Yes (now)**      |
-| B: Lazy-load reviews/plans via separate API  | 3 hours | Expert list loads fast, details load on click | Yes (consider)     |
-| C: Denormalize rating into ExpertProfile | 1 hour  | Eliminate review queries entirely for list view   | Yes (high impact)  |
-| D: Full-text search via Supabase pg_trgm     | 4 hours | Replace Prisma queries with optimized search      | At 50K experts |
+| Approach                                    | Effort  | Impact                                          | Selected?         |
+| ------------------------------------------- | ------- | ----------------------------------------------- | ----------------- |
+| **A: Use `select` instead of `include`**    | 2 hours | Fetch only needed fields, reduce payload 60-70% | **Yes (now)**     |
+| B: Lazy-load reviews/plans via separate API | 3 hours | Expert list loads fast, details load on click   | Yes (consider)    |
+| C: Denormalize rating into ExpertProfile    | 1 hour  | Eliminate review queries entirely for list view | Yes (high impact) |
+| D: Full-text search via Supabase pg_trgm    | 4 hours | Replace Prisma queries with optimized search    | At 50K experts    |
 
 **Quick win**: Add `@@avg_rating Float?` to `ExpertProfile` model, update on each new review. Eliminates loading 10 reviews per expert just to compute average.
 
@@ -211,10 +211,10 @@ At 100 experts = 300+ sequential DB round trips (~3-5 seconds). At 1,000 experts
 
 **Approaches**:
 
-| Approach                                             | Effort  | Impact                                       | Selected?           |
-| ---------------------------------------------------- | ------- | -------------------------------------------- | ------------------- |
-| **A: Batch-fetch accounts and profiles before loop** | 2 hours | Reduce to ~3 DB calls total + N transactions | **Yes (now)**       |
-| B: Use `createMany` with a single transaction        | 3 hours | Single DB call for all payouts               | More complex        |
+| Approach                                             | Effort  | Impact                                       | Selected?       |
+| ---------------------------------------------------- | ------- | -------------------------------------------- | --------------- |
+| **A: Batch-fetch accounts and profiles before loop** | 2 hours | Reduce to ~3 DB calls total + N transactions | **Yes (now)**   |
+| B: Use `createMany` with a single transaction        | 3 hours | Single DB call for all payouts               | More complex    |
 | C: Move to background job with chunking              | 4 hours | Process 50 at a time with delay              | At 500+ experts |
 
 ---
@@ -722,7 +722,7 @@ npx prisma migrate deploy
 | Query                                                         | Before (10K rows) | After (with index) |
 | ------------------------------------------------------------- | ----------------- | ------------------ |
 | `payment.count({ where: { status } })`                        | ~50ms             | ~2ms               |
-| `consultation.findMany({ where: { status, expertId } })`  | ~30ms             | ~3ms               |
+| `consultation.findMany({ where: { status, expertId } })`      | ~30ms             | ~3ms               |
 | `webhookEvent.findMany({ where: { createdAt < threshold } })` | ~100ms            | ~5ms               |
 | `user.count({ where: { createdAt > date } })`                 | ~40ms             | ~2ms               |
 
@@ -868,15 +868,15 @@ npx prisma migrate deploy
 
 ### After Launch (Month 1)
 
-| #   | Fix                            | Effort  | Impact                     |
-| --- | ------------------------------ | ------- | -------------------------- |
-| 7   | Cache count() results in Redis | 2 hours | Faster admin dashboards    |
-| 8   | Batch payout account fetches   | 2 hours | Prevents cron timeouts     |
-| 9   | Auth rate limiter fail-closed  | 1 hour  | Security hardening         |
-| 10  | Stream token caching           | 30 min  | Reduce crypto overhead     |
-| 11  | Maintenance state caching      | 30 min  | Reduce Redis calls         |
-| 12  | Stagger cron schedules         | 30 min  | Prevent connection storms  |
-| 13  | Denormalize avg rating         | 2 hours | Faster expert listings |
+| #   | Fix                            | Effort  | Impact                    |
+| --- | ------------------------------ | ------- | ------------------------- |
+| 7   | Cache count() results in Redis | 2 hours | Faster admin dashboards   |
+| 8   | Batch payout account fetches   | 2 hours | Prevents cron timeouts    |
+| 9   | Auth rate limiter fail-closed  | 1 hour  | Security hardening        |
+| 10  | Stream token caching           | 30 min  | Reduce crypto overhead    |
+| 11  | Maintenance state caching      | 30 min  | Reduce Redis calls        |
+| 12  | Stagger cron schedules         | 30 min  | Prevent connection storms |
+| 13  | Denormalize avg rating         | 2 hours | Faster expert listings    |
 
 ### At 10K Users
 
@@ -896,7 +896,7 @@ npx prisma migrate deploy
 | 20  | Table partitioning (WebhookEvent, Payment) | 4 hours | Prevent table bloat slowdown |
 | 21  | Evaluate Prisma → Drizzle migration        | 1 week  | 700ms cold start improvement |
 | 22  | Self-host Novu                             | 1 day   | Eliminate $250/month         |
-| 23  | Edge caching for expert pages          | 1 day   | Sub-100ms page loads         |
+| 23  | Edge caching for expert pages              | 1 day   | Sub-100ms page loads         |
 
 ---
 

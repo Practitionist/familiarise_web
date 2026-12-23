@@ -477,16 +477,16 @@ async function withLockExtension(operation: () => Promise<void>) {
 
 ### Lock Types in Our System
 
-| Lock Type        | Key Pattern                              | Use Case                                                         | TTL                                                                                                        |
-| ---------------- | ---------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Slot Booking     | `slot-booking:{expertId}:{slotTime}` | 1:1 consultations                                                | 60s                                                                                                        |
-| Event Checkout   | `event-checkout:{type}:{eventId}`        | Webinars, Classes                                                | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s |
-| Auto-Allocate    | `auto-allocate:{expertProfileId}`    | Auto-allocation (expert-level; NOT narrowed per slot — #860) | 30s                                                                                                        |
-| Approval         | `consultation-approval:{consultationId}` | Request approval                                                 | 60s                                                                                                        |
-| Mentorship     | `subscription-approval:{mentorshipId}` | Mentorship approval                                            | 60s                                                                                                        |
+| Lock Type        | Key Pattern                              | Use Case                                                     | TTL                                                                                                        |
+| ---------------- | ---------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Slot Booking     | `slot-booking:{expertId}:{slotTime}`     | 1:1 consultations                                            | 60s                                                                                                        |
+| Event Checkout   | `event-checkout:{type}:{eventId}`        | Webinars, Classes                                            | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s |
+| Auto-Allocate    | `auto-allocate:{expertProfileId}`        | Auto-allocation (expert-level; NOT narrowed per slot — #860) | 30s                                                                                                        |
+| Approval         | `consultation-approval:{consultationId}` | Request approval                                             | 60s                                                                                                        |
+| Mentorship       | `subscription-approval:{mentorshipId}`   | Mentorship approval                                          | 60s                                                                                                        |
 | Payout Batch     | `lock:payout_batch_creation`             | Expert payout batch cron                                     | 2min                                                                                                       |
 | Payout Process   | `lock:payout_processing`                 | Expert payout disbursement                                   | 5min                                                                                                       |
-| Org Payout Batch | `org:{orgId}:payout-batch`               | Per-org payout batch creation                                    | 60s                                                                                                        |
+| Org Payout Batch | `org:{orgId}:payout-batch`               | Per-org payout batch creation                                | 60s                                                                                                        |
 
 ### Code Flow
 

@@ -123,11 +123,11 @@ Goodwill given earlier does not shield the shares: they bear the loss in full, a
 
 ### Who bears a loss
 
-| Funding                                 | Who loses                                                                                                                                                               |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Funding                                 | Who loses                                                                                                                                                       |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Personal card                           | The cash is gone to the bank. The expert's unpaid share, the GST and the platform fee are reversed; a share already paid out becomes the expert's receivable    |
 | Organisation wallet or invoice          | The funding organisation, by wallet debit or receivable. Expert and host shares are still reversed in proportion, but a paid share creates no expert receivable |
-| Host organisation's share, already paid | The host organisation, as a payout clawback                                                                                                                             |
+| Host organisation's share, already paid | The host organisation, as a payout clawback                                                                                                                     |
 
 ### Worked example
 

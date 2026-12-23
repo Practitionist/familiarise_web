@@ -20,7 +20,7 @@ Familiarise is a marketplace where people book time with experts. An expert publ
 | Offering     | What one purchase buys                            |
 | ------------ | ------------------------------------------------- |
 | Consultation | One live session                                  |
-| Mentorship | A fixed number of live sessions over a term       |
+| Mentorship   | A fixed number of live sessions over a term       |
 | Webinar      | A seat at one scheduled broadcast                 |
 | Class        | A seat in a series of scheduled sessions          |
 | Trial        | One free session that can convert into a purchase |
@@ -193,7 +193,7 @@ Neither family re-verifies a database invariant. A reconciler that did so would 
 | **Sweep**          | A periodic batch job that repairs, expires or alerts on rows a request path left in an unfinished state                                 |
 | **Reconciler**     | A sweep whose job is to compare two sources of truth and adopt or report the difference                                                 |
 | **Needs-human**    | A finding the system deliberately does not auto-repair; it is queued for an operator                                                    |
-| **Occurrence**     | One scheduled instance of a booking. A five-session mentorship purchase has one `Appointment` and five occurrences                    |
+| **Occurrence**     | One scheduled instance of a booking. A five-session mentorship purchase has one `Appointment` and five occurrences                      |
 | **Leg**            | One source of funding within a payment. A wallet top-up plus a card charge produces two legs                                            |
 | **Money in paise** | Every amount is stored as an integer count of paise (one hundredth of a rupee)                                                          |
 | **Basis points**   | One hundredth of one percentage point, used for platform fee rates, so 250 bps is 2.5 %                                                 |

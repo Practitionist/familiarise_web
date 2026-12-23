@@ -125,7 +125,7 @@ which is how staff onboarding calls `createUser` and step-up calls
 
 | Class                                  | Lifetime                                            |
 | -------------------------------------- | --------------------------------------------------- |
-| Consumer, expert, org member       | 30 days, sliding (`updateAge` 1 day)                |
+| Consumer, expert, org member           | 30 days, sliding (`updateAge` 1 day)                |
 | Enrolled operator (STAFF, ADMIN + 2FA) | 12 h absolute from the original authentication      |
 | Any operator, idle                     | Ends after 2 h without a read                       |
 | Unenrolled operator                    | 1 h absolute, long enough to enrol                  |

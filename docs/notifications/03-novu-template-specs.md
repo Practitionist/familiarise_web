@@ -10,7 +10,7 @@ Every in-app notification (subject, body and the payload field that holds the ta
 
 | File          | What it holds                                                                                                   |
 | ------------- | --------------------------------------------------------------------------------------------------------------- |
-| `b2c.ts`      | In-app templates for the expert, learner, staff and admin events                                          |
+| `b2c.ts`      | In-app templates for the expert, learner, staff and admin events                                                |
 | `org.ts`      | In-app templates for the `ORG_*` events                                                                         |
 | `families.ts` | The 16 workflow families, their opt-out category and `EVENT_FAMILY`, the map from each of the 110 events to one |
 | `types.ts`    | `WorkflowTemplate`, `InAppTemplate` and `PreferenceCategory`                                                    |
