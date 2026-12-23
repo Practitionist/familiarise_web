@@ -175,3 +175,19 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** The whole-event doors size every seat through `releasedSeatSharesTx` (`lib/payments/operations/event-refunds.ts`) in a fixed number of statements, and settle each seat's held top-ups through `settleTopUpsIntoSeatSharesTx` (`lib/backoffice/top-up-hold.ts`). Its hold releases are decided from one top-up read, one open-claims read, one earnings read and one `releaseEarningsHolds` per side for every settled top-up (`releaseSettledTopUpHoldsTx`), never by calling the operator's one-top-up `releaseTopUpHold` per item, which re-reads the top-ups, the claims and the earnings each time. Pinned by the statement counter in `__tests__/db/booking/event-release-doors-batch.db.test.ts`, on a roster where every seat carries a held top-up.
 
 **How to look for it.** For each batch function in the diff, list the helpers it calls inside a loop over items (`git diff origin/<base>...<head> | grep -nE '^\+\s+for \(.*\bof\b'`, then the calls in each loop body), read each helper's first statements, and check whether they re-read what the batch already holds. Pin it with a statement counter (`pg` `Client.prototype.query`) on a roster where every item takes the write branch, not only the clean case, and give the counter a lower bound so a counter that sees nothing fails.
+
+## v. A skip on a row many people share, decided by one of them
+
+**Pattern.** A session, an event or an invoice line carries several payers, and a door skips the whole row when it finds one payer already refunded or settled, so the others are never looked at. Judge each payment on its own refunds; only a row with one payer may be skipped whole.
+
+**Where it bites now.** `answeredSeats` in `lib/booking/platform-incidents.ts` names the payments an earlier void already answered for on a class, and `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`) prices every released seat whatever happened to the seats beside it.
+
+**How to look for it.** For each early return or `none:` filter in the diff that reads a refund, a marker or a settled stamp, ask how many payments the row can carry. A test needs two seats in different states on one session.
+
+## w. A sweep that ends a row its own quote counted as done
+
+**Pattern.** A door prices a row one way ("this session was delivered") and then a broad status write in the same commit treats it another way (cancelled and tombstoned), so every later reader that would correct the price no longer finds it.
+
+**Where it bites now.** A class cancel leaves the sessions `isDelivered` counts but no verdict has judged (`deliveredUnjudgedWhere` in `lib/booking/class-series.ts`), in the cancel route and in a ban of the host.
+
+**How to look for it.** For each cancel or release in the diff, compare the set the quote counts as delivered with the `where` of the sweep, at the same instant, and ask which later job still reads the rows in the difference.
