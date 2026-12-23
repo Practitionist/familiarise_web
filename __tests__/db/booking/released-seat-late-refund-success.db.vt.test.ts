@@ -30,7 +30,7 @@ import {
 } from "./harness-guard-races.vt";
 import { seatShareRowKey } from "../../../lib/payments/operations/seat-share-row";
 
-realWriterEachTest();
+await realWriterEachTest();
 
 /** The seat after a declined ₹1,000 hand refund and a ban whose ₹6,000 drive goes as `drive` says. */
 async function bannedAfterDeclinedRefund(drive: "sent" | "failed" | "pending") {

@@ -21,10 +21,9 @@ import {
   seedUnpaidMemberOverage,
 } from "./harness-overage";
 
-const parked = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { gate: null as null | ReturnType<typeof gate> };
-});
+const parked = vi.hoisted(() => ({
+  gate: null as null | ReturnType<typeof gate>,
+}));
 vi.mock("../../../lib/payments/payouts/earnings-holds", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/payments/payouts/earnings-holds")
@@ -32,7 +31,9 @@ vi.mock("../../../lib/payments/payouts/earnings-holds", async () => {
   return {
     ...actual,
     // The writer parks after it has decided to hold, before it writes the hold.
-    placeEarningsHolds: async (...args: unknown[]) => {
+    placeEarningsHolds: async (
+      ...args: Parameters<typeof actual.placeEarningsHolds>
+    ) => {
       const g = parked.gate;
       parked.gate = null;
       if (g) await g.park();

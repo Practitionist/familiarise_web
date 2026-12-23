@@ -81,7 +81,11 @@ const mockGateway = vi.hoisted(() => ({
   cancelRazorpayOrder: vi.fn(
     async (_orderId: string): Promise<string> => "no_live_payment",
   ),
-  readRazorpayOrderHolding: vi.fn(async function (_orderId: string) {
+  readRazorpayOrderHolding: vi.fn(async function (
+    _orderId: string,
+  ): Promise<
+    import("../../../lib/payments/core/razorpay").RazorpayOrderHolding
+  > {
     return {
       kind: "empty",
       onlyFailed: false,
@@ -114,7 +118,9 @@ vi.mock("../../../lib/payments/webhooks/handlers", async () => {
   >("../../../lib/payments/webhooks/handlers");
   return {
     ...actual,
-    handlePaymentSuccess: (...args: unknown[]) =>
+    handlePaymentSuccess: (
+      ...args: Parameters<typeof actual.handlePaymentSuccess>
+    ) =>
       mockCapture.answer
         ? mockCapture.answer()
         : actual.handlePaymentSuccess(...args),
@@ -128,7 +134,9 @@ vi.mock("../../../lib/booking/expiry-notices", async () => {
   >("../../../lib/booking/expiry-notices");
   return {
     ...actual,
-    stageRequestEndedNotice: (...args: unknown[]) => {
+    stageRequestEndedNotice: (
+      ...args: Parameters<typeof actual.stageRequestEndedNotice>
+    ) => {
       if (mockStaging.fail) throw new Error("outbox write failed");
       return actual.stageRequestEndedNotice(...args);
     },
@@ -141,7 +149,9 @@ vi.mock("../../../lib/observability/report", async () => {
   >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryMessage: (...args: unknown[]) => {
+    reportSentryMessage: (
+      ...args: Parameters<typeof actual.reportSentryMessage>
+    ) => {
       mockReport.message(...args);
       return actual.reportSentryMessage(...args);
     },

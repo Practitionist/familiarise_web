@@ -64,7 +64,11 @@ vi.mock("../../../lib/rate-limit", async () =>
 );
 const mockGateway = vi.hoisted(() => ({
   cancelRazorpayOrder: vi.fn(async (_orderId: string) => "no_live_payment"),
-  readRazorpayOrderHolding: vi.fn(async function (_orderId: string) {
+  readRazorpayOrderHolding: vi.fn(async function (
+    _orderId: string,
+  ): Promise<
+    import("../../../lib/payments/core/razorpay").RazorpayOrderHolding
+  > {
     return {
       kind: "empty",
       onlyFailed: false,
@@ -87,7 +91,9 @@ vi.mock("../../../lib/observability/report", async () => {
   >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryMessage: (...args: unknown[]) => {
+    reportSentryMessage: (
+      ...args: Parameters<typeof actual.reportSentryMessage>
+    ) => {
       mockReport.message(...args);
       return actual.reportSentryMessage(...args);
     },
@@ -100,9 +106,11 @@ vi.mock("../../../utils/appointmentlock", async () => {
   >("../../../utils/appointmentlock");
   return {
     ...actual,
-    withAppointmentLock: async (id: string, ...rest: unknown[]) => {
-      if (mockLock.busy) throw new actual.AppointmentBusyError(id);
-      return actual.withAppointmentLock(id, ...rest);
+    withAppointmentLock: async (
+      ...args: Parameters<typeof actual.withAppointmentLock>
+    ) => {
+      if (mockLock.busy) throw new actual.AppointmentBusyError(args[0]);
+      return actual.withAppointmentLock(...args);
     },
   };
 });

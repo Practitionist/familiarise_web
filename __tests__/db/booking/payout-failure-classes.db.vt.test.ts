@@ -90,7 +90,7 @@ it("a ₹4,000 payout failed with bank_account_closed unverifies the account and
   });
   await send(next.id, createPayout);
   const fundAccounts = createPayout.mock.calls.map(
-    ([req]: [{ fundAccountId: string }]) => req.fundAccountId,
+    ([req]: { fundAccountId: string }[]) => req.fundAccountId,
   );
   expect(fundAccounts).toEqual([
     account.razorpayFundAccId,

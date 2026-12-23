@@ -16,10 +16,7 @@ import {
   type CapturedPayment,
 } from "../booking/harness-webhook.vt";
 
-const mockPayments = await vi.hoisted(async () => {
-  const { CapturedPayment } = await import("../booking/harness-webhook.vt");
-  return new Map<string, CapturedPayment>();
-});
+const mockPayments = vi.hoisted(() => new Map<string, CapturedPayment>());
 const mockActor = vi.hoisted(() => ({ userId: "", membershipId: "" }));
 
 vi.mock("razorpay", () =>

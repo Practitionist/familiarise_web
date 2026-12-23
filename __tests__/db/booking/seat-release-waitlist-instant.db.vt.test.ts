@@ -10,7 +10,7 @@
  *    it waited) and retried stages one notice, at the retried attempt's
  *    instant, even when that instant falls in the next renotice bucket.
  */
-import { afterEach, expect, it, vi, type Mock } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route.vt";
 vi.mock("../../../lib/cron/run-counters", async () => {
   const actual = await vi.importActual<
@@ -32,17 +32,15 @@ import {
 } from "./harness-seat-leave-route.vt";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import prisma from "../../../lib/prisma";
+import { noteRunCounter } from "../../../lib/cron/run-counters";
 
 refundOnRowsEachTest();
 
 /** Transactions retried after a serialization failure so far. */
-const serializationRetries = async () =>
-  (
-    (await import("../../../lib/cron/run-counters")) as unknown as {
-      noteRunCounter: Mock;
-    }
-  ).noteRunCounter.mock.calls.filter(([c]) => c === "serializationRetry")
-    .length;
+const serializationRetries = () =>
+  vi
+    .mocked(noteRunCounter)
+    .mock.calls.filter(([c]) => c === "serializationRetry").length;
 
 afterEach(() => vi.useRealTimers());
 

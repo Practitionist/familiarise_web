@@ -38,12 +38,13 @@ vi.mock("../../lib/stream/access-revocation", async () => {
   return {
     ...actual,
     redriveAccessRevocation: async (
-      row: { id: string },
-      ...rest: unknown[]
+      ...args: Parameters<typeof actual.redriveAccessRevocation>
     ) => {
       const overtake = mockOvertake.redrive;
+      // The sweep hands over the whole outbox row, id included.
+      const row = args[0] as (typeof args)[0] & { id: string };
       if (overtake?.rowId !== row.id) {
-        return actual.redriveAccessRevocation(row, ...rest);
+        return actual.redriveAccessRevocation(...args);
       }
       mockOvertake.redrive = null;
       await overtake.run();

@@ -12,6 +12,7 @@ import {
   it,
   vi,
 } from "vitest";
+import type { ReactElement } from "react";
 const mockSendLink = vi.hoisted(() => vi.fn());
 const mockAccountNotice = vi.hoisted(() => vi.fn());
 const mockOpsChat = vi.hoisted(() => vi.fn());
@@ -45,7 +46,7 @@ vi.mock("../../lib/auth/security-email", async () => ({
   sendSecurityEventEmail: (...a: unknown[]) => mockAccountNotice(...a),
 }));
 vi.mock("../../lib/email/render", () => ({
-  renderEmail: async (element: unknown) => {
+  renderEmail: async (element: ReactElement) => {
     const { renderToStaticMarkup } =
       await vi.importActual<typeof import("react-dom/server")>(
         "react-dom/server",

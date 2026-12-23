@@ -64,7 +64,7 @@ vi.mock("../../lib/compliance/erasure/scrub-user", async () => ({
 async function sweepOnOneConnection() {
   const shared = globalThis as { prisma?: unknown };
   const cached = shared.prisma;
-  jest.replaceProperty(process, "env", { ...process.env, PG_POOL_MAX: "1" });
+  vi.stubEnv("PG_POOL_MAX", "1");
   shared.prisma = undefined;
   try {
     await vi.resetModules();
@@ -82,6 +82,7 @@ async function sweepOnOneConnection() {
       }
     })();
   } finally {
+    vi.unstubAllEnvs();
     shared.prisma = cached;
   }
 }

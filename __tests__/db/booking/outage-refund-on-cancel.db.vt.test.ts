@@ -205,7 +205,7 @@ it.each([
   async (_case, byHand, named) => {
     const plan = await ruinedPlan();
     await payFromWallet(plan);
-    realRefundDoor();
+    await realRefundDoor();
     refundDoor.refundBookingPayment.mockRejectedValueOnce(new Error("down"));
     await learnerCancels(plan.learner, plan.appointmentId);
     const operator = await seedConsultee();
@@ -265,7 +265,7 @@ it("an organisation's plan returns the ruined session to its wallet, takes the s
       status: "PENDING",
     },
   });
-  realRefundDoor();
+  await realRefundDoor();
 
   expect((await learnerCancels(plan.learner, plan.appointmentId)).status).toBe(
     200,

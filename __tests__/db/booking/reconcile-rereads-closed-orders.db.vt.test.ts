@@ -100,18 +100,24 @@ vi.mock("../../../lib/observability/report", async () => {
   };
   return {
     ...actual,
-    reportSentryError: (error: unknown, opts: { expected?: boolean }) => {
+    reportSentryError: (
+      error: unknown,
+      opts: Parameters<typeof actual.reportSentryError>[1],
+    ) => {
       note(error instanceof Error ? error.message : String(error), opts);
       return actual.reportSentryError(error, opts);
     },
-    reportSentryMessage: (message: string, opts: { expected?: boolean }) => {
+    reportSentryMessage: (
+      message: string,
+      opts: Parameters<typeof actual.reportSentryMessage>[1],
+    ) => {
       note(message, opts);
       return actual.reportSentryMessage(message, opts);
     },
     // Sentry accepts the page, so the finding is marked sent.
     reportSentryMessageDelivered: async (
       message: string,
-      opts: { expected?: boolean },
+      opts: Parameters<typeof actual.reportSentryMessage>[1],
     ) => {
       note(message, opts);
       actual.reportSentryMessage(message, opts);

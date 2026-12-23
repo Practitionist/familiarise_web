@@ -57,7 +57,9 @@ vi.mock("../../../lib/booking/pending-payment-expiry", async () => {
   >("../../../lib/booking/pending-payment-expiry");
   return {
     ...actual,
-    cancelGatewayOrders: async (...args: unknown[]) => {
+    cancelGatewayOrders: async (
+      ...args: Parameters<typeof actual.cancelGatewayOrders>
+    ) => {
       gatewayCancels(...args);
       return actual.cancelGatewayOrders(...args);
     },
@@ -100,17 +102,18 @@ vi.mock("../../../lib/rate-limit", async () =>
   ).rateLimitMock(),
 );
 /** Parks a whole-event cancel inside its transaction, event key held. */
-const cancelGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const cancelGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/payments/operations/event-refunds", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/payments/operations/event-refunds")
   >("../../../lib/payments/operations/event-refunds");
   return {
     ...actual,
-    stampWholeEventRefundsOwed: async (...args: unknown[]) => {
+    stampWholeEventRefundsOwed: async (
+      ...args: Parameters<typeof actual.stampWholeEventRefundsOwed>
+    ) => {
       const g = cancelGate.current;
       if (g) {
         cancelGate.current = null;

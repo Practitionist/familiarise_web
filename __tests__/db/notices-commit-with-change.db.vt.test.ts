@@ -36,7 +36,7 @@ vi.mock("../../lib/novu/outbox", async () => {
   );
   return {
     ...actual,
-    stageTrigger: async (...args: unknown[]) => {
+    stageTrigger: async (...args: Parameters<typeof actual.stageTrigger>) => {
       if (mockBellFault.on) throw new Error("bell write failed");
       return actual.stageTrigger(...args);
     },

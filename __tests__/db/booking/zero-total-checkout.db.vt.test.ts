@@ -3,7 +3,7 @@
  * a 100% code and the rest goes through the gateway. Only a ₹0 plan takes the
  * no-gateway rail, and cancelling that booking settles with no money to move.
  */
-import { beforeEach, expect, it, vi, type Mock } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -18,8 +18,7 @@ import {
   seedConsultationPlan,
 } from "./harness-host";
 
-vi.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
+const mockGateway = vi.hoisted(() => ({
   createPaymentIntent: vi.fn(async function () {
     return {
       id: `order_${randomUUID()}`,
@@ -27,6 +26,10 @@ vi.mock("../../../lib/payments/index", () => ({
     };
   }),
   cancelPaymentIntent: vi.fn(async () => undefined),
+}));
+vi.mock("../../../lib/payments/index", () => ({
+  __esModule: true,
+  ...mockGateway,
 }));
 vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
@@ -67,10 +70,7 @@ vi.mock("../../../lib/stream/access-revocation", async () =>
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 
-const gateway = async () =>
-  (await import("../../../lib/payments/index")) as unknown as {
-    createPaymentIntent: Mock;
-  };
+const gateway = () => mockGateway;
 
 beforeEach(() => vi.clearAllMocks());
 

@@ -46,7 +46,9 @@ vi.mock("../../../lib/email/senders/booking", async () => {
   >("../../../lib/email/senders/booking");
   return {
     ...actual,
-    stageTrialLifecycleEmail: (...args: unknown[]) => {
+    stageTrialLifecycleEmail: (
+      ...args: Parameters<typeof actual.stageTrialLifecycleEmail>
+    ) => {
       if (mockFails.staging) throw new Error("email staging failed");
       return actual.stageTrialLifecycleEmail(...args);
     },

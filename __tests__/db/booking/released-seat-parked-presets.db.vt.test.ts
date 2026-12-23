@@ -24,7 +24,7 @@ import {
   voidOwed,
 } from "./harness-guard-races.vt";
 
-realWriterEachTest();
+await realWriterEachTest();
 
 /** The seat with session 3 sent, session 4 held and ₹300 by hand with no record: ₹1,300 back, a ₹700 preset offered. */
 async function heldTopUpAndUnrecordedRefund() {

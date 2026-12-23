@@ -50,23 +50,8 @@ import { POST as reschedule } from "../../../app/api/appointments/[appointmentId
 import { POST as respond } from "../../../app/api/appointments/[appointmentId]/reschedule/respond/route";
 
 /** Only the application's clock is moved; timers and the database's clock stay real. */
-const ONLY_DATE: Parameters<typeof jest.useFakeTimers>[0] = {
-  toNotFake: [
-    "hrtime",
-    "nextTick",
-    "performance",
-    "queueMicrotask",
-    "requestAnimationFrame",
-    "cancelAnimationFrame",
-    "requestIdleCallback",
-    "cancelIdleCallback",
-    "setImmediate",
-    "clearImmediate",
-    "setInterval",
-    "clearInterval",
-    "setTimeout",
-    "clearTimeout",
-  ],
+const ONLY_DATE: Parameters<typeof vi.useFakeTimers>[0] = {
+  toFake: ["Date"],
 };
 
 afterEach(() => {

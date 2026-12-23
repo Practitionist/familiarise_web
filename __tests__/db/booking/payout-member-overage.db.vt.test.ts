@@ -49,7 +49,9 @@ vi.mock("../../../lib/db/serializable-retry", async () => {
   >("../../../lib/db/serializable-retry");
   return {
     ...actual,
-    withSerializableRetry: async (...a: unknown[]) => {
+    withSerializableRetry: async (
+      ...a: Parameters<typeof actual.withSerializableRetry>
+    ) => {
       const out = await actual.withSerializableRetry(...a);
       const hook = mockAfterClaim;
       mockAfterClaim = null;
@@ -68,7 +70,9 @@ vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () => {
   >("../../../lib/payments/payouts/shared-lifecycle");
   return {
     ...actual,
-    decidePayoutSend: async (...a: unknown[]) => {
+    decidePayoutSend: async (
+      ...a: Parameters<typeof actual.decidePayoutSend>
+    ) => {
       const verdict = await actual.decidePayoutSend(...a);
       gateReads += 1;
       const hook = mockAfterGate;

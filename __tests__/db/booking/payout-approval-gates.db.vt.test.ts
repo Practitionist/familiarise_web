@@ -125,21 +125,27 @@ vi.mock("../../../lib/payments/payouts/payout-controls", async () => {
   };
   return {
     ...actual,
-    readPayoutControls: async (db: unknown) => {
+    readPayoutControls: async (
+      ...args: Parameters<typeof actual.readPayoutControls>
+    ) => {
       await beforeRead();
-      return actual.readPayoutControls(db);
+      return actual.readPayoutControls(...args);
     },
     // The suite moves the IST day with a faked process clock, so the claim's database clock follows it here.
     databaseNow: async () => new Date(),
-    readPayoutControlsForMint: async (db: unknown) => {
+    readPayoutControlsForMint: async (
+      ...args: Parameters<typeof actual.readPayoutControlsForMint>
+    ) => {
       await beforeRead();
-      const controls = await actual.readPayoutControlsForMint(db);
+      const controls = await actual.readPayoutControlsForMint(...args);
       const after = mockAfterMintControls;
       mockAfterMintControls = null;
       await after?.();
       return controls;
     },
-    markExpertSendStarting: async (...a: unknown[]) => {
+    markExpertSendStarting: async (
+      ...a: Parameters<typeof actual.markExpertSendStarting>
+    ) => {
       const before = mockBeforeMark;
       mockBeforeMark = null;
       await before?.();
@@ -160,7 +166,9 @@ vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () => {
   >("../../../lib/payments/payouts/shared-lifecycle");
   return {
     ...actual,
-    lockMemberOveragesForSend: async (...a: unknown[]) => {
+    lockMemberOveragesForSend: async (
+      ...a: Parameters<typeof actual.lockMemberOveragesForSend>
+    ) => {
       const hook = mockAtSendBoundary;
       mockAtSendBoundary = null;
       await hook?.();
@@ -677,18 +685,7 @@ describe("the daily caps", () => {
   const atTime = (now: Date) =>
     vi.useFakeTimers({
       now,
-      toNotFake: [
-        "nextTick",
-        "setImmediate",
-        "clearImmediate",
-        "setInterval",
-        "clearInterval",
-        "setTimeout",
-        "clearTimeout",
-        "queueMicrotask",
-        "hrtime",
-        "performance",
-      ],
+      toFake: ["Date"],
     });
   afterEach(() => {
     vi.useRealTimers();

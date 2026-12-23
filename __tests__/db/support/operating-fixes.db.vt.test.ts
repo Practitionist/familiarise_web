@@ -76,13 +76,13 @@ vi.mock("../../../lib/email/deliver", async () => {
   >("../../../lib/email/deliver");
   return {
     ...actual,
-    stage: async (message: { to: string }, ...rest: unknown[]) => {
-      if (held.to && message.to === held.to) {
+    stage: async (...args: Parameters<typeof actual.stage>) => {
+      if (held.to && args[0].to === held.to) {
         held.to = "";
         held.reached();
         await held.release;
       }
-      return actual.stage(message, ...rest);
+      return actual.stage(...args);
     },
   };
 });
@@ -798,18 +798,7 @@ describe("staff record a complaint on someone's behalf", () => {
 
     vi.useFakeTimers({
       now: Date.now() + 2 * HOUR,
-      toNotFake: [
-        "hrtime",
-        "nextTick",
-        "performance",
-        "queueMicrotask",
-        "setImmediate",
-        "clearImmediate",
-        "setInterval",
-        "clearInterval",
-        "setTimeout",
-        "clearTimeout",
-      ],
+      toFake: ["Date"],
     });
     try {
       expect(await post(stated)).toMatchObject({

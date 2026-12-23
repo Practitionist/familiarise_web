@@ -56,7 +56,9 @@ vi.mock("../../../lib/payments/operations/refund-placeholder", async () => {
   >("../../../lib/payments/operations/refund-placeholder");
   return {
     ...actual,
-    settleAdoptedLateSuccess: async (...args: unknown[]) => {
+    settleAdoptedLateSuccess: async (
+      ...args: Parameters<typeof actual.settleAdoptedLateSuccess>
+    ) => {
       if (mockCrash.beforeSettle) {
         mockCrash.beforeSettle = false;
         throw new Error("instance recycled");

@@ -99,7 +99,10 @@ vi.mock("../../../lib/observability/report", async () => {
   >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryMessage: (message: string, opts: { expected?: boolean }) => {
+    reportSentryMessage: (
+      message: string,
+      opts: Parameters<typeof actual.reportSentryMessage>[1],
+    ) => {
       mockSentryMessages.push({ message, expected: !!opts?.expected });
       return actual.reportSentryMessage(message, opts);
     },

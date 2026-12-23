@@ -45,17 +45,18 @@ vi.mock("../../../lib/novu", () => {
 });
 
 /** Parks the allocator at the top of its write transaction, slot batch held. */
-const guardGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const guardGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/booking/allocation/guards", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/allocation/guards")
   >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       const g = guardGate.current;
       if (g) {
         guardGate.current = null;
@@ -67,10 +68,9 @@ vi.mock("../../../lib/booking/allocation/guards", async () => {
 });
 
 /** Parks the allocator right after its search returns, before it locks anything. */
-const searchGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const searchGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock(
   "../../../lib/booking/allocation/search/find-available-slots",
   async () => {
@@ -79,7 +79,9 @@ vi.mock(
     >("../../../lib/booking/allocation/search/find-available-slots");
     return {
       ...actual,
-      findAvailableSlots: async (...args: unknown[]) => {
+      findAvailableSlots: async (
+        ...args: Parameters<typeof actual.findAvailableSlots>
+      ) => {
         const picked = await actual.findAvailableSlots(...args);
         const g = searchGate.current;
         if (g) {
@@ -100,7 +102,9 @@ vi.mock("../../../lib/payments/checkout/revalidate", async () => {
   >("../../../lib/payments/checkout/revalidate");
   return {
     ...actual,
-    revalidateInsideLock: async (...args: unknown[]) => {
+    revalidateInsideLock: async (
+      ...args: Parameters<typeof actual.revalidateInsideLock>
+    ) => {
       const g = checkoutGates.shift();
       const result = await actual.revalidateInsideLock(...args);
       if (g) await g.park();
@@ -110,17 +114,18 @@ vi.mock("../../../lib/payments/checkout/revalidate", async () => {
 });
 
 /** Parks the allocator after its out-of-tx validation, before it takes the slot batch. */
-const batchGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const batchGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../utils/appointmentlock", async () => {
   const actual = await vi.importActual<
     typeof import("../../../utils/appointmentlock")
   >("../../../utils/appointmentlock");
   return {
     ...actual,
-    tryLockSlotBatch: async (...args: unknown[]) => {
+    tryLockSlotBatch: async (
+      ...args: Parameters<typeof actual.tryLockSlotBatch>
+    ) => {
       const g = batchGate.current;
       if (g) {
         batchGate.current = null;
