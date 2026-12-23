@@ -24,14 +24,15 @@ vi.mock("../../lib/moderation/review-context", () => ({
   readExclusionDropsBelowGate: async () => false,
 }));
 
-let mockRole: PlatformRole = vi.hoisted(() => "ADMIN");
+// Also a role no platform account has, which the real matrix must refuse.
+let mockRole: string = vi.hoisted(() => "ADMIN");
 vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: () => true,
   requireBackofficeSurface: async (surface: BackofficeSurface) => {
     const { hasBackofficePermission } = await vi.importActual<
       typeof import("../../lib/auth/backoffice-permissions")
     >("../../lib/auth/backoffice-permissions");
-    if (!hasBackofficePermission(mockRole, surface)) {
+    if (!hasBackofficePermission(mockRole as PlatformRole, surface)) {
       const { NextResponse } =
         await vi.importActual<typeof import("next/server")>("next/server");
       return {
