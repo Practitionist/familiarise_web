@@ -13,6 +13,7 @@ import {
   getRecordingBlock,
 } from "@/lib/stream/recording-consent";
 import { RecordingConsentDecision } from "@prisma/client";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { getMeetingOwnershipInfo } from "@/lib/stream/recording-utils";
 import prisma from "@/lib/prisma";
 import { streamLogger } from "@/lib/stream-logger";
@@ -105,6 +106,7 @@ export async function POST(req: NextRequest) {
                     webinarPlan: {
                       select: {
                         expertProfileId: true,
+                        organizationId: true,
                         recordingEnabled: true,
                         // #1580 C-P1-4 — the accepted co-presenter may record too.
                         collaborators: {
@@ -123,6 +125,7 @@ export async function POST(req: NextRequest) {
                     classPlan: {
                       select: {
                         expertProfileId: true,
+                        organizationId: true,
                         recordingEnabled: true,
                         // #1580 C-P1-4 — the accepted co-presenter may record too.
                         collaborators: {
@@ -145,6 +148,7 @@ export async function POST(req: NextRequest) {
                     consultationPlan: {
                       select: {
                         expertProfileId: true,
+                        organizationId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -155,6 +159,7 @@ export async function POST(req: NextRequest) {
                     mentorshipPlan: {
                       select: {
                         expertProfileId: true,
+                        organizationId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -165,6 +170,7 @@ export async function POST(req: NextRequest) {
                     mentorshipPlan: {
                       select: {
                         expertProfileId: true,
+                        organizationId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -193,7 +199,17 @@ export async function POST(req: NextRequest) {
       expertProfile?.id,
     );
 
-    if (!isOwner) return fileApiError("FORBIDDEN");
+    if (!isOwner || !expertProfile) return fileApiError("FORBIDDEN");
+    const appt = meeting.occurrence.appointment;
+    const plan =
+      appt.webinar?.webinarPlan ??
+      appt.class?.classPlan ??
+      appt.consultation?.consultationPlan ??
+      appt.mentorship?.mentorshipPlan ??
+      appt.trial?.mentorshipPlan;
+    if (!(await mayHostSession(prisma, plan, expertProfile.id))) {
+      return fileApiError("FORBIDDEN");
+    }
     if (!recordingEnabled) return fileApiError("RECORDING_NOT_ENABLED");
 
     // #1134 P1-7 — consent gate, BEFORE the claim. A 1:1 participant who

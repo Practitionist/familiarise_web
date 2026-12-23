@@ -289,6 +289,7 @@ async function dispatchCapturedPayment(params: {
         gatewayPaymentId,
         capturedPaise,
         orderId,
+        captureTime,
       );
       return "applied";
     case "overage":

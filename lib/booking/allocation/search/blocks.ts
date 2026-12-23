@@ -141,6 +141,16 @@ export function bestFittingBlockInRow(
   return best;
 }
 
+const singleSessionSearchWeeks = (eventType: EventType): number =>
+  eventType === "consultation" ? 8 : 4;
+
+/** How far ahead of `now` the walk for a one-session event looks. */
+export function singleSessionHorizon(eventType: EventType, now: Date): Date {
+  return new Date(
+    now.getTime() + (singleSessionSearchWeeks(eventType) * 7 + 1) * DAY_MS,
+  );
+}
+
 /**
  * The one block a consultation or webinar needs, or null if the search window
  * holds none.
@@ -173,13 +183,13 @@ export function bestBlockForSingleSession(
   walk?: AllocationWalkContext,
   budget?: SearchBudget,
 ): Date[] | null {
-  const maxWeeksToSearch = eventType === "consultation" ? 8 : 4;
+  const maxWeeksToSearch = singleSessionSearchWeeks(eventType);
   const maxScore = maxPreferenceScore(preference);
 
   let bestBlock: Date[] | null = null;
   let bestScore = -1;
 
-  const horizon = new Date(now.getTime() + (maxWeeksToSearch * 7 + 1) * DAY_MS);
+  const horizon = singleSessionHorizon(eventType, now);
   /** Row spans in start order: weekly occurrences, or custom slices. */
   let rowStarts: Iterable<RowSpan>;
   if (consultant.scheduleType === ScheduleType.WEEKLY) {

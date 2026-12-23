@@ -1068,7 +1068,9 @@ export function AppointmentDetailClient({
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No sessions scheduled yet.
+          {vm.bucket === "cancelled" || vm.bucket === "past"
+            ? "This booking has ended, so it has no sessions."
+            : "No sessions scheduled yet."}
         </p>
       )}
     </Section>

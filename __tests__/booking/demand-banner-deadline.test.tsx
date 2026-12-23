@@ -93,21 +93,23 @@ describe("the demand banner's placement deadline", () => {
 });
 
 describe("the demand banner's shortage line", () => {
+  const short = {
+    isAcceptingRequests: false,
+    bookingMode: "INSTANT" as const,
+    openRequests: 0,
+    maxOpenRequests: null,
+    nearestRequestExpiry: null,
+    unplacedPlans: 0,
+    oldestUnplacedPaidAt: null,
+    nearestPlacementDeadline: null,
+    bookedShare: 0.8,
+    learnersWaiting: 0,
+    owedSessions: 6,
+    owedSessionsThatFit: 4,
+  };
+
   it("warns a paused expert too, without offering to pause", () => {
-    demand.data = {
-      isAcceptingRequests: false,
-      bookingMode: "INSTANT",
-      openRequests: 0,
-      maxOpenRequests: null,
-      nearestRequestExpiry: null,
-      unplacedPlans: 0,
-      oldestUnplacedPaidAt: null,
-      nearestPlacementDeadline: null,
-      bookedShare: 0.8,
-      learnersWaiting: 0,
-      owedSessions: 6,
-      owedSessionsThatFit: 4,
-    };
+    demand.data = short;
     render(
       <QueryClientProvider client={new QueryClient()}>
         <DisplayZoneProvider zone="Asia/Kolkata">
@@ -126,7 +128,7 @@ describe("the demand banner's shortage line", () => {
   });
 
   it("uses the singular when one session fits", () => {
-    demand.data = { ...demand.data, owedSessions: 2, owedSessionsThatFit: 1 };
+    demand.data = { ...short, owedSessions: 2, owedSessionsThatFit: 1 };
     render(
       <QueryClientProvider client={new QueryClient()}>
         <DisplayZoneProvider zone="Asia/Kolkata">

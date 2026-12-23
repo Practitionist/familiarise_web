@@ -23,6 +23,13 @@ const EXPECTED_AUTH_FAILURE_MESSAGES: ReadonlySet<string> = new Set([
   "Email and password is not enabled. Make sure to enable it in the options on you `auth.ts` file. Check `https://better-auth.com/docs/authentication/email-password` for more!",
 ]);
 
+// Better Auth appends the refused URL, so each deploy permalink is a new message.
+const UNTRUSTED_ORIGIN_PREFIX = "Invalid origin: ";
+
+const isExpectedAuthFailure = (message: string): boolean =>
+  EXPECTED_AUTH_FAILURE_MESSAGES.has(message) ||
+  message.startsWith(UNTRUSTED_ORIGIN_PREFIX);
+
 const SCHEMA_MESSAGE_THROTTLE_MS = 5 * 60 * 1000;
 const SCHEMA_MESSAGE_THROTTLE_MAX_KEYS = 100;
 const lastSchemaMessageAtByKey = new Map<string, number>();
@@ -76,7 +83,7 @@ export function reportAuthLogToSentry(
   if (level === "error") {
     console.error(`[Better Auth]: ${safeMessage}`, ...safeArgs);
 
-    if (EXPECTED_AUTH_FAILURE_MESSAGES.has(message)) return;
+    if (isExpectedAuthFailure(message)) return;
 
     const err = args.find((a) => a instanceof Error);
     if (err) {

@@ -13,6 +13,7 @@ import {
   AllocationConflictError,
   AllocationError,
   AllocationIdempotencyMismatchError,
+  CohostOutsideHoursError,
   PickedTimesBookedError,
   SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
@@ -110,7 +111,8 @@ export async function allocate(
           }
         : {}),
       ...(error instanceof SlotsTakenError ||
-      error instanceof PickedTimesBookedError
+      error instanceof PickedTimesBookedError ||
+      error instanceof CohostOutsideHoursError
         ? { takenSlotStarts: error.takenSlotStarts }
         : {}),
       ...(error instanceof AllocationRaceError
@@ -311,6 +313,7 @@ export async function dispatch(
     actorUserId: request.actorUserId,
     checkOnly: request.checkOnly,
     deadline: request.deadline,
+    viewer: request.viewer,
     historyReason: scheduleReason({
       mode:
         request.mode === "auto" || request.mode === "manual"

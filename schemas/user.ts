@@ -5,7 +5,7 @@ import { experienceValidation } from "./shared";
 import { patchOf } from "./common/patch";
 import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
-import { isValidTimeZone } from "@/lib/time/viewer-zone";
+import { timeZoneSchema } from "@/schemas/common/time-zone";
 
 // #region Enums
 
@@ -528,11 +528,7 @@ export const NotificationPreferenceUpdateSchema = patchOf(
   .extend({
     quietHoursStart: WallClockTimeSchema.nullable().optional(),
     quietHoursEnd: WallClockTimeSchema.nullable().optional(),
-    quietHoursTimezone: z
-      .string()
-      .refine(isValidTimeZone, "Unknown IANA timezone")
-      .nullable()
-      .optional(),
+    quietHoursTimezone: timeZoneSchema.nullable().optional(),
   })
   .strict()
   .refine(

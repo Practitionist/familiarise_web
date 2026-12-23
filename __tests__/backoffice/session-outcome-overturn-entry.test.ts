@@ -68,7 +68,18 @@ const lockedTx = {
     findUnique: async () => voided,
     findFirst: async () => null,
   },
-  refund: { findFirst: async () => ({ id: "rf-1" }) },
+  // The booking's payment lock.
+  $queryRaw: async () => [],
+  refund: {
+    findMany: async () => [
+      {
+        paymentId: "pay-1",
+        dedupeKey: "occ:occ-1:pay:pay-1",
+        amountPaise: 10_000,
+        metadata: null,
+      },
+    ],
+  },
 };
 
 beforeEach(() => {

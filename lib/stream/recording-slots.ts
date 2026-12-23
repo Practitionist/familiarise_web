@@ -8,14 +8,22 @@ import {
 } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import {
-  isFullyRefundedPurchase,
-  isPaymentEntitled,
-} from "@/lib/payments/utils/refund-balance";
+import { paidParticipant } from "@/lib/booking/participants";
+import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
+import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
+import { noAutoRefundMarkerWhere } from "@/lib/payments/webhooks/auto-refund-marker";
 import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
 } from "@/lib/stream/recording-retention";
+import {
+  DEAD_SESSION,
+  holdsRecordingSeat,
+  SEAT_CONFIRMED,
+  slotHiddenFrom,
+  slotSession,
+} from "@/lib/stream/recording-seat";
+import { RECORDING_OVERDUE_MS } from "@/lib/stream/recording-utils";
 
 /**
  * The one rule for which recordings a viewer sees on a booking and may play:
@@ -32,15 +40,14 @@ export const PLAYABLE: ReadonlySet<RecordingStatus> = new Set([
   RecordingStatus.TRANSFERRING,
   RecordingStatus.AVAILABLE,
 ]);
-const DEAD_SESSION = new Set(["CANCELLED", "RESCHEDULED"]);
 const ENDED_SESSION = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
-const ENTITLED_SEAT = ["CONFIRMED", "ATTENDED"] as const;
 
 export type SlotState =
   | "recorded"
   | "shared"
   | "catch_up"
   | "upcoming"
+  | "preparing"
   | "not_recorded"
   | "declined"
   | "removed"
@@ -157,7 +164,9 @@ const sessionSelect = {
   voidedAt: true,
   meeting: {
     select: {
+      recordingStartedAt: true,
       endedAt: true,
+      extendedSeconds: true,
       recordings: {
         select: recordingSelect,
         orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
@@ -332,22 +341,23 @@ export function bookingLearnerProfileId(row: BookingRow): string | null {
   );
 }
 
-/** Entitled seat holders of a group run: a confirmed seat or a payment not fully refunded. */
+/** Runs `holdsRecordingSeat` may admit the viewer to: a seat the room admits, or a payment it may still count. */
 function entitledSeatWhere(userId: string): Prisma.AppointmentWhereInput {
   return {
     OR: [
       {
         participants: {
-          some: {
-            userId,
-            role: "LEARNER",
-            status: { in: [...ENTITLED_SEAT] },
-          },
+          some: { ...paidParticipant(userId), role: "LEARNER" },
         },
       },
       {
         payments: {
-          some: { userId, paymentStatus: "SUCCEEDED", deletedAt: null },
+          some: {
+            userId,
+            paymentStatus: "SUCCEEDED",
+            deletedAt: null,
+            ...noAutoRefundMarkerWhere,
+          },
         },
       },
     ],
@@ -424,11 +434,26 @@ export function batchLabelFor(
     : null;
 }
 
+/** When the room closed; until an end is stored, its booked end with any extension, which also covers a missed end event. */
+function roomEnd({ endsAt, meeting }: SessionRow): Date {
+  return (
+    meeting?.endedAt ?? resolveRoomEndsAt(endsAt, meeting?.extendedSeconds ?? 0)
+  );
+}
+
 function sessionEnded(session: SessionRow, now: Date): boolean {
   if (DEAD_SESSION.has(session.completionStatus)) return true;
   if (ENDED_SESSION.has(session.completionStatus)) return true;
-  if (session.meeting?.endedAt) return true;
-  return session.endsAt.getTime() < now.getTime();
+  return roomEnd(session) < now;
+}
+
+/** A room that recorded and has no row yet: Stream has reported neither the file nor a failure, and it is not overdue. */
+function fileAwaited(session: SessionRow, now: Date): boolean {
+  const { meeting } = session;
+  if (!meeting?.recordingStartedAt || meeting.recordings.length > 0) {
+    return false;
+  }
+  return now.getTime() < roomEnd(session).getTime() + RECORDING_OVERDUE_MS;
 }
 
 function playableParts(
@@ -737,12 +762,9 @@ function draftSlots(
   }
   const isLearner = viewer.role === "learner";
   return [...byOrdinal.entries()].map(([ordinal, slotSessions]) => {
-    const live = slotSessions.filter(
-      (s) => !DEAD_SESSION.has(s.completionStatus),
-    );
-    const rep = (live.length > 0 ? live : slotSessions).at(-1)!;
+    const rep = slotSession(slotSessions)!;
     const parts = playableParts(slotSessions);
-    if (isLearner && floor !== null && rep.startsAt < floor) {
+    if (isLearner && floor !== null && slotHiddenFrom(rep, floor)) {
       return {
         ordinal,
         rep,
@@ -778,6 +800,19 @@ function draftSlots(
       !viewer.groupPlan,
       labels,
     );
+    if (
+      missing.reason === "not_recorded" &&
+      slotSessions.some((s) => fileAwaited(s, now))
+    ) {
+      return {
+        ordinal,
+        rep,
+        parts,
+        removed: [],
+        state: "preparing",
+        missing: null,
+      };
+    }
     return {
       ordinal,
       rep,
@@ -835,6 +870,18 @@ export interface SlotInputs {
   /** The plan owner and the 1:1 learner, as user ids. */
   parties?: { expert: string | null; learner: string | null };
   organizationName?: string | null;
+  /** A 1:1 whose learner or expert was erased: a file still to come is discarded, so none is awaited. */
+  discardsNewFiles?: boolean;
+}
+
+/** What a slot filled from no other run says. */
+function ownState(draft: Draft, discardsNewFiles: boolean): SlotState {
+  if (draft.state === "preparing" && discardsNewFiles) return "not_recorded";
+  // Every session of this ordinal was cancelled or moved and nothing was recorded.
+  return draft.state === "not_recorded" &&
+    DEAD_SESSION.has(draft.rep.completionStatus)
+    ? "cancelled"
+    : draft.state;
 }
 
 /** The booking's recordings grouped into the viewer's session slots. */
@@ -849,6 +896,7 @@ export function buildRecordingView(
     names,
     parties,
     organizationName = null,
+    discardsNewFiles = false,
   }: SlotInputs,
   now: Date,
 ): RecordingBookingView {
@@ -909,11 +957,7 @@ export function buildRecordingView(
     ]);
     return {
       ...base,
-      // Every session of this ordinal was cancelled or moved and nothing was recorded.
-      state:
-        d.state === "not_recorded" && DEAD_SESSION.has(d.rep.completionStatus)
-          ? "cancelled"
-          : d.state,
+      state: ownState(d, discardsNewFiles),
       source: d.parts.length > 0 ? { kind: "own" } : null,
       parts: toParts(d.parts, labels, viewer.role === "host", d.removed),
       removedParts: d.removed.map((r) => ({
@@ -960,11 +1004,21 @@ export function buildRecordingView(
 function viewerBookingSelect(userId: string) {
   return {
     ...bookingSelect,
+    // The seat: whether the room's own rule admits it, and whether a capture of the viewer's ever confirmed it.
+    _count: {
+      select: {
+        statusHistory: { where: { ...SEAT_CONFIRMED, actorUserId: userId } },
+        participants: {
+          where: { ...paidParticipant(userId), role: "LEARNER" as const },
+        },
+      },
+    },
     // One seat per booking and user; it decides entitlement and the late-join floor.
     participants: {
       where: { userId, role: "LEARNER" as const },
       select: {
         status: true,
+        paymentId: true,
         createdAt: true,
         holdStartedAt: true,
         payment: { select: { createdAt: true } },
@@ -973,6 +1027,8 @@ function viewerBookingSelect(userId: string) {
     payments: {
       where: { userId, paymentStatus: "SUCCEEDED" as const, deletedAt: null },
       select: {
+        id: true,
+        description: true,
         amountPaise: true,
         paymentIntent: true,
         refunds: {
@@ -1030,7 +1086,7 @@ function unusedRelations(
     .map(([, relation]) => [relation]);
   if (!kinds.has("WEBINAR") && !kinds.has("CLASS")) {
     // A 1:1 has no seat, but its refund revocation still reads the payment rows.
-    paths.push(["participants"]);
+    paths.push(["participants"], ["_count"]);
   }
   if (!canHost) {
     // Co-hosts only matter on the host side.
@@ -1177,6 +1233,8 @@ async function readIdentity(userId: string): Promise<RecordingIdentity> {
 
 interface People {
   names: Map<string, string>;
+  /** Users whose account was erased. */
+  erased: Set<string>;
   userByProfile: Map<string, string>;
 }
 
@@ -1187,7 +1245,11 @@ async function readPeople(
 ): Promise<People> {
   const experts = bookings.flatMap((b) => ownerProfileId(b) ?? []);
   const learners = bookings.flatMap((b) => bookingLearnerProfileId(b) ?? []);
-  const people: People = { names: new Map(), userByProfile: new Map() };
+  const people: People = {
+    names: new Map(),
+    erased: new Set(),
+    userByProfile: new Map(),
+  };
   if (experts.length + learners.length + declinerIds.length === 0) {
     return people;
   }
@@ -1203,12 +1265,14 @@ async function readPeople(
     select: {
       id: true,
       name: true,
+      erasedAt: true,
       expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
   });
   for (const user of users) {
     people.names.set(user.id, user.name);
+    if (user.erasedAt) people.erased.add(user.id);
     for (const profile of [user.expertProfile, user.learnerProfile]) {
       if (profile) people.userByProfile.set(profile.id, user.id);
     }
@@ -1291,9 +1355,14 @@ export async function loadRecordingViews(
   const drafts = rows.flatMap((row) => {
     const seat = row.participants?.[0];
     const payments = row.payments ?? [];
-    const holdsSeat =
-      ENTITLED_SEAT.some((status) => status === seat?.status) ||
-      payments.some(isPaymentEntitled);
+    const holdsSeat = holdsRecordingSeat(
+      seat && {
+        ...seat,
+        admitted: (row._count?.participants ?? 0) > 0,
+        wasConfirmed: (row._count?.statusHistory ?? 0) > 0,
+      },
+      payments,
+    );
     // A learner refunded in full loses playback; a partial refund keeps it.
     const paymentRevoked = isFullyRefundedPurchase(payments);
     const booking: BookingRow = {
@@ -1388,6 +1457,11 @@ export async function loadRecordingViews(
           labels,
           names: people.names,
           parties,
+          discardsNewFiles:
+            !d.viewer.groupPlan &&
+            [parties.expert, parties.learner].some(
+              (id) => id !== null && people.erased.has(id),
+            ),
           organizationName:
             orgNames.get(planOrgId(d.viewer.booking) ?? "") ?? null,
         },

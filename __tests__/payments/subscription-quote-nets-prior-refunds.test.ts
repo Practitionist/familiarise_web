@@ -65,19 +65,30 @@ describe("subscription quote nets per-session refunds already paid", () => {
   });
 
   it("the refund context reads the per-session refunds of the subscription's payment", async () => {
-    // Per-session refunds answer the first read; money-only support remedies the second.
-    const refundFindMany = jest.fn(
-      async (args: { where: { supportRecommendation?: unknown } }) =>
-        args.where.supportRecommendation
-          ? [{ amountPaise: 30_000 }]
-          : [
-              {
-                paymentId: "pay-sub",
-                dedupeKey: "occ:o-1:pay:pay-sub",
-                amountPaise: 100_000,
-              },
-            ],
-    );
+    const refund = (over: object) => ({
+      dedupeKey: null,
+      status: "SUCCEEDED",
+      metadata: null,
+      purpose: null,
+      createdAt: new Date(),
+      supportRecommendation: null,
+      ...over,
+    });
+    const refundFindMany = jest.fn(async () => [
+      refund({ dedupeKey: "occ:o-1:pay:pay-sub", amountPaise: 100_000 }),
+      refund({
+        dedupeKey: "case-recommendation:r-1",
+        amountPaise: 30_000,
+        supportRecommendation: { sessionsRemoved: null },
+      }),
+      // Netted through sessionsRefunded, and on top: neither is an advance.
+      refund({
+        dedupeKey: "case-recommendation:r-2",
+        amountPaise: 70_000,
+        supportRecommendation: { sessionsRemoved: 1 },
+      }),
+      refund({ dedupeKey: "ops:k", amountPaise: 9_000, purpose: "GOODWILL" }),
+    ]);
     const db = {
       appointment: {
         findFirst: jest.fn(async () => ({
@@ -119,21 +130,12 @@ describe("subscription quote nets per-session refunds already paid", () => {
       db,
     );
     expect(ctx.alreadyRefundedPaise).toBe(130_000);
-    // A session-count remedy is netted through sessionsRefunded, never as money.
-    expect(refundFindMany.mock.calls[1]).toEqual([
-      expect.objectContaining({
-        where: expect.objectContaining({
-          supportRecommendation: { is: { sessionsRemoved: null } },
-        }),
-      }),
-    ]);
     expect(ctx.windowState).toBe("BEFORE");
-    const where = (
-      refundFindMany.mock.calls[0] as unknown as [
-        { where: { paymentId: unknown } },
-      ]
-    )[0].where;
-    expect(where.paymentId).toEqual({ in: ["pay-sub"] });
+    expect(refundFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ paymentId: "pay-sub" }),
+      }),
+    );
   });
 });
 

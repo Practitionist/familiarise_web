@@ -8,9 +8,11 @@
 import * as Sentry from "@sentry/nextjs";
 import type { ReactElement } from "react";
 import prisma, { type Tx } from "@/lib/prisma";
+import { isStopClass } from "./classify";
 import {
   attempt,
-  deliver,
+  deliverUnreported,
+  recordFailedEmail,
   screenForStaging,
   stageRenderFailure,
   stageScreened,
@@ -21,6 +23,12 @@ import {
 } from "./deliver";
 import type { EmailRecipient } from "./preferences";
 import { renderEmail } from "./render";
+import { EmailSendingStoppedError } from "./sending-stop";
+import {
+  createRunReport,
+  type RunReport,
+  type SendFailure,
+} from "./send-report";
 import { listUnsubscribeHeaders } from "./unsubscribe";
 
 export interface SendToRecipientsArgs {
@@ -63,7 +71,7 @@ export interface PreparedRecipientEmails {
 
 type Outcome =
   | { kind: "skipped" }
-  | { kind: "failed" }
+  | { kind: "failed"; error: unknown }
   | { kind: "message"; message: RenderedEmail };
 
 type PrepareArgs = Omit<SendToRecipientsArgs, "budgetMs">;
@@ -71,7 +79,6 @@ type PrepareArgs = Omit<SendToRecipientsArgs, "budgetMs">;
 async function prepare(
   recipient: EmailRecipient,
   args: PrepareArgs,
-  reportToSentry: boolean,
 ): Promise<Outcome> {
   if (!recipient.allowed) {
     return { kind: "skipped" };
@@ -97,17 +104,22 @@ async function prepare(
       },
     };
   } catch (renderError) {
-    if (reportToSentry) {
-      Sentry.captureException(
-        renderError instanceof Error
-          ? renderError
-          : new Error(String(renderError)),
-        { tags: { subsystem: "email", emailType: args.emailType } },
-      );
-    }
     console.error(`[email] ${args.emailType} render failed:`, renderError);
-    return { kind: "failed" };
+    return { kind: "failed", error: renderError };
   }
+}
+
+/** One Sentry event for every render failure of a call, never one per recipient. */
+function reportRenderFailures(
+  emailType: string,
+  failed: number,
+  first: unknown,
+): void {
+  if (failed === 0) return;
+  Sentry.captureException(
+    first instanceof Error ? first : new Error(String(first)),
+    { tags: { subsystem: "email", emailType }, extra: { failed } },
+  );
 }
 
 export interface PrepareOptions {
@@ -129,12 +141,14 @@ export async function prepareRecipientEmails(
   const unrendered: UnrenderedEmail[] = [];
   let skipped = 0;
   let failed = 0;
+  let firstError: unknown = null;
   for (const recipient of args.recipients) {
-    const outcome = await prepare(recipient, args, reportToSentry);
+    const outcome = await prepare(recipient, args);
     if (outcome.kind === "skipped") {
       skipped += 1;
     } else if (outcome.kind === "failed") {
       failed += 1;
+      firstError ??= outcome.error;
       if (traceFailures) {
         unrendered.push({
           from: args.from,
@@ -154,6 +168,7 @@ export async function prepareRecipientEmails(
       `[email] skipped ${args.emailType} for ${skipped} recipient(s): preference`,
     );
   }
+  if (reportToSentry) reportRenderFailures(args.emailType, failed, firstError);
   return {
     emailType: args.emailType,
     entityRef: args.entityRef,
@@ -243,25 +258,38 @@ async function traceSendRenderFailure(
   }
 }
 
+/** Sends each recipient's message and reports the failures once for the whole call. */
 export async function sendToRecipients(
   args: SendToRecipientsArgs,
 ): Promise<SendToRecipientsResult> {
   const result: SendToRecipientsResult = { sent: 0, skipped: 0, failed: 0 };
   const stagedEmails: StagedRecipientEmail[] = [];
+  const failures: SendFailure[] = [];
+  const report = createRunReport();
+  const renders = { failed: 0, first: null as unknown };
   for (const recipient of args.recipients) {
-    const outcome = await prepare(recipient, args, !args.traceFailures);
-    if (outcome.kind === "failed" && args.traceFailures) {
-      await traceSendRenderFailure(recipient, args);
+    const outcome = await prepare(recipient, args);
+    if (outcome.kind === "failed") {
+      renders.failed += 1;
+      renders.first ??= outcome.error;
+      if (args.traceFailures) await traceSendRenderFailure(recipient, args);
     }
     if (outcome.kind !== "message") {
       result[outcome.kind] += 1;
       continue;
     }
-    const delivered = await deliver(outcome.message, args.emailType, {
+    const delivered = await deliverUnreported(outcome.message, args.emailType, {
       entityRef: args.entityRef,
       budgetMs: args.budgetMs,
+      report,
       ...(args.deferAttempt ? { deferAttempt: true } : {}),
     });
+    if (!delivered.success && delivered.failure) {
+      failures.push(delivered.failure);
+    }
+    if (delivered.stageFailed) {
+      failures.push({ kind: "stage_failed", message: delivered.stageFailed });
+    }
     if (args.deferAttempt && (delivered.stagedRow ?? delivered.stagedEmail)) {
       stagedEmails.push({
         staged: delivered.stagedRow ?? delivered.stagedEmail ?? null,
@@ -276,15 +304,68 @@ export async function sendToRecipients(
       `[email] skipped ${args.emailType} for ${result.skipped} recipient(s): preference`,
     );
   }
+  // A traced render failure is a `review:render_failed` row instead of an event.
+  if (!args.traceFailures) {
+    reportRenderFailures(args.emailType, renders.failed, renders.first);
+  }
+  report.addFailures(args.emailType, failures);
+  report.flush();
   return args.deferAttempt ? { ...result, stagedEmails } : result;
+}
+
+/** One staged message of a fan-out with its own email type. */
+export interface StagedAttempt extends StagedRecipientEmail {
+  emailType: string;
+}
+
+/**
+ * Attempts each staged message in order and reports once for the call, or
+ * into `report` when the caller reports once per run. Once sending is stopped
+ * no further message is attempted: the stop already moved staged rows to its
+ * deadline, and an unstaged message is recorded for the relay.
+ */
+export async function attemptEach(
+  list: readonly StagedAttempt[],
+  reportAs: string,
+  budgetMs: number,
+  report?: RunReport,
+): Promise<void> {
+  const failures: SendFailure[] = [];
+  const own = report ?? createRunReport();
+  let stoppedBy: string | null = null;
+  let notAttempted = 0;
+  for (const { staged, message, emailType } of list) {
+    if (stoppedBy) {
+      notAttempted += 1;
+      if (!staged) await recordFailedEmail(message, emailType, stoppedBy);
+      continue;
+    }
+    const result = await attempt(staged, message, emailType, {
+      budgetMs,
+      report: own,
+    });
+    if (result.success) continue;
+    if (result.error instanceof EmailSendingStoppedError) {
+      stoppedBy = result.error.message;
+    }
+    if (!result.failure) continue;
+    failures.push(result.failure);
+    if (isStopClass(result.failure.kind)) stoppedBy = result.failure.message;
+  }
+  own.addFailures(reportAs, failures, notAttempted);
+  if (!report) own.flush();
 }
 
 export async function attemptStaged(
   list: StagedRecipientEmail[],
   emailType: string,
   budgetMs: number,
+  report?: RunReport,
 ): Promise<void> {
-  for (const { staged, message } of list) {
-    await attempt(staged, message, emailType, { budgetMs });
-  }
+  await attemptEach(
+    list.map((entry) => ({ ...entry, emailType })),
+    emailType,
+    budgetMs,
+    report,
+  );
 }

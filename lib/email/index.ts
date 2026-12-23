@@ -18,7 +18,6 @@ import { getAppUrl } from "@/lib/url";
 import { payLinkHref } from "@/lib/payments/pay-link-href";
 import { EMAIL_BUDGET_MS, SENDERS, contactInboxAddress } from "./config";
 import {
-  attempt,
   deliver,
   stage,
   type DeliverOptions,
@@ -28,6 +27,7 @@ import {
   type StageOptions,
 } from "./deliver";
 import { renderEmail } from "./render";
+import { attemptEach } from "./send-to-recipients";
 import { absolute } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
@@ -55,7 +55,8 @@ export * from "./senders/security";
 export * from "./senders/sso";
 export { absolute, stageSpecGuarded, type StagingTx } from "./senders/shared";
 
-type AppointmentType = "consultation" | "subscription" | "webinar" | "class";
+type AppointmentType =
+  "consultation" | "subscription" | "webinar" | "class" | "trial";
 
 export type SendOptions = Partial<DeliverOptions>;
 
@@ -106,18 +107,24 @@ async function stageSend(
   return { emailType, staged, message };
 }
 
+/** Attempts staged sends in order and reports once for the whole list; it stops at a quota refusal. */
+export async function attemptStagedEmails(
+  list: readonly StagedSend[],
+  budgetMs: number,
+): Promise<void> {
+  if (list.length === 0) return;
+  try {
+    await attemptEach(list, list[0].emailType, budgetMs);
+  } catch (error) {
+    console.error(`[email] ${list[0].emailType} attempt failed:`, error);
+  }
+}
+
 export async function attemptStagedEmail(
   staged: StagedSend | null,
   budgetMs: number,
 ): Promise<void> {
-  if (!staged) return;
-  try {
-    await attempt(staged.staged, staged.message, staged.emailType, {
-      budgetMs,
-    });
-  } catch (error) {
-    console.error(`[email] ${staged.emailType} attempt failed:`, error);
-  }
+  await attemptStagedEmails(staged ? [staged] : [], budgetMs);
 }
 
 function defineDirectEmailSender<TArgs>(
@@ -486,31 +493,46 @@ export async function sendNewsletterConfirmEmail(
   );
 }
 
-export async function sendNewsletterWelcomeEmail(
-  { email, name }: { email: string; name?: string | null },
-  opts: SendOptions = {},
-) {
+const NEWSLETTER_WELCOME = "NEWSLETTER_WELCOME";
+
+/** Renders the welcome before the confirming transaction; null when it could not be rendered, which never stops a confirmation. */
+export async function prepareNewsletterWelcomeEmail({
+  email,
+  name,
+}: {
+  email: string;
+  name: string | null;
+}): Promise<RenderedEmail | null> {
   let unsubscribeLink: string;
   try {
     unsubscribeLink = buildUnsubscribeUrl(email);
   } catch (error) {
     console.error("Failed to sign newsletter unsubscribe link:", error);
-    return { success: false as const, error };
+    return null;
   }
-  return send(
-    "NEWSLETTER_WELCOME",
+  const message = await renderEnvelope(
+    NEWSLETTER_WELCOME,
     NewsletterWelcomeEmail({ name, unsubscribeLink }),
     {
       from: SENDERS.newsletter,
       to: email,
       subject: "Welcome to the Familiarise newsletter",
     },
-    {
-      entityRef: `newsletter:${email}`,
-      budgetMs: EMAIL_BUDGET_MS.CONTACT_AND_NEWSLETTER,
-      ...opts,
-    },
   );
+  return "error" in message ? null : message;
+}
+
+/** Stages the welcome in the transaction that confirms the subscription. */
+export async function stageNewsletterWelcomeEmail(
+  tx: StageOptions["tx"],
+  email: string,
+  message: RenderedEmail,
+): Promise<StagedSend> {
+  const staged = await stage(message, NEWSLETTER_WELCOME, {
+    tx,
+    entityRef: `newsletter:${email}`,
+  });
+  return { emailType: NEWSLETTER_WELCOME, staged, message };
 }
 
 export async function sendContactInquiryEmail(

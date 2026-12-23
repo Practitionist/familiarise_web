@@ -15,7 +15,9 @@ import {
   type BookingPresentationInput,
   type PaymentInput,
 } from "@/lib/dashboard/money-state";
+import { entitlementSummary } from "@/lib/appointments/presentation-input";
 import { exitThresholdFor } from "@/lib/booking/class-series";
+import { subscriptionEntitlement } from "@/lib/booking/entitlement";
 import { PLAN_END_REFUND_REASON } from "@/lib/payments/refund-reasons";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -509,19 +511,72 @@ describe("ALLOCATE (#1775 C-5)", () => {
     });
   });
 
-  it("words the next-cycle wait for each side", () => {
-    const input = base({
-      request: req("APPROVED"),
-      occurrences: [slot(false, PAST)],
-      payments: paid,
-      holdExpiresAt: null,
-      entitlement: { remaining: 4, nextBatch: 4 },
+  describe("the next-cycle wait, in words", () => {
+    const DAY = 86_400_000;
+    /** A 2-a-week plan `days` old whose sessions sit on the given days of it. */
+    const waiting = (days: number, held: number[], returned: number[] = []) => {
+      const start = new Date(NOW.getTime() - days * DAY);
+      const session = (day: number, completionStatus: string) => ({
+        startsAt: new Date(start.getTime() + day * DAY),
+        endsAt: new Date(start.getTime() + day * DAY + 3_600_000),
+        completionStatus,
+        isTentative: false,
+        deletedAt: null,
+      });
+      const occurrences = [
+        ...held.map((day) => session(day, "COMPLETED")),
+        ...returned.map((day) => session(day, "CANCELLED")),
+      ];
+      const input = base({
+        request: req("APPROVED"),
+        occurrences,
+        payments: paid,
+        holdExpiresAt: null,
+        entitlement: entitlementSummary(
+          subscriptionEntitlement({
+            sessionsTotal: 8,
+            sessionsRefunded: 0,
+            sessionsPerWeek: 2,
+            durationInMonths: 1,
+            occurrences,
+            schedulingPeriodStartsAt: start,
+            schedulingTimezone: "UTC",
+            now: NOW,
+          }),
+          NOW,
+        ),
+      });
+      const read = (role: "EXPERT" | "LEARNER") =>
+        deriveBookingPresentation(input, role, { viewerZone: "UTC", now: NOW });
+      return {
+        expert: read("EXPERT").bookingState.why,
+        learner: read("LEARNER").bookingState.why,
+        action: read("EXPERT").nextAction.kind,
+      };
+    };
+
+    it.each([
+      ["both sessions of this week were held", 3, [0, 1], []],
+      ["one was held and the other returned", 3, [0], [2]],
+      ["last week was held and this one is empty", 8, [0, 1], []],
+    ])("says the week is done when %s", (_when, days, held, returned) => {
+      const said = waiting(days, held, returned);
+      expect(said.expert).toMatch(/^Week done\. Schedule the next \d\.$/);
+      expect(said.learner).toMatch(
+        /^Week done\. Ethan is placing the next \d\.$/,
+      );
     });
-    const why = (role: "EXPERT" | "LEARNER") =>
-      deriveBookingPresentation(input, role, { viewerZone: "UTC", now: NOW })
-        .bookingState.why;
-    expect(why("EXPERT")).toBe("Week done. Schedule the next 4.");
-    expect(why("LEARNER")).toBe("Week done. Ethan is placing the next 4.");
+
+    it.each([
+      ["every session of the first week was returned", 3, [], [0, 1]],
+      ["nothing was held last week", 15, [0, 1], [8, 9]],
+    ])("claims no week when %s", (_when, days, held, returned) => {
+      expect(waiting(days, held, returned)).toEqual({
+        expert: "Schedule the next 2.",
+        learner: "Ethan is placing the next 2.",
+        action: "ALLOCATE",
+      });
+    });
   });
 });
 

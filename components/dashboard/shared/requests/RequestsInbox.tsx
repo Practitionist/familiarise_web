@@ -519,6 +519,8 @@ export function RequestsInbox({
         appointmentHref: outcome.appointmentId
           ? `/dashboard/consultant/${consultantProfileId}/appointments/${outcome.appointmentId}`
           : null,
+        awaitingPayment: outcome.awaitingPayment,
+        payExpiresAt: outcome.payExpiresAt,
       });
       invalidate();
     },

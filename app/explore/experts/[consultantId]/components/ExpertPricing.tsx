@@ -91,40 +91,15 @@ export function ExpertPricing({
     )[],
     type: "consultation" | "subscription",
   ): PricingOption[] => {
-    // Count plans per duration label so titles stay distinct when several
-    // plans share one (e.g. two 1-hour consultations).
-    const labelCounts = new Map<string, number>();
-    for (const plan of plans) {
-      const label =
-        "durationInHours" in plan
-          ? getDurationLabel(plan.durationInHours)
-          : getSubscriptionDurationLabel(plan);
-      labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
-    }
-    const seen = new Map<string, number>();
-    const disambiguate = (label: string): string => {
-      if ((labelCounts.get(label) || 0) <= 1) return label;
-      const next = (seen.get(label) || 0) + 1;
-      seen.set(label, next);
-      return `${label} (${next})`;
-    };
-
     return plans.map((plan) => {
       if (type === "consultation" && "durationInHours" in plan) {
-        const durationLabel = disambiguate(
-          getDurationLabel(plan.durationInHours),
-        );
-
+        const length = getDurationLabel(plan.durationInHours);
         return {
           id: plan.id,
-          title: durationLabel,
-          // Surface the real plan title so duplicate-duration plans
-          // (e.g. "Career Strategy Session" vs "[ATEST] Career Strategy
-          // Session") stay distinguishable in the panel.
-          description:
-            plan.subtitle ||
-            plan.title ||
-            `${plan.durationInHours} hour consultation`,
+          title: plan.title,
+          description: plan.subtitle
+            ? `${length} · ${plan.subtitle}`
+            : `${length} consultation`,
           pricePaise: plan.pricePaise,
           duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
           durationInHours: plan.durationInHours,
@@ -132,12 +107,14 @@ export function ExpertPricing({
           features: plan.whatsIncluded ?? [],
         };
       } else if (type === "subscription" && "durationInMonths" in plan) {
-        const durationLabel = disambiguate(getSubscriptionDurationLabel(plan));
+        const length = getSubscriptionDurationLabel(plan);
         const totalHours = planTotalHours(plan);
         return {
           id: plan.id,
-          title: durationLabel,
-          description: plan.title || `${planDurationLabel(plan)} mentorship`,
+          title: plan.title,
+          description: plan.subtitle
+            ? `${length} · ${plan.subtitle}`
+            : `${length} subscription`,
           pricePaise: plan.pricePaise,
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,
