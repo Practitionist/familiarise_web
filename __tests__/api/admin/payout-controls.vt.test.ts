@@ -9,8 +9,9 @@
  * door's own schema; one active admin can use every door.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlatformRole } from "@prisma/client";
 import type { BackofficeSurface } from "../../../lib/auth/backoffice-permissions";
-const mockAuthRole = vi.hoisted(() => ({ role: "ADMIN" as string }));
+const mockAuthRole = vi.hoisted(() => ({ role: "ADMIN" as PlatformRole }));
 const mockFresh = vi.hoisted(() => ({ fresh: true }));
 const mockConfig = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
