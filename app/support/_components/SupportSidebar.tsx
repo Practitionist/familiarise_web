@@ -6,10 +6,8 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, LifeBuoy } from "lucide-react";
 
 import { cn } from "@/utils/tailwind";
-import {
-  articlesForCategory,
-  supportCategories,
-} from "../_data/support-content";
+import { articlesForCategory } from "../_data/support-content";
+import { supportCategories } from "../_data/support-categories";
 import { SUPPORT_ICONS } from "./CategoryGrid";
 
 /**
