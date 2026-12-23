@@ -71,17 +71,20 @@ describe("ADR 20 — org-roster notifications carry no session content", () => {
     // still pass if the notifier were handed a roster while the resolver sat
     // unused elsewhere in the file. So bind the two: take the identifier
     // actually passed as the recipient argument, and require THAT identifier to
-    // be the one assigned from the attendee resolver.
+    // be a claim over the one assigned from the attendee resolver.
     const call = /notifyRecordingAvailable\(\s*([A-Za-z_$][\w$]*)\s*,/.exec(
       src,
     );
     expect(call).not.toBeNull();
-    const recipientVar = call![1];
-
-    const assignedFromResolver = new RegExp(
-      `(?:const|let|var)\\s+${recipientVar}\\s*=\\s*await\\s+getEventAttendeeIds\\(`,
+    const claim = new RegExp(
+      `const\\s+${call![1]}\\s*=\\s*await\\s+claimReadyBells\\(tx,\\s*recordingId,\\s*(\\w+)\\)`,
+    ).exec(src);
+    expect(claim).not.toBeNull();
+    expect(src).toMatch(
+      new RegExp(
+        `const\\s+${claim![1]}\\s*=\\s*await\\s+getEventAttendeeIds\\(`,
+      ),
     );
-    expect(src).toMatch(assignedFromResolver);
 
     // And the roster resolvers must not be reachable from this file at all, so
     // the recipient list cannot be rebuilt from one further down.
@@ -233,7 +236,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
       amountFormatted: "₹55,679.48",
       amountPaise: 5_567_948,
       currency: "INR",
-      appointmentType: "subscription session",
+      appointmentType: "mentorship session",
       // #1484/#1489 — the plan's own title, never the plan id.
       planTitle: "Basic Consultation",
     });

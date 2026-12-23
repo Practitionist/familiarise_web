@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+let mockQuery = "a=1";
 const refresh = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh }),
   usePathname: () => "/explore/x",
-  useSearchParams: () => new URLSearchParams("a=1"),
+  useSearchParams: () => new URLSearchParams(mockQuery),
 }));
 const toast = jest.fn();
 jest.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
@@ -31,24 +32,52 @@ const wrap = (ui: React.ReactElement) =>
   );
 
 beforeEach(() => {
+  mockQuery = "a=1";
   refresh.mockClear();
   toast.mockClear();
 });
 
 describe("NotifyMeButton", () => {
-  it("links signed-out viewers to sign in with a return path", () => {
+  it.each([
+    ["WEBINAR", "Sign in to join the waitlist"],
+    ["CLASS", "Sign in to join this batch's waitlist"],
+  ] as const)(
+    "a signed-out %s viewer signs in and comes back to the event they asked about",
+    (kind, name) => {
+      wrap(
+        <NotifyMeButton
+          kind={kind}
+          eventId="e1"
+          waiting={false}
+          signedIn={false}
+        />,
+      );
+      expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
+        "/auth/signin?callbackUrl=" +
+          encodeURIComponent("/explore/x?a=1&waitlist=e1"),
+      );
+    },
+  );
+
+  it("back from sign-in, only the event they asked about says one press is left, and nothing is joined for them", () => {
+    mockFetch();
+    mockQuery = "waitlist=e2";
     wrap(
-      <NotifyMeButton
-        kind="WEBINAR"
-        eventId="e1"
-        waiting={false}
-        signedIn={false}
-      />,
+      <>
+        <NotifyMeButton kind="CLASS" eventId="e1" waiting={false} signedIn />
+        <NotifyMeButton kind="CLASS" eventId="e2" waiting={false} signedIn />
+      </>,
     );
-    const link = screen.getByText("Sign in to be notified").closest("a");
-    expect(link?.getAttribute("href")).toBe(
-      "/auth/signin?callbackUrl=" + encodeURIComponent("/explore/x?a=1"),
-    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Press the button to join this waitlist");
+    expect(
+      status.compareDocumentPosition(
+        screen.getAllByRole("button", {
+          name: "Notify me when a seat opens",
+        })[0],
+      ),
+    ).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    expect(calls).toEqual([]);
   });
 
   it("POSTs to join and refreshes", async () => {

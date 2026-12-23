@@ -39,6 +39,7 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
+    refundOwedPaise: p.refundOwedPaise,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
     currency: SETTLEMENT_CURRENCY,
@@ -346,6 +347,7 @@ export function entitlementSummary(
     ? {
         remaining: e.remaining,
         nextBatch: e.cycle.nextBatch,
+        weekHeld: e.cycle.filled > 0 || e.cycle.previousFilled > 0,
         notHeld: e.remaining,
         planEnded: now.getTime() >= e.planEndsAt.getTime(),
       }

@@ -12,7 +12,10 @@ const bucketFiles: Record<string, string[]> = {
     "certifications/u1/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.pdf",
     "appointments/a1/consultee-c1/orphan.pdf",
   ],
-  "support-attachments": ["support-tickets/t1/orphan.png"],
+  "support-attachments": [
+    "support-tickets/t1/kept.png",
+    "support-tickets/t1/orphan.png",
+  ],
 };
 const listFailures = new Set<string>();
 const remove = jest.fn(async (bucket: string, paths: string[]) => ({
@@ -74,6 +77,7 @@ jest.mock("../../lib/prisma", () => {
     },
     planMaterial: { findMany: jest.fn() },
     profileVerificationDocument: { findMany: jest.fn() },
+    blogSubmissionFile: { findMany: jest.fn(async () => []) },
     supportCaseAttachment: { findMany: jest.fn(async () => []) },
     certification: { findMany: jest.fn(async () => []) },
     expertProfile: { findMany: jest.fn(async () => []) },
@@ -114,6 +118,10 @@ describe("reconcile-document-storage orphan sweep", () => {
           "certifications/u1/11111111-2222-4333-8444-555555555555.pdf",
       },
     ]);
+    (prisma.supportCaseAttachment.findMany as jest.Mock).mockImplementation(
+      async ({ where }) =>
+        where.storagePath ? [] : rows(["support-tickets/t1/kept.png"]),
+    );
 
     const result = await reconcileDocumentStorage();
 

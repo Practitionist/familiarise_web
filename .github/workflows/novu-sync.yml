@@ -1,0 +1,242 @@
+name: Novu Sync
+
+# Syncs lib/novu/templates to Novu: `dev` by itself, `prod` after approval, never retried.
+# How to operate it: docs/notifications/07-template-sync.md.
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [dev, prod]
+  workflow_dispatch:
+    inputs:
+      retire:
+        description: "Workflow ids this run may delete (with their history), exact, comma-separated; one the code still has is created again; leave empty to delete none"
+        required: false
+        default: ""
+
+# One run per Novu environment at a time; a run waiting for approval holds the group, and of
+# the runs queued behind it only the newest is kept.
+concurrency:
+  group: novu-sync-${{ github.ref_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  preflight:
+    name: Is there anything to sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      # Everything the sync's output depends on; a unit test holds this list to its imports.
+      # A step, not `on.push.paths`, decides: GitHub reads only a large diff's first files there,
+      # and a release is large.
+      SYNC_PATHS: >-
+        lib/novu/templates
+        lib/novu/workflows.ts
+        lib/novu/resolve-href.ts
+        lib/novu/secret-key.ts
+        lib/url.ts
+        lib/dashboard/go.ts
+        scripts/novu
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      target: ${{ steps.pick.outputs.target }}
+      environment: ${{ steps.pick.outputs.environment }}
+      code_changed: ${{ steps.documents.outputs.fields }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # The range since the last synced commit may span several pushes.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the environment by ref
+        id: pick
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/heads/prod)
+              target=production
+              environment=novu-production
+              ;;
+            refs/heads/dev)
+              target=development
+              environment=novu-development
+              ;;
+            *)
+              echo "::error title=Novu sync::novu-sync runs only from prod or dev, not $REF"
+              exit 1
+              ;;
+          esac
+          {
+            echo "target=$target"
+            echo "environment=$environment"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compare with the last synced commit
+        # A run succeeds only when Novu matched its commit, so the newest one is the base.
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          base=$(gh run list --workflow novu-sync.yml --branch "$REF_NAME" --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          changed=true
+          if [ -n "$base" ] && git merge-base --is-ancestor "$base" HEAD; then
+            read -ra paths <<< "$SYNC_PATHS"
+            git diff --quiet "$base" HEAD -- "${paths[@]}" && changed=false
+          else
+            base=""
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        if: steps.diff.outputs.base != '' && (steps.diff.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Compare the workflow documents, without a key
+        # What the two commits would write: the reading for the Production approval.
+        id: documents
+        if: steps.diff.outputs.base != '' && (steps.diff.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')
+        env:
+          BASE: ${{ steps.diff.outputs.base }}
+        run: |
+          npm ci --ignore-scripts
+          node_modules/.bin/tsx scripts/novu/manifest-diff.ts render "$RUNNER_TEMP/head.json"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          # A throwaway runner: the AGENTS.md ban on sharing node_modules is for worktrees on a shared machine.
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/base/node_modules"
+          mkdir -p "$RUNNER_TEMP/base/scripts/novu"
+          cp scripts/novu/manifest-diff.ts "$RUNNER_TEMP/base/scripts/novu/"
+          if ! (cd "$RUNNER_TEMP/base" && node_modules/.bin/tsx scripts/novu/manifest-diff.ts render "$RUNNER_TEMP/base.json"); then
+            echo "The documents of $BASE could not be rendered, so there is no preview without a key." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node_modules/.bin/tsx scripts/novu/manifest-diff.ts compare "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" >> "$GITHUB_STEP_SUMMARY"
+          fields=$(node_modules/.bin/tsx scripts/novu/manifest-diff.ts fields "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json")
+          echo "fields=$fields" >> "$GITHUB_OUTPUT"
+          # The same documents written by the same code: nothing to approve.
+          if cmp -s "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" &&
+            git diff --quiet "$BASE" HEAD -- scripts/novu/sync-workflows.ts lib/novu/secret-key.ts; then
+            echo "same=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decide
+        # A hand-started run always reads Novu: it is how a console edit is found and undone.
+        id: decide
+        env:
+          CHANGED: ${{ steps.diff.outputs.changed }}
+          SAME: ${{ steps.documents.outputs.same }}
+          BASE: ${{ steps.diff.outputs.base }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "No earlier successful run on this branch, so there is no comparison. Approve (on prod) and read the plan the sync job prints; it still stops before retiring a workflow." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [ "$CHANGED" = false ] || [ "$SAME" = true ]; }; then
+            run=false
+            echo "Nothing the sync writes changed since the last synced commit." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          SLACK_OPS_WEBHOOK_URL: ${{ secrets.SLACK_OPS_WEBHOOK_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          EXPECTED_SENTRY_PROJECT_ID: ${{ vars.EXPECTED_SENTRY_PROJECT_ID }}
+        run: bash scripts/ci/notify-ops-failure.sh "novu-sync"
+
+  sync:
+    name: Plan, sync and check
+    needs: preflight
+    if: needs.preflight.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # The required reviewer and the deployment-branch rule live on the environment.
+    environment: ${{ needs.preflight.outputs.environment }}
+    env:
+      TARGET: ${{ needs.preflight.outputs.target }}
+      RETIRE: ${{ inputs.retire }}
+      CODE_CHANGED: ${{ needs.preflight.outputs.code_changed }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        # No dependency install script runs in a job that reads the key.
+        run: npm ci --ignore-scripts
+
+      - name: Print the plan
+        id: plan
+        env:
+          NOVU_DEVELOPMENT_KEY: ${{ needs.preflight.outputs.target == 'development' && secrets.NOVU_DEVELOPMENT_KEY || '' }}
+          NOVU_PRODUCTION_KEY: ${{ needs.preflight.outputs.target == 'production' && secrets.NOVU_PRODUCTION_KEY || '' }}
+        run: |
+          node_modules/.bin/tsx scripts/novu/sync-workflows.ts --env "$TARGET" --dry-run \
+            --retire "$RETIRE" --code-changed "$CODE_CHANGED" | tee "$RUNNER_TEMP/plan.txt"
+          pending=$(sed -n 's/^[0-9]* live+wanted: \([0-9]*\) to change.*/\1/p' "$RUNNER_TEMP/plan.txt")
+          test -n "$pending" || { echo "::error title=Novu sync::the dry run printed no summary line"; exit 1; }
+          {
+            echo "## Novu $TARGET: $pending workflow(s) to change"
+            sed -n 's/^NOTE /- /p' "$RUNNER_TEMP/plan.txt"
+            echo '```'
+            grep -v '^NOTE ' "$RUNNER_TEMP/plan.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+
+      - name: Write the workflows
+        if: steps.plan.outputs.pending != '0'
+        env:
+          NOVU_DEVELOPMENT_KEY: ${{ needs.preflight.outputs.target == 'development' && secrets.NOVU_DEVELOPMENT_KEY || '' }}
+          NOVU_PRODUCTION_KEY: ${{ needs.preflight.outputs.target == 'production' && secrets.NOVU_PRODUCTION_KEY || '' }}
+        run: |
+          node_modules/.bin/tsx scripts/novu/sync-workflows.ts --env "$TARGET" --retire "$RETIRE" | tee "$RUNNER_TEMP/sync.txt"
+          {
+            echo "## Written to Novu $TARGET"
+            echo '```'
+            cat "$RUNNER_TEMP/sync.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check twice for drift
+        # Novu serves stale reads for about three minutes after a write.
+        if: steps.plan.outputs.pending != '0'
+        env:
+          NOVU_DEVELOPMENT_KEY: ${{ needs.preflight.outputs.target == 'development' && secrets.NOVU_DEVELOPMENT_KEY || '' }}
+          NOVU_PRODUCTION_KEY: ${{ needs.preflight.outputs.target == 'production' && secrets.NOVU_PRODUCTION_KEY || '' }}
+        run: |
+          sleep 300
+          node_modules/.bin/tsx scripts/novu/sync-workflows.ts --env "$TARGET" --check
+          sleep 60
+          node_modules/.bin/tsx scripts/novu/sync-workflows.ts --env "$TARGET" --check
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          SLACK_OPS_WEBHOOK_URL: ${{ secrets.SLACK_OPS_WEBHOOK_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          EXPECTED_SENTRY_PROJECT_ID: ${{ vars.EXPECTED_SENTRY_PROJECT_ID }}
+        run: bash scripts/ci/notify-ops-failure.sh "novu-sync"

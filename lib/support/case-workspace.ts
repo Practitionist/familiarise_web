@@ -1,5 +1,5 @@
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
-import type { SupportCaseStatus } from "@prisma/client";
+import type { Prisma, SupportCaseStatus } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
@@ -16,6 +16,7 @@ import { toDate } from "@/lib/appointments/view-model";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
 import { caseKeyOf, type CaseRef } from "./case-key";
+import { bookingPaymentWhere } from "./case-payment";
 import { isPresenterAuthoredMessage } from "./case-message-actor";
 import { PLAN_TITLE_SELECT, planTitle } from "./case-read";
 import { ticketTopic } from "./case-topic";
@@ -254,12 +255,13 @@ function caseStatusFacts(
   };
 }
 
-export async function readPayment(
-  paymentId: string | null,
+async function readPaymentWhere(
+  where: Prisma.PaymentWhereInput | null,
 ): Promise<StaffCasePayment | null> {
-  if (!paymentId) return null;
-  const p = await prisma.payment.findUnique({
-    where: { id: paymentId },
+  if (!where) return null;
+  const p = await prisma.payment.findFirst({
+    where,
+    orderBy: { id: "asc" },
     select: {
       id: true,
       amountPaise: true,
@@ -279,6 +281,9 @@ export async function readPayment(
       }
     : null;
 }
+
+export const readPayment = (paymentId: string | null) =>
+  readPaymentWhere(paymentId ? { id: paymentId } : null);
 
 /** A removal case's decision deadline, shown only while the case is open and undecided. */
 export function removalReviewDueAt(c: {
@@ -324,7 +329,7 @@ export async function readCaseWorkspace(
       },
       assignedTo: { select: { id: true, name: true } },
       organization: { select: { id: true, name: true } },
-      subjects: true,
+      subjects: { orderBy: { id: "asc" } },
       messages: {
         orderBy: { seq: "asc" },
         take: -(TIMELINE_LIMIT + 1),
@@ -341,6 +346,9 @@ export async function readCaseWorkspace(
   if (!c) return null;
   const paymentId =
     c.subjects.find((s) => s.subjectType === "PAYMENT")?.subjectId ?? null;
+  const casePaymentWhere = paymentId
+    ? { id: paymentId }
+    : bookingPaymentWhere(c);
   const [booking, payment, pastCases, sentryIssues, duplicates] =
     await Promise.all([
       c.appointmentId
@@ -350,7 +358,7 @@ export async function readCaseWorkspace(
             { showPayment: grants.showPayment },
           )
         : null,
-      grants.showPayment ? readPayment(paymentId) : null,
+      grants.showPayment ? readPaymentWhere(casePaymentWhere) : null,
       prisma.supportCase.findMany({
         where: {
           requesterUserId: c.requesterUserId,

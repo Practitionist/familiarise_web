@@ -121,7 +121,7 @@ describe("classProgress", () => {
 describe("the labels", () => {
   it("a partly scheduled class says how many of the plan have a time", () => {
     expect(groupProgressLabel({ total: 36, completed: 0, scheduled: 25 })).toBe(
-      "25 of 36 scheduled",
+      "25 of 36 scheduled · 11 left",
     );
     expect(hostClassCountLine({ total: 36, completed: 0, scheduled: 25 })).toBe(
       "25 of 36 sessions scheduled",

@@ -2,9 +2,9 @@
  * The `_contract` migration folders added since the last migrated commit. db-migrate.yml's
  * preflight runs it on a push and ends the run on any: the gate refuses an unnamed contract.
  *
- * The range is BASE..SHA, BASE being the head of the branch's last run that migrated. When
- * BASE is not a commit id or not an ancestor of SHA, it is SHA's first parent (or, for a
- * first commit, every folder SHA holds) and the notice asks for any other pending contract.
+ * The range is BASE..SHA, BASE being the head of the branch's last run that migrated, or had
+ * nothing to migrate since one. When BASE is not a commit id or not an ancestor of SHA, it is
+ * SHA's first parent (every folder, for a first commit) and the notice asks for any other one.
  *
  * Usage: tsx scripts/ci/pending-contracts.ts <last migrated commit> <github.sha> <github.ref_name>
  * Appends `contracts=<folders, comma-separated>` to $GITHUB_OUTPUT.

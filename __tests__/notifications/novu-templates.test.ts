@@ -1,9 +1,8 @@
 /**
  * Pins the manifest against the ways the live templates went wrong: an event
  * the app triggers with no template behind it (48 of them, silently
- * `workflow_not_found`), a body naming a payload field without its namespace
- * (`{{status}}` rendered empty in every legacy template), and a family count
- * above the plan's 20-workflow cap.
+ * `workflow_not_found`), and a body naming a payload field without its
+ * namespace (`{{status}}` rendered empty in every legacy template).
  */
 
 // humanize.ts reaches prisma for recipient timezones; nothing here does.
@@ -15,10 +14,12 @@ import {
   FALLBACK_HREF,
   FAMILIES,
   NOVU_WORKFLOW_TEMPLATES,
+  WIRE_WORKFLOWS,
   familyOf,
   templatesInFamily,
-  toFamilyDto,
+  toWorkflowDto,
   toWire,
+  wireWorkflowOf,
 } from "@/lib/novu/templates";
 import type { NovuWorkflowId } from "@/lib/novu/templates/types";
 import { Liquid } from "liquidjs";
@@ -60,7 +61,6 @@ function liquidIdentifiers(text: string): string[] {
   }
   return found;
 }
-const NOVU_WORKFLOW_CAP = 20;
 
 describe("Novu workflow templates", () => {
   const ids = Object.values(NOVU_WORKFLOWS);
@@ -72,8 +72,7 @@ describe("Novu workflow templates", () => {
     expect(Object.keys(EVENT_FAMILY).sort()).toEqual([...ids].sort());
   });
 
-  it("fits the plan's workflow cap with room to spare", () => {
-    expect(FAMILIES.length).toBeLessThanOrEqual(NOVU_WORKFLOW_CAP - 3);
+  it("gives every family an event", () => {
     for (const f of FAMILIES) {
       expect(templatesInFamily(f.id).length).toBeGreaterThan(0);
     }
@@ -106,9 +105,8 @@ describe("Novu workflow templates", () => {
     ).toEqual(["amount", "status"]);
   });
 
-  it("composes a family as one case over payload.event, one branch per member", () => {
-    const family = FAMILIES.find((f) => f.id === "support-ticket")!;
-    const dto = toFamilyDto(family);
+  it("composes a workflow as one case over payload.event, one branch per member", () => {
+    const dto = toWorkflowDto(wireWorkflowOf("support-ticket-response"));
     const step = dto.steps[0] as {
       controlValues: { body: string; redirect: { url: string } };
     };
@@ -120,10 +118,10 @@ describe("Novu workflow templates", () => {
     );
     // Novu's IN_APP_REDIRECT_URL_REGEX admits `{{var}}…`, `http(s)://…` or
     // `/…` only — a `case` there is rejected on write and dropped on render.
-    const urls = FAMILIES.map(
-      (f) =>
+    const urls = WIRE_WORKFLOWS.map(
+      (w) =>
         (
-          toFamilyDto(f).steps[0] as {
+          toWorkflowDto(w).steps[0] as {
             controlValues: { redirect?: { url: string } };
           }
         ).controlValues.redirect?.url,
@@ -132,7 +130,7 @@ describe("Novu workflow templates", () => {
     expect(new Set(urls)).toEqual(new Set(["{{payload.href}}"]));
   });
 
-  it("sends the family as the workflow, the event and its destination in the payload", () => {
+  it("sends the workflow, the event and its destination in the payload", () => {
     expect(
       toWire("support-ticket-activity", {
         ticketId: "t1",
@@ -174,8 +172,8 @@ describe("Novu workflow templates", () => {
     // so a `"` inside a tag arrives as `\"` and is a TokenizationError. The
     // first production sync failed every family this way on 2026-09-13.
     const engine = new Liquid();
-    for (const f of FAMILIES) {
-      const step = toFamilyDto(f).steps[0] as {
+    for (const w of WIRE_WORKFLOWS) {
+      const step = toWorkflowDto(w).steps[0] as {
         controlValues: Record<string, unknown>;
       };
       expect(() =>
@@ -199,7 +197,7 @@ describe("Novu workflow templates", () => {
 
   it("renders a real event through the same round-trip Novu uses", () => {
     const engine = new Liquid();
-    const step = toFamilyDto(FAMILIES.find((f) => f.id === "support-ticket")!)
+    const step = toWorkflowDto(wireWorkflowOf("support-ticket-response"))
       .steps[0] as { controlValues: Record<string, unknown> };
     const rendered = JSON.parse(
       engine.parseAndRenderSync(JSON.stringify(step.controlValues), {
@@ -285,11 +283,49 @@ describe("Novu workflow templates", () => {
       "A co-host change",
       "Ravi is no longer co-hosting Systems.",
     ],
+    [
+      "refund-processed",
+      { amountFormatted: "₹1,500.00", returnedTo: "ORGANISATION" },
+      "Refunded to your organisation",
+      "₹1,500.00 went back to your organisation's balance. You were not charged, so nothing will reach your bank account.",
+    ],
+    [
+      "refund-processed",
+      { amountFormatted: "₹1,500.00", returnedTo: "CREDITS" },
+      "Credits restored",
+      "₹1,500.00 in credits is back on your account.",
+    ],
+    // A bell staged without `returnedTo` went to a bank or card.
+    [
+      "refund-processed",
+      { amountFormatted: "₹1,500.00" },
+      "Refund on its way",
+      "Your refund of ₹1,500.00 has been processed. Banks usually post it within 5–7 working days.",
+    ],
+    [
+      "class-session-refunded",
+      { planTitle: "Systems", amount: "₹500.00", returnedTo: "ORGANISATION" },
+      "Session refunded",
+      "A missed session of Systems was not made up, so ₹500.00 went back to your sponsoring organisation's balance.",
+    ],
+    [
+      "class-session-refunded",
+      { planTitle: "Systems", amount: "₹0.00", returnedTo: "CREDITS" },
+      "Session refunded",
+      "A missed session of Systems was not made up, so your credits have been restored.",
+    ],
+    [
+      "class-session-refunded",
+      { planTitle: "Systems", amount: "₹500.00" },
+      "Session refunded",
+      "A missed session of Systems was not made up, so ₹500.00 is on its way back to you.",
+    ],
   ])(
     "%s renders the sentence its reader is owed (%#)",
     (event, payload, subject, body) => {
-      const step = toFamilyDto(FAMILIES.find((f) => f.id === familyOf(event))!)
-        .steps[0] as { controlValues: Record<string, unknown> };
+      const step = toWorkflowDto(wireWorkflowOf(event)).steps[0] as {
+        controlValues: Record<string, unknown>;
+      };
       const rendered = JSON.parse(
         new Liquid().parseAndRenderSync(JSON.stringify(step.controlValues), {
           payload: toWire(event, { ...payload, dashboardUrl: "/dashboard" })
@@ -300,9 +336,9 @@ describe("Novu workflow templates", () => {
     },
   );
 
-  it("writes every family always-on, read-only and without a step condition", () => {
-    for (const f of FAMILIES) {
-      const dto = toFamilyDto(f);
+  it("writes every workflow always-on, read-only and without a step condition", () => {
+    for (const w of WIRE_WORKFLOWS) {
+      const dto = toWorkflowDto(w);
       const readOnly = {
         all: { enabled: true, readOnly: true },
         channels: { in_app: { enabled: true } },

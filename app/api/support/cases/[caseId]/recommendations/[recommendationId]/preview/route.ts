@@ -38,6 +38,15 @@ export async function GET(
       if (!recommendation) return null;
       return {
         amountPaise: Number(recommendation.amountPaise),
+        purpose: recommendation.purpose,
+        sessionsRemoved: recommendation.sessionsRemoved,
+        coveredSessions: recommendation.coveredOccurrenceIds.length
+          ? await tx.appointmentOccurrence.findMany({
+              where: { id: { in: recommendation.coveredOccurrenceIds } },
+              orderBy: { startsAt: "asc" },
+              select: { id: true, startsAt: true },
+            })
+          : [],
         ...(await quoteCaseRefund(tx, caseId, recommendation)),
         // Only a staff member has a rolling limit; the approval refuses above this figure.
         roomLeftPaise:
@@ -55,6 +64,9 @@ export async function GET(
     data: {
       refundablePaise: quote.refundablePaise,
       amountPaise: quote.amountPaise,
+      purpose: quote.purpose,
+      sessionsRemoved: quote.sessionsRemoved,
+      coveredSessions: quote.coveredSessions,
       rail: quote.rail,
       blockedReason: quote.blocked?.reason ?? null,
       note: quote.note,

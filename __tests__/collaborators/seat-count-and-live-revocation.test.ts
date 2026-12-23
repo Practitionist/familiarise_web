@@ -162,6 +162,7 @@ describe("learner seat counts and live-room revocation", () => {
       ).mockResolvedValueOnce([
         {
           appointmentId: "appt-live",
+          appointment: { extraOfAppointmentId: null },
           meeting: { streamCallId: "occurrence-occ-live" },
         },
       ]);

@@ -154,8 +154,8 @@ it("lists every notice that still arrives as short items for the viewer's role",
     .getAllByRole("listitem")
     .map((li) => li.textContent);
   expect(items).toEqual([
-    "Account and security notices, moderation decisions and profile verification updates",
-    "For your own bookings, by email: booking confirmations, payment links, receipts, refunds, cancellations, trial updates, subscription updates, session updates and the day-before reminder",
+    "Account and security notices, moderation decisions, profile verification updates and decisions on your blog articles",
+    "For your own bookings, by email: booking confirmations, payment links, receipts, refunds, cancellations, trial updates, mentorship updates, session updates and the day-before reminder",
     "Invitations you must answer, by email",
     expect.stringMatching(
       /^Changes someone else makes to your booking or your co-hosting: /,
@@ -189,7 +189,7 @@ it("the email switch and the bookings and payments switches name the service mai
     )?.textContent;
   };
   expect(await described("Email notifications")).toContain(
-    "Booking confirmations, payment links, receipts, refunds, cancellations, trial updates, subscription updates, session updates and the day-before reminder for your own bookings still arrive",
+    "Booking confirmations, payment links, receipts, refunds, cancellations, trial updates, mentorship updates, session updates and the day-before reminder for your own bookings still arrive",
   );
   expect(await described("Bookings & sessions")).toContain(
     "Booking confirmations, cancellations, session updates and the day-before reminder for your own bookings are always emailed",
@@ -200,8 +200,8 @@ it("the email switch and the bookings and payments switches name the service mai
   expect(await described("Trial sessions")).toContain(
     "Trial updates for your own bookings are always emailed",
   );
-  expect(await described("Subscriptions")).toContain(
-    "Subscription updates for your own bookings are always emailed",
+  expect(await described("Mentorships")).toContain(
+    "Mentorship updates for your own bookings are always emailed",
   );
   expect(await described("Support Cases")).toMatch(/^Turns off /);
 });
@@ -218,7 +218,7 @@ it("every category switch says its in-app alerts stop with its emails", async ()
     "Support Cases",
     "Feedback & reviews",
     "Trial sessions",
-    "Subscriptions",
+    "Mentorships",
   ]) {
     const control = screen.getByRole("switch", { name });
     expect(

@@ -37,6 +37,7 @@ import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { reportSentryMessage } from "@/lib/observability/report";
+import { orphanPageRefusal } from "@/lib/storage/orphan-page-guard";
 import {
   abortUploadWhere,
   assembledCutoff,
@@ -226,6 +227,18 @@ const candidateSelect = {
                 take: 1,
                 select: { endsAt: true },
               },
+              extraOf: {
+                select: {
+                  classId: true,
+                  mentorship: { select: subscriptionEndSelect },
+                  occurrences: {
+                    where: liveOccurrenceWhere,
+                    orderBy: { endsAt: "desc" },
+                    take: 1,
+                    select: { endsAt: true },
+                  },
+                },
+              },
             },
           },
         },
@@ -262,6 +275,25 @@ async function resolveSession(
   const appointment = occurrence.appointment;
   const sessionEndedAt = candidate.meeting.endedAt ?? occurrence.endsAt;
   if (appointment.webinarId) return { kind: "WEBINAR", sessionEndedAt };
+  const parent = appointment.extraOf;
+  if (parent) {
+    // An extra is kept by its parent's rule, and counts from itself when it ran after the parent ended.
+    const noEarlier = (end: Date) =>
+      end > sessionEndedAt ? end : sessionEndedAt;
+    return parent.mentorship
+      ? {
+          kind: "MENTORSHIP",
+          subscriptionEndsAt: noEarlier(
+            await cachedChainEnd(parent.mentorship, chainEnds, deadline, db),
+          ),
+        }
+      : {
+          kind: "CLASS",
+          lastSessionEndsAt: noEarlier(
+            parent.occurrences[0]?.endsAt ?? sessionEndedAt,
+          ),
+        };
+  }
   if (appointment.classId) {
     return {
       kind: "CLASS",
@@ -1206,7 +1238,7 @@ function markOrphanPage(
 /**
  * One checkpointed page of `recordings/`: deletes objects older than two days
  * that no row names. Deletes nothing when no row names any key on the page or
- * when more than half the page would go, and keeps that page's cursor for staff
+ * when more than half of its old keys would go, and keeps that page's cursor for staff
  * review; a listing or database error, or a run budget spent before the last
  * delete, leaves the checkpoint where it was, so the next run lists the page again.
  */
@@ -1230,20 +1262,18 @@ async function deleteRecordingOrphanPage(
     return;
   }
   const named = await namedRecordingKeys(page.objects.map((o) => o.key));
-  const orphans = page.objects
-    .filter(
-      (o) =>
-        o.lastModified !== null &&
-        run.now.getTime() - o.lastModified.getTime() > ORPHAN_MIN_AGE_MS &&
-        !named.has(o.key),
-    )
-    .map((o) => o.key);
+  const old = page.objects.filter(
+    (o) =>
+      o.lastModified !== null &&
+      run.now.getTime() - o.lastModified.getTime() > ORPHAN_MIN_AGE_MS,
+  );
+  const orphans = old.map((o) => o.key).filter((key) => !named.has(key));
   progress.orphans = next;
-  if (orphans.length > 0 && named.size === 0) {
-    run.result.orphanPageRefused = `no row names any of the page's ${page.objects.length} keys`;
-  } else if (orphans.length * 2 > page.objects.length) {
-    run.result.orphanPageRefused = `${orphans.length} of the page's ${page.objects.length} keys would be deleted`;
-  }
+  // The majority is judged over the old keys, so new uploads cannot dilute it.
+  run.result.orphanPageRefused = orphanPageRefusal(
+    { keys: old.length, named: named.size, orphans: orphans.length },
+    "old keys",
+  );
   markOrphanPage(progress, cursor, run.result.orphanPageRefused !== null);
   if (orphans.length === 0 || run.result.orphanPageRefused) return;
   const { deleted, finished } = await deleteOrphanKeys(orphans, run);

@@ -87,7 +87,7 @@ function startedArgs(row: {
     mentorshipId: row.id,
     learnerUserId: learner.id,
     learnerName: learner.name,
-    planTitle: row.mentorshipPlan?.title || "Subscription",
+    planTitle: row.mentorshipPlan?.title || "Mentorship",
     consultantName:
       row.mentorshipPlan?.expertProfile?.user?.name || "Consultant",
     organizationId: row.appointment?.organizationId ?? null,

@@ -8,12 +8,12 @@
 
 ## Status Legend
 
-| Symbol      | Meaning                                                                               |
-| ----------- | ------------------------------------------------------------------------------------- |
-| **LIVE**    | Fully implemented and wired into business logic                                       |
-| **SYNCED**  | Code is the source; an operator command writes it to the vendor (`npm run novu:sync`) |
-| **STUB**    | Placeholder code, logs only, no real functionality                                    |
-| **MISSING** | Not implemented, not stubbed                                                          |
+| Symbol      | Meaning                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| **LIVE**    | Fully implemented and wired into business logic                                                        |
+| **SYNCED**  | Code is the source; the Novu Sync workflow writes it to the vendor (`.github/workflows/novu-sync.yml`) |
+| **STUB**    | Placeholder code, logs only, no real functionality                                                     |
+| **MISSING** | Not implemented, not stubbed                                                                           |
 
 ---
 
@@ -207,12 +207,12 @@ Every sending address is built on the `EMAIL_TRANSACTIONAL_DOMAIN` and `EMAIL_NE
 **How it works:**
 
 1. Business logic awaits a trigger function (e.g., `notifyAppointmentBooked(userIds, payload)`). A caller inside a transaction stages with `stageBell(tx, ...)` and passes the returned row to `flushNotificationsAfter` after commit.
-2. `stageTrigger()` (`lib/novu/outbox.ts`) upserts a `NotificationOutbox` row keyed on a `transactionId` derived from the event, the sorted recipients and the payload. Bell policy (`lib/novu/policy.ts`) has already dropped opted-out recipients.
+2. `stageTrigger()` (`lib/novu/outbox.ts`) upserts a `NotificationOutbox` row keyed on a `transactionId` derived from the event, the sorted recipients and the payload, or a `dedupeKey` in place of the payload. A notice whose payload does not name what caused it must pass one, because two equal payloads are one notice: a refund's is its own row (`refund:<Refund.id>`, required by `notifyRefundProcessed` and `notifyRefundFailed`), a wallet top-up's its order, a failed payment's the payment, a reopened dispute's the write it follows and a low-balance reminder's the day's claim. A payout notice names its payout in the payload. Emails have no such rule: each staged email is its own `EmailOutbox` row. Bell policy (`lib/novu/policy.ts`) has already dropped opted-out recipients.
 3. If `isNovuConfigured()` is false the row waits for the drain and the function returns `{success: false}`. Otherwise `attemptTrigger()` makes one `novu.triggerBulk()` call (one event per recipient, at most 100) under the client's five-second timeout and settles the row with a conditional update on `PENDING`/`RETRY`.
 4. Novu Cloud deduplicates a resend on the `Idempotency-Key` header (derived from the row's `transactionId`, `firstAttemptAt`, recipients and payload) and runs the family's single in-app step, which pushes to the subscriber's WebSocket and appears in the bell.
 5. The app filters recipients by bell policy in Postgres when it stages the row and once more before the first attempt of each generation.
 
-**Events and families:** all 109 events and the 16 families that carry them are listed in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families). They are not repeated here.
+**Events and families:** all 110 events and the 16 families that carry them are listed in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families). They are not repeated here.
 
 **Delivery audit trail:** the `NotificationOutbox` row is the record of what was staged, sent, retried or dead-lettered, with its `lastError` reason. The Novu activity feed keeps days of history at most ([Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md)), so it is not the audit trail.
 
@@ -262,8 +262,9 @@ Confirm:
     → verifyConfirmToken() (signature + TTL)
     → one transaction: status PENDING → SUBSCRIBED, confirmedAt = now(), the
       matching account linked, and a MARKETING_COMMS ConsentArtifact written
-      (on the account, or on a pseudonymous subject) unless one is live
-    → sendNewsletterWelcomeEmail() with the unsubscribe link
+      (on the account, or on a pseudonymous subject) unless one is live, and the
+      welcome email staged with the unsubscribe link (rendered before it opened)
+    → the staged welcome is attempted after the commit
 
 Send:
   Admin calls POST /api/admin/newsletter/broadcast
@@ -284,8 +285,14 @@ Send:
       a reason), then per recipient one transaction: QUEUED → STAGED and an
       EmailOutbox row whose id is the recipient's; attempt() sends it with
       Reply-To support, the footer and the RFC 8058 headers
-    → settled outbox rows are copied back (SENT / SKIPPED / FAILED); no
-      QUEUED or STAGED left → Campaign FINISHED
+    → EmailSendingStop deadline ahead, campaigns past their reserve line
+      (half of a quota window), or a relay with time to spare left due mail
+      → claim nobody (mail left because its 8 s ran out does not count);
+      a quota refusal writes the stop with that row and holds all queued
+      mail to its deadline, and ends the run's sending (recipients stay
+      STAGED / QUEUED)
+    → settled outbox rows are copied back (SENT / SKIPPED / UNCONFIRMED /
+      FAILED); no QUEUED or STAGED left → Campaign FINISHED
 
 Unsubscribe:
   User clicks link → GET /api/newsletter/unsubscribe?email=...&token=...
@@ -460,11 +467,11 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ### NEEDS AN OPERATOR STEP (code complete)
 
-| Component      | What's Needed                                                                                                                                                                                                                           |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Novu workflows | Not a dashboard task: `lib/novu/templates/` is the source of truth. Run `npm run novu:sync` then `npm run novu:check` per environment. Production runs at the release promotion (see [the checklist](./05-pre-production-checklist.md)) |
-| Resend domains | Add `mail.familiarisenow.com` and `news.familiarisenow.com` in the Resend dashboard, then add the DKIM/return-path/SPF/DMARC records the dashboard returns in Netlify DNS (region: Tokyo, `ap-northeast-1`)                             |
-| Job fleet      | The relays run on the Netlify ticker (`netlify/functions/cron-tick.mts`). Production is paused pre-launch through `ops:active_cron_platform`; resume from the go-live checklist                                                         |
+| Component      | What's Needed                                                                                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Novu workflows | Not a dashboard task: `lib/novu/templates/` is the source of truth. The Novu Sync workflow writes and checks each environment ([07-template-sync.md](./07-template-sync.md)). Production runs at the release promotion (see [the checklist](./05-pre-production-checklist.md)) |
+| Resend domains | Add `mail.familiarisenow.com` and `news.familiarisenow.com` in the Resend dashboard, then add the DKIM/return-path/SPF/DMARC records the dashboard returns in Netlify DNS (region: Tokyo, `ap-northeast-1`)                                                                    |
+| Job fleet      | The relays run on the Netlify ticker (`netlify/functions/cron-tick.mts`). Production is paused pre-launch through `ops:active_cron_platform`; resume from the go-live checklist                                                                                                |
 
 ### MISSING (no code, no stub)
 
@@ -506,7 +513,7 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ## Deprecated & Superseded Approaches
 
-- **Novu as a multi-channel orchestrator.** Earlier versions of this map showed a Novu email step, push channel and digest steps, a hand-built dashboard workflow per event, and a "Tier 1/2/3" list of 40 workflow ids. Novu is now in-app only, workflows are 16 families written from `lib/novu/templates/`, and there are 109 events. Delete any residual reference to a Novu email step or a per-event workflow.
+- **Novu as a multi-channel orchestrator.** Earlier versions of this map showed a Novu email step, push channel and digest steps, a hand-built dashboard workflow per event, and a "Tier 1/2/3" list of 40 workflow ids. Novu is now in-app only, workflows are 16 families written from `lib/novu/templates/`, and there are 110 events. Delete any residual reference to a Novu email step or a per-event workflow.
 - **Maintenance notifications.** The `maintenance-*` events were removed; see [the decision record](../decisions/2026-11-06-notification-single-preference-owner.md).
 - **Novu as the delivery audit trail.** The Novu activity feed (24 hours on Free) was once treated as the delivery log. `NotificationOutbox` is the audit trail now.
 - **Cron by GitHub Actions.** Earlier notes scheduled reminders, auto-complete and the relays from GitHub Actions or as an unbounded backstop. They run on the ticker, and no Actions workflow schedules a registry job.

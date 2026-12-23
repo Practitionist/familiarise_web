@@ -8,6 +8,8 @@
 
 This issue documents the complete architecture plan for migrating the Familiarise platform from the current managed SaaS stack (Next.js + Supabase + Stream.io + Novu + Resend + ConvertKit + Directus) to a **Spring Boot + AWS-native** architecture.
 
+> Directus is not part of the current stack: the blog is files in this repository (`content/blog/`) with no CMS. Read the Directus and `cms` parts below as not needed.
+
 > **Decision context**: This is a forward-looking reference architecture, not an immediate action item. The current stack is appropriate for MVP and early growth. This migration would be justified when the platform needs enterprise compliance (SOC 2, HIPAA, data residency), predictable scaling beyond 100K users, or the team shifts to Java-heavy.
 
 ---

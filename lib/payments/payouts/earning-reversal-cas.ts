@@ -43,10 +43,11 @@ export type EarningReversalOutcome = {
   lostRace: boolean;
 };
 
-/** What reversed a consultant earning: a refund or a returned credit (its `credits_` Refund row), or a lost chargeback. */
+/** What reversed a consultant earning: a refund or a returned credit (its `credits_` Refund row), a lost chargeback, or a close goodwill had covered. */
 export type EarningReversalSource =
   | { cause: "REFUND" | "CREDIT_RETURN"; refundId: string }
-  | { cause: "CHARGEBACK"; disputeId: string };
+  | { cause: "CHARGEBACK"; disputeId: string }
+  | { cause: "GOODWILL_COVERED" };
 
 /** The same outcome, named for the org twin's column. */
 export type OrgEarningReversalOutcome = {

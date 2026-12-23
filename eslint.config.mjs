@@ -50,6 +50,8 @@ export default [
   // Jest test files configuration
   {
     files: ["**/*.{test,spec}.{js,ts,jsx,tsx}", "jest.setup.ts"],
+    // Playwright journeys are not Jest tests: their assertions live in the screens' `expect`.
+    ignores: ["tests/e2e/**"],
     languageOptions: {
       globals: {
         ...globals.jest,
@@ -154,7 +156,7 @@ export default [
 
   // A hand-written Prisma stub: its argument shapes are the stub's own contract, so `any` is its honest type.
   {
-    files: ["__tests__/payments/refund-operation.test.ts"],
+    files: ["__tests__/payments/refund-operation.vt.test.ts"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
     },

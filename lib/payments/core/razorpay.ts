@@ -25,6 +25,7 @@ import { normalizeRazorpayContact } from "@/lib/payments/razorpay-prefill";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import {
   gatewayCurrencySchema,
+  gatewayPaymentTime,
   razorpayListedRefundPageSchema,
   razorpayListedRefundSchema,
   razorpayOrderEntitySchema,
@@ -658,6 +659,8 @@ export type RazorpayOrderHolding =
       kind: "captured";
       paymentId: string;
       amountPaise: number;
+      /** When the payment was started; a fetched payment carries no capture time. */
+      startedAt?: Date;
       /** Razorpay's `method` (card, netbanking, upi, wallet, ...). */
       method?: string;
     }
@@ -700,10 +703,12 @@ export async function readRazorpayOrderHolding(
         `Order ${orderId} captured ${String(captured.amount)} ${captured.currency}, not positive whole INR paise`,
       );
     }
+    const startedAt = gatewayPaymentTime(captured.created_at);
     return {
       kind: "captured",
       paymentId: captured.id,
       amountPaise,
+      ...(startedAt ? { startedAt } : {}),
       ...(captured.method ? { method: captured.method } : {}),
     };
   }

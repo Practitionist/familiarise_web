@@ -33,6 +33,7 @@ import {
   PROGRAM_TYPE_LABEL,
   SESSION_TYPE_LABEL,
 } from "@/lib/labels/org-labels";
+import { LeaveOrganization } from "../LeaveOrganization";
 import { JOIN_OPENS_LABEL, JOIN_WINDOW_NOTE } from "./join-window-copy";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -40,17 +41,6 @@ const OVERAGE_BEHAVIOR_LABEL: Record<string, string> = {
   BLOCK: "Cap is enforced — bookings stop at the limit",
   CHARGE_MEMBER: "Over-cap bookings charged to your own card",
   CHARGE_ORG: "Over-cap bookings billed to the organisation",
-};
-
-const LEAVE_ERROR_COPY: Record<string, string> = {
-  SOLE_OWNER:
-    "You are the sole owner of this organization. Transfer ownership before leaving.",
-  MEMBER_HAS_OBLIGATIONS:
-    "You still have upcoming sessions or money in progress under this organization. Settle or cancel those before leaving.",
-  NOT_A_MEMBER: "You are no longer an active member of this organization.",
-  ACCESS_DENIED: "Unable to verify organization access for leaving.",
-  LEAVE_FAILED:
-    "We could not complete your request to leave this organization. Please try again.",
 };
 
 export default async function MyProgramPage({
@@ -62,10 +52,6 @@ export default async function MyProgramPage({
 }) {
   const { orgId } = await params;
   const resolvedSearch = searchParams ? await searchParams : undefined;
-  const leaveError =
-    typeof resolvedSearch?.leaveError === "string"
-      ? (LEAVE_ERROR_COPY[resolvedSearch.leaveError] ?? null)
-      : null;
   const access = await requireOrgAccess(orgId, { readOnly: true });
   // Same grant as the nav item (#1527): the sponsored member's own page.
   if (access.error || !hasOrgPermission(access.member, "myProgram.read")) {
@@ -582,50 +568,11 @@ export default async function MyProgramPage({
           </section>
         )}
 
-        <div className="pt-2 border-t text-xs text-muted-foreground space-y-2">
-          {leaveError && (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-            >
-              {leaveError}
-            </p>
-          )}
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <span>
-              Need to leave {access.org.name}? Exiting releases any active
-              program seats under this organization.
-            </span>
-            <details className="relative">
-              <summary className="list-none cursor-pointer inline-flex items-center justify-center rounded-md text-xs font-medium h-8 px-3 border border-destructive/30 text-destructive hover:bg-destructive/10">
-                Leave organization
-              </summary>
-              <div className="mt-2 rounded-lg border border-destructive/30 bg-card p-3 space-y-2 text-foreground max-w-sm">
-                <p className="text-xs font-medium">
-                  Leave {access.org.name} ({access.org.slug})?
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Your membership ends immediately and active program seats are
-                  released. Completed sessions and receipts remain on your
-                  account.
-                </p>
-                <form
-                  action={`/api/organizations/${orgId}/members/leave`}
-                  method="post"
-                >
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="destructive"
-                    className="h-7 text-xs"
-                  >
-                    Confirm leave organization
-                  </Button>
-                </form>
-              </div>
-            </details>
-          </div>
-        </div>
+        <LeaveOrganization
+          org={access.org}
+          page="my-program"
+          leaveError={resolvedSearch?.leaveError}
+        />
       </DashboardContent>
     </>
   );

@@ -173,6 +173,7 @@ model User {
   collaborationsEnded            Collaborator[]                   @relation("CollaboratorEndedBy")
   // Verification documents this user uploaded (owner column, #1224).
   verificationDocumentsUploaded  ProfileVerificationDocument[]    @relation("VerificationDocumentUploader")
+  blogSubmissionFilesUploaded    BlogSubmissionFile[]
   // #1778 — the held windows this user asked to hear about when they free.
   windowBackupInterests          WindowBackupInterest[]
   eventWaitlists                 AppointmentWaitlist[]
@@ -591,6 +592,10 @@ model SupportFinancialRecommendation {
   /// Subscription sessions this remedy removes from the plan when approved
   /// (Subscription.sessionsRefunded); null = a money-only remedy.
   sessionsRemoved Int?
+  /// The voided sessions those are, when staff name them; at most `sessionsRemoved`.
+  coveredOccurrenceIds String[] @default([]) @db.Uuid
+  /// What a money-only remedy on a plan is for; null on any other.
+  purpose         RefundPurpose?
   /// An approval withdrawn because its refund never went live (null or FAILED).
   voidedAt        DateTime?   @db.Timestamptz(3)
   voidedById      String? @db.Uuid
@@ -2891,6 +2896,7 @@ enum LedgerAccountKind {
   WALLET // an org's prepaid balance (a liability we owe the org)
   PLATFORM_FEE // platform revenue
   PLATFORM_PROMO // contra-revenue: platform-funded grants/comps + referral credits
+  PLATFORM_GOODWILL // contra-revenue: refunds support gave as goodwill, less what later covered money owed
   REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
   DISCOUNT // contra-revenue: discount given to the buyer (#771 AF-3 booking posting)
   EXPERT_PAYABLE // owed to a consultant
@@ -3252,6 +3258,8 @@ model ExpertProfile {
 
   // Profile verification
   verificationRequests ExpertProfileVerification[]
+
+  blogSubmissions BlogSubmission[]
 
   // Who owns each buyer relationship, and platform-fee waivers.
   customerRelationships ExpertCustomerRelationship[]
@@ -4698,6 +4706,8 @@ enum CampaignRecipientStatus {
   SENT
   SKIPPED
   FAILED
+  /// The provider may have delivered it: too long ago to resend, or refused under a used key. Never resent; staff review it.
+  UNCONFIRMED
 }
 
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window
@@ -4806,6 +4816,12 @@ model Appointment {
 
   trial Trial?
 
+  /// The class or mentorship an EXTRA_SESSION belongs to; null on every other booking
+  /// (`appointment_parent_matches_type`). Restrict: a booking with extras is never hard-deleted.
+  extraOf              Appointment?  @relation("ExtraSessions", fields: [extraOfAppointmentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  extraOfAppointmentId String?       @db.Uuid
+  extras               Appointment[] @relation("ExtraSessions")
+
   payments          Payment[]
   documents         AppointmentDocument[]
   // #appt-support — per-appointment support conversations + private CSAT.
@@ -4866,6 +4882,7 @@ model Appointment {
   // #1499 — the org policy editor asks "how many bookings cite this version" and the
   // SetNull on teardown scans by policy id.
   @@index([cancellationPolicyId])
+  @@index([extraOfAppointmentId])
 }
 
 /// #1319 A9 / #1554 — the ONLY participant list: role, per-seat status, and which
@@ -5026,6 +5043,8 @@ enum AppointmentsType {
   WEBINAR
   CLASS
   TRIAL
+  /// A free session its host adds to a sold class or mentorship; never part of what was sold.
+  EXTRA_SESSION
 }
 
 /// #1499 — the refund policy that governed a booking, as typed versioned rows.
@@ -6164,6 +6183,8 @@ model Payment {
   refundOwedReason            String?
   refundOwedAt                DateTime?                    @db.Timestamptz(3)
   refundOwedAttempts          Int                          @default(0)
+  // Goodwill that later stood in for money a close owed and could no longer send; the shares are reversed for it.
+  goodwillCoveredPaise        BigInt                       @default(0)
   // The sweep's next drive after a failed one (backoff); null = due now.
   refundOwedNextAt            DateTime? @db.Timestamptz(3)
   // HMACs of the payer's UPI address and phone from the capture webhook; never the raw values.
@@ -6375,6 +6396,8 @@ model Refund {
   metadata             Json? // Additional gateway-specific metadata; parsed through refundMetadataSchema (schemas/refund-metadata.ts)
   /// Whether this refund ended the booking seat, decided once in the transaction that settled it SUCCEEDED; null until then, or when no booking door asked.
   endsSeat             Boolean?
+  /// What a person said a money refund on a plan was for, when no session came off it. Null counts as PART_OF_OWED.
+  purpose              RefundPurpose?
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   paymentId String @db.Uuid
@@ -6411,6 +6434,11 @@ model Refund {
   // Finance date-range exports + reconcile-cron age scans.
   @@index([createdAt])
   @@index([status, lastReconciledAt, id])
+}
+
+enum RefundPurpose {
+  PART_OF_OWED // an advance: taken off what the plan owes later
+  GOODWILL // on top: never taken off a later refund
 }
 
 enum RefundStatus {
@@ -6672,6 +6700,8 @@ enum EarningReversalCause {
   REFUND
   CREDIT_RETURN
   CHARGEBACK
+  /// A close whose refund goodwill had already used up; it names no refund and no dispute.
+  GOODWILL_COVERED
 }
 
 /// One reason an earning is frozen. An earning is HELD iff it has an active
@@ -8026,6 +8056,89 @@ enum VerificationDocumentIssue {
   OTHER
 }
 
+/// An article an expert sent for the blog: its details and status, never its text. The published
+/// article is a file in the repository. The CHECKs that tie each status to its columns, and the
+/// partial unique index of one article per version, live in the migration.
+model BlogSubmission {
+  id     String               @id @default(uuid(7)) @db.Uuid
+  status BlogSubmissionStatus @default(SUBMITTED)
+
+  expertProfileId String        @db.Uuid
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+
+  title       String  @db.VarChar(120)
+  summary     String  @db.VarChar(300)
+  // Ids from lib/blog/categories.ts.
+  category    String  @db.VarChar(64)
+  subcategory String  @db.VarChar(64)
+  sources     String? @db.Text
+  authorBio   String  @db.VarChar(300)
+
+  // Financial, tax, legal or health advice: only an admin approves it or clears this.
+  isSensitive Boolean @default(false)
+
+  // When the author gave both confirmations for the current version, and which wording they saw.
+  confirmedAt         DateTime @db.Timestamptz(3)
+  confirmationVersion String   @db.VarChar(32)
+
+  // The version under review; each answered change request adds one.
+  round       Int      @default(1)
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  // The latest decision; both are null while a version waits for one.
+  decidedAt    DateTime? @db.Timestamptz(3)
+  decidedById  String?   @db.Uuid
+  feedback     String?   @db.Text // Shown to the expert; stays through a resubmission.
+  internalNote String?   @db.Text // Staff only.
+
+  publishedPath String?   @unique @db.VarChar(200)
+  publishedAt   DateTime? @db.Timestamptz(3)
+
+  files BlogSubmissionFile[]
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([expertProfileId])
+  @@index([status, submittedAt])
+}
+
+enum BlogSubmissionStatus {
+  SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  DECLINED
+  PUBLISHED
+}
+
+model BlogSubmissionFile {
+  id           String                 @id @default(uuid(7)) @db.Uuid
+  kind         BlogSubmissionFileKind
+  originalName String                 @db.VarChar(255)
+  mimeType     String                 @db.VarChar(120)
+  fileSize     Int
+  storagePath  String                 @unique
+
+  // A row exists from upload; both are null until a submission links it (unlinked rows are swept).
+  submission   BlogSubmission? @relation(fields: [submissionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  submissionId String?         @db.Uuid
+  // The newest version of the submission that carries this file.
+  round        Int?
+
+  uploadedBy       User   @relation(fields: [uploadedByUserId], references: [id], onDelete: Cascade)
+  uploadedByUserId String @db.Uuid
+
+  uploadedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([submissionId])
+  @@index([uploadedByUserId])
+}
+
+enum BlogSubmissionFileKind {
+  ARTICLE
+  IMAGE
+}
+
 // System Jobs Models
 
 model SystemJobExecution {
@@ -8441,6 +8554,10 @@ model EmailOutbox {
   deliveryCategory NotificationCategory?
   /// Set once, immediately before the first provider call; anchors the idempotency window.
   firstAttemptAt   DateTime?             @db.Timestamptz(3)
+  /// The headers sent to Resend, replayed as stored; cleared with the bodies.
+  headers          Json?
+  /// The Resend tags sent with the message, replayed as stored.
+  tags             Json?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -8554,6 +8671,59 @@ enum EmailSuppressionReason {
   HARD_BOUNCE
   COMPLAINT
   MANUAL
+}
+
+/// The provider account's sending state, one row per account: the refusal that stops every send
+/// until `until` (null while sending runs), and the quota used and limit per window, which hold
+/// lower mail tiers early. Past `until`, one sender sets `trialUntil` to claim the trial send.
+model EmailSendingStop {
+  provider              String                  @id
+  reason                EmailSendingStopReason?
+  refusal               String?                 @db.Text
+  refusedAt             DateTime?               @db.Timestamptz(3)
+  until                 DateTime?               @db.Timestamptz(3)
+  /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
+  trialUntil            DateTime?               @db.Timestamptz(3)
+  /// The other stop: usage reached the limit in force. Its own deadline, beside the refusal's in `until`; a reading or a limit with room lifts it alone.
+  limitReason           EmailSendingStopReason?
+  limitUntil            DateTime?               @db.Timestamptz(3)
+  /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
+  alertedAt             DateTime?               @db.Timestamptz(3)
+  /// The Resend quota per window: within a window only a usage read lowers used; the limit is the one in force, and a null limit holds nothing.
+  dailyUsed             Int?
+  dailyLimit            Int?
+  dailyResetsAt         DateTime?               @db.Timestamptz(3)
+  monthlyUsed           Int?
+  monthlyLimit          Int?
+  monthlyResetsAt       DateTime?               @db.Timestamptz(3)
+  /// When the month's count was last recorded, or one message last claimed the right to ask while its reset is unknown (one an hour).
+  monthlyCheckedAt      DateTime?               @db.Timestamptz(3)
+  /// The limits Resend's usage read gave; in force while that read is under 24 hours old.
+  dailyReadLimit        Int?
+  monthlyReadLimit      Int?
+  /// The limits an admin set on System health; in force when no current read gives them.
+  dailyPlanLimit        Int?
+  monthlyPlanLimit      Int?
+  /// Whether the limits in force are the read's (else the admin's).
+  limitsFromRead        Boolean                 @default(false)
+  /// When an admin last set the plan limits, and the audit row that names who.
+  planLimitSetAt        DateTime?               @db.Timestamptz(3)
+  planLimitOpsActionId  String?                 @db.Uuid
+  /// The last successful usage read.
+  usageReadAt           DateTime?               @db.Timestamptz(3)
+  /// The window (its reset instant) whose first reserve line was already announced.
+  dailyLineAlertedFor   DateTime?               @db.Timestamptz(3)
+  monthlyLineAlertedFor DateTime?               @db.Timestamptz(3)
+  /// Set by the write that crossed a window's first reserve line.
+  reserveAlertedAt      DateTime?               @db.Timestamptz(3)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                @updatedAt @db.Timestamptz(3)
+}
+
+enum EmailSendingStopReason {
+  DAILY_QUOTA
+  MONTHLY_QUOTA
+  RATE_LIMIT
 }
 
 /// WebAuthn credentials (@better-auth/passkey). Operators only for now: a

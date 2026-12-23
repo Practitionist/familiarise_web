@@ -102,7 +102,7 @@ async function quoteWholeEventRefund(
     estimatedRefundPaise: quote.owedPaise,
     /** Paid seats — the attendees who are owed something, not the roster. */
     attendeeCount: quote.seats,
-    /** Paid seats whose refund a person decides, because a refund on their payment records no purpose. */
+    /** Paid seats whose refund a person decides. */
     supportSeatCount: quote.parkedSeats,
     currency: quote.currency,
   };
@@ -208,6 +208,7 @@ async function quoteIndividualBooking(
       : 0;
   return {
     refundPct: quote.refundPct,
+    lessEarlierRefunds: quote.lessEarlierRefunds,
     estimatedRefundPaise: quote.refundPaise,
     // The part of the estimate for sessions a platform problem took, named to whoever cancels.
     outageSessions: quote.outage.sessions,
@@ -362,11 +363,14 @@ export async function GET(
     }
 
     // Group events never reach the notice tiers or the viewer's own payment:
-    // the POST route refunds the entire roster in full. Quote that instead.
+    // the POST route refunds each seat what it was not delivered. Quote that.
     const groupEvent = groupEventOf(appointment);
     if (groupEvent) {
       const windowRefusal = cancelWindowRefusal(
-        await readCancelWindowState(prisma, appointment.id),
+        await readCancelWindowState(prisma, {
+          appointmentId: appointment.id,
+          classId: appointment.classId,
+        }),
         { appointmentId: appointment.id },
         actor.isConsultantInitiated ? "host" : "buyer",
       );

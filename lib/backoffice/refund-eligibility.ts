@@ -7,6 +7,7 @@
 import type { PaymentStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { refundPurposeProblem } from "@/lib/booking/refund-purpose-choice";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
   fundingRailForIntent,
@@ -19,6 +20,7 @@ import {
   refundableBalancePaise,
   RETURNED_REFUND_STATUSES,
 } from "@/lib/payments/refundable-balance";
+import type { RefundPurposeChoice } from "@/schemas/refund-purpose";
 import { OpsRefusal } from "./ops-refusal-error";
 
 /** The payment fields the answer reads; the Ops panel's payment read selects them too. */
@@ -29,6 +31,7 @@ export const REFUND_DOOR_SELECT = {
   originalAmountPaise: true,
   ...REFUNDABLE_BALANCE_SELECT,
   creditUsages: { select: { amountPaise: true } },
+  appointment: { select: { mentorshipId: true } },
 } as const;
 
 type AmountWithStatus = { amountPaise: number; status: string };
@@ -139,22 +142,35 @@ export function refundDoorRefusal(
   return null;
 }
 
+/** A refund as a door was asked for it. */
+export type RefundDoorRequest = {
+  amountPaise?: number;
+  /** An amount or a percentage that pays no named session and no recorded top-up. */
+  moneyOnly?: boolean;
+  purpose?: RefundPurposeChoice;
+};
+
 /**
- * Refuses a refund the door may not take. A key whose refund already went
+ * Refuses a refund the door may not take, or one of an amount on a plan that does not say what it is for. A key whose refund already went
  * through answers with that refund, so the writer replays a retried click; a
  * key spent on another payment or amount throws IDEMPOTENCY_KEY_REUSED.
  */
 export async function assertRefundDoorOpen(
   paymentId: string,
   dedupeKey: string,
-  amountPaise?: number,
+  { amountPaise, moneyOnly = false, purpose }: RefundDoorRequest = {},
 ): Promise<{ amountPaise: number } | null> {
   const spent = await prisma.refund.findUnique({
     where: { dedupeKey },
-    select: { paymentId: true, amountPaise: true, status: true },
+    select: {
+      paymentId: true,
+      amountPaise: true,
+      status: true,
+      purpose: true,
+    },
   });
   if (spent && RETURNED_REFUND_STATUSES.has(spent.status)) {
-    assertRefundReplayMatches(spent, { paymentId, amountPaise });
+    assertRefundReplayMatches(spent, { paymentId, amountPaise, purpose });
     return { amountPaise: Number(spent.amountPaise) };
   }
   const payment = await prisma.payment.findUnique({
@@ -166,6 +182,12 @@ export async function assertRefundDoorOpen(
   }
   const refusal = refundDoorRefusal(payment);
   if (refusal) throw new OpsRefusal(refusal.code, refusal.message);
+  const problem = refundPurposeProblem({
+    isPlan: !!payment.appointment?.mentorshipId,
+    moneyOnly,
+    purpose,
+  });
+  if (problem) throw new OpsRefusal(problem.code, problem.message, 400);
   return null;
 }
 

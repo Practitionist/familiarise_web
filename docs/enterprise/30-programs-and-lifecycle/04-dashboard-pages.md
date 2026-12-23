@@ -50,9 +50,10 @@ Insights and Help & support; Settings opens from the header avatar menu.
                          finance overview. SUPPORT: member-support queue counts. LEARNER and
                          EXPERT: a card pointing at My Program or Compensation.
 /my-program              LEARNER's allocation: assignments, cycle usage, coverage rules, upcoming
-                         sessions, utilization history. A host-only org shows an empty state.
+                         sessions, utilization history, Leave organization. A host-only org
+                         shows an empty state.
 /compensation            The viewer's split and earnings under the org (anyone with a consultant
-                         profile). A sponsor-only org shows an empty state.
+                         profile), and Leave organization. A sponsor-only org shows an empty state.
 /appointments            Tabs Mine | Everyone | Unscheduled; /appointments/[id] is the detail
                          page, with /documents and /recordings beneath it.
 /requests                Booking requests for members who deliver (a consultant profile on a host org).
@@ -64,7 +65,8 @@ Insights and Help & support; Settings opens from the header avatar menu.
 /contracts               Contracts and the programs attached to them.
 /billing                 Tabs Invoices & usage | Wallet & licence | Purchase orders |
                          Payment disputes | Member spend.
-/catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one.
+/catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one, with
+                         its time: no page here opens a saved draft again, so none is offered.
                          Tab Products (while ENABLE_HOST_ORGS is on): the org's digital
                          products; /catalog/products/new and /catalog/products/[id].
 /payouts                 Tabs Runs & earnings | Payout account | Rate cards & routing.

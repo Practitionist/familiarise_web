@@ -324,6 +324,8 @@ docker compose -f docker-compose.prod.yml down
 
 ## Development
 
+New here? [From a push to production](docs/start-here/13-from-a-push-to-production.md) follows one change from your branch to the live site: what runs, what blocks a merge, who approves what, and the steps nobody would guess.
+
 ### Available Scripts
 
 ```bash

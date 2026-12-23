@@ -253,8 +253,8 @@ export type RecordingRowState =
   | "catch_up"
   | "removed"
   | "declined"
-  | "not_recorded"
   | "preparing"
+  | "not_recorded"
   | "expired"
   | "upcoming"
   | "before_you_joined"
@@ -275,6 +275,8 @@ export interface LibraryRecording {
   title: string;
   /** The session number on the viewer's booking. */
   slotOrdinal: number | null;
+  /** The session number shown; absent or null, the row is named by its date. */
+  slotNumber?: number | null;
   /** The viewer's own session. */
   sessionAt: string;
   state: RecordingRowState;

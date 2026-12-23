@@ -17,6 +17,7 @@ jest.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockPost(...args),
 }));
 
+import { CaseRefundRecommendSchema } from "../../schemas/support-refund-recommend";
 import { StaffCaseResolution } from "../../components/support/resolution/StaffCaseResolution";
 import type { CaseResolution } from "../../components/support/resolution/resolution-data";
 import { STAFF_REFUND_ROLLING_PAISE } from "../../lib/support/staff-refund-limits";
@@ -33,6 +34,7 @@ const recommendation: CaseResolution["recommendations"][number] = {
   decidedAt: null,
   releasesSeat: false,
   sessionsRemoved: null,
+  purpose: null,
   voidedAt: null,
   voidedById: null,
   refund: null,
@@ -65,7 +67,19 @@ let preview = {
   note: null as string | null,
   committedPaise: 0,
   roomLeftPaise: null as number | null,
+  purpose: null as string | null,
+  sessionsRemoved: null as number | null,
+  coveredSessions: [] as { id: string; startsAt: string }[],
 };
+// A radio measures itself; jsdom has no ResizeObserver.
+beforeAll(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
 const originalFetch = global.fetch;
 const originalUuid = Object.getOwnPropertyDescriptor(
   global.crypto,
@@ -81,6 +95,9 @@ beforeEach(() => {
     note: null,
     committedPaise: 0,
     roomLeftPaise: null,
+    purpose: null,
+    sessionsRemoved: null,
+    coveredSessions: [],
   };
   Object.defineProperty(global.crypto, "randomUUID", {
     configurable: true,
@@ -287,6 +304,28 @@ it("takes a preview without the room-left figure as unavailable, not as no limit
   client.clear();
 });
 
+it("shows what the refund is for where it is approved: the purpose, or the sessions ticked", async () => {
+  preview.purpose = "GOODWILL";
+  renderPanel(base);
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  let dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/^Goodwill, on top:/)).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+  preview = {
+    ...preview,
+    purpose: null,
+    sessionsRemoved: 2,
+    coveredSessions: [{ id: "occ_1", startsAt: "2026-12-01T10:00:00.000Z" }],
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  dialog = within(await screen.findByRole("alertdialog"));
+  const heading = dialog.getByText(
+    "Lost sessions ticked, of 2 taken off the plan",
+  );
+  expect(heading.parentElement?.textContent).toMatch(/1 Dec 2026/);
+});
+
 it("retries a FAILED refund through a fresh preview", async () => {
   const client = renderPanel({
     ...base,
@@ -450,6 +489,7 @@ describe("a plan payment's refund priced in sessions", () => {
       sessionsTotal: 78,
       sessionsRefunded: 0,
       removable: 60,
+      voided: [],
     },
   };
 
@@ -507,6 +547,7 @@ describe("a plan payment's refund priced in sessions", () => {
           sessionsTotal: 78,
           sessionsRefunded: 18,
           removable: 0,
+          voided: [],
         },
       },
       "pay_1",
@@ -533,5 +574,65 @@ describe("a plan payment's refund priced in sessions", () => {
     expect(
       screen.queryByLabelText("Plan sessions to refund"),
     ).not.toBeInTheDocument();
+  });
+
+  it("asks what an amount is for with nothing chosen, and sends the choice in a body the route accepts", async () => {
+    renderPanel(planCase, "pay_1");
+    fireEvent.change(
+      await screen.findByLabelText("Recommended refund in rupees"),
+      { target: { value: "500" } },
+    );
+    fireEvent.change(
+      screen.getByLabelText("Reason for the refund recommendation"),
+      { target: { value: "Sorry for the delay" } },
+    );
+    const send = screen.getByRole("button", { name: "Recommend refund" });
+    for (const option of screen.getAllByRole("radio"))
+      expect(option).not.toBeChecked();
+    expect(send).toBeDisabled();
+
+    fireEvent.click(screen.getByLabelText("Goodwill, on top"));
+    fireEvent.click(send);
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    expect(CaseRefundRecommendSchema.parse(sentBody())).toMatchObject({
+      action: "RECOMMEND_REFUND",
+      amountPaise: 50_000,
+      purpose: "GOODWILL",
+    });
+  });
+
+  it("names the lost session a refund by count is for, and asks no purpose", async () => {
+    const lost = "0192f0c1-0000-7000-8000-000000000001";
+    renderPanel(
+      {
+        ...planCase,
+        planRefund: {
+          ...planCase.planRefund!,
+          voided: [{ id: lost, startsAt: LONG_AGO }],
+        },
+      },
+      "pay_1",
+    );
+    fireEvent.change(await screen.findByLabelText("Plan sessions to refund"), {
+      target: { value: "1" },
+    });
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    fireEvent.change(
+      screen.getByLabelText("Reason for the refund recommendation"),
+      { target: { value: "The call dropped" } },
+    );
+    fireEvent.click(
+      screen
+        .getByText("Which lost sessions is this for?")
+        .closest("fieldset")!
+        .querySelector("input")!,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recommend refund" }));
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    const sent = CaseRefundRecommendSchema.parse(sentBody());
+    expect(sent).toMatchObject({ sessions: 1, coveredOccurrenceIds: [lost] });
+    expect(sent).not.toHaveProperty("purpose");
   });
 });

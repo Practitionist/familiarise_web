@@ -35,6 +35,7 @@ import {
   isFreePayment,
   paymentFunding,
   paymentRailLabel,
+  refundStillOwedPaise,
   type PaymentDisplayLike,
 } from "@/lib/appointments/payment-display";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -152,6 +153,8 @@ export type OccurrenceInput = {
 export type PaymentInput = PaymentDisplayLike & {
   amountPaise: bigint | number | string;
   taxAmountPaise?: bigint | number | string | null;
+  /** A refund a door recorded with its cancel and has not sent yet. */
+  refundOwedPaise?: number | null;
   currency: string;
   createdAt: Date | string;
   expiresAt?: Date | string | null;
@@ -234,6 +237,8 @@ export interface BookingPresentationInput {
   entitlement?: {
     remaining: number;
     nextBatch: number;
+    /** The plan week being filled, or the one before it, holds a session that took place or is over. */
+    weekHeld?: boolean;
     /** Sessions of the plan that were never delivered. */
     notHeld?: number;
     /** The plan's end has passed. */
@@ -520,6 +525,7 @@ function statusFacts(
     planWait: allocationWait(input, live, paid, now),
     allocateBy: allocateDeadline(input.payments),
     nextBatch: input.entitlement?.nextBatch ?? 0,
+    weekHeld: input.entitlement?.weekHeld,
     history: input.history,
     parkedSessions: input.parkedSessions,
     completedNote: planEndedShortWhy(input),
@@ -630,7 +636,11 @@ function deriveMoney(
         .filter((r) => normalizeStatus(r.status) === status)
         .reduce((s, r) => s + Number(r.amountPaise), 0);
     const back = sum("SUCCEEDED");
-    const pendingRefund = sum("PENDING");
+    // The recorded amount stays until its own refund settles, so the two never add up.
+    const pendingRefund = Math.max(
+      sum("PENDING"),
+      refundStillOwedPaise(paid, back),
+    );
     if (shown === "REFUNDED") {
       return build(
         "REFUNDED",

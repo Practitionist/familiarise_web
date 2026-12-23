@@ -238,7 +238,7 @@ outlives the `Session`), `userId`, the raw `ipAddress` and `userAgent`,
   delete with the caller's predicate, returning them as `ended`. The caller
   stamps them `REVOKED` with `stampSessionEnds` once its write is durable:
   straight away outside a transaction, after commit inside one (erasure,
-  account deletion, ban, staff 2FA reset, SSO sweeps, org member suspension
+  account deletion, ban, staff 2FA reset, email-link 2FA recovery, SSO sweeps, org member suspension
   and removal), so a log failure can never roll back the revoke. The operator
   lifetime policy passes `EXPIRED` when it ends a session on refresh.
 - `auth-tokens` deletes expired rows and stamps the ones it removed `EXPIRED`
@@ -418,6 +418,10 @@ sequenceDiagram
       BA-->>B: TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE, sign in again
     else 10 straight failures
       BA-->>B: ACCOUNT_TEMPORARILY_LOCKED (15 min), lockout email
+    else no authenticator or backup code (ADMIN)
+      B->>BA: POST /two-factor-recovery/request
+      BA-->>B: one answer for every account; an ADMIN gets a 15 min emailed link
+      Note right of BA: staff-onboarding.md §6
     else ok
       BA->>DB: session.create.before: path allowed, expiresAt = createdAt + 12 h
       BA-->>B: Set-Cookie
@@ -462,8 +466,12 @@ Challenge page (`/auth/two-factor`) codes:
   [rate-limiting-and-abuse.md §7](./rate-limiting-and-abuse.md#7-accepted-risks).
 - Security notices (`hooks.after` → `notifySecurityEvents`,
   `lib/auth/security-event-hook.ts`): passkey added, backup codes regenerated,
-  backup code used (with the count left) and 2FA lockout. Enrolment and admin
-  reset send theirs from `user.update.after` and the reset route.
+  backup code used (with the count left) and 2FA lockout at sign-in. Enrolment
+  sends its own from `user.update.after`. These follow a write Better Auth has
+  already committed, so a request that dies in between loses the notice. An
+  admin reset and a lockout by a wrong step-up code are our own writes, and
+  stage theirs in the same transaction (`stageSecurityEvent`,
+  `lib/auth/stage-security-event.ts`).
 
 ### 5.4 Passkey sign-in (operators)
 

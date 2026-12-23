@@ -16,6 +16,8 @@ import { isPreviewableMimeType } from "./urls";
 import type { FileErrorCode } from "./file-errors";
 
 export interface AuthorizedFile {
+  /** The private bucket holding the file; `documents` when absent. */
+  bucket?: string;
   storagePath: string;
   originalName: string;
   mimeType: string;
@@ -346,7 +348,7 @@ export function signAuthorizedFile(
   expiresInSeconds: number,
 ) {
   return createSignedStorageUrl({
-    bucket: "documents",
+    bucket: file.bucket ?? "documents",
     storagePath: file.storagePath,
     originalName: file.originalName,
     disposition:

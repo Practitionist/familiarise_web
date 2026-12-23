@@ -15,6 +15,7 @@ import type { PrismaLike, Tx } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
+import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { lockPlanTranches } from "@/lib/booking/subscription-cycle";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { queuePartialCreditReturn } from "@/lib/booking/plan-late-no-show-refund";
@@ -26,16 +27,17 @@ import {
 import {
   enumerateIncident,
   extendPlanForIncident,
-  freeTrialPair,
   hasUnreportedClaims,
   incidentsWithUnreportedClaims,
   OtherRefundOwedError,
   owePlanVoidInCash,
   reportClaimedNoShows,
   RETRO_SELECT,
+  standsLost,
   type IncidentRow,
   type RetroOccurrence,
 } from "@/lib/booking/platform-incidents";
+import { freeTrialPair } from "@/lib/trials/free-trial-pair";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { refundIncidentSeat } from "@/lib/payments/operations/incident-refunds";
 import {
@@ -91,6 +93,7 @@ const REMEDY_SELECT = {
     select: {
       appointmentId: true,
       completionStatus: true,
+      outcome: true,
       appointment: {
         select: {
           mentorshipId: true,
@@ -385,7 +388,7 @@ async function applyOne(
 /** What one due remedy does now, under the booking's lock; non-money kinds commit their effect with the done stamp. */
 async function stepFor(remedy: DueRemedy): Promise<Step> {
   const occ = remedy.occurrence;
-  if (occ.completionStatus !== "VOIDED") {
+  if (!standsLost(occ)) {
     return { kind: "done", note: UNVOIDED_NOTE };
   }
   switch (remedy.kind) {
@@ -423,7 +426,7 @@ async function claimRemedy(
 
 /**
  * The trial re-offer or the plan's remedy and its stamp, in one commit: the
- * plan's tranche lock, then the verdict read again, then rows. The caller
+ * plan's tranche lock and its payments, then the verdict read again, then rows. The caller
  * holds the booking's lock.
  */
 async function applyInTx(remedy: DueRemedy): Promise<Step> {
@@ -433,6 +436,7 @@ async function applyInTx(remedy: DueRemedy): Promise<Step> {
     return await prisma.$transaction(async (tx): Promise<Step> => {
       if (mentorshipId) {
         await lockPlanTranches(tx, remedy.occurrence.appointmentId);
+        await lockBookingPayments(tx, remedy.occurrence.appointmentId);
       }
       const occ = await tx.appointmentOccurrence.findUnique({
         where: { id: remedy.occurrenceId },
@@ -453,7 +457,7 @@ async function applyInTx(remedy: DueRemedy): Promise<Step> {
         return settleUnextendable(tx, remedy, occ, now);
       }
       if (remedy.kind === "TRIAL_REOFFER" && trial) {
-        await freeTrialPair(tx, trial.id, remedy.incidentId);
+        await freeTrialPair(tx, trial.id, `incident:${remedy.incidentId}`);
       }
       await claimRemedy(tx, remedy, { doneAt: now });
       return { kind: "applied", count: 1 };
@@ -515,9 +519,9 @@ async function refundStep(remedy: DueRemedy): Promise<Step> {
   // An ops un-void that landed first wins too.
   const occ = await prisma.appointmentOccurrence.findUnique({
     where: { id: remedy.occurrenceId },
-    select: { completionStatus: true },
+    select: { completionStatus: true, outcome: true },
   });
-  if (occ?.completionStatus !== "VOIDED") {
+  if (!occ || !standsLost(occ)) {
     return { kind: "done", note: UNVOIDED_NOTE };
   }
   if (!remedy.paymentId) return { kind: "done", note: "skipped: no payment" };
@@ -577,8 +581,15 @@ async function settleSessionIfLastSeat(
   occurrenceId: string,
   now: Date,
 ): Promise<void> {
+  // A learner still in the class is owed a make-up or, at its deadline, their refund: the class sweep settles that.
   const left = await prisma.incidentRemedy.count({
-    where: { occurrenceId, doneAt: null, kind: { in: MONEY_KINDS } },
+    where: {
+      occurrenceId,
+      OR: [
+        { doneAt: null, kind: { in: MONEY_KINDS } },
+        { kind: "CLASS_EXISTING" },
+      ],
+    },
   });
   if (left > 0) return;
   await prisma.appointmentOccurrence.updateMany({

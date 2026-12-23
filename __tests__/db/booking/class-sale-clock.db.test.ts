@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedHost } from "./harness";
+import { seedHost, seedOneToOne } from "./harness";
 import { seedBuyer } from "./harness-host";
 import { classCheckoutInput, seedLateJoinClass } from "./harness-class-series";
 import { expectOpenOrderPayable } from "./harness-open-order";
@@ -265,4 +265,48 @@ it("a sale decided before the start holds that session even when its payment row
       seat.payment!,
     ),
   ).toBe("refund");
+});
+
+describe("the calendar of a buyer who joins after session 1", () => {
+  /** Session 1 starts at `startsAt`, session 2 is days ahead; the buyer has another expert's consultation over session `clash`. */
+  async function lateJoinerBusyOver(clash: 0 | 1, startsAt: Date) {
+    const cls = await seedLateJoinClass(await seedHost(), PRICE);
+    // Hand-set: session 1 has started.
+    await prisma.appointmentOccurrence.update({
+      where: { id: cls.occurrenceIds[0] },
+      data: { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    });
+    const buyer = await seedBuyer();
+    const window = await prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: cls.occurrenceIds[clash] },
+      select: { startsAt: true, endsAt: true },
+    });
+    await seedOneToOne("consultation", await seedHost(), buyer, window, {
+      status: "APPROVED",
+      isTentative: false,
+    });
+    const outcome = await handleCheckout(
+      await classCheckoutInput(cls, `clash-${randomUUID()}`),
+      buyer.userId,
+    ).catch((error: unknown) => error);
+    return { outcome, seat: await seatOf(cls.appointmentId, buyer.userId) };
+  }
+
+  const YESTERDAY = () => new Date(Date.now() - 24 * HOUR_MS);
+
+  it.each([
+    ["the session already over", YESTERDAY],
+    ["the session under way", () => new Date(Date.now() - HOUR_MS / 2)],
+  ])("sells the seat over a clash with %s", async (_what, startsAt) => {
+    const { seat } = await lateJoinerBusyOver(0, startsAt());
+    expect(seat).toMatchObject({ sessionsSold: [2] });
+  });
+
+  it("refuses a clash with the session they are sold", async () => {
+    const { outcome, seat } = await lateJoinerBusyOver(1, YESTERDAY());
+    expect(outcome).toMatchObject({
+      message: "You already have a session booked during this time.",
+    });
+    expect(seat).toBeNull();
+  });
 });

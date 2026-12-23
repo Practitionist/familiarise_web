@@ -1,6 +1,6 @@
 /**
  * Account security notices: second-factor and passkey changes, backup-code
- * use and two-factor lockouts. Required notices, sent from security@.
+ * use, two-factor lockouts and recovery. Required notices, sent from security@.
  */
 
 import * as React from "react";
@@ -11,6 +11,8 @@ import SecurityEventEmail, {
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import {
   defineFixedBudgetEmailSender,
+  defineLifecyclePreparer,
+  defineLifecycleStager,
   greet,
   whenText,
   type RecipientEmailSpec,
@@ -24,36 +26,76 @@ export interface SecurityEventEmailArgs {
   occurredAt: Date;
 }
 
-function buildSecurityEventSpec({
+/** One notice about `subjectUserId`'s account, rendered for each recipient. */
+function securityEventSpec(
+  subjectUserId: string,
+  event: SecurityEvent,
+  occurredAt: Date,
+): RecipientEmailSpec {
+  return {
+    emailType: "SECURITY_EVENT",
+    category: null,
+    from: SENDERS.security,
+    traceRenderFailure: true,
+    entityRef: `user:${subjectUserId}`,
+    subject: () => securityEventSubject(event),
+    render: (r) =>
+      React.createElement(SecurityEventEmail, {
+        recipientName: greet(r),
+        event,
+        occurredAtText: whenText(occurredAt, r.zone),
+        untilText: untilText(event, r.zone),
+        supportEmail: supportEmail(),
+      }),
+  };
+}
+
+function untilText(event: SecurityEvent, zone: string): string | undefined {
+  if (event.kind === "two-factor-locked") {
+    return whenText(event.lockedUntil, zone);
+  }
+  if (event.kind === "two-factor-recovery-unavailable") {
+    return whenText(event.availableAt, zone);
+  }
+  return undefined;
+}
+
+const buildSecurityEventSpec = ({
   userId,
   event,
   occurredAt,
-}: SecurityEventEmailArgs): { userIds: string[]; spec: RecipientEmailSpec } {
-  return {
-    userIds: [userId],
-    spec: {
-      emailType: "SECURITY_EVENT",
-      category: null,
-      from: SENDERS.security,
-      entityRef: `user:${userId}`,
-      subject: () => securityEventSubject(event),
-      render: (r) =>
-        React.createElement(SecurityEventEmail, {
-          recipientName: greet(r),
-          event,
-          occurredAtText: whenText(occurredAt, r.zone),
-          lockedUntilText:
-            event.kind === "two-factor-locked"
-              ? whenText(event.lockedUntil, r.zone)
-              : undefined,
-          supportEmail: supportEmail(),
-        }),
-    },
-  };
-}
+}: SecurityEventEmailArgs) => ({
+  userIds: [userId],
+  spec: securityEventSpec(userId, event, occurredAt),
+});
 
 export const sendSecurityNoticeEmail =
   defineFixedBudgetEmailSender<SecurityEventEmailArgs>(
     EMAIL_BUDGET_MS.AUTH,
     buildSecurityEventSpec,
+  );
+
+/** Renders the notice before the transaction that stages it. */
+export const prepareSecurityNoticeEmail =
+  defineLifecyclePreparer<SecurityEventEmailArgs>(buildSecurityEventSpec);
+
+/** Stages the notice in the transaction of the change it reports. */
+export const stageSecurityNoticeEmail =
+  defineLifecycleStager<SecurityEventEmailArgs>(buildSecurityEventSpec);
+
+export interface AdminsSecurityNoticeArgs {
+  /** The account the notice is about. */
+  subjectUserId: string;
+  adminIds: string[];
+  event: SecurityEvent;
+  occurredAt: Date;
+}
+
+/** Stages one notice to several administrators about another account, in the transaction of its change. */
+export const stageAdminsSecurityNoticeEmail =
+  defineLifecycleStager<AdminsSecurityNoticeArgs>(
+    ({ subjectUserId, adminIds, event, occurredAt }) => ({
+      userIds: adminIds,
+      spec: securityEventSpec(subjectUserId, event, occurredAt),
+    }),
   );

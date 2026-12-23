@@ -600,6 +600,8 @@ export interface WeekGridProps {
   onPageWeek: (direction: -1 | 1) => void;
   gridRef: (element: HTMLDivElement | null) => void;
   label: string;
+  /** The page scrolls instead of this grid; its header then pins to the page. */
+  pageScroll?: boolean;
 }
 
 /** Overlap detail as tooltip lines, without party identity beyond what the route allowed. */
@@ -675,12 +677,14 @@ export function WeekGrid({
   onPageWeek,
   gridRef,
   label,
+  pageScroll = false,
 }: Readonly<WeekGridProps>) {
   const helpId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRef = useRef<GridFocus | null>(null);
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
-  const frameHeight = useFrameHeight(frame);
+  // At full height the frame follows the rows, so it cannot size them.
+  const frameHeight = useFrameHeight(pageScroll ? null : frame);
   const [revealedNote, setRevealedNote] = useState("");
 
   // One keyboard stop per drawn row, top to bottom.
@@ -918,7 +922,13 @@ export function WeekGrid({
       </p>
       <div
         ref={setContainer}
-        className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin"
+        className={cn(
+          "relative",
+          pageScroll
+            ? // Arrow keys keep the focused cell clear of the pinned header and footer.
+              "[&_[data-day-index]]:scroll-my-24"
+            : "min-h-0 flex-1 overflow-y-auto scrollbar-thin",
+        )}
         style={frameStyle}
         onMouseLeave={() => onPreview(null)}
         onFocus={() => {

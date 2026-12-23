@@ -62,6 +62,8 @@ highlight-reel-screenshots/
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
 tests/typescript/race-conditions/results/
 
 # next.js
@@ -124,3 +126,7 @@ opencode.json
 
 # Agent worktree jest helper (local only)
 jt.sh
+
+# Test reports that scripts/dev/vitest/compare.py reads
+/jest-report.json
+/vitest-report.json

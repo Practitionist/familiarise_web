@@ -7,7 +7,7 @@ export function oneToOneAppointmentOf(
   user: Prisma.UserWhereInput,
 ): Prisma.AppointmentWhereInput {
   const expert = { expertProfile: { user } };
-  return {
+  const booking: Prisma.AppointmentWhereInput = {
     appointmentType: { in: ["CONSULTATION", "MENTORSHIP", "TRIAL"] },
     OR: [
       { participants: { some: { ...liveParticipant(), user } } },
@@ -30,6 +30,13 @@ export function oneToOneAppointmentOf(
           ],
         },
       },
+    ],
+  };
+  // A mentorship's extra sessions are as private as the mentorship.
+  return {
+    OR: [
+      booking,
+      { appointmentType: "EXTRA_SESSION", extraOf: { is: booking } },
     ],
   };
 }

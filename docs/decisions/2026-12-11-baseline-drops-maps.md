@@ -29,7 +29,7 @@ Every index, unique and foreign-key name that Prisma derives follows, 357 quoted
 
 ### Fourteen enum values keep a `@map`
 
-`VideoResolution` stores `480p`, `720p` and `1080p`, and `MeetingEndReason` stores eleven lowercase labels such as `call_ended`. These are stored text that a raw read returns, pinned by `__tests__/db/baseline-accepted-enums.db.test.ts`, and not renames. The invariant is `__tests__/schema/baseline-no-maps.test.ts`: no `@@map`, and a `@map` only on an enum value whose text is not an upper-case name.
+`VideoResolution` stores `480p`, `720p` and `1080p`, and `MeetingEndReason` stores eleven lowercase labels such as `call_ended`. These are stored text that a raw read returns, pinned by `__tests__/db/baseline-accepted-enums.db.test.ts`, and not renames. The invariant is `__tests__/schema/baseline-no-maps.vt.test.ts`: no `@@map`, and a `@map` only on an enum value whose text is not an upper-case name.
 
 ### Every statement that names an old database name follows
 

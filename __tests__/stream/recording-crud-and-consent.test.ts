@@ -40,23 +40,27 @@ jest.mock("../../lib/stream/recording-consent", () => ({
     mockRecordRecordingConsent(...args),
 }));
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    recording: {
-      update: (...args: unknown[]) => mockRecordingUpdate(...args),
-      updateMany: (...args: unknown[]) => mockRecordingUpdateMany(...args),
-      updateManyAndReturn: (...args: unknown[]) =>
-        mockRecordingUpdateManyAndReturn(...args),
-      findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
+jest.mock("../../lib/prisma", () => {
+  const recording = {
+    update: (...args: unknown[]) => mockRecordingUpdate(...args),
+    updateMany: (...args: unknown[]) => mockRecordingUpdateMany(...args),
+    updateManyAndReturn: (...args: unknown[]) =>
+      mockRecordingUpdateManyAndReturn(...args),
+    findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
+  };
+  return {
+    __esModule: true,
+    default: {
+      $transaction: (run: (tx: unknown) => unknown) => run({ recording }),
+      recording,
+      meeting: {
+        update: (...args: unknown[]) => mockMeetingUpdate(...args),
+      },
     },
-    meeting: {
-      update: (...args: unknown[]) => mockMeetingUpdate(...args),
-    },
-  },
-}));
+  };
+});
 
-const mockNotifyRemoved = jest.fn(async (..._args: unknown[]) => undefined);
+const mockStageRemoved = jest.fn(async (..._args: unknown[]) => ({}));
 // The write rule has its own suite; here the fixtures' plan owner is the only writer.
 jest.mock("../../lib/stream/recording-write-access", () => ({
   resolveRecordingWriteAccess: async (user: { expertProfileId?: string }) =>
@@ -65,8 +69,9 @@ jest.mock("../../lib/stream/recording-write-access", () => ({
       : { allowed: false },
 }));
 jest.mock("../../lib/stream/recording-removal-notice", () => ({
-  notifyAttendeesOfRemovedRecording: (...args: unknown[]) =>
-    mockNotifyRemoved(...args),
+  prepareRecordingRemovedNotice: async (args: unknown) => args,
+  stageRecordingRemovedNotice: (...args: unknown[]) =>
+    mockStageRemoved(...args),
 }));
 
 jest.mock("../../lib/stream/recording-storage", () => ({
@@ -257,7 +262,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
           },
         }),
       );
-      expect(mockNotifyRemoved).toHaveBeenCalledTimes(1);
+      expect(mockStageRemoved).toHaveBeenCalledTimes(1);
       expect(
         mockRecordingUpdateManyAndReturn.mock.invocationCallOrder[0],
       ).toBeLessThan(mockDeleteRecordingAssets.mock.invocationCallOrder[0]);

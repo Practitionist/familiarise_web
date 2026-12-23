@@ -15,7 +15,7 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { motion } from "framer-motion";
-import type { MutableRefObject } from "react";
+import { useId, type MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
@@ -81,6 +81,7 @@ export function ExpertPricing({
   selectedMentorshipPlanId,
   onSelectMentorshipPlanId,
 }: Readonly<ExpertPricingProps>) {
+  const headingId = useId();
   const formatPricingOptions = (
     // Rows from the detail fetcher, not raw Prisma types — keeps pricePaise: number
     plans: (
@@ -89,45 +90,15 @@ export function ExpertPricing({
     )[],
     type: "consultation" | "subscription",
   ): PricingOption[] => {
-    // Count plans per duration so we can disambiguate titles when multiple
-    // plans share the same duration (e.g. two 1-hour consultations).
-    const durationCounts = new Map<number, number>();
-    for (const plan of plans) {
-      const key =
-        type === "consultation" && "durationInHours" in plan
-          ? plan.durationInHours
-          : type === "subscription" && "durationInMonths" in plan
-            ? plan.durationInMonths
-            : undefined;
-      if (key !== undefined) {
-        durationCounts.set(key, (durationCounts.get(key) || 0) + 1);
-      }
-    }
-    const seen = new Map<number, number>();
-    const disambiguate = (label: string, duration: number): string => {
-      if ((durationCounts.get(duration) || 0) <= 1) return label;
-      const next = (seen.get(duration) || 0) + 1;
-      seen.set(duration, next);
-      return `${label} (${next})`;
-    };
-
     return plans.map((plan) => {
       if (type === "consultation" && "durationInHours" in plan) {
-        const durationLabel = disambiguate(
-          getDurationLabel(plan.durationInHours),
-          plan.durationInHours,
-        );
-
+        const length = getDurationLabel(plan.durationInHours);
         return {
           id: plan.id,
-          title: durationLabel,
-          // Surface the real plan title so duplicate-duration plans
-          // (e.g. "Career Strategy Session" vs "[ATEST] Career Strategy
-          // Session") stay distinguishable in the panel.
-          description:
-            plan.subtitle ||
-            plan.title ||
-            `${plan.durationInHours} hour consultation`,
+          title: plan.title,
+          description: plan.subtitle
+            ? `${length} · ${plan.subtitle}`
+            : `${length} consultation`,
           pricePaise: plan.pricePaise,
           duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
           durationInHours: plan.durationInHours,
@@ -135,16 +106,14 @@ export function ExpertPricing({
           features: plan.whatsIncluded ?? [],
         };
       } else if (type === "subscription" && "durationInMonths" in plan) {
-        const durationLabel = disambiguate(
-          getSubscriptionDurationLabel(plan.durationInMonths),
-          plan.durationInMonths,
-        );
+        const length = getSubscriptionDurationLabel(plan.durationInMonths);
         const totalHours = planTotalHours(plan);
         return {
           id: plan.id,
-          title: durationLabel,
-          description:
-            plan.title || `${plan.durationInMonths} month subscription`,
+          title: plan.title,
+          description: plan.subtitle
+            ? `${length} · ${plan.subtitle}`
+            : `${length} subscription`,
           pricePaise: plan.pricePaise,
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,
@@ -204,10 +173,15 @@ export function ExpertPricing({
       </div>
 
       {/* Pricing Card — glassmorphism dark */}
-      <div className="bg-zinc-950/90 backdrop-blur-xl rounded-3xl p-6 shadow-2xl shadow-black/40 border border-white/[0.07] ring-1 ring-white/[0.04]">
+      <section
+        aria-labelledby={headingId}
+        className="bg-zinc-950/90 backdrop-blur-xl rounded-3xl p-6 shadow-2xl shadow-black/40 border border-white/[0.07] ring-1 ring-white/[0.04]"
+      >
         {/* Header */}
         <div className="text-center mb-5">
-          <h3 className="text-xl font-bold text-white mb-1">Book a Session</h3>
+          <h3 id={headingId} className="text-xl font-bold text-white mb-1">
+            Book a Session
+          </h3>
           <p className="text-xs text-zinc-500 tracking-wide uppercase font-medium">
             Choose your preferred option
           </p>
@@ -347,7 +321,7 @@ export function ExpertPricing({
             </span>
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

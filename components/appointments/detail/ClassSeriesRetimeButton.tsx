@@ -19,6 +19,7 @@ const MovableSchema = z.object({
   count: z.number().int().nonnegative(),
   sessionMinutes: z.number().int().positive(),
   firstStartsAt: z.string().nullable(),
+  movesLeft: z.number().int().nonnegative(),
 });
 
 /**
@@ -57,6 +58,7 @@ export function ClassSeriesRetimeButton({
     },
   });
 
+  const movesLeft = (movable.data?.movesLeft ?? 0) > 0;
   return (
     <>
       <Button
@@ -85,13 +87,26 @@ export function ClassSeriesRetimeButton({
           {movable.isError && (
             <p className="text-sm text-destructive">{movable.error.message}</p>
           )}
-          {movable.data && movable.data.count === 0 && (
+          {movable.data?.movesLeft === 0 && (
+            <p className="text-sm">
+              The series was already moved twice, the most a sold class can
+              move. Cancel the class instead, and learners are refunded for the
+              sessions not held yet.
+            </p>
+          )}
+          {movable.data?.movesLeft === 1 && (
+            <p className="text-sm text-muted-foreground">
+              A sold class moves at most twice. This is the last time you can
+              move them.
+            </p>
+          )}
+          {movable.data && movesLeft && movable.data.count === 0 && (
             <p className="text-sm text-muted-foreground">
               No session is at least 24 hours away. Cancel a session and
               schedule a make-up instead.
             </p>
           )}
-          {movable.data && movable.data.count > 0 && (
+          {movable.data && movesLeft && movable.data.count > 0 && (
             <ClassPatternScheduler
               mode="retime"
               appointmentId={appointmentId}

@@ -100,7 +100,8 @@ import {
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
-import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
+import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
+import { classSeriesMovable } from "@/lib/appointments/class-series-move";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -108,6 +109,8 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import { ClassExtraSessions } from "./ClassExtraSessions";
+import { useClassSessionMoves } from "./ClassSessionMove";
 import {
   storedSessionNumbers,
   makeUpOf,
@@ -145,6 +148,7 @@ import {
   useAppointmentDetailQuery,
 } from "./use-appointment-detail-query";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { timeRangeParts, clockTime } from "@/lib/time/time-range";
 
 const PARTICIPANTS_PREVIEW = 5;
 
@@ -404,7 +408,7 @@ export function AppointmentDetailClient({
   const sessionFeedback = useSessionFeedback(appointmentId);
   useSetBreadcrumbLabel(mapped?.vm.title);
   const viewerZone = useProvidedZone();
-  // The provided zone, else the browser's once hydrated: what every printed hold time reads in.
+  // The page's zone, else the browser's once hydrated: every range and hold time reads in it.
   const { zone: clockZone } = useZoneClock();
   const now = useNowTick();
   const refreshDetail = () => {
@@ -435,6 +439,16 @@ export function AppointmentDetailClient({
     // A seat's unit depends on when it was bought; the copy says "one
     // session" rather than guess a list price.
     unitLabel: null,
+    onChanged: refreshDetail,
+  });
+  const moveActions = useClassSessionMoves({
+    appointmentId,
+    classId: detail?.appointment.classId ?? null,
+    expertProfileId: mapped?.vm.expertProfileId ?? null,
+    sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
+    role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
+    schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
     onChanged: refreshDetail,
   });
   // A class names each session by its stored number; other kinds are numbered by date.
@@ -567,7 +581,7 @@ export function AppointmentDetailClient({
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
     role === "consultant" ? "EXPERT" : "LEARNER",
-    // Every deadline and time on the page reads in the viewer's profile zone.
+    // Every deadline and time on the page reads in the one zone it shows.
     {
       joinWindowMs,
       viewerZone: clockZone,
@@ -586,7 +600,11 @@ export function AppointmentDetailClient({
   const overflow = adapter
     .overflowItems(vm)
     .filter(
-      (item) => item.key !== "reschedule-proposal" && item.key !== "report",
+      (item) =>
+        item.key !== "reschedule-proposal" &&
+        item.key !== "report" &&
+        // This page has the move itself.
+        item.key !== SERIES_MOVE_KEY,
     )
     .filter(
       (item) => item.key !== "cancel" || postApproval || role === "consultee",
@@ -768,7 +786,7 @@ export function AppointmentDetailClient({
   };
 
   // Each overflow action is placed where it belongs on the page; items the
-  // page already covers (Resources, Participants, the Set schedule button) drop.
+  // page already covers (Resources, Participants, the Set times button) drop.
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
@@ -853,6 +871,10 @@ export function AppointmentDetailClient({
       formatInViewerZone(vm.nextAt, viewerZone, "xxx")
       ? `${formatInViewerZone(vm.nextAt, counterpartZone, "EEE h:mm a")} for ${vm.counterpart.name.split(" ")[0]} (${zoneLabel(vm.nextAt, counterpartZone)})`
       : null;
+  const nextHours =
+    vm.nextAt && anchorSession?.endsAt
+      ? timeRangeParts(vm.nextAt, anchorSession.endsAt, clockZone)
+      : null;
   // The next session's Join lives in the Next up panel the whole time: live
   // once the join window opens, and until then a disabled button that says
   // when it opens, so nobody hunts for it at the last minute.
@@ -870,9 +892,13 @@ export function AppointmentDetailClient({
     vm.bucket !== "cancelled" &&
     now.getTime() < joinOpensAt.getTime();
 
+  // With nothing upcoming the anchor is the last session held, whatever tab the booking is in.
+  const lastHeld =
+    vm.bucket === "past" ||
+    (!!anchorSession && isOccurrenceOver(anchorSession, now));
   const heroCaption = canJoinNow
     ? "Your session is open"
-    : vm.bucket === "past"
+    : lastHeld
       ? "Last session"
       : isGroup || (vm.group?.total ?? 0) > 1
         ? "Next session"
@@ -921,10 +947,7 @@ export function AppointmentDetailClient({
   const seriesMove =
     role === "consultant" &&
     classControls &&
-    vm.bucket !== "past" &&
-    vm.kind === "CLASS" &&
-    (vm.raw.liveSeats ?? 0) > 0 &&
-    rescheduleReleasable(detail.appointment.occurrences, now) &&
+    classSeriesMovable(vm, detail.appointment.occurrences, now) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton
@@ -1031,15 +1054,23 @@ export function AppointmentDetailClient({
           heldRowLabel={presentation.sessionRowLabel}
           rowActions={(session): SessionRowAction[] => [
             ...(classControls
-              ? classActions.rowActions(session.occurrenceId)
+              ? [
+                  ...moveActions.rowActions(session.occurrenceId),
+                  ...classActions.rowActions(session.occurrenceId),
+                ]
               : []),
             ...returnActions.rowActions(session.occurrenceId),
             ...dropActions.rowActions(session.occurrenceId),
             ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
-          footnote={returnActions.footnote ?? dropActions.footnote}
+          footnote={
+            moveActions.problem ??
+            returnActions.footnote ??
+            dropActions.footnote
+          }
           cancelledNote={classCancelledNote}
+          sessionNote={(session) => moveActions.rowNote(session.occurrenceId)}
           storedNumbers={storedNumbers}
           renderSessionFiles={
             isGroup && !resourcesWithheld
@@ -1061,7 +1092,9 @@ export function AppointmentDetailClient({
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No sessions scheduled yet.
+          {vm.bucket === "cancelled" || vm.bucket === "past"
+            ? "This booking has ended, so it has no sessions."
+            : "No sessions scheduled yet."}
         </p>
       )}
     </Section>
@@ -1537,11 +1570,11 @@ export function AppointmentDetailClient({
                   {heroCaption}
                 </p>
                 <p className="mt-0.5 text-base font-semibold text-foreground tabular-nums">
-                  {format(vm.nextAt, "h:mm a")}
-                  {anchorSession?.endsAt && (
+                  {nextHours?.from ?? clockTime(vm.nextAt, clockZone)}
+                  {nextHours && (
                     <span className="font-normal text-muted-foreground">
                       {" – "}
-                      {format(anchorSession.endsAt, "h:mm a")}
+                      {nextHours.to}
                     </span>
                   )}
                 </p>
@@ -1585,7 +1618,7 @@ export function AppointmentDetailClient({
                     id="join-opens-at"
                     className="text-[11px] text-muted-foreground"
                   >
-                    Opens at {format(joinOpensAt, "h:mm a")}
+                    Opens at {clockTime(joinOpensAt, clockZone)}
                   </span>
                 </div>
               ) : null}
@@ -1594,7 +1627,7 @@ export function AppointmentDetailClient({
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
             {/* The needs-you callout owns Pay/Join/Approve; this row keeps
-                only what it does not (e.g. Set schedule). */}
+                only what it does not (e.g. Set times). */}
             {action.kind !== "view" &&
               action.kind !== "join" &&
               nextAction.kind === "NONE" && (
@@ -1675,6 +1708,16 @@ export function AppointmentDetailClient({
               />
             )}
             {sessionsCard}
+            {detail.appointment.classId && (
+              <ClassExtraSessions
+                appointmentId={appointmentId}
+                classId={detail.appointment.classId}
+                expertProfileId={vm.expertProfileId}
+                role={role}
+                canManage={classControls && (vm.raw.liveSeats ?? 0) > 0}
+                joinWindowMs={joinWindowMs}
+              />
+            )}
             {participantsCard}
           </div>
 
@@ -1715,6 +1758,7 @@ export function AppointmentDetailClient({
       {adapter.renderDialogs()}
       {moveControl.dialog}
       {classActions.dialog}
+      {moveActions.dialog}
       {returnActions.dialog}
       {dropActions.dialog}
       <LazyAppointmentChatSheet target={chatTarget} onClose={closeChat} />

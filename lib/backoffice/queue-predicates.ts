@@ -47,6 +47,12 @@ export const ORG_AWAITING_VERIFICATION_WHERE: Prisma.OrganizationWhereInput = {
   verificationRejectedAt: null,
 };
 
+// ── Blog ────────────────────────────────────────────────────────────────
+
+export const PENDING_BLOG_SUBMISSION_WHERE: Prisma.BlogSubmissionWhereInput = {
+  status: "SUBMITTED",
+};
+
 // ── Money ───────────────────────────────────────────────────────────────
 
 /** Disputes still in proceedings (a response or a verdict is outstanding). */

@@ -230,7 +230,10 @@ it("a checkout paid on the spot converts the pair's trial through the CAS helper
 });
 
 it("the Zod edge accepts a start alone and still refuses a reversed pair", () => {
-  const base = { appointmentType: "MENTORSHIP", planId: "plan-1" };
+  const base = {
+    appointmentType: "MENTORSHIP",
+    planId: "0196f0a0-0000-7000-8000-000000000001",
+  };
   expect(
     checkoutSchema.safeParse({
       ...base,

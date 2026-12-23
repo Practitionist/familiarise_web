@@ -13,6 +13,7 @@ import {
   assertConsulteeHasNoOverlappingSession,
   consulteeOverlapError,
 } from "@/lib/payments/checkout/occupancy-validate";
+import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 import { handleClassCheckout } from "@/lib/payments/checkout/handlers/class";
 import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar";
 import { handleSubscriptionCheckout } from "@/lib/payments/checkout/handlers/subscription";
@@ -159,8 +160,12 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           if (!validatedData.startsAt || !validatedData.endsAt) return;
           await assertConsulteeHasNoOverlappingSession(tx, {
             userId,
-            startsAt: validatedData.startsAt,
-            endsAt: validatedData.endsAt,
+            windows: [
+              {
+                startsAt: validatedData.startsAt,
+                endsAt: validatedData.endsAt,
+              },
+            ],
             selfHoldAppointmentIds: await findSelfHoldAppointmentIds(tx, {
               buyerUserId: userId,
               appointmentType: validatedData.appointmentType,
@@ -218,23 +223,16 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               skipPayment,
               seatPayerOrganizationId(organizationId, isOrgSponsoredPayment),
             );
-            for (const occ of webinarResult.appointment?.occurrences ?? []) {
-              if (
-                occ.startsAt &&
-                occ.endsAt &&
-                !occ.deletedAt &&
-                occ.completionStatus !== "CANCELLED"
-              ) {
-                await assertConsulteeHasNoOverlappingSession(tx, {
-                  userId,
-                  startsAt: occ.startsAt,
-                  endsAt: occ.endsAt,
-                  selfHoldAppointmentIds: webinarResult.appointment
-                    ? [webinarResult.appointment.id]
-                    : [],
-                });
-              }
-            }
+            await assertConsulteeHasNoOverlappingSession(tx, {
+              userId,
+              windows: seatSessionsToClear(
+                webinarResult.appointment?.occurrences ?? [],
+                webinarResult.heldAt ?? new Date(),
+              ),
+              selfHoldAppointmentIds: webinarResult.appointment
+                ? [webinarResult.appointment.id]
+                : [],
+            });
             createdAppointment = webinarResult.appointment;
             bookedPlan = webinarResult.plan;
             priorSeat = webinarResult.priorSeat;
@@ -253,23 +251,16 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               classSessionsQuoted,
               seatPayerOrganizationId(organizationId, isOrgSponsoredPayment),
             );
-            for (const occ of classResult.appointment?.occurrences ?? []) {
-              if (
-                occ.startsAt &&
-                occ.endsAt &&
-                !occ.deletedAt &&
-                occ.completionStatus !== "CANCELLED"
-              ) {
-                await assertConsulteeHasNoOverlappingSession(tx, {
-                  userId,
-                  startsAt: occ.startsAt,
-                  endsAt: occ.endsAt,
-                  selfHoldAppointmentIds: classResult.appointment
-                    ? [classResult.appointment.id]
-                    : [],
-                });
-              }
-            }
+            await assertConsulteeHasNoOverlappingSession(tx, {
+              userId,
+              windows: seatSessionsToClear(
+                classResult.appointment?.occurrences ?? [],
+                classResult.heldAt,
+              ),
+              selfHoldAppointmentIds: classResult.appointment
+                ? [classResult.appointment.id]
+                : [],
+            });
             createdAppointment = classResult.appointment || null;
             bookedPlan = classResult.plan;
             priorSeat = classResult.priorSeat;

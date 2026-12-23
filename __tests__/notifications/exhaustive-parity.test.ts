@@ -98,10 +98,6 @@ jest.mock("../../lib/novu/stage-bell", () => ({
 jest.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (bundle: unknown, label: string) =>
     mockFlushNotificationsAfter(bundle, label),
-  stageNowAttemptAfter: async (label: string, fn: () => Promise<unknown>) => {
-    await fn();
-    mockFlushNotificationsAfter({}, label);
-  },
 }));
 
 jest.mock("../../lib/novu/service", () => ({
@@ -275,7 +271,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
   });
 
   describe("1. Novu 16-Family Consolidation & Workflow Registry", () => {
-    it("maintains exactly 16 workflow families within Novu's 20-workflow plan cap", () => {
+    it("maintains exactly 16 workflow families, two of them without an opt-out", () => {
       expect(FAMILIES).toHaveLength(16);
       const uniqueIds = new Set(FAMILIES.map((f) => f.id));
       expect(uniqueIds.size).toBe(16);

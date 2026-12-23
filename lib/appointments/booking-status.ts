@@ -94,6 +94,8 @@ export interface BookingStatusFacts {
     currency: string;
     at: Date | string | null;
   } | null;
+  /** The learner's refund that is recorded and not sent yet. */
+  refundOnItsWay?: { paise: number; currency: string } | null;
   /** Live sessions on the calendar; omitted when the read carries none. */
   sessions?: {
     live: number;
@@ -110,6 +112,8 @@ export interface BookingStatusFacts {
   planWait?: "CYCLE_1" | "NEXT_CYCLE" | null;
   allocateBy?: Date | string | null;
   nextBatch?: number;
+  /** A session of the plan's last week was held; without one the wait never says "Week done". */
+  weekHeld?: boolean;
   history?: HistoryEdgeInput[];
   cancelledAt?: Date | string | null;
   /** A short line a completed plan carries (the sessions it never held). */
@@ -383,11 +387,24 @@ function reasonOf(
   const day = (d: Date) => formatInViewerZone(d, zone, "d MMM");
   const dayTime = (d: Date) => formatInViewerZone(d, zone, "EEE d MMM, h:mm a");
   const deadline = asDate(f.payDeadline);
+  // Billing's words for the same money.
+  const onItsWay =
+    isLearner && f.refundOnItsWay
+      ? `${formatCurrencyAmount(f.refundOnItsWay.paise, f.refundOnItsWay.currency)} refund on its way.`
+      : "";
 
   if (word === "Refunded" && f.refunded) {
     const at = asDate(f.refunded.at);
     const amount = formatCurrencyAmount(f.refunded.paise, f.refunded.currency);
-    return at ? `${amount} refunded on ${day(at)}.` : `${amount} refunded.`;
+    const money = at
+      ? `${amount} refunded on ${day(at)}.`
+      : `${amount} refunded.`;
+    // How it ended, and by whom, is read before what came back.
+    const ended =
+      stage === "CANCELLED" || stage === "DECLINED"
+        ? endedReason(cause, f, viewer, consultant, payer, day)
+        : "";
+    return [ended, money, onItsWay].filter(Boolean).join(" ");
   }
   switch (stage) {
     case "REQUESTED":
@@ -408,9 +425,10 @@ function reasonOf(
       const by = asDate(f.allocateBy);
       if (f.planWait === "NEXT_CYCLE") {
         const next = f.nextBatch ?? 0;
-        return isExpert
-          ? `Week done. Schedule the next ${next}.`
-          : `Week done. ${cap(consultant)} is placing the next ${next}.`;
+        const wait = isExpert
+          ? `Schedule the next ${next}.`
+          : `${cap(consultant)} is placing the next ${next}.`;
+        return f.weekHeld ? `Week done. ${wait}` : wait;
       }
       if (isExpert) {
         return by
@@ -481,7 +499,9 @@ function reasonOf(
       }
       return "Payment was not completed in time.";
     default:
-      return endedReason(cause, f, viewer, consultant, payer, day);
+      return [endedReason(cause, f, viewer, consultant, payer, day), onItsWay]
+        .filter(Boolean)
+        .join(" ");
   }
 }
 
@@ -523,10 +543,14 @@ function endedReason(
         : `${cap(consultant)} withdrew the approval before it was paid.`;
     default: {
       const status = upper(f.status);
-      if (RELEASED_SEAT.has(upper(f.seatStatus))) {
-        return "This event was cancelled by the host.";
-      }
       const edge = edgeInto(f, status);
+      if (RELEASED_SEAT.has(upper(f.seatStatus))) {
+        let canceller = "";
+        if (edge?.by === "CONSULTANT") canceller = " by the host";
+        // As the cancel notice says it, for staff and an organisation alike.
+        else if (edge?.by === "OTHER") canceller = " by the platform";
+        return `This event was cancelled${canceller}.`;
+      }
       const at = asDate(edge?.createdAt ?? f.cancelledAt);
       const by = edge?.by;
       const mine =

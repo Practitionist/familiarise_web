@@ -250,8 +250,7 @@ function lapsedLinkNotice(
     consulteeName: consultee.name ?? "Consultee",
     consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
-      plan?.title ??
-      (kind === "consultation" ? "Consultation" : "Subscription"),
+      plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
     appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: appointment.occurrences[0]?.startsAt ?? null,
     reason: PAY_LINK_LAPSED_REASON,
@@ -1326,6 +1325,7 @@ const REMINDER_PARTY_SELECT = {
 
 type ReminderCandidate = {
   requestId: string;
+  appointmentId: string;
   kind: "consultation" | "subscription";
   /** The cohort order key, kept so the merged list keeps oldest-first. */
   updatedAt: Date;
@@ -1367,7 +1367,7 @@ async function findReminderCandidates(
             expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
-        appointment: { select: { payments: paymentSelect } },
+        appointment: { select: { id: true, payments: paymentSelect } },
       },
     }),
     prisma.mentorship.findMany({
@@ -1387,17 +1387,20 @@ async function findReminderCandidates(
             expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
-        appointment: { select: { payments: paymentSelect } },
+        appointment: { select: { id: true, payments: paymentSelect } },
       },
     }),
   ]);
 
   const candidates: ReminderCandidate[] = [];
   for (const row of consultations) {
-    const payment = row.appointment?.payments[0];
+    const appointment = row.appointment;
+    if (!appointment) continue;
+    const payment = appointment.payments[0];
     if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
     candidates.push({
       requestId: row.id,
+      appointmentId: appointment.id,
       kind: "consultation",
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
@@ -1408,10 +1411,13 @@ async function findReminderCandidates(
     });
   }
   for (const row of subscriptions) {
-    const payment = row.appointment?.payments[0];
+    const appointment = row.appointment;
+    if (!appointment) continue;
+    const payment = appointment.payments[0];
     if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
     candidates.push({
       requestId: row.id,
+      appointmentId: appointment.id,
       kind: "subscription",
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
@@ -1541,7 +1547,8 @@ async function remindOne(
       email: candidate.consultee.email,
       name: candidate.consultee.name ?? "User",
       consultantName: candidate.consultantName,
-      appointmentType: candidate.kind,
+      appointmentType:
+        candidate.kind === "consultation" ? "consultation" : "mentorship",
       amount: candidate.payment.amountPaise,
       currency: SETTLEMENT_CURRENCY,
       paymentUrl: candidate.pendingPaymentUrl,
@@ -1557,7 +1564,7 @@ async function remindOne(
         candidate.consultee.id,
         {
           paymentId: candidate.payment.id,
-          appointmentId: candidate.requestId,
+          appointmentId: candidate.appointmentId,
           amount: candidate.payment.amountPaise,
           currency: SETTLEMENT_CURRENCY,
           consultantName: candidate.consultantName,

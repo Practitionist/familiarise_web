@@ -2,6 +2,8 @@
  * @jest-environment node
  */
 
+import { withExtraSessions } from "../../lib/booking/extra-sessions";
+
 const mockRemoveMembers = jest.fn();
 const mockRevocationQueryChannels = jest.fn();
 const mockReport = jest.fn();
@@ -181,6 +183,7 @@ const webinarSeatContext = {
   deletedAt: null,
   organizationId: null,
   occurrences: [] as { expertProfileId: string | null }[],
+  extras: [],
   webinar: { id: "w1", status: "SCHEDULED", webinarPlan: plan("host-1") },
   class: null,
   consultation: null,
@@ -192,6 +195,7 @@ const directSeatContext = (status: string) => ({
   deletedAt: null,
   organizationId: null,
   occurrences: [],
+  extras: [],
   webinar: null,
   class: null,
   consultation: {
@@ -374,7 +378,9 @@ describe("revocation when a seat or booking ends", () => {
       ([args]) => args as { where: unknown; take: number },
     );
     expect(queries[0]).toMatchObject({
-      where: { occurrence: { appointmentId: "appt-1" } },
+      where: {
+        occurrence: { appointment: withExtraSessions({ id: "appt-1" }) },
+      },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     expect(queries).toHaveLength(2);
@@ -724,6 +730,10 @@ describe("sweep redrive", () => {
           ...paidParticipant(),
           role: "LEARNER",
           userId: { in: ["attendee-1"] },
+          user: {
+            erasedAt: null,
+            OR: [{ banned: false }, { banExpires: { lte: expect.any(Date) } }],
+          },
         },
       }),
     );

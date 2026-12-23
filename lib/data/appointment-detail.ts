@@ -18,6 +18,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
 import {
   isPublicExpertProfile,
@@ -111,6 +112,8 @@ const paymentDisplaySelect = {
   paymentGateway: true,
   receiptUrl: true,
   createdAt: true,
+  // A refund recorded with the cancel and not sent yet.
+  refundOwedPaise: true,
   userId: true,
   // #1365 — the buyer's tax invoice is the receipt; a link, not the row.
   // #1527 — its credit notes ride along so a refund can link its note.
@@ -152,11 +155,15 @@ const collaboratorsInclude = {
 /** Which side wrote a history edge; a staff or system actor's id never leaves the server. */
 export type HistoryActorSide = "CONSULTANT" | "REQUESTER" | "OTHER" | null;
 
-function historyActorSide(
-  actorUserId: string | null,
+export function historyActorSide(
+  {
+    actorUserId,
+    reason,
+  }: { actorUserId: string | null; reason: string | null },
   sides: { requester: string | null; hosts: (string | undefined)[] },
 ): HistoryActorSide {
   if (!actorUserId) return null;
+  if (reason === CANCELLED_FOR_ORGANISATION) return "OTHER";
   if (actorUserId === sides.requester) return "REQUESTER";
   if (sides.hosts.includes(actorUserId)) return "CONSULTANT";
   return "OTHER";
@@ -305,7 +312,14 @@ async function loadAppointmentDetail(appointmentId: string) {
       // #1554 — the roster: every live seat holder, with display fields.
       participants: {
         where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-        select: { userId: true, role: true, status: true, user: userSelect },
+        select: {
+          userId: true,
+          role: true,
+          status: true,
+          // The session numbers a class seat was sold, for its own count.
+          sessionsSold: true,
+          user: userSelect,
+        },
       },
       // A session parked for ops: the booking reads "Waiting on a decision".
       _count: { select: PARKED_SESSIONS_COUNT },
@@ -433,7 +447,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       statusHistory: appointment.statusHistory.map(
         ({ actorUserId, ...edge }) => ({
           ...edge,
-          by: historyActorSide(actorUserId, sides),
+          by: historyActorSide({ actorUserId, reason: edge.reason }, sides),
         }),
       ),
     }),

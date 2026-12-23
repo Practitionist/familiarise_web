@@ -7,9 +7,17 @@ import prisma from "@/lib/prisma";
 import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
+  paidParticipant,
 } from "@/lib/booking/participants";
 import { isPresenterRole } from "@/lib/collaborators/roles";
+import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
+import {
+  holdsRecordingSeat,
+  SEAT_CONFIRMED,
+  slotHiddenFrom,
+  slotSession,
+} from "@/lib/stream/recording-seat";
 import type { CollaboratorRole } from "@prisma/client";
 
 /**
@@ -178,9 +186,32 @@ export function generateRecordingTitle(
   return `${title} - ${dateStr}`;
 }
 
+/** The class session that dates slot `ordinal`, when the class hides past sessions from late joiners; else null. */
+async function sessionHiddenFromLateJoiners(classId: string, ordinal: number) {
+  const run = await prisma.class.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: classId },
+    select: {
+      classPlan: { select: { lateJoinersGetPastRecordings: true } },
+      appointment: {
+        select: {
+          occurrences: {
+            where: { ordinal, deletedAt: null },
+            orderBy: { startsAt: "asc" },
+            select: { startsAt: true, completionStatus: true },
+          },
+        },
+      },
+    },
+  });
+  if (!run || run.classPlan.lateJoinersGetPastRecordings) return null;
+  return slotSession(run.appointment?.occurrences ?? []) ?? null;
+}
+
 /**
- * Every live seat holder of the meeting's booking not refunded out of it in
- * full: the event's roster for a webinar or class, the two sides for a 1:1.
+ * The live seat holders of the meeting's booking who may play its recordings: the two sides of a 1:1,
+ * or a run's hosts and the learners playback admits by seat, payment and refund. With the recorded session's
+ * `ordinal`, a class that hides past sessions from late joiners leaves out the seats its slot is hidden from.
  */
 export async function getEventAttendeeIds(
   appointment:
@@ -191,6 +222,7 @@ export async function getEventAttendeeIds(
       }
     | null
     | undefined,
+  ordinal?: number,
 ): Promise<string[]> {
   if (!appointment) return [];
 
@@ -202,11 +234,20 @@ export async function getEventAttendeeIds(
 
   const seats = await prisma.appointmentParticipant.findMany({
     where: { ...scope, ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-    select: { userId: true, appointmentId: true },
+    select: {
+      id: true,
+      userId: true,
+      appointmentId: true,
+      role: true,
+      status: true,
+      paymentId: true,
+      createdAt: true,
+      holdStartedAt: true,
+      payment: { select: { createdAt: true } },
+    },
   });
   if (seats.length === 0) return [];
 
-  // A seat whose holder was refunded out of its booking in full no longer plays its recordings.
   const userIds = Array.from(new Set(seats.map((seat) => seat.userId)));
   const payments = await prisma.payment.findMany({
     where: {
@@ -216,6 +257,8 @@ export async function getEventAttendeeIds(
       deletedAt: null,
     },
     select: {
+      id: true,
+      description: true,
       userId: true,
       appointmentId: true,
       amountPaise: true,
@@ -223,15 +266,56 @@ export async function getEventAttendeeIds(
       refunds: { select: { amountPaise: true, status: true, metadata: true } },
     },
   });
-  const entitled = seats.filter(
-    (seat) =>
-      !isFullyRefundedPurchase(
-        payments.filter(
-          (p) =>
-            p.userId === seat.userId && p.appointmentId === seat.appointmentId,
-        ),
-      ),
+  const isGroup = Boolean(appointment.webinar ?? appointment.class);
+  const admitted = new Set(
+    isGroup
+      ? (
+          await prisma.appointmentParticipant.findMany({
+            where: { ...scope, ...paidParticipant(), role: "LEARNER" },
+            select: { id: true },
+          })
+        ).map((seat) => seat.id)
+      : [],
   );
+  // Only a seat the room does not admit is judged by its history.
+  const unadmitted = isGroup
+    ? seats.filter((s) => s.role === "LEARNER" && !admitted.has(s.id))
+    : [];
+  const confirmedBefore = new Set(
+    unadmitted.length > 0
+      ? (
+          await prisma.bookingStatusHistory.findMany({
+            where: {
+              ...SEAT_CONFIRMED,
+              entityId: { in: unadmitted.map((seat) => seat.id) },
+            },
+            select: { entityId: true },
+          })
+        ).map((row) => row.entityId)
+      : [],
+  );
+  const slot =
+    appointment.class && ordinal !== undefined
+      ? await sessionHiddenFromLateJoiners(appointment.class.id, ordinal)
+      : null;
+  const entitled = seats.filter((seat) => {
+    const own = payments.filter(
+      (p) => p.userId === seat.userId && p.appointmentId === seat.appointmentId,
+    );
+    if (isFullyRefundedPurchase(own)) return false;
+    if (!isGroup || seat.role !== "LEARNER") return true;
+    return (
+      holdsRecordingSeat(
+        {
+          ...seat,
+          admitted: admitted.has(seat.id),
+          wasConfirmed: confirmedBefore.has(seat.id),
+        },
+        own,
+      ) &&
+      (slot === null || !slotHiddenFrom(slot, seatJoinedAt(seat, seat.payment)))
+    );
+  });
   return Array.from(new Set(entitled.map((seat) => seat.userId)));
 }
 
@@ -256,6 +340,9 @@ export function getMeetingOwnershipInfo(
     recordingEnabled: isRecordingEnabledForAppointment(appointment),
   };
 }
+
+/** A file that has not arrived this long after its session ended is overdue: the slots stop waiting and the reconciler looks for it. */
+export const RECORDING_OVERDUE_MS = 2 * 60 * 60 * 1000;
 
 const STREAM_COPY_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 

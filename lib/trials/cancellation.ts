@@ -186,9 +186,10 @@ export async function trialCancelWindowRefusal(
   db: PrismaLike = prisma,
 ): Promise<Refusal | null> {
   if (!appointmentId) return null;
-  return cancelWindowRefusal(await readCancelWindowState(db, appointmentId), {
-    appointmentId,
-  });
+  return cancelWindowRefusal(
+    await readCancelWindowState(db, { appointmentId, classId: null }),
+    { appointmentId },
+  );
 }
 
 /**
@@ -200,6 +201,8 @@ export async function trialCancelWindowRefusal(
 export interface TrialRefundQuote {
   paymentId: string;
   refundPct: number;
+  /** Earlier refunds or disputes on the payment left less than the policy's share. */
+  lessEarlierRefunds: boolean;
   estimatedRefundPaise: number;
   /** What was paid, for the dialog's breakdown line. */
   grossPaise: number;
@@ -305,6 +308,7 @@ export async function quoteTrialRefund(
   return {
     paymentId: payment.id,
     refundPct: quote.refundPct,
+    lessEarlierRefunds: quote.lessEarlierRefunds,
     estimatedRefundPaise,
     grossPaise,
     refundablePaise,

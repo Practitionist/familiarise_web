@@ -258,8 +258,11 @@ non-renewing terms.
 (`requireOrgAccess` still honours the org). The effects are:
 
 1. New subscription-invoice rolls and renewal reminders only go out while the
-   contract is `ACTIVE` and in term (`billableLicenceContractWhere`, used by
-   `jobs/billing/generate-subscription-invoices.ts`), and a held licence draft
+   contract is `ACTIVE` and in term on an organisation that is not suspended,
+   and only at the terms the job read: the claim repeats both
+   (`billedContractWhere` and `termsAsRead` in
+   `jobs/billing/generate-subscription-invoices.ts`), so a re-price between the
+   read and the claim bills or reminds on the next run. A held licence draft
    of an ended contract can't be cancelled, since its period would never be
    billed again.
 2. The contract's `ACTIVE` programs → `EXPIRED` and their still-live

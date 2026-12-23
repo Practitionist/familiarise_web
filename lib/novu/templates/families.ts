@@ -1,11 +1,9 @@
 /**
  * The Novu plan caps the workflows per environment (billing-guardrails novu
- * reference) far below the app's 109 events, so each Novu workflow is a
- * FAMILY — one per audience-and-opt-out — and the
- * event travels as `payload.event`. The app still triggers by event id; the
- * wire layer (`toWire`) maps it to the family.
- *
- * Splitting a family back out later is a change to this map and a sync.
+ * reference) far below the app's 110 events, so events are grouped into
+ * FAMILIES — one per audience-and-opt-out — and each family is delivered by one
+ * Novu workflow, which several may share. The event travels as `payload.event`;
+ * the app triggers by event id and `toWire` maps it to the workflow.
  */
 
 import type { NOVU_WORKFLOWS } from "../workflows";
@@ -18,7 +16,7 @@ export type FamilyId =
   | "refund"
   | "payout"
   | "referral"
-  | "subscription"
+  | "mentorship"
   | "trial"
   | "support-ticket"
   | "feedback"
@@ -46,7 +44,7 @@ const FAMILY_NAME: Record<FamilyId, string> = {
   refund: "Refunds & disputes",
   payout: "Payouts",
   referral: "Referrals",
-  subscription: "Subscriptions",
+  mentorship: "Mentorships",
   trial: "Trial sessions",
   "support-ticket": "Support cases",
   feedback: "Feedback & reviews",
@@ -65,7 +63,7 @@ const FAMILY_CATEGORY: Record<FamilyId, PreferenceCategory | null> = {
   refund: "PAYMENTS",
   payout: "PAYMENTS",
   referral: "PAYMENTS",
-  subscription: "MENTORSHIPS",
+  mentorship: "MENTORSHIPS",
   trial: "TRIALS",
   "support-ticket": "SUPPORT",
   feedback: "FEEDBACK",
@@ -86,7 +84,7 @@ const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   payout:
     "The consultant's earnings becoming available and leaving for their bank.",
   referral: "Referral credits earned and granted.",
-  subscription: "Subscription lifecycle.",
+  mentorship: "Mentorship lifecycle.",
   trial: "Free-trial lifecycle.",
   "support-ticket": "Ops-facing and owner-facing support case events.",
   feedback:
@@ -109,6 +107,34 @@ export const FAMILIES: readonly Family[] = (
   description: FAMILY_DESCRIPTION[id],
   category: FAMILY_CATEGORY[id],
 }));
+
+/** A Novu workflow: the id bells are triggered on and the families it delivers. */
+export type WireWorkflow = {
+  id: string;
+  name: string;
+  description: string;
+  families: readonly FamilyId[];
+};
+
+/** Families delivered by one workflow to fit the plan's cap; every other family has its own, under its id. */
+const SHARED_WORKFLOWS: readonly Omit<WireWorkflow, "description">[] = [
+  {
+    id: "subscription",
+    name: "Appointments and mentorships",
+    families: ["appointment", "mentorship"],
+  },
+];
+
+export const WIRE_WORKFLOWS: readonly WireWorkflow[] = FAMILIES.flatMap(
+  ({ id, name, description }) => {
+    const shared = SHARED_WORKFLOWS.find((w) => w.families.includes(id));
+    if (!shared) return [{ id, name, description, families: [id] }];
+    // Listed once, where its first family stands.
+    if (shared.families[0] !== id) return [];
+    const joined = shared.families.map((f) => FAMILY_DESCRIPTION[f]).join(" ");
+    return [{ ...shared, description: joined }];
+  },
+);
 
 type Ids = typeof NOVU_WORKFLOWS;
 
@@ -160,10 +186,10 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "referral-bonus-earned": "referral",
   "referee-welcome-bonus": "referral",
 
-  "subscription-started": "subscription",
-  "subscription-cancelled": "subscription",
-  "subscription-renewed": "subscription",
-  "subscription-unallocated-refunded": "subscription",
+  "subscription-started": "mentorship",
+  "subscription-cancelled": "mentorship",
+  "subscription-renewed": "mentorship",
+  "subscription-unallocated-refunded": "mentorship",
 
   "trial-session-scheduled": "trial",
   "trial-session-completed": "trial",
@@ -187,6 +213,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
 
   "account-security-notice": "account",
   "verification-status-changed": "account",
+  "blog-submission-status": "account",
   "new-consultant-application": "account",
   "moderation-warning": "account",
   "content-removed-notice": "account",
@@ -241,4 +268,14 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
 
 export function familyOf(event: NovuWorkflowId): FamilyId {
   return EVENT_FAMILY[event];
+}
+
+/** The Novu workflow an event is triggered on. */
+export function wireWorkflowOf(event: NovuWorkflowId): WireWorkflow {
+  const family = EVENT_FAMILY[event];
+  const workflow = WIRE_WORKFLOWS.find((w) => w.families.includes(family));
+  if (!workflow) {
+    throw new Error(`Novu: "${event}" has no workflow family`);
+  }
+  return workflow;
 }

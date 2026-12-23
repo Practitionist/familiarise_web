@@ -19,6 +19,7 @@ import { buildManageTimingsSubject } from "@/lib/scheduling/manage-timings-subje
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 
 import { planTypeLabel } from "@/lib/labels/plan-labels";
+import { sellHomeHref } from "@/lib/dashboard/sell-pages";
 import { soldEventMoveCopy } from "@/lib/scheduling/allocationMessages";
 import { RESCHEDULE_MIN_LEAD_HOURS } from "@/lib/booking/lead-time";
 import { ManageTimingsClient } from "./ManageTimingsClient";
@@ -35,6 +36,7 @@ import { ManageTimingsClient } from "./ManageTimingsClient";
  */
 type PageProps = {
   params: Promise<{ consultantId: string; appointmentId: string }>;
+  searchParams?: Promise<{ from?: string }>;
 };
 
 // React.cache so generateMetadata() and the page body share one query per request.
@@ -80,6 +82,7 @@ export async function generateMetadata({
 
 export default async function ManageTimingsPage({
   params,
+  searchParams,
 }: Readonly<PageProps>) {
   const { consultantId, appointmentId } = await params;
   // Enforced here rather than in the layout: the layout is a client component,
@@ -165,6 +168,13 @@ export default async function ManageTimingsPage({
         subject={resolved.subject}
         backHref={backHref}
         title={resolved.title}
+        // The class editor's second step, which can wait.
+        laterHref={
+          (await searchParams)?.from === "editor" &&
+          resolved.subject.eventType === "class"
+            ? sellHomeHref(consultantId, "class")
+            : undefined
+        }
         contextChips={
           resolved.classInfo
             ? [

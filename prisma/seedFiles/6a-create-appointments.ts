@@ -175,6 +175,7 @@ const getNumSlots = (appointmentType: AppointmentsType): number => {
     case AppointmentsType.CLASS:
       return faker.number.int({ min: 4, max: 8 });
     case AppointmentsType.TRIAL:
+    case "EXTRA_SESSION":
       return 1;
   }
 };

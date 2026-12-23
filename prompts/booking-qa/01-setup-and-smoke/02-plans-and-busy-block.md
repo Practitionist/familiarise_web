@@ -9,7 +9,7 @@ Editor facts for every case here (verified in code):
 - New offerings open at `/dashboard/consultant/[cid]/offerings/{consultation|subscription|webinar|class}/new`. The footer has **Save draft** and **Publish** (Publish reads **Save changes** once published).
 - Toasts: "Offering published" / "It's now visible to buyers."; "Draft saved" / "Only you can see this until you publish it."; failures "Couldn't publish" / "Couldn't save" with the server's sentence.
 - Required on every type: Title, Description, Topics, Learning outcomes, level/language. Prefix every title with `qa-S-nn`.
-- Consultation: "Price (₹)" ("Use ₹0 for a free offering.") and "Duration (hours)" (0.5 steps, up to 8).
+- Consultation: "Price (₹)" ("The lowest price at this length is ₹999." for 60 minutes; it follows the length typed) and "Duration (hours)" (0.5 steps, up to 8).
 - Subscription: "Sessions per week" (1–7), "Session duration (hours)" (30 min–4 h), "Plan length" (presets 4/8/12/26/52 weeks or "Custom number of weeks"), Trial section ("Offer a trial session", "Trial length (minutes)" 15–120 in 15-min steps, "Trial price (₹)" in whole rupees).
 - The subscription publish path runs the feasibility gate (`planPublishFeasibility`, 4 weeks of published hours, 1 session a day, headroom 1.25×). A refusal is 422 `PLAN_NOT_FEASIBLE`; a success returns `feasibilityWarnings` in the JSON. **No editor component reads `feasibilityWarnings`**, so the expert never sees them: check the network panel on every subscription save and report the missing UI.
 
@@ -156,7 +156,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Expect:**
 
-- UI: the Sessions description reads "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away." Publishing without a time is blocked with "Add a session time before publishing."
+- UI: the Sessions description reads "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away." Publishing without a time is blocked with "Add a session time before publishing."
 - DB: two webinars; each occurrence on :00/:30 UTC (18:00 IST = 12:30Z) and `endsAt − startsAt` = 90 and 60 min respectively. R-05 for H2: zero rows.
 
 **Probe further:** none here; 05 owns the picker.
@@ -173,7 +173,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 **Expect:**
 
 - Step 1: published; generated occurrences at the start's local time and weekday, spread (2/week, e.g. day 0 and day +3). R-02 class row `sessionsPerWeek = 2`, `sessionDurationInHours = 1`, `totalSessions` recorded. R-05 for H2: zero rows.
-- Step 2: "Draft saved". Publishing it is blocked with "Add a start date before publishing." The Sell → Programs card shows "Schedule now" (06 tests where it leads).
+- Step 2: "Draft saved". The save opens Manage timings with **Do this later**. The Sell → Programs card then shows "Set times" (06 tests where it leads).
 
 **Probe further:** if any generated session lands outside F-AV2 hours, note it (allowed for host-set times, but 06 checks the labels).
 

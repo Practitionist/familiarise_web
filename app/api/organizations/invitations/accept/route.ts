@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
   ) {
     return NextResponse.json({ error: NOT_ADDRESSED_TO_YOU }, { status: 403 });
   }
-  if (inv.expiresAt.getTime() < Date.now()) {
+  if (inv.expiresAt.getTime() <= Date.now()) {
     return NextResponse.json(
       { error: "Invitation has expired" },
       { status: 410 },
@@ -220,10 +220,14 @@ export async function POST(req: NextRequest) {
           httpStatus: 403,
         });
       }
-      // Atomic claim — only the first concurrent accept wins. Follow-up
-      // retries get count=0 and fall into the 409 branch below.
+      // Atomic claim: the first concurrent accept wins, and a link that ran
+      // out or was replaced since the read above is refused.
       const claim = await tx.invitation.updateMany({
-        where: { id: inv.id, status: "PENDING" },
+        where: {
+          id: inv.id,
+          status: "PENDING",
+          expiresAt: { gt: new Date() },
+        },
         data: { status: "ACCEPTED", userId },
       });
       if (claim.count === 0) {

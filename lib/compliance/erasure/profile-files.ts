@@ -5,7 +5,11 @@ import { sessionDocumentParties } from "@/lib/documents/session-document-parties
 import { reportSentryError } from "@/lib/observability/report";
 import { NO_LEARNER_ENTITLED } from "@/lib/plans/material-access";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import { blogSubmissionFolder } from "@/lib/blog-submissions/folder";
+import {
+  BLOG_SUBMISSIONS_BUCKET,
+  UPLOAD_STAGING_BUCKET,
+} from "@/lib/storage/bucket-policies";
 import {
   coverFolder,
   type PlanImageType,
@@ -19,7 +23,7 @@ import { personalPlanOf } from "./personal-plans";
 
 /**
  * Erasure of the files a user's profile names: avatar and display image,
- * consultant cover and intro video, certificate files, verification documents,
+ * consultant cover and intro video, certificate files, verification documents, blog submissions,
  * the covers of their own plans and products, the materials of plans that leave
  * with the user and the files of their 1:1 bookings, with any staged upload for
  * the same folders. Every key carries its
@@ -31,7 +35,10 @@ const PROFILE_IMAGES = "profile-images";
 const PROFILE_MEDIA = "profile-media";
 const DOCUMENTS = "documents";
 type FileBucket =
-  typeof PROFILE_IMAGES | typeof PROFILE_MEDIA | typeof DOCUMENTS;
+  | typeof PROFILE_IMAGES
+  | typeof PROFILE_MEDIA
+  | typeof DOCUMENTS
+  | typeof BLOG_SUBMISSIONS_BUCKET;
 const PLAN_IMAGES = "plan-images";
 type PurgeBucket =
   FileBucket | typeof PLAN_IMAGES | typeof UPLOAD_STAGING_BUCKET;
@@ -45,6 +52,7 @@ const PURGE_BUCKETS: readonly PurgeBucket[] = [
   PROFILE_MEDIA,
   PLAN_IMAGES,
   DOCUMENTS,
+  BLOG_SUBMISSIONS_BUCKET,
 ];
 
 /** Object paths the scrub collected before nulling or deleting what named them, by bucket. */
@@ -144,8 +152,8 @@ function ownedObject(
 
 /**
  * In the scrub transaction: collect the object paths, then null the cover and
- * intro video columns and delete the certification, verification document and
- * departing material rows. The caller nulls `User.image` and
+ * intro video columns and delete the certification, verification document, blog
+ * submission and departing material rows. The caller nulls `User.image` and
  * `profileDisplayImage`, read before the transaction and passed in.
  */
 export async function scrubProfileFilesTx(
@@ -188,6 +196,16 @@ export async function scrubProfileFilesTx(
       where: { id: { in: verificationDocuments.map((d) => d.id) } },
     });
   }
+
+  // The submission's words are theirs alone; a published article is a file in the repository.
+  const blogFiles = await tx.blogSubmissionFile.findMany({
+    where: { uploadedByUserId: userId },
+    select: { storagePath: true },
+  });
+  await tx.blogSubmissionFile.deleteMany({
+    where: { uploadedByUserId: userId },
+  });
+  await tx.blogSubmission.deleteMany({ where: { expertProfile: { userId } } });
 
   const materialsWhere = departingMaterialsWhere(
     await departingPlanIds(tx, userId),
@@ -236,6 +254,7 @@ export async function scrubProfileFilesTx(
       ...verificationDocuments.map((d) => d.storagePath),
       ...materials.map((m) => m.storagePath),
     ],
+    [BLOG_SUBMISSIONS_BUCKET]: blogFiles.map((f) => f.storagePath),
   };
 }
 
@@ -367,6 +386,7 @@ async function erasedFolders(
     ? [profileFolder("covers", profile.id), profileFolder("intro", profile.id)]
     : [];
   const covers = await takeDownCovers(db, userId);
+  const articles = [blogSubmissionFolder(userId)];
   const documents = [
     `certifications/${userId}`,
     `verification/${userId}`,
@@ -382,8 +402,12 @@ async function erasedFolders(
       ...media.map((folder) => stagedFolder(PROFILE_MEDIA, folder)),
       ...covers.map((folder) => stagedFolder(PLAN_IMAGES, folder)),
       ...documents.map((folder) => stagedFolder(DOCUMENTS, folder)),
+      ...articles.map((folder) =>
+        stagedFolder(BLOG_SUBMISSIONS_BUCKET, folder),
+      ),
     ],
     [DOCUMENTS]: documents,
+    [BLOG_SUBMISSIONS_BUCKET]: articles,
   };
 }
 
@@ -411,6 +435,7 @@ export async function purgeProfileFiles(
       [PROFILE_MEDIA]: [],
       [PLAN_IMAGES]: [],
       [DOCUMENTS]: [],
+      [BLOG_SUBMISSIONS_BUCKET]: [],
       [UPLOAD_STAGING_BUCKET]: [],
     };
     failures.push("profile_files: folders not resolved — re-run required");
