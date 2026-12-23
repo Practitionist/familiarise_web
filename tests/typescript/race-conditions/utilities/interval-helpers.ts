@@ -221,12 +221,17 @@ export async function attemptIntervalLock(
       data: { interval: interval.label, atoms: locks.map((lock) => lock.key) },
     };
   } catch (error) {
+    let message = error instanceof Error ? error.message : String(error);
+    // The lock error's message names no instant, so the report takes it from the field.
+    if (error instanceof SlotLockError) {
+      message = `${message} (held atom ${error.slotTime})`;
+    }
     outcome = {
       userId,
       status: error instanceof SlotLockError ? 409 : 500,
       duration: Date.now() - startedAt,
       timestamp: new Date().toISOString(),
-      error: error instanceof Error ? error.message : String(error),
+      error: message,
       data: { interval: interval.label },
     };
   }

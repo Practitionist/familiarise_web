@@ -53,9 +53,9 @@ A release is a small job for a Sonnet agent. Weigh the care by what production h
 
 1. **Start only when** the latest CI run on `dev`'s head is green and no P0 or P1 is open.
 2. **Open the pull request** into `prod` with the release notes. Cut a `release/<date>` branch from `dev` when `dev` will keep taking merges, so the reviewed head does not move. List the pending folders with `git diff --name-only origin/prod...HEAD -- prisma/migrations`, name them in the body and mark any `_contract` folder.
-3. **Wait for every check**: `Release checks` (`release-checks.yml`) and the release run of `ci.yaml`, which also builds.
+3. **Wait for every check**: the release run of `ci.yaml`, which also builds and runs the comment archaeology guard. Its one summary job is `TypeScript, Tests & Build`.
 4. **Ask the owner for the go-ahead** and merge only on it, with a merge commit. It covers this release alone; never carry it to the next one.
-5. **The owner approves DB Migrate** when the release has a migration (below). Novu: the owner runs the Production sync by hand (`go-live` skill, step 14); a workflow with an approval is **(planned)**.
+5. **The owner approves DB Migrate** when the release has a migration (below), and Novu Sync when the release changes what the sync writes (`docs/notifications/07-template-sync.md`).
 6. **Check production, read-only**: the DB Migrate run succeeded; the production deploy of the merge commit is published; `/api/health/live` and `/api/health` answer 200; no new Sentry issue in `production` since the deploy; the pages the release changed load. Write nothing: no sign-up, no booking, no SQL write.
 
 ### Migrations in a release
