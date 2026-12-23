@@ -129,6 +129,7 @@ export const CREDENTIAL_EMAIL_TYPES: readonly string[] = [
   "EMAIL_VERIFICATION",
   "PASSWORD_RESET",
   "STAFF_INVITE",
+  "TWO_FACTOR_RECOVERY",
 ];
 const CREDENTIAL_EMAIL_TYPE_SET: ReadonlySet<string> = new Set(
   CREDENTIAL_EMAIL_TYPES,
