@@ -254,6 +254,16 @@ For full details see [09-trials.md](./09-trials.md).
 
 ---
 
+## Extra session
+
+A free session a host adds to a sold class or mentorship. It is a booking of its own (`EXTRA_SESSION`) with one session, linked to the sold booking by `extraOf`. The booking kind and its safeguards exist; no screen or route creates one yet.
+
+- **Who is in it:** the seat on the class or mentorship decides, read when the person joins (`resolveMeetingAccess`). A learner who left, was refunded or has a payment under a bank dispute can't enter.
+- **Money:** none. It has no payment, and no price, refund, earning, class end or public count reads it.
+- **Time:** it is busy time for the expert, accepted co-hosts and its seats, also after the class or mentorship has completed.
+- **After it ends:** it closes as completed, whether anybody came or not. Nothing is reported, voided or made up.
+- **Everything else** (reminders, recording retention, calendar file, support, erasure, a maintenance freeze) reads the class or mentorship behind it. `lib/booking/extra-sessions.ts` holds the shared helpers.
+
 ## Validation Layers
 
 ### Layer 1: Zod Schemas

@@ -403,7 +403,7 @@ export const validateSearchParamsForAppointmentType = (
 };
 
 export const createCheckoutData = (params: {
-  appointmentType: AppointmentsType;
+  appointmentType: CheckoutInput["appointmentType"];
   planId: string;
   paymentGateway: SupportedCheckoutGateway;
   eventId?: string;
