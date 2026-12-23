@@ -45,7 +45,7 @@ to roles that bypass RLS. Authorization between users stays in the application
 | Rule                                                        | Enforcer                                                                                 |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Every table in `public` has RLS on                          | `prisma/migrations/0_baseline_13_row_level_security`, generated from the schema          |
-| A new table cannot ship without it                          | `__tests__/schema/row-level-security.test.ts`, on every pull request                     |
+| A new table cannot ship without it                          | `__tests__/schema/row-level-security.vt.test.ts`, on every pull request                  |
 | RLS is not forced on the owner, and no policy opens a table | `rowSecurityCheck` in `scripts/db/rehearsal-9-checks.ts`, run by the database tier in CI |
 | A role holding a grant still reads no row                   | `__tests__/db/rehearsal-9-checks.db.test.ts`                                             |
 

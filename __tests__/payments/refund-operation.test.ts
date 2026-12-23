@@ -95,7 +95,7 @@ function txStub() {
     // gap where app-initiated refunds restored nothing). None of the fixtures
     // in this file are credit-funded, so an empty usage list is the correct
     // shape: reverseCreditsForPayment returns 0 immediately. Credit restoration
-    // itself is covered by __tests__/referrals/service.test.ts.
+    // itself is covered by __tests__/referrals/service.vt.test.ts.
     referralCreditUsage: {
       findMany: jest.fn(async () => []),
     },

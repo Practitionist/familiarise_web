@@ -28,7 +28,7 @@ export default async function BlogArticlePage({ params }: Props) {
   if (!article) notFound();
 
   return (
-    <ArticleLayout article={article}>
+    <ArticleLayout article={article} articles={visibleArticles()}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: articleJsonLd(article) }}

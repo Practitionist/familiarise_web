@@ -138,10 +138,13 @@ export function AppointmentRow({
                 {formatRole(vm.collaboratorRole)}
               </span>
             )}
-            {vm.meta && <span className="truncate">{vm.meta}</span>}
-            {endedLine && endedLine !== vm.meta && (
-              <span className="truncate">{endedLine}</span>
+            {/* An end line wraps: its money comes last. */}
+            {vm.meta && (
+              <span className={endedLine === vm.meta ? undefined : "truncate"}>
+                {vm.meta}
+              </span>
             )}
+            {endedLine && endedLine !== vm.meta && <span>{endedLine}</span>}
             {vm.group && (
               <span className="shrink-0 font-medium text-foreground/80">
                 {groupProgressLabel(vm.group)}

@@ -6,6 +6,7 @@ import {
 
 import type { BucketInput } from "./bucket";
 import { openProposalTarget } from "./consultee-affordances";
+import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";
 
@@ -86,6 +87,10 @@ export function listStatusFacts(
           expiresAt?: Date | string | null;
           amountPaise?: number | string | bigint;
           currency?: string;
+          /** Read with `legs`, which tell an organisation's payment apart. */
+          refundOwedPaise?: number | string | bigint | null;
+          paymentMethod?: string;
+          legs?: ReadonlyArray<{ source: string }>;
           refunds?: ReadonlyArray<{
             amountPaise: number | string | bigint;
             updatedAt: Date | string;
@@ -112,6 +117,7 @@ export function listStatusFacts(
   | "payLapsed"
   | "reschedule"
   | "refunded"
+  | "refundOnItsWay"
   | "unpaidLinkSeen"
   | "history"
   | "parkedSessions"
@@ -122,6 +128,24 @@ export function listStatusFacts(
   );
   const landed = charged.flatMap((p) => p.refunds ?? []);
   const refundedPaise = landed.reduce((t, r) => t + Number(r.amountPaise), 0);
+  const owedPaise = charged.reduce((total, p) => {
+    const back = (p.refunds ?? []).reduce(
+      (t, r) => t + Number(r.amountPaise),
+      0,
+    );
+    return (
+      total +
+      refundStillOwedPaise(
+        {
+          legs: p.legs ?? [],
+          paymentMethod: p.paymentMethod ?? "",
+          amountPaise: p.amountPaise ?? 0,
+          refundOwedPaise: p.refundOwedPaise,
+        },
+        back,
+      )
+    );
+  }, 0);
   const refundedAt = landed
     .map((r) => toDate(r.updatedAt))
     .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -148,6 +172,10 @@ export function listStatusFacts(
             currency: charged[0]?.currency ?? "INR",
             at: refundedAt ?? null,
           }
+        : null,
+    refundOnItsWay:
+      owedPaise > 0
+        ? { paise: owedPaise, currency: charged[0]?.currency ?? "INR" }
         : null,
     paid: payments.some((p) => p.paymentStatus === "SUCCEEDED"),
     // A read without payments says nothing: an unknown deadline is never a lapse.
@@ -198,12 +226,13 @@ export function trialHoldFacts(trial: {
   appointment?: Parameters<typeof listStatusFacts>[0];
 }): Pick<
   AppointmentVM,
-  "paid" | "payDeadline" | "payLapsed" | "parkedSessions"
+  "paid" | "payDeadline" | "payLapsed" | "parkedSessions" | "refundOnItsWay"
 > {
   const facts = listStatusFacts(trial.appointment, []);
   return {
     paid: facts.paid,
     parkedSessions: facts.parkedSessions,
+    refundOnItsWay: facts.refundOnItsWay,
     payDeadline: trial.paymentDueAt
       ? toDate(trial.paymentDueAt)
       : facts.payDeadline,

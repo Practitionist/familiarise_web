@@ -133,7 +133,7 @@ the pair as a replacement.
 - **`cutover-rehearsal.ts`** (CI's database job) fails when
   `prisma/migrations` is not exactly what `cutover-history.ts` generates, so a
   change to the schema or a sidecar cannot merge without its history.
-- **`__tests__/schema/row-level-security.test.ts`** (unit tier) fails when a
+- **`__tests__/schema/row-level-security.vt.test.ts`** (unit tier) fails when a
   table the history creates, or a table in `schema.prisma` (join tables
   included), has no `ENABLE ROW LEVEL SECURITY` in the history.
 - **`cutover-migration-plan.db.test.ts`** (DB tier, Postgres 17 in
