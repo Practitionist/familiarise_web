@@ -43,6 +43,8 @@ jest.mock("@/lib/trials/cancellation", () => ({
 const host = { id: "u-host", name: "Host" };
 let appointment: Record<string, unknown>;
 const tx = {
+  // An extra session still ahead, which ends with its class.
+  appointment: { findFirst: jest.fn(async () => ({ id: "extra-1" })) },
   appointmentOccurrence: {
     findFirst: jest.fn(async () => ({ id: "occ-1" })),
     findMany: jest.fn(async () => [
@@ -120,6 +122,13 @@ it.each([
     await freezeAppointments(START, END, "apt-1");
 
     expect(mockTeam).toHaveBeenCalledWith(planType, planId, tx);
+    const maintenance = "Scheduled platform maintenance";
+    expect(mockNotify.mock.calls[0][1]).toMatchObject({
+      reason:
+        planType === "class"
+          ? `${maintenance}. Its extra sessions are cancelled too`
+          : maintenance,
+    });
     expect(mockNotify).toHaveBeenCalledTimes(2);
     const [toSeats, toTeam] = mockNotify.mock.calls;
     expect(toSeats[0]).toEqual(["u-seat", "u-host"]);

@@ -258,9 +258,17 @@ For full details see [09-trials.md](./09-trials.md).
 
 ## Extra session
 
-A free session a host adds to a sold class or mentorship. It is a booking of its own (`EXTRA_SESSION`) with one session, linked to the sold booking by `extraOf`. The booking kind and its safeguards exist; no screen or route creates one yet.
+A free session a host adds to a sold class or mentorship. It is a booking of its own (`EXTRA_SESSION`) with one session, linked to the sold booking by `extraOf`. A host adds and cancels one on a class (`lib/booking/class-extra-session.ts`) from the "Extra sessions" section of the class page (`components/appointments/detail/ClassExtraSessions.tsx`), where everybody in the class also sees the times and joins. There is none for a mentorship yet.
 
+- **Who may add one:** the plan's named expert, or an operator of the organisation on its class (`resolveEventHostActor`).
+- **On which class:** a published one with at least one paid or free seat confirmed. A class that has finished still counts, until the 14 days below run out.
+- **How many:** one for every four sold session numbers, rounded up (`extraSessionUse`, `lib/booking/extra-session-rules.ts`). A number counts once, missed or made up. An extra that started or was missed stays used. A cancel before the start gives its place back, but never its number.
+- **When:** on the half hour, at least 24 hours ahead, and at most 14 days after the last sold session ends.
+- **How long:** half-hour steps, and no longer than most of the class's own sessions (`usualSessionMinutes`).
+- **Whose time:** inside the published hours of the host and every accepted co-host, and free for all of them. No override. A learner who is busy then is counted in `attendeesWithClash` and never blocks it. It is not counted in the two-a-day class cap.
+- **When the class is cancelled:** `transitionClassEvent` cancels every extra still ahead in the same transaction. A class that completes leaves them alone.
 - **Who is in it:** the seat on the class or mentorship decides, read when the person joins (`resolveMeetingAccess`). A learner who left, was refunded or has a payment under a bank dispute can't enter.
+- **Learner copies:** each extra still ahead holds one participant row per confirmed learner, which only marks the learner busy. `syncExtraSeats` (`lib/booking/extra-session-seats.ts`) runs where a class seat is confirmed or ended.
 - **Money:** none. It has no payment, and no price, refund, earning, class end or public count reads it.
 - **Time:** it is busy time for the expert, accepted co-hosts and its seats, also after the class or mentorship has completed.
 - **After it ends:** it closes as completed, whether anybody came or not. Nothing is reported, voided or made up.

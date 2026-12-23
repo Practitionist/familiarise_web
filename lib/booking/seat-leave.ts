@@ -64,6 +64,7 @@ import {
   stageSeatOpenedNotices,
 } from "./event-waitlist";
 import { liveParticipant, releaseParticipant } from "./participants";
+import { syncExtraSeats } from "./extra-session-seats";
 import { inRetimeFreeLeave } from "./retime-leave";
 import { assertSeatQuoteConfirmed, sizeSeatLeaveTx } from "./seat-leave-quote";
 import { startCutoffRefusal } from "./seat-leave-cutoff";
@@ -617,6 +618,9 @@ export async function leaveEventSeat(args: {
             },
           );
           if (count === 0) return null;
+          if (args.kind === "class") {
+            await syncExtraSeats(tx, seat.appointmentId, pricedAt);
+          }
           // Terms other than the learner confirmed roll the release back.
           const sized = await sizeSeatLeaveTx(tx, {
             appointmentId: seat.appointmentId,

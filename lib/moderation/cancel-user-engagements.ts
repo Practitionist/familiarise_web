@@ -29,6 +29,13 @@ import {
   liveParticipant,
   releaseParticipant,
 } from "@/lib/booking/participants";
+import { cancelClassExtraSession } from "@/lib/booking/class-extra-session";
+import { readHostedClass } from "@/lib/booking/class-sessions";
+import {
+  hasExtrasAhead,
+  reasonWithExtras,
+  syncExtraSeats,
+} from "@/lib/booking/extra-session-seats";
 import { collaboratorUserIdsForEvent } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu";
 import { EMAIL_BUDGET_MS, sendAppointmentCancelledEmail } from "@/lib/email";
@@ -126,7 +133,8 @@ interface BulkCancelOptions {
 type WorkItem =
   | { kind: "consultation" | "subscription"; id: string }
   | { kind: "webinar-event" | "class-event"; id: string }
-  | { kind: "webinar-attendance" | "class-attendance"; id: string };
+  | { kind: "webinar-attendance" | "class-attendance"; id: string }
+  | { kind: "extra-session"; id: string; classAppointmentId: string };
 
 type FutureSlotFilter = {
   completionStatus: "SCHEDULED";
@@ -303,44 +311,64 @@ async function collectConsultantWork(
   consultantProfileId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
-  const [consultations, subscriptions, webinars, classes] = await Promise.all([
-    prisma.consultation.findMany({
-      where: {
-        consultationPlan: { expertProfileId: consultantProfileId },
-        status: { in: [...CANCELLABLE_FROM] },
-        appointment: { occurrences: { some: futureSlot } },
-      },
-      select: { id: true },
-    }),
-    prisma.mentorship.findMany({
-      where: {
-        mentorshipPlan: { expertProfileId: consultantProfileId },
-        status: { in: [...CANCELLABLE_FROM] },
-      },
-      select: { id: true },
-    }),
-    prisma.webinar.findMany({
-      where: {
-        webinarPlan: { expertProfileId: consultantProfileId },
-        status: { in: EVENT_ALLOWED_FROM.CANCELLED },
-        appointment: { occurrences: { some: futureSlot } },
-      },
-      select: { id: true },
-    }),
-    prisma.class.findMany({
-      where: {
-        classPlan: { expertProfileId: consultantProfileId },
-        status: { in: EVENT_ALLOWED_FROM.CANCELLED },
-        appointment: { occurrences: { some: futureSlot } },
-      },
-      select: { id: true },
-    }),
-  ]);
+  const [consultations, subscriptions, webinars, classes, extras] =
+    await Promise.all([
+      prisma.consultation.findMany({
+        where: {
+          consultationPlan: { expertProfileId: consultantProfileId },
+          status: { in: [...CANCELLABLE_FROM] },
+          appointment: { occurrences: { some: futureSlot } },
+        },
+        select: { id: true },
+      }),
+      prisma.mentorship.findMany({
+        where: {
+          mentorshipPlan: { expertProfileId: consultantProfileId },
+          status: { in: [...CANCELLABLE_FROM] },
+        },
+        select: { id: true },
+      }),
+      prisma.webinar.findMany({
+        where: {
+          webinarPlan: { expertProfileId: consultantProfileId },
+          status: { in: EVENT_ALLOWED_FROM.CANCELLED },
+          appointment: { occurrences: { some: futureSlot } },
+        },
+        select: { id: true },
+      }),
+      prisma.class.findMany({
+        where: {
+          classPlan: { expertProfileId: consultantProfileId },
+          status: { in: EVENT_ALLOWED_FROM.CANCELLED },
+          appointment: { occurrences: { some: futureSlot } },
+        },
+        select: { id: true },
+      }),
+      // Extras of a class whose sold sessions are over; one still running takes its extras with it above.
+      prisma.appointment.findMany({
+        where: {
+          occurrences: { some: { ...futureSlot, deletedAt: null } },
+          extraOf: {
+            class: { classPlan: { expertProfileId: consultantProfileId } },
+            NOT: {
+              class: { status: { in: EVENT_ALLOWED_FROM.CANCELLED } },
+              occurrences: { some: futureSlot },
+            },
+          },
+        },
+        select: { id: true, extraOfAppointmentId: true },
+      }),
+    ]);
   return [
     ...consultations.map((c) => ({ kind: "consultation" as const, id: c.id })),
     ...subscriptions.map((s) => ({ kind: "subscription" as const, id: s.id })),
     ...webinars.map((w) => ({ kind: "webinar-event" as const, id: w.id })),
     ...classes.map((c) => ({ kind: "class-event" as const, id: c.id })),
+    ...extras.flatMap(({ id, extraOfAppointmentId: classAppointmentId }) =>
+      classAppointmentId
+        ? [{ kind: "extra-session" as const, id, classAppointmentId }]
+        : [],
+    ),
   ];
 }
 
@@ -381,6 +409,18 @@ async function runWorkItem(
           summary,
         });
         break;
+      case "extra-session": {
+        const hosted = await readHostedClass(item.classAppointmentId);
+        if (!hosted.found) break;
+        await cancelClassExtraSession({
+          hosted,
+          extraId: item.id,
+          actorUserId: initiatedByUserId,
+          byStaff: true,
+        });
+        summary.engagementsCancelled += 1;
+        break;
+      }
     }
   } catch (error) {
     summary.failures.push({
@@ -989,6 +1029,13 @@ async function cancelGroupEvent(
     ? null
     : await readClassSeriesLedgers(eventId, ctx);
 
+  const wrapper = isWebinar
+    ? null
+    : await prisma.appointment.findFirst({
+        where: { classId: eventId },
+        select: { id: true },
+      });
+  const hadExtras = !!wrapper && (await hasExtrasAhead(prisma, wrapper.id));
   const plans = await casCancelGroupEvent(
     isWebinar,
     eventId,
@@ -1073,7 +1120,7 @@ async function cancelGroupEvent(
           isWebinar ? "WEBINAR" : "CLASS",
         ),
         dashboardUrl: notificationHref(eventOrgId, "appointments"),
-        reason: "MODERATION",
+        reason: reasonWithExtras("MODERATION", hadExtras),
         cancelledBy: "system",
       },
       { required: { kind: "CANCELLED_BY_STAFF", recipients: attendeeIds } },
@@ -1088,7 +1135,7 @@ async function cancelGroupEvent(
           // Required only for seat holders; collaborators' copies follow their switch, unlike the bell.
           attendeeUserIds: attendees.map((p) => p.userId),
           cancelledBy: "Familiarise",
-          reason: "Account moderation",
+          reason: reasonWithExtras("Account moderation", hadExtras),
           dashboardUrl: notificationHref(eventOrgId, "appointments"),
         },
         EMAIL_BUDGET_MS.JOB,
@@ -1135,6 +1182,7 @@ async function removeAttendee(
         },
       );
       if (released === 0) return null;
+      if (!isWebinar) await syncExtraSeats(tx, eventWrapper.id, now);
       // No amount floor: a seat paid entirely in credits is owed its restoration.
       const seatPayment = await tx.payment.findFirst({
         where: {
