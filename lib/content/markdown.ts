@@ -27,6 +27,7 @@ export type MarkdownNode = {
   checked?: boolean | null;
   alt?: string | null;
   identifier?: string;
+  position?: { start: { offset?: number } };
   children?: MarkdownNode[];
 };
 

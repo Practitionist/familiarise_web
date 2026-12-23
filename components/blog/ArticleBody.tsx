@@ -9,6 +9,7 @@ import {
   ARTICLE_BODY_CLASS,
   ARTICLE_H2_CLASS,
   ARTICLE_UL_CLASS,
+  HEADING_OFFSET_CLASS,
 } from "@/components/blog/article-classes";
 import { remarkHeadingIds } from "@/lib/blog/headings";
 import type { Article, Diagram } from "@/lib/blog/loader";
@@ -91,7 +92,7 @@ function elements(article: Article) {
     h3: (props: ComponentProps<"h3">) => (
       <h3
         id={props.id}
-        className="scroll-mt-24 pt-2 text-fluid-xl font-semibold"
+        className={`${HEADING_OFFSET_CLASS} pt-2 text-fluid-xl font-semibold`}
       >
         {props.children}
       </h3>

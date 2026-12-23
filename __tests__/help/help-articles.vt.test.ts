@@ -115,6 +115,15 @@ describe("help articles", () => {
   });
 
   it.each([
+    "[step](step)",
+    "[www.example.com](http://www.example.com)",
+    "<https://example.com>",
+  ])("rejects the written link %s", (link) => {
+    write("a.md", `## H\n\nSee ${link} now.`);
+    expect(load).toThrow(/a\.md: "link" is not supported/);
+  });
+
+  it.each([
     ["a cut value", { title: "Fix issue #1" }, /a\.md: title: .*quotes/],
     ["a value cut entirely", { excerpt: "#1 rule" }, /a\.md: excerpt: /],
   ])("rejects %s", (_, header, message) => {

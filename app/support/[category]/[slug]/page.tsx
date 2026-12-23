@@ -21,6 +21,7 @@ import {
   ARTICLE_BODY_CLASS,
   ARTICLE_H2_CLASS,
   ARTICLE_UL_CLASS,
+  HEADING_OFFSET_CLASS,
 } from "@/components/blog/article-classes";
 
 export const revalidate = 3600;
@@ -128,7 +129,7 @@ export default async function SupportArticlePage({
                 <section
                   key={section.heading}
                   id={slugify(section.heading)}
-                  className="scroll-mt-24 space-y-4"
+                  className={`${HEADING_OFFSET_CLASS} space-y-4`}
                 >
                   <h2 className={ARTICLE_H2_CLASS}>{section.heading}</h2>
                   {section.paragraphs.map((p) => (

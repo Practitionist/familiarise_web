@@ -28,11 +28,11 @@ describe("help article page", () => {
     const html = renderToStaticMarkup(
       await page(article.category, article.slug),
     );
-    expect(html).toContain('<h2 class="scroll-mt-24 pt-4 text-fluid-2xl');
+    expect(html).toMatch(/<h2 class="scroll-mt-\S+ pt-4 text-fluid-2xl/);
     expect(html).toContain('<ul class="list-disc space-y-2 pl-6">');
   });
 
-  it("is a 404 for an unknown article, with no `index` robots tag", async () => {
+  it("calls notFound for an unknown article and exports no robots value of its own", async () => {
     await expect(page("booking", "no-such-article")).rejects.toThrow(
       "NEXT_NOT_FOUND",
     );

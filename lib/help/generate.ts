@@ -62,6 +62,9 @@ function isBareAddress(node: MarkdownNode): boolean {
   if (node.type !== "link" || first?.type !== "text" || rest.length) {
     return false;
   }
+  // A written link, [text](address) or <address>, has a character before its text.
+  if (first.position?.start.offset !== node.position?.start.offset)
+    return false;
   const text = first.value ?? "";
   return [text, `mailto:${text}`, `http://${text}`].includes(node.url ?? "");
 }
