@@ -12,7 +12,10 @@ export function rescheduleScreen(page: Page) {
         .getByRole("button", { name: /^Open · Sat\b.*\b9:00\s?pm$/i })
         .click();
     },
-    oneTimePicked: page.getByText("1 of 1 time picked", { exact: true }),
+    // The visible line; a hidden live region repeats it for screen readers.
+    oneTimePicked: page
+      .getByRole("paragraph")
+      .filter({ hasText: /^1 of 1 time picked$/ }),
     async requestPickedTime() {
       await page.getByRole("button", { name: "Request this time" }).click();
     },
