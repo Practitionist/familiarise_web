@@ -13,7 +13,13 @@ import {
   sessionHostUserIds,
   type SessionHostsRow,
 } from "@/lib/booking/session-hosts";
-import { extraSessionVerdict } from "@/lib/booking/extra-sessions";
+import {
+  extraSessionVerdict,
+  SOLD_SESSIONS_HELD_WHERE,
+} from "@/lib/booking/extra-sessions";
+import { overlapsIncident } from "@/lib/booking/platform-incidents";
+import { oneToOneAppointmentOf } from "@/lib/compliance/erasure/one-to-one-bookings";
+import { bookingTitleOf } from "@/lib/data/booking-title";
 import { sessionRetentionDeadline } from "@/lib/stream/recording-retention";
 import {
   buildCohostCommitmentFilter,
@@ -193,5 +199,61 @@ describe("how long the recording of an extra session is kept", () => {
     );
     const same = await deadline(classEnding(END), after);
     expect(early).toEqual(same);
+  });
+});
+
+describe("what an extra session never counts for", () => {
+  const ran = (extraOfAppointmentId: string | null) => ({
+    completionStatus: "COMPLETED",
+    deletedAt: null,
+    appointment: { extraOfAppointmentId },
+  });
+
+  it("is the public number of sessions held", () => {
+    expect(matchesWhere(ran("class-booking"), SOLD_SESSIONS_HELD_WHERE)).toBe(
+      false,
+    );
+    expect(matchesWhere(ran(null), SOLD_SESSIONS_HELD_WHERE)).toBe(true);
+  });
+
+  it("is a platform incident's list of sessions to make good", () => {
+    const lost = (extraOfAppointmentId: string | null) => ({
+      ...session(),
+      startsAt: START,
+      endsAt: END,
+      appointment: { extraOfAppointmentId },
+    });
+    const where = overlapsIncident({ id: "i", startsAt: START, endsAt: END });
+    expect(matchesWhere(lost("class-booking"), where)).toBe(false);
+    expect(matchesWhere(lost(null), where)).toBe(true);
+  });
+});
+
+describe("erasing one side of a mentorship", () => {
+  const erased = (row: Row) =>
+    matchesWhere(row, oneToOneAppointmentOf({ id: "learner-1" }));
+  const seat = { status: "CONFIRMED", user: { id: "learner-1" } };
+
+  it("takes the recordings of its extra sessions, and leaves a class's", () => {
+    const parent = (appointmentType: string) => ({
+      ...extraOfClass(),
+      extraOf: { ...NO_KIND, appointmentType, participants: [seat] },
+    });
+    expect(erased(parent("MENTORSHIP"))).toBe(true);
+    expect(erased(parent("CLASS"))).toBe(false);
+  });
+});
+
+describe("the name of an extra session", () => {
+  it("is its class's title, and says what it was once that is gone", () => {
+    const row = { id: "x", ...NO_KIND, appointmentType: "EXTRA_SESSION" };
+    const extraOf = {
+      mentorship: null,
+      class: { classPlan: { title: "Algebra" } },
+    };
+    expect(bookingTitleOf({ ...row, extraOf } as never)).toBe("Algebra");
+    expect(bookingTitleOf({ ...row, extraOf: null } as never)).toBe(
+      "Extra session (record removed)",
+    );
   });
 });

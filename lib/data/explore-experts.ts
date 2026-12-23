@@ -1,3 +1,4 @@
+import { SOLD_SESSIONS_HELD_WHERE } from "@/lib/booking/extra-sessions";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { runBounded } from "@/lib/db/bounded";
@@ -327,7 +328,7 @@ export async function fetchExpertsMetadata() {
     // (past, no meeting record) is excluded: "may have happened" is not a claim.
     () =>
       prisma.appointmentOccurrence.count({
-        where: { completionStatus: "COMPLETED", deletedAt: null },
+        where: SOLD_SESSIONS_HELD_WHERE,
       }),
     // Available languages — distinct across verified consultants. ORM read + JS
     // dedupe (no raw SQL): pull the verified profiles' `languages` arrays and

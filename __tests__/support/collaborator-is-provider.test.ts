@@ -311,3 +311,27 @@ it("offers a learner only the ended sessions their seat held, and a host every o
   const host = await buildSupportContext("t1", "appt1", "u-owner", "NO_SHOW");
   expect(host!.reportSessions.map((r) => r.id)).toEqual(["slot-a", "slot-old"]);
 });
+
+it("reads an extra session by its class: the expert hosts it, and no report or refund is offered on it", async () => {
+  const [shape] = [await mockPrisma.appointment.findUnique()];
+  mockPrisma.appointment.findUnique.mockResolvedValue({
+    ...shape,
+    appointmentType: "EXTRA_SESSION",
+    webinar: null,
+    extraOf: {
+      mentorship: null,
+      class: { classPlan: { ...shape.webinar.webinarPlan, title: "Algebra" } },
+    },
+  });
+
+  const host = await buildSupportContext("t1", "appt1", "u-owner", "NO_SHOW");
+  expect(host).toMatchObject({ isProvider: true, planTitle: "Algebra" });
+
+  const learner = await buildSupportContext("t1", "appt1", "u-x", "NO_SHOW");
+  expect(learner).toMatchObject({
+    isProvider: false,
+    reportSessions: [],
+    reportOccurrenceId: null,
+    refundPctIfCancelledNow: null,
+  });
+});

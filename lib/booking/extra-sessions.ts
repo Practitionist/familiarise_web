@@ -2,7 +2,16 @@
  * An extra session: a free session its host adds to a sold class or mentorship. It is a booking of its own with one
  * session, linked by `extraOf` to the sold one, whose hosts, seats and rules it follows. Nothing is owed on it.
  */
+import type { Prisma } from "@prisma/client";
+
 import type { SessionOutcomeVerdict } from "./session-outcome";
+
+/** A session held as sold: the public "sessions held" numbers leave the free extras out. */
+export const SOLD_SESSIONS_HELD_WHERE = {
+  completionStatus: "COMPLETED",
+  deletedAt: null,
+  appointment: { extraOfAppointmentId: null },
+} satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** The booking whose hosts, seats and status govern this one: an extra's parent, any other booking itself. */
 export function governingBooking<P extends object, T extends P>(
