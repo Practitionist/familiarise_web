@@ -259,6 +259,7 @@ function withReleasedSeat(
   return {
     ...vm,
     appointmentId: null,
+    bucket: "cancelled",
     needsActionReason: null,
     // A released seat has no session ahead and one released line, wherever the row is drawn.
     nextAt: null,

@@ -26,7 +26,7 @@ export async function GET() {
     });
 
     return NextResponse.json(
-      NotificationPreferenceSchema.parse({}),
+      NotificationPreferenceSchema.parse(preferences ?? {}),
     );
   } catch (error) {
     Sentry.captureException(

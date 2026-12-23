@@ -666,7 +666,7 @@ export async function PUT(
     // Headline, description, experience, domain and tags are all rendered on the
     // public profile and the directory cards, so an expert editing their profile
     // should see it live rather than wait out the ISR window.
-    // PROOF
+    purgeExpertSurfaces(id);
 
     return NextResponse.json({ data: { id }, uncoveredUpcoming });
   } catch (error) {
@@ -740,7 +740,7 @@ export async function PATCH(
       );
     }
     // The public page shows whether the expert is taking requests.
-    // PROOF
+    purgeExpertSurfaces(id);
     return NextResponse.json({ data });
   } catch (error) {
     return apiError({

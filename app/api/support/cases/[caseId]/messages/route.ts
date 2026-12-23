@@ -43,7 +43,7 @@ function buildTurnAppendParams(params: {
     authorUserId: userId,
     sender: staff ? ("AGENT" as const) : ("USER" as const),
     body: data.body,
-    isInternal: staff,
+    isInternal: staff ? data.isInternal : false,
     clientTurnId: data.clientTurnId,
     expectedLastMessageAt: staff ? data.expectedLastMessageAt : undefined,
     // Operators reply without reopening; only customers reopen.
