@@ -26,7 +26,10 @@ import {
 } from "@/lib/labels/blog-submission-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 
-import { BlogSubmissionActions, type SendAction } from "./BlogSubmissionActions";
+import {
+  BlogSubmissionActions,
+  type SendAction,
+} from "./BlogSubmissionActions";
 import {
   BLOG_QUEUE_QUERY_KEY,
   useBlogSubmissionList,
@@ -36,9 +39,7 @@ import {
 const STALE_CODES = new Set(["STATE_CHANGED", "ADMIN_ONLY", "NOT_FOUND"]);
 
 const codeOf = (body: unknown): string | null =>
-  body && typeof body === "object" && "code" in body
-    ? String(body.code)
-    : null;
+  body && typeof body === "object" && "code" in body ? String(body.code) : null;
 
 function Details({
   submission,

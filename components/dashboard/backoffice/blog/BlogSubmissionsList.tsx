@@ -113,9 +113,7 @@ export function BlogSubmissionsList() {
         isLoading={isPending && !data}
         error={isError && !data}
         onRetry={() => void refetch()}
-        empty={
-          filtered ? <NoResults onClear={list.clear} /> : <AllCaughtUp />
-        }
+        empty={filtered ? <NoResults onClear={list.clear} /> : <AllCaughtUp />}
       />
       {data && data.pagination.total > 0 && (
         <TablePagination

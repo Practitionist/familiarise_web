@@ -212,16 +212,10 @@ export function SubmissionForm({
           />
         </Field>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field
-            id={id("category")}
-            label="Category"
-            error={errors.category}
-          >
+          <Field id={id("category")} label="Category" error={errors.category}>
             <Select
               value={draft.category}
-              onValueChange={(category) =>
-                set({ category, subcategory: "" })
-              }
+              onValueChange={(category) => set({ category, subcategory: "" })}
             >
               <SelectTrigger id={id("category")} {...aria("category")}>
                 <SelectValue placeholder="Choose a category" />

@@ -22,13 +22,13 @@ An article written by the team, or sent by someone who is not an expert on Famil
 
 ## Submissions
 
-| Status            | Meaning                                             | What can happen next                                                |
-| ----------------- | --------------------------------------------------- | ------------------------------------------------------------------- |
-| In review         | Waiting for staff                                   | Changes requested, approved or declined; the expert may withdraw    |
-| Changes requested | The expert has staff's feedback                     | The expert sends a new version or withdraws                         |
-| Approved          | Accepted, not yet on the blog                       | Published                                                           |
-| Declined          | Refused, with a reason the expert reads             | Nothing                                                             |
-| Published         | Live at the recorded `/blog/...` address            | Nothing                                                             |
+| Status            | Meaning                                  | What can happen next                                             |
+| ----------------- | ---------------------------------------- | ---------------------------------------------------------------- |
+| In review         | Waiting for staff                        | Changes requested, approved or declined; the expert may withdraw |
+| Changes requested | The expert has staff's feedback          | The expert sends a new version or withdraws                      |
+| Approved          | Accepted, not yet on the blog            | Published                                                        |
+| Declined          | Refused, with a reason the expert reads  | Nothing                                                          |
+| Published         | Live at the recorded `/blog/...` address | Nothing                                                          |
 
 - An expert may hold three submissions that are In review or Changes requested. Withdrawing deletes the submission and its files.
 - After the third answered request for changes, the next decision is to approve or decline.

@@ -157,9 +157,8 @@ describe("refusals keep everything", () => {
 it("frees a slot under the open cap", async () => {
   for (const n of [1, 2, 3]) seed("SUBMITTED", `${ID.slice(0, -1)}${n}`);
   const open = () =>
-    state.rows.filter((row) =>
-      matchesWhere(row, openSubmissionsOf("expert-1")),
-    ).length;
+    state.rows.filter((row) => matchesWhere(row, openSubmissionsOf("expert-1")))
+      .length;
   expect(open()).toBe(MAX_OPEN_SUBMISSIONS);
   await withdraw();
   expect(open()).toBe(MAX_OPEN_SUBMISSIONS - 1);

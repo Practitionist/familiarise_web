@@ -384,7 +384,10 @@ it("stages the author's bell and email with the decision, once, and nothing for 
       where: { entityRef: `blog-submission:${id}` },
     }),
     emails: await prisma.emailOutbox.count({
-      where: { emailType: "BLOG_SUBMISSION_STATUS", entityRef: `blog-submission:${id}` },
+      where: {
+        emailType: "BLOG_SUBMISSION_STATUS",
+        entityRef: `blog-submission:${id}`,
+      },
     }),
   });
   expect(await staged()).toEqual({ bells: 0, emails: 0 });

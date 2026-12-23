@@ -169,7 +169,9 @@ describe("the page", () => {
     async (isApprovedExpert, why) => {
       show({ canSubmit: false, isApprovedExpert });
       expect(await screen.findByText(why, { exact: false })).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Submit article" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Submit article" }),
+      ).toBeNull();
     },
   );
 

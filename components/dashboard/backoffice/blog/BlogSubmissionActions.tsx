@@ -154,8 +154,8 @@ function FlagControl({
   if (isSensitive && !viewerIsAdmin) {
     return (
       <p className="text-sm text-muted-foreground">
-        Marked as financial, tax, legal or health advice. Only an admin can clear
-        it.
+        Marked as financial, tax, legal or health advice. Only an admin can
+        clear it.
       </p>
     );
   }
@@ -229,7 +229,8 @@ function PublishForm({
           {...invalidProps(error, `${pathId}-error`)}
         />
         <p className="text-xs text-muted-foreground">
-          Add it once the article is live. The expert is told and given the link.
+          Add it once the article is live. The expert is told and given the
+          link.
         </p>
         <FieldError id={`${pathId}-error`} message={error} />
       </div>
