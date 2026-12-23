@@ -12,8 +12,9 @@
  *   3. Their recent earnings via this org so they can reconcile the
  *      personal earnings dashboard against the org-routed flow.
  *
- * Read-only. Mutations (changing payout arrangement, accepting a new
- * RateCard) live on operator pages — an EXPERT can't self-flip those.
+ * Read-only but for the expert's own exit. Mutations (changing payout
+ * arrangement, accepting a new RateCard) live on operator pages — an EXPERT
+ * can't self-flip those.
  */
 
 import { redirect } from "next/navigation";
@@ -35,6 +36,7 @@ import { humanizeEnum } from "@/lib/ui/tone";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { AWAITING_ORG_LABEL } from "@/lib/dashboard/hold-copy";
 
+import { LeaveOrganization } from "../LeaveOrganization";
 import { OrgScopedEarnings } from "./OrgScopedEarnings";
 
 const PAYOUT_RECIPIENT_LABEL: Record<string, string> = {
@@ -74,10 +76,13 @@ const PAYOUT_RECIPIENT_DESCRIPTION: Record<string, string> = {
 
 export default async function MyArrangementPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgId: string }>;
+  searchParams: Promise<{ leaveError?: string | string[] }>;
 }) {
   const { orgId } = await params;
+  const { leaveError } = await searchParams;
   const access = await requireOrgAccess(orgId, { readOnly: true });
   // Same predicate as the nav item (#1527): the viewer delivers for the org.
   if (access.error || !deliversForOrg(access.member)) {
@@ -459,6 +464,12 @@ export default async function MyArrangementPage({
             here.
           </div>
         )}
+
+        <LeaveOrganization
+          org={access.org}
+          page="compensation"
+          leaveError={leaveError}
+        />
       </DashboardContent>
     </>
   );
