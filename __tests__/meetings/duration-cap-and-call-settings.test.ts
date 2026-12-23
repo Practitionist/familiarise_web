@@ -26,6 +26,8 @@ const configuredSettings = {
     target_resolution: { width: 1920, height: 1080, bitrate: 3000000 },
   }),
   screensharing: {
+    enabled: true,
+    access_request_enabled: true,
     target_resolution: { width: 1280, height: 720, bitrate: 1500000 },
   },
   recording: { mode: "available", quality: "1080p" },
