@@ -12,6 +12,7 @@ export type MarkdownSource = {
   format: MarkdownFormat;
   file: string;
   header: unknown;
+  headerText: string;
   body: string;
 };
 
@@ -26,6 +27,7 @@ export type MarkdownNode = {
   checked?: boolean | null;
   alt?: string | null;
   identifier?: string;
+  position?: { start: { offset?: number } };
   children?: MarkdownNode[];
 };
 
@@ -68,6 +70,7 @@ export function readSources(contentDir: string): MarkdownSource[] {
           format: format === "mdx" ? ("mdx" as const) : ("md" as const),
           file: name,
           header,
+          headerText: parts[1],
           body: parts[2],
         },
       ];
