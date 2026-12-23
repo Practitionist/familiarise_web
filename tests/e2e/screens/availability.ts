@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
+import { profileSavedNotice } from "./settings";
+
 /** The Availability page of the expert's dashboard: the weekly days and their save bar. */
 export function availabilityScreen(page: Page) {
   const form = page.getByRole("form", { name: "Availability form" });
@@ -32,9 +34,6 @@ export function availabilityScreen(page: Page) {
     async save() {
       await form.getByRole("button", { name: "Save changes" }).click();
     },
-    // The toast is also announced to screen readers, so the words can match twice.
-    savedNotice: page
-      .getByText("Your profile settings have been successfully updated.")
-      .first(),
+    savedNotice: profileSavedNotice(page),
   };
 }

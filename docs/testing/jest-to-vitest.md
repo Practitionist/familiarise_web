@@ -12,7 +12,7 @@ The unit suite is moving from Jest to Vitest in batches. Until the last file has
 | `*.db.test.ts`                    | Jest, against Postgres       | `jest.db.config.ts`                            |
 | a helper `x.vt.ts[x]`             | the Vitest copy of `x.ts[x]` | kept until the last Jest user of `x` has moved |
 
-New tests are Vitest tests. CI enforces it: `scripts/ci/check-jest-ratchet.ts` fails a pull request whose Jest test files (the database tier not counted) outnumber those at its merge base, and prints the new files with the command that converts them. The last step of the migration renames `.vt.test` back to `.test` and, in `.sonarcloud.properties`, removes this exclusion: `__tests__/**/*.vt.ts,__tests__/**/*.vt.tsx`.
+New tests are Vitest tests. CI enforces it: `scripts/ci/check-jest-ratchet.ts` fails a pull request whose Jest test files (the database tier not counted) outnumber those at its merge base, and prints the new files with the command that converts them. The last step of the migration renames `.vt.test` back to `.test` and, in `.sonarcloud.properties`, removes the four `.vt` patterns.
 
 ## Commands
 
