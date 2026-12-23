@@ -44,17 +44,28 @@ const asyncAt = (fn: ts.Node, source: ts.SourceFile) => {
   return last ? last.end + 1 : fn.getStart(source);
 };
 
+/** `Promise<...>`, or a name this file gives to one. */
+function isPromise(type: ts.TypeNode, source: ts.SourceFile): boolean {
+  if (!ts.isTypeReferenceNode(type)) return false;
+  const name = type.typeName.getText(source);
+  if (name === "Promise") return true;
+  const alias = source.statements.find(
+    (s): s is ts.TypeAliasDeclaration =>
+      ts.isTypeAliasDeclaration(s) && s.name.text === name,
+  );
+  return !!alias && isPromise(alias.type, source);
+}
+
 /** What makes a function async: the keyword, and `Promise` around a declared return type. */
 function asyncEdits(fn: ts.Node, source: ts.SourceFile) {
   const at = asyncAt(fn, source);
   const edits: Edit[] = [{ start: at, end: at, text: "async " }];
   const result = ts.isFunctionLike(fn) ? fn.type : undefined;
-  if (result && !/^Promise\b/.test(result.getText(source)))
-    edits.push({
-      start: result.getStart(source),
-      end: result.end,
-      text: `Promise<${result.getText(source)}>`,
-    });
+  if (!result || isPromise(result, source)) return edits;
+  // Two insertions, so a `jest.` type inside is still renamed by its own edit.
+  const start = result.getStart(source);
+  edits.push({ start, end: start, text: "Promise<" });
+  edits.push({ start: result.end, end: result.end, text: ">" });
   return edits;
 }
 
