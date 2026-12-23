@@ -82,6 +82,7 @@ function callerPaymentsInclude(userId: string) {
     select: {
       id: true,
       paymentStatus: true,
+      paymentMethod: true,
       legs: { select: { source: true } },
       createdAt: true,
       // The pay window of a held booking or seat, so the list can tell a live hold from a lapsed one.
@@ -92,6 +93,8 @@ function callerPaymentsInclude(userId: string) {
         where: { status: "SUCCEEDED", deletedAt: null },
         select: { amountPaise: true, updatedAt: true },
       },
+      // A refund recorded with the cancel and not sent yet, for the row's end line.
+      refundOwedPaise: true,
     },
   } satisfies Prisma.Appointment$paymentsArgs;
 }

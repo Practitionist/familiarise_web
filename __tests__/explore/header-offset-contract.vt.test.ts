@@ -6,7 +6,7 @@
  * The site header is `fixed z-[1000]`. Surfaces that sit IN the page below it
  * (the sticky filter bar, the facet rail) subtract the header stack from their
  * top. Modals do not: Dialog, Sheet and AlertDialog layer above the header
- * (`__tests__/ui/overlay-layers.test.ts`), so the expert drawer is an ordinary
+ * (`__tests__/ui/overlay-layers.vt.test.ts`), so the expert drawer is an ordinary
  * full-height sheet. A hand-rolled copy of the header offset on it would push
  * it down and leave a band of header uncovered above its overlay.
  */

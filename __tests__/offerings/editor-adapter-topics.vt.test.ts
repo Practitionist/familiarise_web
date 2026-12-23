@@ -8,7 +8,7 @@
  * (`item.slice`). The adapter must map the relation down to names.
  */
 
-// Same boundary-mock as __tests__/plans/plan-archive-toggle.test.ts: adapters.ts
+// Same boundary-mock as __tests__/plans/plan-archive-toggle.vt.test.ts: adapters.ts
 // pulls schemas/plans, which loads `bad-words` (ESM-only) through
 // utils/contentValidation at import time, and lib/prisma via the plan
 // services — neither matters to planOf's pure mapping.

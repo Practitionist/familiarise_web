@@ -3,8 +3,10 @@ title: How to prepare for your first session with an expert
 description: A short plan for learners, so that the hour goes on your problem and not on setting it up.
 date: 2026-12-23
 author: familiarise-team
+category: using-familiarise
+subcategory: for-learners
 tags: [learners, mentorship]
-draft: true
+draft: false
 ---
 
 A first session often goes slowly for a simple reason: the expert spends half of it working out what you want. You can do that part yourself the day before.
@@ -41,7 +43,7 @@ Write down your next three actions with a date against each. Do the smallest one
 
 ## If your plans change
 
-On Familiarise, your first reschedule requested more than 24 hours before the session is free. Open the appointment from My Bookings and choose Reschedule. If you are thinking of cancelling, the Cancel dialog shows your exact refund before you confirm.
+On Familiarise, open the booking from Appointments and choose Reschedule. You can move each one-to-one session up to 2 times, at no charge. If it starts within 24 hours, it moves only when the other person accepts a time you propose, and a trial cannot be moved that late. If you are thinking of cancelling, the Cancel dialog shows your exact refund before you confirm.
 
 ## A checklist you can copy
 

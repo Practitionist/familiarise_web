@@ -1,10 +1,12 @@
 ---
 title: How to check a finance expert's registration before you pay
 description: Where to verify SEBI registrations, a chartered accountant's membership and a UDIN.
-date: 2026-12-18
+date: 2026-12-23
 author: familiarise-team
+category: finance
+subcategory: choosing-an-expert
 tags: [finance, safety]
-draft: true
+draft: false
 ---
 
 Anyone can write "expert" in a profile. Some claims can be checked on an official website in a few minutes. This article says where to look. It is not investment, tax or legal advice.
@@ -25,7 +27,7 @@ SEBI has [warned the public](https://www.sebi.gov.in/sebi_data/attachdocs/feb-20
 
 ## Treat promised returns as a warning
 
-A registered investment adviser is not allowed to suggest assured, minimum or target returns, as the same SEBI document explains. It also says that registration is not an assurance about the quality or outcome of advice. Checking the register tells you who you are dealing with, not whether the advice is good.
+A registered investment adviser is not allowed to suggest assured, minimum or target returns, as SEBI's questions and answers for investment advisers explain (question 48). They also say that registration is not an assurance about the quality or outcome of advice. Checking the register tells you who you are dealing with, not whether the advice is good.
 
 ## Chartered accountants
 
@@ -33,9 +35,9 @@ To check membership, use ICAI's [Trace a Member](https://traceamember.icai.org/)
 
 ## Certificates and reports from a CA
 
-A practising chartered accountant generates an 18-digit Unique Document Identification Number (UDIN) for documents they certify or attest. ICAI explains the number in its [UDIN questions and answers](https://udin.icai.org/faqs).
+A practising chartered accountant generates an 18-digit Unique Document Identification Number (UDIN) for documents they certify or attest. ICAI explains the number in its [UDIN questions and answers](https://udin.icai.org/assets/images/FAQs%20on%20UDIN.pdf).
 
-You can [verify a UDIN](https://udin.icai.org/search-udin) without registering on the portal. Have the number ready, along with your name, mobile number and email address. Compare what the portal shows with the document in your hand. ICAI notes that it does not take responsibility for the certification itself; that stays with the member who signed it.
+You can [verify a UDIN](https://udin.icai.org/ICAI/verifyUDIN) without registering on the portal. Have the number ready, along with your name, mobile number and email address. Compare what the portal shows with the document in your hand. ICAI notes that it does not take responsibility for the certification itself; that stays with the member who signed it.
 
 ## Before you pay
 
