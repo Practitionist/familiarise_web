@@ -122,7 +122,7 @@ export function pendingSubscriptionWhere(
   };
 }
 
-/** Trials split on their subscription plan's host org, like every request. */
+/** Trials split on their mentorship plan's host org, like every request. */
 export function trialRequestWhere(
   consultantProfileId: string,
   scope: Scope,

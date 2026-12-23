@@ -100,7 +100,7 @@ export interface OpenOrderTarget {
   paymentGateway: PaymentGateway;
   /** Slot window for direct bookings — a resume must be for THIS time, not just this plan. */
   slotWindow?: { startsAt: Date; endsAt: Date };
-  /** Subscription billing-period window; both-null rows only match a
+  /** Mentorship billing-period window; both-null rows only match a
    *  both-null request. */
   schedulingPeriod?: { startsAt: Date; endsAt: Date } | null;
   /** A non-renewal mentorship whose start the server takes from its own clock. */

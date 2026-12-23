@@ -16,7 +16,7 @@
 
 Hi [Consultee Name],
 
-Are you looking to level up your skills, get expert advice, or learn from industry professionals? I'm excited to introduce you to **Familiarise** — a new platform where you can connect with experts, mentors, and experts across every field imaginable.
+Are you looking to level up your skills, get expert advice, or learn from industry professionals? I'm excited to introduce you to **Familiarise** — a new platform where you can connect with experts and mentors across every field imaginable.
 
 **What can you do on Familiarise?**
 

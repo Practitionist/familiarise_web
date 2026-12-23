@@ -27,7 +27,7 @@ I'm launching **Familiarise** to give you flexible, affordable access to real ex
 **Choose what actually fits your budget:**
 
 - **One-off consultations:** Get specific answers without long-term commitments
-- **Mentorship mentorship:** Ongoing guidance at a fraction of traditional coaching costs
+- **1:1 mentorship:** Ongoing guidance at a fraction of traditional coaching costs
 - **Live webinars:** Learn from experts for a ticket price, not tuition
 - **Structured classes:** Comprehensive courses with real instructor interaction
 

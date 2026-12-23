@@ -1,7 +1,7 @@
 /**
  * Shared visibility filter for plan-marketplace endpoints (#726).
  *
- * Org-owned plans (ConsultationPlan / SubscriptionPlan / WebinarPlan /
+ * Org-owned plans (ConsultationPlan / MentorshipPlan / WebinarPlan /
  * ClassPlan with `organizationId` set) carry an `OrgPlanVisibility`
  * enum that decides whether they're discoverable on `/explore/**` and
  * the public plan list APIs:

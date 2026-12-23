@@ -8,7 +8,7 @@
  * page cannot disagree about a payment.
  *
  * Auth stays with the caller: the route checks the session against the URL's
- * learner, the page runs `requirePersonalProfileAccess`. #1527 — the history
+ * learner, the page runs `requirePersonalProfileAccess`. The history
  * is paged (offset, one page at a time) instead of silently capped at 250 rows.
  */
 

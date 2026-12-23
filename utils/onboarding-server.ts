@@ -214,7 +214,7 @@ async function syncAvailabilitySlots(
       where: { expertProfileId: consultantProfileId },
     });
 
-    // The contract refuses an empty set: a EXPERT with scheduleType WEEKLY
+    // The contract refuses an empty set: an EXPERT with scheduleType WEEKLY
     // and no windows is unbookable and no guard would ever notice (the wizard
     // enforced "at least one" client-side only).
     const zoneRefusal = weeklyZoneRefusal(rowTimezone);

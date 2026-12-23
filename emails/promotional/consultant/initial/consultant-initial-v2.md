@@ -25,7 +25,7 @@ Most consulting platforms are built by people who've never run a consulting prac
 Familiarise is an all-in-one platform where you can offer:
 
 - 1-on-1 consultations
-- Ongoing mentorship mentorship
+- Ongoing mentorship
 - Live webinars
 - Structured multi-session classes
 

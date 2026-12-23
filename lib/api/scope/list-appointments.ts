@@ -182,7 +182,7 @@ export function buildWhere(
       OR: [
         { organizationId: null, OR: attendedArms(uid) },
         // A trial is always personal for the learner; delivery splits on the
-        // subscription plan's host org like every request.
+        // mentorship plan's host org like every request.
         { trial: { learnerProfile: { userId: uid } } },
         {
           trial: {

@@ -132,7 +132,7 @@ export async function createAppointmentFromWebhook(
         JSON.stringify({
           event: "legacy_subscription_creation",
           warning:
-            "Creating subscription via webhook - expected only for old payments",
+            "Creating mentorship via webhook - expected only for old payments",
           paymentId: payment.id,
           planId,
           timestamp: new Date().toISOString(),

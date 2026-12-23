@@ -828,7 +828,7 @@ async function recordOrgOverageCharge(
     });
   }
   // Upsert/increment OVERAGE_INVOICE_ACCRUAL when multiple overage
-  // sessions are lazily allocated on the same uninvoiced subscription payment.
+  // sessions are lazily allocated on the same uninvoiced mentorship payment.
   const existingOverageLeg = await tx.paymentLeg.findUnique({
     where: {
       paymentId_source: {

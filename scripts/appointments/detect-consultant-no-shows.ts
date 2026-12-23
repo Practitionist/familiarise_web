@@ -258,7 +258,7 @@ export async function settledJudgedAttendance(
   return intervals;
 }
 
-// Returns the judged sessions' verdicts when `consultation` is a EXPERT no-show,
+// Returns the judged sessions' verdicts when `consultation` is an EXPERT no-show,
 // or null to skip. The verdict is `classifySessionOutcome` over Stream's settled
 // record, the same one the end + 1 h sweep writes, so the two jobs cannot
 // disagree: every judged session is HOST_ABSENT and the expert was present in none.

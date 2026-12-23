@@ -17,8 +17,8 @@ import { answerableBy, countRequestsToAnswer } from "@/lib/data/needs-you";
 import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
 
 /**
- * #1527 §7.2 — the expert Home's "Needs you" strip: only what is blocked
- * on this expert, each with one next click. Attestation is gone (#1569
+ * The expert Home's "Needs you" strip: only what is blocked
+ * on this expert, each with one next click. Attestation is gone (the record
  * decides outcomes); owed make-ups and reschedule replies took its place.
  * Reads run in sequence under PG_POOL_MAX=1.
  */
@@ -47,7 +47,7 @@ export interface ConsultantNeedsYou {
 const DAY_MS = 86_400_000;
 const LIST_TAKE = 5;
 
-/** 1:1 and subscription bookings on this expert's plans no org hosts (sponsor-tagged included). */
+/** 1:1 and mentorship bookings on this expert's plans no org hosts (sponsor-tagged included). */
 const personalOneToOne = (
   consultantProfileId: string,
 ): Prisma.AppointmentWhereInput => ({

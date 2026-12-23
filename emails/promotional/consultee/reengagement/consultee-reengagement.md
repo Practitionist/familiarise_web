@@ -16,7 +16,7 @@
 
 Hi [Consultee Name],
 
-I've emailed you a few times about **Familiarise**, a platform for connecting with experts and experts. You haven't responded, which tells me it's probably not what you're looking for right now.
+I've emailed you a few times about **Familiarise**, a platform for connecting with experts. You haven't responded, which tells me it's probably not what you're looking for right now.
 
 **That's completely fine.**
 

@@ -111,7 +111,7 @@ export interface AllocationRequest {
    * #1206 — place every session that FITS instead of refusing the whole
    * allocation when the window cannot hold them all. Off by default: a partial
    * schedule is the expert's explicit decision, taken after the shortfall
-   * has been shown to them. Only recurring events (subscription, class) can be
+   * has been shown to them. Only recurring events (mentorship, class) can be
    * partial — a consultation or webinar is one session, so it either fits or
    * it does not.
    */

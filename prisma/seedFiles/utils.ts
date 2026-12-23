@@ -101,8 +101,8 @@ export function generateBio(): string {
  */
 export function generateHeadline(domain: string): string {
   const headlines = [
-    `Senior ${domain} Expert | Helping Professionals Excel`,
-    `${domain} Expert | Career Coach | Mentor`,
+    `Senior ${domain} Consultant | Helping Professionals Excel`,
+    `${domain} Consultant | Career Coach | Mentor`,
     `Experienced ${domain} Professional | Building Future Leaders`,
     `${domain} Specialist | 10+ Years Experience`,
     `${domain} Mentor | Transforming Careers`,

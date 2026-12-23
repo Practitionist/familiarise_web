@@ -14,7 +14,7 @@ export type AppointmentKind =
 
 /**
  * `waiting` (learner: awaiting the expert's approval) and `inRequests`
- * (expert: pre-confirmation work the Requests inbox owns) are #1527's
+ * (expert: pre-confirmation work the Requests inbox owns) are
  * per-viewer splits of what used to be "Needs action".
  */
 export type AppointmentBucket =

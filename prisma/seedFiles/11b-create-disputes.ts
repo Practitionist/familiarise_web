@@ -38,7 +38,7 @@ const REASON_DESCRIPTIONS: Record<string, string> = {
   duplicate:
     "Customer claims they were charged multiple times for the same service",
   subscription_canceled:
-    "Customer claims they canceled their subscription before being charged",
+    "Customer claims they canceled their mentorship before being charged",
   unrecognized: "Customer does not recognize this charge",
   general: "General dispute without specific category",
 };

@@ -1,4 +1,4 @@
-// Debits an org-sponsored subscription's programme cap per new occurrence,
+// Debits an org-sponsored mentorship's programme cap per new occurrence,
 // and settles any overage, inside the allocation transaction.
 
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
@@ -53,7 +53,7 @@ export async function recordSubscriptionAllocationCap(
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
 
   if (!orgPayment || !orgPayment.organizationId) {
-    // PERSONAL-funded subscription — no org cap to debit.
+    // PERSONAL-funded mentorship — no org cap to debit.
     return null;
   }
 

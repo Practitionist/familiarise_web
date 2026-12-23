@@ -16,7 +16,7 @@
 
 Hi [Consultee Name],
 
-I reached out a few days ago about **Familiarise** — a platform where you can connect with experts and experts for 1-on-1s, mentorship, webinars, and structured classes.
+I reached out a few days ago about **Familiarise** — a platform where you can connect with experts for 1-on-1s, mentorship, webinars, and structured classes.
 
 I'm following up because I'm curious: **What kind of expert would be most valuable to you right now?**
 

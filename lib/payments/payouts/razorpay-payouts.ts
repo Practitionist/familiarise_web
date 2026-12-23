@@ -727,7 +727,7 @@ export class RazorpayPayoutsService {
   }
 
   /**
-   * PR-Y2 — reverse penny drop: the expert pays ₹1 from their own
+   * Reverse penny drop: the expert pays ₹1 from their own
    * UPI app and RazorpayX hands back the account behind it. The docs label
    * `source_account_number` ambiguously; their example carries the merchant's
    * RazorpayX account, which is the only number we know at this point.

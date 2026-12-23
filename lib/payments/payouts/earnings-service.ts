@@ -331,7 +331,7 @@ async function resolveOrgSplit(
 ): Promise<OrgEarningsSplit | null> {
   if (!ENABLE_HOST_ORGS) return null;
 
-  // Only Webinar and Class can be org-owned — Consultation and Subscription
+  // Only Webinar and Class can be org-owned — Consultation and Mentorship
   // require a consultantProfileId, so an org can never solely own one.
   const ownerOrgId = await resolveScopeOrganizationId(tx, plan);
 

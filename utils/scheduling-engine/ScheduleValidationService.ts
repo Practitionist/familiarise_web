@@ -827,7 +827,7 @@ export class ScheduleValidationService {
             // occurrence window is a separate predicate on the same
             // appointment. However, hosted webinars and classes (and legacy
             // rows) are owned via plan consultantProfileId or occurrence
-            // consultantProfileId without always minting a EXPERT
+            // consultantProfileId without always minting an EXPERT
             // AppointmentParticipant row, and accepted co-host commitments
             // ride Collaborator (AE-2 #784). Include all three arms so
             // validateNoConflicts matches buildConsultantOccupancyWhere.

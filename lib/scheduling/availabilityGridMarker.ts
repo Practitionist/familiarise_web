@@ -100,8 +100,8 @@ export interface AvailabilityGridWindow {
  * the four `*Plan_consultantProfileId_idx`, `Payment_expiresAt_paymentStatus_idx`).
  *
  * `reach` is the set of appointments that can paint a cell on THIS window:
- * the ones the occupancy query reaches — the denormalized consultantProfileId
- *, the expert's own seat, the learner's seat when given,
+ * the ones the occupancy query reaches — the denormalized expertProfileId,
+ * the expert's own seat, the learner's seat when given,
  * the expert's plan ownership (the same five arms as
  * `buildOccupiedAppointmentFilter`) and ACCEPTED co-host seats (AE-2 #784) —
  * intersected with "has an occurrence overlapping [startsAt, endsAt)".
