@@ -95,11 +95,11 @@ Spending ignores a credit the instant its date passes. The `expire-referral-cred
 
 ## 8. Invariants
 
-| Rule                                                        | Enforcer                                                                                                 | Test                                            | Repair                            |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------- |
-| A credit balance is consistent                              | `referral_credit_balance_consistent` CHECK                                                               | none (database)                                 | None; uncommittable               |
-| A credit is drawn only while spendable                      | CAS on `state = VESTED`, `remainingAmountPaise >= use`, unexpired in `applyCreditsToPayment`             | `__tests__/referrals/referral-v2-money.test.ts` | `CREDIT_SHORTFALL` re-price       |
-| The liability account equals the vested, unredeemed balance | Detected by the reconciler step `stepReferralCreditLiability`, finding `REFERRAL_CREDIT_LIABILITY_DRIFT` | `__tests__/referrals/referral-v2-money.test.ts` | Correcting journal by an operator |
+| Rule                                                        | Enforcer                                                                                                 | Test                                               | Repair                            |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------- |
+| A credit balance is consistent                              | `referral_credit_balance_consistent` CHECK                                                               | none (database)                                    | None; uncommittable               |
+| A credit is drawn only while spendable                      | CAS on `state = VESTED`, `remainingAmountPaise >= use`, unexpired in `applyCreditsToPayment`             | `__tests__/referrals/referral-v2-money.vt.test.ts` | `CREDIT_SHORTFALL` re-price       |
+| The liability account equals the vested, unredeemed balance | Detected by the reconciler step `stepReferralCreditLiability`, finding `REFERRAL_CREDIT_LIABILITY_DRIFT` | `__tests__/referrals/referral-v2-money.vt.test.ts` | Correcting journal by an operator |
 
 The liability invariant spans the credit table and the journal, which no single Postgres constraint can, so the reconciler is the right enforcer.
 

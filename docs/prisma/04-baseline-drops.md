@@ -66,7 +66,7 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 ## DR-02. The dead tax cluster on `ExpertProfile`
 
-**Status.** Built on `feat/cutover-baseline` (sub-PR A1). `TdsConsultantInput` is `{ panOnFile?: boolean }`; `createOrgPayoutBatch` no longer writes `OrganizationPayout.dtaaRateApplied`, which DR-08 drops. The new schema test is `__tests__/schema/baseline-drops-money-absent.test.ts`.
+**Status.** Built on `feat/cutover-baseline` (sub-PR A1). `TdsConsultantInput` is `{ panOnFile?: boolean }`; `createOrgPayoutBatch` no longer writes `OrganizationPayout.dtaaRateApplied`, which DR-08 drops. The new schema test is `__tests__/schema/baseline-drops-money-absent.vt.test.ts`.
 
 **What.** Table `ConsultantProfile`, 12 columns: `tdsLowerRateCert` (`String?`), `tdsLowerRateCertValidFrom` and `tdsLowerRateCertValidTo` (`DateTime?`), `tdsLowerRateCertRateBps` (`Int?`), `tdsSection` (`String?`), `tdsRateBps` (`Int?`), `providerCountry` (`String`, default `"IN"`), `swiftBic`, `ibanOrAccount` and `rbiPurposeCode` (`String?`), `bankCurrency` (`Currency`, default `INR`; dropped by DR-04) and `panNumber` (`String?`, `@db.VarChar(10)`, **cleartext PAN**). The audit counts 11 for the cluster and `panNumber` separately; the owner's note says 11 "including" it. Both mean the same twelve.
 
