@@ -34,7 +34,9 @@ vi.mock("../../lib/prisma", () => ({
 
 const USER = "user-1";
 
-beforeEach(() => mockFindMany.mockReset().mockResolvedValue([]));
+beforeEach(() => {
+  mockFindMany.mockReset().mockResolvedValue([]);
+});
 
 /** A live seat that is not a collaborator's own old row. */
 const LIVE_SEAT = { ...liveParticipant(USER), ...NOT_COLLABORATOR_ROW };

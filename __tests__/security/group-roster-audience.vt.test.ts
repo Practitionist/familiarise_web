@@ -173,6 +173,9 @@ function seedWebinar(
   );
 }
 
+// Loaded here so that a cold transform is not counted against the first test.
+await import("../../app/api/participants/webinar/[webinarId]/route");
+
 async function readAs(id: string) {
   mockRosterAuth.mockResolvedValue({
     session: {

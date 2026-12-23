@@ -35,15 +35,17 @@ const mockDb = vi.hoisted(() => ({
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
-vi.mock("../../lib/auth-helpers", () => ({
-  __esModule: true,
-  requireApiAuth: () => mockAuth(),
-  isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
-  forbiddenResponse: async (message: string) =>
-    (
-      await vi.importActual<typeof import("next/server")>("next/server")
-    ).NextResponse.json({ error: message }, { status: 403 }),
-}));
+vi.mock("../../lib/auth-helpers", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
+  return {
+    __esModule: true,
+    requireApiAuth: () => mockAuth(),
+    isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
+    forbiddenResponse: (message: string) =>
+      NextResponse.json({ error: message }, { status: 403 }),
+  };
+});
 vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   applyRateLimit: vi.fn(async () => null),
@@ -56,6 +58,9 @@ vi.mock("../../lib/booking/seat-removal-lift", () => ({
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
   refundRemovedAttendeeSeat: vi.fn(),
 }));
+
+// Loaded here so that a cold transform is not counted against the first test.
+await import("@/app/api/participants/webinar/[webinarId]/allow-back/route");
 
 // Required after the mocks above exist, since the route reads the client as it loads.
 const allowBack = async () => {
