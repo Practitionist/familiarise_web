@@ -30,6 +30,10 @@ import {
   postUnappliedInvoiceReceipt,
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  captureInstant,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
 import { getAppUrl } from "@/lib/url";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -276,6 +280,8 @@ export async function applyOrgInvoiceCapture(
     /** The gateway order the capture was taken on; null when the caller holds none. */
     gatewayOrderId: string | null;
     capturedPaise: number;
+    /** What the caller knows of when the gateway took the money; it dates the receipt. */
+    captureTime: CaptureTimeEvidence;
     notesOrganizationId: string | null;
   },
 ): Promise<InvoiceCaptureOutcome> {
@@ -287,6 +293,7 @@ export async function applyOrgInvoiceCapture(
       organizationId: true,
       status: true,
       providerPaymentId: true,
+      createdAt: true,
     },
   });
 
@@ -377,6 +384,12 @@ export async function applyOrgInvoiceCapture(
   }
 
   const paidAt = new Date();
+  const capturedAt = await captureInstant(tx, {
+    evidence: args.captureTime,
+    orderId: gatewayOrderId,
+    gatewayPaymentId,
+    payableSince: invoice.createdAt,
+  });
   await tx.organizationInvoiceReceipt.create({
     data: {
       organizationId: invoice.organizationId,
@@ -384,8 +397,9 @@ export async function applyOrgInvoiceCapture(
       amountPaise: capturedPaise,
       method: "GATEWAY",
       reference: gatewayPaymentId,
-      // A DATE column keeps the UTC day of an instant; store the IST day as UTC midnight.
-      receivedOn: istCalendarDay(paidAt),
+      // The India day the gateway took the money, as UTC midnight for the DATE column;
+      // the settlement day only when the gateway gave no time at all.
+      receivedOn: istCalendarDay(capturedAt ?? paidAt),
     },
   });
   await postLedgerTxn(tx, {
