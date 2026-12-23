@@ -351,7 +351,7 @@ describe("ScheduleCalculationService.calculateRequiredSlots", () => {
     });
 
     it("should default to 1 call/week when sessionsPerWeek missing", () => {
-      const consoleSpy = vi.spyOn(console, "warn").mockImplementation();
+      const consoleSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       // 4 weeks × 1 call × 2 slots = 8
       expect(
         ScheduleCalculationService.calculateRequiredSlots("subscription", {

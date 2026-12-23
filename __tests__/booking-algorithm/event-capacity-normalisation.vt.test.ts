@@ -109,7 +109,7 @@ function given(override: number | null) {
 
 const writtenCapacity = () =>
   mockTx.webinar.update.mock.calls.map(
-    ([args]: [{ data: { maxParticipants?: number | null } }]) =>
+    ([args]: { data: { maxParticipants?: number | null } }[]) =>
       args.data.maxParticipants,
   );
 

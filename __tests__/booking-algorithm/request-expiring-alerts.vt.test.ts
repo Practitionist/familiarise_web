@@ -113,7 +113,7 @@ it("a bell write failure is reported once per run, never per request", async () 
 it("a lease lost while one request's alert stages starts no alert for the next", async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const db = (await import("../../lib/prisma")).default as {
+  const db = (await import("../../lib/prisma")).default as unknown as {
     notificationOutbox: { upsert: Mock };
   };
   db.notificationOutbox.upsert.mockClear();

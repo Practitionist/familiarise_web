@@ -67,7 +67,9 @@ vi.mock("../../utils/scheduling-engine/availability-search", async () => {
   >("../../utils/scheduling-engine/availability-search");
   return {
     ...actual,
-    buildAvailabilityIndex: (rows: unknown) => {
+    buildAvailabilityIndex: (
+      rows: Parameters<typeof actual.buildAvailabilityIndex>[0],
+    ) => {
       mockIndexBuilds += 1;
       if (mockIndexBuilds === 1 && mockSpendMs > 0) {
         vi.setSystemTime(Date.now() + mockSpendMs);

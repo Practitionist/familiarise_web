@@ -273,7 +273,7 @@ describe("a void, and any verdict on a plan, take turns with the booking's doors
   });
 
   it("writes a plan's held verdict under the lock, the plan's advisory lock before any row lock, and settles the cycle only when the write moved the row", async () => {
-    const db = (await import("../../lib/prisma")).default as {
+    const db = (await import("../../lib/prisma")).default as unknown as {
       $executeRaw: Mock;
     };
     const d = await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
@@ -404,7 +404,7 @@ describe("a void, and any verdict on a plan, take turns with the booking's doors
 });
 
 it("a room rotated while its record was settled leaves the session SCHEDULED: the write fences on the call id loaded before the settle", async () => {
-  const db = (await import("../../lib/prisma")).default as {
+  const db = (await import("../../lib/prisma")).default as unknown as {
     meeting: { findUnique: Mock };
     $queryRaw: Mock;
   };

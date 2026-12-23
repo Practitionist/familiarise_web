@@ -204,9 +204,9 @@ it("a notified row hears again only after the cooldown, once per bucket", async 
   const t1 = new Date(t0.getTime() + INTEREST_RENOTIFY_COOLDOWN_MS + 1);
   await stageBackupInterestNotices(tx, window, t1);
   await stageBackupInterestNotices(tx, window, t1);
-  const keys = stageBell.mock.calls.map(
-    (c: [unknown, { dedupeKey: string }]) => c[1].dedupeKey,
-  );
+  const keys = vi
+    .mocked(stageBell)
+    .mock.calls.map((c: [unknown, { dedupeKey: string }]) => c[1].dedupeKey);
   expect(keys).toEqual([
     `window-opened:bi-1:${renoticeBucket(t0)}`,
     `window-opened:bi-1:${renoticeBucket(t1)}`,

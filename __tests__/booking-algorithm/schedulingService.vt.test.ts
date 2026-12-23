@@ -2185,7 +2185,7 @@ describe("updateEventStatus", () => {
       // sessions. Any write that sets SCHEDULED must carry a WHERE a DRAFT row
       // cannot satisfy, so it matched nothing.
       const publishing = model.updateMany.mock.calls.filter(
-        ([args]: [{ data?: { status?: string } }]) =>
+        ([args]: { data?: { status?: string } }[]) =>
           args.data?.status === "SCHEDULED",
       );
       expect(publishing.length).toBeGreaterThan(0);

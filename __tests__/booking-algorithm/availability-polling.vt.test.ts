@@ -212,7 +212,7 @@ describe("rate-limit backoff and jitter (#1697)", () => {
 
   it("waits out a 429's Retry-After and adds the injected jitter to ordinary ticks", async () => {
     const fetch = vi
-      .fn<Promise<{ rateLimitedForMs?: number } | void>, []>()
+      .fn<() => Promise<{ rateLimitedForMs?: number } | void>>()
       .mockResolvedValueOnce({ rateLimitedForMs: 5 * 60_000 })
       .mockResolvedValue(undefined);
     let msSinceLastFetch = 0;

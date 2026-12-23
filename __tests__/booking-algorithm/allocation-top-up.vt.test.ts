@@ -205,7 +205,7 @@ let mockTx: ReturnType<typeof makeNoDeleteTx>;
 /** Start times, in order, of every occurrence this run attached to the wrapper. */
 function createdSlotStarts(): string[] {
   return mockTx.appointment.update.mock.calls.flatMap(
-    ([args]: [{ data: { occurrences: { create: { startsAt: Date }[] } } }]) =>
+    ([args]: { data: { occurrences: { create: { startsAt: Date }[] } } }[]) =>
       args.data.occurrences.create.map((slot) => slot.startsAt.toISOString()),
   );
 }

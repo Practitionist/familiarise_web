@@ -1973,7 +1973,7 @@ describe("Cancel Route Handler - POST", () => {
     const { refundWholeEventPayments } =
       await import("../../lib/payments/operations/event-refunds");
     // The inline refund bite and the seat revocation end with the request, not after it.
-    expect(refundWholeEventPayments.mock.calls[0][4]).toEqual(
+    expect(vi.mocked(refundWholeEventPayments).mock.calls[0][4]).toEqual(
       expect.objectContaining({ until: clock.startedAt + 22_000 }),
     );
     expect((revokeEndedSeatAccess as Mock).mock.calls[0][3]).toBe(
