@@ -48,6 +48,13 @@ const invitation = (
   ...overrides,
 });
 
+// Between the fixtures' expiry dates, so a row's state never depends on the day the suite runs.
+const TODAY = Date.parse("2026-12-23T00:00:00.000Z");
+beforeEach(() => {
+  jest.spyOn(Date, "now").mockReturnValue(TODAY);
+});
+afterEach(() => jest.restoreAllMocks());
+
 beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
