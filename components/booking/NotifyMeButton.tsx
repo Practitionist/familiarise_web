@@ -38,8 +38,12 @@ export function NotifyMeButton({
       labels={{
         join: "Notify me when a seat opens",
         leave: "You're on the list · Leave",
-        signIn: "Sign in to be notified",
+        signIn:
+          kind === "CLASS"
+            ? "Sign in to join this batch's waitlist"
+            : "Sign in to join the waitlist",
       }}
+      eventId={eventId}
       joinToast={{
         title: "We'll tell you the moment a seat opens",
         description:

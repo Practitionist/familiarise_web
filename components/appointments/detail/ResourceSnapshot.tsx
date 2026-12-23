@@ -467,7 +467,10 @@ function RecordingsCard({
       </p>
       {latest && latestPart && (
         <p className="text-muted-foreground">
-          Latest: Session {latest.ordinal}
+          Latest:{" "}
+          {latest.number
+            ? `Session ${latest.number} · ${day(latest.startsAt)}`
+            : day(latest.startsAt)}
           {latest.parts.length > 1 ? ` · ${latest.parts.length} parts` : ""}
           {latest.state === "catch_up" ? " · catch-up" : ""}
           {keptUntilText(latestPart.keptUntil, day)

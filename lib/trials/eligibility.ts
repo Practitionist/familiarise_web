@@ -14,6 +14,9 @@ export const TRIAL_REQUEST_FREEING_STATUSES: TrialStatus[] = [
   "CANCELLED", // cancelled by either party, or lapsed unpaid
 ];
 
+/** The history reason of a trial cancelled because its pay window ended unpaid. */
+export const TRIAL_LAPSED_REASON = "Trial pay-link lapsed without payment";
+
 /** The partial unique index that allows one blocking trial per pair. */
 export const TRIAL_PAIR_BLOCKING_INDEX = "trial_one_blocking_per_pair_key";
 

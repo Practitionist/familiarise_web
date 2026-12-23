@@ -20,6 +20,8 @@ function renderDoor() {
     <MobileAutoSchedule
       eventType="subscription"
       eventId="sub-1"
+      consultantId="cp-1"
+      zone="Asia/Kolkata"
       topUp
       onDone={jest.fn()}
     />,

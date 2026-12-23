@@ -514,6 +514,8 @@ describe("each door behind the wrapper declares whether a second run is safe", (
     ["app/api/incidents/remedies/[remedyId]/rebook/route.ts", true],
     // Once the first release's request is closed, a second run releases the booking again.
     ["app/api/appointments/[appointmentId]/reschedule/route.ts", false],
+    // A second run finds each session already moved and answers the first move.
+    ["app/api/appointments/[appointmentId]/move-sessions/route.ts", true],
     // A second run moves the sessions onto the times they hold and renews the free-leave window.
     ["app/api/appointments/[appointmentId]/retime-series/route.ts", false],
   ];

@@ -95,8 +95,10 @@ jest.mock("@/lib/booking/batch-cards", () => ({
         basePaise: 99950,
         isLateJoin: false,
         remaining: 8,
+        soldOrdinals: [1, 2, 3, 4, 5, 6, 7, 8],
         N: 8,
       },
+      seats: 12,
     },
   ],
 }));

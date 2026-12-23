@@ -138,7 +138,7 @@ A draft holds time and runs nothing. No reminder, outcome, completion, incident 
 
 **Cancelling a draft**: a `DRAFT` webinar or class, including one with sessions already placed, can move to `CANCELLED` through the normal cancel door (`EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`), so the host is never stuck with it. `SCHEDULED` is still reachable from `DRAFT` only by publishing.
 
-**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), or cancels one session and schedules a make-up within 14 days with the single-session picker; the series move and the make-up both hold the two-a-day cap in the class's scheduling zone (`assertClassDailyCap`). A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a cancel counts as a miss toward learners' exit right.
+**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), moves chosen sessions once each (`moveClassSessions`, "Move this session"), or cancels one session and schedules a make-up within 14 days with the single-session picker; all three hold the two-a-day cap in the class's scheduling zone (`assertClassDailyCap`). A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a move of one session records no miss either and lets a learner take back only that session's share; a cancel counts as a miss toward learners' exit right.
 
 ---
 

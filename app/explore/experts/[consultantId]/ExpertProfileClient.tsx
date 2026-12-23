@@ -14,7 +14,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { consultationCheckoutHref } from "@/lib/booking/picked-time";
+import {
+  bookTimeHref,
+  consultationCheckoutHref,
+} from "@/lib/booking/picked-time";
+import { authHref } from "@/lib/navigation/auth-return";
 import { AboutSection } from "./components/AboutSection";
 import { ClassesAndWebinars } from "./components/ClassesAndWebinars";
 import { DigitalProductsSection } from "./components/DigitalProductsSection";
@@ -197,7 +201,11 @@ export function ExpertProfileClient({
       // (plan and time) as the callback, so the purchase resumes untouched.
       if (!session?.user?.id) {
         router.push(
-          `/auth/signin?callbackUrl=${encodeURIComponent(checkoutUrl)}`,
+          authHref(
+            "signin",
+            checkoutUrl,
+            bookTimeHref(consultantDetails.id, activePlan.id, pick),
+          ),
         );
         return;
       }

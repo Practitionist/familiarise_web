@@ -88,6 +88,15 @@ real value.
 | `LOAD_GATE_ORG_ADMIN_EMAILS`                                              | load-gate.yml                                         | Fallback org-admin emails used only when `LOAD_GATE_ORG_ADMIN_TOKEN` is absent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `LOAD_GATE_BUYER_PASSWORD`                                                | load-gate.yml                                         | Password for the fallback email sign-ins above (the seed users' password). Without it the fallback path cannot authenticate.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
+### Environment secrets for Novu Sync
+
+These are set on GitHub environments, never on the repository. [How the Novu templates reach Novu](../../notifications/07-template-sync.md) has the setup steps.
+
+| Secret                 | Environments       | What breaks without it                 |
+| ---------------------- | ------------------ | -------------------------------------- |
+| `NOVU_DEVELOPMENT_KEY` | `novu-development` | `novu-sync` fails on every `dev` run.  |
+| `NOVU_PRODUCTION_KEY`  | `novu-production`  | `novu-sync` fails on every `prod` run. |
+
 ### Missing — money-critical
 
 These rows were written when the cron fleet read GitHub secrets. Since every registry job

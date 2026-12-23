@@ -42,6 +42,8 @@ export interface BatchCard {
   endsAt: Date | null;
   /** "Starts Mon 28 Sep · Mondays". */
   label: string;
+  /** The batch's own limit, or the plan's when it sets none. */
+  seats: number;
   seatsLeft: number;
   isFull: boolean;
   enrolment: ClassEnrolment;
@@ -53,6 +55,16 @@ export interface BatchCard {
 
 const SELLABLE = new Set(["SCHEDULED"]);
 const GONE = new Set(["CANCELLED", "RESCHEDULED"]);
+
+/** "30 max", or "1 to 30 by batch" when the batches' own limits differ. */
+export function batchSeatsLabel(
+  cards: readonly Pick<BatchCard, "seats">[],
+  planSeats: number,
+): string {
+  const limits = cards.length > 0 ? cards.map((c) => c.seats) : [planSeats];
+  const [least, most] = [Math.min(...limits), Math.max(...limits)];
+  return least === most ? `${most} max` : `${least} to ${most} by batch`;
+}
 
 /** "Mondays", "Mondays and Thursdays", or "Varies" when the days drift. */
 function weekdayPattern(starts: Date[], perWeek: number, tz: string) {
@@ -78,7 +90,7 @@ function seatsFor(cls: BatchCardClass, plan: BatchCardPlan) {
     plan,
     taken: cls.appointment?._count?.participants ?? 0,
   });
-  return { seatsLeft: cap.remaining, isFull: cap.isFull };
+  return { seats: cap.max, seatsLeft: cap.remaining, isFull: cap.isFull };
 }
 
 function phaseOf(

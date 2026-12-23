@@ -128,3 +128,16 @@
 **Expect:** motion reduced or removed; nothing that matters depends on animation.
 
 **Probe further:** toasts slide in from the top on mobile and from the bottom on desktop (Radix classes): under reduced motion, still sliding? Record.
+
+## UX-101 — An appointment row by keyboard
+
+**Steps:** as H2 and as B1, open the appointments list with at least one row that can be joined. Keyboard only:
+
+1. Tab through one row. Note each stop and its name in the tree.
+2. Press Enter on the title. Escape. Press Space on the title. Escape.
+3. Tab to the row menu, open it with Enter, move with the arrows, Escape.
+4. With the mouse, click an empty part of the row, then Join, then the row menu.
+
+**Expect:** the stops are the title, the row's action when it has one ("Join <title>"), and "More actions for <title>". No button sits inside another button in the tree. The title opens the quick view and focus returns to it on close. A click on an empty part of the row opens the quick view; a click on Join or the menu does only that. Actions that end the booking are last in the menu.
+
+**Probe further:** is the focus ring on the title visible on a phone-width row? Two rows with the same accessible name for different bookings are **A11Y** (P3).

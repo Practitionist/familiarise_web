@@ -55,7 +55,10 @@ export const SESSION_HOSTS_SELECT = {
 type KindHostsRow = Prisma.AppointmentGetPayload<{
   select: typeof KIND_HOSTS_SELECT;
 }>;
-export type SessionHostsRow = KindHostsRow & { extraOf?: KindHostsRow | null };
+/** An extra's parent is only ever a class or a mentorship, so a reader may leave the other kinds out. */
+export type SessionHostsRow = KindHostsRow & {
+  extraOf?: Partial<KindHostsRow> | null;
+};
 
 type CollaboratorPeriod = NonNullable<
   SessionHostsRow["class"]
@@ -65,7 +68,9 @@ function hostSide(
   appointment: SessionHostsRow,
   counts: (period: CollaboratorPeriod) => boolean,
 ): string[] {
-  const row = governingBooking<KindHostsRow, SessionHostsRow>(appointment);
+  const row = governingBooking<Partial<KindHostsRow>, SessionHostsRow>(
+    appointment,
+  );
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan ?? null;
   return [
     ...new Set(

@@ -410,7 +410,7 @@ export async function readConsulteeEvents(
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
-                select: { status: true, updatedAt: true },
+                select: { status: true, updatedAt: true, sessionsSold: true },
               },
             },
           },

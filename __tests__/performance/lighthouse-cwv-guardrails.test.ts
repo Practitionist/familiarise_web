@@ -81,11 +81,11 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
     expect(readRepoFile("lib/explore/programs.ts")).not.toContain("picsum");
   });
 
-  it("caps TestimonialsSection marquee duplication to 2x per row instead of 9x", () => {
-    const src = readRepoFile("components/home/TestimonialsSection.tsx");
-    expect(src).toContain("[...reviews, ...reviews]");
-    expect(src).not.toContain(
-      "[...displayReviews, ...displayReviews, ...displayReviews]",
+  it("caps the homepage marquees to two copies of a row instead of nine", () => {
+    const marquee = readRepoFile("components/home/Marquee.tsx");
+    expect(marquee.match(/^\s*\{children\}$/gm)).toHaveLength(2);
+    expect(readRepoFile("components/home/TestimonialsSection.tsx")).toContain(
+      "items: cards(reviews)",
     );
   });
 

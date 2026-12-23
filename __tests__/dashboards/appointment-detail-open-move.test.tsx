@@ -34,8 +34,8 @@ jest.mock("next/navigation", () => ({
 }));
 let mockDetail: unknown;
 jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({
-    data: mockDetail,
+  useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
+    data: queryKey[0] === "appointment-detail" ? mockDetail : [],
     isLoading: false,
     error: null,
     refetch: jest.fn(),
