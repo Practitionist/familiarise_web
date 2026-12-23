@@ -347,11 +347,19 @@ describe("getBookingTimeline", () => {
         id: "h-ops",
         reason: "ops:session.set-outcome:HELD",
       },
+      {
+        ...historyRows()[1],
+        id: "h-moved",
+        reason: "Host moved this session from 2026-12-23T12:30:00.000Z",
+      },
     ]);
     const { entries } = (await getBookingTimeline("appt-1", PRIVILEGED))!;
     const reasons = Object.fromEntries(entries.map((e) => [e.id, e.reason]));
     expect(reasons["h-sweep"]).toBe("Outcome sweep: Nobody joined");
     expect(reasons["h-ops"]).toBe("Set by ops: Held");
+    expect(reasons["h-moved"]).toBe(
+      "Host moved this session from 23 Dec 2026, 12:30 PM UTC",
+    );
   });
 
   it("flags truncation when the merge overflows the limit", async () => {

@@ -25,12 +25,20 @@ export interface AppointmentRescheduledEmailProps {
   leaveByText?: string;
   /** MOVED: the recipient already holds another session at the new time. */
   clash?: boolean;
+  /** MOVED: only the listed class sessions moved; the others keep their times. */
+  onlySessions?: boolean;
+  /** MOVED: a moved session's own share may be taken back until it starts. */
+  shareBack?: boolean;
   /** A series move: the listed sessions (at most ten, recipient's zone) and how many more moved. */
   moves?: { fromText: string; toText: string }[];
   moreMoves?: number;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
+
+const OTHERS_STAY = "The other sessions keep their times.";
+const SHARE_BACK =
+  "Can't make it? Keep your seat and take that session's share back until it starts";
 
 // #1653 — PROPOSED is the time-boxed P0; the other five share one short
 // informational body, mirroring the in-app branching in lib/novu/templates/b2c.ts.
@@ -40,8 +48,12 @@ function informationalBody(props: AppointmentRescheduledEmailProps): string {
   switch (outcome) {
     case "MOVED":
       return [
-        `Your ${appointmentType} moved from ${oldStartsAtText ?? "its earlier time"} to ${newStartsAtText ?? "a new time"}.`,
+        `${props.onlySessions ? "One session of your" : "Your"} ${appointmentType} moved from ${oldStartsAtText ?? "its earlier time"} to ${newStartsAtText ?? "a new time"}.`,
+        props.onlySessions ? OTHERS_STAY : "",
         props.clash ? "You already have a session then." : "",
+        props.shareBack
+          ? `${SHARE_BACK}${newStartsAtText ? ` on ${newStartsAtText}` : ""}.`
+          : "",
         props.leaveByText
           ? `Keep your seat — nothing to do. Can't make it? Leave with a full refund until ${props.leaveByText}.`
           : "",
@@ -83,7 +95,10 @@ export default function AppointmentRescheduledEmail(
     dashboardUrl,
     unsubscribeUrl,
   } = props;
-  const title = TITLES[outcome](appointmentType);
+  const title =
+    outcome === "MOVED" && props.onlySessions
+      ? `A session of your ${appointmentType} has moved`
+      : TITLES[outcome](appointmentType);
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>
@@ -123,7 +138,9 @@ export default function AppointmentRescheduledEmail(
           ) : null}
           <Text style={paragraph}>
             {[
+              props.onlySessions ? OTHERS_STAY : "",
               props.clash ? "You already have a session at a new time." : "",
+              props.shareBack ? `${SHARE_BACK}.` : "",
               props.leaveByText
                 ? `Keep your seat — nothing to do. Can't make it? Leave with a full refund until ${props.leaveByText}.`
                 : "",

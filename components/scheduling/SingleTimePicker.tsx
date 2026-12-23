@@ -74,6 +74,10 @@ export interface SingleTimePickerProps {
   latestStart?: Date;
   /** Days on which the event being placed takes no more sessions; their times are not offered. */
   fullDays?: FullDays;
+  /** The writer refuses a time outside the host's published hours, so none is offered. */
+  ownHoursOnly?: boolean;
+  /** Times the moving event's other sessions keep. */
+  staying?: readonly { startMs: number; endMs: number }[];
   /** The viewer as a consultee, so their own busy times read taken. */
   consulteeUserId?: string;
   /** The event being placed or moved: a move frees its own sessions. */
@@ -219,6 +223,8 @@ export function SingleTimePicker({
   allowedEnd,
   latestStart,
   fullDays,
+  ownHoursOnly,
+  staying,
   consulteeUserId,
   event,
   heldStarts,
@@ -351,6 +357,8 @@ export function SingleTimePicker({
       allowedEndMs,
       latestStartMs,
       fullDays,
+      ownHoursOnly,
+      staying,
     }),
     [
       audience,
@@ -364,6 +372,8 @@ export function SingleTimePicker({
       allowedEndMs,
       latestStartMs,
       fullDays,
+      ownHoursOnly,
+      staying,
     ],
   );
   const monthDays = useMemo(() => daysOfMonth(month), [month]);
@@ -611,7 +621,7 @@ export function SingleTimePicker({
             ? ""
             : `${freeCount} free ${freeCount === 1 ? "time" : "times"} on ${dayHeading}`}
         </p>
-        {audience === "host" && (
+        {audience === "host" && !ownHoursOnly && (
           <label
             className={cn(
               "mb-4 flex min-h-10 items-center justify-between gap-4 text-sm",

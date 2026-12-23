@@ -13,9 +13,14 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("@tanstack/react-query", () => ({
+  // The page's own read by its key; the review form's; no session was moved.
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
     data:
-      queryKey[0] === "reviewable-session" ? currentReviewable : currentDetail,
+      queryKey[0] === "appointment-detail"
+        ? currentDetail
+        : queryKey[0] === "reviewable-session"
+          ? currentReviewable
+          : [],
     isLoading: false,
     isError: false,
     error: null,

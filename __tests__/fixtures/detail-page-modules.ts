@@ -23,10 +23,10 @@ export function detailPrismaModule(): object {
   return { __esModule: true, default: { appointment: { findUnique } } };
 }
 
-/** `@tanstack/react-query`: the page's query already answered, no mutation running. */
+/** `@tanstack/react-query`: the page's query already answered, every other read empty, no mutation running. */
 export function detailQueryModule(): object {
-  const answered = () => ({
-    data: detailWorld.detail,
+  const answered = ({ queryKey }: { queryKey: readonly unknown[] }) => ({
+    data: queryKey[0] === "appointment-detail" ? detailWorld.detail : [],
     isLoading: false,
     error: null,
     refetch: jest.fn(),
