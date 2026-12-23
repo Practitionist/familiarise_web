@@ -10,10 +10,10 @@
  *   npm run novu:sync -- --env production   apply to Production
  *   … --retire <id,id>                  the ids this run may delete
  *
- * One workflow per FAMILY (lib/novu/templates/families.ts), under the plan's
- * 20-workflow cap. A live workflow whose id is an event id or a retired family
- * id is retired; nothing is deleted unless `--retire` names it, and a named
- * family is deleted and created again. CI runs it
+ * One workflow per FAMILY (lib/novu/templates/families.ts). A live workflow
+ * whose id is an event id or a retired family id is retired; nothing is deleted
+ * unless `--retire` names it, a named family is deleted and created again, and a
+ * run that creates deletes only after Novu has accepted a create. CI runs it
  * (`.github/workflows/novu-sync.yml`): a push to `dev` writes Development, a
  * push to `prod` writes Production once a reviewer approves. Run by hand,
  * `--env production` is a production operation, so read `--dry-run` first.
@@ -27,6 +27,7 @@ import {
   resolveNovuSecretKey,
   type NovuEnvironment,
 } from "../../lib/novu/secret-key";
+import { z } from "zod";
 import type {
   CreateWorkflowDto,
   InAppStepUpsertDto,
@@ -50,8 +51,17 @@ export type Plan =
   | { action: "retire"; id: string; reason: string }
   | { action: "foreign"; id: string };
 
-/** The plan's ceiling on live workflows per environment (Free and Pro). */
-const WORKFLOW_CAP = 20;
+/** A throwaway workflow: the API cannot read the plan's limit, so a create is the proof. */
+const PROBE_ID = "sync-plan-probe";
+
+/** What Novu's 402 carries when the plan refuses another workflow. */
+const planLimitSchema = z.object({
+  currentCount: z.number(),
+  limit: z.number(),
+});
+
+/** A stop whose message is all the reader needs. */
+class RunStop extends Error {}
 
 const args = process.argv.slice(2);
 const DRY_RUN = args.includes("--dry-run");
@@ -197,7 +207,7 @@ export async function planSync(
   return plans;
 }
 
-/** `gone` means a delete found nothing, so it freed no slot. */
+/** `gone` means a delete found nothing, so this run deleted nothing. */
 export async function apply(
   novu: Pick<Novu, "workflows">,
   p: Plan,
@@ -279,42 +289,107 @@ export function planNotes(
   });
 }
 
+function planCounts(body: string): string {
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    json = undefined;
+  }
+  const counts = planLimitSchema.safeParse(json);
+  return counts.success
+    ? `the plan allows ${counts.data.limit} workflows, ${counts.data.currentCount} are live`
+    : "the plan allows no more workflows";
+}
+
+/** A failed create as the stop to report; `missing` is the id deleted just before it. */
+function createFailure(
+  err: unknown,
+  deleted: string[],
+  missing?: string,
+): unknown {
+  if (err instanceof NovuError && err.statusCode === 402) {
+    let outcome = deleted.length
+      ? `deleted in this run: ${deleted.join(", ")}`
+      : "nothing was deleted";
+    if (missing) outcome = `${missing} is deleted and not created again`;
+    return new RunStop(
+      `Stopped: ${planCounts(err.body)}, ${outcome}. Check Billing in Novu (Settings, Billing).`,
+    );
+  }
+  if (!missing) return err;
+  const reason = err instanceof Error ? err.message : String(err);
+  return new Error(
+    `${missing} was deleted and its create failed, so it is missing from Novu: ${reason}`,
+    { cause: err },
+  );
+}
+
+/** Create and delete the throwaway, so that a plan with no room refuses before any delete. */
+async function proveCreate(novu: Novu): Promise<void> {
+  const probe: Plan = { action: "retire", id: PROBE_ID, reason: "throwaway" };
+  // One left by a run that died would answer "already exists".
+  await apply(novu, probe);
+  process.stdout.write(`proving a create with ${PROBE_ID} … `);
+  try {
+    await novu.workflows.create({
+      ...toFamilyDto(FAMILIES[0]!),
+      workflowId: PROBE_ID,
+      name: PROBE_ID,
+      active: false,
+    });
+  } catch (err) {
+    throw createFailure(err, []);
+  }
+  await apply(novu, probe);
+  console.log("done");
+}
+
 /**
- * Apply a plan. On a full environment one retirement at a time precedes a create, and never one
- * that is created again: that delete runs only straight before its own create.
+ * Apply a plan: a new id (or the probe) is created before anything is deleted,
+ * and a workflow that is created again is deleted only straight before its create.
  */
 export async function writePlan(novu: Novu, items: PlanItem[]): Promise<void> {
-  const pending = items.filter(
-    ({ p }) => p.action !== "unchanged" && p.action !== "foreign",
-  );
-  const writes = pending.filter(({ p }) => p.action !== "retire");
-  const created = new Set(
-    writes.filter(({ p }) => p.action === "create").map(({ p }) => p.id),
-  );
-  const retirements = pending.filter(({ p }) => p.action === "retire");
+  const of = (action: Plan["action"]) =>
+    items.filter(({ p }) => p.action === action);
+  const creates = of("create");
+  const retirements = of("retire");
+  const createdIds = new Set(creates.map(({ p }) => p.id));
   const replaced = new Map(
-    retirements.filter(({ p }) => created.has(p.id)).map((r) => [r.p.id, r]),
+    retirements.filter(({ p }) => createdIds.has(p.id)).map((r) => [r.p.id, r]),
   );
-  const dropped = retirements.filter(({ p }) => !created.has(p.id));
-  let live = (await novu.workflows.list({ limit: 100 })).result.totalCount;
+  const [first, ...rest] = creates.filter(({ p }) => !replaced.has(p.id));
+  const deleted: string[] = [];
+
   const run = async (item: PlanItem) => {
     process.stdout.write(`applying ${item.p.action} ${item.p.id} … `);
     const outcome = await apply(novu, item.p, item.want);
     console.log("done");
-    if (item.p.action === "create") live += 1;
-    if (item.p.action === "retire" && outcome !== "gone") live -= 1;
-  };
-  for (const w of writes) {
-    if (w.p.action === "create") {
-      const before = replaced.get(w.p.id);
-      if (before) await run(before);
-      while (live >= WORKFLOW_CAP && dropped.length > 0) {
-        await run(dropped.shift()!);
-      }
+    if (item.p.action === "retire" && outcome !== "gone") {
+      deleted.push(item.p.id);
     }
-    await run(w);
+  };
+  const create = async (item: PlanItem, missing?: string) => {
+    try {
+      await run(item);
+    } catch (err) {
+      throw createFailure(err, deleted, missing);
+    }
+  };
+
+  if (first) await create(first);
+  else if (replaced.size > 0) await proveCreate(novu);
+  for (const r of retirements) {
+    if (!replaced.has(r.p.id)) await run(r);
   }
-  for (const r of dropped) await run(r);
+  for (const c of rest) await create(c);
+  for (const u of of("update")) await run(u);
+  for (const c of creates) {
+    const before = replaced.get(c.p.id);
+    if (!before) continue;
+    await run(before);
+    await create(c, c.p.id);
+  }
 }
 
 /** The value after `name`, or undefined when the option is absent. */
@@ -391,7 +466,8 @@ async function main() {
 
 if (require.main === module) {
   main().catch((err) => {
-    console.error(err);
+    // A new line, because a write may have left its progress line open.
+    console.error(err instanceof RunStop ? `\n${err.message}` : err);
     process.exit(1);
   });
 }
