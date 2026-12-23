@@ -5,8 +5,9 @@
  *  - a cancel never drives (or leaves undurable) a refund another door owns;
  *  - an unpaid checkout's discount use comes back only on the expiry CAS win.
  */
-import "./harness-cancel-route";
-import { sessionUser } from "./harness-session";
+import { describe, expect, it, type Mock } from "vitest";
+import "./harness-cancel-route.vt";
+import { sessionUser } from "./harness-session.vt";
 import { shownCancelBody } from "./harness-cancel-quote";
 import prisma from "../../../lib/prisma";
 import { NextRequest } from "next/server";
@@ -25,9 +26,10 @@ import { settleCancelledSessionForOne } from "../../../scripts/appointments/sett
 
 // The capture's chat channels are a fire-and-forget step this suite does not judge; left real, it logs after the suite ends.
 
-const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 async function seedPaid(
   window: { startsAt: Date; endsAt: Date },
