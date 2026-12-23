@@ -76,7 +76,8 @@ export function ClassSeriesRetimeButton({
               Pick a new weekly pattern. Every session at least 24 hours away
               moves to it; anything sooner keeps its time. Learners are told,
               keep their seats, and anyone who can&apos;t make the new times can
-              leave with a full refund.
+              leave with a full refund. To move only some, use Move this session
+              beside one of them and add the others there.
             </DialogDescription>
           </DialogHeader>
           {movable.isPending && (

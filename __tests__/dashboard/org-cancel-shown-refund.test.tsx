@@ -6,6 +6,9 @@ const mockPost = jest.fn();
 jest.mock("../../lib/auth/identity-header", () => ({
   fetchWithIdentity: (...a: unknown[]) => mockPost(...a),
 }));
+jest.mock("../../lib/auth-client", () => ({
+  useSession: () => ({ data: null }),
+}));
 jest.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));

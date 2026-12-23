@@ -40,9 +40,11 @@ import {
   shownQuoteBody,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
+import type { OrgEventMove } from "@/lib/appointments/org-event-move";
 import type { OrgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { trialCancelRequest } from "@/schemas/trials";
 import { OperatorOpsHint } from "@/components/appointments/OperatorOpsHint";
+import { OrgEventMoveSection } from "./OrgEventMoveSection";
 import { AllocateOrgBookingDialog } from "../AllocateOrgBookingDialog";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
@@ -74,6 +76,8 @@ export interface OrgActorDetailProps {
   canCancel: boolean;
   /** What "Reschedule" would release; null when this member may not ask. */
   reschedule: OrgRescheduleTarget | null;
+  /** A sold webinar or class on this organisation's plan, when this member may move it. */
+  eventMove?: OrgEventMove | null;
   canAllocate?: boolean;
   isSubscription: boolean;
   /** A trial is quoted and cancelled at its own door, keyed by this id. */
@@ -206,6 +210,7 @@ export function OrgActorDetail({
   meta,
   canCancel,
   reschedule: rescheduleTarget,
+  eventMove = null,
   canAllocate = false,
   isSubscription,
   trialId = null,
@@ -217,7 +222,8 @@ export function OrgActorDetail({
   const [rescheduleKeyFor] = useState(createSubmissionKeys);
   const showAllocate = Boolean(canAllocate);
   const canReschedule = rescheduleTarget !== null;
-  const acting = ((canCancel || canReschedule) && !opsHref) || showAllocate;
+  const acting =
+    ((canCancel || canReschedule || eventMove) && !opsHref) || showAllocate;
   const fullStatus = orgActorStatus(meta);
   const status = fullStatus ? bookingStatusBadge(fullStatus) : null;
 
@@ -372,6 +378,15 @@ export function OrgActorDetail({
             ]}
           />
         </Section>
+
+        {eventMove && !opsHref && meta.expertProfileId && (
+          <OrgEventMoveSection
+            move={eventMove}
+            appointmentId={appointmentId}
+            expertProfileId={meta.expertProfileId}
+            title={meta.title}
+          />
+        )}
 
         {acting && (
           <div className="flex flex-wrap gap-2">
