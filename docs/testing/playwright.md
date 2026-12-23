@@ -22,7 +22,7 @@ The browser may only reach `localhost`; any other request is aborted (`tests/e2e
 | Spec                                        | What the person does                                               | What is read in Postgres                                            |
 | ------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------- |
 | `sign-in.spec.ts`                           | Types a wrong password, then the right one.                        | No session after the first, one after the second.                   |
-| `book-a-session.spec.ts`                    | Explores, opens an expert, picks a time, signs in, sees the total. | No consultation of that plan and no paid payment exists yet.        |
+| `book-a-session.spec.ts`                    | Explores, opens an expert, picks a time, signs in, sees the total. | No consultation of that plan and no new payment exists yet.         |
 | `cancel-a-free-booking.spec.ts`             | Books a free session, cancels it, then the expert looks.           | `CANCELLED` by the learner, no refund. Both dashboards list it so.  |
 | `reschedule-a-booking.spec.ts`              | Books a free session and moves it to another time.                 | The new time, confirmed, and an `AUTO_ACCEPTED` reschedule request. |
 | `change-weekly-hours.spec.ts`               | An expert changes their weekly hours, then a learner looks.        | The one weekly window that is left.                                 |
