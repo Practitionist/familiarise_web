@@ -395,8 +395,7 @@ async function resolveSessionCallProfile(
     } = authorized;
     if (!anchor.appointmentId || isDeadOccurrence(anchor)) return null;
 
-    const isGroupEvent =
-      appointment.webinar !== null || appointment.class !== null;
+    const isGroupEvent = !!(appointment.webinar ?? appointment.class);
     const profileToUser = new Map<string, string>();
     const userToName = new Map<string, string>();
     collectAppointmentProfiles(appointment, profileToUser, userToName);
