@@ -5,7 +5,7 @@
  * brake read before the request. All are pinned on real Postgres in the database tier.
  */
 import { vi } from "vitest";
-export async function payoutLocksOpen(): object {
+export async function payoutLocksOpen(): Promise<object> {
   const actual = await vi.importActual<
     typeof import("../../lib/payments/payouts/payout-controls")
   >("../../lib/payments/payouts/payout-controls");
@@ -14,7 +14,9 @@ export async function payoutLocksOpen(): object {
     ...actual,
     markExpertSendStarting: start,
     markOrgSendStarting: start,
-    readPayoutControlsForMint: (tx: unknown) => actual.readPayoutControls(tx),
+    readPayoutControlsForMint: (
+      tx: Parameters<typeof actual.readPayoutControls>[0],
+    ) => actual.readPayoutControls(tx),
     lockExpertRowForShare: async () => undefined,
     databaseNow: async () => new Date(),
     lastBrakeCheck: () => async () => undefined,

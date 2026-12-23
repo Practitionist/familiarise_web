@@ -47,16 +47,18 @@ interface SystemErrorPayload {
 }
 
 const recordSystemError = vi.hoisted(() =>
-  vi.fn<Promise<void>, [SystemErrorPayload]>().mockResolvedValue(undefined),
+  vi
+    .fn<(...args: [SystemErrorPayload]) => Promise<void>>()
+    .mockResolvedValue(undefined),
 );
 const applyReversal = vi.hoisted(() =>
   vi
-    .fn<Promise<unknown>, [unknown, unknown]>()
+    .fn<(...args: [unknown, unknown]) => Promise<unknown>>()
     .mockResolvedValue({ kind: "CONSULTANT_CLAWBACK", clawbackPosted: true }),
 );
 const recordTdsReversal = vi.hoisted(() =>
   vi
-    .fn<Promise<{ reversedPaise: number } | null>, [unknown]>()
+    .fn<(...args: [unknown]) => Promise<{ reversedPaise: number } | null>>()
     .mockResolvedValue(null),
 );
 

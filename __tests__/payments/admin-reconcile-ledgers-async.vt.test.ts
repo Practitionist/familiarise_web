@@ -52,7 +52,7 @@ const runReconcileLedgers = vi.hoisted(() =>
       id: "rep_1",
       isBalanced: true,
       summary: { status: "COMPLETED" },
-      findings: [],
+      findings: [] as Finding[],
     };
   }),
 );

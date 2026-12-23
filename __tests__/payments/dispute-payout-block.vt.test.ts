@@ -201,7 +201,11 @@ describe("consultant rail — TDS_ENGINE defaults to 194O", () => {
     // 194-O taxes the full amount — at the 5 % no-PAN rate here, since the
     // fixture has no ConsultantTaxInfo on file.
     // #1846 — the TDS outcome is staged by CAS before the gateway call.
-    const processingWrite = mocks.expertPayout.updateMany.mock.calls.find(
+    const processingWrite = (
+      mocks.expertPayout.updateMany.mock.calls as [
+        { data: { tdsAmountPaise?: number } },
+      ][]
+    ).find(
       ([arg]: [{ data: { tdsAmountPaise?: number } }]) =>
         arg.data.tdsAmountPaise !== undefined && arg.data.tdsAmountPaise > 0,
     );

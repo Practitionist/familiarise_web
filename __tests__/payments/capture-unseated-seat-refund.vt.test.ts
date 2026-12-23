@@ -129,7 +129,7 @@ const txStub = await vi.hoisted(async () => ({
   },
   expertProfile: {
     findUnique: vi
-      .fn<Promise<{ id: string } | null>, []>()
+      .fn<() => Promise<{ id: string } | null>>()
       .mockResolvedValue(null),
   },
   appointmentParticipant: {
@@ -656,13 +656,13 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
     confirmExistingAppointment(txStub as never, APPOINTMENT, BUYER);
 
   // The re-read after the release finds the seat this capture just cancelled.
-  beforeEach(() =>
+  beforeEach(() => {
     participantFindFirst.mockResolvedValue({
       id: "part-1",
       status: "CANCELLED",
       paymentId: "pay-1",
-    }),
-  );
+    });
+  });
 
   it("a webinar whose session has ended releases the HELD seat and refunds in full", async () => {
     occurrenceFindMany.mockResolvedValue([session(-3)]);

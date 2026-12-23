@@ -19,15 +19,17 @@ vi.mock("@/lib/payments/payouts/clawback-notifications", async () => {
     typeof import("@/lib/payments/payouts/clawback-notifications")
   >("@/lib/payments/payouts/clawback-notifications");
   return {
-    stageClawbackNotice: (...args: unknown[]) => {
+    stageClawbackNotice: (
+      ...args: Parameters<typeof actual.stageClawbackNotice>
+    ) => {
       mockStage(...args);
       return actual.stageClawbackNotice(...args);
     },
     // Records the RAISED call it makes, so assertions see one staging shape.
     stageRaisedClawback: (
-      db: unknown,
-      posted: { created: boolean; transactionId: string },
-      input: Record<string, unknown>,
+      db: Parameters<typeof actual.stageRaisedClawback>[0],
+      posted: Parameters<typeof actual.stageRaisedClawback>[1],
+      input: Parameters<typeof actual.stageRaisedClawback>[2],
     ) => {
       if (posted.created) {
         mockStage(db, {

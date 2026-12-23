@@ -86,7 +86,9 @@ async function openAndDismiss(
   return { dismissToast, fetchMock };
 }
 
-beforeEach(() => mockToast.mockReset());
+beforeEach(() => {
+  mockToast.mockReset();
+});
 
 it("offers to cancel a fresh checkout and releases its own payment's hold", async () => {
   const { dismissToast, fetchMock } = await openAndDismiss({

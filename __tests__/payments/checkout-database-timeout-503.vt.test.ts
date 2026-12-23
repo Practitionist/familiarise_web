@@ -373,7 +373,7 @@ describe("the checkout client on the 503", () => {
       status: 200,
     });
     const attempt = vi
-      .fn<Promise<Response>, []>()
+      .fn<() => Promise<Response>>()
       .mockImplementationOnce(() => POST(webinarCheckout()))
       .mockResolvedValueOnce(succeeded);
     const notify = vi.fn();

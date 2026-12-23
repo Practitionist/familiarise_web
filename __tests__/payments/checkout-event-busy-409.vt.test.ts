@@ -4,7 +4,7 @@
 
 // Event-lock contention leaves POST /api/checkout as a 409 with retryAfter, through the real checkout core.
 
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/payments/checkout/pricing", () => ({
   calculateAmountAndValidate: vi.fn(async function () {
@@ -63,7 +63,9 @@ it("answers event-lock contention 409 EVENT_CHECKOUT_BUSY with retryAfter", asyn
 it("answers a same-key double submit with the first attempt's replay, not busy", async () => {
   const { NextResponse } = await import("next/server");
   const { replayByIdempotencyKey } =
-    await import("../../lib/payments/operations/checkout-replay");
+    (await import("../../lib/payments/operations/checkout-replay")) as unknown as {
+      replayByIdempotencyKey: Mock;
+    };
   replayByIdempotencyKey
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce(NextResponse.json({ success: true, reused: true }));

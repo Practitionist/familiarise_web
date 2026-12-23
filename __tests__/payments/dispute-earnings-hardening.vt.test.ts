@@ -35,13 +35,15 @@ interface SystemErrorPayload {
 }
 
 const recordSystemError = vi.hoisted(() =>
-  vi.fn<Promise<void>, [SystemErrorPayload]>().mockResolvedValue(undefined),
+  vi
+    .fn<(...args: [SystemErrorPayload]) => Promise<void>>()
+    .mockResolvedValue(undefined),
 );
 const razorpayPaymentsFetch = vi.hoisted(() =>
   vi.fn<(...args: [chargeId: string]) => Promise<{ order_id: string }>>(),
 );
 const applyReversal = vi.hoisted(() =>
-  vi.fn<Promise<unknown>, [unknown]>().mockResolvedValue({}),
+  vi.fn<(...args: [unknown]) => Promise<unknown>>().mockResolvedValue({}),
 );
 const recordTdsReversal = vi.hoisted(() =>
   vi.fn<
@@ -59,7 +61,7 @@ const recordTdsReversal = vi.hoisted(() =>
 
 vi.mock("../../lib/enterprise/system-events", () => {
   const recordSystemEvent = vi
-    .fn<Promise<void>, []>()
+    .fn<() => Promise<void>>()
     .mockResolvedValue(undefined);
   return {
     __esModule: true,

@@ -171,7 +171,7 @@ describe("#1819 — late join", () => {
   const buy = (tx: Tx, quoted: number | null = null, sessions = LAST_FOUR) =>
     handleClassCheckout(tx, shown(...sessions), "buyer-1", false, quoted);
   const stamped = (tx: Tx) =>
-    (tx.appointmentParticipant.updateMany as Mock).mock.calls.at(-1)[0].data;
+    (tx.appointmentParticipant.updateMany as Mock).mock.calls.at(-1)![0].data;
 
   it("prices an on-time join in full and stamps every session", async () => {
     const tx = txWith(eight(0), { pricePaise: 99_999, totalSessions: 8 });
