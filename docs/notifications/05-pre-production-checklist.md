@@ -235,19 +235,19 @@ Rotate `RESEND_API_KEY` across all four locations in lockstep so no environment 
 
 - **Resend Free → Pro (\$20/mo)**: On the owner's purchase triggers (kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend)): typically daily volume approaching the Free cap of 100 emails a day, a newsletter broadcast larger than the Free plan allows, or a need for native Resend open/click analytics.
 - **Novu Pro → Team**: When the ops digest's "Novu runs" line stands at 80 percent month after month and the overage costs more than the step up, or when more workflows or a longer activity history are required (numbers in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); the purchase trigger is kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend).
-- **Kit / Directus CMS**: Remain deferred post-launch (`lib/newsletter/convertkit.ts`; the Directus webhook route was deleted) until automated drip sequences or managed CMS publishing are prioritized.
+- **Kit**: Remains deferred post-launch until automated drip sequences are needed. There is no CMS: the blog is files in this repository.
 
 ---
 
 ## Cost Projection Timeline
 
-| Phase                               | Resend  | Novu | Kit  | Directus | Total, Novu apart |
-| ----------------------------------- | ------- | ---- | ---- | -------- | ----------------- |
-| **Launch (Month 1)**                | \$0     | Pro  | \$0  | \$0      | **\$0/mo**        |
-| **Early Growth (Month 2–3)**        | \$20    | Pro  | \$0  | \$0      | **\$20/mo**       |
-| **Active Users (Month 3–6)**        | \$20    | Pro  | \$0  | \$0      | **\$20/mo**       |
-| **Content + Newsletter (Month 6+)** | \$20    | Pro  | \$0  | \$25     | **\$45/mo**       |
-| **Full Scale (Month 12+)**          | \$20–90 | Pro  | \$39 | \$25     | **\$84–154/mo**   |
+| Phase                               | Resend  | Novu | Kit  | Total, Novu apart |
+| ----------------------------------- | ------- | ---- | ---- | ----------------- |
+| **Launch (Month 1)**                | \$0     | Pro  | \$0  | **\$0/mo**        |
+| **Early Growth (Month 2–3)**        | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Active Users (Month 3–6)**        | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Content + Newsletter (Month 6+)** | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Full Scale (Month 12+)**          | \$20–90 | Pro  | \$39 | **\$59–129/mo**   |
 
 _Novu is on Pro from launch; its price and overage are in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md), so the totals leave it out._
 
