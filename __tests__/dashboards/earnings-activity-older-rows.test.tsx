@@ -34,9 +34,9 @@ function account(available: number, pending: number): Row[] {
   );
 }
 
-const payload = (rows: Row[]): EarningsResponse => ({
+const payload = (rows: Row[], seed: number): EarningsResponse => ({
   ...data,
-  earnings: rows.slice(0, SEED),
+  earnings: rows.slice(0, seed),
   payouts: [],
   rowCounts: {
     AVAILABLE: rows.filter((r) => bucketOf(r.status) === "AVAILABLE").length,
@@ -46,14 +46,14 @@ const payload = (rows: Row[]): EarningsResponse => ({
   },
   pagination: {
     total: rows.length,
-    limit: SEED,
+    limit: seed,
     offset: 0,
-    hasMore: rows.length > SEED,
+    hasMore: rows.length > seed,
   },
 });
 
 /** The history route over `rows`: it accepts only what the route's own schema accepts. */
-function historyRoute(rows: Row[], failures = 0) {
+function historyRoute(rows: Row[], failures = 0, pageSize = 100) {
   let left = failures;
   const fetchMock = jest.fn(async (input: string) => {
     if (left > 0) {
@@ -73,7 +73,7 @@ function historyRoute(rows: Row[], failures = 0) {
         (at < cursor || (at === cursor && r.id < query.id))
       );
     });
-    const page = older.slice(0, query.limit);
+    const page = older.slice(0, Math.min(query.limit, pageSize));
     const last = page.at(-1);
     return {
       ok: true,
@@ -96,7 +96,7 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-function show(rows: Row[], isOwnDashboard = true) {
+function show(rows: Row[], isOwnDashboard = true, seed = SEED) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -104,7 +104,7 @@ function show(rows: Row[], isOwnDashboard = true) {
     <QueryClientProvider client={client}>
       <EarningsActivity
         consultantId="cp_1"
-        data={payload(rows)}
+        data={payload(rows, seed)}
         isOwnDashboard={isOwnDashboard}
         now={new Date("2026-09-20T09:12:00Z")}
       />
@@ -118,25 +118,26 @@ const titles = () =>
 const next = () => screen.getByText("Next");
 
 it("counts every row and reaches each one once, past the seed and across fetched pages", async () => {
-  const rows = account(410, 5);
-  const fetchMock = historyRoute(rows);
-  show(rows);
+  // The seed and each fetched page end between two rows of one instant.
+  const rows = account(70, 5);
+  const fetchMock = historyRoute(rows, 0, 24);
+  show(rows, true, 20);
 
   expect(screen.getByRole("button", { name: /^Available/ })).toHaveTextContent(
-    "Available410",
+    "Available70",
   );
-  expect(screen.getByText("Page 1 of 28")).toBeInTheDocument();
+  expect(screen.getByText("Page 1 of 5")).toBeInTheDocument();
   expect(fetchMock).not.toHaveBeenCalled();
   expect(screen.queryByText(/Showing your latest/)).not.toBeInTheDocument();
 
   const seen = titles();
-  for (let page = 2; page <= 28; page += 1) {
+  for (let page = 2; page <= 5; page += 1) {
     fireEvent.click(next());
-    const size = Math.min(PAGE, 410 - (page - 1) * PAGE);
+    const size = Math.min(PAGE, 70 - (page - 1) * PAGE);
     await waitFor(() => expect(titles()).toHaveLength(size));
     seen.push(...titles());
   }
-  expect(seen).toEqual(rows.slice(0, 410).map((r) => r.title));
+  expect(seen).toEqual(rows.slice(0, 70).map((r) => r.title));
   expect(next()).toBeDisabled();
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
