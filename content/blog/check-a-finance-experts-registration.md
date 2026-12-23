@@ -19,11 +19,13 @@ SEBI publishes lists of recognised intermediaries, including [investment adviser
 
 Search for the name or number and compare every detail. A similar name is not a match. Contact details that differ from the listed ones are a reason to stop and ask.
 
+Not everyone who mentions investments has to be on the adviser list. SEBI's [questions and answers for investment advisers](https://www.sebi.gov.in/sebi_data/faqfiles/aug-2025/1755174193178.pdf) exempt some people, such as chartered accountants and mutual fund distributors, when the advice is incidental to their main work. If someone says they are exempt, ask which exemption applies and check the registration they do hold.
+
 SEBI has [warned the public](https://www.sebi.gov.in/sebi_data/attachdocs/feb-2024/1707838373152.pdf) about entities that falsely claim to be registered, some of them showing fake certificates and promising high or assured returns.
 
 ## Treat promised returns as a warning
 
-A registered investment adviser is not allowed to suggest assured, minimum or target returns, as SEBI's [questions and answers for investment advisers](https://www.sebi.gov.in/sebi_data/faqfiles/aug-2025/1755174193178.pdf) explain. The same document says that registration is not an assurance about the quality or outcome of advice. Checking the register tells you who you are dealing with, not whether the advice is good.
+A registered investment adviser is not allowed to suggest assured, minimum or target returns, as the same SEBI document explains. It also says that registration is not an assurance about the quality or outcome of advice. Checking the register tells you who you are dealing with, not whether the advice is good.
 
 ## Chartered accountants
 
@@ -47,4 +49,4 @@ You can [verify a UDIN](https://udin.icai.org/search-udin) without registering o
 
 Stop paying, keep the messages and receipts, and use the official complaint channel of the relevant body. The [SEBI investor website](https://investor.sebi.gov.in/Investor-support.html) lists a toll-free helpline for securities market questions.
 
-Some people who give useful help with budgeting or interview preparation hold no registration, because they do not give regulated advice. Ask what they will and will not do. If they are about to tell you what to buy, check the register first.
+Some people who give useful help with budgeting or interview preparation hold no registration, because they do not give regulated advice. Ask what they will and will not do. If they are about to tell you what to buy, check their registration or exemption first.
