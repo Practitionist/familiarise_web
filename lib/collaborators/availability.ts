@@ -105,6 +105,22 @@ function commitmentClauses(
       },
     },
     {
+      extraOf: {
+        is: {
+          class: {
+            classPlan: {
+              collaborators: {
+                some: {
+                  expertProfileId: consultantProfileId,
+                  status: "ACCEPTED",
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    {
       occurrences: {
         some: {
           expertProfileId: consultantProfileId,

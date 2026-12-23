@@ -150,6 +150,8 @@ async function hostedSession(
   row: HostedRow,
   now: Date,
 ): Promise<HostedSession | null> {
+  // An extra sits on no plan of its own, so it is never one of these rows.
+  if (row.appointmentType === "EXTRA_SESSION") return null;
   if (row.webinar?.status === "DRAFT" || row.class?.status === "DRAFT") {
     return null;
   }

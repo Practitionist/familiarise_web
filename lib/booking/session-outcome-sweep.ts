@@ -63,6 +63,7 @@ import {
   seatHeldSession,
   seatHeldSessionWhere,
 } from "./seat-session";
+import { extraSessionVerdict } from "./extra-sessions";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
@@ -547,8 +548,9 @@ export async function decideSlotOutcome(
   const presences = evidence.kind === "intervals" ? evidence.intervals : [];
   // The end fields are read after the settle, so an end that committed during the Stream reads is the one judged.
   const room = meeting ? await readRoomEnd(meeting.id) : null;
-  const verdict =
-    evidence.kind === "unreadable"
+  const verdict = slot.appointment.extraOf
+    ? extraSessionVerdict(presences, evidence.kind === "unreadable")
+    : evidence.kind === "unreadable"
       ? UNREADABLE_VERDICT
       : classifySessionOutcome({
           startsAt: slot.startsAt,
