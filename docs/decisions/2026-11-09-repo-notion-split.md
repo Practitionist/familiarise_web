@@ -1,6 +1,6 @@
 # ADR: The repository and Notion split — where each kind of fact lives
 
-- **Status**: Accepted (owner decisions, 2026-11-09). It completes the rule the owner set on 2026-11-08, written into the root `README.md` section "Repo versus Notion", `docs/AGENTS.md` rule 3 and the documentation skill, section 6.
+- **Status**: Accepted (owner decisions, 2026-11-09). It completes the rule the owner set on 2026-11-08, written into the root `README.md` section "Repo versus Notion", `docs/AGENTS.md` rule 4 and the documentation skill, section 6.
 - **Date**: 2026-11-09
 - **Author**: Platform engineering
 - **Related**: [Repo versus Notion](../../README.md#repo-versus-notion), [the documentation skill](../../.claude/skills/documentation/SKILL.md), [Payment gateways: one rail](2026-11-09-payment-gateways-one-rail.md), [India-first compliance posture](../compliance/01-india-first-posture.md)
