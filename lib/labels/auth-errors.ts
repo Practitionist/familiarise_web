@@ -6,6 +6,12 @@
  */
 
 import { SUPPORT_EMAIL } from "@/lib/company";
+import {
+  EMAIL_SENDING_STOPPED,
+  sendingStoppedMessage,
+  type SendingStopNotice,
+} from "@/lib/email/sending-stop-copy";
+import { z } from "zod";
 
 export type AuthErrorField =
   "name" | "email" | "password" | "newPassword" | "referral" | "code";
@@ -660,11 +666,37 @@ function extractError(error: unknown): AuthClientError {
   };
 }
 
+const sendingStopSchema = z.object({
+  code: z.literal(EMAIL_SENDING_STOPPED),
+  sendingStop: z.object({
+    reason: z.enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"]),
+    until: z.string().datetime(),
+  }),
+});
+
+/** The deadline in the reader's own locale and time zone. */
+const localTime = (at: Date) =>
+  new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(at);
+
+/** Built from the stop's reason and deadline, never from the server's text. */
+function sendingStoppedCopy(notice: SendingStopNotice): AuthErrorCopy {
+  return entry(
+    "We can't send email right now",
+    sendingStoppedMessage(notice, localTime),
+    "retry",
+  );
+}
+
 export function humanizeAuthError(
   flow: AuthFlowName,
   error: unknown,
   options?: HumanizeOptions,
 ): AuthErrorCopy {
+  const stopped = sendingStopSchema.safeParse(error);
+  if (stopped.success) return sendingStoppedCopy(stopped.data.sendingStop);
   const {
     code: rawCode,
     status,
