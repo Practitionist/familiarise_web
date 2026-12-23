@@ -1,4 +1,4 @@
-/** The shell the two host moves of a sold class share: who may move, and how a refusal is answered. */
+/** The shell the host's moves and extra sessions of a sold class share: who may move, and how a refusal is answered. */
 import { NextResponse } from "next/server";
 
 import { requireApiAuth, resolveEventHostActor } from "@/lib/auth-helpers";
@@ -33,7 +33,7 @@ export async function hostedClassOrRefusal(appointmentId: string) {
   if (host !== "consultant" && host !== "host-org") {
     return {
       refusal: NextResponse.json(
-        { error: "Only the class host can move its sessions" },
+        { error: "Only the class host can change its sessions" },
         { status: 403 },
       ),
     } as const;
@@ -41,9 +41,15 @@ export async function hostedClassOrRefusal(appointmentId: string) {
   return { session: auth.session, hosted } as const;
 }
 
-/** Runs a host's move under the mutation limit, with every known refusal as its typed answer. */
+/** Runs a host's change under the mutation limit, with every known refusal as its typed answer. */
 export async function answerClassMove(
-  opts: { appointmentId: string; userId: string; op: string },
+  opts: {
+    appointmentId: string;
+    userId: string;
+    op: string;
+    /** What an unexpected failure is answered with. */
+    failed?: string;
+  },
   move: () => Promise<NextResponse>,
 ): Promise<NextResponse> {
   const limited = await applyRateLimit(eventMutationLimiter, opts.userId);
@@ -75,7 +81,9 @@ export async function answerClassMove(
       extra: { appointmentId: opts.appointmentId },
     });
     return NextResponse.json(
-      { error: "Couldn't move the class. Try again in a moment." },
+      {
+        error: opts.failed ?? "Couldn't move the class. Try again in a moment.",
+      },
       { status: 500 },
     );
   }
