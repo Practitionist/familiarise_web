@@ -43,7 +43,7 @@ Write down your next three actions with a date against each. Do the smallest one
 
 ## If your plans change
 
-On Familiarise, your first reschedule requested more than 24 hours before the session is free. Open the appointment from My Bookings and choose Reschedule. If you are thinking of cancelling, the Cancel dialog shows your exact refund before you confirm.
+On Familiarise, open the booking from Appointments and choose Reschedule. You can move each one-to-one session up to 2 times, at no charge. If it starts within 24 hours, it moves only when the other person accepts a time you propose, and a trial cannot be moved that late. If you are thinking of cancelling, the Cancel dialog shows your exact refund before you confirm.
 
 ## A checklist you can copy
 
