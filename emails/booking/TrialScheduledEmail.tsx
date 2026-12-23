@@ -54,7 +54,7 @@ export default function TrialScheduledEmail({
       <Text style={paragraph}>
         A trial is one session to see whether the programme fits
         {role === "consultee"
-          ? "; if it does, the full subscription picks up where the trial leaves off."
+          ? "; if it does, the full mentorship picks up where the trial leaves off."
           : "."}
       </Text>
       <Section style={buttonContainer}>

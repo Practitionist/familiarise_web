@@ -125,7 +125,7 @@ export interface AppointmentBookedEmailArgs {
   appointmentType: string;
   /** Null only for `subscribed`. */
   startsAt: Date | null;
-  /** A subscription bought before any session: only its expert is told, to schedule them. */
+  /** A mentorship bought before any session: only its expert is told, to schedule them. */
   subscribed?: boolean;
   /** The organisation that paid, named to the learner alone. */
   paidBy?: string;
@@ -148,7 +148,7 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
       role(r) === "consultee"
         ? `Your ${type} with ${args.consultantName} is confirmed`
         : args.subscribed
-          ? `New subscriber: ${args.consulteeName} for ${args.planTitle}`
+          ? `New mentorship: ${args.consulteeName} for ${args.planTitle}`
           : `New booking: ${args.consulteeName} for ${args.planTitle}`,
     render: (r) =>
       React.createElement(AppointmentBookedEmail, {
@@ -636,13 +636,13 @@ function unscheduledNudgeSpec(
     category: "APPOINTMENTS",
     entityRef: unscheduledNudgeEntityRef(args.subscriptionId, args.nudgeHours),
     subject: () =>
-      `${args.consulteeName}'s subscription is waiting for session times`,
+      `${args.consulteeName}'s mentorship is waiting for session times`,
     render: (r) =>
       React.createElement(NewBookingRequestEmail, {
         consultantName: greet(r),
         consulteeName: args.consulteeName,
         planTitle: args.planTitle,
-        appointmentType: "subscription",
+        appointmentType: "mentorship",
         reviewUrl: absolute(args.timingsUrl),
         unsubscribeUrl: r.unsubscribeUrl,
         nudgeHours: args.nudgeHours,

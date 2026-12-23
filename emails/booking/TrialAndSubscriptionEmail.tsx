@@ -40,7 +40,7 @@ export function trialAndSubscriptionSubject(
     case "TRIAL_CANCELLED":
       return `Trial cancelled: ${args.planTitle}`;
     case "SUBSCRIPTION_STARTED":
-      return `Your subscription to ${args.planTitle} is active`;
+      return `Your mentorship is active: ${args.planTitle}`;
     case "SUBSCRIPTION_RENEWED":
       return `Next sessions ready to schedule: ${args.planTitle}`;
   }
@@ -129,7 +129,7 @@ function renderTrialAndSubscriptionBody(args: {
     case "SUBSCRIPTION_STARTED":
       return (
         <Text style={paragraph}>
-          Your subscription to <strong>{planTitle}</strong>
+          Your mentorship <strong>{planTitle}</strong>
           {consultantName ? (
             <>
               {" "}

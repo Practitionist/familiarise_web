@@ -94,7 +94,7 @@ describe.each([
   ["CLASS", "class", { class: { classPlan: expert } }, "payments"],
   [
     "MENTORSHIP",
-    "subscription",
+    "mentorship",
     { mentorship: { mentorshipPlan: expert } },
     "checkout/pay/pay_1",
   ],

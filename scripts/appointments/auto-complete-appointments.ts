@@ -924,7 +924,7 @@ async function completeSubscriptions(
               userIds,
               attendeeUserIds: [consulteeUserId],
               planTitle: subscription.mentorshipPlan.title,
-              appointmentType: "Subscription",
+              appointmentType: "Mentorship",
               dashboardUrl,
             }
           : null,

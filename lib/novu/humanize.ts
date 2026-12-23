@@ -437,12 +437,12 @@ export function supportTicketStatusLabel(
  *
  * The input is normalised first because callers reach this from two directions:
  * the Prisma enum (`MENTORSHIP`) at the payment and trial sites, and an
- * already-lower-case literal (`"subscription"`) at the reminder and reschedule
+ * already-lower-case literal (`"mentorship"`) at the reminder and reschedule
  * sites. Both must produce the same label.
  */
 const APPOINTMENT_TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "consultation",
-  MENTORSHIP: "subscription session",
+  MENTORSHIP: "mentorship session",
   WEBINAR: "webinar",
   CLASS: "class",
   TRIAL: "trial session",

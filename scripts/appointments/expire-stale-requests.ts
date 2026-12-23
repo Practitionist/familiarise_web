@@ -1076,7 +1076,7 @@ async function releaseStaleRescheduledSlots(
                 recipients: [userId],
                 payload: {
                   appointmentId,
-                  appointmentType: "subscription session",
+                  appointmentType: "mentorship session",
                   planTitle: sub.mentorshipPlan.title,
                   consultantName: expert.name ?? "Consultant",
                   consulteeName: consultee.name ?? "Client",
@@ -1192,8 +1192,7 @@ function expiryNoticeFor(
     consulteeName: consultee.name ?? "Consultee",
     consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
-      plan?.title ??
-      (kind === "consultation" ? "Consultation" : "Subscription"),
+      plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
     appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.appointment.occurrences[0]?.startsAt ?? null,
     reason,

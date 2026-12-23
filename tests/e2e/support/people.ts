@@ -1,5 +1,6 @@
 /** The fixture the journeys run against: one learner, and one expert with a paid and a free plan. */
-/** Both accounts' password, minted by `scripts/dev/e2e-local.sh` for one run. */
+
+// Both accounts' password, minted by `scripts/dev/e2e-local.sh` for one run.
 export const PASSWORD = process.env.E2E_PASSWORD ?? "";
 
 export const LEARNER = {
