@@ -341,7 +341,7 @@ The two relays acquire fail-closed Postgres leases (`withCronLock(..., { failMod
 - `FailedEmail_active_outbox_idx`: `ON "FailedEmail" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`
 - `FailedEmailBatch_active_outbox_idx`: `ON "FailedEmailBatch" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`
 - `NotificationOutbox_active_outbox_idx`: `ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBeforeAt") WHERE "status" IN ('PENDING', 'RETRY')`
-- `FailedEmail_sent_unscrubbed_updatedAt_idx`: `ON "FailedEmail" ("updatedAt") WHERE "status" = 'SENT' AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)`
+- `FailedEmail_sent_unscrubbed_updatedAt_idx`: `ON "EmailOutbox" ("status", "updatedAt") WHERE "htmlBody" <> '' OR "textBody" IS NOT NULL OR "headers" IS NOT NULL`. `status` is a key and not part of the condition, because Prisma sends it as a cast from text and the planner cannot match that to a condition on the enum.
 
 ### Per-Tick Aggregated Telemetry & Sentry Quota Discipline
 

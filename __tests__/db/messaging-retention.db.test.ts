@@ -1,6 +1,7 @@
 /** Real PostgreSQL retention/replay interleavings; only the guarded disposable CI database. */
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
+import { z } from "zod";
 import prisma from "../../lib/prisma";
 import { assertDisposableDatabase } from "./guard";
 import { pruneMessagingRetentionTables } from "../../scripts/cleanup/prune-system-job-executions";
@@ -13,6 +14,10 @@ const LIST_UNSUBSCRIBE = {
   "List-Unsubscribe":
     "<https://familiarise.test/api/newsletter/unsubscribe?email=retention%40example.invalid&token=t>",
 };
+const statementSchema = z.object({
+  text: z.string().startsWith("SELECT"),
+  values: z.array(z.unknown()),
+});
 const ENV_TAG = [{ name: "env", value: "production" }];
 
 beforeAll(() => assertDisposableDatabase());
@@ -104,6 +109,41 @@ it("scrubs the stored headers of a sent row that has no body left, once, and not
   expect(await pruneMessagingRetentionTables(NOW)).toMatchObject({
     failedEmailsBodyScrubbed: 0,
   });
+});
+
+it("finds the next mail to scrub without reading the mail already scrubbed", async () => {
+  await prisma.$executeRaw`
+    INSERT INTO "EmailOutbox" ("id", "recipient", "subject", "htmlBody", "emailType", "status", "updatedAt")
+    SELECT uuidv7(), 'scrubbed@example.invalid', 'Scrubbed', '', 'TEST', 'SENT', ${new Date(NOW.getTime() - 20 * DAY)}
+      FROM generate_series(1, 3000)`;
+  const headersOnly = await email(8);
+  await prisma.$executeRaw`UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL WHERE "id" = ${headersOnly.id}::uuid`;
+  await prisma.$executeRaw`ANALYZE "EmailOutbox"`;
+
+  const sent = jest.spyOn(Client.prototype, "query");
+  const reader = new Client({ connectionString: process.env.DATABASE_URL });
+  try {
+    await pruneMessagingRetentionTables(NOW);
+    const read = sent.mock.calls
+      .map(([query]) => statementSchema.safeParse(query).data)
+      .find((statement) => statement?.text.includes('"htmlBody" <>'));
+    if (!read) throw new Error("the scrub issued no read of EmailOutbox");
+    sent.mockRestore();
+    await reader.connect();
+    const plan = await reader.query<{ "QUERY PLAN": string }>({
+      text: `EXPLAIN ${read.text}`,
+      values: read.values,
+    });
+    expect(plan.rows.map((row) => row["QUERY PLAN"]).join("\n")).toContain(
+      "FailedEmail_sent_unscrubbed_updatedAt_idx",
+    );
+  } finally {
+    sent.mockRestore();
+    await reader.end();
+    await prisma.emailOutbox.deleteMany({
+      where: { recipient: "scrubbed@example.invalid" },
+    });
+  }
 });
 
 it("scrubs legacy payloads without changing the timestamp used by 30-day retention", async () => {

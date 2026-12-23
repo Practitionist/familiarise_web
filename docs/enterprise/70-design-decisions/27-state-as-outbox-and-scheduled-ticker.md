@@ -49,7 +49,7 @@ Serverless functions on Netlify have no built-in durable queue worker and freeze
      - `FailedEmail_active_outbox_idx` (`ON "FailedEmail" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`)
      - `FailedEmailBatch_active_outbox_idx` (`ON "FailedEmailBatch" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`)
      - `NotificationOutbox_active_outbox_idx` (`ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBeforeAt") WHERE "status" IN ('PENDING', 'RETRY')`)
-     - `FailedEmail_sent_unscrubbed_updatedAt_idx` (`ON "FailedEmail" ("updatedAt") WHERE "status" = 'SENT' AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)`)
+     - `FailedEmail_sent_unscrubbed_updatedAt_idx` (`ON "EmailOutbox" ("status", "updatedAt") WHERE "htmlBody" <> '' OR "textBody" IS NOT NULL OR "headers" IS NOT NULL`)
 5. **Per-Tick Aggregated Telemetry & Retention Pruning.**
    - Outbox drains aggregate failures once per tick (`0` per-row loop Sentry calls), update queue depth gauges (`email.outbox.pending`, `email.outbox.dead_letter`, `notifications.outbox.pending`, `notifications.outbox.dead_letter`), and send fallback ops alerts via `postOpsChat`.
    - `scripts/cleanup/prune-system-job-executions.ts` scrubs `htmlBody`/`textBody` on `SENT` `EmailOutbox` rows after 7 days and deletes terminal outbox/execution rows on schedule.
