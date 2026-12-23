@@ -7,6 +7,7 @@
  */
 import "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { namesKnownObligation } from "../../../lib/payments/operations/refund-purpose";
@@ -14,6 +15,7 @@ import { POST as refundShare } from "../../../app/api/admin/refunds/unrecorded-s
 import { POST as closeShare } from "../../../app/api/admin/refunds/unrecorded-share/close/route";
 import { banLearner } from "./harness-ban";
 import { refundDoor } from "./harness-edges";
+import { gateHolder } from "./harness-gates";
 import {
   classSeat,
   issue,
@@ -27,6 +29,19 @@ import {
 } from "./harness-guard-races";
 
 realWriterEachTest();
+
+/** A refund an operator sent with no record of what it paid for. */
+const plainRefund = (paymentId: string, paise: number) =>
+  prisma.refund.create({
+    data: {
+      paymentId,
+      amountPaise: BigInt(paise),
+      status: "SUCCEEDED",
+      refundId: `rfnd_plain_${randomUUID()}`,
+      dedupeKey: `admin-refund:ops:${paymentId}:${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+    },
+  });
 
 const call = async (
   door: typeof refundShare,
@@ -197,7 +212,7 @@ describe("a released seat's refund left to a person", () => {
     ["the card", (intent: string) => intent],
     ["the organisation's balance", () => `org_dbtier_${randomUUID()}`],
   ])(
-    "a refund landing between the price and the write is still taken off, on %s",
+    "asks the limit again when the refund is written, on %s",
     async (_rail, intentOf) => {
       const { paymentId, row } = await parkedSeat(UNIT);
       const { paymentIntent } = await prisma.payment.findUniqueOrThrow({
@@ -213,16 +228,7 @@ describe("a released seat's refund left to a person", () => {
       >("../../../lib/payments/operations/booking-refund");
       refundDoor.refundBookingPayment.mockImplementationOnce(
         async (input: Parameters<typeof refundBookingPayment>[0]) => {
-          await prisma.refund.create({
-            data: {
-              paymentId,
-              amountPaise: BigInt(3 * UNIT),
-              status: "SUCCEEDED",
-              refundId: `rfnd_between_${randomUUID()}`,
-              dedupeKey: `admin-refund:ops:${paymentId}:${randomUUID()}`,
-              paymentGateway: "RAZORPAY",
-            },
-          });
+          await plainRefund(paymentId, 3 * UNIT);
           return refundBookingPayment(input);
         },
       );
@@ -238,4 +244,47 @@ describe("a released seat's refund left to a person", () => {
       expect(await refundedPaise(paymentId)).toBe(4 * UNIT);
     },
   );
+
+  it("counts as known only the refunds the row was written on, whatever their time", async () => {
+    const seat = await classSeat();
+    const { paymentId } = seat;
+    expect((await issue({ paymentId, amountPaise: UNIT })).status).toBe(200);
+    const watch = await gateHolder();
+    const rows = new Client({ connectionString: process.env.DATABASE_URL });
+    await rows.connect();
+    try {
+      // The ban reads the payment's refunds, then waits here to write the row.
+      await rows.query('BEGIN; LOCK TABLE "SystemEvent"');
+      const {
+        rows: [{ pid }],
+      } = await rows.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      const banned = banLearner(seat.userId);
+      const ban = await watch.waiterBehind(pid);
+      // A Prisma query starts only once something waits on it.
+      const refunded = plainRefund(paymentId, 2 * UNIT).then((r) => r);
+      expect((await watch.waiterBehind(ban.pid)).query).toMatch(
+        /INSERT INTO "public"."Refund"/,
+      );
+      await rows.query("COMMIT");
+      expect((await banned).failures).toEqual([]);
+      const refund = await refunded;
+      const row = (await queueRows(paymentId)).find(
+        (r) => r.kind === "seat-share-unrecorded",
+      );
+      if (!row || !("share" in row)) throw new Error("the seat has no row");
+      expect(refund.createdAt.getTime()).toBeLessThan(row.createdAt.getTime());
+
+      expect(row.share).toMatchObject({ capPaise: UNDELIVERED - 2 * UNIT });
+      const over = await shareRefund({
+        rowId: row.id,
+        paymentId,
+        amountPaise: UNDELIVERED - UNIT,
+      });
+      expect([over.status, over.body.code]).toEqual([422, "AMOUNT_OVER_SHARE"]);
+    } finally {
+      await rows.query("ROLLBACK");
+      await rows.end();
+      await watch.end();
+    }
+  });
 });

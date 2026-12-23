@@ -53,6 +53,7 @@ import {
   cancelWindowState,
   type SessionWindowState,
 } from "@/lib/booking/session-window";
+import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
@@ -468,7 +469,8 @@ export async function resolveBookingRefundContext(
 /**
  * The clock state of a group event (or any booking with no refund context),
  * read on the caller's client so the cancel transaction sees its own snapshot.
- * A class that still owes a session with no time is not delivered yet.
+ * A session lasts until its room ends, the host's extension included, and a
+ * class that still owes a session with no time is not delivered yet.
  */
 export async function readCancelWindowState(
   db: Db | Tx,
@@ -477,7 +479,9 @@ export async function readCancelWindowState(
 ): Promise<SessionWindowState> {
   const occurrences = await db.appointmentOccurrence.findMany({
     where: { appointmentId, deletedAt: null },
+    relationLoadStrategy: "join",
     select: {
+      ordinal: true,
       startsAt: true,
       endsAt: true,
       completionStatus: true,
@@ -485,9 +489,16 @@ export async function readCancelWindowState(
       seatsSettledAt: true,
       hostCancelledAt: true,
       voidedAt: true,
+      meeting: { select: { extendedSeconds: true } },
     },
   });
-  const state = cancelWindowState(occurrences, now);
+  const state = cancelWindowState(
+    occurrences.map((o) => ({
+      ...o,
+      endsAt: resolveRoomEndsAt(o.endsAt, o.meeting?.extendedSeconds ?? 0),
+    })),
+    now,
+  );
   if (state !== "DELIVERED" || !classId) return state;
   return (await classOwesUntimedSession(db, classId, occurrences, now))
     ? "BEFORE"

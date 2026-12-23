@@ -102,7 +102,7 @@ async function quoteWholeEventRefund(
     estimatedRefundPaise: quote.owedPaise,
     /** Paid seats — the attendees who are owed something, not the roster. */
     attendeeCount: quote.seats,
-    /** Paid seats whose refund a person decides, because a refund on their payment records no purpose. */
+    /** Paid seats whose refund a person decides. */
     supportSeatCount: quote.parkedSeats,
     currency: quote.currency,
   };

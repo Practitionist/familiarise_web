@@ -30,7 +30,8 @@ export type UnrecordedShareRow = {
   /** The row's own figure: the undelivered share, what a late refund's row held, or the class end's unplaced sessions. */
   sharePaise: number;
   refundKey: string;
-  writtenAt: Date;
+  /** The live refunds the row was written on. */
+  knownRefundIds: readonly string[];
   /** The row's text with the payment's money as it stands. */
   messageOf: (money: PaymentMoney) => string;
 };
@@ -41,7 +42,6 @@ type ShareEvent = {
   id: string;
   correlationId: string | null;
   context: unknown;
-  createdAt: Date;
 };
 
 /** Whether a correlation id is one of the two rows a person sizes. */
@@ -63,7 +63,7 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
       paymentId: row.data.paymentId,
       sharePaise: row.data.undeliveredPaise ?? row.data.late?.heldPaise ?? 0,
       refundKey: `${SEAT_SHARE_REFUND_KEY_PREFIX}${e.id}:pay:${row.data.paymentId}`,
-      writtenAt: e.createdAt,
+      knownRefundIds: row.data.refundIds,
       messageOf: (money) => seatShareRowMessage(row.data, money),
     };
   }
@@ -76,7 +76,7 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
       sharePaise: row.data.unplacedPaise,
       // A class-end key the class's own door and every later reader count; never the automatic marker's `class-end:<class>:pay:<payment>`.
       refundKey: `${CLASS_END_REFUND_KEY_PREFIX}${row.data.classId}:hand:pay:${row.data.paymentId}`,
-      writtenAt: e.createdAt,
+      knownRefundIds: row.data.refundIds,
       messageOf: (money) => classEndRowMessage(row.data, money),
     };
   }
@@ -122,7 +122,7 @@ export async function readUnrecordedShareRow(
 ): Promise<UnrecordedShareRow> {
   const event = await db.systemEvent.findUnique({
     where: { id: ask.rowId },
-    select: { id: true, correlationId: true, context: true, createdAt: true },
+    select: { id: true, correlationId: true, context: true },
   });
   const row = event && unrecordedShareRowOf(event);
   if (!row || row.paymentId !== ask.paymentId) {
@@ -173,13 +173,13 @@ async function assertNoOwedRefund(
 export type ShareMoney = {
   /** Every live refund on the payment, pending ones included. */
   refundedPaise: number;
-  /** The part of it made after the row was written, by any door but this one. */
+  /** The part of it the row was not written on, by any door but this one. */
   refundedSincePaise: number;
   balancePaise: number;
   capPaise: number;
 };
 
-/** The row's own figure less every refund made since it was written, never more than the payment's balance. */
+/** The row's own figure less every refund it was not written on, never more than the payment's balance. */
 export function shareMoneyOf(
   row: UnrecordedShareRow,
   { refunds, balancePaise }: PaymentMoney,
@@ -189,9 +189,7 @@ export function shareMoneyOf(
   const refundedSincePaise = sum(
     refunds.filter(
       (r) =>
-        r.createdAt !== undefined &&
-        r.createdAt > row.writtenAt &&
-        r.dedupeKey !== row.refundKey,
+        !row.knownRefundIds.includes(r.id) && r.dedupeKey !== row.refundKey,
     ),
   );
   return {
@@ -207,8 +205,7 @@ export function shareMoneyOf(
 
 /**
  * Refuses a refund the row may not send as `db` reads it now. The door asks it
- * to price the click, and the refund's own transaction asks it again, so a
- * refund that lands between the two is taken off as well.
+ * to price the click, and the refund's own transaction asks it again.
  */
 export async function assertShareRefundFits(
   db: PrismaLike,

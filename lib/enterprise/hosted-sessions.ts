@@ -78,6 +78,7 @@ const HOSTED_SELECT = {
     where: { deletedAt: null },
     orderBy: { startsAt: "asc" },
     select: {
+      ordinal: true,
       startsAt: true,
       endsAt: true,
       completionStatus: true,

@@ -45,6 +45,9 @@ const lateRefundSchema = z.object({
   heldPaise: z.number(),
 });
 
+/** The live refunds a row was written on, by id: a refund not named here is new to it, and a row that names none treats every refund as new. */
+const refundIds = z.array(z.string()).default([]);
+
 /** What the row stores; `undeliveredPaise` is the release's own figure, absent on a late refund's row. */
 export const seatShareRowSchema = z.object({
   paymentId: z.string(),
@@ -56,13 +59,14 @@ export const seatShareRowSchema = z.object({
   firstCause: z.string().optional(),
   firstParkedAt: z.string().optional(),
   late: lateRefundSchema.optional(),
+  refundIds,
 });
 export type SeatShareRow = z.infer<typeof seatShareRowSchema>;
 
 /** A live refund as a row reads it; its id and time say whether a late refund's release door made it. */
 export type RowRefund = PaymentRefund & {
   status: string;
-  id?: string;
+  id: string;
   createdAt?: Date;
 };
 
@@ -175,6 +179,7 @@ export const classEndRowSchema = z.object({
   sessionsUnplaced: z.number(),
   unplacedPaise: z.number(),
   balancePaise: z.number(),
+  refundIds,
 });
 export type ClassEndRow = z.infer<typeof classEndRowSchema>;
 
@@ -205,7 +210,7 @@ export const seatShareRowKey = (paymentId: string) =>
 export async function recordSeatShareRowsTx(
   tx: Tx,
   rows: readonly {
-    row: Omit<SeatShareRow, "firstCause" | "firstParkedAt">;
+    row: Omit<SeatShareRow, "firstCause" | "firstParkedAt" | "refundIds">;
     refunds: readonly RowRefund[];
   }[],
 ): Promise<void> {
@@ -217,7 +222,8 @@ export async function recordSeatShareRowsTx(
     orderBy: { createdAt: "asc" },
     select: { id: true, correlationId: true, context: true, createdAt: true },
   });
-  const events = rows.map(({ row, refunds }) => {
+  const events = rows.map(({ row: facts, refunds }) => {
+    const row = { ...facts, refundIds: refunds.map((r) => r.id) };
     const correlationId = seatShareRowKey(row.paymentId);
     const firstRow = seen.find((e) => e.correlationId === correlationId);
     const first = firstRow ? firstParkSchema.safeParse(firstRow.context) : null;
@@ -259,7 +265,7 @@ export function paymentMoney(payment: {
     amountPaise: number | bigint;
     status: string;
     metadata?: unknown;
-    id?: string;
+    id: string;
     createdAt?: Date;
   }[];
   disputes: readonly {

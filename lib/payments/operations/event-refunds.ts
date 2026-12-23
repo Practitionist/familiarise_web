@@ -384,9 +384,9 @@ const newlyOwed = (plans: ReadonlyMap<string, EventSeatPlan>) =>
 
 /**
  * The cancel preview's answer, from the same plan the cancel stamps, read-only:
- * the cash it would pay back, how many seats are refunded or queued for a
- * credit return, and how many a person decides because a refund on their
- * payment records no purpose.
+ * the cash it would pay back, how many seats are refunded, and how many a
+ * person decides: a refund on their payment records no purpose, or their
+ * credits go back only in part.
  */
 export async function quoteWholeEventRefunds(
   kind: "class" | "webinar",
@@ -436,7 +436,7 @@ export async function quoteWholeEventRefunds(
   let parkedSeats = 0;
   for (const plan of plans.values()) {
     if (plan.kind === "settled") continue;
-    if (plan.kind === "parked") parkedSeats += 1;
+    if (plan.kind === "parked" || plan.kind === "escalate") parkedSeats += 1;
     else seats += 1;
   }
   return { owedPaise: plannedCashPaise(plans), seats, parkedSeats, currency };
@@ -968,6 +968,7 @@ async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
 type ReleasedSeatFacts = {
   /** Every refund of the payment, oldest first. */
   refunds: {
+    id: string;
     dedupeKey: string | null;
     amountPaise: number;
     status: string;
@@ -1010,6 +1011,7 @@ async function loadReleasedSeatFacts(
     where: { paymentId: { in: ids } },
     orderBy: { createdAt: "asc" },
     select: {
+      id: true,
       paymentId: true,
       dedupeKey: true,
       amountPaise: true,
@@ -1130,7 +1132,8 @@ function sizeReleasedSeatFrom(
   // A refund on the payment that does not say what it paid for leaves the share to a person: nothing is stamped or held.
   const refunds: RowRefund[] = own.refunds
     .filter((r) => LIVE_REFUND_STATUSES.has(r.status))
-    .map(({ dedupeKey, amountPaise, metadata, status }) => ({
+    .map(({ id, dedupeKey, amountPaise, metadata, status }) => ({
+      id,
       dedupeKey,
       amountPaise,
       metadata,
@@ -1241,6 +1244,7 @@ async function classEndSharesTx(
     where: { paymentId: { in: ids } },
     orderBy: { createdAt: "asc" },
     select: {
+      id: true,
       paymentId: true,
       dedupeKey: true,
       amountPaise: true,
@@ -1315,6 +1319,7 @@ async function classEndSharesTx(
       sessionsUnplaced: ledger.unplaced,
       unplacedPaise: owedPaise,
       balancePaise,
+      refundIds: live.map((r) => r.id),
     };
     events.push({
       category: "PAYMENT",

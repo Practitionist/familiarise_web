@@ -848,7 +848,7 @@ async function parkedSeatPayments(
     where: {
       correlationId: { in: [...new Set(paymentIds)].map(seatShareRowKey) },
     },
-    select: { id: true, correlationId: true, context: true, createdAt: true },
+    select: { id: true, correlationId: true, context: true },
   });
   const open = new Set(
     (await openUnrecordedShareEvents(events)).map((e) => e.id),

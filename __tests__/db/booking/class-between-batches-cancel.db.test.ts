@@ -6,6 +6,8 @@
  * of eight ₹1,000 sessions. Real Postgres, the real routes and refund writer.
  */
 import "./harness-guard-mocks";
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { readHostedSessions } from "../../../lib/enterprise/hosted-sessions";
 import { seedOrgWithExpert } from "../enterprise/harness-org";
@@ -23,7 +25,6 @@ import {
 } from "./harness-guard-races";
 import { sessionUser } from "./harness-session";
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { NextRequest } from "next/server";
 
 realWriterEachTest();
 
@@ -131,44 +132,128 @@ describe("a class with sessions held and sessions still to place", () => {
   });
 });
 
-it("a class whose only session left is one the host cancelled refunds that session", async () => {
-  const seat = await classSeat();
-  const [missed, ...later] = seat.cls.occurrenceIds.slice(CLASS.delivered);
-  const past = new Date(Date.now() - 5 * DAY_MS);
-  await prisma.appointmentOccurrence.update({
-    where: { id: missed },
-    data: {
-      startsAt: past,
-      endsAt: new Date(past.getTime() + HOUR_MS),
-      completionStatus: "CANCELLED",
-      hostCancelledAt: past,
-    },
-  });
-  for (const [i, id] of later.entries()) {
-    const startsAt = new Date(past.getTime() - (i + 10) * DAY_MS);
-    await prisma.appointmentOccurrence.update({
-      where: { id },
+/** Every session of the class held, but for `missed`, which the host cancelled; those in `madeUp` were then held at a later time. */
+async function classWithMisses(missed: number[], madeUp: number[]) {
+  const seat = await classBetweenBatches(-1);
+  const at = (daysAgo: number) => {
+    const startsAt = new Date(Date.now() - daysAgo * DAY_MS);
+    return { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) };
+  };
+  const { appointmentId } = seat;
+  const row = { appointmentId, expertProfileId: seat.host.expertProfileId };
+  await prisma.appointmentOccurrence.deleteMany({ where: { appointmentId } });
+  for (let ordinal = 1; ordinal <= CLASS.sessions; ordinal += 1) {
+    const time = at(20 - ordinal);
+    await prisma.appointmentOccurrence.create({
+      data: missed.includes(ordinal)
+        ? {
+            ...row,
+            ...time,
+            ordinal,
+            completionStatus: "CANCELLED",
+            hostCancelledAt: time.startsAt,
+          }
+        : { ...row, ...time, ordinal, completionStatus: "COMPLETED" },
+    });
+  }
+  for (const ordinal of madeUp) {
+    await prisma.appointmentOccurrence.create({
       data: {
-        startsAt,
-        endsAt: new Date(startsAt.getTime() + HOUR_MS),
+        ...row,
+        ...at(10 - ordinal),
+        ordinal,
         completionStatus: "COMPLETED",
       },
     });
   }
+  return seat;
+}
 
-  expect((await hostCancels(seat.host, seat.cls.appointmentId)).status).toBe(
-    200,
+const DELIVERED = {
+  status: 409,
+  body: { code: "SESSION_ALREADY_DELIVERED" },
+};
+
+it("a class whose missed session was made up is delivered: the cancel is refused and it holds nobody", async () => {
+  const seat = await classWithMisses([3], [3]);
+
+  expect(await hosted(seat)).toEqual([]);
+  expect(await hostCancels(seat.host, seat.appointmentId)).toMatchObject(
+    DELIVERED,
   );
+});
+
+it("a class with one miss made up and another open owes the open one only", async () => {
+  const seat = await classWithMisses([3, 4], [3]);
+
+  expect(await hosted(seat)).toEqual([seat.appointmentId]);
+  expect((await hostCancels(seat.host, seat.appointmentId)).status).toBe(200);
   expect(await refundedPaise(seat.paymentId)).toBe(UNIT);
+});
+
+it("a class is not cancelled while a session's room is still on, the host's extension included", async () => {
+  const seat = await classBetweenBatches();
+  const endsAt = new Date(Date.now() - 5 * 60_000);
+  const last = seat.cls.occurrenceIds[CLASS.delivered - 1];
+  await prisma.appointmentOccurrence.update({
+    where: { id: last },
+    data: {
+      startsAt: new Date(endsAt.getTime() - HOUR_MS),
+      endsAt,
+      completionStatus: "SCHEDULED",
+    },
+  });
+  const extended = await prisma.meeting.create({
+    data: {
+      streamCallId: `occurrence-${last}`,
+      appointmentOccurrenceId: last,
+      extendedSeconds: 900,
+      extensionsUsed: 1,
+    },
+  });
+
+  expect(await hostCancels(seat.host, seat.appointmentId)).toMatchObject({
+    status: 409,
+    body: { code: "SESSION_IN_PROGRESS" },
+  });
+
+  await prisma.meeting.update({
+    where: { id: extended.id },
+    data: { extendedSeconds: 0 },
+  });
+  expect((await hostCancels(seat.host, seat.appointmentId)).status).toBe(200);
+});
+
+it("a seat paid with credits that had a session is quoted as decided by support, not as refunded", async () => {
+  const seat = await classBetweenBatches();
+  await prisma.$transaction([
+    prisma.paymentLeg.deleteMany({ where: { paymentId: seat.paymentId } }),
+    prisma.payment.update({
+      where: { id: seat.paymentId },
+      data: { amountPaise: BigInt(0), paymentIntent: `free_${randomUUID()}` },
+    }),
+  ]);
+  sessionUser.current = {
+    id: seat.host.userId,
+    role: "CONSULTANT",
+    expertProfileId: seat.host.expertProfileId,
+    learnerProfileId: null,
+  };
+  sessionUser.privileged = false;
+
+  expect(await previewedCancel(seat.appointmentId)).toMatchObject({
+    attendeeCount: 0,
+    supportSeatCount: 1,
+    estimatedRefundPaise: 0,
+  });
 });
 
 it("a class whose period is over still refuses the cancel: its completion settles what it never placed", async () => {
   const seat = await classBetweenBatches(-1);
 
-  expect(await hostCancels(seat.host, seat.appointmentId)).toMatchObject({
-    status: 409,
-    body: { code: "SESSION_ALREADY_DELIVERED" },
-  });
+  expect(await hostCancels(seat.host, seat.appointmentId)).toMatchObject(
+    DELIVERED,
+  );
   expect(await hosted(seat)).toEqual([]);
   expect(await refundedPaise(seat.paymentId)).toBe(0);
 });

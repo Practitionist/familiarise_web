@@ -27,12 +27,9 @@ const PAY = "0193b2c4-0000-7000-8000-000000000001";
 const ROW = "0193b2c4-0000-7000-8000-0000000000aa";
 const CLASS = "0193b2c4-0000-7000-8000-0000000000cc";
 
-const WRITTEN = new Date("2026-12-01T10:00:00Z");
-
 const seatRow = (context: Record<string, unknown>) =>
   unrecordedShareRowOf({
     id: ROW,
-    createdAt: WRITTEN,
     correlationId: `seat-share-unrecorded:${PAY}`,
     context: {
       paymentId: PAY,
@@ -73,7 +70,6 @@ describe("unrecordedShareRowOf", () => {
   it("keys a class end's refund under the class, apart from its automatic marker key", () => {
     const row = unrecordedShareRowOf({
       id: ROW,
-      createdAt: WRITTEN,
       correlationId: `class-end-unrecorded:${CLASS}:pay:${PAY}`,
       context: {
         paymentId: PAY,
@@ -94,7 +90,6 @@ describe("unrecordedShareRowOf", () => {
     expect(
       unrecordedShareRowOf({
         id: ROW,
-        createdAt: WRITTEN,
         correlationId: `held-paid-seat:o-1:${PAY}`,
         context: { paymentId: PAY },
       }),
@@ -102,7 +97,6 @@ describe("unrecordedShareRowOf", () => {
     expect(
       unrecordedShareRowOf({
         id: ROW,
-        createdAt: WRITTEN,
         correlationId: `seat-share-unrecorded:${PAY}`,
         context: { cause: "a ban" },
       }),
@@ -111,14 +105,14 @@ describe("unrecordedShareRowOf", () => {
 });
 
 describe("shareMoneyOf", () => {
-  const row = seatRow({ undeliveredPaise: 600_000 })!;
-  const refund = (amountPaise: number, hoursAfter: number, key = "ops:x") => ({
-    id: `${key}:${hoursAfter}`,
+  const row = seatRow({ undeliveredPaise: 600_000, refundIds: ["known"] })!;
+  const refund = (amountPaise: number, id: string, key = "ops:x") => ({
+    id,
     dedupeKey: key,
     amountPaise,
     status: "SUCCEEDED",
     metadata: null,
-    createdAt: new Date(WRITTEN.getTime() + hoursAfter * 3_600_000),
+    createdAt: undefined,
   });
   const cap = (balancePaise: number, refunds: ReturnType<typeof refund>[]) =>
     shareMoneyOf(row, { refunds, balancePaise, bankFigurePaise: 0 }).capPaise;
@@ -129,11 +123,22 @@ describe("shareMoneyOf", () => {
     expect(cap(-1, [])).toBe(0);
   });
 
-  it("takes off refunds made after the row was written, and neither earlier ones nor the row's own", () => {
-    expect(cap(700_000, [refund(100_000, -1)])).toBe(600_000);
-    expect(cap(700_000, [refund(100_000, 1)])).toBe(500_000);
-    expect(cap(700_000, [refund(100_000, 1, row.refundKey)])).toBe(600_000);
-    expect(cap(700_000, [refund(650_000, 1)])).toBe(0);
+  it("takes off refunds the row was not written on, and neither those it was nor the row's own", () => {
+    expect(cap(700_000, [refund(100_000, "known")])).toBe(600_000);
+    expect(cap(700_000, [refund(100_000, "new")])).toBe(500_000);
+    expect(cap(700_000, [refund(100_000, "new", row.refundKey)])).toBe(600_000);
+    expect(cap(700_000, [refund(650_000, "new")])).toBe(0);
+  });
+
+  it("takes every refund off a row that does not name the ones it was written on", () => {
+    const unnamed = seatRow({ undeliveredPaise: 600_000 })!;
+    expect(
+      shareMoneyOf(unnamed, {
+        refunds: [refund(200_000, "known")],
+        balancePaise: 600_000,
+        bankFigurePaise: 0,
+      }).capPaise,
+    ).toBe(400_000);
   });
 });
 
