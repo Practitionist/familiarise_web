@@ -5,7 +5,15 @@
  *    retry acquires instead of meeting its own key as contention;
  *  - a renewal that finds the grant taken over throws LOCK_LOST (409).
  */
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  type Mock,
+  vi,
+} from "vitest";
 vi.mock("../../lib/redis", async () => {
   const { MockRedis } = await vi.importActual<
     typeof import("../../lib/redis-mock")
@@ -176,13 +184,18 @@ describe("a sweep's bounded acquire", async () => {
     const cleanup = vi
       .spyOn(client, "eval")
       .mockImplementation(() => new Promise<never>(() => undefined));
+    // Timers and clock move together: a real timer can fire a millisecond before its deadline.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
     const startedAt = Date.now();
 
-    const outcome = await lockAppointment("appt-1", 60_000, {
+    const acquiring = lockAppointment("appt-1", 60_000, {
       ...SWEEP,
       callTimeoutMs: 1_500,
       deadlineAt: startedAt + 100,
     }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(100);
+    const outcome = await acquiring;
 
     expect({
       outcome: (outcome as Error).name,

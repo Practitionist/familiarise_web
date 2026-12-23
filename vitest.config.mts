@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 const path = (relative: string) =>
   fileURLToPath(new URL(relative, import.meta.url));
@@ -32,6 +32,8 @@ export default defineConfig({
     // they hold between files.
     pool: "vmForks",
     include: ["__tests__/**/*.vt.test.{ts,tsx}"],
+    // The database tier needs Postgres (`vitest.db.config.mts`).
+    exclude: [...configDefaults.exclude, "**/*.db.vt.test.ts"],
     // A change to one of these reruns everything under `--changed`.
     forceRerunTriggers: [
       "**/package.json",

@@ -4,13 +4,24 @@
  * an inline failure the relay sends the same bytes under the same key, for an
  * organisation-funded learner's reminder and a co-presenter's notice alike.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 
-const mockInlineSend = jest.fn();
-jest.mock("resend", () => ({
-  Resend: jest.fn().mockImplementation(() => ({
-    emails: { send: (...args: unknown[]) => mockInlineSend(...args) },
-  })),
+const mockInlineSend = vi.hoisted(() => vi.fn());
+vi.mock("resend", () => ({
+  Resend: vi.fn().mockImplementation(function () {
+    return {
+      emails: { send: (...args: unknown[]) => mockInlineSend(...args) },
+    };
+  }),
 }));
 
 import prisma from "../../lib/prisma";
@@ -69,12 +80,12 @@ async function inlineThenRelay(message: RenderedEmail, emailType: string) {
     where: { id: staged.id },
     data: { nextRetryAt: new Date(Date.now() - 1_000) },
   });
-  const send = jest.fn().mockResolvedValue({
+  const send = vi.fn().mockResolvedValue({
     data: { id: `re-${randomUUID()}` },
     error: null,
     headers: null,
   });
-  const resend: RelaySender = { emails: { send }, batch: { send: jest.fn() } };
+  const resend: RelaySender = { emails: { send }, batch: { send: vi.fn() } };
   const { store } = scopedRelayStore(message.to);
   const result = await runEmailRetryTick({ prisma: store, resend });
   expect(result.sent).toBe(1);
