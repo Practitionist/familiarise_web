@@ -31,11 +31,10 @@ import {
 } from "@/lib/offerings/stats";
 import {
   OFFERING_ADAPTERS,
-  classStartEdited,
   duplicateFormValues,
   type OfferingSaveContext,
 } from "./adapters";
-import { OFFERING_MANIFESTS } from "./manifests";
+import { OFFERING_MANIFESTS, withFirstSession } from "./manifests";
 import { OfferingMaterials } from "./OfferingMaterials";
 import {
   commitPlanImage,
@@ -51,6 +50,8 @@ import { useSession } from "@/lib/auth-client";
 import { activeClientsNotice } from "@/lib/booking/entitlement";
 import { activeClientsOf, withPricingNotice } from "./sold-terms-notice";
 import { sellHomeHref } from "@/lib/dashboard/sell-pages";
+import { nextStepAfterSave } from "./next-step";
+import { OpenHoursNote } from "./OpenHoursNote";
 import type { AvailabilityEvent } from "@/lib/scheduling/use-availability-window";
 import { SessionHostProvider } from "./session-time-field";
 import {
@@ -96,10 +97,19 @@ function editorStatus(
 function savedToast({
   publish,
   wasPublished,
+  needsTimes,
 }: {
   publish: boolean;
   wasPublished: boolean;
+  needsTimes: boolean;
 }): { title: string; description?: string } {
+  if (publish && needsTimes) {
+    return {
+      title: "Class published",
+      description:
+        "Learners see it with dates to be announced. They can enrol once every session has a time.",
+    };
+  }
   if (publish) {
     return {
       title: "Offering published",
@@ -131,7 +141,10 @@ export function OfferingEditorContainer({
   const router = useRouter();
   const queryClient = useQueryClient();
   const adapter = OFFERING_ADAPTERS[type];
-  const manifest = OFFERING_MANIFESTS[type];
+  const asksFirstSession = type === "class" && organizationId !== undefined;
+  const manifest = asksFirstSession
+    ? withFirstSession(OFFERING_MANIFESTS.class)
+    : OFFERING_MANIFESTS[type];
   // Per-action, so only the pressed button spins.
   const [savingAction, setSavingAction] = React.useState<
     "draft" | "publish" | null
@@ -278,7 +291,7 @@ export function OfferingEditorContainer({
     if (!watchedScheduledAt) {
       publishBlockedReason = "Add a session time before publishing.";
     }
-  } else if (type === "class") {
+  } else if (asksFirstSession) {
     publishOnlyFields = ["schedulingStartDate"];
     if (!watchedStartDate) {
       publishBlockedReason = "Add the first session before publishing.";
@@ -329,7 +342,6 @@ export function OfferingEditorContainer({
           existingPlan?.maxParticipants === undefined ||
           Number(values.maxParticipants) !==
             Number(existingPlan.maxParticipants),
-        startEdited: classStartEdited(values, existingPlan),
         organizationId,
       });
       setPersistedStatus(publish ? "PUBLISHED" : "DRAFT");
@@ -337,9 +349,16 @@ export function OfferingEditorContainer({
       void invalidateOfferingQueries(queryClient, consultantId);
       if (!(await commitStagedImage())) return;
 
+      const timesHref = nextStepAfterSave({
+        type,
+        consultantId,
+        saved,
+        organizationId,
+      });
       const savedNotice = savedToast({
         publish,
         wasPublished: wasPublishedBeforeSave,
+        needsTimes: timesHref !== null,
       });
       const hoursWarnings = feasibilityWarningsOf(saved);
       toast({
@@ -350,7 +369,7 @@ export function OfferingEditorContainer({
             .join(" ") || undefined,
       });
 
-      router.push(returnHref ?? sellHomeHref(consultantId, type));
+      router.push(timesHref ?? returnHref ?? sellHomeHref(consultantId, type));
       router.refresh();
     } catch (error) {
       // A 4xx is the server's answer, not a fault.
@@ -435,6 +454,17 @@ export function OfferingEditorContainer({
           savingAction={savingAction}
           publishBlockedReason={publishBlockedReason}
           publishOnlyFields={publishOnlyFields}
+          sectionNotes={
+            // An organisation's author is not the expert whose hours these are.
+            !organizationId &&
+            (type === "consultation" || type === "subscription")
+              ? {
+                  pricing: (
+                    <OpenHoursNote type={type} consultantId={consultantId} />
+                  ),
+                }
+              : undefined
+          }
           slots={{
             // Shared by all four, so it is wired here rather than four times.
             faq: <FaqEditor control={form.control} name="faqs" />,

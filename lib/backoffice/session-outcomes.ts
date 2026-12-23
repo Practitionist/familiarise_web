@@ -86,7 +86,9 @@ import {
   type NoShowSibling,
   type SessionNoShowRefund,
 } from "@/lib/booking/consultant-no-show";
+import { applyEventHostMissTx } from "@/lib/booking/event-host-miss";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
+import { flushPlanSessionNotices } from "@/lib/booking/plan-session-notices";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
 import { lateOutageShortfall, readPlanClose } from "@/lib/booking/late-outage";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
@@ -886,6 +888,11 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     to === "VOIDED" && args.outcome === "HOST_ABSENT" && plan
       ? await applyPlanNoShow(tx, occ.id, now, closedPlanVoid)
       : null;
+  // An expert's absence from a webinar or a trial strikes once and frees a free trial's pair.
+  const hostMiss =
+    to === "VOIDED" && args.outcome === "HOST_ABSENT"
+      ? await applyEventHostMissTx(tx, { occurrenceId: occ.id, now })
+      : null;
   // A plan session ops moved settles its cycle as a verdict does: the weeks it matures, and the week's notice unless
   // already claimed. After the absence, which may extend the window the next sessions are placed in.
   const cycle =
@@ -916,6 +923,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
       lateOutage ||
       reviewed ||
       planNoShow ||
+      hostMiss ||
       cycle
         ? async () => {
             if (voided) await flushClassVoidNotices(voided);
@@ -931,6 +939,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
               );
             }
             await finishPlanNoShow(planNoShow, "plan-no-show");
+            await flushPlanSessionNotices(hostMiss, "event-host-miss");
             if (makeUp?.bells.length) {
               await flushNotificationsAfter(
                 { bells: makeUp.bells },
@@ -1084,13 +1093,21 @@ export async function confirmSessionOutcome(
     isVoid && stamped.appointment.mentorshipId
       ? await applyPlanNoShow(tx, args.occurrenceId, now)
       : null;
+  const hostMiss =
+    isVoid && outcome === "HOST_ABSENT"
+      ? await applyEventHostMissTx(tx, {
+          occurrenceId: args.occurrenceId,
+          now,
+        })
+      : null;
   return {
     before: { outcome, outcomeConfirmedAt: null },
     after: { outcome, outcomeConfirmedAt: now.toISOString() },
-    ...((voided || planNoShow) && {
+    ...((voided || planNoShow || hostMiss) && {
       afterCommit: async () => {
         await flushClassVoidNotices(voided);
         await finishPlanNoShow(planNoShow, "plan-no-show");
+        await flushPlanSessionNotices(hostMiss, "event-host-miss");
       },
     }),
   };

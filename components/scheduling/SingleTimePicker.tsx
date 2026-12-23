@@ -632,6 +632,16 @@ export function SingleTimePicker({
             <Switch checked={showOutside} onCheckedChange={setShowOutside} />
           </label>
         )}
+        {audience === "host" && valueOption?.state === "outside-hours" && (
+          <p
+            className={cn(
+              "mb-4 rounded-lg border px-3 py-2 text-sm",
+              tokens.notice,
+            )}
+          >
+            This time is outside your published hours. You can still use it.
+          </p>
+        )}
         {notice && (
           <p
             role="status"

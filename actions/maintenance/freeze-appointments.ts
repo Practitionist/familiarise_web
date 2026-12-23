@@ -22,6 +22,10 @@ import {
   transitionTrial,
   SLOT_RESCHEDULABLE_FROM,
 } from "@/lib/booking/transitions";
+import {
+  hasExtrasAhead,
+  reasonWithExtras,
+} from "@/lib/booking/extra-session-seats";
 import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { softCancelTrialAppointmentInTx } from "@/lib/trials/cancellation";
@@ -61,6 +65,8 @@ function buildCancellationNotification(params: {
   planTitle: string;
   dateTime: string;
   consulteeName?: string;
+  /** The class's extra sessions end with it. */
+  hadExtras?: boolean;
 }): NotificationPayload | null {
   const userIds = [...params.participantIds];
   if (
@@ -84,7 +90,10 @@ function buildCancellationNotification(params: {
       planTitle: params.planTitle,
       dateTime: params.dateTime,
       ...notificationScope(params.organizationId),
-      reason: "Scheduled platform maintenance",
+      reason: reasonWithExtras(
+        "Scheduled platform maintenance",
+        !!params.hadExtras,
+      ),
       cancelledBy: "system",
     },
   };
@@ -412,6 +421,7 @@ async function freezeClass(
 ): Promise<FreezeStepResult> {
   const classEvent = ctx.appointment.class;
   if (!classEvent) return noEffects();
+  const hadExtras = await hasExtrasAhead(tx, ctx.appointment.id);
 
   try {
     await transitionClassEvent(tx, {
@@ -432,6 +442,7 @@ async function freezeClass(
       learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: classEvent.classPlan?.title || "Class",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
+      hadExtras,
     }),
     await collaboratorUserIds("class", classEvent.classPlanId, tx),
   );

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isGroupKind } from "@/lib/appointments/kind-capabilities";
 import {
   destructiveLast,
   SERIES_MOVE_KEY,
@@ -391,15 +392,16 @@ export function useConsultantAppointmentsAdapter(
   };
 
   const primaryAction = (vm: AppointmentVM): PrimaryAction => {
-    if (
-      vm.needsActionReason === "UNSCHEDULED" &&
-      canManageBookingLifecycle(vm, consultantId)
-    ) {
+    // A webinar or class with no session, whether or not it has a booking row yet.
+    const noTimesYet =
+      vm.needsActionReason === "UNSCHEDULED" ||
+      (isGroupKind(vm.kind) && vm.needsActionReason === "AWAITING_SCHEDULING");
+    if (noTimesYet && canManageBookingLifecycle(vm, consultantId)) {
       const href = timingsHref(vm);
       if (href) {
         return {
           kind: "schedule",
-          label: "Set schedule",
+          label: "Set times",
           href,
         };
       }
@@ -638,6 +640,7 @@ export function useConsultantAppointmentsAdapter(
             consultantId={consultantId}
             sessionMinutes={sessionMinutesOf(activeVm)}
             webinarId={activeVm.raw.appointment?.webinarId ?? undefined}
+            appointmentId={activeVm.appointmentId ?? undefined}
             isLoading={actions.isLoading}
           />
         </>

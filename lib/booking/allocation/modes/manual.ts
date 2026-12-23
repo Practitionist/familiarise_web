@@ -33,7 +33,10 @@ import {
   AllocationValidationError,
   AllocationNotFoundError,
 } from "@/utils/scheduling-engine/errors";
-import { stageAllocationNotices } from "@/lib/booking/allocation/notify";
+import {
+  stageAllocationNotices,
+  stageDatesSet,
+} from "@/lib/booking/allocation/notify";
 import { checkoutInProgressError } from "@/lib/booking/request-cohort";
 import {
   isCohostHoursRefusal,
@@ -704,6 +707,7 @@ export async function manualAllocate(
           warnings: validation.warnings,
           deletedAppointmentIds, // AE-4
           ...manualPartialInfo,
+          datesSet: await stageDatesSet(tx, eventType, appointments[0]),
           stagedNotices: await stageAllocationNotices(
             tx,
             eventType,

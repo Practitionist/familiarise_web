@@ -109,6 +109,7 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import { ClassExtraSessions } from "./ClassExtraSessions";
 import { useClassSessionMoves } from "./ClassSessionMove";
 import {
   storedSessionNumbers,
@@ -785,7 +786,7 @@ export function AppointmentDetailClient({
   };
 
   // Each overflow action is placed where it belongs on the page; items the
-  // page already covers (Resources, Participants, the Set schedule button) drop.
+  // page already covers (Resources, Participants, the Set times button) drop.
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
@@ -1622,7 +1623,7 @@ export function AppointmentDetailClient({
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
             {/* The needs-you callout owns Pay/Join/Approve; this row keeps
-                only what it does not (e.g. Set schedule). */}
+                only what it does not (e.g. Set times). */}
             {action.kind !== "view" &&
               action.kind !== "join" &&
               nextAction.kind === "NONE" && (
@@ -1703,6 +1704,16 @@ export function AppointmentDetailClient({
               />
             )}
             {sessionsCard}
+            {detail.appointment.classId && (
+              <ClassExtraSessions
+                appointmentId={appointmentId}
+                classId={detail.appointment.classId}
+                expertProfileId={vm.expertProfileId}
+                role={role}
+                canManage={classControls && (vm.raw.liveSeats ?? 0) > 0}
+                joinWindowMs={joinWindowMs}
+              />
+            )}
             {participantsCard}
           </div>
 

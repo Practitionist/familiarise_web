@@ -73,6 +73,13 @@ it("an expert's own new webinar can be kept as a draft, at any hour", () => {
   expect(screen.getByText("any hour")).toBeInTheDocument();
 });
 
+it("an expert's own new class asks for no session time and can be published", () => {
+  open(<OfferingEditorContainer type="class" consultantId="exp_1" />);
+
+  expect(screen.queryByText("First session")).toBeNull();
+  expect(button("Publish")).toBeEnabled();
+});
+
 it("a picker kept to published hours offers no other start", () => {
   const input = {
     audience: "host" as const,

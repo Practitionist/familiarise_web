@@ -74,7 +74,7 @@ it("a webinar has no make-up to promise: its seat is refunded 14 days after the 
   expect(
     silence({ booking: "webinar", outcome: "HOST_ABSENT", side: "host" }),
   ).toBe(
-    `If nobody tells us otherwise by ${CLOSE}, it counts as a missed session, and each seat booked before the session started is refunded automatically 14 days later. A seat already refunded for it, or whose payment our team still has to check, is left out. If anyone disputes this in time, our team decides instead.`,
+    `If nobody tells us otherwise by ${CLOSE}, it counts as a missed session, and each seat booked before the session started is refunded automatically 14 days later. A seat already refunded for it, or whose payment our team still has to check, is left out. If anyone disputes this in time, our team decides instead. The miss is added to your reliability record, which only you and our team see.`,
   );
 });
 

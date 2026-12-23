@@ -50,6 +50,23 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 **Aftermath:** B1's view of B: does it say anything ("we're checking what happened")? H1's view? The Needs decision tab of Appointments (`/dashboard/staff/appointments?tab=needs-decision`) shows B with **Set outcome**.
 
+## SW-20b — The expert misses a free trial, a paid trial and a webinar
+
+**Docs under test:** `docs/decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md`.
+
+**Setup (owner-approved clock shifts):** a free trial and a paid trial of B1 with H2, and a webinar of H2 with B1 and B2 seated. Only the learners join each room, and each stays past the end.
+
+**Steps:** run the outcome sweep. Then shift each verdict 49 hours back and run it again. Run it a third time. As B1, open H2's page and ask for a trial.
+
+**Expect:**
+
+- After the first run each session is voided as expert absent. H2's notices say the miss goes on their reliability record.
+- After the second run H2 has three `CONSULTANT_NO_SHOW` strikes, one for the webinar although it had two buyers. The free trial is `CANCELLED`. The paid trial keeps its status.
+- B1 gets one bell and one email for the free trial. The button opens H2's page, and the text links to the other experts. B1 can book another free trial with H2.
+- The third run changes nothing.
+
+**Probe further:** the same inside a declared platform incident: no strike.
+
 ## SW-21 — A consultant no-show is proposed, then cancelled, refunded in full and struck once confirmed `[sweep]`
 
 **Why it matters:** the buyer showed up; the expert didn't.

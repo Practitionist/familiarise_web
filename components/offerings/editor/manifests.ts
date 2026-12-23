@@ -497,19 +497,10 @@ export const CLASS_MANIFEST: OfferingManifest = {
     {
       id: "sessions",
       title: "Sessions",
-      description: "Pick the first session; the rest follow the cadence above.",
+      description:
+        "You set the session times after saving, on the next screen. Learners can enrol once every session has a time.",
       icon: CalendarRange,
       fields: [
-        {
-          name: "schedulingStartDate",
-          kind: "sessionTime",
-          durationName: "sessionDurationInHours",
-          label: "First session",
-          description:
-            "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
-          required: true,
-          span: 6,
-        },
         {
           // #1819 — empty keeps enrolment closing when session 1 starts.
           name: "lateJoinUntilSession",
@@ -634,3 +625,35 @@ export const OFFERING_MANIFESTS = {
   webinar: WEBINAR_MANIFEST,
   class: CLASS_MANIFEST,
 } as const;
+
+/**
+ * An organisation's class form. Organisations have no page to set the times on,
+ * so it asks for the first session and the class is dated when it is created.
+ */
+export function withFirstSession(manifest: OfferingManifest): OfferingManifest {
+  return {
+    ...manifest,
+    sections: manifest.sections.map((section) =>
+      section.id === "sessions"
+        ? {
+            ...section,
+            description:
+              "Pick the first session; the rest follow the cadence above.",
+            fields: [
+              {
+                name: "schedulingStartDate",
+                kind: "sessionTime",
+                durationName: "sessionDurationInHours",
+                label: "First session",
+                description:
+                  "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
+                required: true,
+                span: 6,
+              },
+              ...section.fields,
+            ],
+          }
+        : section,
+    ),
+  };
+}
