@@ -6,6 +6,7 @@
 vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import * as React from "react";
+import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import AppointmentBookedEmail from "@/emails/booking/AppointmentBookedEmail";
 import TrialAndSubscriptionEmail, {

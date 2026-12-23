@@ -1547,7 +1547,8 @@ async function remindOne(
       email: candidate.consultee.email,
       name: candidate.consultee.name ?? "User",
       consultantName: candidate.consultantName,
-      appointmentType: candidate.kind,
+      appointmentType:
+        candidate.kind === "consultation" ? "consultation" : "mentorship",
       amount: candidate.payment.amountPaise,
       currency: SETTLEMENT_CURRENCY,
       paymentUrl: candidate.pendingPaymentUrl,
