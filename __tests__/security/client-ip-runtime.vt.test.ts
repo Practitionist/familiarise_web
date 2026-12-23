@@ -13,6 +13,12 @@ vi.mock("../../lib/maintenance-edge", async () => ({
   }),
 }));
 vi.mock("../../lib/rate-limit", () => ({
+  searchLimiter: undefined,
+  streamApiLimiter: undefined,
+  streamJoinLimiter: undefined,
+  sessionMgmtLimiter: undefined,
+  inviteAcceptIpLimiter: undefined,
+  ssoDomainCheckLimiter: undefined,
   applyRateLimit: async () => null,
   isBypassableIp: () => false,
 }));
