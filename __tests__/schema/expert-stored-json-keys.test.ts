@@ -2,39 +2,20 @@
  * @jest-environment node
  *
  * Stored JSON keeps the spelling rows already carry: the audit before and after
- * images, the org audit details and the ledger finding details name the
- * expert foreign keys `consultantProfileId` and `consultantEarningsId`, though the
- * Prisma fields are `expertProfileId` and `expertEarningsId`.
+ * images, the org audit details and the ledger finding details name the expert
+ * foreign keys `consultantProfileId` and `consultantEarningsId`, though the Prisma
+ * fields are `expertProfileId` and `expertEarningsId`. The org audit details are
+ * pinned by `__tests__/db/enterprise/org-creates-event-offering.db.test.ts`.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgePlanSurfaces: jest.fn(),
-}));
-
-// schemas/plans pulls an ESM-only profanity list in through utils/contentValidation.
-jest.mock("../../utils/contentValidation", () => ({
-  __esModule: true,
-  hasDuplicates: () => false,
-  containsGibberish: () => false,
-  containsProfanity: () => false,
-  isProfanityFree: () => true,
-  isMeaningfulText: () => true,
-  validateSensibleContent: () => true,
-  cleanProfanity: (text: string) => text,
-}));
 
 jest.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: jest.fn(async () => ({
     session: { user: { id: "admin_1", role: "ADMIN" } },
-  })),
-  requireOrgAccess: jest.fn(async () => ({
-    session: { user: { id: "u_1" } },
-    member: { id: "m_1" },
-    org: { id: "org_1" },
   })),
 }));
 
@@ -49,23 +30,17 @@ const mockTx = {
     findUnique: jest.fn(),
     upsert: jest.fn(),
   },
-  webinarPlan: { create: jest.fn() },
-  webinar: { create: jest.fn() },
-  orgAuditLog: { create: jest.fn() },
   opsActionLog: { create: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findFirst: jest.fn() },
     $transaction: (fn: (tx: typeof mockTx) => unknown) => fn(mockTx),
   },
 }));
 
-import prisma from "../../lib/prisma";
 import { POST as foundingGrant } from "../../app/api/admin/referrals/founding-waivers/route";
 import { POST as waiverMutate } from "../../app/api/admin/referrals/waivers/route";
-import { POST as catalogCreate } from "../../app/api/organizations/[orgId]/catalog/route";
 
 const post = (
   handler: (req: NextRequest, ctx: never) => Promise<NextResponse>,
@@ -152,40 +127,5 @@ describe("the fee-waiver doors' audit images", () => {
     expect(after).toMatchObject({ consultantProfileId: "cp_1" });
     expect(before).not.toHaveProperty("expertProfileId");
     expect(after).not.toHaveProperty("expertProfileId");
-  });
-});
-
-describe("the org catalog audit details", () => {
-  it("stores the named expert under consultantProfileId", async () => {
-    (prisma.orgMembership.findFirst as jest.Mock).mockResolvedValue({
-      id: "mem_1",
-      expertProfile: { user: { timezone: "Asia/Kolkata" } },
-    });
-    mockTx.webinarPlan.create.mockResolvedValue({
-      id: "plan_1",
-      title: "Systems design clinic",
-      pricePaise: BigInt(150000),
-    });
-    mockTx.webinar.create.mockResolvedValue({ id: "web_1" });
-    const res = await post(
-      catalogCreate,
-      "/api/organizations/org_1/catalog",
-      {
-        kind: "WEBINAR",
-        title: "Systems design clinic",
-        description:
-          "A working session on designing resilient services for growing teams.",
-        pricePaise: 150000,
-        expertProfileId: "cp_1",
-      },
-      { orgId: "org_1" },
-    );
-    expect(res.status).toBe(201);
-    const { details } = mockTx.orgAuditLog.create.mock.calls[0][0].data;
-    expect(details).toMatchObject({
-      planId: "plan_1",
-      consultantProfileId: "cp_1",
-    });
-    expect(details).not.toHaveProperty("expertProfileId");
   });
 });

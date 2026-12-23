@@ -178,6 +178,11 @@ Letting the session finish works too. There is no reassignment to
 another expert. A trial on the org's plan is in the same list and is
 cancelled the same way.
 
+**The expert leaves by themself from Compensation**, the page about their
+own arrangement (`LeaveOrganization.tsx`, which My Program shares for
+learners). A refused exit returns to the page it was sent from
+(`LeavePageSchema`) with the reason.
+
 **Then the plans leave sale.** The same transaction archives the
 expert's plans at that org (`lib/enterprise/expert-plans.ts`). Making a
 suspended expert active again puts those plans back; after a removal the

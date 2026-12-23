@@ -188,6 +188,9 @@ describe("refund cause", () => {
     expect(refundNoticeKind(trialCancelRefundReason("consultant", tier))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
+    expect(
+      refundNoticeKind(trialCancelRefundReason("organisation", tier)),
+    ).toBe("REFUND_FROM_HOST_CANCEL");
     expect(refundNoticeKind(trialCancelRefundReason("staff", tier))).toBe(
       "REFUND_FROM_STAFF_CANCEL",
     );
@@ -239,6 +242,9 @@ describe("credit-funded refunds keep their cause", () => {
     expect(refundNoticeKind(creditCancelRefundReason(100, "consultant"))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
+    expect(
+      refundNoticeKind(creditCancelRefundReason(100, "organisation")),
+    ).toBe("REFUND_FROM_HOST_CANCEL");
     expect(refundNoticeKind(creditCancelRefundReason(100, "staff"))).toBe(
       "REFUND_FROM_STAFF_CANCEL",
     );

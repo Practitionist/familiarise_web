@@ -8,12 +8,8 @@ import { OfferingEditorContainer } from "@/components/offerings/editor/OfferingE
 import type { OfferingType } from "@/components/offerings/editor/manifest";
 
 /**
- * Org authoring uses the same editor as personal authoring.
- *
- * It previously had its own reduced surface that dropped every ADR-24 content
- * field on the floor, so an org-authored offering was structurally thinner than
- * the identical personal one. Only the WRITE differs — the org endpoint stamps
- * the organization and writes an audit log — so only the write is overridden.
+ * Org authoring uses the same editor and the same create route as personal
+ * authoring; `organizationId` makes the organisation the new offering's owner.
  */
 export function NewOrgOfferingClient({
   orgId,
@@ -33,27 +29,7 @@ export function NewOrgOfferingClient({
             type={type}
             consultantId={expertId}
             returnHref={returnHref}
-            onSave={async (values) => {
-              const response = await fetch(
-                `/api/organizations/${orgId}/catalog`,
-                {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    ...values,
-                    kind: type.toUpperCase(),
-                    expertProfileId: expertId,
-                    // The endpoint takes paise; the form edits rupees, same
-                    // as every other price field in the product.
-                    pricePaise: Math.round(Number(values.price ?? 0) * 100),
-                  }),
-                },
-              );
-              if (!response.ok) {
-                const body = await response.json().catch(() => ({}));
-                throw new Error(body.error ?? "Failed to save offering");
-              }
-            }}
+            organizationId={orgId}
           />
         ) : (
           <div className="space-y-3">

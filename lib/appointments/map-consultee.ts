@@ -250,6 +250,7 @@ function withReleasedSeat(
       status: eventStatus,
       seatStatus: seat?.status,
       seatReleasedAt: seat?.updatedAt ?? null,
+      history: vm.history,
     },
     "LEARNER",
     { zone },

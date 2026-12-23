@@ -193,8 +193,8 @@ export const AUDIT_ACTIONS = {
     DATA_BREACH_REPORTED: "DATA_BREACH_REPORTED",
   },
   CATALOG: {
-    // Emitted from POST /api/organizations/[orgId]/catalog when an OWNER
-    // adds an OrganizationPlan to the sponsored catalog.
+    // Emitted when a catalog manager creates an organisation-owned webinar or
+    // class (`recordOrgOfferingInTx`).
     CATALOG_PLAN_CREATED: "CATALOG_PLAN_CREATED",
     // Emitted from DELETE /api/organizations/[orgId]/catalog, which ARCHIVES
     // (sets `archivedAt`) rather than deleting — the plan FK chain cascades to

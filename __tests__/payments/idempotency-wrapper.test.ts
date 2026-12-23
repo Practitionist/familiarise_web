@@ -516,6 +516,8 @@ describe("each door behind the wrapper declares whether a second run is safe", (
     ["app/api/appointments/[appointmentId]/reschedule/route.ts", false],
     // A second run finds each session already moved and answers the first move.
     ["app/api/appointments/[appointmentId]/move-sessions/route.ts", true],
+    // A second run answers with the extra already at that time.
+    ["app/api/appointments/[appointmentId]/extra-sessions/route.ts", true],
     // A second run moves the sessions onto the times they hold and renews the free-leave window.
     ["app/api/appointments/[appointmentId]/retime-series/route.ts", false],
   ];

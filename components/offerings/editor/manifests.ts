@@ -359,11 +359,6 @@ const trialSection: SectionSpec = {
   ],
 };
 
-/** Field names only the personal (sole-owner) plan routes persist. */
-export const TRIAL_FIELD_NAMES: readonly string[] = trialSection.fields.map(
-  (f) => f.name,
-);
-
 export const CONSULTATION_MANIFEST: OfferingManifest = {
   type: "consultation",
   noun: "consultation",
@@ -464,7 +459,7 @@ export const WEBINAR_MANIFEST: OfferingManifest = {
           durationName: "durationInHours",
           label: "Scheduled for",
           description:
-            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
+            "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
           required: true,
           span: 6,
         },
@@ -511,7 +506,7 @@ export const CLASS_MANIFEST: OfferingManifest = {
           durationName: "sessionDurationInHours",
           label: "First session",
           description:
-            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
+            "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
           required: true,
           span: 6,
         },

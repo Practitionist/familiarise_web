@@ -152,6 +152,8 @@ export type OccurrenceInput = {
 export type PaymentInput = PaymentDisplayLike & {
   amountPaise: bigint | number | string;
   taxAmountPaise?: bigint | number | string | null;
+  /** A refund a door recorded with its cancel and has not sent yet. */
+  refundOwedPaise?: number | null;
   currency: string;
   createdAt: Date | string;
   expiresAt?: Date | string | null;
@@ -633,7 +635,14 @@ function deriveMoney(
         .filter((r) => normalizeStatus(r.status) === status)
         .reduce((s, r) => s + Number(r.amountPaise), 0);
     const back = sum("SUCCEEDED");
-    const pendingRefund = sum("PENDING");
+    // The recorded amount stays until its own refund settles, so the two never add up.
+    const owed = isSponsoredPayment(paid)
+      ? 0
+      : Math.min(
+          Number(paid.refundOwedPaise ?? 0),
+          Number(paid.amountPaise) - back,
+        );
+    const pendingRefund = Math.max(sum("PENDING"), owed);
     if (shown === "REFUNDED") {
       return build(
         "REFUNDED",

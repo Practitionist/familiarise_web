@@ -323,7 +323,7 @@ function CheckoutSuccessContent() {
               </p>
               {paymentIntent && (
                 <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Payment ID: {paymentIntent}
+                  Order ID: {paymentIntent}
                 </p>
               )}
               <Button asChild>
@@ -353,7 +353,7 @@ function CheckoutSuccessContent() {
               </p>
               {paymentIntent && (
                 <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Payment ID: {paymentIntent}
+                  Order ID: {paymentIntent}
                 </p>
               )}
               <Button asChild>
@@ -393,7 +393,7 @@ function CheckoutSuccessContent() {
               </p>
               {paymentIntent && (
                 <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
-                  Payment ID: {paymentIntent}
+                  Order ID: {paymentIntent}
                 </p>
               )}
               <div className="flex flex-col sm:flex-row gap-3 justify-center">
@@ -509,7 +509,7 @@ function CheckoutSuccessContent() {
             {paymentIntent && (
               <div className="border-t border-border pt-4">
                 <div className="text-sm text-muted-foreground/70 font-mono break-all">
-                  Payment ID: {paymentIntent}
+                  Order ID: {paymentIntent}
                 </div>
                 {paymentDetailHref && (
                   <Link

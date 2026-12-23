@@ -455,7 +455,7 @@ function SignInContent() {
             <Button
               type="button"
               variant="outline"
-              className="mt-2 w-full"
+              className="mt-2 w-full border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white"
               onClick={handleSSOSignIn}
               disabled={isLoading}
             >
