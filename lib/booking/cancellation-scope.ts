@@ -30,6 +30,7 @@ import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
+  sessionShareOf,
 } from "@/lib/booking/entitlement";
 import type {
   CancellationPolicyTerms,
@@ -39,7 +40,11 @@ import {
   POLICY_TERMS_INCLUDE,
   termsFromPolicyRow,
 } from "@/lib/payments/operations/cancellation-policy-store";
-import { readPlanAdvancesPaise } from "@/lib/booking/plan-advances";
+import {
+  goodwillRoomPaise,
+  readPlanAdvancesPaise,
+  readRemovedSessionsPaise,
+} from "@/lib/booking/plan-advances";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { countedReleases } from "@/lib/booking/released-sessions";
@@ -98,6 +103,8 @@ export type BookingRefundContext = {
      * paying the remainder.
      */
     refundablePaise: number;
+    /** Goodwill given on it that has covered no money owed yet. */
+    goodwillPaise: number;
   } | null;
   /**
    * #1499 — the terms the buyer was sold under, loaded from the immutable policy
@@ -138,6 +145,8 @@ export type BookingRefundContext = {
    * and an incident's refund are counted through `sessionsRefunded` instead, never both.
    */
   alreadyRefundedPaise: number;
+  /** What refunds of sessions taken off the plan could not send, because goodwill had used up the money. */
+  removedShortPaise: number;
   /** A plan's sessions a platform problem voided and no refund paid by name; 0 for any other booking. */
   outageVoids: number;
   /** Every session of the plan a platform problem voided. */
@@ -232,7 +241,11 @@ export async function resolveBookingRefundContext(
           // credit restoration, which the amount-based tier math cannot see.
           paymentIntent: true,
           originalAmountPaise: true,
-          ...REFUNDABLE_BALANCE_SELECT,
+          goodwillCoveredPaise: true,
+          refunds: {
+            select: { amountPaise: true, status: true, purpose: true },
+          },
+          disputes: REFUNDABLE_BALANCE_SELECT.disputes,
         },
         orderBy: { createdAt: "asc" },
       },
@@ -300,6 +313,10 @@ export async function resolveBookingRefundContext(
           Number(payment.amountPaise),
           payment,
         ),
+        goodwillPaise: goodwillRoomPaise({
+          goodwillCoveredPaise: Number(payment.goodwillCoveredPaise),
+          refunds: payment.refunds,
+        }),
       }
     : null;
 
@@ -374,6 +391,23 @@ export async function resolveBookingRefundContext(
     ? sessionsTotalOf(row.mentorship)
     : null;
   const sessionsRefunded = row?.mentorship?.sessionsRefunded ?? 0;
+  // A session taken off the plan was refunded short when goodwill had used up the money; with money left, support chose the amount.
+  const removedShortPaise =
+    payment &&
+    paidPayment?.goodwillPaise &&
+    paidPayment.refundablePaise === 0 &&
+    sessionsRefunded > 0
+      ? Math.max(
+          0,
+          sessionShareOf(
+            Number(payment.amountPaise),
+            sessionsRefunded,
+            sessionsTotal ?? 0,
+          ) -
+            (await readRemovedSessionsPaise(db, payment.id)) -
+            Number(payment.goodwillCoveredPaise),
+        )
+      : 0;
   // Sessions a support refund removed are not unscheduled entitlement.
   const schedulable =
     sessionsTotal === null ? null : sessionsTotal - sessionsRefunded;
@@ -422,6 +456,7 @@ export async function resolveBookingRefundContext(
     scheduledStarts,
     quotedAtMs: nowMs,
     alreadyRefundedPaise,
+    removedShortPaise,
     outageVoids: outageVoidIds.length - refundedByName.size,
     outageVoidIds,
     windowState,
