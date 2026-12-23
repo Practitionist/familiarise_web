@@ -1,6 +1,6 @@
 # Booking QA suite
 
-Exhaustive, agent-run QA (822 cases) for everything that books time on Familiarise: consultations, subscriptions, webinars, classes and trials, from availability and the heat map through checkout, allocation, rescheduling, cancelling, refunds, background sweeps and every dashboard that reports them.
+Exhaustive, agent-run QA (823 cases) for everything that books time on Familiarise: consultations, subscriptions, webinars, classes and trials, from availability and the heat map through checkout, allocation, rescheduling, cancelling, refunds, background sweeps and every dashboard that reports them.
 
 Agents drive the product with the **Chrome DevTools MCP** (one browser instance, one tab) and read and seed data with the **Supabase MCP** on `familiarise-dev` (data writes there run without a prompt; DDL needs the owner). They report every outcome and every inconsistency, false statement, AI-slop copy, console or network error and missed chance to tell the user something useful. Developers fix from the report.
 
@@ -30,7 +30,7 @@ This suite replaces `prompts/booking-algorithm-tests/` (agents 001–020), which
 | [`10-timezones-dst-locale/`](10-timezones-dst-locale/) | `TZ-01`–`TZ-52` (52) | Cross-zone parties, DST transitions (US, UK, Australia), odd offsets (Kathmandu), browser vs profile zone, overnight windows, locale formatting. |
 | [`11-dashboards-roles-notifications/`](11-dashboards-roles-notifications/) | `DB-01`–`DB-63` (63) | Consultant, consultee, org (sponsor/host), staff and admin views of the same booking; dual role; bell notifications and emails; maintenance mode. |
 | [`12-sweeps-background-jobs/`](12-sweeps-background-jobs/) | `SW-01`–`SW-39` (39) | Hold expiry, abandoned checkout, request expiry, reschedule expiry, parked escalation, auto-cancel, class end, plan end, refund-owed retry. Mostly NEEDS-OWNER-RUN on previews. |
-| [`13-copy-a11y-responsive/`](13-copy-a11y-responsive/) | `UX-01`–`UX-100` (100) | Error-code copy, AI-slop sweep, missed opportunities, keyboard and screen-reader paths, contrast, four viewports. |
+| [`13-copy-a11y-responsive/`](13-copy-a11y-responsive/) | `UX-01`–`UX-101` (101) | Error-code copy, AI-slop sweep, missed opportunities, keyboard and screen-reader paths, contrast, four viewports. |
 
 ## Run order
 
