@@ -5,6 +5,12 @@ import * as runtime from "react/jsx-runtime";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import {
+  ARTICLE_BODY_CLASS,
+  ARTICLE_H2_CLASS,
+  ARTICLE_UL_CLASS,
+  HEADING_OFFSET_CLASS,
+} from "@/components/blog/article-classes";
 import { remarkHeadingIds } from "@/lib/blog/headings";
 import type { Article, Diagram } from "@/lib/blog/loader";
 import { diagramHash } from "@/lib/blog/source";
@@ -53,7 +59,7 @@ function DiagramImage({ diagram }: Readonly<{ diagram: Diagram }>) {
         style={{
           width,
           maxWidth: "100%",
-          minWidth: Math.min(width, 720),
+          minWidth: Math.min(width, 640),
         }}
       />
     </span>
@@ -75,10 +81,7 @@ function mermaidSource(node: ReactNode): string | null {
 /** One set of elements for both formats, so `.md` and `.mdx` look the same. */
 function elements(article: Article) {
   const h2 = (props: ComponentProps<"h2">) => (
-    <h2
-      id={props.id}
-      className="scroll-mt-24 pt-4 text-fluid-2xl font-semibold tracking-tight"
-    >
+    <h2 id={props.id} className={ARTICLE_H2_CLASS}>
       {props.children}
     </h2>
   );
@@ -89,14 +92,14 @@ function elements(article: Article) {
     h3: (props: ComponentProps<"h3">) => (
       <h3
         id={props.id}
-        className="scroll-mt-24 pt-2 text-fluid-xl font-semibold"
+        className={`${HEADING_OFFSET_CLASS} pt-2 text-fluid-xl font-semibold`}
       >
         {props.children}
       </h3>
     ),
     p: (props: ComponentProps<"p">) => <p>{props.children}</p>,
     ul: (props: ComponentProps<"ul">) => (
-      <ul className="list-disc space-y-2 pl-6">{props.children}</ul>
+      <ul className={ARTICLE_UL_CLASS}>{props.children}</ul>
     ),
     ol: (props: ComponentProps<"ol">) => (
       <ol start={props.start} className="list-decimal space-y-2 pl-6">
@@ -175,9 +178,5 @@ async function body(article: Article) {
 }
 
 export async function ArticleBody({ article }: Readonly<{ article: Article }>) {
-  return (
-    <div className="space-y-4 break-words leading-relaxed">
-      {await body(article)}
-    </div>
-  );
+  return <div className={ARTICLE_BODY_CLASS}>{await body(article)}</div>;
 }

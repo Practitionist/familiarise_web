@@ -172,8 +172,8 @@ A grievance or privacy complaint that reaches staff by phone or email becomes th
 
 Every article is one file, `content/help/<category>/<slug>.md`. The categories and their order are in `app/support/_data/support-categories.ts`; a folder that is not in that list fails generation.
 
-1. Edit `content/help/<category>/<slug>.md`. The header holds `title`, `excerpt`, `updated` (such as "September 2026"), `contactCategory`, `related` and `order`.
-2. The body is `## ` headings, each with plain paragraphs and then at most one `-` list. Links, emphasis, images, HTML and nested lists are refused.
+1. Edit `content/help/<category>/<slug>.md`. The header holds `title`, `excerpt`, `updated` (such as "September 2026"), `contactCategory`, `related` and `order`. Put a value that contains ` #` in quotes: YAML would drop the rest of the line, so generation refuses it. A `#` comment on its own line is allowed.
+2. The body is `## ` headings, each with plain paragraphs and then at most one `-` list. Links, emphasis, images, HTML and nested lists are refused. A bare email or web address is allowed and shows as plain text, not as a link.
 3. Run `npm run help:generate`, and commit the `.md` file together with `app/support/_data/help-articles.generated.ts`. A test fails when they differ.
 
 ## Where in code

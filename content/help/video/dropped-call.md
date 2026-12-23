@@ -15,4 +15,4 @@ Brief drops reconnect automatically. If you see a Rejoin option, choose it — y
 
 ## If you cannot get back in
 
-Refresh the meeting page once, then rejoin from My Bookings. If the session ended while you were away, attendance records still show your partial presence, which support can verify for refund or reschedule decisions.
+Refresh the meeting page once, then rejoin from Appointments. If the session ended while you were away, attendance records still show your partial presence, which support can verify for refund or reschedule decisions.
