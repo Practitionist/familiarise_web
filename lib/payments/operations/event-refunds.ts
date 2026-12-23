@@ -1123,8 +1123,8 @@ function sizeReleasedSeatFrom(
     ? own.marker
     : null;
   // A session the learner took back was not given to them, so its refund never pays for another session.
-  const sold = storedSessionsSold(seat ?? {});
-  const beyondShare = sessions.isClass
+  const sold = sessions.isClass ? storedSessionsSold(seat ?? {}) : null;
+  const beyondShare = sold
     ? sessionReturnsBeyondSharePaise({
         paymentId: payment.id,
         refunds: sessionRefunds,
@@ -1146,7 +1146,7 @@ function sizeReleasedSeatFrom(
     marker: sessionMarker,
     occurrences: sessions.occurrences,
     joinedAt,
-    sessionsSold: sessions.isClass ? sold : null,
+    sessionsSold: sold,
     releasedAt: args.releasedAt,
   });
   // Every door that releases a seat computes its share here.
