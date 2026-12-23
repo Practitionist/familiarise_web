@@ -26,6 +26,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
 import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { releaseParticipant } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { persistSeatRevocationInTx } from "@/lib/stream/access-revocation";
 import { releasedSeatOwedTx } from "@/lib/payments/operations/event-refunds";
@@ -614,6 +615,7 @@ async function endDisputedSeat(
     },
   );
   if (released === 0) return false;
+  await syncExtraSeats(tx, appointmentId, args.now);
   await persistSeatRevocationInTx(tx, appointmentId, [payment.userId]);
   await stageSeatOpenedNotices(tx, appointmentId, args.now);
   const owed = await releasedSeatOwedTx(tx, {

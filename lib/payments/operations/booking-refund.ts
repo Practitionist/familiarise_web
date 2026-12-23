@@ -38,6 +38,7 @@ import { isLiveSession } from "@/lib/booking/misses";
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
 
 /**
@@ -464,6 +465,7 @@ async function refundFreeCreditPayment(
     select: {
       id: true,
       userId: true,
+      appointmentId: true,
       organizationId: true,
       paymentStatus: true,
       paymentGateway: true,
@@ -598,6 +600,9 @@ async function refundFreeCreditPayment(
           "REFUNDED",
           refundedSeat(input.initiatedByUserId),
         );
+        if (payment.appointmentId) {
+          await syncExtraSeats(tx, payment.appointmentId);
+        }
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
           payerUserId: payment.userId,
@@ -826,6 +831,7 @@ export async function restoreSessionCredits(input: {
               "REFUNDED",
               refundedSeat(input.initiatedByUserId),
             );
+            await syncExtraSeats(tx, appointmentId);
             revocationGeneration = await persistRefundRevocationInTx(tx, {
               refundId: refundRow.id,
               payerUserId: payment.userId,
