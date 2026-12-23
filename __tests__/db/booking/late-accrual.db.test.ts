@@ -18,7 +18,7 @@ import {
 } from "./harness";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
-import { seedPaidTrialHold } from "./harness-host";
+import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
 import { refundedPaise } from "./harness-refunds";
 import { seedWebinar } from "./harness-seats";
 
@@ -144,6 +144,7 @@ const SALES: Record<string, () => Promise<Sale>> = {
         expertProfileId: host.expertProfileId,
       },
     });
+    await publishEveryHour(host);
     const { payment } = await seedPaidTrialHold(
       host,
       plan.id,
@@ -326,6 +327,52 @@ it.each(
   ).toBeGreaterThan(0);
   expect(await endState(late)).toEqual(expected);
 });
+
+/** The plan or the trial behind the sale, ended before its earnings are written. */
+const ENDED: [string, string, (paymentId: string) => Promise<unknown>][] = [
+  [
+    "mentorship in cycles",
+    "cancelled",
+    (paymentId) =>
+      prisma.mentorship.updateMany({
+        where: { appointment: { payments: { some: { id: paymentId } } } },
+        data: { status: "CANCELLED" },
+      }),
+  ],
+  [
+    "trial",
+    "cancelled",
+    (paymentId) =>
+      prisma.trial.updateMany({
+        where: { appointment: { payments: { some: { id: paymentId } } } },
+        data: { status: "CANCELLED" },
+      }),
+  ],
+  [
+    "trial",
+    "held",
+    (paymentId) =>
+      prisma.trial.updateMany({
+        where: { appointment: { payments: { some: { id: paymentId } } } },
+        data: { status: "COMPLETED", completedAt: new Date() },
+      }),
+  ],
+];
+
+it.each(ENDED)(
+  "a %s that was %s gives the late shares a release date",
+  async (sale, _how, end) => {
+    const late = await SALES[sale]();
+    await end(late.paymentId);
+    await settleRefund(late, 13_337);
+
+    await syncPaymentEarnings();
+
+    const { earnings } = await endState(late);
+    expect(earnings.length).toBeGreaterThan(0);
+    expect(earnings.every((e) => e.holdUntilAt)).toBe(true);
+  },
+);
 
 it("a refund that settles after the late accrual reverses the rest as it does after a normal one", async () => {
   const [normal, late] = [
