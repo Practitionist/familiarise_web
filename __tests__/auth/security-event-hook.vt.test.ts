@@ -9,6 +9,7 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 const mockSendSecurityEventEmail = vi.hoisted(() => vi.fn());
 const mockDeliver = vi.hoisted(() => vi.fn());
 const mockFindMany = vi.hoisted(() => vi.fn());
@@ -29,7 +30,7 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 vi.mock("../../lib/email/render", () => ({
-  renderEmail: vi.fn(async (element: unknown) => {
+  renderEmail: vi.fn(async (element: ReactNode) => {
     const { renderToStaticMarkup } =
       await vi.importActual<typeof import("react-dom/server")>(
         "react-dom/server",

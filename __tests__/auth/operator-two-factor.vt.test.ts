@@ -115,7 +115,9 @@ describe("refusesOperatorAccount", () => {
 });
 
 describe("requireApiAuth operator 2FA precondition", () => {
-  beforeEach(() => mockLookup.mockReset());
+  beforeEach(() => {
+    mockLookup.mockReset();
+  });
 
   it.each(["STAFF", "ADMIN"])(
     "answers 428 enroll-2fa for an unenrolled %s",

@@ -252,6 +252,7 @@ describe("lib/auth.ts config pin", () => {
       value: "production",
       configurable: true,
       writable: true,
+      enumerable: true,
     });
     try {
       expect(
@@ -262,6 +263,7 @@ describe("lib/auth.ts config pin", () => {
         value: nodeEnv,
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       error.mockRestore();
     }

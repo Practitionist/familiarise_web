@@ -60,7 +60,9 @@ describe.each([
   ["custom", customWindow],
   ["weekly", weeklyWindow],
 ])("GET /api/scheduling/availability/%s/[id], signed out", (_kind, handler) => {
-  beforeEach(() => mockRowWithProfile.mockClear());
+  beforeEach(() => {
+    mockRowWithProfile.mockClear();
+  });
 
   it("answers with the profile id and schedule type, and no user id", async () => {
     const res = await handler(new NextRequest("http://localhost/api/x"), {

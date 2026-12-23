@@ -17,6 +17,7 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import Module, { createRequire } from "node:module";
 import type { ErrorEvent } from "@sentry/nextjs";
 
 const sent: ErrorEvent[] = vi.hoisted(() => []);
@@ -31,11 +32,10 @@ vi.mock("@sentry/nextjs", async () => {
     await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
   return {
     ...actual,
-    init: async (options: Record<string, unknown>) => {
-      const { init } =
-        await vi.importActual<typeof import("@sentry/nextjs")>(
-          "@sentry/nextjs",
-        );
+    init: (options: Record<string, unknown>) => {
+      const init = actual.init as (
+        options: Record<string, unknown>,
+      ) => ReturnType<typeof actual.init>;
       return init({
         ...options,
         transport: () => ({
@@ -89,6 +89,13 @@ function eventFor(needle: string): ErrorEvent {
 }
 
 beforeAll(() => {
+  // The VM pool's `Module.prototype.require` is a getter that throws on the prototype, and the SDK's
+  // Node instrumentation reads it as `initSentry` runs.
+  Object.defineProperty(Module.prototype, "require", {
+    configurable: true,
+    writable: true,
+    value: createRequire(__filename),
+  });
   process.env.NEXT_PUBLIC_SENTRY_DSN = SYNTHETIC_DSN;
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "test";
   initSentry();

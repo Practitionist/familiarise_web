@@ -79,10 +79,14 @@ const getUser = (id: string) =>
     params: Promise.resolve({ id }),
   });
 
-beforeEach(() => mockGetSession.mockReset());
+beforeEach(() => {
+  mockGetSession.mockReset();
+});
 
 describe("an operator who has not enrolled 2FA", () => {
-  beforeEach(() => mockGetSession.mockResolvedValue(operator(false)));
+  beforeEach(() => {
+    mockGetSession.mockResolvedValue(operator(false));
+  });
 
   it("gets 401 from a route that checks the role inline", async () => {
     expect((await getUser("someone_else")).status).toBe(401);
@@ -113,7 +117,9 @@ describe("an operator who has not enrolled 2FA", () => {
 });
 
 describe("an enrolled operator", () => {
-  beforeEach(() => mockGetSession.mockResolvedValue(operator(true)));
+  beforeEach(() => {
+    mockGetSession.mockResolvedValue(operator(true));
+  });
 
   it("passes the inline role check", async () => {
     expect((await getUser("someone_else")).status).toBe(200);

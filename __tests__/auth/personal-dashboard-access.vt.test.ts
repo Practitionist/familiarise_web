@@ -36,7 +36,9 @@ function session(user: Record<string, unknown>) {
   mockGetSession.mockResolvedValue({ user: { id: "u1", ...user } });
 }
 
-beforeEach(() => mockGetSession.mockReset());
+beforeEach(() => {
+  mockGetSession.mockReset();
+});
 
 describe("requirePersonalProfileAccess", () => {
   it("lets a learner open their own consultee profile", async () => {
