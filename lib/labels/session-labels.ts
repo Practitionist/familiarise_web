@@ -153,6 +153,14 @@ export const SESSION_OUTCOME_LABEL: Record<OccurrenceOutcome, string> = {
   OFFLINE: "No call on record",
 };
 
+/** The word for a voided session on customer screens, with the staff badge's "Missed" for the rest. */
+export function voidedSessionLabel(outcome: string | null | undefined): string {
+  if (outcome === "PLATFORM_OUTAGE" || outcome === "HOST_ABSENT") {
+    return SESSION_OUTCOME_LABEL[outcome];
+  }
+  return outcome === "CUT_SHORT" ? "Cut short" : SLOT_STATUS_BADGE.VOIDED.label;
+}
+
 export const slotStatusBadge = (
   status: OccurrenceCompletionStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(SLOT_STATUS_BADGE, status);

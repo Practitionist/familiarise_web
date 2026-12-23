@@ -143,6 +143,7 @@ describe("a refunded booking's reason line", () => {
         status: "CANCELLED",
         refunded: {
           paise: 50_000,
+          paidPaise: 50_000,
           currency: "INR",
           at: new Date("2026-11-13T10:00:00Z"),
         },
