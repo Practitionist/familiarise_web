@@ -89,6 +89,7 @@ export async function sizeSeatLeaveTx(
     ...(plan.deliveredHeld === undefined
       ? {}
       : { deliveredHeld: plan.deliveredHeld }),
+    ...(plan.sessionPrices ? { sessionPrices: plan.sessionPrices } : {}),
     ...(args.write ? { paymentLocked: true as const } : {}),
   };
   const share = args.write
