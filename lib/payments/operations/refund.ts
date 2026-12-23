@@ -101,7 +101,11 @@ import {
   retireSupersededPlaceholderTx,
   settleAdoptedLateSuccess,
 } from "./refund-placeholder";
-import { isGoodwillOwedKey, rupees } from "./owed-refund-failure";
+import {
+  GOODWILL_OWED_FIRST,
+  isGoodwillOwedKey,
+  rupees,
+} from "./owed-refund-failure";
 import {
   seatIntentOf,
   settleRefundSeatTx,
@@ -701,7 +705,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           ) {
             throw new RefundValidationError(
               `${rupees(settledOwed.settledPaise)} the bank refused is still owed on this payment. Refund exactly that first, then the rest.`,
-              "GOODWILL_OWED_FIRST",
+              GOODWILL_OWED_FIRST,
             );
           }
           paysTopUps = await paysTopUpsTx(tx, input.paymentId, input, {

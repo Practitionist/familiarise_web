@@ -58,6 +58,9 @@ const GOODWILL_OWED_KEY_PREFIX = "goodwill-owed:";
 export const isGoodwillOwedKey = (owedKey: string): boolean =>
   owedKey.startsWith(GOODWILL_OWED_KEY_PREFIX);
 
+/** The refusal of a hand refund that would send that money together with more. */
+export const GOODWILL_OWED_FIRST = "GOODWILL_OWED_FIRST";
+
 /**
  * What a goodwill refund that just failed leaves owed: the part of the goodwill that covered money a close owed and
  * that no other goodwill, sent, on its way or owed again, still stands for. Null when nothing is.
@@ -84,11 +87,14 @@ async function owedByFailedGoodwill(
     },
   });
   const marker = payment.refundOwedKey;
-  const standing = marker && isGoodwillOwedKey(marker) ? marker : null;
-  const waiting =
-    standing && !payment.refunds.some((r) => r.dedupeKey === standing)
-      ? Number(payment.refundOwedPaise ?? 0)
-      : 0;
+  // Its own refund, once sent, clears the whole marker, so only an unsent one may grow.
+  const standing =
+    marker &&
+    isGoodwillOwedKey(marker) &&
+    !payment.refunds.some((r) => r.dedupeKey === marker)
+      ? marker
+      : null;
+  const waiting = standing ? Number(payment.refundOwedPaise ?? 0) : 0;
   const stands = payment.refunds.reduce(
     (sum, r) => sum + Number(r.amountPaise),
     waiting,
@@ -96,7 +102,6 @@ async function owedByFailedGoodwill(
   const owedPaise = Number(payment.goodwillCoveredPaise) - stands;
   if (owedPaise <= 0) return null;
   return {
-    // One that already stands grows by this; else it is owed anew.
     key: standing ?? `${GOODWILL_OWED_KEY_PREFIX}${paymentId}`,
     reason: "a refund the bank refused, which the closed plan still owes",
     owedPaise,

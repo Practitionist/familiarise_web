@@ -635,6 +635,41 @@ describe("goodwill the bank refuses after a close counted on it", () => {
     expect(await kept(p)).toEqual({ expert: 0, org: 0 });
   });
 
+  it("a second refusal while the first debt is being sent goes to a person, never onto a marker its refund clears", async () => {
+    const p = await plan(1);
+    const [first, second] = [
+      await onItsWay(p, PRICE / 2),
+      await onItsWay(p, PRICE / 2),
+    ];
+    await CLOSES["the learner's cancel"](p);
+    await first("failed");
+    const debt = await owed(p);
+    expect(debt.refundOwedPaise).toBe(PRICE / 4);
+    await prisma.refund.create({
+      data: {
+        paymentId: p.paymentId,
+        amountPaise: BigInt(PRICE / 4),
+        status: "PENDING",
+        purpose: "GOODWILL",
+        refundId: `rfnd_dbtier_${randomUUID()}`,
+        dedupeKey: debt.refundOwedKey,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+
+    await second("failed");
+
+    expect(await owed(p)).toEqual(debt);
+    expect(
+      await prisma.systemEvent.count({
+        where: {
+          message: { contains: p.paymentId },
+          AND: { message: { contains: "₹3000.00" } },
+        },
+      }),
+    ).toBe(1);
+  });
+
   describe("₹500 owed again, paid by hand", () => {
     async function refused() {
       const p = await plan(1);
