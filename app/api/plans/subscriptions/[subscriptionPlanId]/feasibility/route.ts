@@ -112,6 +112,7 @@ export async function GET(
         expertProfileId: true,
         sessionsPerWeek: true,
         sessionDurationInHours: true,
+        durationInWeeks: true,
         expertProfile: {
           select: {
             ...publicProfileFacts,
@@ -155,7 +156,11 @@ export async function GET(
         startsAtMs,
         now + leadMsFor("allocate", { settled: true }),
       ),
-      weeks: PLAN_FEASIBILITY_WEEKS,
+      // Weeks after a short plan ends are not the buyer's, so they never count.
+      weeks: Math.min(
+        PLAN_FEASIBILITY_WEEKS,
+        plan.durationInWeeks ?? PLAN_FEASIBILITY_WEEKS,
+      ),
       countBookings: true,
       // The checkout gate's count, so the notice and the refusal agree.
       planDemand: { excludeSubscriptionIds: own.subscriptionIds },

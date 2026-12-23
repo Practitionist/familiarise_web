@@ -137,6 +137,26 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
   );
 });
 
+it("checks only the weeks a short plan runs", async () => {
+  const plan = await db.mentorshipPlan.findUnique();
+  db.mentorshipPlan.findUnique.mockResolvedValue({
+    ...plan,
+    durationInWeeks: 2,
+  });
+  (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+    verdict: "ok",
+    weeks: [week(3), week(3)],
+    longestWindowMinutes: 120,
+    bestWeekPublishedSessions: 3,
+    reasons: [],
+  });
+  await read();
+  expect(assessExpertFeasibility).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ weeks: 2 }),
+  );
+});
+
 it("says nothing when every week fits", async () => {
   (assessExpertFeasibility as jest.Mock).mockResolvedValue({
     verdict: "ok",
