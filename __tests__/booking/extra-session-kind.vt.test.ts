@@ -204,17 +204,21 @@ describe("how long the recording of an extra session is kept", () => {
 });
 
 describe("what an extra session never counts for", () => {
-  const ran = (extraOfAppointmentId: string | null) => ({
+  const ran = (appointmentType: string) => ({
     completionStatus: "COMPLETED",
     deletedAt: null,
-    appointment: { extraOfAppointmentId },
+    appointment: { appointmentType },
   });
 
   it("is the public number of sessions held", () => {
-    expect(matchesWhere(ran("class-booking"), SOLD_SESSIONS_HELD_WHERE)).toBe(
+    expect(matchesWhere(ran("EXTRA_SESSION"), SOLD_SESSIONS_HELD_WHERE)).toBe(
       false,
     );
-    expect(matchesWhere(ran(null), SOLD_SESSIONS_HELD_WHERE)).toBe(true);
+    expect(matchesWhere(ran("CLASS"), SOLD_SESSIONS_HELD_WHERE)).toBe(true);
+  });
+
+  it("is counted without naming the new kind or column, which a preview's database lacks", () => {
+    expect(JSON.stringify(SOLD_SESSIONS_HELD_WHERE)).not.toMatch(/extra/i);
   });
 
   it("is a platform incident's list of sessions to make good", () => {
