@@ -27,6 +27,12 @@ vi.mock("@simplewebauthn/server", async () => ({
   )),
   verifyRegistrationResponse: (...a: unknown[]) => mockVerifyRegistration(...a),
 }));
+// Node loads a package itself, where the mock above cannot reach; `?inline` makes Vite load this one.
+vi.mock("@better-auth/passkey", () =>
+  vi.importActual(
+    "../../node_modules/@better-auth/passkey/dist/index.mjs?inline",
+  ),
+);
 vi.mock("../../lib/auth/operators", () => ({
   sendOperatorSetupLink: vi.fn(async () => undefined),
 }));
