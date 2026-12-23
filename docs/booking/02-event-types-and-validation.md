@@ -266,6 +266,7 @@ A free session a host adds to a sold class or mentorship. It is a booking of its
 - **Whose time:** inside the published hours of the host and every accepted co-host, and free for all of them. No override. A learner who is busy then is counted in `attendeesWithClash` and never blocks it. It is not counted in the two-a-day class cap.
 - **When the class is cancelled:** `transitionClassEvent` cancels every extra still ahead in the same transaction. A class that completes leaves them alone.
 - **Who is in it:** the seat on the class or mentorship decides, read when the person joins (`resolveMeetingAccess`). A learner who left, was refunded or has a payment under a bank dispute can't enter.
+- **Its room:** shaped like the class's own (stage, muted learners, the class's capacity) or, for a mentorship, a 1:1 room (`roomAppointmentType`, `lib/meetings/room-type.ts`). The host and co-hosts are the class's. The "host is live" bell goes to the class's seats and opens the class.
 - **Learner copies:** each extra still ahead holds one participant row per confirmed learner, which only marks the learner busy. `syncExtraSeats` (`lib/booking/extra-session-seats.ts`) runs where a class seat is confirmed or ended.
 - **Money:** none. It has no payment, and no price, refund, earning, class end or public count reads it.
 - **Time:** it is busy time for the expert, accepted co-hosts and its seats, also after the class or mentorship has completed.
