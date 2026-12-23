@@ -118,9 +118,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The comment guard compares with prod.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/setup-app
+
+      - name: Comment archaeology guard
+        # Releases into prod: comment lines added since prod may not cite ticket numbers or
+        # planning ids (AGENTS.md §1.5). Diff-only, so old comments never block a release.
+        if: github.base_ref == 'prod' || github.event_name == 'workflow_dispatch'
+        run: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/prod
 
       - name: Suites that read docs
         run: |
@@ -257,6 +265,12 @@ jobs:
         # Row ids come from newId() or SQL uuidv7(). A random v4 is allowed only at
         # the counted secret, token, nonce and idempotency-key sites the script lists.
         run: node_modules/.bin/tsx scripts/ci/check-uuid-v4-mints.ts
+
+      - name: Comment archaeology guard
+        # Releases into prod: comment lines added since prod may not cite ticket numbers or
+        # planning ids (AGENTS.md §1.5). Diff-only, so old comments never block a release.
+        if: github.base_ref == 'prod' || github.event_name == 'workflow_dispatch'
+        run: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/prod
 
       - name: Docs drift guard (warn-only)
         # Cited repo paths, relative links and start-here line numbers in docs/
