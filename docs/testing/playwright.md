@@ -19,11 +19,14 @@ The browser may only reach `localhost`; any other request is aborted (`tests/e2e
 
 ## The journeys
 
-| Spec                            | What the person does                                               | What is read in Postgres                                           |
-| ------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `sign-in.spec.ts`               | Types a wrong password, then the right one.                        | No session after the first, one after the second.                  |
-| `book-a-session.spec.ts`        | Explores, opens an expert, picks a time, signs in, sees the total. | No consultation and no payment exist yet.                          |
-| `cancel-a-free-booking.spec.ts` | Books a free session, cancels it, then the expert looks.           | `CANCELLED` by the learner, no refund. Both dashboards list it so. |
+| Spec                            | What the person does                                                             | What is read in Postgres                                           |
+| ------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `sign-in.spec.ts`               | Types a wrong password, then the right one.                                      | No session after the first, one after the second.                  |
+| `book-a-session.spec.ts`        | Explores, opens an expert, picks a time, signs in, sees the total.               | No consultation and no payment exist yet.                          |
+| `cancel-a-free-booking.spec.ts` | Books a free session, cancels it, then the expert looks.                         | `CANCELLED` by the learner, no refund. Both dashboards list it so. |
+| `reschedule-a-booking.spec.ts`  | Books a free session, then moves it to Saturday 9:00 pm.                         | One request, accepted by itself, and one session at the new time.  |
+| `change-weekly-hours.spec.ts`   | An expert moves Monday and removes Wednesday; a learner sees only the new hours. | One weekly window: Monday, 15:00 to 17:00.                         |
+| `decide-on-requests.spec.ts`    | A learner asks for two sessions; the expert approves one and declines the other. | One booked, one released, nothing charged.                         |
 
 ## Running them
 
