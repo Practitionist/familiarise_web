@@ -7,7 +7,7 @@ import {
   type CreateSupportCaseInput,
 } from "../../lib/support/case-service";
 
-/** `label` names the user ("Database tier expert"); it defaults to the role. */
+/** `label` names the user ("Database tier consultant"); it defaults to the role. */
 export async function seedUser(
   role: PlatformRole = "USER",
   label: string = role.toLowerCase(),

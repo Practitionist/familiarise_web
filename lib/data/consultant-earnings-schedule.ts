@@ -72,7 +72,7 @@ export async function readEarningsSchedule(
   const raw = await prisma.$queryRaw<unknown[]>`
     SELECT
       CASE WHEN a."classId" IS NOT NULL THEN 'class'
-           WHEN a."mentorshipId" IS NOT NULL OR t."id" IS NOT NULL THEN 'mentorship'
+           WHEN a."mentorshipId" IS NOT NULL OR t."id" IS NOT NULL THEN 'subscription'
            WHEN a."webinarId" IS NOT NULL THEN 'webinar'
            WHEN a."consultationId" IS NOT NULL THEN 'consultation'
            WHEN dpp."id" IS NOT NULL THEN 'product'
