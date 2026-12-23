@@ -185,9 +185,9 @@ export function shareRefundCopy({ sharePaise, share }: RefundNeed): string {
   const since = share?.refundedSincePaise ?? 0;
   const sinceLine =
     since > 0
-      ? ` ${inr(since)} of it went out after this row was written, so it is already taken off the limit below.`
+      ? ` ${inr(since)} of it went out after this row was written.`
       : "";
-  return `The row's figure is ${inr(sharePaise ?? 0)}. Refunded on the payment so far: ${inr(share?.refundedPaise ?? 0)}.${sinceLine} Left on the payment: ${inr(share?.balancePaise ?? 0)}. This row can send at most ${inr(share?.capPaise ?? 0)}: enter that less what the refunds made before the row already paid for. One refund goes to the payer under this row's own key, so a second click sends nothing more.`;
+  return `Refunded on the payment so far: ${inr(share?.refundedPaise ?? 0)}.${sinceLine} Left on the payment: ${inr(share?.balancePaise ?? 0)}. Enter the row's figure of ${inr(sharePaise ?? 0)} less each refund, made before or after the row, that already paid for this share, and never more than the limit of ${inr(share?.capPaise ?? 0)}. A second click sends nothing more.`;
 }
 
 /** The table's renderer for an item's actions. */
