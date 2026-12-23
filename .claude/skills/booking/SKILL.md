@@ -25,6 +25,11 @@ reader that finds sessions through a kind never sees one, which keeps money, cla
 end and counts right. A reader that starts from a session or an appointment must
 read the parent (`governingBooking`, `withParentPlan` in
 `lib/booking/extra-sessions.ts`), and seats and disputes are read on the parent.
+On a class the host adds one through `addClassExtraSession` and cancels it until
+it starts (`lib/booking/class-extra-session.ts`; the allowance and dates are in
+`extra-session-rules.ts`). A door that confirms or ends a class seat calls
+`syncExtraSeats` in the same transaction, and a class cancel goes through
+`transitionClassEvent`, which cancels the extras still ahead.
 
 ## Doctrine
 

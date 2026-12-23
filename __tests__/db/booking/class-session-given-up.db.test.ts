@@ -7,13 +7,13 @@
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";
-import { futureAt } from "./harness";
 import { hostCancels } from "./harness-class-series";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import {
   classEndsAfter,
   declareIncident,
   EIGHT_SESSIONS_TWO_HELD,
+  openTwentyDaysAhead,
   paidClassSeat,
   sessionHeldDaysAgo,
 } from "./harness-release-doors";
@@ -27,10 +27,7 @@ jest.mock("../../../lib/payments/index", () =>
 );
 
 import { moveClassSessions } from "../../../lib/booking/class-session-move";
-import {
-  cancelClassSession,
-  readHostedClass,
-} from "../../../lib/booking/class-sessions";
+import { cancelClassSession } from "../../../lib/booking/class-sessions";
 import { giveUpMovedSession } from "../../../lib/booking/moved-session-share";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 
@@ -53,20 +50,7 @@ async function sessionThreeMoved(payment?: { credit: true }) {
     ]);
   }
   const session3 = cls.occurrenceIds[2];
-  const startsAt = futureAt(20, 9);
-  await prisma.expertProfile.update({
-    where: { id: host.expertProfileId },
-    data: { scheduleType: "CUSTOM" },
-  });
-  await prisma.availabilityWindowCustom.create({
-    data: {
-      expertProfileId: host.expertProfileId,
-      startsAt,
-      endsAt: futureAt(20, 12),
-    },
-  });
-  const hosted = await readHostedClass(cls.appointmentId);
-  if (!hosted.found) throw new Error("class not seeded");
+  const { hosted, startsAt } = await openTwentyDaysAhead(host, cls);
   const move = () =>
     moveClassSessions({
       hosted,
