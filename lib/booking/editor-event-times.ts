@@ -1,0 +1,219 @@
+/**
+ * The times a host gives a webinar or class in the plan editor. A draft holds
+ * them as a published event does, so they are checked before they are written
+ * and a refusal names the time and who is busy.
+ */
+import type { Prisma } from "@prisma/client";
+
+import {
+  buildOccurrence,
+  liveOccurrenceWhere,
+} from "@/lib/appointments/occurrences";
+import {
+  assertCollaboratorsAvailableForWindows,
+  assertConsultantAvailableForWindows,
+  CollaboratorUnavailableError,
+  type CollaboratorWindow,
+  ConsultantScheduleConflictError,
+  findWindowOutsideCohostHours,
+} from "@/lib/collaborators/availability";
+import {
+  ScheduleLockedError,
+  SESSION_ALREADY_HELD_MESSAGE,
+} from "@/lib/events/schedule-lock";
+import type { Tx } from "@/lib/prisma";
+import {
+  formatForViewer,
+  resolveViewerZone,
+  type ViewerZone,
+} from "@/lib/time/viewer-zone";
+import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
+
+import { BookingRuleError } from "./booking-rule-error";
+import { cohostHoursRefusal } from "./class-sessions";
+import { recordParticipants } from "./participants";
+
+interface EditorTimes {
+  planType: "WEBINAR" | "CLASS";
+  planId: string;
+  host: { profileId: string; userId?: string };
+  windows: CollaboratorWindow[];
+  /** The event's own booking, whose sessions are being replaced. */
+  appointmentId?: string | null;
+}
+
+/**
+ * Refuses unless the host and every accepted co-host are free at each window
+ * and each co-host has published it. The host may run outside their own hours.
+ */
+export async function assertEditorTimesFree(
+  tx: Tx,
+  { planType, planId, host, windows, appointmentId }: EditorTimes,
+): Promise<void> {
+  const excludeAppointmentIds = appointmentId ? [appointmentId] : [];
+  try {
+    await assertConsultantAvailableForWindows(tx, {
+      expertProfileId: host.profileId,
+      consultantUserId: host.userId,
+      windows,
+      excludeAppointmentIds,
+    });
+    await assertCollaboratorsAvailableForWindows(tx, {
+      planType,
+      planId,
+      windows,
+      excludeAppointmentIds,
+    });
+  } catch (error) {
+    throw (await busyRefusal(tx, host.profileId, error)) ?? error;
+  }
+  const closed = await findWindowOutsideCohostHours(tx, {
+    planType,
+    planId,
+    windows,
+  });
+  if (closed) {
+    throw cohostHoursRefusal(closed, await hostZone(tx, host.profileId));
+  }
+}
+
+async function hostZone(tx: Tx, profileId: string): Promise<ViewerZone> {
+  const profile = await tx.expertProfile.findUnique({
+    where: { id: profileId },
+    select: { user: { select: { timezone: true } } },
+  });
+  const saved = profile?.user.timezone;
+  const zone = resolveViewerZone({ userTimezone: saved });
+  return { zone, own: zone === saved };
+}
+
+/** A calendar conflict as the editor says it, or null for any other error. */
+async function busyRefusal(
+  tx: Tx,
+  hostProfileId: string,
+  error: unknown,
+): Promise<BookingRuleError | null> {
+  const cohosts = error instanceof CollaboratorUnavailableError;
+  if (!cohosts && !(error instanceof ConsultantScheduleConflictError)) {
+    return null;
+  }
+  if (!error.window) return null;
+  const when = formatForViewer(
+    error.window.startsAt,
+    await hostZone(tx, hostProfileId),
+    "EEE d MMM, h:mm a",
+  );
+  const who = cohosts
+    ? `${error.names.join(", ")} ${error.names.length > 1 ? "are" : "is"} already booked`
+    : "You already have something booked";
+  return new BookingRuleError(
+    "SCHEDULE_CONFLICT",
+    `${who} at ${when}. Pick another time.`,
+  );
+}
+
+/** Refuses with `message` once a learner holds a seat or a live payment on the booking. */
+async function assertNobodyBooked(
+  tx: Tx,
+  appointmentId: string,
+  message: string,
+): Promise<void> {
+  const payments = await tx.payment.count({
+    where: { appointmentId, paymentStatus: { notIn: ["FAILED", "EXPIRED"] } },
+  });
+  const seats = await tx.appointmentParticipant.count({
+    where: {
+      appointmentId,
+      role: "LEARNER",
+      ...seatHoldingParticipant(new Date()),
+    },
+  });
+  if (payments > 0 || seats > 0) throw new ScheduleLockedError(message);
+}
+
+/**
+ * Frees a draft's sessions and keeps its booking row, so links to the booking
+ * survive every new date. A session with a room or a remedy is never deleted.
+ */
+export async function releaseDraftSessions(
+  tx: Tx,
+  appointmentId: string,
+  lockedMessage: string,
+): Promise<void> {
+  await assertNobodyBooked(tx, appointmentId, lockedMessage);
+  const live = {
+    appointmentId,
+    ...liveOccurrenceWhere,
+  } satisfies Prisma.AppointmentOccurrenceWhereInput;
+  await tx.appointmentOccurrence.deleteMany({
+    where: { ...live, meeting: null, incidentRemedies: { none: {} } },
+  });
+  if ((await tx.appointmentOccurrence.count({ where: live })) > 0) {
+    throw new ScheduleLockedError(SESSION_ALREADY_HELD_MESSAGE);
+  }
+  // The next save from Timings is a new batch, never a replay of the replaced one.
+  await tx.appointment.updateMany({
+    where: { id: appointmentId },
+    data: { allocationIdempotencyKey: null },
+  });
+}
+
+/** Gives a draft class the sessions starting at `starts`, in place of any it had; none only frees them. */
+export async function placeDraftClassSessions(
+  tx: Tx,
+  args: {
+    planId: string;
+    classId: string;
+    host: { profileId: string; userId?: string };
+    starts: readonly Date[];
+    durationInHours: number;
+    lockedMessage: string;
+  },
+): Promise<void> {
+  const { planId, classId, host } = args;
+  const booking = await tx.appointment.findUnique({
+    where: { classId },
+    select: { id: true },
+  });
+  const sessions = args.starts.map((startsAt, index) =>
+    buildOccurrence({
+      startsAt,
+      durationInHours: args.durationInHours,
+      expertProfileId: host.profileId,
+      ordinal: index + 1,
+    }),
+  );
+  if (sessions.length > 0) {
+    await assertEditorTimesFree(tx, {
+      planType: "CLASS",
+      planId,
+      host,
+      windows: sessions,
+      appointmentId: booking?.id,
+    });
+  }
+  if (booking) {
+    await releaseDraftSessions(tx, booking.id, args.lockedMessage);
+    await tx.appointmentOccurrence.createMany({
+      data: sessions.map((s) => ({ ...s, appointmentId: booking.id })),
+    });
+    return;
+  }
+  if (sessions.length === 0) return;
+  const created = await tx.appointment.create({
+    data: {
+      class: { connect: { id: classId } },
+      appointmentType: "CLASS",
+      occurrences: { create: sessions },
+    },
+    select: { id: true },
+  });
+  if (host.userId) {
+    await recordParticipants(
+      tx,
+      created.id,
+      [{ userId: host.userId, role: "EXPERT" }],
+      { status: "CONFIRMED" },
+    );
+  }
+}

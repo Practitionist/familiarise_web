@@ -879,18 +879,24 @@ export async function verifyCohostsFreeForMove(
     planId,
     windows,
   });
-  if (closed) {
-    const when = formatForViewer(
-      closed.window.startsAt,
-      args.viewer ?? UTC_VIEWER,
-      "EEE d MMM, h:mm a",
-    );
-    throw new BookingRuleError(
-      "COHOST_OUTSIDE_HOURS",
-      `${closed.name}'s published hours don't cover ${when}. Pick another time.`,
-      409,
-    );
-  }
+  if (closed) throw cohostHoursRefusal(closed, args.viewer ?? UTC_VIEWER);
+}
+
+/** The refusal for a time a co-host's published hours do not cover. */
+export function cohostHoursRefusal(
+  closed: { name: string; window: { startsAt: Date } },
+  viewer: ViewerZone,
+): BookingRuleError {
+  const when = formatForViewer(
+    closed.window.startsAt,
+    viewer,
+    "EEE d MMM, h:mm a",
+  );
+  return new BookingRuleError(
+    "COHOST_OUTSIDE_HOURS",
+    `${closed.name}'s published hours don't cover ${when}. Pick another time.`,
+    409,
+  );
 }
 
 /**

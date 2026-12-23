@@ -58,6 +58,28 @@ const DRAFT_EVENT_HOLDS_THROUGH = {
 } satisfies Prisma.AppointmentOccurrenceListRelationFilter;
 
 /**
+ * Not a draft webinar's or class's booking. A draft holds its sessions'
+ * time and runs none of them, so every job that reminds about, judges, voids
+ * or cancels sessions reads through this.
+ */
+export const NOT_DRAFT_EVENT = {
+  AND: [
+    {
+      OR: [
+        { webinarId: null },
+        { webinar: { status: { not: ScheduledEventStatus.DRAFT } } },
+      ],
+    },
+    {
+      OR: [
+        { classId: null },
+        { class: { status: { not: ScheduledEventStatus.DRAFT } } },
+      ],
+    },
+  ],
+} satisfies Prisma.AppointmentWhereInput;
+
+/**
  * Build a Prisma OR clause for filtering appointments by occupied status.
  * Use this in any query that needs to determine slot occupancy/conflicts.
  *

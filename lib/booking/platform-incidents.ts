@@ -4,6 +4,7 @@
  * by the settle-platform-incidents sweep once its dueAt passes.
  */
 
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   seatHeldSession,
   seatJoinedAt,
@@ -143,6 +144,7 @@ const overlapsIncident = (incident: IncidentRow) =>
     endsAt: { gt: incident.startsAt },
     isTentative: false,
     deletedAt: null,
+    appointment: NOT_DRAFT_EVENT,
   }) satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** What {@link planIsExtendable} reads. */

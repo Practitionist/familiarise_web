@@ -27,7 +27,11 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  */
 
 export class CollaboratorUnavailableError extends Error {
-  constructor(public readonly names: string[]) {
+  constructor(
+    public readonly names: string[],
+    /** The earliest of the caller's windows a named co-host is busy at, when known. */
+    readonly window: CollaboratorWindow | null = null,
+  ) {
     super(`Co-host(s) unavailable at the selected time: ${names.join(", ")}`);
     this.name = "CollaboratorUnavailableError";
   }
@@ -127,6 +131,21 @@ function mergeWindows(windows: CollaboratorWindow[]): CollaboratorWindow[] {
     merged.push({ startsAt: w.startsAt, endsAt: w.endsAt });
   }
   return merged;
+}
+
+/** The earliest of the caller's `windows` that overlaps one of `conflicts`. */
+function earliestClash(
+  windows: readonly CollaboratorWindow[],
+  conflicts: readonly CollaboratorWindow[],
+): CollaboratorWindow | null {
+  const [clashed] = windows
+    .filter((w) =>
+      conflicts.some((c) => w.startsAt < c.endsAt && w.endsAt > c.startsAt),
+    )
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  return clashed
+    ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt }
+    : null;
 }
 
 /** The plan's ACCEPTED co-hosts whose profile still exists. */
@@ -273,20 +292,26 @@ export async function assertCollaboratorsAvailableForWindows(
   // A clash exists and will block scheduling; resolve which co-host(s) for the
   // 409 message. This per-co-host probe runs only in that rare blocking case.
   const clashing: string[] = [];
+  const conflicts: CollaboratorWindow[] = [];
   for (const c of collaborators) {
     const conflict = await db.appointmentOccurrence.findFirst({
       where: overlapWhere({
         OR: commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
       }),
-      select: { id: true },
+      select: { startsAt: true, endsAt: true },
+      orderBy: { startsAt: "asc" },
     });
     if (conflict) {
+      conflicts.push(conflict);
       clashing.push(c.expertProfile.user.name ?? c.expertProfileId);
     }
   }
 
   if (clashing.length > 0) {
-    throw new CollaboratorUnavailableError(clashing);
+    throw new CollaboratorUnavailableError(
+      clashing,
+      earliestClash(params.windows, conflicts),
+    );
   }
 }
 
@@ -361,15 +386,9 @@ export async function assertConsultantAvailableForWindows(
   });
 
   if (conflict) {
-    // The earliest of the caller's windows the conflict overlaps.
-    const [clashed] = params.windows
-      .filter(
-        (w) => w.startsAt < conflict.endsAt && w.endsAt > conflict.startsAt,
-      )
-      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
     throw new ConsultantScheduleConflictError(
       undefined,
-      clashed ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt } : null,
+      earliestClash(params.windows, [conflict]),
     );
   }
 }

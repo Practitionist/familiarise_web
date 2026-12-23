@@ -1,3 +1,4 @@
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import prisma, { type Tx } from "@/lib/prisma";
 import { reminderRefSession } from "./reminder-key";
 
@@ -15,6 +16,7 @@ export async function reminderStillDue(
       id: occurrenceId,
       isTentative: false,
       completionStatus: "SCHEDULED",
+      appointment: NOT_DRAFT_EVENT,
       startsAt: {
         gte: new Date(startsAtSeconds * 1000),
         lt: new Date((startsAtSeconds + 1) * 1000),
