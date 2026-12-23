@@ -16,7 +16,7 @@ Each diagram covers one domain. Use the table of contents to jump to any section
 6. [Service Plans](#6-service-plans)
 7. [Plan Curriculum Content](#7-plan-curriculum-content)
 8. [Availability & Slots](#8-availability--slots)
-9. [Bookings — Consultation & Mentorship](#9-bookings--consultation--subscription)
+9. [Bookings — Consultation & Mentorship](#9-bookings--consultation--mentorship)
 10. [Bookings — Webinar & Class](#10-bookings--webinar--class)
 11. [Appointment — The Pivot Model](#11-appointment--the-pivot-model)
 12. [Session Infrastructure](#12-session-infrastructure)
