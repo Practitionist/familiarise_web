@@ -370,7 +370,8 @@ gate a concurrent writer walked through:
 - The buyer's own calendar for a webinar or class seat, under the lock and again
   in the commit (the one that closes the race). `seatSessionsToClear`
   (`lib/payments/checkout/seat-sessions.ts`) names the sessions: those the seat
-  is sold, plus any under way, because capture still refuses on it.
+  is sold. The capture reads the seat's stored
+  `sessionsSold` and asks about the same ones.
   `findConsulteeOverlaps` asks about all of them in one read and returns the ones
   that clash. Checkout must never accept a clash the capture
   (`heldSeatRefusal`) refuses: the buyer would pay and be refunded.

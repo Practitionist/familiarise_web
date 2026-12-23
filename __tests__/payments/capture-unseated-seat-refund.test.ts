@@ -690,6 +690,53 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
     );
   });
 
+  describe("a class buyer who is busy during one session", () => {
+    /** Session 1 is under way; the late joiner was sold sessions 2 and 3. */
+    const busyDuring = (busy: ReturnType<typeof session>) => {
+      appointmentFindUnique.mockResolvedValue(classAppointment);
+      classFindUnique.mockResolvedValue({
+        classPlan: {
+          pricePaise: 10000,
+          totalSessions: 3,
+          lateJoinUntilSession: 2,
+        },
+      });
+      occurrenceFindMany.mockResolvedValue([
+        session(-0.5, 1),
+        session(24, 2),
+        session(48, 3),
+      ]);
+      participantFindFirst.mockResolvedValue({
+        id: "part-1",
+        status: "CANCELLED",
+        paymentId: "pay-1",
+        sessionsSold: [2, 3],
+      });
+      buyerConflicts.mockImplementation(
+        occupancyDb(
+          [{ ...eventAppointment({ status: "SCHEDULED", sessions: [busy] }) }],
+          [],
+        ).appointment.findMany,
+      );
+      txStub.expertProfile.findUnique.mockResolvedValue({ id: HOST.profileId });
+    };
+    afterEach(() => txStub.expertProfile.findUnique.mockResolvedValue(null));
+
+    it("seats them when it is a session they never bought", async () => {
+      busyDuring(session(-0.5));
+      expect(await confirm()).toEqual({ capturedAfterTerminal: false });
+      expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    });
+
+    it("refunds them when it is a session they bought, in one calendar read", async () => {
+      buyerConflicts.mockClear();
+      busyDuring(session(48));
+      expect(await confirm()).toEqual(released);
+      expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+      expect(buyerConflicts).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("a buyer who is an expert, against a draft class's session at the seat's time", () => {
     const seatSession = session(24);
     /** The buyer reads as `who`; their calendar is the draft, answered by the conflict read's own where. */

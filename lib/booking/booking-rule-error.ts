@@ -2,6 +2,7 @@ import type {
   BookingMode,
   ExpertVerificationStatus,
   OrgPlanVisibility,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
 import { Refusal } from "@/lib/errors/refusal";
@@ -149,6 +150,18 @@ export function expertNotVerifiedError(label: string): BookingRuleError {
   return new BookingRuleError(
     "EXPERT_NOT_VERIFIED",
     `${label} isn't available to book until the expert is verified.`,
+  );
+}
+
+/** Refuses a seat on a webinar or class its host has not published, whatever its plan's own state. */
+export function assertEventPublished(
+  status: ScheduledEventStatus,
+  label: string,
+): void {
+  if (status !== "DRAFT") return;
+  throw new BookingRuleError(
+    "PLAN_NOT_PUBLISHED",
+    `${label} isn't available to book right now.`,
   );
 }
 
