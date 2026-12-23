@@ -153,6 +153,7 @@ describe("a next session the host moved, 12 hours ahead", () => {
       amountPaise: 750_000,
       sessions: 8,
       deliveredHeld: 0,
+      sessionPrices: new Map([[1, 50_000]]),
     });
   });
 });
