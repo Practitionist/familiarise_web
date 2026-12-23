@@ -72,7 +72,11 @@ vi.mock("../../lib/prisma", () => {
       refund: { findMany: vi.fn(async () => []) },
       $transaction: vi.fn(async (fn: (t: unknown) => unknown) => {
         const result = await fn(tx);
-        (await import("../../lib/prisma")).default.__committed();
+        (
+          (await import("../../lib/prisma")).default as unknown as {
+            __committed: () => void;
+          }
+        ).__committed();
         return result;
       }),
       __committed: vi.fn(),

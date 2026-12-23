@@ -172,7 +172,7 @@ it("on an organisation's plan the host may remove only while an active expert of
     mockPlan.activeExpertMemberships = 1;
     expect((await post()).status).toBe(200);
     const { orgMembership: membership } = (await import("@/lib/prisma"))
-      .default as {
+      .default as unknown as {
       orgMembership: { count: Mock };
     };
     expect(membership.count).toHaveBeenCalledWith({
@@ -201,7 +201,7 @@ it.each([["%20"], ["x".repeat(65)]])(
       role: "USER",
       expertProfileId: "profile-host",
     };
-    const prisma = (await import("@/lib/prisma")).default as {
+    const prisma = (await import("@/lib/prisma")).default as unknown as {
       appointment: { findFirst: Mock };
     };
     prisma.appointment.findFirst.mockClear();
