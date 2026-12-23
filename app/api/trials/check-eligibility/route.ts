@@ -124,7 +124,7 @@ export async function GET(request: NextRequest) {
     // Without a plan, a trial is on offer only through a plan the reader can see.
     if (!subscriptionPlanId)
       planTrialEnabled = plansWithTrialEnabled.length > 0;
-    const isEligible = !blockingTrial && planTrialEnabled && !planNotPublished;
+    const isEligible = planTrialEnabled && !planNotPublished;
     let reason: string | null = null;
     if (blockingTrial) {
       reason =

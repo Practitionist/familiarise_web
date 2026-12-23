@@ -35,7 +35,7 @@ export async function claimOnboardingCompletion(
     where: { id: userId, onboardingCompleted: { not: true }, erasedAt: null },
     data: {
       ...data,
-      onboardingCompleted: true,
+      onboardingCompleted: false,
       termsAcceptedAt: now,
       privacyAcceptedAt: now,
       adultConfirmedAt: isAdult(data.dateOfBirth, now) ? now : null,
