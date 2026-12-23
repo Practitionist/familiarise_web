@@ -14,10 +14,13 @@ import {
   FREE_PLAN,
   HOURS_EXPERT,
   HOURS_PLAN,
+  INVITEE,
   LEARNER,
   MOVABLE_PLAN,
   MOVING_EXPERT,
   MOVING_LEARNER,
+  ORG_OWNER,
+  ORGANISATION,
   PAID_PLAN,
   PASSWORD,
   REQUEST_EXPERT,
@@ -153,11 +156,32 @@ export async function seed(db: PrismaClient): Promise<void> {
   }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
 
-  const learners = [LEARNER, MOVING_LEARNER, REQUESTING_LEARNER, CLASS_LEARNER];
-  for (const who of learners) {
-    const learner = await person(db, who, passwordHash);
-    await db.learnerProfile.create({ data: { userId: learner.id } });
+  const learner = async (who: { name: string; email: string }) => {
+    const user = await person(db, who, passwordHash);
+    await db.learnerProfile.create({ data: { userId: user.id } });
+    return user;
+  };
+  for (const who of [
+    LEARNER,
+    MOVING_LEARNER,
+    REQUESTING_LEARNER,
+    CLASS_LEARNER,
+    INVITEE,
+  ]) {
+    await learner(who);
   }
+
+  // A sponsor-only organisation, which needs no feature flag.
+  const owner = await learner(ORG_OWNER);
+  await db.organization.create({
+    data: {
+      ...ORGANISATION,
+      status: "ACTIVE",
+      canSponsor: true,
+      canHost: false,
+      orgMemberships: { create: { userId: owner.id, role: "OWNER" } },
+    },
+  });
 
   const domain = await db.expertiseDomain.create({ data: { name: "Career" } });
   await verifiedExpert(db, EXPERT, passwordHash, domain.id, [
