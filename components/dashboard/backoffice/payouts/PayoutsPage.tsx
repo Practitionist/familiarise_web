@@ -31,14 +31,17 @@ function payoutPageTabs(canManagePayouts: boolean): PayoutPageTab[] {
   return canManagePayouts ? [...PAYOUT_PAGE_TABS] : ["payouts"];
 }
 
-function TabBody({ tab }: Readonly<{ tab: PayoutPageTab }>) {
+function TabBody({
+  tab,
+  livePayoutsEnabled,
+}: Readonly<{ tab: PayoutPageTab; livePayoutsEnabled: boolean }>) {
   switch (tab) {
     case "payouts":
-      return <PayoutsList />;
+      return <PayoutsList livePayoutsEnabled={livePayoutsEnabled} />;
     case "earnings":
       return <EarningsTab />;
     case "organisations":
-      return <OrgPayoutsTab />;
+      return <OrgPayoutsTab livePayoutsEnabled={livePayoutsEnabled} />;
   }
 }
 
@@ -46,7 +49,9 @@ function TabBody({ tab }: Readonly<{ tab: PayoutPageTab }>) {
  * Payouts: expert payouts, and for a viewer who may act on them the earnings
  * behind them and organisation payouts, one tab each in the URL (`?tab=`).
  */
-export function PayoutsPage() {
+export function PayoutsPage({
+  livePayoutsEnabled,
+}: Readonly<{ livePayoutsEnabled: boolean }>) {
   const pathname = usePathname();
   const { can } = useBackofficeCapability();
   const { filters } = useListParams({ filterKeys: TAB_KEYS });
@@ -58,7 +63,7 @@ export function PayoutsPage() {
     return (
       <div className="space-y-6">
         <PageHeader title="Payouts" />
-        <PayoutsList />
+        <PayoutsList livePayoutsEnabled={livePayoutsEnabled} />
       </div>
     );
   }
@@ -79,7 +84,7 @@ export function PayoutsPage() {
           ))}
         </TabsList>
         <TabsContent value={tab} className="space-y-4">
-          <TabBody tab={tab} />
+          <TabBody tab={tab} livePayoutsEnabled={livePayoutsEnabled} />
         </TabsContent>
       </Tabs>
     </div>

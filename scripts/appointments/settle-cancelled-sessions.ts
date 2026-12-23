@@ -391,7 +391,7 @@ async function settleOne(
   result: SettleCancelledSessionsResult,
   signal: AbortSignal,
 ): Promise<true | string[] | false> {
-  // A cancelled parent refunded every undelivered session, this one included; refunding it again would over-pay.
+  // A cancelled parent's cancel settled its seats; an outage found after it is paid by the door that names it.
   const { class: cls, webinar, consultation } = session.appointment;
   if ((cls ?? webinar ?? consultation)?.status === "CANCELLED") return true;
   const madeUp = await prisma.appointmentOccurrence.findFirst({

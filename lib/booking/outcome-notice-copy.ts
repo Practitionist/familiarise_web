@@ -46,6 +46,8 @@ export interface ProposedNoticeInput {
   hasRecording: boolean;
   /** A plan session's expert absence: whether its confirmation would reopen the plan (`planNoShowReopens`). */
   planReopens?: boolean;
+  /** The class was cancelled after this session, so no make-up or lapse refund follows. */
+  classCancelled?: boolean;
 }
 
 const SUBJECT: Record<NegativeMoneyOutcome, Record<NoticeSide, string>> = {
@@ -129,6 +131,11 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
         ? PRIOR_REFUND[input.priorRefund]
         : "it counts as a missed session";
     case "class":
+      if (input.classCancelled) {
+        return side === "learner" && input.priorRefund
+          ? PRIOR_REFUND[input.priorRefund]
+          : "it counts as a missed session, with no make-up because the class was cancelled";
+      }
       if (side === "host") {
         return `it counts as a missed session: you then have ${MAKEUP_WINDOW_DAYS} days to hold a make-up, or that session is refunded automatically`;
       }

@@ -86,15 +86,18 @@ async function walletLowBalance(opts: {
     if (claim.count === 0) continue;
 
     stats.notified += 1;
-    await notifyOrgWalletLow(ba.ownerOrgId, {
-      orgName: ba.organization?.name ?? "",
-      balancePaise: balance,
-      minimumPaise: minimum,
-      currency: SETTLEMENT_CURRENCY,
-      topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing`,
-    }).catch((err) =>
-      console.error("[wallet-low-balance] notify failed:", err),
-    );
+    await notifyOrgWalletLow(
+      ba.ownerOrgId,
+      {
+        orgName: ba.organization?.name ?? "",
+        balancePaise: balance,
+        minimumPaise: minimum,
+        currency: SETTLEMENT_CURRENCY,
+        topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing`,
+      },
+      // A balance that has not moved is reminded again: the claim, not the figures, is the notice.
+      { dedupeKey: `walletLow:${ba.id}:${now.getTime()}` },
+    ).catch((err) => console.error("[wallet-low-balance] notify failed:", err));
     // #1653 — the email twin, to the roster the bell resolves. The roster
     // lookup is the one call here that can throw, and the loop must outlive it.
     const roster = await rosterForOrg(ba.ownerOrgId, VISIBILITY_ROLES).catch(

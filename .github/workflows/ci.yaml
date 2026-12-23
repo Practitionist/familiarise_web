@@ -3,8 +3,8 @@
 # Fork pull requests get no secret and a read-only token. No job here reads a secret: every
 # one runs pull-request code, so keep it that way.
 # The workflow runs on every change so the required check always reports: drafts run
-# nothing, and a docs-only change runs just the suites that read docs. At most 8 jobs run
-# at once, 9 on a release. A newer push to dev cancels the run before it, so a dev push
+# nothing, and a docs-only change runs just the suites that read docs. At most 9 jobs run
+# at once, 10 on a release. A newer push to dev cancels the run before it, so a dev push
 # run covers everything since the last dev run that succeeded.
 
 # CodeRabbit reviews dev-target PRs once when ready; other bases and later rounds
@@ -101,7 +101,7 @@ jobs:
               ! grep -zqxF docs/enterprise/50-operations/07-required-secrets.md /tmp/all.z; then
               code=false
               db=false
-            elif [ "$RELEASE" != "true" ] && ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|jest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then
+            elif [ "$RELEASE" != "true" ] && ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|jest\.|vitest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then
               db=false
             fi
           fi
@@ -418,7 +418,16 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
           DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
-        run: node_modules/.bin/jest -c jest.db.config.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node_modules/.bin/jest -c jest.db.config.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --passWithNoTests
+
+      # Both runners on the same database until the last Jest suite has moved; a shard may
+      # hold no file of one of them.
+      - name: Database tests (Vitest)
+        if: ${{ !cancelled() }}
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+        run: node_modules/.bin/vitest run -c vitest.db.config.mts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --passWithNoTests
 
   # Release runs only; non-release PRs are built by the Netlify deploy preview.
   # The build prerenders pages that query the database, so it gets a throwaway Postgres
@@ -485,6 +494,55 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=5120
           CI_LEAN_BUILD: "true"
+
+  # Browser journeys on a production build, a throwaway Postgres and Redis, with every vendor
+  # off and no secret. Not a required check: `test-and-build` does not wait for it, and
+  # `continue-on-error` keeps a red journey from failing the run. docs/testing/playwright.md.
+  e2e:
+    name: Browser journeys
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-app
+
+      # No `--with-deps`: the runner image ships Chrome, so its libraries are there, and the
+      # package mirror can take minutes.
+      - name: Install the browser
+        run: node_modules/.bin/playwright install --only-shell chromium
+
+      - name: Restore Next.js build cache
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: next-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '!node_modules/**', '!.next/**') }}
+          restore-keys: |
+            next-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
+      - name: Build the app and run the journeys
+        run: scripts/dev/e2e-local.sh
+
+      # The page as the failed journey last saw it; the artifact holds the trace.
+      - name: Show what a failed journey saw
+        if: failure()
+        run: |
+          find test-results -name error-context.md -exec sh -c 'echo "::group::$1"; head -c 40000 "$1"; echo; echo "::endgroup::"' _ {} \;
+
+      - name: Keep the traces and the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-journeys
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
 
   # The one required check: passes only when every job result matches what `changes` decided.
   # A failed, cancelled or wrongly skipped job fails it, and so does a fork pull request.

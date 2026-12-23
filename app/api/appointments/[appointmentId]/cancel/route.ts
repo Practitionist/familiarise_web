@@ -91,6 +91,7 @@ import {
   readCancelWindowState,
   resolveBookingRefundContext,
 } from "@/lib/booking/cancellation-scope";
+import { deliveredUnjudgedWhere } from "@/lib/booking/class-series";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
@@ -182,10 +183,8 @@ function reportRefundFailure(err: unknown, subsystem: string): void {
 }
 
 /**
- * Which rows this cancel sweeps. #1554 — a booking is ONE Appointment, so a
- * whole-subscription or whole-class cancel ends every occurrence of that one
- * wrapper. The slot sweep and the participant sweep must never disagree about
- * the scope, so both read it from here (#1383).
+ * Which rows this cancel sweeps: a booking is one Appointment, so a cancel ends that wrapper's seats and sessions.
+ * The slot sweep starts from the same scope and leaves out only a class's delivered sessions.
  */
 function cancelSweepScope(appointment: { id: string }) {
   return { appointmentId: appointment.id };
@@ -215,6 +214,8 @@ const cancelRefundKey = (appointmentId: string, paymentId: string) =>
 type CancelRefund = {
   amountRefundedPaise: number;
   refundPct: number;
+  /** Earlier refunds or disputes on the payment lowered the refund, so the client names no percentage. */
+  lessEarlierRefunds?: boolean;
   status:
     "REFUNDED" | "PENDING" | "FAILED" | "NOTHING_REFUNDABLE" | "POLICY_ZERO";
   /** Set when the refund needs a human, not a formula. */
@@ -490,6 +491,7 @@ async function settleCancelRefund(
       return {
         amountRefundedPaise: outcome.refund.amountRefundedPaise,
         refundPct,
+        ...(quote.lessEarlierRefunds ? { lessEarlierRefunds: true } : {}),
         status: outcome.refund.status === "PENDING" ? "PENDING" : "REFUNDED",
         ...(credit ? { requiresManualReview: false } : {}),
         ...(outcome.refund.rail ? { rail: outcome.refund.rail } : {}),
@@ -946,6 +948,13 @@ export async function POST(
 
     // One scope for both sweeps below, resolved before the transaction opens.
     const sweepScope = cancelSweepScope(appointment);
+    // A class seat keeps paying for a session that has ended, so that session stays and waits for its verdict.
+    const sessionScope = {
+      ...sweepScope,
+      ...(appointment.class && {
+        NOT: deliveredUnjudgedWhere(cancellationData.cancelledAt),
+      }),
+    };
 
     // Cancellable from-states: never COMPLETED (history), never CANCELLED
     // (idempotency — a double-cancel must not re-run refunds), never
@@ -1024,7 +1033,10 @@ export async function POST(
               // outcome machinery's to settle, never a cancel's.
               const windowRefusal = cancelWindowRefusal(
                 bookingCtx?.windowState ??
-                  (await readCancelWindowState(tx, appointmentId)),
+                  (await readCancelWindowState(tx, {
+                    appointmentId,
+                    classId: appointment.classId,
+                  })),
                 { appointmentId },
                 isConsultantInitiated ? "host" : "buyer",
               );
@@ -1322,7 +1334,7 @@ export async function POST(
               ) {
                 const cancelledSessions =
                   await tx.appointmentOccurrence.findMany({
-                    where: { appointmentId, ...LIVE_SLOT_WHERE },
+                    where: { ...sessionScope, ...LIVE_SLOT_WHERE },
                     select: { id: true },
                   });
                 await recordExpertStrike(tx, {
@@ -1376,7 +1388,7 @@ export async function POST(
                   : null;
               const slotsCancelled = await transitionOccurrenceCompletion(tx, {
                 ...auditMeta,
-                where: sweepScope,
+                where: sessionScope,
                 to: "CANCELLED",
                 // The tombstone is half of the soft-cancel: without it the row
                 // still occupies the consultant's calendar for every reader that
@@ -1799,6 +1811,7 @@ export async function POST(
           code: error.code,
           refundPaise: error.quote.refundPaise,
           refundPct: error.quote.refundPct,
+          lessEarlierRefunds: error.quote.lessEarlierRefunds,
           creditRestoresInFull: error.quote.creditRestoresInFull,
         },
         { status: error.httpStatus },

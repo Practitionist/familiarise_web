@@ -51,11 +51,24 @@ import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
 /** Cancelling closes shortly before the start (`CANCEL_FREEZE_BEFORE_START_MS`). */
 export const CANCEL_FREEZE_LINE = `Cancelling closes ${CANCEL_FREEZE_BEFORE_START_MS / 60_000} minutes before a session starts.`;
 
-/** Which refund rail the buyer's own choices on this page put the money on. */
+/** What pays for this purchase, and so where a refund of it goes. */
 export type PurchaseFunding =
   | { kind: "gateway" }
   | { kind: "credits" }
+  /** Part credits, part paid now: a refund returns to both in the same proportion. */
+  | { kind: "split" }
   | { kind: "organization"; name?: string | null };
+
+/** Read from the amounts the page priced: the credits switch can be on with no credit applied. */
+export function purchaseFundingOf(priced: {
+  organizationId: string | null;
+  toPayPaise: number;
+  creditsAppliedPaise: number;
+}): PurchaseFunding {
+  if (priced.organizationId) return { kind: "organization", name: null };
+  if (priced.creditsAppliedPaise <= 0) return { kind: "gateway" };
+  return { kind: priced.toPayPaise > 0 ? "split" : "credits" };
+}
 
 /** 24 → "24 hours", 72 → "3 days", 0 → "no notice". */
 export function noticePhrase(hoursBefore: number): string {
@@ -144,8 +157,8 @@ export function nextTierBoundary(
 }
 
 /**
- * Which rail sentence to print — the same three outcomes `refundRailLine`
- * distinguishes, said before there is anything to refund.
+ * Which rail sentence to print — the outcomes `refundRailLine` distinguishes,
+ * and the split one, said before there is anything to refund.
  */
 export function purchaseRailLine(
   funding: PurchaseFunding,
@@ -158,6 +171,11 @@ export function purchaseRailLine(
     return `Any refund returns to ${
       funding.name || "your organisation"
     }'s balance — nothing is charged back to a card.`;
+  }
+  if (funding.kind === "split") {
+    const refund =
+      eventKind === "individual" ? "Any refund" : "Any refund for this seat";
+    return `${refund} is split the way you paid: the part paid by card or UPI reaches your original payment method in 5–7 working days, and the part paid with credits goes back to your referral credit balance.`;
   }
   return eventKind === "individual"
     ? "Any refund reaches your original payment method in 5–7 working days."
@@ -173,7 +191,7 @@ export interface CancellationPolicyNoteProps {
   eventWindowSnapshotHours?: number | null;
   /** Start of the next session — what the event window is measured back from. */
   eventStartsAt?: Date | string | null;
-  /** The buyer's own funding choice on this page. */
+  /** What pays for this purchase, from the amounts priced on this page. */
   funding: PurchaseFunding;
   /** Named org, when one is paying, so the rail sentence can name it. */
   organizationName?: string | null;

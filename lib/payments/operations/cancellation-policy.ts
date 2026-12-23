@@ -234,6 +234,8 @@ export interface BookingRefundQuote {
   prorated: boolean;
   /** What the cancellation pays back, clamped to the refundable balance. */
   refundPaise: number;
+  /** Earlier refunds or disputes on the payment lowered `refundPaise`, so `refundPct` is not what it comes to. */
+  lessEarlierRefunds: boolean;
   /** #1500 — the credit is restored whole rather than at the tier percentage. */
   creditRestoresInFull: boolean;
   /**
@@ -583,6 +585,10 @@ export function quoteBookingRefund(
       proratedBasePaise: unused.proratedBasePaise,
       prorated: (input.sessionsCompleted ?? 0) > 0,
       refundPaise,
+      lessEarlierRefunds:
+        !creditRestoresInFull &&
+        unused.refundBeforeClamp > 0 &&
+        (refundPaise < unused.refundBeforeClamp || input.sessionsRefunded > 0),
       creditRestoresInFull,
       creditReturnNeedsReview,
       outage: input.isFreeCreditFunded
@@ -634,6 +640,7 @@ export function quoteBookingRefund(
     proratedBasePaise,
     prorated: isProratable && input.sessionsRemaining < input.slotsTotal,
     refundPaise: Math.min(refundBeforeClamp, input.refundablePaise),
+    lessEarlierRefunds: input.refundablePaise < refundBeforeClamp,
     creditRestoresInFull,
     creditReturnNeedsReview: false,
     outage: NO_OUTAGE,

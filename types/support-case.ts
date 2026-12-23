@@ -90,7 +90,12 @@ export interface CaseBookingFacts {
   payDeadline?: string | null;
   payLapsed?: boolean;
   /** Landed refunds summed, as the lists show them; absent without payments.read. */
-  refunded?: { paise: number; currency: string; at: string | null } | null;
+  refunded?: {
+    paise: number;
+    paidPaise: number;
+    currency: string;
+    at: string | null;
+  } | null;
   /** Sessions parked for ops, as the lists count them. */
   parkedSessions?: number;
   reschedule: {

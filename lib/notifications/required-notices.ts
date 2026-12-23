@@ -99,6 +99,10 @@ export const REQUIRED_WORKFLOW_NOTICES: Readonly<Record<string, SystemNotice>> =
       label: "profile verification updates",
       audience: "expert",
     },
+    [NOVU_WORKFLOWS.BLOG_SUBMISSION_STATUS]: {
+      label: "decisions on your blog articles",
+      audience: "expert",
+    },
     [NOVU_WORKFLOWS.NEW_CONSULTANT_APPLICATION]: {
       label: "new expert applications",
       audience: "reviewer",

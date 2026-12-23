@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import type { PayoutListItem } from "@/lib/backoffice/money-list-schemas";
+import { payoutApprovalWarning } from "@/lib/dashboard/hold-copy";
 import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -62,10 +63,12 @@ async function decidePayout(
  */
 export function PayoutDecisionDialog({
   deciding,
+  livePayoutsEnabled,
   invalidate,
   onClose,
 }: Readonly<{
   deciding: DecidingPayout;
+  livePayoutsEnabled: boolean;
   /** The list's query key, read again once the decision lands. */
   invalidate: readonly unknown[];
   onClose: () => void;
@@ -104,7 +107,11 @@ export function PayoutDecisionDialog({
       requireTyped={typed}
       warning={
         decision === "approve"
-          ? `The next payout run sends ${amount} to ${payout.consultantName}'s bank account. Once sent, it cannot be taken back from here.`
+          ? payoutApprovalWarning(
+              livePayoutsEnabled,
+              amount,
+              payout.consultantName,
+            )
           : undefined
       }
       onConfirm={async ({ reason, typed: confirm }) => {

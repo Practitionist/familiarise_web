@@ -15,6 +15,7 @@ import {
 } from "@/lib/booking/class-series";
 import { sessionKeyOccurrence } from "@/lib/booking/session-number-refunds";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { isCancellableBooking } from "@/lib/booking/transitions";
 import { isReliabilityClear } from "@/lib/booking/reliability-flag";
 import type { ClassSeriesView } from "./class-series-types";
 
@@ -77,6 +78,7 @@ export async function readClassSeries(
     appointmentId,
     title: cls.classPlan.title,
     status: cls.status,
+    cancellable: isCancellableBooking({ event: cls.status }),
     series,
     reliability: {
       active: !!flag && !cleared,

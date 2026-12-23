@@ -1,3 +1,4 @@
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import { NextRequest, NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
@@ -37,6 +38,19 @@ const EVENT_PLAN_SELECT = {
   select: { id: true, ...PLAN_OWNER_SELECT.select },
 } as const;
 
+/** The class or mentorship of a booking, read for it and for the one an extra session follows. */
+const SOLD_PLAN_SELECT = {
+  mentorship: {
+    select: { status: true, mentorshipPlan: PLAN_OWNER_SELECT },
+  },
+  class: {
+    select: {
+      status: true,
+      classPlan: EVENT_PLAN_SELECT,
+    },
+  },
+} as const;
+
 const REOPEN_SELECT = {
   id: true,
   streamCallId: true,
@@ -58,19 +72,12 @@ const REOPEN_SELECT = {
           consultation: {
             select: { status: true, consultationPlan: PLAN_OWNER_SELECT },
           },
-          mentorship: {
-            select: { status: true, mentorshipPlan: PLAN_OWNER_SELECT },
-          },
+          ...SOLD_PLAN_SELECT,
+          extraOf: { select: SOLD_PLAN_SELECT },
           webinar: {
             select: {
               status: true,
               webinarPlan: EVENT_PLAN_SELECT,
-            },
-          },
-          class: {
-            select: {
-              status: true,
-              classPlan: EVENT_PLAN_SELECT,
             },
           },
           trial: {
@@ -246,10 +253,12 @@ export async function POST(
       );
     }
 
+    // An extra session is hosted, and ends, with its class or mentorship.
+    const booking = withParentPlan(meeting.occurrence.appointment);
     const isAuthorizedHost = await isAuthorizedReopenHost(
       user.id,
       meeting.occurrence.expertProfileId,
-      meeting.occurrence.appointment,
+      booking,
     );
 
     if (!isAuthorizedHost) {
@@ -261,7 +270,7 @@ export async function POST(
 
     if (
       isDeadOccurrence(meeting.occurrence) ||
-      isAppointmentInactiveForReopen(meeting.occurrence.appointment)
+      isAppointmentInactiveForReopen(booking)
     ) {
       return NextResponse.json(
         { error: "This session slot is no longer active." },

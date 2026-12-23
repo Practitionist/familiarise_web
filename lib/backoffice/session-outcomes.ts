@@ -143,18 +143,20 @@ const DECIDED = new Set<OccurrenceCompletionStatus>([
   "VOIDED",
 ]);
 
-/** Whether this session was refunded: a refund under a key that names it, a hand refund recorded as paying one, or an approved support refund that took it off the plan. */
-export async function voidRefundExists(
-  tx: Pick<Tx, "refund" | "supportFinancialRecommendation">,
-  occurrenceId: string,
-): Promise<boolean> {
-  const payment = {
+const paymentsOfSession = (occurrenceId: string) =>
+  ({
     appointment: { occurrences: { some: { id: occurrenceId } } },
-  } satisfies Prisma.PaymentWhereInput;
+  }) satisfies Prisma.PaymentWhereInput;
+
+/** The payments refunded for this session: a refund under a key that names it, or a hand refund recorded as paying one. */
+export async function paymentsRefundedForSession(
+  tx: Pick<Tx, "refund">,
+  occurrenceId: string,
+): Promise<ReadonlySet<string>> {
   const refunds = await tx.refund.findMany({
     where: {
       status: { notIn: ["FAILED", "CANCELLED"] },
-      payment,
+      payment: paymentsOfSession(occurrenceId),
     },
     select: {
       paymentId: true,
@@ -163,13 +165,27 @@ export async function voidRefundExists(
       metadata: true,
     },
   });
+  return new Set(
+    refunds
+      .filter(
+        (r) =>
+          refundPaidForPaise(r, r.paymentId, (key) =>
+            refundNamesSession(key, occurrenceId),
+          ) > 0,
+      )
+      .map((r) => r.paymentId),
+  );
+}
+
+/** Whether any payment was refunded for this session, or an approved support refund took it off the plan. */
+export async function voidRefundExists(
+  tx: Pick<Tx, "refund" | "supportFinancialRecommendation">,
+  occurrenceId: string,
+): Promise<boolean> {
   return (
-    refunds.some(
-      (r) =>
-        refundPaidForPaise(r, r.paymentId, (key) =>
-          refundNamesSession(key, occurrenceId),
-        ) > 0,
-    ) || (await takenOffByName(tx, payment, [occurrenceId])).size > 0
+    (await paymentsRefundedForSession(tx, occurrenceId)).size > 0 ||
+    (await takenOffByName(tx, paymentsOfSession(occurrenceId), [occurrenceId]))
+      .size > 0
   );
 }
 

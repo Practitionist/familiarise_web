@@ -146,6 +146,8 @@ function TakeOffStageButton({
 
 interface AttendeeModerationProps {
   eventTitle: string;
+  /** False in an extra session's room, which holds no seat a conduct removal could end. */
+  canRemove: boolean;
 }
 
 /**
@@ -156,6 +158,7 @@ interface AttendeeModerationProps {
  */
 export function AttendeeModeration({
   eventTitle,
+  canRemove,
 }: Readonly<AttendeeModerationProps>) {
   const call = useCall();
   const { toast } = useToast();
@@ -248,16 +251,18 @@ export function AttendeeModeration({
                   onDone={refresh}
                 />
               )}
-              <button
-                type="button"
-                aria-label={`Remove ${name}`}
-                title={`Remove ${name}`}
-                data-testid={`remove-attendee-${p.userId}`}
-                onClick={() => setTarget({ id: p.userId, name })}
-                className="shrink-0 rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-red-400"
-              >
-                <UserMinus className="h-4 w-4" />
-              </button>
+              {canRemove && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${name}`}
+                  title={`Remove ${name}`}
+                  data-testid={`remove-attendee-${p.userId}`}
+                  onClick={() => setTarget({ id: p.userId, name })}
+                  className="shrink-0 rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-700 hover:text-red-400"
+                >
+                  <UserMinus className="h-4 w-4" />
+                </button>
+              )}
             </li>
           );
         })}

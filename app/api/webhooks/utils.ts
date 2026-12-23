@@ -365,13 +365,18 @@ export async function handleOrgPaymentSuccess(
               select: { userId: true },
             })) ?? [];
           await Promise.allSettled([
-            notifyOrgWalletTopupConfirmed(organizationId, {
-              orgName: orgRow.name,
-              amountPaise: paise,
-              currency,
-              newBalancePaise,
-              dashboardUrl,
-            }),
+            notifyOrgWalletTopupConfirmed(
+              organizationId,
+              {
+                orgName: orgRow.name,
+                amountPaise: paise,
+                currency,
+                newBalancePaise,
+                dashboardUrl,
+              },
+              // Two equal top-ups can leave one balance; the order tells them apart.
+              { dedupeKey: `walletTopUp:${walletEntryOrderId}` },
+            ),
             ...(owners.length > 0 &&
             typeof prisma.user?.findMany === "function" &&
             typeof prisma.emailOutbox?.create === "function"
@@ -1181,6 +1186,7 @@ export async function handleRefundCreated(
                 payment.userId,
                 {
                   ...notificationScope(payment.organizationId),
+                  refundRowId: existingRefund.id,
                   amount,
                   currency: SETTLEMENT_CURRENCY,
                   note: refundNote(existingRefund.reason, amount),
@@ -1270,6 +1276,7 @@ export async function handleRefundCreated(
                   payment.userId,
                   {
                     ...notificationScope(payment.organizationId),
+                    refundRowId: reservation.id,
                     amount,
                     currency: SETTLEMENT_CURRENCY,
                     note: refundNote(reservation.reason, amount),
@@ -1426,6 +1433,7 @@ export async function handleRefundCreated(
               // personal route deliberately: this goes to the PAYER, and an org billing
               // page is not readable by a LEARNER whose booking was org-sponsored.
               ...notificationScope(payment.organizationId),
+              refundRowId: createdRefund.id,
               amount,
               currency: SETTLEMENT_CURRENCY,
               // #1527 — was a bare `/dashboard` router bounce; the recipient is
@@ -1769,7 +1777,12 @@ export async function handleDisputeCreated(
           }
           const outcomeNotice = await stageDisputeUpdatedNotification(
             tx,
-            { paymentId: payment.id, amountPaise: amount, reason },
+            {
+              paymentId: payment.id,
+              amountPaise: amount,
+              reason,
+              updatedAt: created.updatedAt,
+            },
             created.status,
             created.status,
             disputeId,
@@ -2764,6 +2777,8 @@ async function stageDisputeUpdatedNotification(
     paymentId: string;
     amountPaise: number;
     reason: string | null;
+    /** The dispute's last write before this one. */
+    updatedAt: Date;
   },
   priorStatus: DisputeStatus,
   mappedStatus: DisputeStatus,
@@ -2793,7 +2808,12 @@ async function stageDisputeUpdatedNotification(
         status: mappedStatus,
         dashboardUrl,
       },
-      { tx, entityRef: `dispute:${disputeId}:reopened` },
+      {
+        tx,
+        entityRef: `dispute:${disputeId}:reopened`,
+        // The payload repeats the first notice's, so each reopening is keyed on the write it follows.
+        dedupeKey: `dispute:${disputeId}:reopened:${dispute.updatedAt.getTime()}`,
+      },
     );
     const emails = canStageEmail
       ? await stageDisputeNoticeEmail(tx, {

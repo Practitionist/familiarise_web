@@ -447,6 +447,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
                   {isHost && isOneToMany && (
                     <AttendeeModeration
                       eventTitle={info.offeringTitle ?? info.fallbackTitle}
+                      canRemove={!info.isExtraSession}
                     />
                   )}
                   <CallParticipantsList

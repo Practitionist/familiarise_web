@@ -298,6 +298,22 @@ function defineSingleNotifier<TInput>(
   };
 }
 
+/** A refund's bell to its payer, keyed on the refund row: the payload alone cannot tell two equal refunds apart. */
+function defineRefundNotifier(workflowId: NovuWorkflowId) {
+  return (
+    subscriberId: string,
+    { refundRowId, ...payload }: RefundInput & { refundRowId: string },
+    opts?: TriggerOptions,
+  ): Promise<TriggerResult> =>
+    triggerWorkflow(
+      workflowId,
+      subscriberId,
+      refundWire(payload),
+      `refund:${refundRowId}`,
+      opts,
+    );
+}
+
 function defineMultiNotifier<TInput>(
   workflowId: NovuWorkflowId,
   mapPayload: (input: TInput) => NovuPayload = (p) => p as NovuPayload,
@@ -671,14 +687,8 @@ export const notifyPaymentFailed = defineSingleNotifier(
   W.PAYMENT_FAILED,
   paymentFailedWire,
 );
-export const notifyRefundProcessed = defineSingleNotifier(
-  W.REFUND_PROCESSED,
-  refundWire,
-);
-export const notifyRefundFailed = defineSingleNotifier(
-  W.REFUND_FAILED,
-  refundWire,
-);
+export const notifyRefundProcessed = defineRefundNotifier(W.REFUND_PROCESSED);
+export const notifyRefundFailed = defineRefundNotifier(W.REFUND_FAILED);
 export const notifyRefundRequested = defineMultiNotifier(
   W.REFUND_REQUESTED,
   refundWire,

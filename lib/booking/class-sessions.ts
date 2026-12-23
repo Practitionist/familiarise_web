@@ -199,6 +199,7 @@ const HOSTED_CLASS_SELECT = {
   class: {
     select: {
       id: true,
+      status: true,
       classPlan: {
         select: {
           id: true,
@@ -653,6 +654,20 @@ async function stageVoidMakeUpNotice(
   return { bells, emails: [{ rows, emailType: "CLASS_SESSION_CANCELLED" }] };
 }
 
+/** The seat holders a make-up may still come to: a cancelled class holds none, so its seats are promised nothing. */
+async function makeUpSeatUserIds(
+  tx: Tx,
+  appointmentId: string,
+  cls: HostedClass["cls"],
+): Promise<string[]> {
+  if (cls.status === "CANCELLED") return [];
+  const seats = await tx.appointmentParticipant.findMany({
+    where: { appointmentId, ...SEATED },
+    select: { userId: true },
+  });
+  return seats.map((s) => s.userId);
+}
+
 /**
  * #1569 — the outcome sweep voided one class session, inside its transaction:
  * the seats hear their make-up window (the cancel bell's voided variant), and
@@ -685,11 +700,7 @@ export async function onClassSessionVoided(
     appointment,
     cls,
   };
-  const seats = await tx.appointmentParticipant.findMany({
-    where: { appointmentId: args.appointmentId, ...SEATED },
-    select: { userId: true },
-  });
-  const seatUserIds = seats.map((s) => s.userId);
+  const seatUserIds = await makeUpSeatUserIds(tx, args.appointmentId, cls);
   const voided = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
     select: { outcome: true, outcomeConfirmedAt: true, voidedAt: true },
@@ -799,11 +810,7 @@ export async function onClassVoidConfirmed(
   });
   const cls = appointment?.class;
   if (!appointment || !cls) return noNotices();
-  const seats = await tx.appointmentParticipant.findMany({
-    where: { appointmentId: args.appointmentId, ...SEATED },
-    select: { userId: true },
-  });
-  const seatUserIds = seats.map((s) => s.userId);
+  const seatUserIds = await makeUpSeatUserIds(tx, args.appointmentId, cls);
   const session = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
     select: { startsAt: true },

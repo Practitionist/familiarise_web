@@ -633,11 +633,17 @@ export function AppointmentDetailClient({
     vm.kind === "CLASS" && vm.group?.scheduled !== undefined
       ? { ...vm.group, scheduled: vm.group.scheduled }
       : null;
+  // A class counts by session number, as its list row does; a plan by its entitlement.
+  const groupTotal = vm.group?.total ?? 0;
+  const done =
+    vm.kind === "CLASS" && vm.group?.completed
+      ? ` · ${vm.group.completed} completed`
+      : "";
   const groupCountLine = hostClassGroup
     ? hostClassCountLine(hostClassGroup)
-    : usesSessionProgress
+    : usesSessionProgress && vm.kind === "MENTORSHIP"
       ? presentation.sessionProgress
-      : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+      : `${groupTotal} session${groupTotal === 1 ? "" : "s"}${done}`;
   const headerFacts = [
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,
@@ -892,9 +898,13 @@ export function AppointmentDetailClient({
     vm.bucket !== "cancelled" &&
     now.getTime() < joinOpensAt.getTime();
 
+  // With nothing upcoming the anchor is the last session held, whatever tab the booking is in.
+  const lastHeld =
+    vm.bucket === "past" ||
+    (!!anchorSession && isOccurrenceOver(anchorSession, now));
   const heroCaption = canJoinNow
     ? "Your session is open"
-    : vm.bucket === "past"
+    : lastHeld
       ? "Last session"
       : isGroup || (vm.group?.total ?? 0) > 1
         ? "Next session"
