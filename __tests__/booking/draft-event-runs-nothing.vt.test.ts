@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,10 +7,13 @@
  * event: no job reminds anyone of it, judges it, voids it for an outage or
  * offers it for a maintenance cancel. Each reader runs its own query.
  */
-const mockDb: { current: Record<string, Record<string, unknown>> } = {
-  current: {},
-};
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockDb: { current: Record<string, Record<string, unknown>> } = vi.hoisted(
+  () => ({
+    current: {},
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: new Proxy({}, { get: (_t, name: string) => mockDb.current[name] }),
 }));
@@ -21,7 +24,7 @@ import { reminderStillDue } from "@/lib/notifications/reminder-due";
 import type { PrismaLike } from "@/lib/prisma";
 import { undecidedSlotWhere } from "@/scripts/appointments/auto-complete-appointments";
 import { hasAppointmentReminderWork } from "@/scripts/appointments/send-appointment-reminders";
-import { eventAppointment, occupancyDb } from "../fixtures/draft-hold-world";
+import { eventAppointment, occupancyDb } from "../fixtures/draft-hold-world.vt";
 
 const HOUR = 3_600_000;
 const NOW = new Date("2030-06-12T10:00:00.000Z");
@@ -76,7 +79,7 @@ const READERS: Array<
     "an incident's void pass",
     -3,
     async (db) => {
-      const rows = jest.fn(async (args: { where: object }) => {
+      const rows = vi.fn(async (args: { where: object }) => {
         seen = (await db.appointmentOccurrence.findMany(args as never)).length;
         return [];
       });

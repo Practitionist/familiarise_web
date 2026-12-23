@@ -52,6 +52,7 @@ import { seriesStartsFrom } from "@/lib/booking/class-pattern";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
   assertEditorTimesFree,
+  assertStillDraft,
   placeDraftClassSessions,
 } from "@/lib/booking/editor-event-times";
 import { eventTimeRefusal } from "@/lib/booking/event-time-rules";
@@ -879,6 +880,9 @@ export async function PATCH(request: NextRequest) {
                     tx,
                     hostBatchEntries(batchProfiles, batchWindows),
                   );
+                  if (draftTimes && classToUpdate) {
+                    await assertStillDraft(tx, "CLASS", classToUpdate.id);
+                  }
                   // An edit that takes host time queues behind a team change on
                   // the plan, then refuses a team its batch did not cover.
                   if (batchProfiles.length > 0) {

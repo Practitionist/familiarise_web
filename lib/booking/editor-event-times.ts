@@ -22,6 +22,7 @@ import {
   ScheduleLockedError,
   SESSION_ALREADY_HELD_MESSAGE,
 } from "@/lib/events/schedule-lock";
+import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import type { Tx } from "@/lib/prisma";
 import {
   formatForViewer,
@@ -107,12 +108,35 @@ async function busyRefusal(
     "EEE d MMM, h:mm a",
   );
   const who = cohosts
-    ? `${error.names.join(", ")} ${error.names.length > 1 ? "are" : "is"} already booked`
+    ? `${error.namesThen.join(", ")} ${error.namesThen.length > 1 ? "are" : "is"} already booked`
     : "You already have something booked";
   return new BookingRuleError(
     "SCHEDULE_CONFLICT",
     `${who} at ${when}. Pick another time.`,
   );
+}
+
+/**
+ * A draft's times are replaced only while it is still a draft. The caller read
+ * the event before its lock, so another tab may have published it since.
+ */
+export async function assertStillDraft(
+  tx: Tx,
+  planType: "WEBINAR" | "CLASS",
+  eventId: string,
+): Promise<void> {
+  const read = { where: { id: eventId }, select: { status: true } } as const;
+  const event =
+    planType === "CLASS"
+      ? await tx.class.findUnique(read)
+      : await tx.webinar.findUnique(read);
+  if (event?.status !== "DRAFT") {
+    throw new IllegalTransitionError(
+      planType === "CLASS" ? "Class" : "Webinar",
+      "DRAFT",
+      { entityId: eventId, from: event?.status ?? null },
+    );
+  }
 }
 
 /** Refuses with `message` once a learner holds a seat or a live payment on the booking. */
@@ -137,6 +161,8 @@ async function assertNobodyBooked(
 /**
  * Frees a draft's sessions and keeps its booking row, so links to the booking
  * survive every new date. A session with a room or a remedy is never deleted.
+ * Deleted, not cancelled: a new plan numbers its sessions after every row the
+ * booking has, so four kept rows would make a class start at session 5.
  */
 export async function releaseDraftSessions(
   tx: Tx,

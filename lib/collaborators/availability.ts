@@ -39,6 +39,8 @@ export class CollaboratorUnavailableError extends Error {
     public readonly names: string[],
     /** The earliest of the caller's windows a named co-host is busy at, when known. */
     readonly window: CollaboratorWindow | null = null,
+    /** The named co-hosts who are busy at `window`; the rest clash with another of the caller's windows. */
+    readonly namesThen: string[] = names,
   ) {
     super(`Co-host(s) unavailable at the selected time: ${names.join(", ")}`);
     this.name = "CollaboratorUnavailableError";
@@ -385,8 +387,7 @@ export async function assertCollaboratorsAvailableForWindows(
 
   // A clash exists and will block scheduling; resolve which co-host(s) for the
   // 409 message. This per-co-host probe runs only in that rare blocking case.
-  const clashing: string[] = [];
-  const conflicts: CollaboratorWindow[] = [];
+  const clashes: { name: string; conflict: CollaboratorWindow }[] = [];
   for (const c of collaborators) {
     const conflict = await db.appointmentOccurrence.findFirst({
       where: cohostCommitmentWhere([c], windows, excluded, now),
@@ -394,15 +395,24 @@ export async function assertCollaboratorsAvailableForWindows(
       orderBy: { startsAt: "asc" },
     });
     if (conflict) {
-      conflicts.push(conflict);
-      clashing.push(c.expertProfile.user.name ?? c.expertProfileId);
+      const name = c.expertProfile.user.name ?? c.expertProfileId;
+      clashes.push({ name, conflict });
     }
   }
 
-  if (clashing.length > 0) {
+  if (clashes.length > 0) {
+    const window = earliestClash(
+      params.windows,
+      clashes.map((c) => c.conflict),
+    );
+    // Each read is that co-host's first conflict, so one busy at the earliest window shows it here.
+    const then = clashes.filter(
+      (c) => window && earliestClash([window], [c.conflict]),
+    );
     throw new CollaboratorUnavailableError(
-      clashing,
-      earliestClash(params.windows, conflicts),
+      clashes.map((c) => c.name),
+      window,
+      then.map((c) => c.name),
     );
   }
 }

@@ -65,6 +65,7 @@ import {
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
   assertEditorTimesFree,
+  assertStillDraft,
   releaseDraftSessions,
 } from "@/lib/booking/editor-event-times";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
@@ -875,6 +876,12 @@ export async function PATCH(request: NextRequest) {
                     tx,
                     hostBatchEntries(batchProfiles, batchWindows),
                   );
+                  if (
+                    webinarToUpdate?.status === "DRAFT" &&
+                    (clearsDraftTime || timeMoved)
+                  ) {
+                    await assertStillDraft(tx, "WEBINAR", webinarToUpdate.id);
+                  }
                   // An edit that takes host time queues behind a team change on
                   // the plan, then refuses a team its batch did not cover.
                   if (batchProfiles.length > 0) {

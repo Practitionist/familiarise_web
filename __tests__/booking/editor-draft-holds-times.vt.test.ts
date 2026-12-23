@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,36 +8,45 @@
  * create, edit and a move of its date. Every calendar read is answered by its
  * own `where`, over the rows the route itself wrote.
  */
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => ({ user: { id: "host-user" } }),
 }));
-jest.mock("../../lib/verification", () => ({
+vi.mock("../../lib/verification", () => ({
   __esModule: true,
   checkConsultantVerification: async () => ({ isVerified: true }),
 }));
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/content-validation-stub.vt")
+    >("../fixtures/content-validation-stub.vt"),
 );
-jest.mock("../../lib/topics", () => ({
+vi.mock("../../lib/topics", () => ({
   __esModule: true,
   findOrCreateTopics: async () => ["topic-1"],
   transformNestedPlanTopics: (row: unknown) => row,
 }));
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/compliance/dpdp", () => ({
   __esModule: true,
   checkConsent: async () => true,
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", async () => ({
   __esModule: true,
-  default: jest.requireActual("../fixtures/editor-world").editorPrisma,
+  default: (
+    await vi.importActual<typeof import("../fixtures/editor-world.vt")>(
+      "../fixtures/editor-world.vt",
+    )
+  ).editorPrisma,
 }));
 
-import "../fixtures/host-time-locks-free";
+import "../fixtures/host-time-locks-free.vt";
 import {
   PATCH as patchClass,
   POST as createClass,
@@ -50,14 +59,19 @@ import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-vali
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
-import { COHOST, eventAppointment, HOST } from "../fixtures/draft-hold-world";
+import {
+  COHOST,
+  eventAppointment,
+  HOST,
+} from "../fixtures/draft-hold-world.vt";
 import {
   classBody,
   editorPrisma,
   resetEditorWorld,
+  SECOND_COHOST,
   webinarBody,
   world,
-} from "../fixtures/editor-world";
+} from "../fixtures/editor-world.vt";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -131,10 +145,10 @@ const bookedBy = (
 
 beforeEach(() => {
   resetEditorWorld();
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe.each(KINDS)("a draft $kind typed in the editor", (door) => {
   const lastWeek = door.sessions - 1;
@@ -272,6 +286,35 @@ describe.each(KINDS)("a draft $kind typed in the editor", (door) => {
     expect(world.live()).toHaveLength(door.sessions);
   });
 
+  it.each([
+    ["a cleared date", { start: null }],
+    ["another date", { start: LATER }],
+    ["another date, published", { start: LATER, status: "SCHEDULED" }],
+  ])(
+    "published in another tab meanwhile, a draft save with %s changes nothing",
+    async (_what, edit) => {
+      await door.create(START);
+      const before = heldTimes();
+      world.publishedMeanwhile();
+      const refused = await refusalOf(await door.edit(edit));
+      expect(refused).toMatchObject({
+        status: 409,
+        code: "ILLEGAL_TRANSITION",
+      });
+      expect(world.status).toBe("SCHEDULED");
+      expect(heldTimes()).toEqual(before);
+    },
+  );
+
+  it("published in another tab meanwhile, a draft save that leaves its date alone keeps it published", async () => {
+    await door.create(START);
+    const before = heldTimes();
+    world.publishedMeanwhile();
+    expect((await door.edit({})).status).toBe(200);
+    expect(world.status).toBe("SCHEDULED");
+    expect(heldTimes()).toEqual(before);
+  });
+
   describe("saved before drafts held their times", () => {
     beforeEach(async () => {
       await door.create(START);
@@ -290,5 +333,31 @@ describe.each(KINDS)("a draft $kind typed in the editor", (door) => {
       expect((await door.edit({ status: "SCHEDULED" })).status).toBe(200);
       expect(world.live().every((s) => s.isTentative === false)).toBe(true);
     });
+  });
+});
+
+describe("a class with two busy co-hosts", () => {
+  const [door] = KINDS;
+  const refusalWhile = async (meera: Date, tomas: Date) => {
+    await door.create(START);
+    world.addCohost({ hours: "always" });
+    world.addCohost({ hours: "always" });
+    world.appointments.push(
+      { ...bookedBy(COHOST, meera), id: "sold-meera" },
+      { ...bookedBy(SECOND_COHOST, tomas), id: "sold-tomas" },
+    );
+    return (await refusalOf(await door.edit({ start: LATER }))).error;
+  };
+
+  it("names only the one busy at the session it shows", async () => {
+    expect(await refusalWhile(at(LATER, 1), LATER)).toBe(
+      "Tomas is already booked at Mon 7 Apr, 5:30 PM. Pick another time.",
+    );
+  });
+
+  it("names both when both are busy then", async () => {
+    expect(await refusalWhile(LATER, LATER)).toBe(
+      "Meera, Tomas are already booked at Mon 7 Apr, 5:30 PM. Pick another time.",
+    );
   });
 });

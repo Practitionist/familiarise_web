@@ -342,14 +342,16 @@ publishing does (`assertEditorTimesFree` in `lib/booking/editor-event-times.ts`)
 the host and every accepted co-host free, and each co-host's published hours
 covering the time. A refusal names the time and who is busy and saves nothing. A
 new date re-places a draft's sessions and a cleared one frees them, on the same
-booking row; a booking with a payment or a seat is never touched. Only a draft
+booking row; a booking with a payment or a seat is never touched, and neither is
+an event another tab published since the save read it (`assertStillDraft`, re-read
+under the event lock, 409 `ILLEGAL_TRANSITION`). Only a draft
 saved before that rule has tentative sessions; they hold nothing until its time
 is changed or it is published, which checks and confirms them. The arm qualifies the appointment, not each row: a draft
 holding both confirmed and tentative live sessions would have both counted by
 the readers that then list its sessions with `OCCUPYING_OCCURRENCE_WHERE`; no
 writer produces that mix. A draft holds time and runs nothing: a job that
 reminds about, judges, voids or cancels sessions reads through `NOT_DRAFT_EVENT`
-(`__tests__/booking/draft-event-runs-nothing.test.ts`). The draft never blocks itself:
+(`__tests__/booking/draft-event-runs-nothing.vt.test.ts`). The draft never blocks itself:
 a re-plan and a publish leave out the event's own appointment
 (`excludeAppointmentIds`), and an add leaves nothing out, so its own saved
 sessions are busy to its next pick, as they must be. The weekly pattern form's

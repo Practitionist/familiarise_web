@@ -9,8 +9,8 @@ import {
   eventAppointment,
   HOST,
   occupancyDb,
-} from "./draft-hold-world";
-import { applyData, matchesWhere, type Row, type Where } from "./mem-db";
+} from "./draft-hold-world.vt";
+import { applyData, matchesWhere, type Row, type Where } from "./mem-db.vt";
 
 type Kind = "class" | "webinar";
 interface EventRow extends Row {
@@ -27,13 +27,23 @@ const ALWAYS_OPEN = {
   endsAt: new Date("2033-01-01T00:00:00.000Z"),
 };
 
+export const SECOND_COHOST = {
+  profileId: "second-cohost-profile",
+  userId: "second-cohost-user",
+};
+const COHOSTS = [
+  { ...COHOST, name: "Meera" },
+  { ...SECOND_COHOST, name: "Tomas" },
+];
+
 const state = {
   appointments: [] as Row[],
   kind: "class" as Kind,
   event: null as EventRow | null,
   events: 0,
   paid: 0,
-  cohost: null as null | { hours: "always" | "never" },
+  cohosts: [] as { hours: "always" | "never" }[],
+  beforeWrite: null as null | (() => void),
 };
 
 const sessionsOf = (appointment: Row | undefined) =>
@@ -69,8 +79,21 @@ export const world = {
   nextEvent: () => {
     state.event = null;
   },
+  /** The first is Meera (`COHOST`), the second Tomas (`SECOND_COHOST`). */
   addCohost: (cohost: { hours: "always" | "never" }) => {
-    state.cohost = cohost;
+    state.cohosts.push(cohost);
+  },
+  /** Another tab publishes the event after the next save has read it, before that save writes. */
+  publishedMeanwhile: () => {
+    state.beforeWrite = () => {
+      const event = state.event as EventRow;
+      event.status = "SCHEDULED";
+      const nested = eventStatusRow();
+      if (nested) nested.status = "SCHEDULED";
+    };
+  },
+  get status() {
+    return state.event?.status;
   },
 };
 
@@ -80,7 +103,8 @@ export function resetEditorWorld(): void {
     event: null,
     events: 0,
     paid: 0,
-    cohost: null,
+    cohosts: [],
+    beforeWrite: null,
   });
 }
 
@@ -210,21 +234,23 @@ const models: Record<string, Record<string, unknown>> = {
   expertProfile: {},
   availabilityWindowCustom: {
     findMany: async ({ where }: Args) =>
-      where?.expertProfileId === COHOST.profileId &&
-      state.cohost?.hours !== "always"
+      COHOSTS.some(
+        ({ profileId }, i) =>
+          where?.expertProfileId === profileId &&
+          state.cohosts[i]?.hours !== "always",
+      )
         ? []
         : [ALWAYS_OPEN],
   },
   collaborator: {
     findMany: async () =>
-      state.cohost
-        ? [
-            {
-              expertProfileId: COHOST.profileId,
-              expertProfile: { user: { id: COHOST.userId, name: "Meera" } },
-            },
-          ]
-        : [],
+      state.cohosts.map((_cohost, i) => ({
+        status: "ACCEPTED",
+        expertProfileId: COHOSTS[i].profileId,
+        expertProfile: {
+          user: { id: COHOSTS[i].userId, name: COHOSTS[i].name },
+        },
+      })),
   },
   payment: { count: async () => state.paid },
   appointment: {
@@ -279,7 +305,7 @@ for (const table of ["classPlan", "webinarPlan"]) {
   };
 }
 const profile = async ({ where }: Args) => {
-  const who = [HOST, COHOST].find(
+  const who = [HOST, ...COHOSTS].find(
     (e) => e.profileId === where?.id || e.userId === where?.userId,
   );
   return who
@@ -334,6 +360,8 @@ export const editorPrisma: object = new Proxy(
     get: (_client, name: string) => {
       if (name === "$transaction") {
         return async (run: (tx: unknown) => Promise<unknown>) => {
+          state.beforeWrite?.();
+          state.beforeWrite = null;
           const restore = snapshot();
           try {
             return await run(editorPrisma);

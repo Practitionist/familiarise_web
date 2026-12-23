@@ -169,12 +169,14 @@ with `deletedAt` set in the same call, so the row's history survives the
 release. If you think you need a delete on an Appointment or a confirmed slot,
 you are almost certainly wrong: reconcile in place, as `replaceContiguousSlotRun`
 does precisely so Stream `Meeting` and `Recording` rows survive. The one
-remaining exception is the allocator, which still hard-deletes the superseded
+remaining exception is a re-plan: the allocator still hard-deletes the superseded
 occurrences of a re-allocation (`release-tentative.ts`), cascading their
 `Meeting`, attendance and feedback rows; until it is replaced by release-by-status
 when the busy-time ledger lands **(planned)**, it refuses with 409
 `SESSION_HAS_REMEDY` rather than delete a session that carries an incident
-remedy. The reschedule cap therefore counts the release records on
+remedy. The plan editor's release of a draft's never-booked sessions
+(`releaseDraftSessions`) shares it, because a kept row would push the next plan's
+session numbers up. The reschedule cap therefore counts the release records on
 `RescheduleRequest`, never occurrence rows (see the invariants table).
 
 Offerings obey the same rule (#1846 CT-02). The consultation-plan,
