@@ -1451,12 +1451,43 @@ describe("the relay sends the request the inline attempt sent", () => {
     expect(mockCreate.mock.calls[0][0].data.headers).toEqual(headers);
   });
 
-  it("stores the message's tags and sends them", async () => {
-    const tags = [{ name: "env", value: "production" }];
+  it("stores the message's tags and sends them, with the environment that made it", async () => {
+    const tags = [{ name: "audience", value: "learner" }];
     await deliver({ ...message, tags }, "WELCOME");
 
-    expect(mockSend.mock.calls[0][0].tags).toEqual(tags);
-    expect(mockCreate.mock.calls[0][0].data.tags).toEqual(tags);
+    const sent = [...tags, { name: "environment", value: "unknown" }];
+    expect(mockSend.mock.calls[0][0].tags).toEqual(sent);
+    expect(mockCreate.mock.calls[0][0].data.tags).toEqual(sent);
+  });
+
+  describe("on a named deployment", () => {
+    const OLD_ENVIRONMENT = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+    afterEach(() => {
+      if (OLD_ENVIRONMENT === undefined) {
+        delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+      } else process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = OLD_ENVIRONMENT;
+    });
+
+    it("keeps the maker's environment when another deployment's relay sends the row", async () => {
+      process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
+      await deliver(message, "PAYMENT_SUCCESS");
+      process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
+
+      const [request] = await relayStored();
+
+      expect(request).toMatchObject({
+        tags: [{ name: "environment", value: "preview" }],
+      });
+    });
+
+    it("writes a name Resend accepts as a tag value", async () => {
+      process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "branch: dev.2";
+      await deliver(message, "WELCOME");
+
+      expect(mockSend.mock.calls[0][0].tags).toEqual([
+        { name: "environment", value: "branch--dev-2" },
+      ]);
+    });
   });
 
   it("dead-letters an idempotency mismatch for review and reports it once under its own fingerprint", async () => {
