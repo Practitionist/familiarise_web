@@ -112,11 +112,6 @@ describe("offering manifests", () => {
     expect(length.safeParse(45).success).toBe(false);
   });
 
-  it("puts the class start date in the form rather than beside it", () => {
-    // It used to be plain useState outside the form with a hand-rolled error.
-    expect(fieldNames(CLASS_MANIFEST)).toContain("schedulingStartDate");
-  });
-
   it("keeps every section's fields within one 6-column row width", () => {
     // The dialogs used 2/2/2/3 columns for the same pricing row across the four
     // types. Spans are per-field here, so the only way to be inconsistent is to

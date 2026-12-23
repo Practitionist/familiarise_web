@@ -17,7 +17,6 @@ import {
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import { DigitalProductCategory, PlanLevel } from "@prisma/client";
-import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/digital-products/constants";
 import { DIGITAL_PRODUCT_PRICE_RULE } from "@/schemas/digital-products";
@@ -47,58 +46,12 @@ const sharedDefaults = {
   faqs: [] as { question: string; answer: string; order?: number }[],
 };
 
-/**
- * The date control writes a Date; the class endpoint takes an ISO string.
- * Three outcomes matter for PATCH:
- *   - ISO string → set the date
- *   - null → clear an existing date (JSON keeps the key)
- *   - undefined → omit the field so the route leaves the column alone
- * Returning undefined for a cleared field used to drop the key from
- * JSON.stringify, so clearing the editor never reached the API.
- */
-const toIsoDate = (value: unknown): string | null | undefined => {
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  }
-  if (typeof value === "string" && value) return value;
-  if (value === null || value === "") return null;
-  return undefined;
-};
-
-/** A class start rounded up to the half-hour grid every session is stored on. */
-const toGridIsoDate = (value: unknown): string | null | undefined => {
-  const iso = toIsoDate(value);
-  const ms = iso ? Date.parse(iso) : Number.NaN;
-  if (!iso || Number.isNaN(ms)) return iso;
-  return new Date(
-    Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS,
-  ).toISOString();
-};
-
-/** Whether a class start differs from the loaded one; a new offering counts as edited. */
-export const classStartEdited = (
-  values: Record<string, unknown>,
-  loaded: Record<string, unknown> | undefined,
-): boolean =>
-  loaded === undefined ||
-  toIsoDate(values.schedulingStartDate) !==
-    toIsoDate(loaded.schedulingStartDate);
-
-/** An untouched class start keeps its stored instant; only an edited one is rounded to the grid. */
-export const classStartForSave = (
-  value: unknown,
-  ctx: OfferingSaveContext | undefined,
-): string | null | undefined =>
-  ctx?.startEdited === false ? toIsoDate(value) : toGridIsoDate(value);
-
 /** Which group-event instance a save addresses, and its current status. */
 export interface OfferingSaveContext {
   instanceId?: string;
   instanceStatus?: string | null;
   /** False when the capacity equals what the editor loaded; the update then omits it. */
   capacityEdited?: boolean;
-  /** False when the class start equals what the editor loaded. */
-  startEdited?: boolean;
 }
 
 export interface OfferingAdapter {
@@ -218,13 +171,7 @@ const withoutIds = (value: unknown): unknown =>
 export function duplicateFormValues(
   plan: Record<string, unknown>,
 ): Record<string, unknown> {
-  const {
-    id: _id,
-    status: _status,
-    scheduledAt: _scheduledAt,
-    schedulingStartDate: _start,
-    ...rest
-  } = plan;
+  const { id: _id, status: _status, scheduledAt: _scheduledAt, ...rest } = plan;
   return {
     ...rest,
     title: `Copy of ${String(plan.title ?? "")}`.trim(),
@@ -363,25 +310,13 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       waitlistMax: null,
       recordingEnabled: false,
       classContents: [],
-      schedulingStartDate: null,
       lateJoinUntilSession: null,
       lateJoinersGetPastRecordings: false,
     },
-    // A class's start date is authored on the plan form but persisted on the
-    // Class row as `schedulingPeriodStartsAt`, so it is lifted into the form
-    // values here and mapped back to the API's `startDate` on save.
     planOf: (event) => {
-      const wrapper = event as {
-        classPlan?: Record<string, unknown>;
-        schedulingPeriodStartsAt?: string | Date | null;
-      };
+      const wrapper = event as { classPlan?: Record<string, unknown> };
       if (!wrapper?.classPlan) return undefined;
-      return {
-        ...toFormValues(wrapper.classPlan),
-        schedulingStartDate: wrapper.schedulingPeriodStartsAt
-          ? new Date(wrapper.schedulingPeriodStartsAt)
-          : null,
-      };
+      return toFormValues(wrapper.classPlan);
     },
     save: (values, consultantId, ctx) =>
       ClassService.saveClass(
@@ -391,7 +326,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           classPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
         consultantId,
-        classStartForSave(values.schedulingStartDate, ctx),
+        // No date: a save leaves the sessions Manage timings set alone.
       ),
   },
 };

@@ -112,9 +112,9 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 ## CL-44 — The editor can't move a sold class's dates
 
-**Steps:** as H2, change `qa-CL-38`'s First session in the editor. Save. Then change only the title.
+**Steps:** as H2, open `qa-CL-38` in the editor and look for a date. Then PATCH `crud-with-plan` with another `startDate` via `evaluate_script`. Then change only the title in the editor.
 
-**Expect:** the date change → 409 "Cannot modify class schedule with enrolled participants. Use the reschedule workflow instead."; title → 200.
+**Expect:** the editor has no date. The hand-made date change → 409 "Cannot modify class schedule with enrolled participants. Use the reschedule workflow instead."; title → 200.
 
 **Probe further:** the copy points to "the reschedule workflow"; for a class the reschedule route answers 400 `USE_SESSION_CANCEL` ("Move a class session by cancelling it and scheduling a make-up."). Neither names **Move upcoming sessions**. **COPY** (P2).
 

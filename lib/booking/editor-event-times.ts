@@ -187,6 +187,42 @@ export async function releaseDraftSessions(
   });
 }
 
+/**
+ * The booking row of a class, made when it has none. A published class without
+ * times needs one, because people ask to be told on it.
+ */
+export async function ensureClassBooking(
+  tx: Tx,
+  args: {
+    classId: string;
+    organizationId?: string | null;
+    hostUserId?: string;
+  },
+): Promise<string> {
+  const booking = await tx.appointment.findUnique({
+    where: { classId: args.classId },
+    select: { id: true },
+  });
+  if (booking) return booking.id;
+  const created = await tx.appointment.create({
+    data: {
+      classId: args.classId,
+      appointmentType: "CLASS",
+      organizationId: args.organizationId ?? null,
+    },
+    select: { id: true },
+  });
+  if (args.hostUserId) {
+    await recordParticipants(
+      tx,
+      created.id,
+      [{ userId: args.hostUserId, role: "EXPERT" }],
+      { status: "CONFIRMED" },
+    );
+  }
+  return created.id;
+}
+
 /** Gives a draft class the sessions starting at `starts`, in place of any it had; none only frees them. */
 export async function placeDraftClassSessions(
   tx: Tx,

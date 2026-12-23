@@ -31,7 +31,6 @@ import {
 } from "@/lib/offerings/stats";
 import {
   OFFERING_ADAPTERS,
-  classStartEdited,
   duplicateFormValues,
   type OfferingSaveContext,
 } from "./adapters";
@@ -51,6 +50,8 @@ import { useSession } from "@/lib/auth-client";
 import { activeClientsNotice } from "@/lib/booking/entitlement";
 import { activeClientsOf, withPricingNotice } from "./sold-terms-notice";
 import { sellHomeHref } from "@/lib/dashboard/sell-pages";
+import { nextStepAfterSave } from "./next-step";
+import { OpenHoursNote } from "./OpenHoursNote";
 import type { AvailabilityEvent } from "@/lib/scheduling/use-availability-window";
 import { SessionHostProvider } from "./session-time-field";
 import {
@@ -114,11 +115,20 @@ function savedToast({
   publish,
   hasRealDraft,
   wasPublished,
+  needsTimes,
 }: {
   publish: boolean;
   hasRealDraft: boolean;
   wasPublished: boolean;
+  needsTimes: boolean;
 }): { title: string; description?: string } {
+  if (publish && needsTimes) {
+    return {
+      title: "Class published",
+      description:
+        "Learners see it with dates to be announced. They can enrol once every session has a time.",
+    };
+  }
   if (publish) {
     return {
       title: "Offering published",
@@ -292,7 +302,6 @@ export function OfferingEditorContainer({
   // at its first-render value, so Publish stayed blocked forever after the
   // user supplied the very field it was asking for (#1060).
   const watchedScheduledAt = form.watch("scheduledAt" as never);
-  const watchedStartDate = form.watch("schedulingStartDate" as never);
 
   // The field list and the reason come out of the same branch: the draft path
   // skips exactly the fields publishing is waiting on, and nothing else.
@@ -302,11 +311,6 @@ export function OfferingEditorContainer({
     publishOnlyFields = ["scheduledAt"];
     if (!watchedScheduledAt) {
       publishBlockedReason = "Add a session time before publishing.";
-    }
-  } else if (type === "class") {
-    publishOnlyFields = ["schedulingStartDate"];
-    if (!watchedStartDate) {
-      publishBlockedReason = "Add the first session before publishing.";
     }
   }
 
@@ -358,7 +362,6 @@ export function OfferingEditorContainer({
             existingPlan?.maxParticipants === undefined ||
             Number(values.maxParticipants) !==
               Number(existingPlan.maxParticipants),
-          startEdited: classStartEdited(values, existingPlan),
         });
       }
       setPersistedStatus(publish ? "PUBLISHED" : "DRAFT");
@@ -366,10 +369,12 @@ export function OfferingEditorContainer({
       void invalidateOfferingQueries(queryClient, consultantId);
       if (!(await commitStagedImage())) return;
 
+      const timesHref = nextStepAfterSave({ type, consultantId, saved });
       const savedNotice = savedToast({
         publish,
         hasRealDraft,
         wasPublished: wasPublishedBeforeSave,
+        needsTimes: timesHref !== null,
       });
       const hoursWarnings = feasibilityWarningsOf(saved);
       toast({
@@ -380,7 +385,7 @@ export function OfferingEditorContainer({
             .join(" ") || undefined,
       });
 
-      router.push(returnHref ?? sellHomeHref(consultantId, type));
+      router.push(timesHref ?? returnHref ?? sellHomeHref(consultantId, type));
       router.refresh();
     } catch (error) {
       // A 4xx is the server's answer, not a fault.
@@ -461,6 +466,16 @@ export function OfferingEditorContainer({
           savingAction={savingAction}
           publishBlockedReason={publishBlockedReason}
           publishOnlyFields={publishOnlyFields}
+          sectionNotes={
+            // An organisation's author is not the expert whose hours these are.
+            !onSave && (type === "consultation" || type === "subscription")
+              ? {
+                  pricing: (
+                    <OpenHoursNote type={type} consultantId={consultantId} />
+                  ),
+                }
+              : undefined
+          }
           slots={{
             // Shared by all four, so it is wired here rather than four times.
             faq: <FaqEditor control={form.control} name="faqs" />,

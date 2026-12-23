@@ -236,8 +236,8 @@
 
 **Needs:** a draft class with no times (CL-08) and a draft webinar with no time (WE-15).
 
-**Steps:** as H2, read Home, Appointments (rows "Not scheduled yet · Schedule now" with synthetic ids `unscheduled-class-<id>` / `unscheduled-webinar-<id>`), Offerings.
+**Steps:** as H2, read Home, Appointments (rows "Not scheduled yet · Set times" with synthetic ids `unscheduled-class-<id>` / `unscheduled-webinar-<id>`), Offerings.
 
-**Expect:** Appointments lists both with **Schedule now**. CL-08 already records that Home shows nothing for an unscheduled class.
+**Expect:** Appointments lists both with **Set times**. CL-08 already records that Home shows nothing for an unscheduled class.
 
 **Probe further:** add the webinar half: does Home mention an unscheduled webinar? Does the bell ever remind H2? A draft that sits forever unnoticed is a **MISSED-OPPORTUNITY**. Don't re-report CL-08's class finding; reference it.

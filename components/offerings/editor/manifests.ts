@@ -270,7 +270,7 @@ const waitlistFields: FieldSpec[] = [
     kind: "switch",
     label: "Take a waitlist when sold out",
     description:
-      "Learners can ask to be notified. When a seat frees, everyone waiting hears at once and the first to pay gets it.",
+      "Learners can ask to be notified when a seat frees, or when a class gets its dates. Everyone waiting hears at once and the first to pay gets the seat.",
     span: 3,
   },
   {
@@ -502,19 +502,10 @@ export const CLASS_MANIFEST: OfferingManifest = {
     {
       id: "sessions",
       title: "Sessions",
-      description: "Pick the first session; the rest follow the cadence above.",
+      description:
+        "You set the session times after saving, on the next screen. Learners can enrol once every session has a time.",
       icon: CalendarRange,
       fields: [
-        {
-          name: "schedulingStartDate",
-          kind: "sessionTime",
-          durationName: "sessionDurationInHours",
-          label: "First session",
-          description:
-            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
-          required: true,
-          span: 6,
-        },
         {
           // #1819 — empty keeps enrolment closing when session 1 starts.
           name: "lateJoinUntilSession",

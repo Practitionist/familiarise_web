@@ -174,10 +174,13 @@ export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
                   {alert.planTitle}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {alert.nextSessionAt
-                    ? `Next session ${formatForViewer(new Date(alert.nextSessionAt), viewerZone, SESSION_FORMAT)}`
-                    : "No session scheduled"}
-                  {seatOpen ? " · A seat is open" : " · Waiting for a seat"}
+                  {alert.awaitsDates
+                    ? "Dates to be announced · We'll tell you when they are set"
+                    : `${
+                        alert.nextSessionAt
+                          ? `Next session ${formatForViewer(new Date(alert.nextSessionAt), viewerZone, SESSION_FORMAT)}`
+                          : "No session scheduled"
+                      }${seatOpen ? " · A seat is open" : " · Waiting for a seat"}`}
                 </p>
               </div>
               <div className="flex items-center gap-2">

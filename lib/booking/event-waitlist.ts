@@ -1,5 +1,6 @@
 /**
- * "Notify me" on a sold-out webinar or class: notify-only, nothing is reserved.
+ * "Notify me" on a sold-out webinar or class, or on a published class whose
+ * dates are not all set: notify-only, nothing is reserved.
  * A release path stages the notice inside its own transaction
  * (`stageSeatOpenedNotices`) and finishes it after the commit
  * (`finishSeatOpenedNotices`); every waiter hears at once and the first to pay
@@ -297,18 +298,24 @@ function nextStart(view: EventView, now: Date): Date | null {
   return starts[0] ?? null;
 }
 
-function classEnrolmentOpen(view: EventView, now: Date): boolean {
-  if (view.kind !== "CLASS" || !("totalSessions" in view.plan)) return true;
-  return (
-    classEnrolmentFrom({
-      pricePaise: view.plan.pricePaise,
-      N: view.plan.totalSessions,
-      lateJoinUntilSession: view.plan.lateJoinUntilSession,
-      sessions: view.appointment?.occurrences ?? [],
-      now,
-    }).state === "open"
-  );
+/** Checkout's own answer for a class; a webinar is always "open" here. */
+function classEnrolmentState(view: EventView, now: Date) {
+  if (view.kind !== "CLASS" || !("totalSessions" in view.plan)) return "open";
+  return classEnrolmentFrom({
+    pricePaise: view.plan.pricePaise,
+    N: view.plan.totalSessions,
+    lateJoinUntilSession: view.plan.lateJoinUntilSession,
+    sessions: view.appointment?.occurrences ?? [],
+    now,
+  }).state;
 }
+
+const classEnrolmentOpen = (view: EventView, now: Date): boolean =>
+  classEnrolmentState(view, now) === "open";
+
+/** A published class still missing a session's time: it can be waited on, not bought. */
+const awaitsDates = (view: EventView, now: Date): boolean =>
+  eventLive(view) && classEnrolmentState(view, now) === "unscheduled";
 
 function seatsRemaining(view: EventView): number {
   const hostUserId = view.plan.expertProfile?.userId;
@@ -378,7 +385,9 @@ function assertJoinable(
   caller: { userId: string; viewerConsultantProfileId: string | null },
   now: Date,
 ): { appointmentId: string; plan: EventPlan } {
+  const undated = awaitsDates(view, now);
   if (
+    !undated &&
     view.kind === "CLASS" &&
     eventLive(view) &&
     !classEnrolmentOpen(view, now)
@@ -388,7 +397,7 @@ function assertJoinable(
       "Enrolment for this batch has closed. Please choose a batch that has not started yet.",
     );
   }
-  if (!onSale(view, now)) {
+  if (!undated && !onSale(view, now)) {
     throw new BookingRuleError(
       "EVENT_CLOSED",
       "This session is no longer taking sign-ups.",
@@ -407,7 +416,7 @@ function assertJoinable(
     );
   }
   const appointment = view.appointment;
-  if (!appointment || seatsRemaining(view) > 0) {
+  if (!appointment || (!undated && seatsRemaining(view) > 0)) {
     throw new BookingRuleError(
       "EVENT_NOT_FULL",
       "Seats are available — book now.",
@@ -527,6 +536,8 @@ export interface EventWaitlistAlertRow {
   planId: string;
   planTitle: string;
   nextSessionAt: Date | null;
+  /** A published class still missing a session's time: nothing to buy yet. */
+  awaitsDates: boolean;
   status: BackupInterestStatus;
   notifiedAt: Date | null;
   checkoutHref: string;
@@ -559,6 +570,7 @@ export async function listEventWaitlist(
         planId: view.plan.id,
         planTitle: view.plan.title,
         nextSessionAt: nextStart(view, now),
+        awaitsDates: awaitsDates(view, now),
         status: row.status,
         notifiedAt: row.notifiedAt,
         checkoutHref: eventCheckoutHref(view.kind, view.plan.id, view.eventId),
@@ -589,10 +601,44 @@ function notifiableWhere(
  * releasing transaction's own instant: an aborted attempt's writes roll back
  * with it, so only the committed attempt's bells and keys remain.
  */
-export async function stageSeatOpenedNotices(
+export function stageSeatOpenedNotices(
   tx: Tx,
   appointmentId: string,
   now: Date,
+): Promise<StagedSeatOpened> {
+  return stageWaiterNotices(
+    tx,
+    appointmentId,
+    now,
+    notifiableWhere(appointmentId, now),
+  );
+}
+
+/**
+ * The save that gave a class its last missing session: everyone still waiting is
+ * told the dates are set. Only rows never told are asked for, so planning the
+ * class again tells nobody twice.
+ */
+export function stageClassDatesSetNotices(
+  tx: Tx,
+  appointmentId: string,
+  now: Date,
+): Promise<StagedSeatOpened> {
+  return stageWaiterNotices(
+    tx,
+    appointmentId,
+    now,
+    { appointmentId, status: BackupInterestStatus.WAITING },
+    { datesSet: true },
+  );
+}
+
+async function stageWaiterNotices(
+  tx: Tx,
+  appointmentId: string,
+  now: Date,
+  notifiable: Prisma.AppointmentWaitlistWhereInput,
+  reason: { datesSet?: true } = {},
 ): Promise<StagedSeatOpened> {
   const view = await readEventByAppointment(tx, appointmentId, now);
   if (
@@ -603,7 +649,6 @@ export async function stageSeatOpenedNotices(
   ) {
     return NOTHING;
   }
-  const notifiable = notifiableWhere(appointmentId, now);
   let candidates = await tx.appointmentWaitlist.findMany({
     where: notifiable,
     orderBy: { createdAt: "asc" },
@@ -701,8 +746,9 @@ export async function stageSeatOpenedNotices(
       planTitle: plan.title,
       eventLabel: view.kind === "CLASS" ? "class" : "webinar",
       checkoutUrl,
+      ...reason,
     },
-    dedupeKey: `seat-opened:${appointmentId}:${bucket}`,
+    dedupeKey: `${reason.datesSet ? "dates-set" : "seat-opened"}:${appointmentId}:${bucket}`,
     entityRef: `appointment:${appointmentId}`,
   });
   return {
@@ -715,6 +761,7 @@ export async function stageSeatOpenedNotices(
       kind: view.kind,
       startsAt: nextStart(view, now),
       checkoutUrl,
+      ...reason,
     },
   };
 }
@@ -730,7 +777,8 @@ export async function finishSeatOpenedNotices(
   if (!email || email.userIds.length === 0) return;
   const rows = await stageEventSeatOpenedEmails(email, {
     scope: EVENT_SEAT_OPENED_CLAIM_SCOPE,
-    key: (userId) => `${email.appointmentId}:${email.bucket}:${userId}`,
+    key: (userId) =>
+      `${email.appointmentId}:${email.datesSet ? "dates:" : ""}${email.bucket}:${userId}`,
     ttlMs: 2 * INTEREST_RENOTIFY_COOLDOWN_MS,
   });
   await flushNotificationsAfter(
@@ -765,9 +813,14 @@ export function expireEventWaitlistForPlan(
 }
 
 // Shared by the expiry write and the stale-request sweep's idle probe.
-function lapsedEventWaitlistWhere(
+export function lapsedEventWaitlistWhere(
   now: Date,
 ): Prisma.AppointmentWaitlistWhereInput {
+  // A published class with no session at all is waiting for its dates, not over.
+  const datesToCome = {
+    class: { is: { status: "SCHEDULED" as const } },
+    occurrences: { none: { deletedAt: null } },
+  };
   const ended = { in: ["COMPLETED" as const, "CANCELLED" as const] };
   return {
     status: { in: OPEN_INTEREST },
@@ -784,6 +837,7 @@ function lapsedEventWaitlistWhere(
               startsAt: { gt: now },
             },
           },
+          NOT: datesToCome,
         },
       ],
     },

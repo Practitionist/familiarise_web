@@ -87,17 +87,20 @@ export function ClientClassRegistration({
   const isWaiting =
     !!batchAppointmentId && waitingAppointmentIds.includes(batchAppointmentId);
   // A waiter keeps a way to leave after a seat opens and the card stops reading full.
+  const awaitsDates = batch?.awaitsDates ?? false;
   const canJoin =
-    isFull &&
     waitlistEnabled &&
-    batch?.enrolment.state === "open" &&
-    batch.phase !== "completed";
+    (awaitsDates ||
+      (isFull &&
+        batch?.enrolment.state === "open" &&
+        batch.phase !== "completed"));
   const notifyMe =
     batchClass && batchAppointmentId && (canJoin || isWaiting) ? (
       <NotifyMeButton
         kind="CLASS"
         eventId={batchClass.id}
         waiting={isWaiting}
+        until={awaitsDates ? "dates" : "seat"}
         signedIn={isLoggedIn}
       />
     ) : null;
@@ -121,6 +124,23 @@ export function ClientClassRegistration({
     }
     router.push(checkoutUrl);
   };
+
+  if (awaitsDates && !isAlreadyEnrolled) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Dates to be announced</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            You can enrol once every session has a time.
+            {notifyMe && " Ask to be told, and we will write to you then."}
+          </p>
+        </CardContent>
+        {notifyMe && <CardFooter>{notifyMe}</CardFooter>}
+      </Card>
+    );
+  }
 
   if (isClosed && !isAlreadyEnrolled) {
     return (
