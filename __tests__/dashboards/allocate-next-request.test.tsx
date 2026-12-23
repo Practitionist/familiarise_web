@@ -7,6 +7,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 const push = jest.fn();
 const refresh = jest.fn();
+const invalidateQueries = jest.fn();
+jest.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries }),
+}));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push, refresh }),
 }));
@@ -63,8 +67,11 @@ describe("AllocateClient next request", () => {
 
     expect(push).not.toHaveBeenCalled();
     expect(screen.getByRole("status").textContent).toContain(
-      "The times you picked for Spanish B1 are saved.",
+      "The times for Spanish B1 are saved.",
     );
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["requests-inbox", "c1"],
+    });
     expect(screen.getByRole("link", { name: "Next request" })).toHaveAttribute(
       "href",
       NEXT,

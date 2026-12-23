@@ -340,7 +340,8 @@ export const timingsSaved = (
 export const autoScheduled = (): AllocationToast => ({
   variant: "default",
   title: "Sessions scheduled",
-  description: "All sessions were placed automatically.",
+  description:
+    "The sessions were placed automatically. Open the booking to see their times.",
 });
 
 export const timesConfirmed = (): AllocationToast => ({

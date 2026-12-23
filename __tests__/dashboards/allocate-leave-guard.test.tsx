@@ -41,6 +41,11 @@ jest.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   ),
 }));
 
+jest.mock("@tanstack/react-query", () => ({
+  ...jest.requireActual("@tanstack/react-query"),
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+}));
+
 import { AllocateClient } from "@/app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/AllocateClient";
 
 const NEXT = "/in-app/requests/r2/allocate?type=subscription";

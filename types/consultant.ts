@@ -91,6 +91,8 @@ export interface IConsultantCardData {
     title: string;
     pricePaise: number;
     durationInMonths: number;
+    /** Set for a plan sold in weeks. */
+    durationInWeeks?: number | null;
     sessionsPerWeek: number | null;
     emailSupport: string | null;
     totalSessions: number | null;

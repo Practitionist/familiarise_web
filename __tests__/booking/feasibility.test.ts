@@ -232,6 +232,17 @@ describe("hostFeasibilityWarnings", () => {
     ]);
   });
 
+  it("counts the plan's own sessions as filling its week, not as other bookings", () => {
+    const start = MONDAY + 18 * HOUR;
+    const report = assessFeasibility({
+      ...base,
+      busy: [{ startMs: start, endMs: start + 2 * HOUR }],
+      ownSessionStarts: [start],
+      windows: eveningWindows([0, 2, 4], 4),
+    });
+    expect(hostFeasibilityWarnings(report, 3)).toEqual([]);
+  });
+
   it("is silent when every week fits", () => {
     const report = assessFeasibility({
       ...base,

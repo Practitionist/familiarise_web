@@ -48,6 +48,8 @@ function renderAt(nowIso: string) {
     nearestPlacementDeadline: DEADLINE,
     bookedShare: null,
     learnersWaiting: 0,
+    owedSessions: 0,
+    owedSessionsThatFit: 0,
   };
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -87,5 +89,39 @@ describe("the demand banner's placement deadline", () => {
     expect(
       screen.getByRole("region", { name: "You're in demand" }).textContent,
     ).toContain("the first was due by Fri 13 Nov, 8:47 PM. Place it now.");
+  });
+});
+
+describe("the demand banner's shortage line", () => {
+  it("warns a paused expert too, without offering to pause", () => {
+    demand.data = {
+      isAcceptingRequests: false,
+      bookingMode: "INSTANT",
+      openRequests: 0,
+      maxOpenRequests: null,
+      nearestRequestExpiry: null,
+      unplacedPlans: 0,
+      oldestUnplacedPaidAt: null,
+      nearestPlacementDeadline: null,
+      bookedShare: 0.8,
+      learnersWaiting: 0,
+      owedSessions: 6,
+      owedSessionsThatFit: 4,
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DisplayZoneProvider zone="Asia/Kolkata">
+          <DemandBanner consultantId="cp-short" />
+        </DisplayZoneProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("region", { name: "You need more open hours" })
+        .textContent,
+    ).toContain(
+      "6 paid mentorship sessions need a time in the coming weeks, but only 4 fit in your open hours.",
+    );
+    expect(screen.getByRole("link", { name: "Add more hours" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Pause/ })).toBeNull();
   });
 });

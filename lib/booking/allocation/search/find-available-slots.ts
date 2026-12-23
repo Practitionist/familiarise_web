@@ -47,10 +47,7 @@ import {
   SlotShortageError,
   SearchTimeoutError,
 } from "@/utils/scheduling-engine/errors";
-import {
-  customSpansInStartOrder,
-  sortWeeklyByNextOccurrence,
-} from "@/lib/booking/allocation/search/recurrence";
+import { customSpansInStartOrder } from "@/lib/booking/allocation/search/recurrence";
 import {
   DAY_MS,
   ALLOCATOR_SEARCH_TIME_BUDGET_MS,
@@ -321,14 +318,6 @@ export async function findAvailableSlots(
   const searchBudget =
     sharedBudget ?? createSearchBudget(ALLOCATOR_SEARCH_TIME_BUDGET_MS);
 
-  // Sort weekly slots by next calendar occurrence (not raw clock time)
-  // so auto-allocation picks the chronologically earliest slot first.
-  // Without this, Tue 08:00 (480min) would sort before Mon 09:00 (540min).
-  const sortedWeekly =
-    consultant.scheduleType === ScheduleType.WEEKLY
-      ? sortWeeklyByNextOccurrence(projectableWeekly, now)
-      : [];
-
   // #1065 — the preference's ceiling. Zero when nothing was asked for, which
   // makes every "is this candidate perfect?" test below true on the first
   // placeable candidate and preserves first-fit verbatim.
@@ -342,7 +331,7 @@ export async function findAvailableSlots(
       slotsPerCall,
       bookedSlots,
       now,
-      sortedWeekly,
+      projectableWeekly,
       consultant.availabilityWindowsCustom,
       config.schedulingTimezone,
       preference,
@@ -432,8 +421,9 @@ export async function findAvailableSlots(
       : MAX_SUBSCRIPTION_SESSIONS_PER_DAY;
 
   // Availability over the whole period, projected once and filed by the UTC day
-  // each span starts on: weekly occurrences in `sortedWeekly` order, custom rows
-  // as one slice per scheduling-zone day in start order.
+  // each span starts on, in start order within a day: weekly occurrences whole,
+  // custom rows as one slice per scheduling-zone day. A span already open when
+  // the period starts is filed under the first day walked.
   const periodStart = new Date(
     Date.UTC(
       startDate.getUTCFullYear(),
@@ -442,23 +432,24 @@ export async function findAvailableSlots(
     ),
   );
   const rowSpansByUtcDay = new Map<number, RowSpan[]>();
-  const fileSpan = (dayMs: number, span: RowSpan) => {
+  const fileSpan = (span: RowSpan) => {
+    const dayMs = Math.max(
+      Math.floor(span.start.getTime() / DAY_MS) * DAY_MS,
+      periodStart.getTime(),
+    );
     const spans = rowSpansByUtcDay.get(dayMs) ?? [];
     spans.push(span);
     rowSpansByUtcDay.set(dayMs, spans);
   };
   if (consultant.scheduleType === ScheduleType.WEEKLY) {
     const periodEnd = new Date(endDate.getTime() + DAY_MS);
-    for (const slot of sortedWeekly) {
+    for (const slot of projectableWeekly) {
       for (const occurrence of weeklyRowIntervalsInRange(
         slot,
         periodStart,
         periodEnd,
       )) {
-        fileSpan(Math.floor(occurrence.start.getTime() / DAY_MS) * DAY_MS, {
-          start: occurrence.start,
-          endMs: occurrence.end.getTime(),
-        });
+        fileSpan({ start: occurrence.start, endMs: occurrence.end.getTime() });
       }
     }
   } else {
@@ -470,8 +461,11 @@ export async function findAvailableSlots(
       config.schedulingTimezone,
       { startMs: startDate.getTime(), endMs: endDate.getTime() },
     )) {
-      fileSpan(Math.floor(span.start.getTime() / DAY_MS) * DAY_MS, span);
+      fileSpan(span);
     }
+  }
+  for (const spans of rowSpansByUtcDay.values()) {
+    spans.sort((a, b) => a.start.getTime() - b.start.getTime());
   }
 
   /**

@@ -1043,6 +1043,8 @@ export function AppointmentDetailClient({
             ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
+          planStartsAt={detail.appointment.mentorship?.schedulingPeriodStartsAt}
+          planZone={detail.appointment.mentorship?.schedulingTimezone}
           footnote={returnActions.footnote ?? dropActions.footnote}
           cancelledNote={classCancelledNote}
           storedNumbers={storedNumbers}

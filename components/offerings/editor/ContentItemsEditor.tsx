@@ -10,7 +10,13 @@
  */
 
 import * as React from "react";
-import { useFieldArray, type Control, type FieldValues } from "react-hook-form";
+import {
+  get,
+  useFieldArray,
+  useFormState,
+  type Control,
+  type FieldValues,
+} from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -41,6 +47,10 @@ export function ContentItemsEditor<T extends FieldValues = FieldValues>({
     control,
     name: name as never,
   });
+  // An error on the list itself (none added, repeated titles) belongs to no field below.
+  const { errors } = useFormState({ control });
+  const listError: unknown =
+    get(errors, `${name}.root.message`) ?? get(errors, `${name}.message`);
 
   const addItem = () => {
     // Derived from the highest order in use, not the array length: `remove`
@@ -68,6 +78,12 @@ export function ContentItemsEditor<T extends FieldValues = FieldValues>({
 
   return (
     <div className="space-y-4">
+      {typeof listError === "string" && listError !== "" && (
+        <p role="alert" className="text-sm font-medium text-destructive">
+          {listError}
+        </p>
+      )}
+
       {fields.length === 0 && (
         <p className="text-sm text-muted-foreground">
           No {itemNoun} yet. Add the first one to describe what each session

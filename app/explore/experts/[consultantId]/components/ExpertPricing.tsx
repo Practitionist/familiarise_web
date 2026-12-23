@@ -19,7 +19,7 @@ import type { MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
-import { planTotalHours } from "@/lib/booking/entitlement";
+import { planDurationLabel, planTotalHours } from "@/lib/booking/entitlement";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import {
   serviceTabSchema,
@@ -30,9 +30,11 @@ const getDurationLabel = (durationInHours: number): string => {
   return `${durationInHours} Hour${durationInHours > 1 ? "s" : ""}`;
 };
 
-const getSubscriptionDurationLabel = (durationInMonths: number): string => {
-  return `${durationInMonths} Month${durationInMonths > 1 ? "s" : ""}`;
-};
+/** "2 Weeks" or "1 Month", as the plan tabs print it. */
+const getSubscriptionDurationLabel = (
+  plan: Parameters<typeof planDurationLabel>[0],
+): string =>
+  planDurationLabel(plan).replace(/ [a-z]/, (match) => match.toUpperCase());
 
 interface ExpertPricingProps {
   userDetails: Pick<User, "image">;
@@ -89,25 +91,21 @@ export function ExpertPricing({
     )[],
     type: "consultation" | "subscription",
   ): PricingOption[] => {
-    // Count plans per duration so we can disambiguate titles when multiple
-    // plans share the same duration (e.g. two 1-hour consultations).
-    const durationCounts = new Map<number, number>();
+    // Count plans per duration label so titles stay distinct when several
+    // plans share one (e.g. two 1-hour consultations).
+    const labelCounts = new Map<string, number>();
     for (const plan of plans) {
-      const key =
-        type === "consultation" && "durationInHours" in plan
-          ? plan.durationInHours
-          : type === "subscription" && "durationInMonths" in plan
-            ? plan.durationInMonths
-            : undefined;
-      if (key !== undefined) {
-        durationCounts.set(key, (durationCounts.get(key) || 0) + 1);
-      }
+      const label =
+        "durationInHours" in plan
+          ? getDurationLabel(plan.durationInHours)
+          : getSubscriptionDurationLabel(plan);
+      labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
     }
-    const seen = new Map<number, number>();
-    const disambiguate = (label: string, duration: number): string => {
-      if ((durationCounts.get(duration) || 0) <= 1) return label;
-      const next = (seen.get(duration) || 0) + 1;
-      seen.set(duration, next);
+    const seen = new Map<string, number>();
+    const disambiguate = (label: string): string => {
+      if ((labelCounts.get(label) || 0) <= 1) return label;
+      const next = (seen.get(label) || 0) + 1;
+      seen.set(label, next);
       return `${label} (${next})`;
     };
 
@@ -115,7 +113,6 @@ export function ExpertPricing({
       if (type === "consultation" && "durationInHours" in plan) {
         const durationLabel = disambiguate(
           getDurationLabel(plan.durationInHours),
-          plan.durationInHours,
         );
 
         return {
@@ -135,16 +132,12 @@ export function ExpertPricing({
           features: plan.whatsIncluded ?? [],
         };
       } else if (type === "subscription" && "durationInMonths" in plan) {
-        const durationLabel = disambiguate(
-          getSubscriptionDurationLabel(plan.durationInMonths),
-          plan.durationInMonths,
-        );
+        const durationLabel = disambiguate(getSubscriptionDurationLabel(plan));
         const totalHours = planTotalHours(plan);
         return {
           id: plan.id,
           title: durationLabel,
-          description:
-            plan.title || `${plan.durationInMonths} month subscription`,
+          description: plan.title || `${planDurationLabel(plan)} mentorship`,
           pricePaise: plan.pricePaise,
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,

@@ -128,6 +128,9 @@ interface SessionScheduleProps {
   rowActions?: (session: OccurrenceVM) => SessionRowAction[];
   /** The plan's weekly count, so a week with fewer sessions is called out. */
   sessionsPerWeek?: number | null;
+  /** A mentorship's start and zone, which its plan weeks are counted from. */
+  planStartsAt?: Date | string | null;
+  planZone?: string | null;
   /** Rendered under the list, e.g. a rule the row actions follow. */
   footnote?: ReactNode;
   /** A cancelled session's state ("make-up owed"); a non-null note keeps the row listed. */
@@ -195,6 +198,8 @@ function ScheduleBody({
   heldRowLabel,
   rowActions,
   sessionsPerWeek,
+  planStartsAt,
+  planZone,
   footnote,
   cancelledNote,
   renderSessionFiles,
@@ -226,9 +231,13 @@ function ScheduleBody({
         {
           sessionsPerWeek,
           counts: (row) => !isDeadOccurrence(row.vm),
+          planWeeks:
+            planStartsAt && planZone
+              ? { startsAt: new Date(planStartsAt), zone: planZone }
+              : null,
         },
       ),
-    [live, zone, sessionsPerWeek, storedNumbers],
+    [live, zone, sessionsPerWeek, planStartsAt, planZone, storedNumbers],
   );
 
   const statusOf = (s: ScheduleSession<Row>) =>

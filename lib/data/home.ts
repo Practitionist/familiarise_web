@@ -70,6 +70,7 @@ export const getHomeExperts = unstable_cache(
             title: true,
             pricePaise: true,
             durationInMonths: true,
+            durationInWeeks: true,
             sessionsPerWeek: true,
             emailSupport: true,
             totalSessions: true,

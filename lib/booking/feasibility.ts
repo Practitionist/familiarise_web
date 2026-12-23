@@ -22,6 +22,7 @@ import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import {
+  buildCohostCommitmentFilter,
   buildDeadHoldFilter,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
@@ -57,6 +58,8 @@ export interface FeasibilityInput {
   weeks: number;
   /** Where week one starts, e.g. the plan week being filled; `notBeforeMs` when absent. */
   weeksFromMs?: number;
+  /** Starts of this plan's own live sessions: they fill its weeks instead of competing for them. */
+  ownSessionStarts?: readonly number[];
   /** Other sold plans' unplaced sessions, placed first so the buyer gets only what is left. */
   reservedSessions?: readonly ReservedSessions[];
 }
@@ -73,7 +76,7 @@ export interface WeekCapacity {
   weekStartMs: number;
   /** Sessions that fit this week ignoring existing bookings, capped by the cadence. */
   publishedCapacity: number;
-  /** Sessions that fit this week around existing bookings, capped by the cadence. */
+  /** Sessions this week holds: the plan's own plus those that fit around existing bookings, capped by the cadence. */
   placeable: number;
 }
 
@@ -158,7 +161,8 @@ export function subtractSpans(
 
 /**
  * Sessions per zone-day, each on the day it starts: placed back to back from
- * the earliest lattice start in sorted, disjoint spans, at most `perDayCap` a day.
+ * the earliest lattice start in sorted, disjoint spans, at most `perDayCap` a day,
+ * on top of the plan's own sessions in `ownStarts`.
  */
 function sessionsByStartDay(
   spans: readonly TimeSpan[],
@@ -166,8 +170,15 @@ function sessionsByStartDay(
   sessionMs: number,
   perDayCap: number,
   notBeforeMs: number,
+  ownStarts: readonly number[] = [],
 ): number[] {
-  const counts = new Array<number>(days.length - 1).fill(0);
+  const counts = days
+    .slice(0, -1)
+    .map(
+      (from, i) =>
+        ownStarts.filter((start) => start >= from && start < days[i + 1])
+          .length,
+    );
   const horizon = days[days.length - 1];
   let day = 0;
   for (const span of spans) {
@@ -308,6 +319,7 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
     sessionMs,
     input.perDayCap,
     input.notBeforeMs,
+    input.ownSessionStarts,
   );
   const weekTotal = (byDay: readonly number[], week: number) =>
     byDay.slice(week * 7, week * 7 + 7).reduce((sum, n) => sum + n, 0);
@@ -448,10 +460,16 @@ export async function readFeasibilitySpans(
 
   const held = await db.appointmentOccurrence.findMany({
     where: {
-      expertProfileId: consultantProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       endsAt: { gt: from },
       startsAt: { lt: to },
+      // The expert's own sessions, and those they co-host: the allocator treats both as busy.
+      OR: [
+        { expertProfileId: consultantProfileId },
+        {
+          appointment: { OR: buildCohostCommitmentFilter(consultantProfileId) },
+        },
+      ],
       appointment: { deletedAt: null, NOT: buildDeadHoldFilter(now) },
     },
     select: { startsAt: true, endsAt: true },

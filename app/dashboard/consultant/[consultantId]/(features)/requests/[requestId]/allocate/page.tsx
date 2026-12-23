@@ -9,7 +9,10 @@ import {
   RESCHEDULE_OPEN_STATUSES,
 } from "@/lib/booking/transitions";
 import { readAllocationRequest } from "@/lib/data/allocation-request";
-import { nextRequestHref } from "@/lib/dashboard/requests-inbox-state";
+import {
+  firstRequestHref,
+  nextRequestHref,
+} from "@/lib/dashboard/requests-inbox-state";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { AlreadyScheduledNotice } from "@/components/scheduling/AlreadyScheduledNotice";
@@ -73,8 +76,9 @@ function parseEventTypeParam(
 }
 
 /**
- * Where "Next request" goes: the Requests list's own read, most urgent first,
- * on this booking's tab and then the other. A failed read only loses the link.
+ * Where "Next request" goes, in the Requests list's own order: the rest of this
+ * booking's tab, then the other tab, then back to the top of this one, so a
+ * request left waiting never hides the ones after it. A failed read only loses the link.
  */
 async function readNextRequestHref(
   consultantId: string,
@@ -82,21 +86,25 @@ async function readNextRequestHref(
 ): Promise<string | null> {
   const other: AllocationPageEventType =
     current.eventType === "subscription" ? "consultation" : "subscription";
-  try {
-    for (const type of [current.eventType, other]) {
-      const inbox = await readRequestsInbox({
+  const rowsOf = async (type: AllocationPageEventType) =>
+    (
+      await readRequestsInbox({
         expertProfileId: consultantId,
         type,
         sort: "priority",
         page: 1,
-      });
-      const href = nextRequestHref(inbox.rows, current.id);
-      if (href) return href;
-    }
+      })
+    ).rows;
+  try {
+    const own = await rowsOf(current.eventType);
+    return (
+      nextRequestHref(own, current.id) ??
+      firstRequestHref(await rowsOf(other), current.id) ??
+      firstRequestHref(own, current.id)
+    );
   } catch {
     return null;
   }
-  return null;
 }
 
 /** The pinned instant, or null when `?at` is absent or not a date. */
@@ -292,6 +300,9 @@ export default async function AllocateSlotsPage({
             weeks: feasibilityWeeks,
             weeksFromMs: request.cycleStartsAt?.getTime(),
             countBookings: true,
+            ownSessionStarts: request.slots
+              .filter((slot) => !slot.isTentative && !isDeadOccurrence(slot))
+              .map((slot) => new Date(slot.startsAt).getTime()),
           }),
           request.sessionsPerWeek,
         )
