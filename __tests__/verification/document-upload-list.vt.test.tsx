@@ -70,7 +70,7 @@ describe("VerificationDocumentUpload with two files of the same name", () => {
 
   it("keeps an earlier failed row when a same-named file then uploads", async () => {
     const onUpload = vi
-      .fn<Promise<UploadedDocument>, [File]>()
+      .fn<(file: File) => Promise<UploadedDocument>>()
       .mockRejectedValueOnce(new Error("Storage refused it"))
       .mockResolvedValueOnce(uploaded("doc-1"));
     const { container } = render(<Harness onUpload={onUpload} />);

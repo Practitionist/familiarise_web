@@ -106,6 +106,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: origNodeEnv,
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       if (origSentryEnv === undefined) {
         delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
@@ -119,6 +120,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: "production",
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       expect(resolveDefaultTracesSampleRate()).toBe(0.1);
 
@@ -126,6 +128,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: "development",
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
       expect(resolveDefaultTracesSampleRate()).toBe(0.1);

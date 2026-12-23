@@ -24,7 +24,9 @@ beforeAll(() => {
 afterAll(() => {
   global.fetch = realFetch;
 });
-beforeEach(() => fetchMock.mockReset());
+beforeEach(() => {
+  fetchMock.mockReset();
+});
 
 const answer = (body: unknown, status = 200) =>
   fetchMock.mockResolvedValueOnce(

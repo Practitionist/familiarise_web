@@ -42,7 +42,9 @@ const RANGE =
 const call = (query: string) =>
   GET(new NextRequest(`http://localhost/api/bookings/webinars?${query}`));
 
-beforeEach(() => findMany.mockClear());
+beforeEach(() => {
+  findMany.mockClear();
+});
 
 describe("GET /api/bookings/webinars — unscheduled and a date range", () => {
   it("answers 400 for unscheduled=1 with a date range and reads nothing", async () => {

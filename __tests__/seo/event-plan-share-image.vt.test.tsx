@@ -40,7 +40,9 @@ const drawn = () => {
   return { text: textOf(element as ReactNode), options };
 };
 
-beforeEach(() => mockImageResponse.mockClear());
+beforeEach(() => {
+  mockImageResponse.mockClear();
+});
 
 describe("renderEventPlanShareImage", () => {
   it("draws a 1200x630 card with a short cache window", () => {

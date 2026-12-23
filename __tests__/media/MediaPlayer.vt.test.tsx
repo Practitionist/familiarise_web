@@ -17,7 +17,7 @@ const link = (sig: string) => `https://r2/products/as_1.mp4?sig=${sig}`;
 
 it("refreshes an expired link on error and restores the position", async () => {
   const fetchPlaybackUrl = vi
-    .fn<Promise<string>, [AbortSignal]>()
+    .fn<(signal: AbortSignal) => Promise<string>>()
     .mockResolvedValueOnce(link("first"))
     .mockResolvedValueOnce(link("fresh"));
   render(<MediaPlayer title="Lesson 1" fetchPlaybackUrl={fetchPlaybackUrl} />);
@@ -43,7 +43,7 @@ it("refreshes an expired link on error and restores the position", async () => {
 
 it("shows the error after a second failure in a row, and no Retry for a refusal retrying cannot fix", async () => {
   const fetchPlaybackUrl = vi
-    .fn<Promise<string>, [AbortSignal]>()
+    .fn<(signal: AbortSignal) => Promise<string>>()
     .mockResolvedValueOnce(link("broken"));
   render(
     <MediaPlayer
@@ -94,7 +94,7 @@ function heldFetches() {
 
 it("keeps the viewer's position when a replacement link fails before its metadata", async () => {
   const fetchPlaybackUrl = vi
-    .fn<Promise<string>, [AbortSignal]>()
+    .fn<(signal: AbortSignal) => Promise<string>>()
     .mockResolvedValueOnce(link("fresh"))
     .mockResolvedValueOnce(link("retry"));
   render(
@@ -131,7 +131,7 @@ it("a Retry superseded by a newer link request does not reload the old source", 
     .mockImplementation(() => undefined);
   try {
     const first = vi
-      .fn<Promise<string>, [AbortSignal]>()
+      .fn<(signal: AbortSignal) => Promise<string>>()
       .mockResolvedValueOnce(link("broken"));
     const held = heldFetches();
     const fetchPlaybackUrl = vi.fn((signal: AbortSignal) =>
@@ -199,7 +199,7 @@ it("shows the caller's note only once the video is unplayable, and none without 
   plain.unmount();
 
   const fetchPlaybackUrl = vi
-    .fn<Promise<string>, [AbortSignal]>()
+    .fn<(signal: AbortSignal) => Promise<string>>()
     .mockResolvedValueOnce(link("broken"));
   render(
     <MediaPlayer

@@ -39,7 +39,9 @@ function renderWith(waiting: number | null) {
   );
 }
 
-beforeEach(() => onChange.mockClear());
+beforeEach(() => {
+  onChange.mockClear();
+});
 
 it("switches off straight away with nobody waiting", () => {
   renderWith(0);

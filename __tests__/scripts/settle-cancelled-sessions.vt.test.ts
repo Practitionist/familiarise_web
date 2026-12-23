@@ -153,6 +153,7 @@ import {
   settleCancelledSessions,
 } from "@/scripts/appointments/settle-cancelled-sessions";
 import { matchesWhere, type Where } from "../fixtures/mem-db.vt";
+import * as outbox from "../../lib/novu/outbox";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -240,11 +241,8 @@ it("#1569 — a voided class session: the skipped seat is not paid twice", async
 });
 
 describe("the delayed refund notice of a host-cancelled session", () => {
-  const stagedPayload = async () => {
-    const { stageTrigger } =
-      (await import("../../lib/novu/outbox")) as unknown as {
-        stageTrigger: Mock;
-      };
+  const stagedPayload = () => {
+    const stageTrigger = outbox.stageTrigger as unknown as Mock;
     return stageTrigger.mock.calls[0][0].payload as Record<string, unknown>;
   };
 

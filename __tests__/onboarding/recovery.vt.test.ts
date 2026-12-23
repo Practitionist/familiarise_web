@@ -287,7 +287,7 @@ describe("processOnboardingData result handed to the browser", () => {
   it("reads the consultant profile through an id-only select", async () => {
     await processOnboardingData(USER_ID, consulteeBody(), PROVENANCE);
     const read = tx.user.findUniqueOrThrow.mock.calls.find(
-      ([args]: [{ include?: { expertProfile?: unknown } }]) => args.include,
+      ([args]: { include?: { expertProfile?: unknown } }[]) => args.include,
     );
     expect(read?.[0].include.expertProfile).toEqual({ select: { id: true } });
   });
