@@ -1,8 +1,9 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  *
  * "Take off stage" in the People tab, what it sends, and what the learner sees.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   act,
@@ -17,29 +18,32 @@ import {
   stageRequestSchema,
 } from "@/lib/meetings/stage-qa";
 
-const toast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 type Listener = (event: unknown) => void;
-const mockListeners = new Map<string, Listener>();
-const mockCall = {
+const mockListeners = vi.hoisted(() => new Map<string, Listener>());
+const mockCall = vi.hoisted(() => ({
   id: "call-1",
+  microphone: { disable: vi.fn(async () => undefined) },
   on: (name: string, listener: Listener) => {
     mockListeners.set(name, listener);
     return () => mockListeners.delete(name);
   },
-};
+}));
 interface Person {
   userId: string;
   name: string;
   roles: string[];
   publishedTracks: number[];
 }
-const mockRoom: { people: Person[]; capabilities: string[] } = {
-  people: [],
-  capabilities: [],
-};
-jest.mock("@stream-io/video-react-sdk", () => ({
+const mockRoom: { people: Person[]; capabilities: string[] } = vi.hoisted(
+  () => ({
+    people: [],
+    capabilities: [],
+  }),
+);
+vi.mock("@stream-io/video-react-sdk", () => ({
   OwnCapability: { SEND_AUDIO: "send-audio", SEND_VIDEO: "send-video" },
   useCall: () => mockCall,
   useCallStateHooks: () => ({
@@ -71,7 +75,7 @@ let answerRevoke: () => Promise<Response>;
 const posted: unknown[] = [];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockListeners.clear();
   posted.length = 0;
   holders = [];
@@ -100,11 +104,11 @@ beforeAll(() => {
     matches: true,
     media: query,
     onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
   });
 });
 
@@ -200,14 +204,42 @@ it("tells the learner they are off the stage once, and lets them ask again", () 
   mockRoom.capabilities = ["send-audio", "send-video"];
   rerender(<StageControls appointmentType="WEBINAR" isHost={false} />);
   expect(screen.queryByTestId("raise-hand-button")).toBeNull();
+  // A microphone left on from before the grant reads as live while publishing nothing.
+  expect(mockCall.microphone.disable).toHaveBeenCalledTimes(1);
+  expect(toast).toHaveBeenLastCalledWith({
+    title: "You're on stage.",
+    description: "Turn on your microphone to speak.",
+  });
 
   mockRoom.capabilities = [];
   rerender(<StageControls appointmentType="WEBINAR" isHost={false} />);
   rerender(<StageControls appointmentType="WEBINAR" isHost={false} />);
 
-  expect(toast).toHaveBeenCalledTimes(1);
-  expect(toast).toHaveBeenCalledWith(
+  expect(toast).toHaveBeenCalledTimes(2);
+  expect(toast).toHaveBeenLastCalledWith(
     expect.objectContaining({ title: "You're off the stage" }),
   );
   expect(screen.getByTestId("raise-hand-button")).toBeInTheDocument();
+});
+
+it("leaves the microphone alone for someone already on stage when they join", () => {
+  mockRoom.capabilities = ["send-audio", "send-video"];
+  render(<StageControls appointmentType="WEBINAR" isHost={false} />);
+
+  expect(mockCall.microphone.disable).not.toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalled();
+});
+
+it("moves focus to the attendee's row when the control it was on goes away", async () => {
+  holders = ["muted-1"];
+  render(<AttendeeModeration eventTitle="Intro to SIPs" />);
+  await waitFor(() => expect(button("Asha")).toBeInTheDocument());
+
+  button("Asha")!.focus();
+  await act(async () => {
+    fireEvent.click(button("Asha")!);
+  });
+
+  await waitFor(() => expect(button("Asha")).toBeNull());
+  expect(document.activeElement).toBe(screen.getByText("Asha").closest("li"));
 });

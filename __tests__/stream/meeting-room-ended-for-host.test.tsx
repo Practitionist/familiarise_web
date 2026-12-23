@@ -42,6 +42,8 @@ const call = {
 };
 
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+// jsdom has no `matchMedia`; the room reads it to lay the speaker out.
+jest.mock("../../hooks/use-media-query", () => ({ useIsDesktop: () => true }));
 jest.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: sessionUser ? { user: sessionUser } : null }),
 }));

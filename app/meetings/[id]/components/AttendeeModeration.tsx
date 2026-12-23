@@ -90,7 +90,7 @@ function TakeOffStageButton({
   const { toast } = useToast();
   const [isPending, setIsPending] = useState(false);
 
-  const takeOff = async () => {
+  const takeOff = async (row: HTMLElement | null) => {
     setIsPending(true);
     try {
       const response = await fetch(stageUrl(callId), {
@@ -109,6 +109,9 @@ function TakeOffStageButton({
         description: "They can still watch, and can ask to speak again.",
       });
       await onDone();
+      // This button leaves with the grant, so focus goes to its attendee's row.
+      const active = document.activeElement;
+      if (active === document.body || row?.contains(active)) row?.focus();
     } catch (error) {
       toast({
         title: `Could not take ${name} off the stage`,
@@ -128,7 +131,7 @@ function TakeOffStageButton({
       aria-busy={isPending}
       disabled={isPending}
       data-testid={`take-off-stage-${userId}`}
-      onClick={() => void takeOff()}
+      onClick={(event) => void takeOff(event.currentTarget.closest("li"))}
       className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-white disabled:opacity-50"
     >
       {isPending ? (
@@ -229,7 +232,8 @@ export function AttendeeModeration({
           return (
             <li
               key={p.userId}
-              className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-zinc-800"
+              tabIndex={-1}
+              className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               <span className="min-w-0 flex-1 truncate text-sm text-zinc-200">
                 {name}

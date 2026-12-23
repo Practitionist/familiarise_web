@@ -268,9 +268,11 @@ The lobby (`MeetingSetup`) classifies a failed `call.join()` with the same funct
 
 `MeetingSetup` reads `useCallEndedAt()`. When the call ends while someone waits in the lobby, the Join button is replaced by the ended panel and the page runs the join flow once for that call id (`onCallEnded`, which is `retryJoin`). The join route is the policy oracle: for a room whose end blocks a rejoin (`endBlocksRejoin`) it answers `SESSION_ENDED`, and the gate card offers the host **Reopen Session Room** when `endAllowsHostReopen`. If the route still admits the same ended call, the panel stays and offers **Check again** (a manual repeat of the join flow) and, for the host, **Reopen Session Room** (`POST /api/meetings/[meetingId]/reopen`, shared with the gate card through `useReopenRoom`). The automatic check runs once per call id, so a room the server still admits cannot loop.
 
+A webinar or class viewer, whose own capabilities lack `send-audio`, gets a listen-only lobby: no microphone is opened, the microphone and camera toggles and the level meter are not shown, and the lobby says they will join to listen and watch.
+
 ### 3. Mobile Layout & Screen Share
 
-The room, lobby, gate and status screens use `dvh` units rather than `vh`, and the control bar and top overlays pad with `env(safe-area-inset-*)` because the root layout sets `viewportFit: "cover"`. `ScreenShareControl` renders the SDK's screen-share button only when `navigator.mediaDevices.getDisplayMedia` exists, which iOS Safari lacks. It is a feature check, never a user-agent check.
+The room, lobby, gate and status screens use `dvh` units rather than `vh`, and the control bar and top overlays pad with `env(safe-area-inset-*)` because the root layout sets `viewportFit: "cover"`. `ScreenShareControl` renders the SDK's screen-share button only when `navigator.mediaDevices.getDisplayMedia` exists, which iOS Safari lacks. It is a feature check, never a user-agent check. Below 640 px `CallLayout` puts the speaker layout's participants bar under the speaker, because a side bar's 280 px tiles leave the speaker no width.
 
 ### 4. Host Mute-All (`MuteAllButton.tsx`)
 
@@ -278,7 +280,9 @@ Hosts holding the `mute-users` capability (`useHasPermissions(OwnCapability.MUTE
 
 ### 5. Taking an Attendee Off Stage (`AttendeeModeration.tsx`)
 
-In the People tab, every host sees **Take off stage** beside an attendee who is on stage. It sends a `revoke` to the stage route. The attendee stays in the room as a `viewer`, Stream takes their publish rights, the SDK turns off their microphone, camera and screen share, and `StageControls` tells them "You're off the stage" with **Raise Hand** available again. Stream tells a browser only its own grants, so the room reads who is on stage from `GET /api/meetings/[meetingId]/stage`, a Redis list the stage route keeps (`lib/meetings/stage-holders.ts`), and reads it again on the `familiarise.stage.changed` event. A `viewer` who is publishing is offered the control even if the list has lost them. The list gives no right: Stream enforces the grant.
+In the People tab, every host sees **Take off stage** beside an attendee who is on stage. It sends a `revoke` to the stage route. The attendee stays in the room as a `viewer`, Stream takes their publish rights, the SDK turns off their microphone, camera and screen share, and `StageControls` tells them "You're off the stage" with **Raise Hand** available again. Stream tells a browser only its own grants, so the room reads who is on stage from `GET /api/meetings/[meetingId]/stage`, a Redis list the stage route keeps (`lib/meetings/stage-holders.ts`), and reads it again on the `familiarise.stage.changed` event. A `viewer` who is publishing is offered the control even if the list has lost them. The list gives no right: Stream enforces the grant. When the control leaves with the grant, focus moves to that attendee's row.
+
+When a grant reaches someone already in the room, `StageControls` switches their microphone off and says "You're on stage. Turn on your microphone to speak.", because the SDK publishes nothing for a microphone that was left on before the grant.
 
 ### 6. Removing an Attendee for Conduct (`AttendeeModeration.tsx`)
 

@@ -5,9 +5,7 @@ import {
   CallParticipantsList,
   CallStatsButton,
   CallingState,
-  PaginatedGridLayout,
   SfuModels,
-  SpeakerLayout,
   SpeakingWhileMutedNotification,
   useCall,
   useCallStateHooks,
@@ -73,29 +71,13 @@ import {
   isInCallChatAllowed,
   isOneToManyAppointmentType,
 } from "@/lib/meetings/room-ready";
+import { CallLayout, type CallLayoutType } from "./CallLayout";
 import { useRoomQaAndChat, type SideDrawerTab } from "./useRoomQaAndChat";
 
 export { isInCallChatAllowed };
 
 const useDefaultTrue = () => true;
 const useDefaultUndefined = () => undefined;
-
-type CallLayoutType = "grid" | "speaker-left" | "speaker-right";
-
-type CallLayoutProps = {
-  layout: string;
-};
-
-const CallLayout = ({ layout }: CallLayoutProps) => {
-  switch (layout) {
-    case "grid":
-      return <PaginatedGridLayout />;
-    case "speaker-right":
-      return <SpeakerLayout participantsBarPosition="left" />;
-    default:
-      return <SpeakerLayout participantsBarPosition="right" />;
-  }
-};
 
 const layoutOptions = [
   { value: "grid", label: "Grid View", icon: Grid3X3 },

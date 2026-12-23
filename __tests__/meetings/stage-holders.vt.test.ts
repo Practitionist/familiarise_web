@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The stage list expires by itself, even when Redis fails between two commands.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import {
   markStageHolder,
   readStageHolders,
@@ -14,12 +15,12 @@ const redis = getMockRedis();
 const KEY = "stage-holders:call-1";
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   redis.clear();
 });
 
 it("never holds a person without an expiry", async () => {
-  jest.spyOn(redis, "pexpire").mockRejectedValue(new Error("redis is away"));
+  vi.spyOn(redis, "pexpire").mockRejectedValue(new Error("redis is away"));
   await markStageHolder("call-1", "learner-1", true);
 
   const held = await readStageHolders("call-1");

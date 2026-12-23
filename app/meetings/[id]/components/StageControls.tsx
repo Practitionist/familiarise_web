@@ -87,6 +87,20 @@ export function StageControls({
     }
   }, [canSendAudio, canSendVideo]);
 
+  // A grant that lands mid-session publishes nothing, so a microphone left on would only look live.
+  const couldSpeak = useRef<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (ownCapabilities === undefined) return;
+    const granted = couldSpeak.current === false && canSendAudio;
+    couldSpeak.current = canSendAudio;
+    if (!granted || !isOneToMany || isHost) return;
+    void call?.microphone.disable();
+    toast({
+      title: "You're on stage.",
+      description: "Turn on your microphone to speak.",
+    });
+  }, [ownCapabilities, canSendAudio, isOneToMany, isHost, call, toast]);
+
   // An attendee publishes only while on stage, so losing the right means a host took them off.
   const isOnStage = isOneToMany && !isHost && (canSendAudio || canSendVideo);
   const wasOnStage = useRef(false);
