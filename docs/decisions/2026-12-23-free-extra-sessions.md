@@ -1,6 +1,6 @@
 # ADR: A host can add free extra sessions to a sold class or mentorship
 
-- **Status**: Accepted by the owner on 23 December 2026. Built so far: the booking kind and its safeguards. Creating, moving and cancelling an extra come next.
+- **Status**: Accepted by the owner on 23 December 2026. Built so far: the booking kind and its safeguards, and adding, cancelling and joining an extra on a class page. The recordings rule, mentorship extras and moving an extra come next.
 - **Date**: 2026-12-23
 - **Author**: Platform engineering
 - **Related**: [class series money rules](2026-09-25-class-series-money-rules.md), [event types](../booking/02-event-types-and-validation.md), [schema reference](../booking/21-schema-reference.md)
@@ -18,9 +18,10 @@ An extra session is a booking of its own, of kind `EXTRA_SESSION`, with one sess
 3. **The whole class is invited**, or the mentorship's one learner. Inviting only some learners is not offered for now.
 4. **Up to 14 days after** the last sold session or the plan's end.
 5. **24 hours' notice** to add or move one.
-6. **A cancel before the start gives the place back.** An extra that started, or that the host missed, stays used.
-7. **On an organisation's class or plan**, the named expert and the organisation's operators may both add one.
-8. **Recordings.** A learner who joined later sees past extras' recordings by the class's own setting as it stands when they look, so switching it on later also covers people who already joined.
+6. **No longer than the class's own usual session**, in half-hour steps. The platform pays for the video.
+7. **A cancel before the start gives the place back.** An extra that started, or that the host missed, stays used.
+8. **On an organisation's class or plan**, the named expert and the organisation's operators may both add one.
+9. **Recordings.** Extras can't be recorded yet; they will follow the class's own recording setting, after the consent rework. Then a learner who joined later sees past extras' recordings by the class's own setting as it stands when they look, so switching it on later also covers people who already joined.
 
 The right to enter an extra is read from the seat on the class or mentorship at the moment of joining. The extra's own participant rows are a calendar copy: a missing one can hide a reminder, and never lets the wrong person in.
 

@@ -30,11 +30,14 @@ export function ManageTimingsClient({
   backHref,
   title,
   contextChips,
+  laterHref,
 }: Readonly<{
   subject: TimePickerSubject;
   backHref: string;
   title: string;
   contextChips?: ContextChip[];
+  /** Set when the class editor opened this page: where "Do this later" leads. */
+  laterHref?: string;
 }>) {
   const router = useRouter();
   const { zone: viewerZone } = useViewerZone();
@@ -62,6 +65,23 @@ export function ManageTimingsClient({
     router.refresh();
   };
 
+  const laterBar = laterHref ? (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 p-3">
+      <p className="text-sm text-muted-foreground">
+        Your class is saved. Learners can enrol once every session has a time;
+        until then its page says &quot;Dates to be announced&quot;.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => router.push(laterHref)}
+      >
+        Do this later
+      </Button>
+    </div>
+  ) : null;
+
   const policy = manageTimingsPolicy({ onSubmit: goBack });
   const partlyLine = partly && (
     <div className="shrink-0 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
@@ -80,6 +100,7 @@ export function ManageTimingsClient({
     // The page is a fixed-height viewport fill, so the scheduler scrolls inside it.
     return (
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        {laterBar}
         {partlyLine}
         <ClassPatternScheduler
           classId={subject.eventId}
@@ -100,6 +121,7 @@ export function ManageTimingsClient({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {laterBar}
       {partlyLine}
       {isClass && (
         <div className="flex justify-end">

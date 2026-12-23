@@ -128,7 +128,11 @@ Consultant-scheduled. Consultees enroll via checkout; a full event reads as sold
 
 **Scheduling a class**: the host schedules from a weekly pattern on the Manage timings page (`ClassPatternScheduler`): a first possible day plus weekday and time rows ("Mon and Thu at 18:00"). The pattern is projected into the plan's N sessions on the host's wall clock (`projectPattern` in `lib/booking/class-pattern.ts`), so a daylight-saving change keeps 18:00 at 18:00. Each session is labelled against the host's calendar before saving, and saving sends exactly those times through the allocator's manual mode, which re-checks overlap, co-hosts and the two-a-day cap. A pattern is checked against the UTC half-hour grid, so a host in a :45-offset zone such as Asia/Kathmandu is offered :15 and :45 local times (see the DST and timezone posture page). The week grid stays available as the calendar view. The editor's start date produces the default series through the same projection (`seriesStartsFrom`). The offering card's "Schedule now" link opens the scheduler for a class with no sessions yet.
 
-**Creating a class with a start**: the class create route (`app/api/bookings/classes/crud-with-plan/route.ts`) refuses with 400 `EVENT_TIME_INVALID`, before any write, a start that is off the UTC half-hour grid, less than an hour ahead, or unable to place every session of the series. The editor rounds a class start up to the next half hour before it sends it (`components/offerings/editor/adapters.ts`), so a start that was a few minutes off the grid no longer publishes an empty class.
+**Creating a class takes two steps.** The class editor asks for no date. A save sends none, so it never touches the sessions a class already has. When the saved class has no session, the editor opens its Manage timings page, where "Do this later" leads back to the Classes list (`nextStepAfterSave` in `components/offerings/editor/next-step.ts`). "Set times" on the class's card and on its Appointments row leads there again.
+
+**A published class without times** is public and cannot be bought. For example, a host publishes an eight-session class on Friday and sets its times on Sunday: until then the page says "Dates to be announced" and offers "Notify me when dates are set". The same holds while only some of the eight have times, because checkout sells a class only once every session is placed (409 `CLASS_NOT_SCHEDULED`, `assertClassEnrolmentOpen`). Publishing gives the class its booking row with no sessions (`ensureClassBooking`), which is what people wait on. The save that places the last missing session tells everyone still waiting, once (`stageClassDatesSetNotices`). See [the decision](../decisions/2026-12-23-a-class-is-created-without-a-calendar.md). A webinar still needs its time before it is published.
+
+**Creating a class with a start**: the class create route (`app/api/bookings/classes/crud-with-plan/route.ts`) refuses with 400 `EVENT_TIME_INVALID`, before any write, a start that is off the UTC half-hour grid, less than an hour ahead, or unable to place every session of the series. The editor sends no start; this rule is for other callers of the route.
 
 **A draft given a start holds its times.** The editor checks a draft class's or webinar's times as publishing does and stores the sessions confirmed, exactly as Manage timings does: the host and every accepted co-host must be free, and each co-host's published hours must cover the time (`assertEditorTimesFree` in `lib/booking/editor-event-times.ts`). The host may run outside their own hours. A refusal is a 409, `SCHEDULE_CONFLICT` or `COHOST_OUTSIDE_HOURS`, that names the time and who is busy; nothing is saved and the form keeps what was typed. For example, a host saves a draft class for Mondays at 15:30 IST from 3 March and already has a 1:1 on Monday 24 March at 15:30: the save answers "You already have something booked at Mon 24 Mar, 3:30 PM. Pick another time."
 
@@ -252,9 +256,17 @@ For full details see [09-trials.md](./09-trials.md).
 
 ## Extra session
 
-A free session a host adds to a sold class or mentorship. It is a booking of its own (`EXTRA_SESSION`) with one session, linked to the sold booking by `extraOf`. The booking kind and its safeguards exist; no screen or route creates one yet.
+A free session a host adds to a sold class or mentorship. It is a booking of its own (`EXTRA_SESSION`) with one session, linked to the sold booking by `extraOf`. A host adds and cancels one on a class (`lib/booking/class-extra-session.ts`) from the "Extra sessions" section of the class page (`components/appointments/detail/ClassExtraSessions.tsx`), where everybody in the class also sees the times and joins. There is none for a mentorship yet.
 
+- **Who may add one:** the plan's named expert, or an operator of the organisation on its class (`resolveEventHostActor`).
+- **On which class:** a published one with at least one paid or free seat confirmed. A class that has finished still counts, until the 14 days below run out.
+- **How many:** one for every four sold session numbers, rounded up (`extraSessionUse`, `lib/booking/extra-session-rules.ts`). A number counts once, missed or made up. An extra that started or was missed stays used. A cancel before the start gives its place back, but never its number.
+- **When:** on the half hour, at least 24 hours ahead, and at most 14 days after the last sold session ends.
+- **How long:** half-hour steps, and no longer than most of the class's own sessions (`usualSessionMinutes`).
+- **Whose time:** inside the published hours of the host and every accepted co-host, and free for all of them. No override. A learner who is busy then is counted in `attendeesWithClash` and never blocks it. It is not counted in the two-a-day class cap.
+- **When the class is cancelled:** `transitionClassEvent` cancels every extra still ahead in the same transaction. A class that completes leaves them alone.
 - **Who is in it:** the seat on the class or mentorship decides, read when the person joins (`resolveMeetingAccess`). A learner who left, was refunded or has a payment under a bank dispute can't enter.
+- **Learner copies:** each extra still ahead holds one participant row per confirmed learner, which only marks the learner busy. `syncExtraSeats` (`lib/booking/extra-session-seats.ts`) runs where a class seat is confirmed or ended.
 - **Money:** none. It has no payment, and no price, refund, earning, class end or public count reads it.
 - **Time:** it is busy time for the expert, accepted co-hosts and its seats, also after the class or mentorship has completed.
 - **After it ends:** it closes as completed, whether anybody came or not. Nothing is reported, voided or made up.
@@ -376,4 +388,5 @@ Every write of a schedule to either table — the onboarding wizard and the sett
 
 ## Deprecated & Superseded Approaches
 
+- **A first session in the class editor.** The editor asked for one start and repeated its weekday and time, and a class could not be published without it. Manage timings did the same job again with a real weekly pattern. The editor now has no calendar and a class can be published first.
 - **A draft's editor times stored tentative and unchecked.** They held nothing until publishing checked them, while the same draft placed from Manage timings held its times at once, and changing a draft class's start moved its period but not its sessions. A draft saved that way still publishes: its sessions are checked and confirmed then.

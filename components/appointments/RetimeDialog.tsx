@@ -1,7 +1,9 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { CalendarClock, Loader2 } from "lucide-react";
+import { z } from "zod";
 
 import {
   AlertDialog,
@@ -17,7 +19,10 @@ import {
   SingleTimePicker,
   type SingleTimeValue,
 } from "@/components/scheduling/SingleTimePicker";
+import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
+
+const MovesSchema = z.object({ movesLeft: z.number().int().nonnegative() });
 
 interface RetimeDialogProps {
   isOpen: boolean;
@@ -31,6 +36,7 @@ interface RetimeDialogProps {
   sessionMinutes: number;
   /** The webinar being moved: its own session reads free, its co-hosts' time busy. */
   webinarId?: string;
+  appointmentId?: string;
   isLoading?: boolean;
 }
 
@@ -48,10 +54,26 @@ export function RetimeDialog({
   consultantId,
   sessionMinutes,
   webinarId,
+  appointmentId,
   isLoading = false,
 }: Readonly<RetimeDialogProps>) {
   const { zone } = useViewerZone();
   const [picked, setPicked] = useState<SingleTimeValue | null>(null);
+
+  // When it can't be read the picker still shows, and the server decides.
+  const moves = useQuery({
+    queryKey: ["webinar-moves-left", appointmentId],
+    enabled: isOpen && !!appointmentId,
+    staleTime: 0,
+    queryFn: async () => {
+      const response = await fetchWithIdentity(
+        `/api/appointments/${appointmentId}/retime`,
+      );
+      if (!response.ok) throw new Error("Couldn't read the moves left.");
+      return MovesSchema.parse(await response.json());
+    },
+  });
+  const usedUp = moves.data?.movesLeft === 0;
 
   const close = () => {
     setPicked(null);
@@ -83,39 +105,56 @@ export function RetimeDialog({
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <SingleTimePicker
-          consultantId={consultantId}
-          zone={zone}
-          theme="light"
-          audience="host"
-          sessionMinutes={sessionMinutes}
-          purpose="retime"
-          event={webinarId ? { webinarId, moving: true } : undefined}
-          value={picked}
-          onChange={setPicked}
-        />
+        {usedUp && (
+          <p className="text-sm">
+            It was already moved twice, the most a sold webinar can move. Use{" "}
+            <strong>Cancel booking</strong> instead, and everyone is refunded in
+            full.
+          </p>
+        )}
+        {moves.data?.movesLeft === 1 && (
+          <p className="text-sm text-muted-foreground">
+            A sold webinar moves at most twice. This is the last time you can
+            move it.
+          </p>
+        )}
+        {!usedUp && (
+          <SingleTimePicker
+            consultantId={consultantId}
+            zone={zone}
+            theme="light"
+            audience="host"
+            sessionMinutes={sessionMinutes}
+            purpose="retime"
+            event={webinarId ? { webinarId, moving: true } : undefined}
+            value={picked}
+            onChange={setPicked}
+          />
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel onClick={close} disabled={isLoading}>
             Keep the date
           </AlertDialogCancel>
-          <Button
-            onClick={() => {
-              if (!picked) return;
-              void onConfirm(picked.startsAt).then((moved) => {
-                if (moved) setPicked(null);
-              });
-            }}
-            disabled={isLoading || !picked}
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Moving...
-              </>
-            ) : (
-              "Move webinar"
-            )}
-          </Button>
+          {!usedUp && (
+            <Button
+              onClick={() => {
+                if (!picked) return;
+                void onConfirm(picked.startsAt).then((moved) => {
+                  if (moved) setPicked(null);
+                });
+              }}
+              disabled={isLoading || !picked}
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  Moving...
+                </>
+              ) : (
+                "Move webinar"
+              )}
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

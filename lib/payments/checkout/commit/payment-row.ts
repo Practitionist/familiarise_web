@@ -6,6 +6,7 @@ import {
   linkParticipantsToPayment,
   transitionParticipant,
 } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { PaymentMethod, PaymentStatus } from "@prisma/client";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
@@ -291,6 +292,9 @@ export async function writeCheckoutPayment(
           userId,
           new Date(),
         );
+        if (validatedData.appointmentType === "CLASS") {
+          await syncExtraSeats(tx, createdAppointment.id);
+        }
       } else {
         // No capture follows a booking confirmed here, so its waits close now.
         await markAppointmentWindowsBooked(tx, createdAppointment.id, userId);

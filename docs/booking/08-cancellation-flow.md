@@ -819,6 +819,8 @@ Example: on a ₹6,000 plan of 4 sessions the expert drops session 2, 30 hours a
 
 An expert who does not turn up is held to account the same way once the no-show is confirmed (`applyPlanNoShowTx` in `lib/booking/plan-no-show.ts`): the voided session stays on the plan, a live plan whose money is still held reopens until 7 days after the later of its end and the confirmation (`planNoShowEffect`), one `CONSULTANT_NO_SHOW` strike is written and both sides are told (`PLAN_SESSION_MISSED`, required as `NO_SHOW_CONFIRMED`, so neither side's switches stop it). A plan that is not reopened stays closed, and its notice says why (it ended, or its payment went back) and never that the session is back on it. An operator can still record the absence on a session a cancelled or completed plan counted as held (parked for review, or recorded held): Set outcome voids it, and the learner is refunded that session's share once, less anything already returned for it, under the session's own `expert-absent:` key (`oweLateNoShowRefundTx`); ₹1,500 on a ₹6,000 plan of 4. The once-only guard for the strike, the extension and the notices is a `plan-no-show:<occurrenceId>` event the event purge keeps; the session's own refund key decides the money, so a refund by name still in flight is waited for, not counted, and a plan paid wholly in referral credit is queued for an operator's credit return. See [the state machines doc](./18-state-machines.md).
 
+A webinar or a trial the expert missed also writes one `CONSULTANT_NO_SHOW` strike per session once the absence is confirmed, and none during a declared outage (`applyEventHostMissTx`, `lib/booking/event-host-miss.ts`). A free trial ends `CANCELLED` in the same transaction. The refund of a webinar's seats is separate and unchanged. See [the decision](../decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md).
+
 ### Webinar Cancellation (Detailed)
 
 Webinars are one-to-many events (one consultant, many attendees). Their cancellation is simpler because the business model is different.
@@ -1513,6 +1515,14 @@ See [the money HLD](../start-here/02-money-system-hld.md#10-refunds) and worked 
 - [Rescheduling Flow](./07-rescheduling-flow.md) -- How rescheduling works (contrast with this doc)
 - [Cancellation Payment Flow](../finance/30-refunds-disputes/01-refunds.md) -- Refund processing and earnings reversal
 - [Rescheduling Payment Flow](../finance/30-refunds-disputes/01-refunds.md) -- How payment is handled during reschedule
+
+## Free extra sessions
+
+The host may cancel an extra session of a class until it starts (`cancelClassExtraSession`, `lib/booking/class-extra-session.ts`). Its place in the allowance comes back. It is not a host miss: `hostCancelledAt` stays empty, so no strike, make-up or refund follows. Every confirmed learner gets the required bell and email, which say the class itself goes ahead.
+
+Cancelling the class, a ban of its host and a maintenance freeze all go through `transitionClassEvent`, which cancels the extras still ahead in the same transaction. They add nothing to the refund. When it had extras ahead, the class's own cancel notice says after the reason that its extra sessions are cancelled too (`reasonWithExtras`, `lib/booking/extra-session-seats.ts`).
+
+A ban of the class's host also cancels the extras still ahead of a class whose sold sessions are already over, one by one, with the ordinary cancel notice (`collectConsultantWork`, `lib/moderation/cancel-user-engagements.ts`). A co-host's ban leaves them alone.
 
 ## Deprecated & Superseded Approaches
 

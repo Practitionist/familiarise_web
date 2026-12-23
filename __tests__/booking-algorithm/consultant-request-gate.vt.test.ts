@@ -153,7 +153,8 @@ vi.mock("../../lib/booking/transitions", () => ({
   RESCHEDULE_OPEN_STATUSES: undefined,
   appendCreationHistory: vi.fn(async () => undefined),
 }));
-vi.mock("../../lib/booking/participants", () => ({
+vi.mock("../../lib/booking/participants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/booking/participants")>()),
   recordParticipants: vi.fn(async () => undefined),
 }));
 // The expiry sweep the route's module imports ends Stream access; no case here reaches it.

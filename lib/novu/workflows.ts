@@ -215,11 +215,13 @@ export type AppointmentPartiallyScheduledInput = AppointmentPayloadInput & {
   unplacedSessions: number;
 };
 
-/** Rung to every waiter on a sold-out webinar or class when a seat frees; nothing is reserved. */
+/** Rung to every waiter when a sold-out webinar or class frees a seat, or a class gets its dates; nothing is reserved. */
 export type EventSeatOpenedPayload = NotificationScope & {
   planTitle: string;
   eventLabel: "webinar" | "class";
   checkoutUrl: string;
+  /** The class was published without times and now has them all. */
+  datesSet?: true;
 };
 
 /** Rung once per session to its paid seats when the host first joins through the app. */

@@ -12,6 +12,7 @@ import {
 
 import type { Tx } from "@/lib/prisma";
 import { transitionParticipant } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import {
   disputeReturnedPaise,
   REFUNDABLE_BALANCE_SELECT,
@@ -93,6 +94,7 @@ export async function settleRefundSeatTx(
         select: {
           amountPaise: true,
           userId: true,
+          appointmentId: true,
           ...REFUNDABLE_BALANCE_SELECT,
         },
       },
@@ -125,6 +127,7 @@ export async function settleRefundSeatTx(
     "REFUNDED",
     refundedSeat(opts.actorUserId),
   );
+  if (payment.appointmentId) await syncExtraSeats(tx, payment.appointmentId);
   const revocationGeneration = await persistRefundRevocationInTx(tx, {
     refundId: refundRowId,
     payerUserId: payment.userId,
