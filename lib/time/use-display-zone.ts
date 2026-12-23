@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { canSwitchToDeviceZone, resolveGridZone } from "@/lib/time/grid-zone";
+import { resolveViewerZone } from "@/lib/time/viewer-zone";
 
 export interface DisplayZone {
   /** The zone every time on the surface is drawn in. */
@@ -29,7 +30,8 @@ export function useDisplayZone(
     setDeviceZone(readDeviceZone());
   }, []);
   const toggle = useCallback(() => setUsingDeviceZone((value) => !value), []);
-  const device = deviceZone ?? profileZone ?? "UTC";
+  // Before the device is read, only a real profile zone may stand in for it.
+  const device = deviceZone ?? resolveViewerZone({ userTimezone: profileZone });
   const canSwitch =
     deviceZone !== null && canSwitchToDeviceZone(profileZone, deviceZone);
   return {

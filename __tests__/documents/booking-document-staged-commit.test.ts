@@ -44,8 +44,8 @@ jest.mock("@/lib/rate-limit", () => ({
   documentCommitLimiter: {},
 }));
 jest.mock("@/lib/documents/document-notify", () => ({
-  notifyDocumentAdded: jest.fn(),
-  notifyDocumentReviewOutcome: jest.fn(),
+  stageDocumentAdded: jest.fn(async () => null),
+  stageDocumentReviewOutcome: jest.fn(async () => null),
 }));
 jest.mock("@/lib/documents/document-review", () => ({
   ...jest.requireActual("@/lib/documents/document-review"),

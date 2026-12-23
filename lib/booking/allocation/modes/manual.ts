@@ -36,6 +36,7 @@ import {
 import { stageAllocationNotices } from "@/lib/booking/allocation/notify";
 import { checkoutInProgressError } from "@/lib/booking/request-cohort";
 import {
+  isCohostHoursRefusal,
   slotTakenRefusal,
   validationRefusal,
 } from "@/lib/booking/allocation/refusal-copy";
@@ -79,6 +80,7 @@ import { resolveConsumedPreferenceRequests } from "@/lib/booking/allocation/pref
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import {
   assertCollaboratorsFree,
+  assertInsideCohostHours,
   lockPlanForAllocation,
 } from "@/lib/booking/allocation/collaborators";
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
@@ -493,7 +495,18 @@ export async function manualAllocate(
       },
     );
 
+    const cohostHours = {
+      eventType,
+      planId,
+      slotStarts: slots,
+      slotsPerCall,
+      viewer: txOptions.viewer,
+      schedulingTimezone: config.schedulingTimezone,
+    };
     if (!validation.isValid) {
+      if (isCohostHoursRefusal(validation.errors)) {
+        await assertInsideCohostHours(prisma, cohostHours);
+      }
       throw validationRefusal(validation.errors, validation.conflicts);
     }
     if (txOptions.checkOnly) return { success: true, appointments: [] };
@@ -577,6 +590,10 @@ export async function manualAllocate(
           slots,
           ownAppointmentIds,
         );
+        // The batch holds every co-host, so a lone host has no one to re-read.
+        if (batchProfiles.some((id) => id !== consultantProfileId)) {
+          await assertInsideCohostHours(tx, cohostHours);
+        }
 
         // #1012 — re-assert tentative count under the write txn before
         // delete (the advisory lock above makes this read post-winner).

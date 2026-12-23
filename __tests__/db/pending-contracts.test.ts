@@ -77,7 +77,7 @@ describe("db-migrate.yml reads contracts from the last migrated commit", () => {
       "contracts: ${{ steps.contracts.outputs.contracts }}",
     );
     expect(workflow).toMatch(
-      /\n {2}migrate:\n {4}needs: preflight\n(?: {4}#.*\n)* {4}if: needs\.preflight\.outputs\.contracts == ''\n/,
+      /\n {2}migrate:\n {4}needs: preflight\n(?: {4}#.*\n)* {4}if: needs\.preflight\.outputs\.contracts == '' &&/,
     );
   });
 });

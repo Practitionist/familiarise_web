@@ -1710,18 +1710,15 @@ export async function handlePaymentSuccess(
         consultantProfileData?.user?.name || "Consultant";
       const consultantUserId = consultantProfileData?.user?.id;
 
-      const resolvedPlanTitle =
-        metadata.appointmentType === AppointmentsType.TRIAL
-          ? "Trial session"
-          : planTitleOrSessionLabel(
-              appointmentForNotif?.consultation?.consultationPlan?.title ??
-                appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
-                appointmentForNotif?.webinar?.webinarPlan?.title ??
-                appointmentForNotif?.class?.classPlan?.title ??
-                appointmentForNotif?.trial?.mentorshipPlan?.title ??
-                null,
-              metadata.appointmentType,
-            );
+      const resolvedPlanTitle = planTitleOrSessionLabel(
+        appointmentForNotif?.consultation?.consultationPlan?.title ??
+          appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
+          appointmentForNotif?.webinar?.webinarPlan?.title ??
+          appointmentForNotif?.class?.classPlan?.title ??
+          appointmentForNotif?.trial?.mentorshipPlan?.title ??
+          null,
+        metadata.appointmentType,
+      );
 
       const orgId = appointmentForNotif?.organizationId ?? null;
       const scope = notificationScope(

@@ -3,8 +3,8 @@
  * 26Q for earlier years. Aggregates TDSRecord rows for the requested FY+quarter into a
  * deductee-wise draft, prints the MASKED draft for the filing workflow, and
  * writes the full-PAN CSV the chartered accountant imports into the private
- * Supabase bucket. Portal serialization (FVU) and the isReportedInForm26Q stamp
- * remain deliberate follow-ups gated on CA sign-off of the section mapping.
+ * Supabase bucket, with the ids of the records it holds beside it. A person files
+ * the return; recording that filing stamps isReportedInForm26Q on those ids.
  *
  * #1354 — both withholding rails are in scope now. Host-organisation payouts
  * write a TDSRecord at completion, so the draft groups by (deductee type,
@@ -22,12 +22,15 @@ import {
   buildTdsReturnCsv,
   buildTdsReturnDraft,
   closedIndianFyQuarterOf,
+  nextTdsReturnCsvPath,
   tdsDeducteeKey,
-  tdsReturnCsvStoragePath,
+  tdsReturnCoverageStoragePath,
   type TdsDeducteeType,
+  type TdsReturnCoverage,
   type TdsReturnSourceRow,
 } from "@/lib/compliance/tds-return";
 import { equivalentTdsSections } from "@/lib/compliance/tds";
+import { readTdsReturnCoverage } from "@/lib/backoffice/tds-quarter";
 import { decryptPAN } from "@/lib/payments/tax/pan-crypto";
 import { uploadPrivateFinanceObject } from "@/lib/storage/private-finance-object";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
@@ -523,12 +526,13 @@ export async function runTdsReturnDraftExport(
   warnings: string[];
   storagePath: string;
 }> {
-  // #476 — fail-open: the draft is a read-only export, harmless to repeat.
+  // Fail-closed: two runs at once would write to the same CSV.
   return await withCronLock(
     "tds-26q-draft-export",
-    { failMode: "open" },
-    async () => {
+    { failMode: "closed" },
+    async ({ signal }) => {
       const { financialYear, quarter } = resolveReturnPeriod(requested);
+      const exportedAt = new Date().toISOString();
 
       const records = await prisma.tDSRecord.findMany({
         where: { financialYear, quarter },
@@ -538,6 +542,7 @@ export async function runTdsReturnDraftExport(
           { id: "asc" },
         ],
         select: {
+          id: true,
           expertProfileId: true,
           organizationId: true,
           payoutId: true,
@@ -613,7 +618,13 @@ export async function runTdsReturnDraftExport(
       }
 
       // ---- Full-PAN CSV → private bucket -----------------------------
-      const storagePath = tdsReturnCsvStoragePath(financialYear, quarter);
+      const current = await readTdsReturnCoverage(financialYear, quarter);
+      const storagePath = nextTdsReturnCsvPath(
+        financialYear,
+        quarter,
+        current?.csvPath ?? null,
+      );
+      signal.throwIfAborted();
       await uploadPrivateFinanceObject({
         storagePath,
         body: Buffer.from(
@@ -621,6 +632,21 @@ export async function runTdsReturnDraftExport(
           "utf8",
         ),
         contentType: "text/csv; charset=utf-8",
+      });
+      // Written last: until it names the new CSV, the previous export stays the
+      // one that is downloaded and filed.
+      const coverage: TdsReturnCoverage = {
+        exportedAt,
+        csvPath: storagePath,
+        recordIds: records.flatMap((r) =>
+          r.isReportedInForm26Q || !deducteeOf(r) ? [] : [r.id],
+        ),
+      };
+      signal.throwIfAborted();
+      await uploadPrivateFinanceObject({
+        storagePath: tdsReturnCoverageStoragePath(financialYear, quarter),
+        body: Buffer.from(JSON.stringify(coverage), "utf8"),
+        contentType: "application/json; charset=utf-8",
       });
       // Path only — the object itself is the one place a full PAN lives, and
       // it is reachable solely through the authenticated admin route.

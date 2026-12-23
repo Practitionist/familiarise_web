@@ -54,7 +54,7 @@ A contact (`POST /v1/contacts`) carries the payee's name, email and phone with t
 
 **Reverse penny drop** is for a UPI payee. `startReversePennyDrop` creates a validation with `validation_type: "upi_intent"` and the payee's profile id as the reference, and returns deep links and a QR code. The payee pays Rs 1 in their UPI app, RazorpayX refunds it at once and resolves the underlying bank account. Two paths can finish the flow: the client polling `settleReversePennyDrop`, and the `fund_account.validation.completed` webhook (`handleFundAccountValidationWebhook`). Both take the Redis lock `rpd:settle:<validationId>` so only one creates the contact and fund account. `saveExpertPayoutAccount` then saves the result under the expert's row lock. It finds a saved account by its RazorpayX fund account id and never by its last four digits and IFSC, which two accounts at one branch can share, so the payee is always told about the account that paid the rupee.
 
-Every submission of payout details starts a 48-hour cooling-off, except a payee's first account added before any money is owed (see [how payouts work](01-how-payouts-work.md)).
+Every submission of payout details starts a 48-hour cooling-off, except a payee's first account added before any money is owed (see [how payouts work](01-how-payouts-work.md)). The "your payout account changed" email, with its freeze link, is staged in the transaction that saves the account or moves the default (`stageAccountChangedNotice`, `lib/payments/payouts/payout-account-change.ts`), so a destination never changes without it. An email that fails to render leaves a `review:render_failed` row and never stops the change.
 
 ## The holder name must match the PAN
 

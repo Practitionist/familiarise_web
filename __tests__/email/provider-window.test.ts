@@ -47,9 +47,17 @@ describe("providerWindowRefusal", () => {
 });
 
 describe("stampFirstAttempt", () => {
-  it("writes only while the anchor is unset", async () => {
-    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-    await stampFirstAttempt({ updateMany }, "row-1", now);
+  it("writes only while the anchor is unset, and says whether this call set it", async () => {
+    const updateMany = jest
+      .fn()
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    await expect(stampFirstAttempt({ updateMany }, "row-1", now)).resolves.toBe(
+      true,
+    );
+    await expect(stampFirstAttempt({ updateMany }, "row-1", now)).resolves.toBe(
+      false,
+    );
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: "row-1", firstAttemptAt: null },
       data: { firstAttemptAt: now },
@@ -74,6 +82,10 @@ describe("emailReplayRefusal", () => {
       },
     ],
     ["not_dead_letter", { status: "PENDING" }],
+    [
+      "not_dead_letter",
+      { status: "RETRY", lastError: "stopped:daily_quota: reached" },
+    ],
   ])("keeps %s messages outside generic replay", (reason, changes) => {
     expect(emailReplayRefusal({ ...row, ...changes }, now)).toBe(reason);
   });

@@ -67,11 +67,17 @@ const tx = {
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
+  default: {
+    newsletterMailingListMember: {
+      findUnique: (...args: unknown[]) => mockMemberFind(...args),
+    },
+    $transaction: (fn: (t: unknown) => unknown) => fn(tx),
+  },
 }));
 jest.mock("../../lib/email", () => ({
   sendNewsletterConfirmEmail: jest.fn(),
-  sendNewsletterWelcomeEmail: jest.fn().mockResolvedValue({ success: true }),
+  // A welcome that cannot be rendered never stops the confirmation.
+  prepareNewsletterWelcomeEmail: async () => null,
 }));
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),

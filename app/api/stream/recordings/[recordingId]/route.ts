@@ -27,7 +27,11 @@ import {
 import { hasAnyOrgPermission } from "@/lib/auth/org-permissions";
 
 import { requireApiAuth } from "@/lib/auth-helpers";
-import { notifyAttendeesOfRemovedRecording } from "@/lib/stream/recording-removal-notice";
+import {
+  prepareRecordingRemovedNotice,
+  stageRecordingRemovedNotice,
+} from "@/lib/stream/recording-removal-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   resolveRecordingWriteAccess,
   type RecordingWriteAccess,
@@ -333,35 +337,39 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
       });
     }
 
-    // Expire before deleting; the claim refuses a raced status change. A failed
-    // delete is retried by expire-recordings.
-    const [expired] = await prisma.recording.updateManyAndReturn({
-      where: { id: recordingId, status: recording.status },
-      data: {
-        status: RecordingStatus.EXPIRED,
-        recordingUrl: null,
-        removedAt: new Date(),
-        removalReason: REMOVAL_REASON[access.via],
-      },
-      select: {
-        id: true,
-        storagePath: true,
-        streamCallId: true,
-        streamRecordingId: true,
-      },
-    });
-    if (!expired) return fileApiError("RECORDING_CHANGED");
-    // The row is already removed, so a failed notice must not fail the delete.
-    await notifyAttendeesOfRemovedRecording({
+    const notice = await prepareRecordingRemovedNotice({
+      recordingId,
       appointmentId: recording.meeting.occurrence.appointmentId,
       recordingTitle: recording.title,
       removedBy: removerName(access, auth.session.user.name),
-    }).catch((error: unknown) => {
-      streamLogger.warn("Recording removal notice not sent", {
-        recordingId,
-        error: error instanceof Error ? error.message : "unknown error",
-      });
     });
+    // Expire before deleting; the claim refuses a raced status change, so one
+    // removal stages one notice. A failed delete is retried by expire-recordings.
+    const removed = await prisma.$transaction(async (tx) => {
+      const [expired] = await tx.recording.updateManyAndReturn({
+        where: { id: recordingId, status: recording.status },
+        data: {
+          status: RecordingStatus.EXPIRED,
+          recordingUrl: null,
+          removedAt: new Date(),
+          removalReason: REMOVAL_REASON[access.via],
+        },
+        select: {
+          id: true,
+          storagePath: true,
+          streamCallId: true,
+          streamRecordingId: true,
+        },
+      });
+      if (!expired) return null;
+      return {
+        expired,
+        staged: notice ? await stageRecordingRemovedNotice(tx, notice) : null,
+      };
+    });
+    if (!removed) return fileApiError("RECORDING_CHANGED");
+    const { expired, staged } = removed;
+    if (staged) await flushNotificationsAfter(staged, "recording-removed");
     // The row is removed from here on: asset and pointer clean-up is best-effort.
     const purged = await purgeExpiredRecordingAssets(expired).catch(
       (error: unknown) => ({

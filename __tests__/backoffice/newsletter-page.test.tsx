@@ -61,11 +61,14 @@ jest.mock("@/hooks/use-media-query", () => ({
 }));
 
 import { NewsletterManagement } from "@/components/dashboard/backoffice/growth/NewsletterManagement";
+import type { CampaignSummary } from "@/lib/newsletter/campaigns";
 import {
   describeAudience,
   subscriberLine,
 } from "@/components/dashboard/backoffice/growth/newsletter-requests";
 
+/** What the broadcast route answers: `listRecentCampaigns()` as JSON. */
+const mockCampaigns: { list: CampaignSummary[] } = { list: [] };
 const RENDERED = "<meta x><p>Hello</p><div>footer</div>";
 const mockFetch = jest.fn();
 const mockTestSend = { sent: 1, failed: 0 };
@@ -95,7 +98,8 @@ function renderPage(search = "") {
         return { success: true, ...mockTestSend, total: 1 };
       }
       if (body) return { success: true, campaignId: "c-1", queued: 2 };
-      if (url.endsWith("/broadcast")) return { campaigns: [] };
+      if (url.endsWith("/broadcast"))
+        return JSON.parse(JSON.stringify({ campaigns: mockCampaigns.list }));
       return {
         items: [
           {
@@ -158,6 +162,7 @@ beforeEach(() => {
   mockCan.send = true;
   mockTestSend.sent = 1;
   mockTestSend.failed = 0;
+  mockCampaigns.list = [];
 });
 afterEach(() => {
   cleanup();
@@ -193,6 +198,43 @@ describe("tabs", () => {
       "Subscribers",
     ]);
     expect(posts()).toEqual([]);
+  });
+});
+
+describe("campaigns", () => {
+  const finished = (unconfirmed: number): CampaignSummary => ({
+    id: "c-1",
+    subject: "Launch",
+    status: "FINISHED",
+    createdAt: new Date("2026-12-20T04:30:00.000Z"),
+    finishedAt: new Date("2026-12-20T05:00:00.000Z"),
+    queued: 0,
+    sent: 117,
+    failed: 1,
+    unconfirmed,
+    skipped: [],
+  });
+
+  it("counts messages that may have been delivered apart from failed ones, and says they are not sent again", async () => {
+    mockCampaigns.list = [finished(2)];
+    renderPage();
+    expect(
+      await screen.findByText(
+        "0 queued · 117 sent · 0 skipped · 1 failed · 2 unconfirmed",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/may have been delivered, so it is not sent again/),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of unconfirmed messages when there are none", async () => {
+    mockCampaigns.list = [finished(0)];
+    renderPage();
+    expect(
+      await screen.findByText("0 queued · 117 sent · 0 skipped · 1 failed"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/unconfirmed/i)).toBeNull();
   });
 });
 

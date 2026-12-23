@@ -4,11 +4,13 @@ import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { canActForOrg, isOrgFundedByOrg } from "@/lib/booking/org-actor";
 import {
-  CANCELLABLE_FROM,
-  RESCHEDULABLE_FROM,
-} from "@/lib/booking/transitions";
+  canActForOrg,
+  isOrgFundedByOrg,
+  mayCancelForOrg,
+} from "@/lib/booking/org-actor";
+import { onOrgPlanWhere } from "@/lib/enterprise/hosted-sessions";
+import { RESCHEDULABLE_FROM } from "@/lib/booking/transitions";
 import {
   appointmentViewerSides,
   readAppointmentDetail,
@@ -103,8 +105,9 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
  *      now get the consultant detail, kept inside the org dashboard.
  *   3. Operators — `operations.read` sees the ADR 20 metadata the Everyone list
  *      shows; the funding org's payer-side actors may also cancel or ask to
- *      reschedule a 1:1 booking from it (Q11, split by `canActForOrg`), as the API
- *      allows via `isOrgAdminOfAppointment`.
+ *      reschedule a 1:1 booking from it (`canActForOrg`), and the organisation
+ *      that owns the plan cancels any booking on it (`catalog.manage`). A trial
+ *      on its plan opens for those catalog managers only.
  *
  * Both ids come from the URL and neither constrains the other, so the page
  * first proves membership, then that the appointment is THIS org's, and only
@@ -154,7 +157,11 @@ export default async function OrgAppointmentDetailPage({
     (await prisma.appointment.count({
       where: { id: appointmentId, ...orgOwnedAppointmentWhere(orgId) },
     })) > 0;
-  if (appointment.organizationId !== orgId && !ownedByOrg) notFound();
+  // A trial is on no organisation list, but the organisation that owns its plan may end it.
+  const onOrgTrial = appointment.trial?.mentorshipPlan.organizationId === orgId;
+  if (appointment.organizationId !== orgId && !ownedByOrg && !onOrgTrial) {
+    notFound();
+  }
 
   // 1. The caller is on it. Mirrors the consultee detail page's participation
   // test: requester, trial consultee, or a live seat holder (#1554).
@@ -193,7 +200,9 @@ export default async function OrgAppointmentDetailPage({
 
   // 3. Operators read metadata; the funding org's payer-side actors may act —
   // MANAGER reschedules, cancel (it refunds) stays OWNER/MAINTAINER (#1527).
-  if (suspended || !ownedByOrg) notFound();
+  const managesTrial =
+    onOrgTrial && hasOrgPermission(access.member, "catalog.manage");
+  if (suspended || !(ownedByOrg || managesTrial)) notFound();
   const role = access.member.role;
   const mayCancel = canActForOrg(role, "cancel");
   const mayReschedule = canActForOrg(role, "reschedule");
@@ -211,6 +220,10 @@ export default async function OrgAppointmentDetailPage({
 
   const booking = appointment.consultation ?? appointment.mentorship;
   const status = booking?.status ?? null;
+  const onOrgPlan =
+    (await prisma.appointment.count({
+      where: { id: appointmentId, ...onOrgPlanWhere(orgId) },
+    })) > 0;
   const fundedByOrg =
     booking !== null
       ? await isOrgFundedByOrg(
@@ -234,12 +247,13 @@ export default async function OrgAppointmentDetailPage({
       orgName={access.org.name}
       appointmentId={appointmentId}
       meta={toMetadata(appointment)}
-      canCancel={
-        mayCancel &&
-        status !== null &&
-        fundedByOrg &&
-        CANCELLABLE_FROM.includes(status)
-      }
+      canCancel={mayCancelForOrg(access.member, {
+        status,
+        eventStatus: (appointment.webinar ?? appointment.class)?.status ?? null,
+        trialStatus: appointment.trial?.status ?? null,
+        fundedByOrg,
+        onOrgPlan,
+      })}
       canReschedule={
         mayReschedule &&
         status !== null &&
@@ -254,6 +268,7 @@ export default async function OrgAppointmentDetailPage({
         !hasConfirmedLiveSession
       }
       isSubscription={appointment.mentorship !== null}
+      trialId={appointment.trial?.id ?? null}
       // Branches 1 and 2 returned every party, so an operator here is not one.
       opsHref={operatorOpsHref(access.session.user, false, appointmentId)}
     />

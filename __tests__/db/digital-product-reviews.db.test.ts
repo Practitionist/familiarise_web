@@ -272,7 +272,7 @@ describe("the seller's reply and report", () => {
 });
 
 describe("the public read", () => {
-  it("leaves removed reviews out of the list, count and average, keeps a refunded buyer's, and hides a removed reply", async () => {
+  it("leaves removed reviews out of the list, count and average, keeps a refunded buyer's, hides a removed reply, and publishes the average from five buyers", async () => {
     const product = await seedProduct();
     const named = await seedConsultee();
     await prisma.user.update({
@@ -289,7 +289,6 @@ describe("the public read", () => {
       await seedPurchase(product.id, buyer.userId);
       await write(product.id, buyer.userId, rating, `Rated ${rating}`);
     }
-    // A third live review makes the average 4.333..., shown as 4.3.
     const third = await seedConsultee();
     await seedPurchase(product.id, third.userId);
     await write(product.id, third.userId, 4, null);
@@ -311,7 +310,8 @@ describe("the public read", () => {
     });
 
     const page = await readProductReviews(product.id);
-    expect(page.rating).toEqual({ average: 4.3, count: 3 });
+    expect(page.rating).toBeNull();
+    expect(page.reviewCount).toBe(3);
     expect(page.reviews.map((r) => r.body)).toHaveLength(3);
     expect(page.reviews.map((r) => r.body)).toEqual(
       expect.arrayContaining([null, "Rated 4", "Rated 5"]),
@@ -319,8 +319,20 @@ describe("the public read", () => {
     const priya = page.reviews.find((r) => r.body === "Rated 5");
     expect(priya).toMatchObject({ authorName: "Priya S.", reply: null });
     expect(JSON.stringify(page)).not.toMatch(/Abusive|Rude reply|@|buyerId/);
+    await expect(readProductRatings([product.id])).resolves.toEqual(new Map());
+
+    // Two more live reviews make five: 5, 4, 4, 4 and 4 average 4.2.
+    for (let i = 0; i < 2; i += 1) {
+      const buyer = await seedConsultee();
+      await seedPurchase(product.id, buyer.userId);
+      await write(product.id, buyer.userId, 4, null);
+    }
+    await expect(readProductReviews(product.id)).resolves.toMatchObject({
+      rating: { average: 4.2, count: 5 },
+      reviewCount: 5,
+    });
     await expect(readProductRatings([product.id])).resolves.toEqual(
-      new Map([[product.id, { average: 4.3, count: 3 }]]),
+      new Map([[product.id, { average: 4.2, count: 5 }]]),
     );
   });
 
@@ -389,7 +401,7 @@ describe("a reviewer's erasure", () => {
       expect.objectContaining({ purchaseId: null, rating: 5 }),
     ]);
     const page = await readProductReviews(product.id);
-    expect(page.rating).toEqual({ average: 5, count: 1 });
+    expect(page.reviewCount).toBe(1);
     expect(page.reviews.map((r) => r.authorName)).toEqual(["Deleted user"]);
   });
 });

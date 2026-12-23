@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { z } from "zod";
 
+import { ErrorState } from "@/components/dashboard/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +24,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { readListBody } from "@/lib/backoffice/money-list-schemas";
+import { tdsReturnExportSchema } from "@/lib/backoffice/tds-schemas";
 import { istDateKey } from "@/lib/compliance/ist-period";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
 /** The query keys a recorded filing makes stale: the year's totals, what is due, and the quarter's rows. */
 export const TDS_QUERY_KEY = "admin-tds";
@@ -38,8 +42,13 @@ interface FilingPayload extends FilingPeriod {
   filingDate: string;
   ackNumber?: string;
   isReportedInForm26Q: boolean;
+  /** The return export the filing is for; only a filed quarter names one. */
+  exportedAt?: string;
   reason: string;
 }
+
+const NO_EXPORT =
+  "This quarter has no return export yet. Run the TDS return draft job and file its CSV first.";
 
 const filingAnswerSchema = z
   .object({ error: z.string().optional(), message: z.string().optional() })
@@ -72,6 +81,20 @@ export function RecordFilingDialog({
   const [isReportedInForm26Q, setIsReportedInForm26Q] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const { financialYear, quarter } = period;
+  const returnExport = useQuery({
+    queryKey: [TDS_QUERY_KEY, "export", financialYear, quarter],
+    queryFn: async () =>
+      readListBody(
+        await fetch(
+          `/api/admin/tds?view=export&fy=${financialYear}&quarter=${quarter}`,
+        ),
+        tdsReturnExportSchema,
+        "Couldn't load the quarter's return export",
+      ),
+  });
+  const exported = returnExport.data?.export;
+
   const filingMutation = useMutation({
     mutationFn: recordFiling,
     onSuccess: (data) => {
@@ -82,7 +105,13 @@ export function RecordFilingDialog({
       });
       onClose();
     },
-    onError: (err: Error) => setError(err.message),
+    onError: (err: Error) => {
+      setError(err.message);
+      // The refusal may be that a newer export replaced the one shown.
+      void queryClient.invalidateQueries({
+        queryKey: [TDS_QUERY_KEY, "export"],
+      });
+    },
   });
 
   const save = () => {
@@ -91,12 +120,21 @@ export function RecordFilingDialog({
       setError("Give a reason of at least 5 characters.");
       return;
     }
+    if (isReportedInForm26Q && !exported) {
+      setError(
+        returnExport.isSuccess
+          ? NO_EXPORT
+          : "The quarter's return export has not loaded. Try again.",
+      );
+      return;
+    }
     filingMutation.mutate({
-      financialYear: period.financialYear,
-      quarter: period.quarter,
+      financialYear,
+      quarter,
       filingDate,
       ackNumber: ackNumber.trim() || undefined,
       isReportedInForm26Q,
+      exportedAt: isReportedInForm26Q ? exported?.exportedAt : undefined,
       reason: reason.trim(),
     });
   };
@@ -106,8 +144,7 @@ export function RecordFilingDialog({
       <ResponsiveModalContent className="sm:max-w-md">
         <ResponsiveModalHeader>
           <ResponsiveModalTitle>
-            Record Form 26Q (Form 140) filing for FY {period.financialYear} Q
-            {period.quarter}
+            Record Form 26Q (Form 140) filing for FY {financialYear} Q{quarter}
           </ResponsiveModalTitle>
         </ResponsiveModalHeader>
 
@@ -146,6 +183,19 @@ export function RecordFilingDialog({
                 <SelectItem value="PENDING">Not filed yet</SelectItem>
               </SelectContent>
             </Select>
+            {isReportedInForm26Q && returnExport.isSuccess && (
+              <p className="text-xs text-muted-foreground">
+                {exported
+                  ? `Marks the ${exported.recordCount} records in the return export of ${formatOperatorInstant(exported.exportedAt)}. Records added after it stay not filed.`
+                  : NO_EXPORT}
+              </p>
+            )}
+            {isReportedInForm26Q && returnExport.isError && (
+              <ErrorState
+                title="Couldn't load the quarter's return export"
+                onRetry={() => void returnExport.refetch()}
+              />
+            )}
           </div>
 
           <div className="space-y-1.5">

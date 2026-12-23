@@ -539,7 +539,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
       expect(parseSlotIdFromCallId("unrelated-call")).toBeNull();
     });
 
-    it("advances recordingStartedAt monotonically on handleRecordingStarted and transitions RECORDING -> PROCESSING on stop", async () => {
+    it("advances recordingStartedAt monotonically on handleRecordingStarted; a stop writes no recording row", async () => {
       (prisma.meeting.findUnique as jest.Mock).mockResolvedValue({
         id: "mtg-rec",
         streamCallId: "call-rec",
@@ -583,10 +583,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         created_at: "2026-10-10T10:45:00Z",
       });
 
-      expect(prisma.recording.updateMany).toHaveBeenCalledWith({
-        where: { meetingId: "mtg-rec", status: "RECORDING" },
-        data: { status: "PROCESSING" },
-      });
+      expect(prisma.recording.updateMany).not.toHaveBeenCalled();
     });
 
     it("promotes FAILED to READY via CAS on handleRecordingReady and never resurrects EXPIRED rows", async () => {
@@ -635,7 +632,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         expect.objectContaining({
           where: {
             id: "rec-failed-placeholder",
-            status: { in: ["RECORDING", "PROCESSING", "FAILED"] },
+            status: "FAILED",
           },
           data: expect.objectContaining({ status: "READY" }),
         }),

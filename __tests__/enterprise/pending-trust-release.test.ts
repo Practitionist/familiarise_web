@@ -28,6 +28,7 @@ const tx = {
     findUniqueOrThrow: (...a: unknown[]) => orgInvoiceFindUnique(...a),
     updateMany: (...a: unknown[]) => orgInvoiceUpdateMany(...a),
   },
+  webhookEvent: { findMany: jest.fn(async () => []) },
   organizationInvoiceReceipt: {
     findUnique: jest.fn(async () => null),
     create: jest.fn(async () => ({ id: "rcpt_1" })),

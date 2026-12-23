@@ -17,11 +17,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { applyRateLimit, moneyOpsLimiter } from "@/lib/rate-limit";
-import { tdsReturnCsvStoragePath } from "@/lib/compliance/tds-return";
-import {
-  createPrivateFinanceSignedUrl,
-  privateFinanceObjectExists,
-} from "@/lib/storage/private-finance-object";
+import { readTdsReturnCoverage } from "@/lib/backoffice/tds-quarter";
+import { createPrivateFinanceSignedUrl } from "@/lib/storage/private-finance-object";
 
 /** Short enough that a leaked URL from a browser history is already dead. */
 const SIGNED_URL_TTL_SECONDS = 10 * 60;
@@ -68,8 +65,9 @@ export async function GET(req: NextRequest) {
     }
     const { financialYear, quarter } = parsed.data;
 
-    const storagePath = tdsReturnCsvStoragePath(financialYear, quarter);
-    if (!(await privateFinanceObjectExists(storagePath))) {
+    // The export a filing is recorded for, so the file and the records marked are one run's.
+    const current = await readTdsReturnCoverage(financialYear, quarter);
+    if (!current) {
       return NextResponse.json(
         {
           error:
@@ -80,7 +78,7 @@ export async function GET(req: NextRequest) {
     }
 
     const signedUrl = await createPrivateFinanceSignedUrl(
-      storagePath,
+      current.csvPath,
       SIGNED_URL_TTL_SECONDS,
     );
     return NextResponse.redirect(signedUrl, 302);

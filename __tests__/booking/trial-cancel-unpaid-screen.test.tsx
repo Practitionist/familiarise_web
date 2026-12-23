@@ -3,6 +3,7 @@
  * through the real reader, mapper, adapter and dialog, the click sends
  * `expectedPaid: false` in the body the trial DELETE parses, and the door's
  * payment-landed refusal closes the dialog with "Your payment just went through".
+ * A cancel that never reaches the server is reported through the real Sentry setup.
  */
 
 import * as React from "react";
@@ -10,6 +11,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { projectRow } from "../fixtures/prisma-projection";
 import { NOW, storedTrial } from "../fixtures/stored-bookings";
+import {
+  SYNTHETIC_DSN,
+  scriptedStatusTransport,
+  type ScriptedDelivery,
+} from "../fixtures/sentry-fake-transport";
 
 const mockToast = jest.fn();
 jest.mock("next/navigation", () =>
@@ -59,6 +65,7 @@ import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { useConsulteeAppointmentsAdapter } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
 import type { TrialRefundQuote } from "@/lib/trials/cancellation";
 import { TrialCancelBodySchema } from "@/schemas/trials";
+import { initSentry } from "../../sentry.shared.config";
 
 const PAID_QUOTE: TrialRefundQuote = {
   paymentId: "pay-1",
@@ -136,5 +143,40 @@ it("an unpaid screen sends expectedPaid: false and a landed payment closes the d
   });
   expect(mockToast).not.toHaveBeenCalledWith(
     expect.objectContaining({ title: "Trial cancelled" }),
+  );
+});
+
+it("a cancel that never reaches the server is reported, though it reads like a dropped request", async () => {
+  const sent: ScriptedDelivery[] = [];
+  // jsdom has no performance entries, which the browser SDK's web vitals read.
+  globalThis.performance.getEntriesByType = () => [];
+  initSentry({
+    dsn: SYNTHETIC_DSN,
+    enabled: true,
+    tracesSampleRate: 0,
+    transport: scriptedStatusTransport([], sent),
+  });
+  mockRows.trial = [storedTrial(true)];
+  const [vm] = mapConsulteeEvents(
+    await readConsulteeEvents("cee-1", { kind: "personal" }),
+    NOW,
+  );
+  globalThis.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "DELETE") throw new TypeError("Failed to fetch");
+    return { ok: true, status: 200, json: async () => PAID_QUOTE };
+  }) as unknown as typeof fetch;
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Harness vm={vm} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "open cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel trial" }));
+
+  await waitFor(() =>
+    expect(sent.map((d) => d.event.exception?.values?.at(-1)?.value)).toContain(
+      "Failed to fetch",
+    ),
   );
 });

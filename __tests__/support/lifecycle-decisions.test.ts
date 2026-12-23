@@ -465,6 +465,8 @@ describe("replay fingerprint", () => {
     reason: "Late start",
     releasesSeat: false,
     sessionsRemoved: null,
+    purpose: null,
+    coveredOccurrenceIds: [],
     proposedById: "admin-1",
   };
 

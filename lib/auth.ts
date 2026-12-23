@@ -36,6 +36,10 @@ import {
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
 import {
+  codeRefusedLater,
+  sendingStopPolicy,
+} from "@/lib/auth/sending-stop-policy";
+import {
   SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
   sessionProfilesAndMemberships,
 } from "@/lib/auth/session-profiles";
@@ -612,6 +616,9 @@ export const auth = betterAuth({
     // Display-name rules, OTP type restriction, sign-up race answer.
     corePolicy,
 
+    // While email sending is stopped, a code or reset link is refused honestly.
+    sendingStopPolicy,
+
     // Password-changed notice and token cleanup after /change-password.
     accountLifecycle,
 
@@ -628,10 +635,10 @@ export const auth = betterAuth({
       sendVerificationOTP: async ({ email, otp, type }) => {
         // Begins after the response, like the reset link above.
         if (type === "email-verification") {
-          void scheduleAfter(
-            () => sendVerificationCode(email, otp),
-            "auth:verification-code",
-          );
+          const refused = await codeRefusedLater();
+          void scheduleAfter(async () => {
+            if (!refused()) await sendVerificationCode(email, otp);
+          }, "auth:verification-code");
         }
       },
     }),

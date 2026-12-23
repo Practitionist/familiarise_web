@@ -27,7 +27,7 @@ export function ProductReviews({
         </h2>
         <p className="flex items-center gap-2 text-sm">
           {view.rating && <StarRating value={view.rating.average} />}
-          <span>{ratingSummaryText(view.rating)}</span>
+          <span>{ratingSummaryText(view.rating, view.reviewCount)}</span>
         </p>
         <p className="text-xs text-muted-foreground">{REVIEWS_SOURCE_TEXT}</p>
       </div>

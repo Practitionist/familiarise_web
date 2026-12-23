@@ -591,6 +591,10 @@ model SupportFinancialRecommendation {
   /// Subscription sessions this remedy removes from the plan when approved
   /// (Subscription.sessionsRefunded); null = a money-only remedy.
   sessionsRemoved Int?
+  /// The voided sessions those are, when staff name them; at most `sessionsRemoved`.
+  coveredOccurrenceIds String[] @default([]) @db.Uuid
+  /// What a money-only remedy on a plan is for; null on any other.
+  purpose         RefundPurpose?
   /// An approval withdrawn because its refund never went live (null or FAILED).
   voidedAt        DateTime?   @db.Timestamptz(3)
   voidedById      String? @db.Uuid
@@ -4698,6 +4702,8 @@ enum CampaignRecipientStatus {
   SENT
   SKIPPED
   FAILED
+  /// The provider may have accepted it, but too long ago to resend safely; staff review it.
+  UNCONFIRMED
 }
 
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window
@@ -6375,6 +6381,8 @@ model Refund {
   metadata             Json? // Additional gateway-specific metadata; parsed through refundMetadataSchema (schemas/refund-metadata.ts)
   /// Whether this refund ended the booking seat, decided once in the transaction that settled it SUCCEEDED; null until then, or when no booking door asked.
   endsSeat             Boolean?
+  /// What a person said a money refund on a plan was for, when no session came off it. Null counts as PART_OF_OWED.
+  purpose              RefundPurpose?
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   paymentId String @db.Uuid
@@ -6411,6 +6419,11 @@ model Refund {
   // Finance date-range exports + reconcile-cron age scans.
   @@index([createdAt])
   @@index([status, lastReconciledAt, id])
+}
+
+enum RefundPurpose {
+  PART_OF_OWED // an advance: taken off what the plan owes later
+  GOODWILL // on top: never taken off a later refund
 }
 
 enum RefundStatus {
@@ -8554,6 +8567,59 @@ enum EmailSuppressionReason {
   HARD_BOUNCE
   COMPLAINT
   MANUAL
+}
+
+/// The provider account's sending state, one row per account: the refusal that stops every send
+/// until `until` (null while sending runs), and the quota used and limit per window, which hold
+/// lower mail tiers early. Past `until`, one sender sets `trialUntil` to claim the trial send.
+model EmailSendingStop {
+  provider              String                  @id
+  reason                EmailSendingStopReason?
+  refusal               String?                 @db.Text
+  refusedAt             DateTime?               @db.Timestamptz(3)
+  until                 DateTime?               @db.Timestamptz(3)
+  /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
+  trialUntil            DateTime?               @db.Timestamptz(3)
+  /// The other stop: usage reached the limit in force. Its own deadline, beside the refusal's in `until`; a reading or a limit with room lifts it alone.
+  limitReason           EmailSendingStopReason?
+  limitUntil            DateTime?               @db.Timestamptz(3)
+  /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
+  alertedAt             DateTime?               @db.Timestamptz(3)
+  /// The Resend quota per window: within a window only a usage read lowers used; the limit is the one in force, and a null limit holds nothing.
+  dailyUsed             Int?
+  dailyLimit            Int?
+  dailyResetsAt         DateTime?               @db.Timestamptz(3)
+  monthlyUsed           Int?
+  monthlyLimit          Int?
+  monthlyResetsAt       DateTime?               @db.Timestamptz(3)
+  /// When the month's count was last recorded, or one message last claimed the right to ask while its reset is unknown (one an hour).
+  monthlyCheckedAt      DateTime?               @db.Timestamptz(3)
+  /// The limits Resend's usage read gave; in force while that read is under 24 hours old.
+  dailyReadLimit        Int?
+  monthlyReadLimit      Int?
+  /// The limits an admin set on System health; in force when no current read gives them.
+  dailyPlanLimit        Int?
+  monthlyPlanLimit      Int?
+  /// Whether the limits in force are the read's (else the admin's).
+  limitsFromRead        Boolean                 @default(false)
+  /// When an admin last set the plan limits, and the audit row that names who.
+  planLimitSetAt        DateTime?               @db.Timestamptz(3)
+  planLimitOpsActionId  String?                 @db.Uuid
+  /// The last successful usage read.
+  usageReadAt           DateTime?               @db.Timestamptz(3)
+  /// The window (its reset instant) whose first reserve line was already announced.
+  dailyLineAlertedFor   DateTime?               @db.Timestamptz(3)
+  monthlyLineAlertedFor DateTime?               @db.Timestamptz(3)
+  /// Set by the write that crossed a window's first reserve line.
+  reserveAlertedAt      DateTime?               @db.Timestamptz(3)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime                @updatedAt @db.Timestamptz(3)
+}
+
+enum EmailSendingStopReason {
+  DAILY_QUOTA
+  MONTHLY_QUOTA
+  RATE_LIMIT
 }
 
 /// WebAuthn credentials (@better-auth/passkey). Operators only for now: a
