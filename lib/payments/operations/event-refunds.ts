@@ -64,12 +64,12 @@ import {
   type SeatLedger,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
-import { rupees } from "./owed-refund-failure";
 import { purposeRecorded, CLASS_END_UNRECORDED_PREFIX } from "./refund-purpose";
 import {
   LIVE_REFUND_STATUSES,
   recordSeatShareRowsTx,
-  refundsSoFarLine,
+  classEndRowMessage,
+  type ClassEndRow,
   type RowRefund,
 } from "./seat-share-row";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -384,9 +384,9 @@ const newlyOwed = (plans: ReadonlyMap<string, EventSeatPlan>) =>
 
 /**
  * The cancel preview's answer, from the same plan the cancel stamps, read-only:
- * the cash it would pay back, how many seats are refunded or queued for a
- * credit return, and how many a person decides because a refund on their
- * payment records no purpose.
+ * the cash it would pay back, how many seats are refunded, and how many a
+ * person decides: a refund on their payment records no purpose, or their
+ * credits go back only in part.
  */
 export async function quoteWholeEventRefunds(
   kind: "class" | "webinar",
@@ -436,7 +436,7 @@ export async function quoteWholeEventRefunds(
   let parkedSeats = 0;
   for (const plan of plans.values()) {
     if (plan.kind === "settled") continue;
-    if (plan.kind === "parked") parkedSeats += 1;
+    if (plan.kind === "parked" || plan.kind === "escalate") parkedSeats += 1;
     else seats += 1;
   }
   return { owedPaise: plannedCashPaise(plans), seats, parkedSeats, currency };
@@ -968,6 +968,7 @@ async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
 type ReleasedSeatFacts = {
   /** Every refund of the payment, oldest first. */
   refunds: {
+    id: string;
     dedupeKey: string | null;
     amountPaise: number;
     status: string;
@@ -1010,6 +1011,7 @@ async function loadReleasedSeatFacts(
     where: { paymentId: { in: ids } },
     orderBy: { createdAt: "asc" },
     select: {
+      id: true,
       paymentId: true,
       dedupeKey: true,
       amountPaise: true,
@@ -1130,7 +1132,8 @@ function sizeReleasedSeatFrom(
   // A refund on the payment that does not say what it paid for leaves the share to a person: nothing is stamped or held.
   const refunds: RowRefund[] = own.refunds
     .filter((r) => LIVE_REFUND_STATUSES.has(r.status))
-    .map(({ dedupeKey, amountPaise, metadata, status }) => ({
+    .map(({ id, dedupeKey, amountPaise, metadata, status }) => ({
+      id,
       dedupeKey,
       amountPaise,
       metadata,
@@ -1241,6 +1244,7 @@ async function classEndSharesTx(
     where: { paymentId: { in: ids } },
     orderBy: { createdAt: "asc" },
     select: {
+      id: true,
       paymentId: true,
       dedupeKey: true,
       amountPaise: true,
@@ -1308,19 +1312,20 @@ async function classEndSharesTx(
   for (const { payment, owedPaise, ledger, live, balancePaise } of unrecorded) {
     const correlationId = correlationIdOf(payment.id);
     if (seen.some((e) => e.correlationId === correlationId)) continue;
-    const { heldCount, unplaced } = ledger;
+    const row: ClassEndRow = {
+      paymentId: payment.id,
+      classId,
+      sessionsSold: ledger.heldCount,
+      sessionsUnplaced: ledger.unplaced,
+      unplacedPaise: owedPaise,
+      balancePaise,
+      refundIds: live.map((r) => r.id),
+    };
     events.push({
       category: "PAYMENT",
       severity: "WARN",
-      message: `Payment ${payment.id}: class ${classId} ended and nothing was refunded for the sessions it never scheduled, because a refund on this payment does not record what it paid for. Sessions sold: ${heldCount}; scheduled: ${heldCount - unplaced}. Owed for the ${unplaced} never scheduled: ${rupees(owedPaise)}. ${refundsSoFarLine(live)} Refundable balance: ${rupees(balancePaise)}. Work out what is still owed and refund it by hand.`,
-      context: {
-        paymentId: payment.id,
-        classId,
-        sessionsSold: heldCount,
-        sessionsUnplaced: unplaced,
-        unplacedPaise: owedPaise,
-        balancePaise,
-      },
+      message: classEndRowMessage(row, { refunds: live, balancePaise }),
+      context: row,
       correlationId,
     });
   }

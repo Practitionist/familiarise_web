@@ -204,6 +204,8 @@ export type RefundInput = {
   replayOnly?: boolean;
   /** The refund may end the payment's booking seat: its seat intent is stored, and its settle decides. */
   bookingSeat?: boolean;
+  /** The caller's own limit, asked inside the Serializable transaction that writes the refund; a throw writes and sends nothing. */
+  assertInTx?: (tx: Tx) => Promise<void>;
 } & OwedMarkerInput;
 
 export type RefundResult = {
@@ -617,6 +619,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         async (tx) => {
           settledOwed = null;
           paysTopUps = null;
+          await input.assertInTx?.(tx);
           // Re-derive `refundable` inside the Serializable tx — defends
           // against two refunds racing through the outer read. Must mirror the
           // outer computation EXACTLY (refunds + lost chargebacks): the outer

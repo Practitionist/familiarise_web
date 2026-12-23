@@ -175,8 +175,10 @@ function RefundQuote({
           quote.data.estimatedRefundPaise,
           quote.data.currency,
         )}
-      </span>{" "}
-      ({quote.data.refundPct}%).{outageRefundLine(quote.data)}
+      </span>
+      {/* A class refunds each seat its own undelivered part, so no one percentage is true of it. */}
+      {wholeEvent ? "." : ` (${quote.data.refundPct}%).`}
+      {outageRefundLine(quote.data)}
     </p>
   );
 }
