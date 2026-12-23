@@ -124,6 +124,12 @@ const mintedTopUp = (gatewayOrderId: string, key: string) =>
         : null,
   );
 
+/** The signed event's own time, which every rail that dates the money is handed. */
+const CAPTURE_TIME = {
+  kind: "signed_event" as const,
+  at: new Date("2026-03-31T18:20:00.000Z"),
+};
+
 /** A capture as a door hands it over; the notes default to what an empty payment entity carries. */
 const capture = (notes: Record<string, string> = {}) =>
   routeCapturedPayment({
@@ -132,6 +138,7 @@ const capture = (notes: Record<string, string> = {}) =>
     amountPaise: 50_000,
     currency: "INR",
     gatewayPaymentId: PAY,
+    captureTime: CAPTURE_TIME,
   });
 
 beforeEach(() => {
@@ -173,6 +180,7 @@ describe("a capture whose payment carries no notes", () => {
       PAY,
       50_000,
       ORDER,
+      CAPTURE_TIME,
     );
     expect(handlePaymentSuccess).not.toHaveBeenCalled();
   });
@@ -199,6 +207,7 @@ describe("a capture whose payment carries no notes", () => {
       PAY,
       50_000,
       ORDER,
+      CAPTURE_TIME,
     );
   });
 
@@ -209,6 +218,7 @@ describe("a capture whose payment carries no notes", () => {
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
       currency: "INR",
+      captureTime: CAPTURE_TIME,
     });
   });
 });
@@ -472,6 +482,7 @@ describe("an order no row names", () => {
 
     expect(handlePaymentSuccess).toHaveBeenCalledWith(ORDER, {}, 50_000, PAY, {
       currency: "INR",
+      captureTime: CAPTURE_TIME,
     });
   });
 });
@@ -497,7 +508,7 @@ describe("a capture whose notes name a recording purchase", () => {
       notes,
       50_000,
       PAY,
-      { currency: "INR" },
+      { currency: "INR", captureTime: CAPTURE_TIME },
     );
     expect(handlePaymentSuccess).toHaveBeenNthCalledWith(
       2,
@@ -505,7 +516,7 @@ describe("a capture whose notes name a recording purchase", () => {
       { type: "not_a_rail" },
       50_000,
       PAY,
-      { currency: "INR" },
+      { currency: "INR", captureTime: CAPTURE_TIME },
     );
     expect(handleDigitalProductPurchaseSuccess).not.toHaveBeenCalled();
     expect(handleOrgPaymentSuccess).not.toHaveBeenCalled();
@@ -523,7 +534,7 @@ describe("a capture whose notes name a recording purchase", () => {
       notes,
       50_000,
       PAY,
-      { currency: "INR" },
+      { currency: "INR", captureTime: CAPTURE_TIME },
     );
     expect(reportSentryMessage).not.toHaveBeenCalled();
   });

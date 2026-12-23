@@ -37,7 +37,6 @@ import {
 import {
   EmailSendingStoppedError,
   confirmDispatch,
-  endSendingStop,
   passCredentialGate,
   passSendingGate,
   releaseTrial,
@@ -627,6 +626,8 @@ interface SendTarget {
   budgetMs: number;
   /** Set when this attempt holds the trial send; its success ends the stop. */
   trial: { until: Date | null };
+  /** Set when the gate let this send past a line to learn whether the month has turned. */
+  probe: boolean;
   /** The row's anchor as this send holds it, and whether this send set it. */
   anchor: { at: Date | null; set: boolean };
   /** A refusal recorded before the retry started a stop staff must hear of. */
@@ -685,7 +686,11 @@ async function beforeCall(target: SendTarget): Promise<BeforeCall> {
           });
           return count === 1;
         },
-        { tier: tierOf(target.payload, target.emailType), count: 1 },
+        {
+          tier: tierOf(target.payload, target.emailType),
+          count: 1,
+          probe: target.probe,
+        },
       );
     } catch (error) {
       return { go: false, failed: error };
@@ -710,6 +715,7 @@ async function beforeCall(target: SendTarget): Promise<BeforeCall> {
     }
     if (!gate.open) return { go: false, closed: gate };
     target.trial.until = gate.trialUntil;
+    target.probe = gate.probe === true;
   }
   return { go: false, failed: new Error("the sending gate kept changing") };
 }
@@ -1038,7 +1044,9 @@ async function openGate(
   staged: StagedEmail | null,
   payload: RenderedEmail,
   emailType: string,
-): Promise<{ trialUntil: Date | null } | { result: DeliverResult }> {
+): Promise<
+  { trialUntil: Date | null; probe: boolean } | { result: DeliverResult }
+> {
   let gate: SendingGate;
   try {
     gate = await gateFor(emailType, tierOf(payload, emailType));
@@ -1053,7 +1061,9 @@ async function openGate(
       ),
     };
   }
-  if (gate.open) return { trialUntil: gate.trialUntil };
+  if (gate.open) {
+    return { trialUntil: gate.trialUntil, probe: gate.probe === true };
+  }
   return { result: await holdFor(staged, payload, emailType, gate) };
 }
 
@@ -1126,6 +1136,7 @@ export async function attempt(
     idempotencyKey,
     budgetMs: opts.budgetMs,
     trial: { until: gate.trialUntil },
+    probe: gate.probe,
     anchor: { at: null, set: false },
     stopAlert: false,
   };
@@ -1153,10 +1164,14 @@ export async function attempt(
     }
     return holdFor(staged, payload, emailType, ready.closed);
   }
-  const trial = target.trial;
   const { outcome, refused: refusedRetry } = await sendWithRetry(target);
   // Every answer may carry the quota counts; an accepted message counts without them.
-  await noteSendQuota(prisma, outcome.headers, outcome.ok ? 1 : 0, opts.report);
+  await noteSendQuota(
+    prisma,
+    outcome.headers,
+    { accepted: outcome.ok ? 1 : 0, trialUntil: target.trial.until },
+    opts.report,
+  );
   if (refusedRetry) return refusedRetry;
   if (!outcome.ok) {
     const stopAlert =
@@ -1180,7 +1195,6 @@ export async function attempt(
     };
   }
   const { data } = outcome;
-  if (trial.until) await endSendingStop(prisma, trial.until);
   const resendId = data.data?.id ?? null;
   console.log(`[email] ${emailType} sent id=${resendId ?? "unknown"}`);
   if (staged) {

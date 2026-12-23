@@ -24,6 +24,23 @@ jest.mock("../../lib/storage/r2-client", () => ({
   R2_CREATE_ONLY_HEADER: { "If-None-Match": "*" },
   createR2MultipartUpload: jest.fn(async () => "up_1"),
   abortR2MultipartUpload: jest.fn(async () => ({ success: true })),
+  listR2Keys: (o: { prefix: string }) => listKeys(o),
+  deleteR2Object: (o: { key: string }) => deleteObject(o),
+  R2NoSuchBucketError: class extends Error {},
+}));
+/** The objects the bucket holds. */
+const stored = new Set<string>();
+const listKeys = jest.fn(async ({ prefix }: { prefix: string }) => ({
+  keys: [...stored].filter((key) => key.startsWith(prefix)),
+}));
+const deleteObject = jest.fn(async ({ key }: { key: string }) => {
+  stored.delete(key);
+  return { success: true };
+});
+const report = jest.fn();
+jest.mock("../../lib/observability/report", () => ({
+  reportSentryError: (...a: unknown[]) => report(...a),
+  reportSentryMessage: (...a: unknown[]) => report(...a),
 }));
 
 const product = {
@@ -217,4 +234,61 @@ it("deletes only a product with no purchase rows, and never consults the gateway
   const unsold = await deleteProduct(json({}), params);
   expect(unsold.status).toBe(200);
   expect(productDelete).toHaveBeenCalledWith({ where: { id: "dp_1" } });
+});
+
+it("removes an unsold product's files once it is deleted, and leaves a failed removal to the sweep", async () => {
+  const seed = () => {
+    stored.clear();
+    stored.add("products/dp_1/lin_1/as_1.pdf").add("products/dp_2/l/a.pdf");
+  };
+  seed();
+  purchases.push({
+    status: "PENDING",
+    gatewayOrderId: "order_p",
+    paymentId: null,
+  });
+  expect((await deleteProduct(json({}), params)).status).toBe(409);
+  expect(deleteObject).not.toHaveBeenCalled();
+
+  purchases.length = 0;
+  expect((await deleteProduct(json({}), params)).status).toBe(200);
+  expect([...stored]).toEqual(["products/dp_2/l/a.pdf"]);
+  // The rows go first, so a failed removal can only leave a file, never a row without one.
+  expect(productDelete.mock.invocationCallOrder[0]).toBeLessThan(
+    deleteObject.mock.invocationCallOrder[0],
+  );
+
+  seed();
+  deleteObject.mockResolvedValueOnce({ success: false });
+  expect((await deleteProduct(json({}), params)).status).toBe(200);
+  expect(report).toHaveBeenCalledTimes(1);
+});
+
+it("answers the delete once the cleanup deadline passes, though an R2 delete never settles", async () => {
+  stored.clear();
+  stored.add("products/dp_1/lin_1/as_1.pdf");
+  const deadline = new AbortController();
+  const timeout = jest
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValue(deadline.signal);
+  let started = () => {};
+  const deleting = new Promise<void>((resolve) => (started = resolve));
+  deleteObject.mockImplementationOnce(
+    ({ signal }: { key: string; signal?: AbortSignal }) =>
+      new Promise<{ success: boolean }>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason));
+        started();
+      }),
+  );
+
+  const response = deleteProduct(json({}), params);
+  await deleting;
+  deadline.abort(new Error("cleanup deadline"));
+
+  expect((await response).status).toBe(200);
+  expect(report).toHaveBeenCalledWith(
+    deadline.signal.reason,
+    expect.objectContaining({ op: "digital-product-delete" }),
+  );
+  timeout.mockRestore();
 });

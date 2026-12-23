@@ -18,8 +18,8 @@ import {
   withVersionConflictRetry,
 } from "@/lib/documents/document-review";
 import {
-  notifyDocumentAdded,
-  notifyDocumentReviewOutcome,
+  stageDocumentAdded,
+  stageDocumentReviewOutcome,
 } from "@/lib/documents/document-notify";
 import {
   DOCUMENT_WRITE_REFUSALS,
@@ -32,6 +32,10 @@ import {
   requirePartyGrant,
   requireWritableParty,
 } from "@/lib/documents/upload-pipeline";
+import {
+  flushNotificationsAfter,
+  type StagedNotificationBundle,
+} from "@/lib/novu/stage-then-attempt";
 import { settlePublishedWrite } from "@/lib/storage/upload-staging";
 
 type RouteContext = {
@@ -141,11 +145,11 @@ export async function POST(request: Request, { params }: RouteContext) {
               if (replyRoot !== targetRoot)
                 throw new FileRouteError("NOT_FOUND");
               return {
-                party: null,
+                written: false,
                 doc: target,
-                statusChanged: false,
                 nextStatus: target.reviewStatus,
                 reply: replayedReply,
+                notice: null,
               };
             }
 
@@ -194,11 +198,11 @@ export async function POST(request: Request, { params }: RouteContext) {
                   (body.reviewNotes || null) === closed.reviewNotes)
               ) {
                 return {
-                  party: null,
+                  written: false,
                   doc: closed,
-                  statusChanged: false,
                   nextStatus: closed.reviewStatus,
                   reply: null,
+                  notice: null,
                 };
               }
             }
@@ -312,7 +316,19 @@ export async function POST(request: Request, { params }: RouteContext) {
                 },
               });
             }
-            return { party, doc, statusChanged, nextStatus, reply };
+            let notice: StagedNotificationBundle | null = null;
+            if (statusChanged) {
+              notice = await stageDocumentReviewOutcome(
+                tx,
+                party,
+                doc,
+                nextStatus,
+                body.reviewNotes ?? null,
+              );
+            } else if (reply) {
+              notice = await stageDocumentAdded(tx, party, reply);
+            }
+            return { written: true, doc, nextStatus, reply, notice };
           }),
         );
       // A replay answered without a publish leaves storage untouched.
@@ -321,7 +337,7 @@ export async function POST(request: Request, { params }: RouteContext) {
             stored.copy,
             DOCUMENT_WRITE_REFUSALS,
             write,
-            (o) => (o.party && o.reply ? "written" : "replayed"),
+            (o) => (o.written && o.reply ? "written" : "replayed"),
           )
         : await write();
     } catch (error) {
@@ -331,19 +347,8 @@ export async function POST(request: Request, { params }: RouteContext) {
       throw error;
     }
 
-    const { party, doc, statusChanged, nextStatus, reply } = outcome;
-    if (party) {
-      if (statusChanged) {
-        await notifyDocumentReviewOutcome(
-          party,
-          doc,
-          nextStatus,
-          body.reviewNotes ?? null,
-        );
-      } else if (reply) {
-        await notifyDocumentAdded(party, reply);
-      }
-    }
+    const { doc, nextStatus, reply, notice } = outcome;
+    if (notice) await flushNotificationsAfter(notice, "document-review notice");
 
     return NextResponse.json(
       {

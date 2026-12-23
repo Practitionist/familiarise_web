@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { KeyValueList, Section } from "@/components/dashboard/Section";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { REFUND_PURPOSE_COPY } from "@/lib/booking/refund-purpose-choice";
 import { paymentLegLabel } from "@/lib/labels/money-labels";
 import {
   earningStatusBadge,
@@ -115,6 +116,9 @@ function RefundLine({
           className="text-xs text-muted-foreground"
         />
       </p>
+      {refund.purpose && (
+        <p className="text-xs">{REFUND_PURPOSE_COPY[refund.purpose].label}</p>
+      )}
       {refund.reason && (
         <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {refund.reason}

@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
+import { equalsIgnoringCase } from "@/lib/db/like-literal";
 import { batchMessagesSchema } from "@/lib/email/batch-payload";
 import { REDACTED_ERASED_BODY } from "@/lib/email/classify";
 import { RECIPIENT_ERASED_REFUSAL } from "@/lib/email/delivery-policy";
@@ -65,7 +66,7 @@ export async function scrubMailFootprintTx(
   input: { userId: string; email: string },
 ): Promise<MailFootprintScrub> {
   const email = normaliseEmail(input.email);
-  const sameAddress = { equals: email, mode: "insensitive" as const };
+  const sameAddress = equalsIgnoringCase(email);
   const theirs = {
     OR: [{ deliveryUserId: input.userId }, { recipient: sameAddress }],
   };
@@ -114,13 +115,18 @@ export async function scrubMailFootprintTx(
     },
   });
   // Newsletter and contact-form mail is anchored on the address itself, and its
-  // body is about the person, so it is redacted too.
+  // body is about the person, so it is redacted too; a queued one has nothing left to send.
+  const anchored = {
+    OR: ["newsletter", "contact"].map((kind) => ({
+      entityRef: equalsIgnoringCase(`${kind}:${email}`),
+    })),
+  };
+  const contact = await tx.emailOutbox.updateMany({
+    where: { status: UNSETTLED, ...anchored },
+    data: { status: "DEAD_LETTER", lastError: RECIPIENT_ERASED_REFUSAL },
+  });
   const entityRefs = await tx.emailOutbox.updateMany({
-    where: {
-      OR: ["newsletter", "contact"].map((kind) => ({
-        entityRef: { equals: `${kind}:${email}`, mode: "insensitive" as const },
-      })),
-    },
+    where: anchored,
     data: {
       entityRef: marker,
       subject: REDACTED_ERASED_BODY,
@@ -129,9 +135,9 @@ export async function scrubMailFootprintTx(
       headers: Prisma.DbNull,
     },
   });
-  // A contact form replies to the visitor; null, not the marker, keeps a replay sendable.
+  // A contact form replies to the visitor.
   const replyTos = await tx.emailOutbox.updateMany({
-    where: { replyTo: { equals: email, mode: "insensitive" } },
+    where: { replyTo: sameAddress },
     data: { replyTo: null },
   });
   const deliveryEvents = await scrubDeliveryEventsTx(tx, {
@@ -143,7 +149,7 @@ export async function scrubMailFootprintTx(
   return {
     newsletterDeleted: newsletter.count,
     newsletterConsentWithdrawn: consentWithdrawn,
-    emailsDeadLettered: emails.count,
+    emailsDeadLettered: emails.count + contact.count,
     recipientsReplaced: recipients.count,
     entityRefsReplaced: entityRefs.count,
     replyTosCleared: replyTos.count,

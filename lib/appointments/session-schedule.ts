@@ -147,16 +147,3 @@ export function lengthLabel(minutes: number): string {
   const m = minutes % 60;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
-
-/**
- * "9:00 – 10:30 AM", or "11:30 AM – 12:30 PM" when the range crosses noon, so
- * a start is never read in the wrong half of the day.
- */
-export function timeRangeLabel(
-  format: (date: Date, pattern: string) => string,
-  start: Date,
-  end: Date,
-): string {
-  const sameHalf = format(start, "a") === format(end, "a");
-  return `${format(start, sameHalf ? "h:mm" : "h:mm a")} – ${format(end, "h:mm a")}`;
-}

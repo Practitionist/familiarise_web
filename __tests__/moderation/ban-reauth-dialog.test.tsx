@@ -105,13 +105,19 @@ async function sendBan() {
   fireEvent.click(ban.getByRole("radio", { name: /^Ban/ }));
   type(ban.getByLabelText(/to confirm/), "CANCEL");
   fireEvent.click(ban.getByRole("button", { name: "Ban account" }));
-  return screen.findByRole("dialog", { name: "Confirm it's you" });
+  const signIn = await screen.findByRole("dialog", {
+    name: "Confirm it's you",
+  });
+  // On screen is not yet on top: until Radix has re-rendered it as the top layer and run
+  // its effects, Escape still goes to the ban dialog underneath. Typing runs the effects.
+  await waitFor(() => expect(signIn).toHaveStyle({ pointerEvents: "auto" }));
+  type(within(signIn).getByLabelText("Password"), "a password");
+  return signIn;
 }
 
 it("signing in on top of the ban dialog sends the same ban again and closes both", async () => {
   const signIn = within(await sendBan());
 
-  type(signIn.getByLabelText("Password"), "a password");
   type(signIn.getByLabelText("Authenticator code"), "123456");
   fireEvent.click(signIn.getByRole("button", { name: "Continue" }));
 

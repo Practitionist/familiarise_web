@@ -287,6 +287,7 @@ export function useSubscriptionCheckout(
       isRenewal ||
       feasibility?.notice ||
       feasibility?.fullyBooked ||
+      feasibility?.alreadyHeld ||
       firstWeekBlocked ? (
         <div className="space-y-2">
           {effectiveSearchParams?.renewsSubscriptionId && (
@@ -302,12 +303,12 @@ export function useSubscriptionCheckout(
             >
               {PLAN_CLIENTS_FULL_MESSAGE}
             </div>
-          ) : firstWeekBlocked ? (
+          ) : feasibility?.alreadyHeld || firstWeekBlocked ? (
             <div
               role="alert"
               className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-foreground"
             >
-              {NOT_PLACEABLE_MESSAGE}
+              {feasibility?.alreadyHeld ?? NOT_PLACEABLE_MESSAGE}
             </div>
           ) : (
             feasibility?.notice && (

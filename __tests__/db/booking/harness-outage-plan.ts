@@ -9,7 +9,10 @@ const DAY_MS = 24 * HOUR_MS;
 export const SHARE = 150_000;
 
 /** The plan's payment as its learner's organisation's wallet makes it. */
-export async function payFromWallet(plan: LivePlan) {
+export async function payFromWallet(
+  plan: Pick<LivePlan, "paymentId">,
+  pricePaise = 600_000,
+) {
   const org = await prisma.organization.create({
     data: { name: "Acme", slug: `db-tier-${randomUUID()}`, status: "ACTIVE" },
   });
@@ -30,7 +33,7 @@ export async function payFromWallet(plan: LivePlan) {
       billingAccountId: account.id,
       legs: {
         deleteMany: {},
-        create: [{ source: "WALLET", amountPaise: BigInt(600_000) }],
+        create: [{ source: "WALLET", amountPaise: BigInt(pricePaise) }],
       },
     },
   });

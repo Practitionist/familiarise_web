@@ -38,6 +38,8 @@ const globalAppointmentFindFirst = jest.fn(
 let txCommitted = false;
 
 const txStub = {
+  // The payment lock a plan's close takes before it reads the refunds.
+  $queryRaw: jest.fn(async () => []),
   consultation: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
@@ -55,7 +57,9 @@ const txStub = {
     findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
   },
   appointmentParticipant: {
+    findMany: jest.fn().mockResolvedValue([]),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    updateManyAndReturn: jest.fn().mockResolvedValue([]),
   },
   // The refund the cancel owes is stamped on the payment in the same commit.
   payment: {
@@ -138,6 +142,15 @@ jest.mock("../../lib/prisma", () => ({
       ),
     },
     dispute: { findFirst: jest.fn().mockResolvedValue(null) },
+    // A group event's seat holders and its plan's accepted collaborators.
+    appointmentParticipant: {
+      findMany: jest.fn(async () => [{ userId: "attendee-1" }]),
+    },
+    collaborator: {
+      findMany: jest.fn(async () => [
+        { expertProfile: { userId: "collaborator-1" } },
+      ]),
+    },
     consultation: {
       findUnique: (...a: unknown[]) => mockConsultationFindUnique(...a),
     },
@@ -195,6 +208,7 @@ jest.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),
+    recordSystemEvent: jest.fn(async () => undefined),
   };
 });
 
@@ -272,6 +286,24 @@ function subscriptionAppointment() {
         expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
+    },
+  };
+}
+
+function webinarAppointment() {
+  return {
+    ...consultationAppointment(),
+    appointmentType: "WEBINAR",
+    consultationId: null,
+    consultation: null,
+    webinar: {
+      id: "web-1",
+      webinarPlan: {
+        id: "plan-1",
+        title: "Talk",
+        expertProfileId: CONSULTANT_PROFILE,
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+      },
     },
   };
 }
@@ -1402,5 +1434,38 @@ describe("a cancel leaves an audit trail", () => {
     expect(res.status).toBe(409);
     expect(body.code).toBe("NOT_CANCELLABLE");
     expect(txStub.bookingStatusHistory.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("a cancelled webinar's bell", () => {
+  it("opens the list for attendees and the booking for the host side", async () => {
+    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockAppointmentFindUnique.mockResolvedValue(webinarAppointment());
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({ liveSlotHours: [48], noPayment: true }),
+    );
+
+    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+
+    expect(res.status).toBe(200);
+    const bells = (notifyAppointmentCancelled as jest.Mock).mock.calls.map(
+      ([recipients, payload]) => ({
+        recipients,
+        appointmentId: payload.appointmentId,
+        dashboardUrl: payload.dashboardUrl,
+      }),
+    );
+    expect(bells).toEqual([
+      {
+        recipients: [CONSULTANT_USER, "collaborator-1"],
+        appointmentId: APPT,
+        dashboardUrl: expect.stringContaining(`/appointments/${APPT}`),
+      },
+      {
+        recipients: ["attendee-1"],
+        appointmentId: undefined,
+        dashboardUrl: expect.stringMatching(/\/appointments$/),
+      },
+    ]);
   });
 });

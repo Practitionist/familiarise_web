@@ -58,7 +58,7 @@ export function isCaptureDeferred(
 async function storedCaptureTime(
   tx: Tx,
   ids: {
-    orderId: string;
+    orderId: string | null;
     gatewayPaymentId?: string | null;
     /** No gateway event for the payment can be stored before its own row was. */
     receivedSince: Date;
@@ -72,7 +72,7 @@ async function storedCaptureTime(
           `order.paid:${ids.gatewayPaymentId}:`,
         ]
       : []),
-    `order.paid:${ids.orderId}:`,
+    ...(ids.orderId ? [`order.paid:${ids.orderId}:`] : []),
   ];
   const rows = await tx.webhookEvent.findMany({
     where: {
@@ -90,6 +90,30 @@ async function storedCaptureTime(
   return times.length > 0
     ? new Date(Math.min(...times.map((at) => at.getTime())))
     : undefined;
+}
+
+/**
+ * The instant a capture is dated by: its signed event's time, else that of a signed event stored in the inbox,
+ * else the payment's start, the nearest gateway time a fetched payment carries. Undefined when none is known.
+ */
+export async function captureInstant(
+  tx: Tx,
+  args: {
+    evidence: CaptureTimeEvidence;
+    orderId: string | null;
+    gatewayPaymentId: string;
+    /** When the payable was created: bounds the inbox read when the payment's start is not known. */
+    payableSince: Date;
+  },
+): Promise<Date | undefined> {
+  const { evidence, orderId, gatewayPaymentId, payableSince } = args;
+  if (evidence.kind === "signed_event") return evidence.at;
+  const signedAt = await storedCaptureTime(tx, {
+    orderId,
+    gatewayPaymentId,
+    receivedSince: evidence.at ?? payableSince,
+  });
+  return signedAt ?? evidence.at;
 }
 
 /** How one confirmation reads the capture: inside the seat's hold or not, and when to judge a sale closing at `closesAt`. */

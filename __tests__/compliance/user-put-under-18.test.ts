@@ -112,3 +112,25 @@ it("refuses a phone that is not one", async () => {
   });
   expect(mockUserUpdate).not.toHaveBeenCalled();
 });
+
+it.each(["Mars/Base", "+05:30", 330, "A".repeat(65)])(
+  "refuses %p as a time zone and writes nothing",
+  async (currentTimezone) => {
+    const bad = await put({ name: "Asha", currentTimezone });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toMatchObject({
+      code: "VALIDATION",
+      field: "currentTimezone",
+    });
+    expect(mockUserUpdate).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ["Asia/Kathmandu", "Asia/Kathmandu"],
+  // The form sends "" while no zone is chosen: the stored one stays.
+  ["", undefined],
+])("takes the time zone %p", async (currentTimezone, stored) => {
+  expect((await put({ currentTimezone })).status).toBe(200);
+  expect(mockUserUpdate.mock.calls[0][0].data.timezone).toBe(stored);
+});

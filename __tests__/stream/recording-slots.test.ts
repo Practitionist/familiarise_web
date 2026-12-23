@@ -35,6 +35,7 @@ import type { RecordingStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { listRecordingsScoped } from "@/lib/api/scope/list-recordings";
 import { renderedGroups } from "@/lib/data/recording-library";
+import { slotStateText } from "@/lib/stream/recording-copy";
 import type { RecordingRetentionLabel } from "@/lib/stream/recording-retention";
 import { recordingRetentionLabels } from "@/lib/stream/recording-retention";
 import {
@@ -49,6 +50,7 @@ import {
   type RecordingBookingView,
   type SessionRow,
 } from "@/lib/stream/recording-slots";
+import { holdsRecordingSeat } from "../../lib/stream/recording-seat";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-10-12T12:00:00Z");
@@ -114,7 +116,9 @@ function session(
     completionStatus: endedDaysAgo > 0 ? "COMPLETED" : "SCHEDULED",
     voidedAt: voided ? endsAt : null,
     meeting: {
+      recordingStartedAt: null,
       endedAt: null,
+      extendedSeconds: 0,
       recordingConsents: [],
       recordings: recordings.map((r) => ({
         id: r.id,
@@ -301,6 +305,7 @@ describe("the batched loader and library pages", () => {
   it("reads a page of bookings in a fixed number of queries", async () => {
     const bookings = ["b1", "b2", "b3"].map((id) => ({
       ...classBooking(id),
+      _count: { participants: 1 },
       participants: [
         {
           status: "CONFIRMED",
@@ -333,6 +338,7 @@ describe("the batched loader and library pages", () => {
     // The first attempt's rows predate session 1; the hold that was paid began after it.
     const rebought = {
       ...classBooking("b4"),
+      _count: { participants: 1 },
       participants: [
         {
           status: "CONFIRMED",
@@ -387,6 +393,7 @@ describe("the batched loader and library pages", () => {
       .calls[1][0];
     expect(select).toHaveProperty("payments");
     expect(select).not.toHaveProperty("participants");
+    expect(select).not.toHaveProperty("_count");
     expect(loaded.size).toBe(0);
   });
 
@@ -416,6 +423,7 @@ describe("playback follows the list", () => {
       occurrences: SessionRow[],
     ) => ({
       ...classBooking(id),
+      _count: { participants: 1 },
       participants: [
         { status: "CONFIRMED", createdAt: ago(seatDaysAgo), payment: null },
       ],
@@ -466,6 +474,110 @@ describe("playback follows the list", () => {
       allowed: false,
       code: "LATE_JOIN_HIDDEN",
     });
+  });
+});
+
+describe("a session recorded by a room whose file has not arrived", () => {
+  const MINUTE = 60_000;
+  const endedAt = ago(1);
+  type Meeting = NonNullable<SessionRow["meeting"]>;
+  const started = (over: Partial<Meeting> = {}): SessionRow => {
+    const base = session(1, 1);
+    return {
+      ...base,
+      meeting: { ...base.meeting!, recordingStartedAt: ago(1.1), ...over },
+    };
+  };
+  const read = (
+    row: SessionRow,
+    minutesAfterEnd: number,
+    booking = classBooking("b2"),
+    identity: Parameters<typeof recordingViewerOf>[1] = LEARNER,
+  ) => {
+    const viewer = recordingViewerOf(booking, identity, true)!;
+    const now = new Date(endedAt.getTime() + minutesAfterEnd * MINUTE);
+    const [slot] = buildRecordingView(
+      viewer,
+      { sessions: [row], floor: null, sources: new Map(), labels: new Map() },
+      now,
+    ).slots;
+    return {
+      state: slot!.state,
+      text: slotStateText(slot!, (iso) => iso),
+      catchUp: catchUpOrdinals(viewer, [row], null, now),
+    };
+  };
+  const failedRow = session(1, 1, [{ id: "f", status: "FAILED" }]).meeting!
+    .recordings;
+  const HOST = { expertProfileId: "host", learnerProfileId: null };
+
+  it.each([
+    ["the learner", LEARNER],
+    ["the host", HOST],
+  ])(
+    "reads Being prepared for %s until two hours after the end",
+    (_who, me) => {
+      const b2 = classBooking("b2");
+      expect(read(started(), 10, b2, me)).toMatchObject({
+        state: "preparing",
+        text: "Being prepared",
+        catchUp: [],
+      });
+      expect(read(started(), 119, b2, me).state).toBe("preparing");
+      expect(read(started(), 120, b2, me).state).toBe("not_recorded");
+    },
+  );
+
+  it("counts from the room's end when it ran over", () => {
+    const over = { endedAt: new Date(endedAt.getTime() + 30 * MINUTE) };
+    expect(read(started(over), 140).state).toBe("preparing");
+    expect(read(started(over), 150).state).toBe("not_recorded");
+  });
+
+  it("does not call an extended room ended, and counts from its extended end", () => {
+    // Booked for the hour, extended by 15 minutes, and no end event yet.
+    const running = (over: Partial<Meeting> = {}): SessionRow => ({
+      ...started({ extendedSeconds: 15 * 60, ...over }),
+      completionStatus: "SCHEDULED",
+    });
+    expect(read(running(), 10)).toMatchObject({
+      state: "upcoming",
+      catchUp: [],
+    });
+    expect(read(running({ recordingStartedAt: null }), 10)).toMatchObject({
+      state: "upcoming",
+      catchUp: [],
+    });
+    expect(read(running(), 20).state).toBe("preparing");
+    expect(read(running(), 134).state).toBe("preparing");
+    expect(read(running(), 135).state).toBe("not_recorded");
+    // A room that closed inside its extension is over at once.
+    const closed = { endedAt: new Date(endedAt.getTime() + 5 * MINUTE) };
+    expect(read(running(closed), 10).state).toBe("preparing");
+  });
+
+  it.each<[string, SessionRow, string]>([
+    [
+      "a room that never recorded",
+      started({ recordingStartedAt: null }),
+      "not_recorded",
+    ],
+    ["a failed recording", started({ recordings: failedRow }), "not_recorded"],
+    ["a file that has arrived", session(1, 1, [{ id: "rec" }]), "recorded"],
+  ])("says what is true at once for %s", (_name, row, state) => {
+    expect(read(row, 10).state).toBe(state);
+  });
+
+  it("reads declined on a 1:1 someone declined to have recorded", () => {
+    const declined = started({
+      recordingConsents: [{ id: "c1", userId: "u-l" }],
+    });
+    expect(read(declined, 10, oneToOneBooking()).state).toBe("declined");
+  });
+
+  it("offers a catch-up only once the file is overdue", () => {
+    expect(read(started(), 10).catchUp).toEqual([]);
+    expect(read(started(), 121).catchUp).toEqual([1]);
   });
 });
 
@@ -603,4 +715,24 @@ describe("the recordings list's 1:1 previews", () => {
     await expect(previewShown(50_000)).resolves.toBe(false);
     await expect(previewShown(10_000)).resolves.toBe(true);
   });
+});
+
+it("a learner back in checkout keeps the recordings of the run they part-paid for before", () => {
+  const kept = {
+    id: "first",
+    description: null,
+    amountPaise: 50_000,
+    refunds: [{ amountPaise: 10_000, status: "SUCCEEDED" as const }],
+  };
+  const held = {
+    admitted: false,
+    wasConfirmed: true,
+    status: "HELD" as const,
+    paymentId: "second",
+  };
+  expect(holdsRecordingSeat(held, [kept])).toBe(true);
+  // The payment of the live seat itself is the room's to judge.
+  expect(holdsRecordingSeat({ ...held, paymentId: "first" }, [kept])).toBe(
+    false,
+  );
 });

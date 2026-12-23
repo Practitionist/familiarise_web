@@ -58,6 +58,8 @@ export interface SubscriptionCycle {
   ordinal: number;
   /** Sessions held in that plan week (completed or scheduled there). */
   filled: number;
+  /** Sessions held in the plan week before it. */
+  previousFilled: number;
   /** Sessions the allocator may place now; 0 once the plan has ended. */
   nextBatch: number;
   windowStart: Date;
@@ -590,6 +592,7 @@ export function subscriptionEntitlement(
       count,
       ordinal,
       filled,
+      previousFilled: heldIn(ordinal - 1),
       nextBatch,
       windowStart,
       windowEnd,

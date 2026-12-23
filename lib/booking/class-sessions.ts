@@ -78,6 +78,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import {
   assertCollaboratorsAvailableForWindows,
+  cohostHoursSentence,
   CollaboratorUnavailableError,
   findWindowOutsideCohostHours,
 } from "@/lib/collaborators/availability";
@@ -880,14 +881,9 @@ export async function verifyCohostsFreeForMove(
     windows,
   });
   if (closed) {
-    const when = formatForViewer(
-      closed.window.startsAt,
-      args.viewer ?? UTC_VIEWER,
-      "EEE d MMM, h:mm a",
-    );
     throw new BookingRuleError(
       "COHOST_OUTSIDE_HOURS",
-      `${closed.name}'s published hours don't cover ${when}. Pick another time.`,
+      cohostHoursSentence(closed, args.viewer ?? UTC_VIEWER),
       409,
     );
   }

@@ -78,7 +78,9 @@ import { SUPPORT_EMAIL } from "@/lib/company";
 import { runEmailRetryTick } from "@/jobs/email/retry-failed-emails";
 import {
   sendContactInquiryEmail,
-  sendNewsletterWelcomeEmail,
+  attemptStagedEmail,
+  prepareNewsletterWelcomeEmail,
+  stageNewsletterWelcomeEmail,
 } from "@/lib/email";
 import {
   attempt,
@@ -424,6 +426,14 @@ describe("quota reserves", () => {
         refusedAt: null,
         until: null,
         trialUntil: null,
+        limitReason: null,
+        limitUntil: null,
+        monthlyCheckedAt: null,
+        dailyReadLimit: null,
+        monthlyReadLimit: null,
+        dailyPlanLimit: 100,
+        monthlyPlanLimit: null,
+        usageReadAt: null,
         dailyCrossed: true,
         monthlyCrossed: false,
         stopAlert: false,
@@ -505,7 +515,11 @@ describe("while sending is stopped", () => {
   });
 
   it("claims the one trial send once the deadline has passed, and its success ends the stop", async () => {
-    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    const store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockStop.store = store;
+    mockQueryRaw.mockImplementationOnce((sql, ...values) =>
+      store.$queryRaw(sql, ...values),
+    );
     mockSend.mockResolvedValue({
       data: { id: "re-trial" },
       error: null,
@@ -521,8 +535,8 @@ describe("while sending is stopped", () => {
 
     expect(result.success).toBe(true);
     expect(mockSend).toHaveBeenCalledTimes(1);
-    // The claim, then the end of the stop on the trial's success.
-    expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(2);
+    // The claim; the recording of the accepted send ends the stop.
+    expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(1);
     expect(mockStop.store.current()).toBeNull();
   });
 });
@@ -1243,6 +1257,16 @@ describe("credential send retry", () => {
   });
 });
 
+/** The welcome as a confirmation sends it: rendered, staged, then attempted. */
+async function sendWelcome(email: string) {
+  const message = await prepareNewsletterWelcomeEmail({ email, name: null });
+  if (!message) throw new Error("The welcome did not render");
+  await attemptStagedEmail(
+    await stageNewsletterWelcomeEmail(undefined, email, message),
+    8_000,
+  );
+}
+
 describe("the relay sends the request the inline attempt sent", () => {
   const account = {
     email: "user@example.com",
@@ -1316,10 +1340,7 @@ describe("the relay sends the request the inline attempt sent", () => {
           "APPOINTMENT_REMINDER",
         ),
     ],
-    [
-      "the newsletter welcome",
-      () => sendNewsletterWelcomeEmail({ email: "ravi@example.in" }),
-    ],
+    ["the newsletter welcome", () => sendWelcome("ravi@example.in")],
     [
       "the contact form, replying to the visitor",
       () =>
@@ -1387,7 +1408,7 @@ describe("the relay sends the request the inline attempt sent", () => {
   );
 
   it("sends the newsletter welcome with its one-click headers inline", async () => {
-    await sendNewsletterWelcomeEmail({ email: "ravi@example.in" });
+    await sendWelcome("ravi@example.in");
 
     const headers = listUnsubscribeHeaders(
       buildUnsubscribeUrl("ravi@example.in"),

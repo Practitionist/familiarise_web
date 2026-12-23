@@ -223,6 +223,10 @@ it("asks for the suspension length only after Suspend is chosen, and sends it wi
       /cancels 3 upcoming bookings: 1 they booked and 2 they host.* with an open dispute, is left for a person to decide/,
     ),
   ).toBeInTheDocument();
+  // A seat they booked ends for them alone; only what they host ends for everyone.
+  expect(dialog).toHaveTextContent(
+    "In a class or webinar they booked, only their own seat ends. What they host is cancelled for everyone in it.",
+  );
   expect(
     within(dialog).getByText("Third abusive review this month"),
   ).toBeInTheDocument();
