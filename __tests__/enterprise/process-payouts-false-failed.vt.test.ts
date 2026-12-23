@@ -81,12 +81,12 @@ const ce = (
 
 const unlinkedEarnings = () =>
   ce.updateMany.mock.calls.some(
-    ([arg]: [{ data?: { payoutId?: unknown } }]) =>
+    ([arg]: { data?: { payoutId?: unknown } }[]) =>
       arg?.data?.payoutId === null,
   );
 const markedFailed = () =>
   cp.updateMany.mock.calls.some(
-    ([arg]: [{ data?: { status?: unknown } }]) =>
+    ([arg]: { data?: { status?: unknown } }[]) =>
       arg?.data?.status === "FAILED",
   );
 
@@ -129,7 +129,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
     // quarantined with the gateway id so handle-stuck-payouts reconciles; the
     // status is left PROCESSING because nothing writes it.
     const quarantined = cp.updateMany.mock.calls.filter(
-      ([arg]: [{ data?: { providerPayoutId?: unknown; status?: unknown } }]) =>
+      ([arg]: { data?: { providerPayoutId?: unknown; status?: unknown } }[]) =>
         arg?.data?.providerPayoutId === "pout_x" &&
         arg?.data?.status === undefined,
     );
@@ -184,7 +184,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
     await processApprovedPayouts();
 
     const staged = cp.updateMany.mock.calls
-      .map(([arg]: [{ data: Record<string, unknown> }]) => arg.data)
+      .map(([arg]: { data: Record<string, unknown> }[]) => arg.data)
       .find((data) => "netAmountPaise" in data);
     expect(staged).toMatchObject({ tdsDeductedAt: expect.any(Date) });
   });
@@ -214,7 +214,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
 describe("processApprovedPayouts — Redis degradation (ADR 13)", () => {
   it("throws (fail closed) when Redis is unreachable, rather than silently returning []", async () => {
     const redis = await import("../../lib/redis");
-    redis.checkRedisHealth.mockResolvedValueOnce(false);
+    vi.mocked(redis.checkRedisHealth).mockResolvedValueOnce(false);
 
     await expect(processApprovedPayouts()).rejects.toThrow(/process-payouts/);
 
@@ -225,7 +225,7 @@ describe("processApprovedPayouts — Redis degradation (ADR 13)", () => {
 
   it("throws (fail closed) when Redis is not configured at all", async () => {
     const redis = await import("../../lib/redis");
-    redis.isMockRedis.mockReturnValueOnce(true);
+    vi.mocked(redis.isMockRedis).mockReturnValueOnce(true);
 
     await expect(processApprovedPayouts()).rejects.toThrow(/process-payouts/);
     expect(cp.findMany).not.toHaveBeenCalled();
@@ -233,7 +233,7 @@ describe("processApprovedPayouts — Redis degradation (ADR 13)", () => {
 
   it("still treats a HELD lock as a clean skip, not a failure", async () => {
     const redis = await import("../../lib/redis");
-    redis.acquireLock.mockResolvedValueOnce(null); // another run holds it
+    vi.mocked(redis.acquireLock).mockResolvedValueOnce(null); // another run holds it
 
     const results = await processApprovedPayouts();
 

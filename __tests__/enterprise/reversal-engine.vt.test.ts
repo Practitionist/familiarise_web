@@ -55,7 +55,9 @@ const mockedCascade = applyRefundCascade as MockedFunction<
   typeof applyRefundCascade
 >;
 
-beforeEach(() => mockedCascade.mockClear());
+beforeEach(() => {
+  mockedCascade.mockClear();
+});
 
 describe("applyReversal — BOOKING", () => {
   it("delegates to applyRefundCascade with the payment id", async () => {

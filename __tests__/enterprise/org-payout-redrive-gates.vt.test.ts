@@ -20,16 +20,9 @@ import {
   vi,
   type Mock,
 } from "vitest";
-import {
-  DISPUTE_GATED_PAYMENT_WHERE,
-  MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
-  REFUND_GATED_PAYMENT_WHERE,
-} from "../../lib/payments/payouts/shared-lifecycle";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "../../lib/payments/payouts/payout-requirements";
 import { sanitizePayoutFailure } from "../../lib/dashboard/earnings-state";
 import { AUDIT_ACTIONS } from "../../lib/enterprise/audit-actions";
-import { matchesWhere } from "../fixtures/mem-db.vt";
-import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;

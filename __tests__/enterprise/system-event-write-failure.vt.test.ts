@@ -146,7 +146,9 @@ describe("system event write-failure reporting", () => {
     const failure = new Error("could not serialize access");
     const tx = { systemEvent: { create: vi.fn() } };
     const event = { category: "PAYMENT", message: "parked", db: tx as never };
-    beforeEach(() => tx.systemEvent.create.mockRejectedValue(failure));
+    beforeEach(() => {
+      tx.systemEvent.create.mockRejectedValue(failure);
+    });
 
     it("every writer rethrows a failed insert, so the transaction's owner sees it", async () => {
       await expect(recordSystemEvent(event)).rejects.toBe(failure);

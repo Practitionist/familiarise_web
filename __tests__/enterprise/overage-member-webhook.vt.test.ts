@@ -71,22 +71,19 @@ import { transitionOverage } from "../../lib/payments/billing/overage-transition
 import { recordSystemError } from "../../lib/enterprise/system-events";
 import { handleOverageMemberSuccess } from "../../lib/payments/webhooks/overage-handlers";
 
-const tx = await vi.hoisted(async () => {
-  const { default: prisma } = await import("../../lib/prisma");
-  return (
-    prisma as unknown as {
-      __tx: {
-        payment: {
-          findUnique: Mock;
-          updateMany: Mock;
-          count: Mock;
-        };
-        paymentLeg: { updateMany: Mock };
-        overageEvent: { findMany: Mock };
+const tx = (
+  prisma as unknown as {
+    __tx: {
+      payment: {
+        findUnique: Mock;
+        updateMany: Mock;
+        count: Mock;
       };
-    }
-  ).__tx;
-});
+      paymentLeg: { updateMany: Mock };
+      overageEvent: { findMany: Mock };
+    };
+  }
+).__tx;
 const mockTransition = transitionOverage as Mock;
 const mockPost = postLedgerTxn as Mock;
 const mockSystemError = recordSystemError as Mock;

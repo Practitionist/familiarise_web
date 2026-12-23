@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
 import { recordOverageAtCheckout } from "@/lib/payments/billing/overage-settlement";
+import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   holdNewEarningsForUnpaidMemberOverage,
   restoreOverageBaseCarve,
@@ -325,7 +326,9 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
   });
 
   it("WALLET + CHARGE_ORG with surcharge: debits surcharge + 18% GST from wallet, increments WALLET leg, amount, and taxAmountPaise", async () => {
-    const { walletDebit } = await import("../../lib/api/organizations/wallet");
+    const walletDebit = vi.mocked(
+      (await import("../../lib/api/organizations/wallet")).walletDebit,
+    );
     walletDebit.mockClear();
     const { state, tx } = makeTx({
       price: 100_000,
@@ -367,7 +370,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
   });
 
   it("WALLET + CHARGE_ORG lazy allocation with surcharge (#2005): debits wallet and posts BOOKING journal crediting PLATFORM_FEE and GST_PAYABLE", async () => {
-    const { postLedgerTxn } = await import("../../lib/payments/ledger/post");
+    const postLedgerTxn = (await import("../../lib/payments/ledger/post"))
+      .postLedgerTxn as Mock;
     postLedgerTxn.mockClear();
     const { state, tx } = makeTx({
       price: 100_000,
@@ -414,7 +418,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
   });
 
   it("WALLET + CHARGE_ORG surcharge journals against the wallet's owner even with a null organizationId, or leaves it to an unposted booking journal", async () => {
-    const { postLedgerTxn } = await import("../../lib/payments/ledger/post");
+    const postLedgerTxn = (await import("../../lib/payments/ledger/post"))
+      .postLedgerTxn as Mock;
     const run = (bookingJournal: boolean) => {
       postLedgerTxn.mockClear();
       const { tx } = makeTx({
@@ -665,10 +670,8 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
 });
 
 describe("recordOverageAtCheckout — CHARGE_MEMBER carve on a WALLET parent", () => {
-  const carveCreditCalls = async () =>
-    (
-      (await import("../../lib/payments/ledger/post")).postLedgerTxn as Mock
-    ).mock.calls.filter(([, txn]) =>
+  const carveCreditCalls = () =>
+    (postLedgerTxn as Mock).mock.calls.filter(([, txn]) =>
       String(txn.idempotencyKey).startsWith("overage-carve-credit:"),
     );
   const memberWalletTx = (bookingJournal: boolean) =>
@@ -682,10 +685,10 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER carve on a WALLET parent", (
     });
 
   beforeEach(async () => {
-    (await import("../../lib/payments/ledger/post")).postLedgerTxn.mockClear();
-    (
-      await import("../../lib/api/organizations/wallet")
-    ).walletCredit.mockClear();
+    vi.mocked(postLedgerTxn).mockClear();
+    vi.mocked(
+      (await import("../../lib/api/organizations/wallet")).walletCredit,
+    ).mockClear();
   });
 
   it("credits the carved base back with a balanced Dr DISCOUNT / Cr WALLET line against the wallet's owner", async () => {
@@ -747,7 +750,9 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER carve on a WALLET parent", (
 
 describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
   it("WALLET parent: re-debits wallet, increments parent WALLET leg + amount, and releases overage-held earnings", async () => {
-    const { walletDebit } = await import("../../lib/api/organizations/wallet");
+    const walletDebit = vi.mocked(
+      (await import("../../lib/api/organizations/wallet")).walletDebit,
+    );
     walletDebit.mockClear();
 
     // Checkout wrote the parent's earning after recording the overage.
@@ -800,7 +805,8 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       },
       ...holds.db,
     };
-    const { postLedgerTxn } = await import("../../lib/payments/ledger/post");
+    const postLedgerTxn = (await import("../../lib/payments/ledger/post"))
+      .postLedgerTxn as Mock;
     postLedgerTxn.mockClear();
     await holdNewEarningsForUnpaidMemberOverage(
       mockTx as never,

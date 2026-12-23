@@ -94,10 +94,7 @@ type MockPosting = {
 };
 type MockTxn = { idempotencyKey: string; postings: MockPosting[] };
 
-const tx = await vi.hoisted(async () => {
-  const { default: prisma } = await import("../../lib/prisma");
-  return (prisma as unknown as { __tx: MockTx }).__tx;
-});
+const tx = (prisma as unknown as { __tx: MockTx }).__tx;
 const mockTransition = transitionOverage as Mock;
 const mockPost = postLedgerTxn as Mock;
 const mockRecarve = recarveOverageBase as Mock;
