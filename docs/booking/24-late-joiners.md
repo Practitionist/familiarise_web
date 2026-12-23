@@ -89,9 +89,9 @@ A seat's sold session is refunded at most once, whichever occurrence carried its
 
 A learner cannot buy a seat whose sessions clash with a live booking they already have, or with one they host or co-host. Checkout asks this twice, once under the lock and once inside the commit that writes the seat, and answers "You already have a session booked during this time."
 
-Only some of the class's sessions are checked, and `seatSessionsToClear` in `lib/payments/checkout/seat-sessions.ts` names them: the sessions the seat is sold, and the session under way if there is one. A session that has ended is not checked. A missed session is checked at the time of its make-up, and not at all while it has none. For example, Arjun joins before session 3 and has another booking on 16 November at 19:00 IST, when session 1 ran: he is sold the seat. With another booking on 14 December at 19:00 IST, the time of session 5, he is refused.
+Only some of the class's sessions are checked, and `seatSessionsToClear` in `lib/payments/checkout/seat-sessions.ts` names them: the sessions the seat is sold. A session that has ended is not checked. A missed session is checked at the time of its make-up, and not at all while it has none. For example, Arjun joins before session 3 and has another booking on 16 November at 19:00 IST, when session 1 ran: he is sold the seat. With another booking on 14 December at 19:00 IST, the time of session 5, he is refused.
 
-The session under way is not sold to him, and is still checked, because the capture refuses a seat whose buyer is busy during any session that has not ended. If checkout let him through, he would pay and then be refunded.
+The session under way is not sold to him, so a clash with it refuses nothing. The capture asks the same question about the same sessions: it reads the numbers stored on the seat (`sessionsSold`) and refuses, with a full refund, only a buyer who is busy during one of those that has not ended.
 
 The whole list is asked in one read (`findConsulteeOverlaps` in `lib/payments/checkout/occupancy-validate.ts`), so a 32-session class makes as many reads as a 4-session one. It returns the sessions that clash.
 
@@ -149,3 +149,4 @@ Issue 3005 (late class purchases can vest against an earlier session).
 - **Refusing every new class seat while one session is cancelled.** Checkout once counted only live sessions against the plan's total and refused a class with a host-cancelled session until its make-up was placed, while the quote still priced it. Both now read `classSessionsSold`.
 - **Judging a lapsed class hold's enrolment at each door's own time.** A fetch door could refund a class seat paid inside its hold before the signed event arrived; a class seat now waits for it like a webinar seat.
 - **Checking a buyer's calendar against every session of a class, one session at a time.** It refused a late joiner for a session already held, and a 32-session class made about 128 reads in a row. Checkout now asks once about the sessions `seatSessionsToClear` names. Do not loop `assertConsulteeHasNoOverlappingSession` over sessions; pass it the list.
+- **A capture that read every session left in the class.** A late joiner who was busy during the session under way, which they had not bought, was refused at checkout, or refunded in full if the clash appeared after it.
