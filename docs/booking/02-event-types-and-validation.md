@@ -252,7 +252,7 @@ For full details see [09-trials.md](./09-trials.md).
 
 ## Extra session
 
-A free session a host adds to a sold class or mentorship. It is a booking of its own (`EXTRA_SESSION`) with one session, linked to the sold booking by `extraOf`. A host adds and cancels one on a class by API (`lib/booking/class-extra-session.ts`); there is no screen yet, and none for a mentorship.
+A free session a host adds to a sold class or mentorship. It is a booking of its own (`EXTRA_SESSION`) with one session, linked to the sold booking by `extraOf`. A host adds and cancels one on a class (`lib/booking/class-extra-session.ts`) from the "Extra sessions" section of the class page (`components/appointments/detail/ClassExtraSessions.tsx`), where everybody in the class also sees the times and joins. There is none for a mentorship yet.
 
 - **Who may add one:** the plan's named expert, or an operator of the organisation on its class (`resolveEventHostActor`).
 - **On which class:** a published one with at least one paid or free seat confirmed. A class that has finished still counts, until the 14 days below run out.

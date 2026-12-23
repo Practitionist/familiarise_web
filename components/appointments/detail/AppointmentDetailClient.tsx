@@ -109,6 +109,7 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import { ClassExtraSessions } from "./ClassExtraSessions";
 import { useClassSessionMoves } from "./ClassSessionMove";
 import {
   storedSessionNumbers,
@@ -1703,6 +1704,16 @@ export function AppointmentDetailClient({
               />
             )}
             {sessionsCard}
+            {detail.appointment.classId && (
+              <ClassExtraSessions
+                appointmentId={appointmentId}
+                classId={detail.appointment.classId}
+                expertProfileId={vm.expertProfileId}
+                role={role}
+                canManage={classControls && (vm.raw.liveSeats ?? 0) > 0}
+                joinWindowMs={joinWindowMs}
+              />
+            )}
             {participantsCard}
           </div>
 
