@@ -1,0 +1,169 @@
+/**
+ * The back-office refunds and disputes tables rendered a literal "₹NaN".
+ *
+ * `Refund` and `Dispute` both store money in a column called `amountPaise`,
+ * and the money Prisma extension computes that column to a Number still in
+ * paise. The hand-written client interfaces declared `amount` instead — a
+ * field no payload has ever carried — so every row formatted `undefined`.
+ *
+ * The refunds page compounded it by passing the value to
+ * `formatCurrencyFromMajorUnit`, which expects rupees. Had `amount` existed in
+ * paise, that table would have shown every refund at 100× its true value,
+ * which is the worse failure: ₹NaN is obviously broken, ₹2,50,000 where the
+ * truth is ₹2,500 is not.
+ *
+ * These interfaces are hand-written rather than generated, so `tsc` cannot
+ * catch the drift — it happily typechecks a lie about the payload. This test
+ * is the thing that does, by reading the schema and the interfaces and
+ * requiring them to name the same field.
+ */
+
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { execFileSync } from "child_process";
+
+const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+const SCHEMA = read("prisma/schema.prisma");
+
+/** The money column a Prisma model actually declares. */
+function schemaMoneyField(model: string): string {
+  const block = SCHEMA.slice(
+    SCHEMA.indexOf(`model ${model} {`),
+    SCHEMA.indexOf("\n}", SCHEMA.indexOf(`model ${model} {`)),
+  );
+  const match = block.match(/^\s+(amount|amountPaise)\s+BigInt/m);
+  expect(match).not.toBeNull();
+  return match![1];
+}
+
+/** The money field a hand-written TS interface declares. */
+function interfaceMoneyField(src: string, name: string): string {
+  const start = src.indexOf(`export interface ${name} {`);
+  expect(start).toBeGreaterThan(-1);
+  const block = src.slice(start, src.indexOf("\n}", start));
+  const match = block.match(/^\s+(amount|amountPaise)(\?)?:\s*number/m);
+  expect(match).not.toBeNull();
+  return match![1];
+}
+
+/** The money field a Zod response schema declares. */
+function zodMoneyField(src: string, name: string): string {
+  const start = src.indexOf(`export const ${name} = z.object({`);
+  expect(start).toBeGreaterThan(-1);
+  const block = src.slice(start, src.indexOf("\n});", start));
+  const match = block.match(/^\s+(amount|amountPaise):\s*z\.number\(\)/m);
+  expect(match).not.toBeNull();
+  return match![1];
+}
+
+describe("the money list schemas name the field the model declares", () => {
+  it.each([
+    ["Payment", "paymentListItemSchema"],
+    ["Refund", "refundListItemSchema"],
+    ["Dispute", "disputeListItemSchema"],
+    ["ExpertPayout", "payoutListItemSchema"],
+  ])("%s matches %s", (model, schema) => {
+    expect(
+      zodMoneyField(read("lib/backoffice/money-list-schemas.ts"), schema),
+    ).toBe(schemaMoneyField(model));
+  });
+});
+
+describe("client money interfaces name the field the schema declares", () => {
+  it.each([
+    // The shared payment-detail view (admin + staff) had it in both of its
+    // money lists at once, which is what "£NaN" under Refunds AND Disputes on
+    // one screen looks like. Its API used a bare `include`, so the payload
+    // carried whatever the model declared and nothing typechecked the gap.
+    ["Refund", "types/payments.ts", "PaymentDetailRefund"],
+    ["Dispute", "types/payments.ts", "PaymentDetailDispute"],
+    ["Dispute", "types/disputes.ts", "DisputeDetails"],
+    // The `Payment`-backed interfaces: they carry the model's own field name.
+    ["Payment", "types/payments.ts", "PaymentDetail"],
+    // The support case's payment card.
+    ["Payment", "types/support-case.ts", "CasePayment"],
+  ])("%s (schema) matches %s → %s", (model, file, iface) => {
+    expect(interfaceMoneyField(read(file), iface)).toBe(
+      schemaMoneyField(model),
+    );
+  });
+
+  it("Payment declares amountPaise, so every Payment-backed reader names it", () => {
+    expect(schemaMoneyField("Payment")).toBe("amountPaise");
+  });
+});
+
+describe("paise values reach a paise formatter", () => {
+  const PAISE_PAGES = [
+    "components/dashboard/backoffice/refunds/refund-columns.tsx",
+    "components/dashboard/backoffice/disputes/dispute-columns.tsx",
+    "components/dashboard/shared/DisputeDetailPage.tsx",
+  ];
+
+  it.each(PAISE_PAGES)("%s renders the amountPaise field", (rel) => {
+    const src = read(rel);
+    expect(src).toMatch(/format\w*\(\s*(refund|dispute)\.amountPaise/);
+  });
+
+  it("no product code calls the major-unit formatter at all", () => {
+    // This assertion used to name one page and one variable
+    // (`formatCurrencyFromMajorUnit(refund`), which is why it did not notice
+    // the collaborator cards passing `WebinarPlan.price` / `ClassPlan.price`
+    // — BigInt paise, selected raw — to the rupee formatter and displaying a
+    // ₹500 plan as ₹50,000, to the collaborator deciding whether to accept a
+    // revenue share on it.
+    //
+    // Every money column in this schema is in the smallest unit, so there is
+    // no longer any correct caller: the deprecated formatter is dead code and
+    // the honest guard is repo-wide rather than per-page. If a genuine
+    // major-unit value ever appears (raw user input before conversion),
+    // convert at the boundary instead of relaxing this.
+    // `git grep` exits 1 on no matches, which is the passing case here, so the
+    // throw has to be read as "clean" rather than allowed to fail the test.
+    let offenders = "";
+    try {
+      offenders = execFileSync(
+        "git",
+        [
+          "grep",
+          "-lF",
+          "formatCurrencyFromMajorUnit(",
+          "--",
+          "app",
+          "components",
+          "lib",
+        ],
+        {
+          encoding: "utf8",
+          cwd: process.cwd(),
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      ).trim();
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status !== 1) throw err; // a real git failure, not "no matches"
+    }
+    expect(offenders).toBe("");
+  });
+
+  it("the admin home page formats its paise aggregates instead of printing them raw", () => {
+    // Today's figures are `sumPaise(...)` totals: plain numbers in paise. A
+    // total interpolated straight into a template literal reads 100x too
+    // large, and a plausible-looking number that is 100x off gets believed
+    // and acted on, where ₹NaN is obviously broken and gets reported.
+    const src = read(
+      "app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient.tsx",
+    );
+    expect(src).toContain(
+      'const rupees = (paise: number) => formatCurrencyAmount(paise, "INR");',
+    );
+    for (const figure of ["captured", "refunded", "payoutsSent"]) {
+      expect(src).toMatch(new RegExp(`rupees\\(${figure}\\.amountPaise\\)`));
+      // and never bare-interpolated
+      expect(src).not.toMatch(new RegExp(`\\$\\{${figure}\\.amountPaise`));
+    }
+    // Every paise field the page reads goes through the formatter.
+    expect(src.match(/amountPaise/g)).toHaveLength(3);
+  });
+});

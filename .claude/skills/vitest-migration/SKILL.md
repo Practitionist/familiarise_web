@@ -91,6 +91,8 @@ A file you cannot convert safely stays on Jest and is listed in the pull request
 - `mockReset` puts back the function given to `vi.fn(impl)`. A test that relied on `undefined` says `mockReturnValue(undefined)`.
 - `new` on a mock made from an arrow function throws: use `function`.
 - A helper that loads a module after `resetModules` becomes async, and every caller awaits it.
+- **A helper that the converter made `async` must be awaited by every caller, also inside `expect(...)`.** Otherwise the test checks a promise, and a negative assertion always passes. The converter lists these helpers under "check by hand"; the type check does not find them.
+- `it.each` with rows of mixed kinds spreads the rows that are arrays: wrap each row in an array.
 - `nextTick` and `queueMicrotask` are not faked unless asked for.
 - A `beforeEach` that returns a value needs braces. A `resolves` or `rejects` needs `await`. `done` callbacks become promises.
 - Types: import `Mock`, `Mocked` and `MockInstance` from `vitest`; type a mocked Prisma method with `vi.mocked(prisma, { deep: true })`.
