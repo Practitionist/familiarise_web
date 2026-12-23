@@ -3,6 +3,7 @@
  * what learners may do before saving; a learner sees the old time and takes
  * the server's figure back through one confirm dialog.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,25 +13,31 @@ let mockMoved: {
   occurrenceId: string;
   movedFrom: string;
   share: Share | null;
-}[] = [];
-const mockFetch = jest.fn(async (_url: string, init?: RequestInit) => ({
-  ok: true,
-  json: async () =>
-    init?.method === "POST"
-      ? { attendeesWithClash: 0 }
-      : { sessions: mockMoved },
-}));
-jest.mock("../../lib/auth/identity-header", () => ({
+}[] = vi.hoisted(() => []);
+const mockFetch = vi.hoisted(() =>
+  vi.fn(async function (_url: string, init?: RequestInit) {
+    return {
+      ok: true,
+      json: async () =>
+        init?.method === "POST"
+          ? { attendeesWithClash: 0 }
+          : { sessions: mockMoved },
+    };
+  }),
+);
+vi.mock("../../lib/auth/identity-header", () => ({
   fetchWithIdentity: (url: string, init?: RequestInit) => mockFetch(url, init),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockPicker: { props: Record<string, unknown> | null } = { props: null };
-jest.mock("../../components/scheduling/SingleTimePicker", () => ({
+const mockPicker: { props: Record<string, unknown> | null } = vi.hoisted(
+  () => ({ props: null }),
+);
+vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: (props: {
     onChange: (value: { startsAt: string; endsAt: string }) => void;
   }) => {
@@ -85,7 +92,7 @@ function Harness({
     role,
     liveSeats,
     schedulingZone: "Asia/Kolkata",
-    onChanged: jest.fn(),
+    onChanged: vi.fn(),
   });
   return (
     <>

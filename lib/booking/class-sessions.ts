@@ -19,10 +19,7 @@ import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
-import {
-  recordSystemError,
-  recordSystemErrorSafe,
-} from "@/lib/enterprise/system-events";
+import { recordSystemError } from "@/lib/enterprise/system-events";
 import { recomputeEarningsHold } from "@/lib/payments/payouts/earnings-hold";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
@@ -114,6 +111,7 @@ import {
   refundSeatSession,
   SEATED,
 } from "./seat-session-refund";
+import { queueCreditSessionTx } from "./credit-session-item";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
 import { sessionNumberRefunded } from "./session-number-refunds";
 import { liveLearnerSeat } from "./participants";
@@ -1465,13 +1463,17 @@ async function skipUnderLock(args: {
         "This seat was free, so there is nothing to refund for this session.",
       );
     }
-    // A credit-funded seat: the credits rail restores whole or not at all.
-    await recordSystemErrorSafe({
-      category: "PAYMENT",
-      summary: `Credit seat skipped class make-up ${args.sourceOccurrenceId} — per-session credit needs a human`,
-      err: new Error("CREDIT_SEAT_PARTIAL_RESTORE"),
-      context: { ...args, paymentId: payment.id },
-    });
+    // A credit-funded seat: the credits rail restores whole or not at all, so a person returns this session's credit.
+    await prisma.$transaction((tx) =>
+      queueCreditSessionTx(tx, {
+        appointmentId: args.appointmentId,
+        occurrenceId: args.sourceOccurrenceId,
+        ordinal: source.ordinal,
+        payment,
+        seat: { joinedAt, sessionsSold: seat.sessionsSold },
+        cause: `session ${source.ordinal} given up instead of its make-up`,
+      }),
+    );
     return { refundId: null, amountRefundedPaise: 0, rail: "CREDITS" as const };
   }
   if (pending) {

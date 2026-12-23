@@ -923,7 +923,7 @@ most one unit per session number, inside the sizing every releasing door shares.
 **One session's share, one key, one item.** A skipped make-up, a moved session
 given up and the 14-day job all refund `occ:<session>:pay:<payment>`
 (`refundSeatSession`, `lib/booking/seat-session-refund.ts`). For a credit seat
-the last two write one item per session number through `queueCreditSessionTx`
+all three write one item per session number through `queueCreditSessionTx`
 (`lib/booking/credit-session-item.ts`).
 
 ## Deprecated & Superseded Approaches

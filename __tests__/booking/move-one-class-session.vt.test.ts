@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * once, all or nothing, each session once, inside the host's and every
  * co-host's hours, with no cancel, no strike and no whole-class free leave.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   at,
   buildWorld,
@@ -15,13 +16,19 @@ import {
   paidSeat,
   VIEWER,
   WEEK,
-} from "../fixtures/class-move-world";
+} from "../fixtures/class-move-world.vt";
 import { moveClassSessions } from "@/lib/booking/class-session-move";
 import { attendeeClashes, extendRetimeLeave } from "@/lib/booking/retime-leave";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
-import { HOST } from "../fixtures/draft-hold-world";
-import { freezeDateAt } from "../fixtures/frozen-date";
+import {
+  COHOST,
+  eventAppointment,
+  HOST,
+} from "../fixtures/draft-hold-world.vt";
+import type { Row } from "../fixtures/mem-db.vt";
+import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
+import { freezeDateAt } from "../fixtures/frozen-date.vt";
 
 const session = (n: number) => `class-session-${n}`;
 const oldStart = (n: number) =>
@@ -42,13 +49,14 @@ const move = (...moves: [n: number, startsAt: Date][]) =>
 const world = (seats = [paidSeat("learner")]) => buildWorld("weekly", 4, seats);
 const rowOf = (w: ReturnType<typeof world>, n: number) =>
   w.occurrences.rows.find((row) => row.id === session(n));
-const bells = () => jest.mocked(notifyAppointmentRescheduled).mock.calls;
+const bells = () =>
+  vi.mocked(notifyAppointmentRescheduled, { deep: true }).mock.calls;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   freezeDateAt("2026-12-21T08:00:00.000Z");
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("what a move changes", () => {
   it("moves only session 3 of 4, keeps its row and number, and opens no whole-class leave", async () => {
@@ -142,7 +150,7 @@ describe("one notice", () => {
       }),
       paidSeat("without-3", { seat: { sessionsSold: [4] } }),
     ]);
-    jest.mocked(attendeeClashes).mockResolvedValue(["busy"]);
+    vi.mocked(attendeeClashes, { deep: true }).mockResolvedValue(["busy"]);
     await expect(move([3, tenOf(3)])).resolves.toMatchObject({
       attendeesWithClash: 1,
     });
@@ -157,7 +165,7 @@ describe("one notice", () => {
       [["learner"], true, false],
       [["free", "without-3"], false, false],
     ]);
-    jest.mocked(attendeeClashes).mockResolvedValue([]);
+    vi.mocked(attendeeClashes, { deep: true }).mockResolvedValue([]);
   });
 });
 
@@ -222,14 +230,14 @@ describe("refusals, which write nothing and tell nobody", () => {
 
   it("a session under 24 hours away, and one exactly 24 hours away is allowed", async () => {
     const w = world();
-    jest.setSystemTime(new Date(oldStart(1).getTime() - 24 * 3_600_000 + 1));
+    vi.setSystemTime(new Date(oldStart(1).getTime() - 24 * 3_600_000 + 1));
     await expect(move([1, tenOf(2)])).rejects.toMatchObject({
       ...nothing,
       message:
         "A session can only move while it is at least 24 hours away. Cancel it and schedule a make-up instead.",
     });
     w.expectNothingWritten();
-    jest.setSystemTime(new Date(oldStart(1).getTime() - 24 * 3_600_000));
+    vi.setSystemTime(new Date(oldStart(1).getTime() - 24 * 3_600_000));
     await expect(move([1, tenOf(2)])).resolves.toBeDefined();
   });
 
@@ -253,6 +261,41 @@ describe("refusals, which write nothing and tell nobody", () => {
       code: "USE_TIMINGS",
     });
     w.expectNothingWritten();
+  });
+
+  it("a class that is no longer published", async () => {
+    const w = world();
+    w.tx.class.findUnique = async () => ({
+      status: "CANCELLED",
+      schedulingTimezone: "Asia/Kolkata",
+    });
+    await expect(move([3, tenOf(3)])).rejects.toMatchObject(nothing);
+    w.expectNothingWritten();
+  });
+
+  it("a time the host is busy, and a time a co-host is busy", async () => {
+    const w = world();
+    vi.mocked(ScheduleValidationService).mockImplementationOnce(function () {
+      return { revalidateConflicts: async () => ({ isValid: false }) } as never;
+    });
+    await expect(move([3, tenOf(3)])).rejects.toMatchObject({
+      code: "SCHEDULE_CONFLICT",
+      message: "That time conflicts with another session on your calendar.",
+    });
+    w.occurrences.rows.push(
+      ...(eventAppointment({
+        id: "own-class",
+        status: "SCHEDULED",
+        host: COHOST,
+        sessions: [{ startsAt: tenOf(3), endsAt: tenOf(3, 1) }],
+      }).occurrences as Row[]),
+    );
+    await expect(move([3, tenOf(3)])).rejects.toMatchObject({
+      code: "SCHEDULE_CONFLICT",
+      message: "Co-host(s) unavailable at the selected time: Arjun Mehta",
+    });
+    expect(rowOf(w, 3)?.startsAt).toEqual(oldStart(3));
+    expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
   });
 
   it("a third session on one day", async () => {
@@ -299,9 +342,9 @@ describe("once per session", () => {
   it("answers the same request again with the first answer, writing and sending nothing", async () => {
     const w = world();
     const first = await move([2, tenOf(2)], [3, tenOf(3)]);
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     // Even once the moved session is under 24 hours away.
-    jest.setSystemTime(new Date(tenOf(2).getTime() - 3_600_000));
+    vi.setSystemTime(new Date(tenOf(2).getTime() - 3_600_000));
     await expect(move([2, tenOf(2)], [3, tenOf(3)])).resolves.toEqual(first);
     expect(w.tx.bookingStatusHistory.create).not.toHaveBeenCalled();
     expect(w.occurrences.updateManyAndReturn).not.toHaveBeenCalled();

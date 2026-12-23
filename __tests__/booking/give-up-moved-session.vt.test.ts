@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * session's share back until it starts, once per session number, and nothing
  * else about the class opens.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildWorld,
   hosted,
@@ -14,14 +15,15 @@ import {
   paidSeat,
   VIEWER,
   WEEK,
-} from "../fixtures/class-move-world";
-const refundBookingPayment = jest.fn();
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+} from "../fixtures/class-move-world.vt";
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (args: unknown) => refundBookingPayment(args),
 }));
 
 import prisma from "@/lib/prisma";
 import { moveClassSessions } from "@/lib/booking/class-session-move";
+import { skipClassMakeUp } from "@/lib/booking/class-sessions";
 import { queueCreditSessionTx } from "@/lib/booking/credit-session-item";
 import {
   giveUpMovedSession,
@@ -29,9 +31,9 @@ import {
 } from "@/lib/booking/moved-session-share";
 import { readSeatOrder } from "@/lib/booking/seat-session-refund";
 import { sessionKeyAlreadyReturned } from "@/lib/booking/session-number-refunds";
-import { HOST } from "../fixtures/draft-hold-world";
-import { freezeDateAt } from "../fixtures/frozen-date";
-import type { Row } from "../fixtures/mem-db";
+import { HOST } from "../fixtures/draft-hold-world.vt";
+import { freezeDateAt } from "../fixtures/frozen-date.vt";
+import type { Row } from "../fixtures/mem-db.vt";
 
 const SESSION = "class-session-3";
 const NEW_START = new Date(OPEN.getTime() + 2 * WEEK);
@@ -85,10 +87,10 @@ const CREDIT = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   freezeDateAt("2026-12-21T08:00:00.000Z");
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("offers only the moved session, with its old time and the server's figure", async () => {
   await movedWorld();
@@ -229,6 +231,17 @@ describe("no offer, and the door refuses", () => {
     await refused();
   });
 
+  it("while a payment dispute is open on the seat", async () => {
+    const world = await movedWorld();
+    world.tx.dispute.rows.push({
+      id: "dispute-1",
+      payment: { id: "pay-learner" },
+      status: "NEEDS_RESPONSE",
+    });
+    await expect(offers()).resolves.toMatchObject([{ share: null }]);
+    await refused();
+  });
+
   it("a learner who bought after the move, who never saw the old time", async () => {
     const world = await movedWorld();
     for (const row of [
@@ -243,9 +256,9 @@ describe("no offer, and the door refuses", () => {
 
   it("from the moment the session starts, and not a moment before", async () => {
     await movedWorld();
-    jest.setSystemTime(NEW_START);
+    vi.setSystemTime(NEW_START);
     await refused();
-    jest.setSystemTime(new Date(NEW_START.getTime() - 1));
+    vi.setSystemTime(new Date(NEW_START.getTime() - 1));
     await expect(giveUp()).resolves.toMatchObject({
       amountRefundedPaise: UNIT,
     });
@@ -293,4 +306,40 @@ it("a seat paid in credit gets one item for a person, whoever asks and however o
     context: { occurrenceId: SESSION },
   });
   expect(refundBookingPayment).not.toHaveBeenCalled();
+});
+
+it("skipping a make-up on a credit seat queues one item, though clicked twice and found again by the 14-day job", async () => {
+  const world = buildWorld("weekly", 4, [paidSeat("learner", CREDIT)]);
+  // The host cancelled session 3, and its live row is the make-up.
+  Object.assign(
+    world.occurrences.rows.find((row) => row.id === "missed") ?? {},
+    {
+      ordinal: 3,
+    },
+  );
+  const skip = () =>
+    skipClassMakeUp({
+      appointmentId: "class",
+      sourceOccurrenceId: "missed",
+      userId: "learner",
+    });
+  await expect(skip()).resolves.toMatchObject({ rail: "CREDITS" });
+  await expect(skip()).resolves.toMatchObject({ rail: "CREDITS" });
+  // The host then cancels the make-up and its window lapses.
+  await queueCreditSessionTx(world.tx as never, {
+    appointmentId: "class",
+    occurrenceId: SESSION,
+    ordinal: 3,
+    payment: { id: "pay-learner", amountPaise: 0 },
+    seat: { joinedAt: new Date("2026-12-01"), sessionsSold: [1, 2, 3, 4] },
+    cause: "session 3 missed and not made up",
+  });
+  expect(
+    world.tx.systemEvent.rows.map((row) => [row.correlationId, row.context]),
+  ).toEqual([
+    [
+      "partial-credit:pay-learner",
+      expect.objectContaining({ occurrenceId: "missed" }),
+    ],
+  ]);
 });
