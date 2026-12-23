@@ -24,6 +24,7 @@
 import type {
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
+  Prisma,
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
@@ -104,6 +105,17 @@ export const isDelivered = (
   o: Pick<LedgerOccurrence, "endsAt" | "completionStatus">,
   now: Date,
 ) => o.endsAt <= now && !DEAD.has(o.completionStatus);
+
+/**
+ * {@link isDelivered}'s twin for a cancel's sweep: the sessions its refund counts as delivered that no verdict has
+ * judged yet. They are not cancelled, so attendance, an incident and the earnings holds still reach them.
+ */
+export const deliveredUnjudgedWhere = (now: Date) =>
+  ({
+    completionStatus: "SCHEDULED",
+    isTentative: false,
+    endsAt: { lte: now },
+  }) satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 const isLiveAhead = (o: LedgerOccurrence, now: Date) =>
   o.completionStatus === "SCHEDULED" && o.startsAt > now;

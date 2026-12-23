@@ -36,6 +36,7 @@ import {
   reasonWithExtras,
   syncExtraSeats,
 } from "@/lib/booking/extra-session-seats";
+import { deliveredUnjudgedWhere } from "@/lib/booking/class-series";
 import { collaboratorUserIdsForEvent } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu";
 import { EMAIL_BUDGET_MS, sendAppointmentCancelledEmail } from "@/lib/email";
@@ -883,7 +884,6 @@ async function casCancelGroupEvent(
   initiatedByUserId: string,
   ledgers: Awaited<ReturnType<typeof classSeriesLedgers>> | null,
 ): Promise<ReadonlyMap<string, EventSeatPlan> | null> {
-  const audit = { actorUserId: initiatedByUserId, reason: MODERATION_REASON };
   const eventScope = isWebinar ? { webinarId: eventId } : { classId: eventId };
   const eventWrapper = await prisma.appointment.findFirst({
     where: eventScope,
@@ -891,6 +891,13 @@ async function casCancelGroupEvent(
   });
   const cancel = () =>
     prisma.$transaction(async (tx) => {
+      // One instant for the event's end, every seat's share and the sessions it releases.
+      const releasedAt = new Date();
+      const audit = {
+        actorUserId: initiatedByUserId,
+        reason: MODERATION_REASON,
+        at: releasedAt,
+      };
       // #1583 A-P0-05 — same shape as the exclusive arm above.
       try {
         if (isWebinar) {
@@ -912,8 +919,7 @@ async function casCancelGroupEvent(
         if (err instanceof IllegalTransitionError) return null;
         throw err;
       }
-      // Every seat the ban refunds is stamped owed in the cancel commit, sized at the instant its sessions are released.
-      const releasedAt = new Date();
+      // Every seat the ban refunds is stamped owed in the cancel commit.
       const plans = await stampWholeEventRefundsOwed(tx, {
         kind: isWebinar ? "webinar" : "class",
         eventId,
@@ -923,7 +929,11 @@ async function casCancelGroupEvent(
       });
       await releaseEngagementOccurrences(
         tx,
-        { appointment: eventScope },
+        {
+          appointment: eventScope,
+          // A class seat keeps paying for a session that has ended, so that session stays and waits for its verdict.
+          ...(!isWebinar && { NOT: deliveredUnjudgedWhere(releasedAt) }),
+        },
         releasedAt,
         audit,
       );

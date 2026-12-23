@@ -5,11 +5,7 @@
  */
 
 import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
-import {
-  seatHeldSession,
-  seatJoinedAt,
-  type SeatTimes,
-} from "@/lib/booking/seat-session";
+import { seatHeldSession, seatJoinedAt } from "@/lib/booking/seat-session";
 import {
   IncidentRemedyKind,
   OccurrenceCompletionStatus,
@@ -20,7 +16,10 @@ import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { voidRefundExists } from "@/lib/backoffice/session-outcomes";
+import {
+  paymentsRefundedForSession,
+  voidRefundExists,
+} from "@/lib/backoffice/session-outcomes";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -54,7 +53,6 @@ import {
 } from "./late-outage";
 import { goodwillRoomPaise, lockBookingPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
-import { sessionNumberRefunded } from "./session-number-refunds";
 import { releasedSeatsOwed, stampReleasedSeats } from "./released-seat-outage";
 import { onClassSessionVoided, prepareClassVoidEmail } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
@@ -224,12 +222,7 @@ export const RETRO_SELECT = {
           },
         },
       },
-      class: {
-        select: {
-          status: true,
-          classPlan: { select: { totalSessions: true } },
-        },
-      },
+      class: { select: { status: true } },
       participants: {
         where: { role: "LEARNER", status: { in: LIVE_PARTICIPANT_STATUSES } },
         select: {
@@ -393,28 +386,6 @@ async function lateOutageRows(
   ];
 }
 
-/** A settled plan's seat held the session: a class seat by its stored list, which it must have; any other seat by its join time. */
-function seatHeldBy(
-  occ: RetroOccurrence,
-  seat: SeatTimes & { sessionsSold: readonly number[] },
-  payment: { createdAt: Date },
-): boolean {
-  if (occ.appointment.classId) {
-    return storedSessionsSold(seat).includes(occ.ordinal);
-  }
-  return occ.startsAt > seatJoinedAt(seat, payment);
-}
-
-/** Sessions a settled plan's seat paid for: one unit is its share of the price. */
-function settledParentSessions(
-  occ: RetroOccurrence,
-  sessionsPurchased: number | null,
-): number {
-  const { mentorship: subscription, class: cls } = occ.appointment;
-  if (subscription) return sessionsTotalOf(subscription);
-  return sessionsPurchased || cls?.classPlan?.totalSessions || 1;
-}
-
 /** The payment still owes another door's refund, so this session's waits behind it. */
 export class OtherRefundOwedError extends Error {
   constructor(paymentId: string, incidentId: string, occurrenceId: string) {
@@ -447,20 +418,19 @@ async function planOwesASession(
 }
 
 /**
- * The learners a settled plan billed for this session, each owed its unit in
- * cash under the incident key, stamped on `tx`. A released class seat is owed
- * it only when the session was delivered by its release, so the share it was
- * released with kept it; one with no recorded release is left to an operator.
- * A released plan seat held the session when it was released after it started.
+ * The learner a settled plan billed for this session, owed its unit in cash
+ * under the incident key, stamped on `tx`. A released plan seat held the
+ * session when it was released after it started.
  * Null when a seat cannot be repaid in cash (credits restore whole or not at
  * all), so the session is kept for a human instead of voided, and nothing is stamped.
  */
-async function stampSettledParentRefunds(
+async function stampSettledPlanRefunds(
   tx: Tx,
   occ: RetroOccurrence,
   incidentId: string,
   now: Date,
 ): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
+  const plan = occ.appointment.mentorship;
   const payments = await tx.payment.findMany({
     where: {
       appointmentId: occ.appointmentId,
@@ -478,7 +448,7 @@ async function stampSettledParentRefunds(
       disputes: REFUNDABLE_BALANCE_SELECT.disputes,
     },
   });
-  if (payments.length === 0) return [];
+  if (!plan || payments.length === 0) return [];
   if (!(await planOwesASession(tx, occ))) return [];
   const seats = await tx.appointmentParticipant.findMany({
     where: {
@@ -497,8 +467,6 @@ async function stampSettledParentRefunds(
       createdAt: true,
       holdStartedAt: true,
       updatedAt: true,
-      sessionsPurchased: true,
-      sessionsSold: true,
     },
   });
   type Held = {
@@ -512,30 +480,12 @@ async function stampSettledParentRefunds(
         s.paymentId === payment.id ||
         (s.paymentId === null && s.userId === payment.userId),
     );
-    if (!seat || !seatHeldBy(occ, seat, payment)) continue;
+    if (!seat || occ.startsAt <= seatJoinedAt(seat, payment)) continue;
     // Support already refunded this very session when it took it off the plan.
-    if (
-      occ.appointment.mentorshipId &&
-      (await takenOffByName(tx, payment.id, [occ.id])).size > 0
-    ) {
-      continue;
-    }
-    // A class seat's sold session is refunded once, whichever of its occurrences the refund named.
-    if (
-      occ.appointment.classId &&
-      (await sessionNumberRefunded(tx, {
-        appointmentId: occ.appointmentId,
-        paymentId: payment.id,
-        ordinal: occ.ordinal,
-        exceptKey: incidentRefundKey(incidentId, occ.id, payment.userId),
-      }))
-    ) {
-      continue;
-    }
-    // A released class seat is priced from its release (`releasedSeatRows`).
+    if ((await takenOffByName(tx, payment.id, [occ.id])).size > 0) continue;
     if (
       LIVE_PARTICIPANT_STATUSES.includes(seat.status) ||
-      (!occ.appointment.classId && seat.updatedAt >= occ.startsAt)
+      seat.updatedAt >= occ.startsAt
     ) {
       held.push({ payment, seat });
     }
@@ -544,20 +494,15 @@ async function stampSettledParentRefunds(
   if (held.some(({ payment }) => isFreeCreditIntent(payment.paymentIntent))) {
     return null;
   }
-  const plan = occ.appointment.mentorship;
-  const owedOf = ({ payment, seat }: Held) =>
+  const owedOf = ({ payment }: Held) =>
     Math.min(
-      Math.floor(
-        payment.amountPaise /
-          settledParentSessions(occ, seat.sessionsPurchased),
-      ),
+      Math.floor(payment.amountPaise / sessionsTotalOf(plan)),
       owedBalancePaise(payment.amountPaise, payment),
     );
   const close = await closeOf(tx, occ);
   /** Money the closed plan already gave back towards this session comes off its unit. */
   const stillOwedOf = async (h: Held) => {
     const unit = owedOf(h);
-    if (!plan) return unit;
     if (!close) {
       const share = sessionShareOf(
         h.payment.amountPaise,
@@ -593,7 +538,7 @@ async function stampSettledParentRefunds(
       if (!stamped) {
         throw new OtherRefundOwedError(payment.id, incidentId, occ.id);
       }
-      if (plan && occ.appointment.mentorshipId) {
+      if (occ.appointment.mentorshipId) {
         await takeRefundedSessionOff(tx, {
           mentorshipId: occ.appointment.mentorshipId,
           sessionsTotal: sessionsTotalOf(plan),
@@ -630,9 +575,7 @@ export async function owePlanVoidInCash(
     const late = await lateOutageRows(tx, occ, incidentId, now);
     return late?.length ? late : "priced-by-close";
   }
-  return (
-    (await stampSettledParentRefunds(tx, occ, incidentId, now)) ?? "credit"
-  );
+  return (await stampSettledPlanRefunds(tx, occ, incidentId, now)) ?? "credit";
 }
 
 /**
@@ -645,13 +588,41 @@ async function rowsForVoid(
   occ: RetroOccurrence,
   incidentId: string,
   now: Date,
+  answered: AnsweredSeats,
 ): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
-  const rows = await rowsForHeldSeats(tx, occ, incidentId, now);
-  if (rows === null || !occ.appointment.classId) return rows;
+  const rows: Prisma.IncidentRemedyCreateManyInput[] = [];
+  if (answered !== "every-seat") {
+    const held = await rowsForHeldSeats(tx, occ, incidentId, now);
+    if (held === null) return null;
+    rows.push(
+      ...held.filter((r) => !r.paymentId || !answered.has(r.paymentId)),
+    );
+  }
+  if (!occ.appointment.classId) return rows;
   return [...rows, ...(await releasedSeatRows(tx, occ, incidentId, now))];
 }
 
-/** What the incident owes each released class seat that had the session, stamped on `tx`: its remedy rows. */
+/** The payments whose live seats an earlier void already answered for; a seat released before it is never one of them. */
+type AnsweredSeats = "every-seat" | ReadonlySet<string>;
+
+/**
+ * Each payment of a class or webinar is judged alone, so one seat's refund answers for that seat only; the one
+ * payer of any other booking is answered for by any refund that names the session.
+ */
+async function answeredSeats(
+  tx: Tx,
+  occ: RetroOccurrence,
+): Promise<AnsweredSeats> {
+  if (occ.completionStatus !== "VOIDED") return new Set();
+  if (occ.seatsSettledAt) return "every-seat";
+  const { classId, webinarId } = occ.appointment;
+  if (classId) return paymentsRefundedForSession(tx, occ.id);
+  // A webinar seat is refunded its remaining balance, so what it already got back counts there.
+  if (webinarId) return new Set();
+  return (await voidRefundExists(tx, occ.id)) ? "every-seat" : new Set();
+}
+
+/** What the incident owes each class seat released since it had the session, stamped on `tx`: its remedy rows. */
 async function releasedSeatRows(
   tx: Tx,
   occ: RetroOccurrence,
@@ -684,14 +655,14 @@ async function rowsForHeldSeats(
 ): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
   const alreadyVoided = !VOIDABLE_FROM.has(occ.completionStatus);
   const plan = occ.appointment.mentorship;
-  if (!settledParent(occ, now) || (alreadyVoided && !plan)) {
-    return remedyRowsFor(occ, incidentId, now);
-  }
+  if (!settledParent(occ, now)) return remedyRowsFor(occ, incidentId, now);
+  // A cancelled class has no make-up to give: every seat is priced from its release (`releasedSeatRows`).
+  if (!plan) return [];
   if (alreadyVoided && (await closePricedVoid(tx, occ))) {
     return (await lateOutageRows(tx, occ, incidentId, now)) ?? [];
   }
-  const rows = await stampSettledParentRefunds(tx, occ, incidentId, now);
-  if (rows === null && plan?.status === "APPROVED") {
+  const rows = await stampSettledPlanRefunds(tx, occ, incidentId, now);
+  if (rows === null && plan.status === "APPROVED") {
     return remedyRowsFor(occ, incidentId, now);
   }
   return rows;
@@ -756,16 +727,19 @@ async function commitIncidentVoid(
       if (occ?.deletedAt) {
         return commitCancelledOutage(tx, occ, incidentId, now);
       }
-      if (
-        !occ ||
-        (occ.completionStatus === "VOIDED" &&
-          (occ.seatsSettledAt || (await voidRefundExists(tx, occ.id))))
-      ) {
-        return { outcome: "skipped" as const, classVoid: null, created: 0 };
+      const skipped = {
+        outcome: "skipped" as const,
+        classVoid: null,
+        created: 0,
+      };
+      if (!occ) return skipped;
+      const answered = await answeredSeats(tx, occ);
+      if (answered === "every-seat" && !occ.appointment.classId) {
+        return skipped;
       }
       let outcome: RetroOutcome = "kept";
       let classVoid: ClassVoid = null;
-      const rows = await rowsForVoid(tx, occ, incidentId, now);
+      const rows = await rowsForVoid(tx, occ, incidentId, now, answered);
       if (rows === null) {
         await recordSystemEvent({
           db: tx,
